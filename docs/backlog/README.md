@@ -17,7 +17,7 @@ Crear de forma idempotente el roadmap del MVP en el proyecto Orbit **Amuniva (`A
 | Milestones A–D | Milestones de Orbit |
 | Sprints 1–12 | Cycles de Orbit (fechas orientativas) |
 | Áreas (`backend`, `frontend`, `infra`, `database`, `security`, `billing`, `ux`, `qa`) | Etiquetas del proyecto |
-| Dependencias | Texto `Bloqueada por: AMU-xxx` en la descripción, salvo que Orbit ofrezca relaciones |
+| Dependencias | Relaciones «bloqueada por» de Orbit (cargadas el 2026-12-03) y texto `Bloqueada por: AMU-xxx` en la descripción |
 
 ## Pasos del agente
 
@@ -47,6 +47,9 @@ Este grafo es la referencia; las dependencias exactas por historia están en `BA
 - **Estimación:** sin estimar hasta refinamiento.
 - **Milestones:** A finanzas personales básicas (S1–S4), B beta individual (S5–S6), C beta hogares (S7–S9), D candidato a lanzamiento (S10–S12). Cada historia va al milestone de su sprint sugerido.
 - **Cycles:** crear solo los cycles 1 a 3 al inicio; los siguientes se crean al recalibrar con la velocidad real. Las historias sin cycle quedan en Backlog.
+- **Estados:** las tareas del cycle en curso pasan a Todo; el resto queda en Backlog.
+- **Fechas:** cada tarea con cycle lleva como rango el primer y el último día de su cycle; no se asignan fechas más finas sin estimación ni fechas a tareas sin cycle.
+- **Refinamiento:** antes de iniciar cada cycle, reescribir los criterios de aceptación de sus historias como lista verificable (hecho para el cycle 1 el 2026-12-03).
 
 ## Próxima ejecución
 

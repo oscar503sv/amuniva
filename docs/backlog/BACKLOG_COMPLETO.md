@@ -17,14 +17,19 @@
 ### AMU-001 — Configurar monorepositorio y workspaces
 
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
-- **Dependencias sugeridas:** Ninguna
-- **Criterio de aceptación:** Módulo Go `backend/` y workspaces pnpm del frontend con comandos raíz (Taskfile/Makefile) que corren sin sobrescribir archivos existentes.
+- **Dependencias sugeridas:** Ninguna (usa el módulo `backend/` creado en DB-01)
+- **Criterio de aceptación:**
+  - Árbol raíz documentado en `README.md`: `backend/`, `api/`, `infrastructure/`, `docs/`. `web/`, `console/` y el workspace pnpm se crean con AMU-002.
+  - `go.mod` con versión de Go y directiva `toolchain` fijadas; `go build ./...` y `go vet ./...` limpios.
+  - Taskfile (o Makefile) raíz; `task --list` muestra cada comando con descripción. Ningún comando sobrescribe archivos ni borra datos sin confirmación explícita.
+  - `.gitignore` excluye `.env`, binarios y artefactos; `.editorconfig` presente (`.gitattributes` ya existe).
+  - Desde un clon limpio, siguiendo solo el README, el backend compila sin pasos no documentados.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ### AMU-002 — Crear aplicación web React + Vite + TanStack
 
-- **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
-- **Dependencias sugeridas:** Ninguna
+- **Épica:** EP-01 · **Sprint sugerido:** 3 · **Prioridad:** P0 · **Estado inicial:** Backlog
+- **Dependencias sugeridas:** AMU-001, DB-05
 - **Criterio de aceptación:** SPA con Vite, TanStack Router y TanStack Query arranca, consume la API Go por `/api` (proxy en desarrollo) y muestra shell responsivo de Amuniva con i18n ES/EN configurado (sin textos hardcodeados).
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
@@ -32,49 +37,80 @@
 
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
 - **Dependencias sugeridas:** Ninguna
-- **Criterio de aceptación:** API Go (`cmd/api`) ejecuta health checks, manejo centralizado de errores, timeouts del servidor HTTP y apagado ordenado.
+- **Criterio de aceptación:**
+  - `cmd/api` con `http.Server` y timeouts explícitos (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`) y `MaxHeaderBytes`; límite de tamaño de cuerpo por defecto.
+  - Router `net/http` (`ServeMux` con patrones por método) bajo `/api`; middlewares de request ID, recuperación de panics y log de acceso.
+  - Errores con el formato único del doc 06 (`code`, `message`, `requestId`, `details`), incluidos 404 y 405; nunca expone stack, SQL ni detalles internos.
+  - Configuración por variables de entorno validada al arrancar: falta o valor inválido → el proceso termina con un mensaje claro y sin imprimir secretos.
+  - Apagado ordenado ante SIGTERM/SIGINT: deja de aceptar conexiones, termina las peticiones en curso dentro de un plazo configurable y cierra el pool de PG.
+  - Pruebas `httptest`: formato de error, panic → 500 sin detalles al cliente, 405 con `Allow`, apagado ordenado.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ### AMU-004 — Configurar PostgreSQL y migraciones
 
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
 - **Dependencias sugeridas:** Ninguna
-- **Criterio de aceptación:** PG18 y migración inicial (goose) se levantan desde cero de forma repetible. Subtareas: DB-01, DB-02, DB-03.
+- **Criterio de aceptación:**
+  - DB-01, DB-02 y DB-03 cerradas con su DoD (`docs/09-plan-fase-6-2.md`).
+  - `task db:migrate` aplica todas las migraciones desde base vacía como `app_migrator`; `up → down a 0 → up` deja el mismo esquema (DBT-001).
+  - `sqlc generate` no produce diferencias.
+  - Matriz de privilegios real = esperada y ninguna función ejecutable por `PUBLIC` (DBT-002).
+  - PostgreSQL inaccesible desde fuera de la red interna de Compose.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ### AMU-005 — Configurar Docker y Docker Compose
 
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
-- **Dependencias sugeridas:** Ninguna
-- **Criterio de aceptación:** Contenedores y redes privadas se levantan con env documentado.
+- **Dependencias sugeridas:** AMU-003, AMU-004
+- **Criterio de aceptación:**
+  - `compose.yaml` con `api` y `postgres` (y `worker` cuando exista, AMU-106) en red interna; PG nunca publica puertos.
+  - Dockerfile multi-stage: Go con `CGO_ENABLED=0`, imagen final distroless/static, usuario no root, sin shell; `.dockerignore` excluye `.git`, `.env` y `docs/`.
+  - Healthchecks en cada servicio y `depends_on: condition: service_healthy`. Como la imagen no tiene shell ni curl, el healthcheck de la API usa un subcomando del propio binario.
+  - Migraciones como servicio o tarea explícita con `app_migrator`, nunca en el arranque de la API.
+  - `.env.example` documenta todas las variables sin valores reales; `.env` ignorado por Git.
+  - Desde un clon limpio, `docker compose up` deja todos los servicios healthy.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ### AMU-006 — Definir CI, pruebas y reglas de código
 
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
-- **Dependencias sugeridas:** Ninguna
-- **Criterio de aceptación:** CI ejecuta en cada PR `go vet`, `golangci-lint`, `go test -race`, `sqlc` sin diferencias y migraciones desde cero en PG18; typecheck, lint y tests del frontend.
+- **Dependencias sugeridas:** AMU-001
+- **Criterio de aceptación:**
+  - Workflow en cada PR y en cada push a `main`: `gofmt` sin diferencias, `go vet`, `golangci-lint` (configuración versionada), `go test -race` contra PG18 real (testcontainers-go), `sqlc` sin diferencias, migraciones desde cero (DBT-001) y `govulncheck`.
+  - Acciones de terceros fijadas por SHA; token del workflow con permisos mínimos (`contents: read`).
+  - `main` protegida: solo se integra con CI verde.
+  - Typecheck, lint y tests del frontend se agregan al workflow con AMU-002.
+  - Un PR con un fallo deliberado (test roto o `sqlc` desactualizado) queda en rojo.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ### AMU-007 — Integrar tokens visuales Soft Organic
 
-- **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
-- **Dependencias sugeridas:** Ninguna
+- **Épica:** EP-01 · **Sprint sugerido:** 3 · **Prioridad:** P0 · **Estado inicial:** Backlog
+- **Dependencias sugeridas:** AMU-002
 - **Criterio de aceptación:** Tokens tipográficos, colores y espaciado reutilizables.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ### AMU-008 — Preparar despliegue básico al VPS
 
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
-- **Dependencias sugeridas:** Ninguna
-- **Criterio de aceptación:** Existe runbook de despliegue/reversión y credenciales no están en repo.
+- **Dependencias sugeridas:** AMU-005
+- **Criterio de aceptación:**
+  - VPS endurecido: SSH solo con clave, sin login de root, firewall que solo abre 22, 80 y 443, actualizaciones de seguridad automáticas.
+  - Despliegue desde imágenes etiquetadas por commit (nunca `latest`); runbook `infrastructure/runbooks/deploy.md` con despliegue y reversión a la versión anterior, ensayado al menos una vez.
+  - Secretos solo en el VPS (archivo con permisos 600 o equivalente); ninguna credencial en Git ni dentro de las imágenes.
+  - Migraciones como paso explícito antes de cambiar la versión de la API.
+  - PG solo en la red interna. Los respaldos externos quedan para AMU-098 (S6).
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ### AMU-009 — Crear health checks y logs estructurados
 
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
-- **Dependencias sugeridas:** Ninguna
-- **Criterio de aceptación:** Liveness/readiness y logs sin datos sensibles verificados.
+- **Dependencias sugeridas:** AMU-003
+- **Criterio de aceptación:**
+  - `/health/live` responde sin tocar dependencias; `/health/ready` hace ping a PG con timeout corto y devuelve 503 si no está listo (doc 06).
+  - Logs `log/slog` en JSON con nivel configurable; cada petición registra request ID, método, patrón de ruta, status y duración.
+  - Nunca se registran cuerpos, query strings, cookies, cabecera `Authorization`, tokens, importes ni descripciones; una prueba envía una petición con datos sensibles y comprueba que no aparecen en el log.
+  - `DATABASE_URL` y demás secretos no aparecen en logs de arranque ni de error.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 
@@ -87,7 +123,7 @@
 
 ### AMU-107 — Contrato OpenAPI y cliente TS generado
 
-- **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
+- **Épica:** EP-01 · **Sprint sugerido:** 3 · **Prioridad:** P0 · **Estado inicial:** Backlog
 - **Dependencias sugeridas:** AMU-002, AMU-003
 - **Criterio de aceptación:** `api/openapi.yaml` versionado; cliente TS generado (`openapi-typescript`) y consumido con TanStack Query; CI falla si el contrato y el código divergen.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
@@ -96,7 +132,13 @@
 
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
 - **Dependencias sugeridas:** AMU-005, AMU-008
-- **Criterio de aceptación:** Proxy con HTTPS y renovación automática de certificados; web y API bajo el mismo sitio (`/api`); cabeceras de seguridad y CSP; decisión documentada sobre entorno de staging.
+- **Criterio de aceptación:**
+  - Proxy elegido y documentado, con HTTPS, renovación automática de certificados, redirección HTTP → HTTPS y HSTS.
+  - SPA y API bajo el mismo dominio (`/api`), para cookies `Secure` y `SameSite` sin CORS. Hasta AMU-002 sirve una página estática provisional.
+  - Cabeceras: CSP restrictiva (`frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`.
+  - Límite de tamaño de cuerpo y timeouts también en el proxy.
+  - Verificación externa de TLS (SSL Labs o testssl.sh) sin hallazgos de severidad alta; resultado guardado como evidencia.
+  - Decisión sobre entorno de staging documentada.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ## EP-02 · Identidad y espacios
@@ -706,7 +748,10 @@
 
 - **Épica:** EP-10 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
 - **Dependencias sugeridas:** Ninguna
-- **Criterio de aceptación:** Cuenta de comercio en Wompi solicitada; respuestas documentadas sobre periodicidad anual, eventos de cobro fallido y cancelación, reembolsos, unicidad de referencias y tarjetas de prueba (doc 10).
+- **Criterio de aceptación:**
+  - Solicitud de cuenta de comercio en Wompi enviada; credenciales de sandbox guardadas fuera del repo.
+  - Respuestas documentadas en el doc 10 sobre periodicidad anual, eventos de cobro fallido y cancelación, reembolsos, unicidad de referencias y tarjetas de prueba.
+  - Para cada punto sin respuesta o no soportado: impacto en EP-10 y alternativa registrados en el doc 10.
 - **Verificación / DoD:** pruebas pertinentes ejecutadas, protección de permisos si aplica, documentación actualizada y evidencia en issue/PR.
 
 ## EP-11 · Consola, soporte y exportación

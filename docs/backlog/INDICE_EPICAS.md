@@ -17,4 +17,4 @@ Las secciones de cada épica están en [`BACKLOG_COMPLETO.md`](BACKLOG_COMPLETO.
 | EP-11 — Consola, soporte y exportación | 11 | 11 | EP-10 |
 | EP-12 — Calidad, seguridad y lanzamiento | 12 | 10 | EP-06 + EP-09 + EP-10 + EP-11 |
 
-**Historias fuera del sprint de su épica** (por dependencia o por la beta individual): AMU-111 (S1, trámite Wompi), AMU-112 y AMU-113 (S3, decisiones antes de EP-04), AMU-115 (S5), AMU-094, AMU-098, AMU-101 y AMU-103 (S6, requisitos de la beta individual), AMU-114 (S7, decisión antes de EP-08).
+**Historias fuera del sprint de su épica** (por dependencia o por la beta individual): AMU-111 (S1, trámite Wompi), AMU-002, AMU-007 y AMU-107 (S3, después de DB-05), AMU-112 y AMU-113 (S3, decisiones antes de EP-04), AMU-115 (S5), AMU-094, AMU-098, AMU-101 y AMU-103 (S6, requisitos de la beta individual), AMU-114 (S7, decisión antes de EP-08).

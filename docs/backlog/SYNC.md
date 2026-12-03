@@ -3,7 +3,7 @@
 Mapeo entre los códigos del plan y las tareas del proyecto Orbit **Amuniva (`AMUNI`)**. Cargado el 2026-12-02 y verificado con el listado de Orbit: 134 tareas (12 épicas, 115 historias, 7 subtareas de Fase 6.2), sin duplicados.
 
 - Estado inicial de todas: Backlog. Prioridad: P0 → high, P1 → medium.
-- Milestone según el sprint sugerido (A S1–S4, B S5–S6, C S7–S9, D S10–S12). Cycles solo para los sprints 1–3, de 22 días: C1 14 dic 2026 – 4 ene 2027, C2 5–26 ene, C3 27 ene – 17 feb (alargados para absorber las fiestas; recreados el 2026-12-03 y tareas reasignadas).
+- Milestone según el sprint sugerido (A S1–S4, B S5–S6, C S7–S9, D S10–S12). Cycles solo para los sprints 1–3, de 22 días: C1 14 dic 2026 – 4 ene 2027, C2 5–26 ene, C3 27 ene – 17 feb (alargados para absorber las fiestas; recreados el 2026-12-03 y tareas reasignadas). AMU-002, AMU-007 y AMU-107 movidas al cycle 3 (dependen de DB-05). Dependencias cargadas como relaciones de Orbit el 2026-12-03: 176 entre historias y subtareas DB, 18 entre épicas y decisiones previas.
 - Las dependencias están como texto `Bloqueada por:` en cada descripción.
 - Antes de crear algo nuevo, buscar aquí y en Orbit por el código (`AMU-xxx`, `DB-xx`) para no duplicar.
 
