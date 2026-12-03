@@ -1,0 +1,86 @@
+# Riesgos, pendientes y política de decisión
+
+## Decisiones de dominio que bloquean épicas
+
+Cada una debe cerrarse con un ADR **antes** de empezar la épica que bloquea. Las abiertas tienen historia propia en el backlog.
+
+| Decisión | ADR | Historia | Bloquea | Estado |
+|---|---|---|---|---|
+| Asientos personales de un gasto compartido y de su reembolso | 021 | — | EP-08, EP-09 | **Resuelto 2026-12-02:** parte propia + Por cobrar/Por pagar (doc 04) |
+| Qué contiene el espacio HOUSEHOLD | 021 | — | EP-07, EP-08 | **Resuelto 2026-12-02:** sin libro mayor en el MVP (doc 04) |
+| Catálogo de monedas al lanzar | 018 | — | — | **Resuelto 2026-12-02:** MVP solo USD |
+| Saldos negativos y sobregiro por tipo de cuenta | 016 | AMU-112 | EP-04 | Abierto (S3). No bloquear tarjetas por regla de caja |
+| Edición de campos no monetarios y efectos de reversiones | nuevo | AMU-113 | EP-04 | Abierto (S3) |
+| Retención, anonimización y borrado de cuenta | nuevo | AMU-115 | Beta individual | Abierto (S5) |
+| Corrección de gasto compartido liquidado | 017 | AMU-114 | EP-08 | Abierto (S7) |
+| Moneda del hogar vs. moneda personal de cada miembro | 022 | — | Expansión regional | No aplica en MVP (todo USD) |
+| Categorías como dimensión, no cuentas del ledger | 023 | — | DB-04 | **Resuelto 2026-12-03:** una cuenta INCOME y una EXPENSE por espacio; categoría en el movimiento (doc 04) |
+| Ruta única de contabilización y saldos materializados | 024 | — | DB-05 | **Resuelto 2026-12-03:** función `post_journal_entry` + `ledger_account_balances` (doc 04); DB-05 lo valida con pruebas concurrentes |
+| Sin RLS en el MVP | 025 | — | — | **Resuelto 2026-12-03:** FKs compuestas + autorización en servicio (doc 03) |
+
+## Pagos con Wompi El Salvador (ADR-009)
+
+Revisión de `https://docs.wompi.sv` (2026-12-02). Lo que **sí** está documentado:
+
+- Autenticación OAuth 2.0 *client credentials* (`id.wompi.sv/connect/token`), token de 1 h; API en `api.wompi.sv`.
+- Enlaces de pago alojados por Wompi (el formulario de tarjeta no pasa por nuestros servidores) y **enlace de pago recurrente mensual** (`/EnlacePagoRecurrente`, día de cobro del mes), con afiliación aceptada manualmente por el cliente.
+- Webhook firmado: header `wompi_hash` = HMAC-SHA256 del body crudo con el API Secret. Wompi recomienda confirmar consultando la transacción por ID (`GET /TransaccionCompra/{id}`).
+- Referencias del comercio: `idExterno` en transacciones e `identificadorEnlaceComercio` en enlaces.
+- Modo desarrollo del negocio para transacciones de prueba; montos en dólares.
+
+Lo que **no** está documentado y hay que confirmar con Wompi antes de AMU-078:
+
+1. **Periodicidad anual.** El recurrente es mensual. Para $66.99/año la alternativa es un pago único con enlace normal que otorga 12 meses, y renovación con un nuevo enlace y aviso previo (sin cobro automático).
+2. **Eventos de suscripción:** cobro mensual fallido, cancelación por parte del cliente y tarjeta vencida. El webhook documentado solo notifica **transacciones exitosas**; un cobro fallido no avisa. Hace falta una conciliación periódica desde el worker (consultar suscripciones y transacciones) para pasar a `PAST_DUE`/período de gracia.
+3. **Reembolsos y anulaciones:** no hay endpoint documentado. La política de reembolsos se gestiona desde el panel o por soporte hasta confirmar.
+4. **Unicidad de `idExterno`/`identificadorEnlaceComercio`:** no se dice si Wompi rechaza duplicados. La idempotencia se garantiza de nuestro lado (por `IdTransaccion` y por nuestro ID de orden).
+5. **Requisitos de comercio:** empresa registrada y cuenta de liquidación (se menciona Banco Agrícola). En el MVP solo se cobra en El Salvador; aceptar tarjetas de otros países se revisa al expandir (Centroamérica, luego México y Sudamérica), y puede requerir otro proveedor por país.
+6. **Tarjetas de prueba:** no se listan; solo CVV `111` simula rechazo (no aplica con 3DS).
+7. **Tokenización:** existe `/Tokenizacion`, pero no se documenta cómo cobrar con el token. No se usará para cobros recurrentes hasta confirmarlo.
+
+Consecuencias para el diseño:
+
+- No manejar datos de tarjeta: usar solo enlaces alojados por Wompi (evita alcance PCI).
+- El estado de la suscripción lo decide nuestro servidor a partir de webhooks verificados **y** conciliación periódica; nunca a partir del redirect del navegador.
+- AMU-079 incluye: verificar `wompi_hash` sobre el body crudo, deduplicar por `IdTransaccion`, confirmar contra la API y procesar en el worker vía outbox.
+- AMU-081 no puede depender de un webhook de fallo; depende de la conciliación.
+
+## Deben cerrarse antes de producción
+
+- **Auth propia:** diseño detallado (doc 05), revisión de seguridad independiente y pruebas de enumeración, fijación de sesión y revocación.
+- **Balance concurrencia:** no basta un trigger diferido intuitivo; exigir pruebas concurrentes y bloqueo/privilegios adecuados.
+- **Moneda:** decidir catálogo habilitado al lanzar, minor_units y misma moneda por espacio; el sistema no hace cambio FX.
+- **Compartidos:** confirmar todos los montos y pagadores bajo aislamiento y locking; evitar cross-space, referencias ajenas y ediciones post-liquidación.
+- **Pagos:** confirmar con Wompi los puntos abiertos de arriba; tratamiento contable/fiscal local.
+- **Operación:** backup externo, recuperación real, observabilidad, seguridad de VPS único.
+- **Performance:** benchmark ids BIGINT/UUIDv7 con índices representativos, no asumir que ID determina rendimiento de consultas.
+- **Frontend:** accesibilidad, ES/EN, UX móvil; Figma es referencia visual no fuente automática de reglas de negocio.
+- **Landing pública y SEO:** una SPA no indexa bien. La página comercial se publica aparte como HTML estático (o prerenderizado) servido por el proxy; la app autenticada no necesita SEO.
+
+## Capacidad: una sola persona desarrolladora
+
+- 12 sprints de dos semanas (~6 meses) para 115 historias es muy ajustado para una persona. Recalibrar tras el milestone A (S4) con la velocidad real. Los cycles 1–3 en Orbit duran 22 días (14 dic 2026 – 17 feb 2027) para absorber las fiestas.
+- Candidatos a recortar o posponer si hace falta: consola como app separada (usar herramientas internas mínimas o la misma web con rol admin al principio), herramienta de soporte (AMU-091), dashboard operativo (AMU-093).
+- No trabajar historias en paralelo; terminar y verificar antes de abrir la siguiente.
+
+## Re-secuenciación (aprobada 2026-12-02)
+
+Estas historias estaban programadas después de la beta individual (S6), pero se necesitan antes de tener datos financieros reales. Ya están movidas en el backlog:
+
+| Historia | Sprint original | Ahora |
+|---|---|---|
+| AMU-098 Respaldos y recuperación | 12 | S6, P0 |
+| AMU-101 Textos legales y privacidad | 12 | S6, P0 |
+| AMU-094 Solicitudes de privacidad y eliminación | 11 | S6, P0, como proceso manual documentado |
+| AMU-103 Monitoreo y alertas | 12 | S6, P0 |
+| AMU-100 Traducciones ES/EN | 12 | **Decidido 2026-12-02:** bilingüe desde el inicio. i18n en AMU-002 y cada historia entrega ES+EN; AMU-100 queda como revisión final de cobertura |
+| Trámite con Wompi (cuenta de comercio, puntos abiertos) | EP-10 | S1 como AMU-111 |
+
+Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional, AMU-106 worker con outbox, AMU-107 contrato OpenAPI y cliente TS, AMU-108 categorías por defecto, AMU-109 editar/archivar cuentas y tarjetas, AMU-110 proxy TLS, dominio, DNS y decisión de staging, AMU-111 alta en Wompi, AMU-112..AMU-115 decisiones de dominio pendientes.
+
+## Reglas de cambio
+
+1. Toda decisión irreversible de esquema o política requiere ADR con motivación, alternativas y consecuencias.
+2. Evitar cambiar el stack aprobado (Go, React + Vite + TanStack, PG18, Docker), salvo argumento verificable y autorización.
+3. Si un modelo histórico contradice una invariante, priorizar la invariante y documentar la corrección.
+4. Si no hay conexión a Orbit, generar propuesta de tareas pero no afirmar que se crearon.

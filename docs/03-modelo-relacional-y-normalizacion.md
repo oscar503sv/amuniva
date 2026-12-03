@@ -1,0 +1,167 @@
+# Modelo relacional, 3FN y plan de migración
+
+## Fuente anterior y estado
+
+Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL histórico: `docs/reference/001_initial_schema_REFERENCE_ONLY.sql` (**no ejecutarlo automáticamente**). Contiene 33 tablas; constituye un **punto de partida para revisión**, no un esquema validado. La revisión del 2026-12-02 (sección «Convenciones del esquema» y defectos 16–24) es obligatoria para DB-03..DB-06.
+
+## Identificadores
+
+- Entidades con identidad pública estable (`users`, `spaces`, `financial_accounts`, `household_invitations`): PK UUIDv7.
+- Alto volumen, relaciones internas (`ledger_accounts`, `journal_entries`, `journal_postings`, allocations, events): PK BIGINT IDENTITY.
+- Operaciones consultables externamente (`journal_entries` cuando sea necesario, `financial_transactions`, `transaction_categories`, `shared_expenses`, `settlements`): PK interna BIGINT + `public_id UUID NOT NULL UNIQUE DEFAULT uuidv7()`; no devolver ID interno a clientes.
+- No duplicar innecesariamente `public_id` en cada tabla de unión o posting.
+
+## Normalización
+
+1. **1FN:** no listas de participantes/importes/categorías en columnas; una fila por participación o pago.
+2. **2FN:** atributos funcionalmente dependientes de clave completa; `budget_allocations(budget_id,category_id)` y `plan_entitlements(plan_id,capability)`.
+3. **3FN lógica:** identidad y datos del usuario separados de membresías y de credenciales; cuenta visible separada de naturaleza contable; detalles de hogar separados de espacio; plan y beneficios separados de suscripción; las operaciones financieras separadas de asientos y partidas; los importes de reparto separados de fondos pagados.
+4. **Redundancia controlada:** `space_id`/`currency_code` copiados en `journal_postings`, y columnas discriminadoras (`space_kind`, `ledger_class`, `account_kind`) copiadas para FKs compuestas. Son inmutables (ver convenciones) y existen solo para que la base de datos garantice la regla de forma declarativa.
+
+## Catálogo del núcleo / claves relevantes
+
+| Tabla | PK | Claves y restricciones críticas |
+|---|---|---|
+| `currencies` | `code CHAR(3)` | minor_units 0..4; seed solo USD (ADR-018); filas usadas no se modifican |
+| `users` | uuidv7 | `email` guardado normalizado (`CHECK (email = lower(email))`) y único; `preferred_locale IN ('es','en')`; `time_zone` IANA (default `America/El_Salvador`); `email_verified_at`; estado ACTIVE/SUSPENDED/CLOSED |
+| `user_credentials` | user_id | hash Argon2id en formato PHC (incluye parámetros); tabla aparte para que ninguna consulta de `users` arrastre el hash |
+| `user_sessions` | bigint | `token_hash bytea UNIQUE` (`octet_length = 32`), `kind` USER/CONSOLE, `expires_at`, `idle_expires_at`, `revoked_at`, `mfa_verified_at` (consola); índice `(user_id) WHERE revoked_at IS NULL` |
+| `user_tokens` | bigint | `purpose` (EMAIL_VERIFY, PASSWORD_RESET), `token_hash bytea UNIQUE`, `expires_at`, `consumed_at`; consumo atómico con `UPDATE … WHERE consumed_at IS NULL AND expires_at > now() RETURNING` |
+| `mfa_totp_factors` | bigint | secreto **cifrado** en aplicación (AES-GCM, `key_id` para rotación), `last_used_step` contra reutilización; códigos de recuperación en tabla aparte, hasheados y de un solo uso |
+| `auth_events` | bigint | append-only: login, fallo, cambio de contraseña, revocación, MFA; sin contraseñas ni tokens |
+| `spaces` | uuidv7 | `kind` PERSONAL/HOUSEHOLD, `currency_code` FK; `UNIQUE (id, kind, currency_code)` para FKs con discriminador; `kind` y `currency_code` inmutables |
+| `households` | space_id | `space_kind = 'HOUSEHOLD'` + FK `(space_id, space_kind) → spaces(id, kind)` (sin trigger) |
+| `space_memberships` | bigint | `UNIQUE(space_id,user_id)`; estados ACTIVE/LEFT/REMOVED (sin INVITED: eso vive en invitaciones); CHECK de coherencia entre estado y `left_at`; al volver a un hogar se reactiva la fila y el historial queda en `space_membership_events` |
+| `space_membership_events` | bigint | append-only: alta, salida, expulsión, cambio de rol, con actor y fecha |
+| `household_invitations` | uuidv7 | `token_hash` único, vencimiento, estado; email normalizado; índice único parcial: una invitación PENDING por `(hogar, email)` |
+| `ledger_accounts` | bigint | `UNIQUE(id,space_id,currency_code)`; `space_kind = 'PERSONAL'` + FK `(space_id, space_kind, currency_code)` → el hogar no puede tener ledger (ADR-021); `class`; `system_key` opcional (`OPENING_EQUITY`, `INCOME`, `EXPENSE`, `HOUSEHOLD_RECEIVABLE`, `HOUSEHOLD_PAYABLE`) con `counterparty_space_id` para las cuentas por hogar; índice único `(space_id, system_key, counterparty_space_id) NULLS NOT DISTINCT` |
+| `ledger_account_balances` | ledger_account_id | saldo materializado actualizado solo por la función de contabilización (doc 04, ADR-024); reconstruible desde postings |
+| `financial_accounts` | uuidv7 | `UNIQUE(ledger_account_id)`; FK `(ledger_account_id, space_id, ledger_class) → ledger_accounts(id, space_id, class)`; CHECK `kind`↔`ledger_class` (CASH/BANK/OTHER_ASSET → ASSET; CREDIT_CARD/OTHER_LIABILITY → LIABILITY); `UNIQUE (id, kind)` |
+| `credit_card_details` | financial_account_id | `account_kind = 'CREDIT_CARD'` + FK `(financial_account_id, account_kind) → financial_accounts(id, kind)` |
+| `transaction_categories` | bigint | `public_id`; `UNIQUE(id,space_id)`; único `(space_id, kind, lower(name))`; parent del mismo espacio y mismo `kind`; dimensión de clasificación, no cuenta contable (ADR-023) |
+| `journal_entries` | bigint | public_id único; FK(space_id,currency_code), tipo, reversión única |
+| `journal_postings` | bigint | FK entrada/ledger mismo espacio y moneda, lado de movimiento válido, importe con tope |
+| `financial_transactions` | bigint | public_id único, entrada única, misma cuenta/espacio, clase de operación, `category_id` del mismo espacio |
+| `shared_expenses` | bigint | public_id único, hogar válido, estado |
+| `shared_expense_allocations` | bigint | miembro/importe, suma al confirmar |
+| `shared_expense_payments` | bigint | pagador/fuente autorizados, suma al confirmar |
+| `settlements` | bigint | participantes del hogar, origen/beneficiario distintos |
+| `settlement_expenses` | composite | misma pertenencia al hogar, no sobreasignar |
+| `settlement_payments` | bigint | transiciones y suma <= liquidación |
+| `idempotency_records` | bigint | `UNIQUE(actor_user_id, operation, idempotency_key)`, `request_hash bytea` (SHA-256), referencia al recurso creado; sin estados IN_PROGRESS/FAILED (doc 04); `expires_at` + purga |
+| `outbox_events` | bigint | `event_id uuid` único para deduplicar en consumidores; `available_at`, `attempts`, `last_error` saneado, `processed_at`; payload solo con IDs |
+
+## ER núcleo simplificado
+
+```mermaid
+erDiagram
+  USERS ||--o{ SPACE_MEMBERSHIPS : belongs_to
+  USERS ||--o| USER_CREDENTIALS : authenticates_with
+  USERS ||--o{ USER_SESSIONS : opens
+  SPACES ||--o{ SPACE_MEMBERSHIPS : has
+  SPACES ||--o{ LEDGER_ACCOUNTS : owns
+  SPACES ||--o{ JOURNAL_ENTRIES : contains
+  LEDGER_ACCOUNTS ||--o{ JOURNAL_POSTINGS : receives
+  LEDGER_ACCOUNTS ||--|| LEDGER_ACCOUNT_BALANCES : summarized_by
+  JOURNAL_ENTRIES ||--|{ JOURNAL_POSTINGS : composed_of
+  JOURNAL_ENTRIES ||--o| FINANCIAL_TRANSACTIONS : describes
+  SPACES ||--o| HOUSEHOLDS : extends
+  HOUSEHOLDS ||--o{ SHARED_EXPENSES : contains
+  SHARED_EXPENSES ||--|{ SHARED_EXPENSE_PAYMENTS : financed_by
+  SHARED_EXPENSES ||--|{ SHARED_EXPENSE_ALLOCATIONS : allocated_to
+  HOUSEHOLDS ||--o{ SETTLEMENTS : holds
+```
+
+## Defectos / huecos detectados en el SQL histórico: resolver ANTES de baseline
+
+1. Trigger diferido de balance puede presentar carreras con inserciones simultáneas sobre un mismo asiento; diseñar **ruta única de publicación**/bloqueo, privilegios insert restringidos y tests concurrentes. No declarar garantía sin probar. Diseño recomendado en doc 04.
+2. Las partidas no deben permitirse en una entrada publicada fuera de su operación atómica; rechazo de inserciones tardías por DB/protocolo. La inmutabilidad de `UPDATE/DELETE` no basta.
+3. El histórico no garantiza todos los estados de membresía **ACTIVE**, solo existencia de membresía; autorización en servicios y constraints/transiciones donde posible.
+4. Falta garantizar que `households` solo apunte a espacios HOUSEHOLD y que un `financial_account` de tarjeta apunte a un ledger `LIABILITY`. Se resuelve de forma declarativa con columnas discriminadoras y FKs compuestas (catálogo), sin triggers.
+5. Un `shared_expense` en estado CONFIRMED puede tener sumas incorrectas si no hay validación transaccional y bloqueo sobre fila padre.
+6. `shared_expense_payments` enlaza al `source_transaction_id` pero la FK sola no prueba titularidad, tipo EXPENSE, o autorización del pagador; verificarlo.
+7. `settlement_expenses` puede conectar hogares distintos: agregar vínculo compuesto o garantía equivalente.
+8. `obligation_occurrences.payment_transaction_id` puede apuntar a otro espacio: proteger con vínculo compuesto o comprobación segura.
+9. Revisión del catálogo moneda: el esquema anuncia una moneda por espacio; definir si `financial_account` puede diferir (MVP: no), y proteger igualdad en todas las rutas. El seed histórico (USD, EUR, JPY) no corresponde al mercado de lanzamiento; MVP: solo USD (ADR-018); el seed inicial carga únicamente USD.
+10. Falta modelo completo del ciclo de vida de sesión/MFA/roles. Con auth propia (ADR-008) se agregan en `0001` las tablas `user_credentials`, `user_sessions`, `user_tokens`, `mfa_totp_factors` y `auth_events` (catálogo).
+11. `journal_entries` no tiene estado DRAFT/POSTED; si solo contiene POSTED, impedir que otros caminos inserten cabeceras sin partidas y establecer control de publicación.
+12. No conceder a rol de runtime privilegios DDL ni `TRUNCATE`; usar rol migración separado y revocar `UPDATE/DELETE` contables.
+13. El orden y alcance de los triggers deben probarse con aislamientos `READ COMMITTED` y `SERIALIZABLE` y con transacciones concurrentes.
+14. `ON DELETE` y retención: nunca hacer cascada destructiva sobre entradas financieras confirmadas.
+15. El esquema anterior es **una sola transacción** con todas las tablas; dividir en migraciones incrementales versionadas y repetibles en BD vacía.
+16. **Funciones ejecutables por `PUBLIC`.** PostgreSQL concede `EXECUTE` a `PUBLIC` por defecto en cada función nueva. Toda función (en especial las `SECURITY DEFINER`) requiere `REVOKE EXECUTE … FROM PUBLIC`, `SET search_path = amuniva, pg_temp` y `GRANT` explícito solo al rol que la usa.
+17. **Contradicción categoría/cuenta contable.** La versión original del doc 04 contabilizaba «Alimentación» como cuenta del ledger, y el SQL tiene además `transaction_categories`. Hay que elegir uno. Recomendación: categorías como dimensión de `financial_transactions` y una sola cuenta EXPENSE/INCOME por espacio (ADR-023, aprobado 2026-12-03). Así renombrar, fusionar o recategorizar no toca el libro inmutable.
+18. **Importes sin tope.** `bigint` admite hasta ~9,2·10¹⁸; un valor basura rompe sumas en Go (`int64`). Agregar `CHECK (amount BETWEEN 1 AND 100000000000000)` (10¹⁴ unidades menores, mil millones de USD) en postings y demás importes, y validar el mismo tope en la API.
+19. **`INVITED` duplicado.** `space_memberships.status = 'INVITED'` repite el estado de `household_invitations`; quitarlo (una sola fuente de verdad).
+20. **Reingreso al hogar imposible.** `UNIQUE(space_id,user_id)` impide una segunda membresía tras salir. Se reactiva la misma fila y el historial va a `space_membership_events`; la unicidad se conserva porque respalda las FKs de asignaciones y pagos.
+21. **Columnas clave mutables.** Nada impide cambiar `spaces.kind`, `spaces.currency_code` o `ledger_accounts.class` en filas aún no referenciadas. Conceder `UPDATE` por columna solo sobre campos editables (`name`, `status`…) y añadir trigger de inmutabilidad como defensa.
+22. **Sin zona horaria del usuario.** Presupuestos, vencimientos y cortes de mes necesitan la zona del usuario; agregar `users.time_zone` (IANA). `effective_date` es fecha local del usuario; `created_at` es `timestamptz`.
+23. **Nombres sin normalizar.** Unicidad de categorías y emails sensible a mayúsculas/espacios; normalizar en Go (trim, NFC, minúsculas en email) y reforzar con CHECK/índices sobre `lower()`.
+24. **FKs sin índice.** PostgreSQL no indexa el lado que referencia; cada FK necesita índice de soporte salvo justificación (lo comprueba DB-10).
+
+## Convenciones del esquema (revisión 2026-12-02)
+
+**Tipos y nombres**
+
+- Tablas en plural `snake_case`; constraints con nombre explícito (`<tabla>_<columnas>_<tipo>`: `_pkey`, `_key`, `_fkey`, `_check`, `_idx`) para que los errores se mapeen a códigos estables en Go.
+- Enumeraciones como `text` + `CHECK (x IN (…))`, no `ENUM` de PostgreSQL: agregar o retirar valores es una migración simple. En Go se modelan como tipos con constantes (overrides de `sqlc`).
+- Texto como `text` + `CHECK (char_length(x) BETWEEN 1 AND n)` y `CHECK (btrim(x) <> '')` en nombres obligatorios.
+- Dinero: `bigint` en unidades menores con tope (defecto 18). Nunca `numeric` para importes almacenados ni `money`.
+- Tiempo: `timestamptz` para instantes; `date` para fechas efectivas locales. `updated_at` lo fija la aplicación en el mismo `UPDATE`.
+- Hashes y tokens: `bytea` con `CHECK (octet_length(x) = 32)`.
+
+**Integridad declarativa antes que triggers**
+
+- Reglas entre tablas con FKs compuestas y columnas discriminadoras (`space_kind`, `ledger_class`, `account_kind`) en lugar de triggers, cuando sea posible: son más baratas, no tienen carreras y PostgreSQL las garantiza bajo concurrencia.
+- Triggers solo para lo que no se expresa con constraints: balance del asiento, inmutabilidad y escrituras tardías.
+- `ON DELETE RESTRICT` (o el default `NO ACTION`) en todo dato financiero o de membresía. `CASCADE` solo en datos efímeros de auth (sesiones, tokens) del propio usuario.
+- Cada FK con índice de soporte; paginación con índices `(scope, effective_date DESC, id DESC)`.
+
+**Acceso desde Go (sqlc + pgx)**
+
+- `sqlc` lee el esquema directamente de `db/migrations` (entiende las anotaciones de goose) y genera con `sql_package: pgx/v5`.
+- Los structs generados por `sqlc` no salen de la capa de repositorio: la API usa DTOs propios. Así nunca se serializa un ID interno BIGINT ni una columna sensible por accidente (sin `emit_json_tags`).
+- Consultas con columnas explícitas (no `SELECT *` en código de dominio) y siempre acotadas por espacio autorizado.
+- `sqlc vet` en CI con reglas mínimas (por ejemplo, prohibir `DELETE`/`UPDATE` sin `WHERE`).
+- Transacciones en la capa de aplicación con `pgx.BeginTxFunc`; reintento acotado ante `40001`/`40P01` solo en operaciones idempotentes.
+
+## Roles y privilegios
+
+| Rol | Login | Uso |
+|---|---|---|
+| `amuniva_owner` | No | Dueño del schema `amuniva` y de todos los objetos. Nadie se conecta como él |
+| `app_migrator` | Sí | Ejecuta goose; hace `SET ROLE amuniva_owner`. Solo en el job de migración |
+| `app_runtime` | Sí | API y worker. Solo DML concedido tabla por tabla; nunca dueño de objetos |
+| `app_readonly` | Sí | Diagnóstico y respaldos lógicos si hacen falta; sin acceso a tablas de auth |
+
+- `REVOKE ALL ON SCHEMA public FROM PUBLIC`; `REVOKE ALL ON DATABASE … FROM PUBLIC`; `app_runtime` solo `USAGE` sobre `amuniva`.
+- Grants **explícitos en cada migración**, sin `ALTER DEFAULT PRIVILEGES` amplios (evita conceder por accidente `UPDATE/DELETE` sobre tablas contables).
+- Tablas contables (`journal_entries`, `journal_postings`, `ledger_account_balances`): `app_runtime` solo `SELECT`; la escritura pasa por la función de contabilización (doc 04).
+- Tablas append-only (`auth_events`, `space_membership_events`, auditoría): `INSERT, SELECT`, sin `UPDATE/DELETE`.
+- `UPDATE` por columna donde aplica (defecto 21). Sin `TRUNCATE`, `REFERENCES` ni `TRIGGER` para runtime. Sin acceso a `goose_db_version`.
+- Límites por rol: `ALTER ROLE app_runtime SET statement_timeout = '5s'`, `lock_timeout = '2s'`, `idle_in_transaction_session_timeout = '15s'`, `search_path = amuniva`. El worker puede usar valores propios en su conexión.
+- Una prueba de integración compara la matriz real de privilegios (`information_schema.role_table_grants`, `routine_privileges`) con la esperada; un grant nuevo sin actualizar la prueba la rompe.
+- **Sin RLS en el MVP** (ADR-025): el aislamiento se garantiza con FKs compuestas por espacio, autorización en el servicio y pruebas negativas. Se reevalúa si aparece acceso a la BD fuera de la API.
+
+## Política de migraciones
+
+- Archivos goose numerados secuencialmente (`00001_…sql`), uno por cambio lógico, con `-- +goose Up` y `-- +goose Down`; funciones entre `-- +goose StatementBegin/End`.
+- **Producción: solo hacia adelante.** El `Down` existe para desarrollo y pruebas (CI ejecuta `up → down a 0 → up` desde base vacía); en producción un error se corrige con una migración nueva. Nunca se editan migraciones ya aplicadas en un entorno compartido.
+- Cada migración fija `SET lock_timeout = '5s'` para no bloquear la app esperando un lock.
+- Índices sobre tablas con datos: `CREATE INDEX CONCURRENTLY` en una migración marcada `-- +goose NO TRANSACTION`.
+- Cambios incompatibles en dos pasos (expandir → desplegar código → contraer). Agregar `NOT NULL` o constraints a tablas grandes con `NOT VALID` y `VALIDATE CONSTRAINT` aparte.
+- Datos de referencia (USD, cuentas de sistema) en migraciones; datos de prueba en scripts separados que nunca corren en producción.
+
+## Migraciones incrementales propuestas
+
+- `0001_core_catalogs_users_spaces`: monedas, usuarios, credenciales, sesiones, tokens, MFA, eventos de auth, espacios, membresías y sus eventos, invitaciones, roles y grants base.
+- `0002_ledger`: ledger accounts, saldos materializados, journal entries, postings, función de contabilización, triggers, índices.
+- `0003_financial_transactions`: financial_accounts, categorías, movimientos y tarjetas (se puede adelantar tabla de cuentas a `0002` según dependencias).
+- `0004_shared_finances`: gastos, pagos, asignaciones y liquidaciones.
+- `0005_planning`: presupuestos, ocurrencias y metas.
+- `0006_commercial_platform`: planes, suscripciones, administración.
+- `0007_operations`: idempotencia, outbox, auditoría. **Idempotencia/outbox mínimos se implementan antes** (DB-06) por dependencia del ledger.
+
+En `backend/db/migrations` escribir el esquema completo como migraciones SQL de goose (tablas, constraints, triggers, grants); el SQL es la fuente de verdad del esquema. En `backend/db/queries` escribir las consultas que `sqlc` convierte en código Go tipado sobre `pgx`. Preferir migraciones aditivas; migraciones destructivas siempre con plan de respaldo y validación.
+
+**Alcance en Fase 6.2:** solo `0001`..`0003` y la parte mínima de `0007` (idempotencia y outbox). `0004`..`0006` se diseñan dentro de sus épicas (ver `09-plan-fase-6-2.md`).

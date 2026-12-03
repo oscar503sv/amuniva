@@ -1,0 +1,71 @@
+# QA, validación y definición de terminado
+
+## Estrategia de testing
+
+- Unit (`go test`): cálculos int64 con desbordamiento, redondeo, asignación de porcentajes/importes, reglas de tipo contable, fechas.
+- Integración PG18 (testcontainers-go): migraciones vacías, FKs compuestas, constraints, triggers diferidos, reversión, idempotencia, carreras de transacción.
+- Seguridad: acceso cruzado por IDs, membresías inactivas, recursos compartidos y salida de hogar.
+- API: DTOs, status codes, headers, paginación, errores y replay.
+- Frontend: Vitest + Testing Library para componentes y lógica de formularios (importes como string, nunca `number`).
+- End-to-end (Playwright): caso individual + hogar, importes y reportes verificables.
+- Operación: backup+restore, rollback de despliegue, migraciones desde versión previa, alerta ante errores.
+
+## Suite mínima financiera
+
+| Código | Caso | Resultado esperado |
+|---|---|---|
+| FIN-001 | Ingreso 500 USD | Activo +500, ingreso +500 |
+| FIN-002 | Egreso 80 USD | Activo -80, gasto +80 |
+| FIN-003 | Transferencia 200 USD | Suma activos conservada, sin ingreso/egreso |
+| FIN-004 | Compra TC 150 USD | Pasivo +150, gasto +150 |
+| FIN-005 | Pago TC 150 USD | Pasivo -150, banco -150, gasto no aumenta |
+| FIN-006 | Partidas desbalanceadas | COMMIT rechazado |
+| FIN-007 | Fallo a mitad de asiento | Rollback completo |
+| FIN-008 | Dos POST simultáneos misma idem | Un asiento |
+| FIN-009 | Misma idem y payload diferente | 409 |
+| FIN-010 | Reversión exacta | Efecto neto neutralizado; historial preservado |
+| FIN-011 | Allocation compartida | Suma == total exacto |
+| FIN-012 | Reembolso | No crea gasto de consumo |
+| FIN-013 | IDOR | No filtra saldo privado |
+| FIN-014 | Operaciones concurrentes | Invariantes contables se sostienen |
+| FIN-015 | Rebuild snapshot | Mismo saldo que ledger |
+| FIN-016 | Corrección tras liquidación | Flujo controlado; no UPDATE silencioso |
+| FIN-017 | Cross-space posting | FK/servicio rechaza |
+| FIN-018 | Cross-currency posting | FK/servicio rechaza |
+| FIN-019 | Insert posterior al posteo | Rechazado |
+| FIN-020 | Miembro LEFT/REMOVED | Acceso revocado |
+
+## Suite mínima de base de datos
+
+Se ejecuta contra PostgreSQL 18 real (testcontainers-go), conectándose como `app_runtime` salvo que se indique otra cosa. Para que sea rápida: migrar una vez una base plantilla y clonar una base por test con `CREATE DATABASE … TEMPLATE`.
+
+| Código | Caso | Resultado esperado |
+|---|---|---|
+| DBT-001 | Migraciones `up → down a 0 → up` desde base vacía | Sin errores; esquema final idéntico (`pg_dump --schema-only`) |
+| DBT-002 | Matriz de privilegios real vs. esperada (tablas y funciones) | Iguales; ninguna función ejecutable por `PUBLIC` |
+| DBT-003 | `app_runtime` intenta `INSERT/UPDATE/DELETE` directo en `journal_entries`/`journal_postings` | Permiso denegado |
+| DBT-004 | `ledger_account` con `space_id` de un hogar | FK rechaza (ADR-021) |
+| DBT-005 | Tarjeta de crédito apuntando a ledger ASSET; `households` sobre espacio PERSONAL | FK/CHECK rechaza |
+| DBT-006 | Carga concurrente de asientos sobre las mismas cuentas | `ledger_account_balances` = `SUM` de postings; sin deadlocks |
+| DBT-007 | Cada FK tiene índice de soporte | Consulta de catálogo sin resultados pendientes (o excepción documentada) |
+| DBT-008 | Token de sesión/correo consumido dos veces en paralelo | Solo un consumo tiene éxito |
+| DBT-009 | Importe fuera de tope (0, negativo, > 10¹⁴) | CHECK rechaza |
+
+## Definition of Done universal
+
+- [ ] Aceptación demostrable de la historia.
+- [ ] Validación de entrada y permisos aplicados en backend (Go).
+- [ ] `go vet` + `golangci-lint` + `go test -race` relevantes ejecutados (y typecheck/lint/tests en frontend si aplica).
+- [ ] Migración goose, `sqlc` regenerado sin diferencias y prueba de base vacía cuando cambia esquema; grants explícitos de cada tabla nueva y matriz de privilegios (DBT-002) actualizada.
+- [ ] Pruebas de concurrencia e idempotencia cuando toca dinero.
+- [ ] Textos de UI, errores y correos disponibles en ES y EN.
+- [ ] Respuestas de error seguras; cero secretos/datos sensibles en logs.
+- [ ] Documentación y ADR actualizados.
+- [ ] Evidencia en comentario de issue/PR (comandos, resultado, limitaciones).
+- [ ] Revisada seguridad de accesos entre espacios.
+
+## Puertas de calidad
+
+**Antes de beta individual:** FIN-001 a 010 y 013-019 verdes, DBT-001 a 009 verdes, sesiones/privacidad demostradas.  
+**Antes de beta hogares:** FIN-011,012,016,020 verdes + ejercicios de salida de hogar.  
+**Antes de lanzamiento:** restauración exitosa, pruebas de carga, cobros/cancelaciones, WCAG 2.2 AA, ES/EN, documentación legal revisada.

@@ -1,0 +1,42 @@
+# Producto, alcance y reglas de negocio — Amuniva
+
+**Propuesta:** «Organiza tu dinero hoy y construye tu futuro, solo o con quienes forman parte de tu vida». B2C; lanzamiento en **El Salvador** y expansión gradual (Centroamérica, luego México y Sudamérica); ES/EN, web responsive móvil primero; identidad Soft Organic (Plus Jakarta Sans, verde `#275E4C`, salvia `#A7CCB1`, marfil `#F6F3EA`, durazno `#E8B6A0`, tinta `#233B32`).
+
+## Experiencias
+
+- **Mi espacio**: único por usuario, privado y permanente; cuentas, ingresos, egresos, transferencias, pasivos, presupuestos, obligaciones y metas.
+- **Nuestro hogar**: optativo; compartir gastos, distribución de responsabilidades, reembolsos y planificación autorizada, **sin** revelar automáticamente cuentas, movimientos ni saldos personales.
+- **Platform Console**: uso exclusivo de Arqora; metadatos operativos, suscripciones, incidencias y soporte; no acceso financiero privado por defecto.
+
+## Free / Plus (hipótesis comercial vigente)
+
+- Free: $0. Plus: **$7.99/mes** o **$66.99/año**.
+- Una suscripción pagada por espacio beneficiario, con titular de facturación separado.
+- Límites propuestos sujetos a prueba/mercado: cuentas activas 3 / ilimitadas; presupuestos 3 / ilimitados; metas 1 / ilimitadas; obligaciones 5 / ilimitadas; hogar 2 / hasta 6 miembros.
+- Transacciones manuales ilimitadas; downgrades no eliminan datos históricos.
+- Proveedor de pagos: **Wompi El Salvador** (cobra en USD). Su enlace recurrente documentado es solo mensual: el plan anual requiere un flujo propio (ver doc 10). Confirmar requisitos de comercio y liquidación **antes de activar monetización**.
+
+## MVP dentro de alcance
+
+Autenticación, espacios personales y hogares, cuentas y saldos registrados, libro mayor, ingreso/gasto/transferencia, tarjetas de crédito y pagos sin gasto duplicado, categorías, presupuestos, obligaciones, metas, actividad y dashboard, gastos compartidos, reparto igual/porcentaje/importes, reembolso externo documentado, exportación, suscripciones, consola mínima, seguridad, privacidad, monitoreo y respaldos.
+
+## Fuera de MVP
+
+Integración bancaria, custodia/movimiento real de dinero, pagos P2P, cambio automático de divisas, múltiples hogares simultáneos, apps nativas, IA, inversiones, hospitalidad/empresas, automatización de importaciones bancarias.
+
+## Reglas de dominio
+
+1. Al crear usuario se provisiona exactamente un espacio PERSONAL. Un hogar es otro espacio y nunca absorbe datos privados.
+2. Un hogar activo por usuario en MVP, sin suponerlo irreversiblemente en el modelo físico.
+3. Cuenta bancaria personal y asiento de pago real permanecen en espacio PERSONAL; un gasto compartido en HOUSEHOLD solo referencia de forma controlada su financiación.
+4. La participación de gasto ≠ el flujo bancario pagado ≠ el saldo a reembolsar. Cada vista y reporte debe distinguirlos.
+5. Compra con TC crea gasto + pasivo; pago de TC reduce pasivo + activo, sin nuevo gasto.
+6. Obligaciones y presupuestos no son movimientos del libro mayor; metas iniciales son progreso declarado.
+7. Una sola moneda por espacio, sin FX automático; el catálogo debe declarar `minor_units`. **MVP: solo USD** (El Salvador está dolarizado); otras monedas se habilitan al expandir a otros países.
+8. Los reportes del hogar jamás suman automáticamente saldos o ingresos privados.
+9. El usuario puede salir de un hogar; revocar acceso no implica borrar inmediatamente hechos históricos compartidos ni impedir exportar lo propio.
+10. Gastos compartidos confirmados y con liquidaciones no se reescriben libremente: definir ajuste/reversión trazable.
+
+## Criterios de éxito del MVP
+
+Integridad de saldos, aislamiento comprobable, recuperación de respaldos, flujos personal/compartido comprensibles, pagos y cancelaciones probados, accesibilidad WCAG 2.2 AA y operación viable en VPS definido.

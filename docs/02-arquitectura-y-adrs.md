@@ -1,0 +1,101 @@
+# Arquitectura y registro de decisiones (ADR)
+
+## Diagrama lógico
+
+```mermaid
+flowchart TB
+  WEB[Web SPA React + Vite] --> PROXY[Proxy TLS + estáticos]
+  CONSOLE[Console SPA React + Vite] --> PROXY
+  PROXY --> API[API Go net/http]
+  API --> PG[(PostgreSQL 18)]
+  API --> OUTBOX[(Outbox transaccional)]
+  WORKER[Worker Go] --> OUTBOX
+  WORKER --> EMAIL[Proveedor correo]
+  WORKER --> BILL[Proveedor pagos]
+  API --> MON[Errores y métricas redactadas]
+```
+
+**Topología inicial:** Docker Compose en VPS 4 vCPU/8 GB. Servicios web, console, api, worker, postgres en contenedores; PG solo red interna. Respaldos fuera del VPS; proxy TLS; monitorización. No confundir Docker con alta disponibilidad. Separación de DB cuando métricas/continuidad lo exijan.
+
+**Mismo sitio para web y API:** el proxy publica la API bajo el mismo dominio que la web (por ejemplo `/api/*`) para que las cookies de sesión sean de primer partido y el control CSRF sea simple. Evitar API en un dominio distinto salvo decisión explícita.
+
+## Código
+
+```text
+backend/                          módulo Go único (go.mod)
+  cmd/api                         binario HTTP
+  cmd/worker                      binario outbox / correos / webhooks
+  internal/identity               usuarios, credenciales, sesiones, MFA
+  internal/spaces                 espacios, membresías, hogares, invitaciones
+  internal/ledger                 cuentas contables, asientos, partidas, reversiones
+  internal/transactions           movimientos visibles, categorías, tarjetas
+  internal/sharedexpenses         gastos compartidos y liquidaciones
+  internal/planning               presupuestos, obligaciones, metas
+  internal/billing                planes, suscripciones, webhooks
+  internal/platform               consola, auditoría administrativa
+  internal/financialrules         cálculos deterministas sin I/O (redondeo, repartos, importes)
+  internal/infra/{db,httpx,auth,config,logging,outbox}
+  db/migrations                   migraciones SQL goose
+  db/queries                      consultas SQL para sqlc
+  sqlc.yaml
+api/openapi.yaml                  contrato HTTP fuente de verdad
+apps/web                          React + Vite + TanStack Router/Query, TypeScript
+apps/console                      React + Vite + TanStack Router/Query, TypeScript
+packages/api-client               cliente TS generado desde api/openapi.yaml
+packages/ui                       sistema visual Amuniva
+packages/design-tokens            tokens visuales
+infrastructure/docker             dockerfiles, compose, backup, runbooks
+```
+
+Los nombres exactos se fijan en DB-01; lo importante son los límites: el dominio no importa paquetes HTTP, `financialrules` no hace I/O y ningún módulo lee tablas de otro módulo sin pasar por su servicio.
+
+## Reglas de capas
+
+`handler (net/http) -> application service -> domain -> repository (sqlc/pgx)`. Validación y autorización en servidor; ningún endpoint permite construir partidas arbitrarias. `transactions` coordina con `ledger` para registrar asientos dentro de la misma transacción `pgx.Tx`. `sharedexpenses` no lee sin autorización cuentas personales. El manejo de transacciones DB vive en la capa de aplicación, no en los handlers.
+
+## Registro ADR
+
+| ADR | Decisión | Estado |
+|---|---|---|
+| 001 | Monolito modular | Aprobado |
+| 002 | API independiente de clientes | Aprobado |
+| 003 | PostgreSQL fuente de verdad | Aprobado |
+| 004 | Libro mayor doble entrada simplificado e inmutable | Aprobado |
+| 005 | Frontend SPA: React + TypeScript + Vite, TanStack Router y TanStack Query, para web y consola; sin SSR (reemplaza Next.js) | Aprobado 2026-12-02 |
+| 006 | Backend en **Go** con `net/http` de la librería estándar (reemplaza Express 5 + TS) | Aprobado 2026-12-02 |
+| 007 | Acceso a datos con `sqlc` + `pgx`; migraciones SQL con `goose` (reemplaza Drizzle) | Aprobado 2026-12-02 |
+| 008 | Autenticación propia en Go: Argon2id, sesiones opacas en PG, cookies, TOTP en consola | Aprobado 2026-12-02; diseño detallado pendiente (ver doc 05) |
+| 009 | Proveedor de pagos: **Wompi El Salvador** (reemplaza a Paddle como candidato). Restricciones conocidas en doc 10 | Aprobado 2026-12-02; integración condicionada a confirmar con Wompi los puntos abiertos |
+| 010 | Docker + Docker Compose | Aprobado |
+| 011 | Worker Go + outbox en PG para MVP, mismo módulo que la API | Aprobado 2026-12-02 |
+| 012 | Consola administrativa separada | Aprobado |
+| 013 | PostgreSQL autogestionado sin Supabase en VPS inicial | Aprobado |
+| 014 | Redis opcional, no requisito inicial | Recomendado |
+| 015 | UUIDv7 público + BIGINT IDENTITY interno de alto volumen | Aprobado |
+| 016 | Manejo de saldo negativo por tipo/cuenta | Pendiente de política |
+| 017 | Corrección de gasto compartido liquidado | Pendiente de especificación |
+| 018 | Moneda inicial y soporte FX | Aprobado 2026-12-02: MVP solo USD (lanzamiento en El Salvador), sin FX; catálogo extensible para la expansión regional |
+| 019 | Contrato HTTP en `api/openapi.yaml`; cliente TS generado (`openapi-typescript`) y consumido con TanStack Query; en Go, handlers con `net/http` y generación opcional de tipos (`oapi-codegen`, modo std-http) | Propuesto |
+| 020 | Representación de dinero en Go: `int64` en unidades menores con aritmética que detecta desbordamiento, string decimal en JSON | Propuesto |
+| 021 | Gasto compartido en el espacio personal: cada persona registra su parte como gasto; lo adelantado es cuenta por cobrar y lo adeudado cuenta por pagar. El hogar no tiene libro mayor en el MVP (doc 04) | Aprobado 2026-12-02 |
+| 022 | Moneda del hogar frente a monedas personales de sus miembros | No aplica en MVP (todo USD); decidir antes de habilitar una segunda moneda |
+| 023 | Categorías como dimensión de `financial_transactions`, no como cuentas del ledger; una cuenta INCOME y una EXPENSE de sistema por espacio. Recategorizar no exige reversión (doc 04) | Aprobado 2026-12-03 |
+| 024 | Contabilización solo por la función `post_journal_entry` (`SECURITY DEFINER`, grants mínimos), validación inmediata del balance y saldos materializados síncronos en `ledger_account_balances` con bloqueo ordenado (doc 04) | Aprobado 2026-12-03; las pruebas concurrentes de DB-05 lo validan y, si fallan, se revisa |
+| 025 | Sin Row Level Security en el MVP: aislamiento por FKs compuestas, autorización en servicio y pruebas negativas; reevaluar si hay acceso a la BD fuera de la API (doc 03) | Aprobado 2026-12-03 |
+
+## Herramientas Go (propuestas, a fijar en DB-01)
+
+- Versión de Go: última estable al iniciar, fijada en `go.mod` (`toolchain`) y en la imagen Docker.
+- Calidad: `gofmt`, `go vet`, `golangci-lint`, `govulncheck`.
+- Pruebas: `go test -race`, `testcontainers-go` con `postgres:18` para integración y concurrencia.
+- Validación de entrada: funciones explícitas por DTO; evaluar `go-playground/validator` solo si reduce código sin ocultar reglas de dinero.
+- Comandos de proyecto: Taskfile o Makefile, compatible con desarrollo en Windows.
+
+## Criterios no funcionales
+
+- Integridad: ninguna entrada contabilizada descuadrada, idempotencia y reversión.
+- Privacidad: verificaciones cruzadas negativas, no exposición en logs/soporte.
+- Recuperación: objetivos preliminares RPO 15 min y RTO 4 h **no garantizados** hasta implantar PITR y ensayarlos.
+- Performance: medir con 1M y 10M partidas antes de optimizaciones como particionamiento.
+- Disponibilidad: VPS único es punto único de falla explícito; no anunciar HA.
+- Evolución: API versionada, migraciones auditadas y despliegues reversibles (sin suponer rollback simple de datos).

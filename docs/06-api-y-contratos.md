@@ -1,0 +1,66 @@
+# API Go y contratos propuestos
+
+Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. **Los endpoints no se consideran implementados.**
+
+## Rutas MVP
+
+| Método | Ruta | Operación |
+|---|---|---|
+| GET | `/spaces` | Espacios autorizados |
+| GET,POST | `/spaces/{spaceId}/accounts` | Listar/crear cuentas |
+| GET | `/spaces/{spaceId}/accounts/{accountId}/balance` | Saldo registrado |
+| POST | `/spaces/{spaceId}/transactions/income` | Ingreso |
+| POST | `/spaces/{spaceId}/transactions/expense` | Gasto |
+| POST | `/spaces/{spaceId}/transactions/transfer` | Transferencia |
+| POST | `/spaces/{spaceId}/transactions/card-payment` | Pago TC |
+| GET | `/spaces/{spaceId}/transactions` | Historial con cursor |
+| POST | `/spaces/{spaceId}/transactions/{publicId}/reversal` | Revertir |
+| GET | `/spaces/{spaceId}/dashboard` | Resumen seguro |
+| POST | `/households/{householdId}/shared-expenses` | Gasto compartido |
+| GET | `/households/{householdId}/shared-expenses` | Listado compartido |
+| POST | `/households/{householdId}/settlements` | Acuerdo de reembolso |
+
+Las rutas de autenticación (registro, login, logout, verificación, recuperación, sesiones) se definen junto con el diseño de auth propia (doc 05, AMU-010..AMU-014).
+
+## Payload de egreso
+
+```http
+POST /api/v1/spaces/{spaceId}/transactions/expense
+Idempotency-Key: 4f20d92e-76a3-4c31-b42d-8be3a4f570b6
+Content-Type: application/json
+```
+
+```json
+{
+  "accountId": "b5e7a1d0-2137-47db-b0e3-a2b59bd0f451",
+  "amount": {"minor":"4500","currency":"USD"},
+  "categoryId": "<public-category-id-defined-by-contract>",
+  "description": "Supermercado",
+  "effectiveDate": "2026-11-16"
+}
+```
+
+`categoryId` es el `public_id` UUIDv7 de la categoría (decidido en la revisión de BD del 2026-12-02, doc 03); el BIGINT interno nunca sale de la API.
+
+Respuesta 201: ID público, `type`, `status`, monto, fecha; sin journal/posting IDs internos. En reintento idem misma clave/payload devolver el mismo resultado según contrato; distinta solicitud con misma clave => 409. El replay vuelve a leer el recurso con la autorización vigente; no se guarda el cuerpo de la respuesta (doc 04).
+
+Los handlers responden con DTOs propios; los structs generados por `sqlc` nunca se serializan directamente.
+
+## Errores
+
+```json
+{"error":{"code":"CURRENCY_MISMATCH","message":"La moneda no coincide.","requestId":"req_123","details":{}}}
+```
+
+Familias: AUTH/RESOURCE_FORBIDDEN/NOT_FOUND; INVALID_AMOUNT/CURRENCY_MISMATCH; IDEMPOTENCY_CONFLICT; UNBALANCED_JOURNAL; CONCURRENT_MODIFICATION; ALLOCATION_MISMATCH; ALREADY_REVERSED. Nunca devolver SQL/stacktrace ni revelar existencia de recurso de otro espacio. En Go, los errores de dominio se mapean a códigos estables en un único punto (no `err.Error()` hacia el cliente).
+
+## Reglas API
+
+- `amount.minor` es string decimal entero, positivo o no negativo según operación, con el mismo tope que la BD (10¹⁴ unidades menores, doc 03). En Go se parsea con `strconv.ParseInt` a `int64` y se rechaza lo que desborde; nunca pasa por `float64`. En el frontend se trata como string o `bigint`, nunca `number`.
+- Decodificación JSON estricta: `DisallowUnknownFields`, límite de tamaño de body (`http.MaxBytesReader`) y validación explícita antes de llegar al dominio.
+- Fechas efectivas `YYYY-MM-DD`; `created_at` ISO UTC; timezone configurable para vencimientos.
+- Historial con paginación por cursor (`effective_date`,`id`) y filtros autorizados.
+- `Idempotency-Key` requerido para POST financiero; hash de payload normalizado vinculado a actor+operación.
+- `public_id` UUIDv7 para transacciones/expenses/settlements; ID BIGINT interno nunca publicado.
+- Timeouts del servidor HTTP configurados (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`) y `context` propagado hasta las queries.
+- `/health/live` sin DB para liveness; `/health/ready` verifica dependencias mínimas con protección adecuada.
