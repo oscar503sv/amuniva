@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -282,10 +283,13 @@ func TestReverseFinancialTransaction(t *testing.T) {
 	if err != nil || !old.CategoryID.Valid {
 		t.Fatalf("original: %v", err)
 	}
+	oldID := scalar[int64](t, runtime,
+		"SELECT id FROM amuniva.financial_transactions WHERE public_id = $1 AND space_id = $2",
+		original.TransactionPublicID, reverse.SpaceID)
 	got, err := q.GetFinancialTransactionByPublicID(t.Context(), dbgen.GetFinancialTransactionByPublicIDParams{
 		SpaceID: reverse.SpaceID, PublicID: result.TransactionPublicID,
 	})
-	if err != nil || got.Kind != "REVERSAL" || got.CategoryID.Valid || got.ReversalOfTransactionID.Int64 != old.ID ||
+	if err != nil || got.Kind != "REVERSAL" || got.CategoryID.Valid || got.ReversalOfTransactionID.Int64 != oldID ||
 		got.PrimaryAccountID != old.PrimaryAccountID || got.AmountMinor != old.AmountMinor {
 		t.Fatalf("movimiento de reversión incorrecto: %v (%v)", got, err)
 	}
@@ -304,6 +308,109 @@ func TestReverseFinancialTransaction(t *testing.T) {
 	assertJournalBalance(t, q, reverse.SpaceID, f.cardLedger, 10, 10)
 	assertJournalBalance(t, q, reverse.SpaceID, f.expenseLedger, 10, 10)
 	assertJournalConsistency(t, q, reverse.SpaceID)
+}
+
+func TestListFinancialTransactionsBySpacePagination(t *testing.T) {
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	q := dbgen.New(runtime)
+	f, other := createMovementFixture(t, runtime), createMovementFixture(t, runtime)
+
+	// Fechas con empates para ejercitar el desempate por id interno sin exponerlo.
+	dates := []time.Time{
+		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
+	}
+	inserted := make([]pgtype.UUID, len(dates))
+	for i, date := range dates {
+		p := f.params
+		p.EffectiveDate = pgtype.Date{Time: date, Valid: true}
+		result, err := q.RecordFinancialTransaction(t.Context(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inserted[i] = result.TransactionPublicID
+	}
+	// Movimientos de otro espacio que el historial no debe revelar.
+	for i := 0; i < 3; i++ {
+		p := other.params
+		p.EffectiveDate = pgtype.Date{Time: dates[len(dates)-1], Valid: true}
+		if _, err := q.RecordFinancialTransaction(t.Context(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Orden esperado: effective_date DESC y, en empate, id DESC (inserción inversa).
+	expected := []pgtype.UUID{
+		inserted[6], inserted[5], inserted[4],
+		inserted[3], inserted[2],
+		inserted[1], inserted[0],
+	}
+	const pageSize int32 = 3
+	params := dbgen.ListFinancialTransactionsBySpaceParams{SpaceID: f.params.SpaceID, PageSize: pageSize}
+	var got []pgtype.UUID
+	for page := 0; ; page++ {
+		if page > len(expected)/int(pageSize)+1 {
+			t.Fatal("la paginación no avanzó")
+		}
+		rows, err := q.ListFinancialTransactionsBySpace(t.Context(), params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			got = append(got, row.PublicID)
+		}
+		if len(rows) < int(pageSize) {
+			break
+		}
+		params.CursorPublicID = rows[len(rows)-1].PublicID
+	}
+	if len(got) != len(expected) {
+		t.Fatalf("filas paginadas = %d, se esperaban %d", len(got), len(expected))
+	}
+	seen := make(map[pgtype.UUID]struct{}, len(got))
+	for i := range expected {
+		if got[i] != expected[i] {
+			t.Fatalf("posición %d = %v, se esperaba %v (sin duplicados ni saltos)", i, got[i], expected[i])
+		}
+		if _, duplicate := seen[got[i]]; duplicate {
+			t.Fatalf("movimiento duplicado en la página: %v", got[i])
+		}
+		seen[got[i]] = struct{}{}
+	}
+
+	// Un cursor del propio espacio devuelve solo movimientos anteriores; el más
+	// antiguo no tiene predecesores.
+	oldest, err := q.ListFinancialTransactionsBySpace(t.Context(), dbgen.ListFinancialTransactionsBySpaceParams{
+		SpaceID: f.params.SpaceID, PageSize: pageSize, CursorPublicID: inserted[0],
+	})
+	if err != nil || len(oldest) != 0 {
+		t.Fatalf("cursor del movimiento más antiguo devolvió %d filas (%v)", len(oldest), err)
+	}
+	// Un cursor de otro espacio no resuelve: cero filas, sin filtrar datos ajenos.
+	crossSpace := otherFirstPublicID(t, q, other.params.SpaceID)
+	empty, err := q.ListFinancialTransactionsBySpace(t.Context(), dbgen.ListFinancialTransactionsBySpaceParams{
+		SpaceID: f.params.SpaceID, PageSize: pageSize, CursorPublicID: crossSpace,
+	})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("cursor de otro espacio devolvió %d filas (%v)", len(empty), err)
+	}
+}
+
+// otherFirstPublicID obtiene el public_id del primer movimiento de un espacio.
+func otherFirstPublicID(t *testing.T, q *dbgen.Queries, space pgtype.UUID) pgtype.UUID {
+	t.Helper()
+	rows, err := q.ListFinancialTransactionsBySpace(t.Context(), dbgen.ListFinancialTransactionsBySpaceParams{
+		SpaceID: space, PageSize: 1,
+	})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("movimiento del otro espacio: %d (%v)", len(rows), err)
+	}
+	return rows[0].PublicID
 }
 
 func TestFinancialTransactionTableConstraints(t *testing.T) {

@@ -185,12 +185,25 @@ erDiagram
 - El runtime lee movimientos, crea y mantiene categorías, reserva idempotencia y completa sus columnas de referencia. En el outbox solo puede insertar tipo, agregado y payload. El worker recibe exclusivamente permisos de ejecución sobre sus funciones acotadas por fila y lote. `app_readonly` carece de acceso a las cuatro tablas nuevas.
 - El `Down` de DB-06 elimina las cuatro tablas y sus datos, conserva el libro mayor y restablece los permisos de DB-05. Usarlo solo en desarrollo y CI. En producción se corrige hacia adelante y se ensaya una restauración en un entorno aislado si hay que recuperar el vínculo entre movimientos y asientos.
 
+## Endurecimiento posterior a DB-10 (00005)
+
+La auditoría DB-10 no encontró hallazgos críticos ni altos. `00005_audit_hardening.sql` aplica en una sola migración aditiva el endurecimiento de los hallazgos H-03..H-06 (H-01 y H-02 son cambios de consultas sqlc, sin esquema):
+
+- **H-03 nombres explícitos.** Renombra con `ALTER TABLE … RENAME CONSTRAINT` las constraints que `00004` dejó con nombre automático: los cuatro CHECK multi-columna de `financial_transactions`, las tres de `outbox_events` y la de `idempotency_records`, además de las cuatro FK truncadas a 63 bytes de `financial_transactions`. El `Down` restaura los nombres originales. No se edita `00004`.
+- **H-04 `joined_at`.** Reemplaza el trigger AM001 de `space_memberships` para añadir `joined_at` a la lista inmutable; el runtime no tiene grant de `UPDATE` sobre esa columna.
+- **H-05 AM001 en identidad/MFA.** Añade AM001 a `user_credentials` (`user_id`, `created_at`), `mfa_totp_factors` (`id`, `user_id`, `secret_ciphertext`, `key_id`, `created_at`) y `mfa_recovery_codes` (`id`, `user_id`, `code_hash`, `created_at`). Quedan mutables exactamente las columnas concedidas al runtime en `00001`: rotar `password_hash`, confirmar/deshabilitar un factor TOTP y marcar `used_at`. AM003 de `mfa_recovery_codes` se conserva y sigue disparándose después de AM001 por orden alfabético del nombre del trigger.
+  **Rotación de la clave de cifrado TOTP:** como `secret_ciphertext` y `key_id` son inmutables, la rotación no es un `UPDATE`. En una sola transacción se deshabilita el factor activo (`disabled_at`) y se inserta una copia del mismo secreto recifrada con la clave nueva, conservando `confirmed_at` y `last_used_step`. El índice único parcial de factores activos obliga a deshabilitar primero. La clave anterior se conserva mientras existan factores históricos cifrados con ella.
+- **H-06 retención.** Índices btree para las purgas por lotes del worker: `auth_events(occurred_at)`, `user_sessions(idle_expires_at)` y `user_tokens(expires_at)`. Como `idle_expires_at <= absolute_expires_at` por CHECK, el índice de inactividad cubre también las sesiones vencidas por tiempo absoluto.
+
+**Consultas.** `GetFinancialTransactionByPublicID` proyecta columnas explícitas sin el `id` BIGINT interno. `ListFinancialTransactionsBySpace` pagina por cursor opaco construido con `public_id`, que resuelve internamente `(effective_date, id)` dentro del mismo espacio y aplica `LIMIT`; el cursor nunca expone un BIGINT y el plan usa `financial_transactions_history_idx` sin ordenar.
+
 ## Migraciones incrementales propuestas
 
 - `00001_core_identity_spaces`: monedas, usuarios, credenciales, sesiones, tokens, MFA, eventos de auth, espacios, membresías y sus eventos, invitaciones, roles y grants base.
 - `00002_ledger_accounts`: cuentas contables y financieras, detalles de tarjeta, saldos, asientos y partidas.
 - `00003_post_journal_entry` añade las funciones de contabilización y reversión, los triggers de protección y la marca local de transacción para el asiento abierto.
 - `00004_financial_transactions` añade categorías, movimientos, idempotencia y outbox.
+- `00005_audit_hardening` renombra constraints automáticas, completa AM001 (membresías, credenciales y MFA) y añade índices de retención (auditoría DB-10).
 - `shared_finances`: gastos, pagos, asignaciones y liquidaciones.
 - `planning`: presupuestos, ocurrencias y metas.
 - `commercial_platform`: planes, suscripciones, administración.
@@ -198,4 +211,4 @@ erDiagram
 
 En `backend/db/migrations` escribir el esquema completo como migraciones SQL de goose (tablas, constraints, triggers, grants); el SQL es la fuente de verdad del esquema. En `backend/db/queries` escribir las consultas que `sqlc` convierte en código Go tipado sobre `pgx`. Preferir migraciones aditivas; migraciones destructivas siempre con plan de respaldo y validación.
 
-**Alcance en Fase 6.2:** migraciones `00001` a `00004`. Las migraciones posteriores se diseñan dentro de sus épicas (ver `09-plan-fase-6-2.md`).
+**Alcance en Fase 6.2:** migraciones `00001` a `00005`. Las migraciones posteriores se diseñan dentro de sus épicas (ver `09-plan-fase-6-2.md`).

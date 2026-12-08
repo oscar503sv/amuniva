@@ -293,6 +293,11 @@ func TestImmutableColumnTriggersCoverAllColumns(t *testing.T) {
 		"amuniva.transaction_categories": {"name", "active"},
 		"amuniva.idempotency_records":    {"resource_type", "resource_public_id", "response_code"},
 		"amuniva.outbox_events":          {"available_at", "attempts", "last_error", "claimed_until", "claim_token", "processed_at", "dead_at"},
+		// H-05: las columnas mutables son exactamente las concedidas por el grant
+		// de UPDATE de app_runtime en 00001.
+		"amuniva.user_credentials":   {"password_hash", "updated_at"},
+		"amuniva.mfa_totp_factors":   {"confirmed_at", "last_used_step", "disabled_at"},
+		"amuniva.mfa_recovery_codes": {"used_at"},
 	} {
 		columns := scalar[[]string](t, owner, `
 			SELECT array_agg(attname::text ORDER BY attname::text COLLATE "C")
