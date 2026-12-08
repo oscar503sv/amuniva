@@ -124,6 +124,20 @@ tasks:
     cmds:
       - bash infrastructure/scripts/test-migrations.sh
 
+  db:synthetic:
+    desc: "Genera datos sintéticos para EXPLAIN SOLO en postgres_test (exige base vacía: db:reset-test + migración)"
+    requires:
+      vars: [DB_TEST_MIGRATE_URL]
+    cmds:
+      - bash infrastructure/scripts/db-synthetic.sh
+
+  db:explain:
+    desc: "EXPLAIN (ANALYZE, BUFFERS) de las consultas principales SOLO en postgres_test (requiere db:synthetic)"
+    requires:
+      vars: [DB_TEST_MIGRATE_URL]
+    cmds:
+      - bash infrastructure/scripts/db-explain.sh
+
   db:create:
     desc: "Crea una migración SQL goose secuencial (uso: task db:create -- nombre)"
     dir: backend

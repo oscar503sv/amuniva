@@ -51,6 +51,7 @@
 - Ejecutar la suite DBT-001..009 completa; revisar `EXPLAIN` de las consultas principales (historial paginado, saldo, listado de cuentas) con datos sintéticos.
 - No prometer QA de producción sin resultados y revisión.
 - **DoD:** reporte con comandos, salida, problemas abiertos y checklist en `08-calidad-y-pruebas.md`.
+- **Cierre 2026-12-08:** informe en `12-auditoria-esquema-nucleo.md` (checklist en doc 08). DBT-007 quedó automatizado; herramientas de datos sintéticos y EXPLAIN en `infrastructure/scripts/db-synthetic.*` y `db-explain.*` (tareas `task db:synthetic` / `task db:explain`, solo `postgres_test`).
 
 ## Trabajo movido fuera de Fase 6.2
 

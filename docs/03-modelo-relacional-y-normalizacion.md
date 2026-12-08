@@ -22,7 +22,7 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 
 | Tabla | PK | Claves y restricciones críticas |
 |---|---|---|
-| `currencies` | `code CHAR(3)` | minor_units 0..4; seed solo USD (ADR-018); filas usadas no se modifican |
+| `currencies` | `code CHAR(3)` | minor_units 0..4; el seed carga USD (producto solo USD, ADR-018) más GTQ/MXN/HNL como reserva regional (decisión DB-04); filas usadas no se modifican (política; ver H-08 del informe DB-10) |
 | `users` | uuidv7 | `email` guardado normalizado (`CHECK (email = lower(btrim(email)))`) y único; `preferred_locale IN ('es','en')`; `time_zone` IANA (default `America/El_Salvador`); `email_verified_at`; estado ACTIVE/SUSPENDED/CLOSED |
 | `user_credentials` | user_id | hash Argon2id en formato PHC (incluye parámetros); tabla aparte para que ninguna consulta de `users` arrastre el hash |
 | `user_sessions` | bigint | `token_hash bytea UNIQUE` (`octet_length = 32`), `kind` USER/CONSOLE, `absolute_expires_at`, `idle_expires_at`, `revoked_at`, `mfa_verified_at` (consola); índice `(user_id) WHERE revoked_at IS NULL` |
