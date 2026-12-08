@@ -139,7 +139,7 @@ erDiagram
 - Tablas contables (`journal_entries`, `journal_postings`, `ledger_account_balances`): `app_runtime` solo `SELECT`; la escritura pasa por la función de contabilización (doc 04).
 - Tablas append-only (`auth_events`, `space_membership_events`, auditoría): `INSERT, SELECT`, sin `UPDATE/DELETE`.
 - `UPDATE` por columna donde aplica (defecto 21). Sin `TRUNCATE`, `REFERENCES` ni `TRIGGER` para runtime. Sin acceso a `goose_db_version`.
-- Límites por rol: `ALTER ROLE app_runtime SET statement_timeout = '5s'`, `lock_timeout = '2s'`, `idle_in_transaction_session_timeout = '15s'`, `search_path = amuniva`. El worker puede usar valores propios en su conexión.
+- Límites por rol (valores por defecto de sesión; no impiden que una sesión comprometida los cambie): `ALTER ROLE app_runtime SET statement_timeout = '5s'`, `lock_timeout = '2s'`, `idle_in_transaction_session_timeout = '15s'`, `search_path = amuniva`. El worker puede usar valores propios en su conexión.
 - Una prueba de integración compara la matriz real de privilegios (`information_schema.role_table_grants`, `routine_privileges`) con la esperada; un grant nuevo sin actualizar la prueba la rompe.
 - **Sin RLS en el MVP** (ADR-025): el aislamiento se garantiza con FKs compuestas por espacio, autorización en el servicio y pruebas negativas. Se reevalúa si aparece acceso a la BD fuera de la API.
 
