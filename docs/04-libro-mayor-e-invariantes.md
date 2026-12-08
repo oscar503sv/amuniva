@@ -14,7 +14,7 @@
 
 ## Partidas canónicas (USD)
 
-La categoría (Alimentación, Transporte…) es un atributo de `financial_transactions`, no una cuenta del ledger: cada espacio personal tiene una cuenta `INCOME` y una `EXPENSE` de sistema (ADR-023). Los reportes por categoría unen postings con movimientos.
+La categoría (Alimentación, Transporte…) es un atributo de `financial_transactions`. Cada espacio personal tiene tres cuentas de sistema: `OPENING_EQUITY` (clase `EQUITY`), `INCOME` y `EXPENSE`. La enmienda del ADR-023 del 2026-12-08 añadió `OPENING_EQUITY` a las dos cuentas aprobadas el 2026-12-03. Los reportes por categoría unen postings con movimientos.
 
 | Operación | Débito | Crédito | Nuevo gasto de consumo |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Reglas:
 1. **Nunca se escriben asientos en el espacio de otra persona.** Los asientos de Luis se crean solo cuando Luis acepta su parte; hasta entonces, solo existe la cuenta por cobrar de Ana y la obligación compartida en el hogar.
 2. Con `settlement_policy = NO_REIMBURSEMENT`, quien paga registra el total como gasto propio (Gasto 120 / Banco 120), sin cuenta por cobrar.
 3. Una deuda perdonada se registra con un asiento trazable que pasa la cuenta por cobrar a gasto (Gasto / Por cobrar), y simétricamente en quien debía si ya había aceptado su parte.
-4. Las cuentas **Por cobrar (hogar)** (ASSET) y **Por pagar (hogar)** (LIABILITY) se provisionan automáticamente en el espacio personal, una por hogar, al confirmar el primer gasto que las necesite. Son cuentas de sistema (`system_key` `HOUSEHOLD_RECEIVABLE`/`HOUSEHOLD_PAYABLE` con `counterparty_space_id` = hogar), únicas por espacio y hogar; la creación concurrente se resuelve con `INSERT … ON CONFLICT DO NOTHING` y lectura posterior.
+4. Las cuentas **Por cobrar (hogar)** (ASSET) y **Por pagar (hogar)** (LIABILITY) se provisionan automáticamente en el espacio personal, una por hogar, al confirmar el primer gasto que las necesite. DB-04 modela las claves `HOUSEHOLD_RECEIVABLE` y `HOUSEHOLD_PAYABLE` y valida que `counterparty_space_id` apunte a un hogar. El índice único incluye la contraparte, de modo que admite una cuenta de cada clave por hogar. La creación concurrente se resolverá con `INSERT … ON CONFLICT DO NOTHING` y lectura posterior.
 5. Reembolsos y pagos de liquidación nunca crean ingreso ni gasto de consumo (regla 9, FIN-012): solo mueven Banco contra Por cobrar/Por pagar.
 6. La API del hogar muestra participaciones y saldos entre miembros, nunca los asientos personales ni la cuenta bancaria de origen.
 
