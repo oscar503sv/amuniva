@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
+)
+
+type databasePool interface {
+	Ping(context.Context) error
+	Close()
+}
+
+func main() {
+	if err := start(); err != nil {
+		slog.Error("api stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func start() error {
+	cfg, err := config.LoadAPI(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+
+	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil || poolConfig.ConnConfig.User != "app_runtime" {
+		return errors.New("DB_RUNTIME_URL is not a valid connection URL for app_runtime")
+	}
+	poolConfig.ConnConfig.ConnectTimeout = cfg.DBConnectTimeout
+
+	if err := run(ctx, cfg, logger, func(ctx context.Context) (databasePool, error) {
+		return pgxpool.NewWithConfig(ctx, poolConfig)
+	}); err != nil {
+		return err
+	}
+	logger.Info("api stopped")
+	return nil
+}
+
+func run(ctx context.Context, cfg config.API, logger *slog.Logger, openPool func(context.Context) (databasePool, error)) error {
+	connectCtx, cancel := context.WithTimeout(ctx, cfg.DBConnectTimeout)
+	defer cancel()
+	pool, err := openPool(connectCtx)
+	if err != nil {
+		return errors.New("could not initialize the database pool from DB_RUNTIME_URL")
+	}
+	defer pool.Close()
+	err = pool.Ping(connectCtx)
+	cancel()
+	if err != nil {
+		return errors.New("database connection check failed for DB_RUNTIME_URL")
+	}
+
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Addr)
+	if err != nil {
+		return errors.New("could not listen on API_LISTEN_ADDR")
+	}
+
+	logger.Info("api listening", "addr", listener.Addr().String())
+
+	requestCtx, cancelRequests := context.WithCancel(context.Background())
+	defer cancelRequests()
+	server := newServer(cfg, logger)
+	server.BaseContext = func(net.Listener) context.Context { return requestCtx }
+	return serve(ctx, server, listener, cfg.ShutdownTimeout)
+}
+
+func newServer(cfg config.API, logger *slog.Logger) *http.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return &http.Server{
+		Addr: cfg.Addr, Handler: httpx.Handler(mux, logger, cfg.MaxBodyBytes),
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout, ReadTimeout: cfg.ReadTimeout,
+		WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout,
+		MaxHeaderBytes: 32 << 10,
+		// net/http errors may contain request data or raw panic values.
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
+}
+
+func serve(ctx context.Context, server *http.Server, listener net.Listener, timeout time.Duration) error {
+	result := make(chan error, 1)
+	go func() { result <- server.Serve(listener) }()
+	select {
+	case err := <-result:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return errors.New("HTTP server stopped unexpectedly")
+		}
+		return nil
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			_ = server.Close()
+			return errors.New("HTTP shutdown did not complete within API_SHUTDOWN_TIMEOUT")
+		}
+		if err := <-result; !errors.Is(err, http.ErrServerClosed) {
+			return errors.New("HTTP server stopped unexpectedly")
+		}
+		return nil
+	}
+}

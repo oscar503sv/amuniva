@@ -21,6 +21,14 @@ tasks:
       - task --list
     silent: true
 
+  run:api:
+    desc: Arranca la API local con DB_RUNTIME_URL
+    dir: backend
+    env:
+      DB_RUNTIME_URL: "{{.DB_RUNTIME_URL}}"
+    cmds:
+      - go run ./cmd/api
+
   build:
     desc: Compila todos los paquetes del backend
     dir: backend
