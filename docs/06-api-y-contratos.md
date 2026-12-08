@@ -54,6 +54,20 @@ Los handlers responden con DTOs propios; los structs generados por `sqlc` nunca 
 
 Familias: AUTH/RESOURCE_FORBIDDEN/NOT_FOUND; INVALID_AMOUNT/CURRENCY_MISMATCH; IDEMPOTENCY_CONFLICT; UNBALANCED_JOURNAL; CONCURRENT_MODIFICATION; ALLOCATION_MISMATCH; ALREADY_REVERSED. Nunca devolver SQL/stacktrace ni revelar existencia de recurso de otro espacio. En Go, los errores de dominio se mapean a códigos estables en un único punto (no `err.Error()` hacia el cliente).
 
+| Estado HTTP | Código |
+|---|---|
+| 400 | `INVALID_REQUEST` |
+| 404 | `NOT_FOUND` |
+| 405 | `METHOD_NOT_ALLOWED` |
+| 413 | `PAYLOAD_TOO_LARGE` |
+| 500 | `INTERNAL_ERROR` |
+
+Los errores incluyen `Content-Type: application/json; charset=utf-8` y
+`X-Content-Type-Options: nosniff`. El 405 conserva el encabezado `Allow`.
+La API devuelve `X-Request-ID` y lo copia a `error.requestId`. Acepta un
+único ID de entrada de 1 a 64 caracteres ASCII, con primera letra o dígito
+y el resto entre letras, dígitos, guiones y guiones bajos.
+
 ## Reglas API
 
 - `amount.minor` es string decimal entero, positivo o no negativo según operación, con el mismo tope que la BD (10¹⁴ unidades menores, doc 03). En Go se parsea con `strconv.ParseInt` a `int64` y se rechaza lo que desborde; nunca pasa por `float64`. En el frontend se trata como string o `bigint`, nunca `number`.

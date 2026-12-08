@@ -31,6 +31,22 @@ Implementado en `compose.yaml` e `infrastructure/docker/postgres/`:
 - **Actualización local a DB-06:** genera `APP_WORKER_PASSWORD` y añade `DB_WORKER_URL` y `DB_TEST_WORKER_URL` al `.env` existente. Recrea solo los volúmenes locales desechables después de verificar que puedes perder sus datos. Si conservas el volumen, aprovisiona `app_worker` con los mismos privilegios y parámetros del script de inicio antes de aplicar `00004`.
 - **Pendiente de mantenimiento:** el digest de la imagen se actualiza a mano (sin Dependabot/Renovate todavía) y las credenciales de dev y test comparten `.env`.
 
+## API local (AMU-003)
+
+Con PostgreSQL local iniciado, `task run:api` carga `DB_RUNTIME_URL` para
+`app_runtime` y las variables opcionales `API_*` con los valores de
+`.env.example`. La API comprueba la conexión al arrancar. La ruta provisional
+`GET /api/v1/ping` devuelve 204. El servidor limita las cabeceras a 32 KiB
+y aplica un límite de cuerpo configurable, con 1 MiB por defecto y un máximo de
+8 MiB. La API lee el cuerpo completo antes de ejecutar el handler para poder
+responder con 413 incluso si la solicitud llega por fragmentos. Presupuesta
+`solicitudes concurrentes × API_MAX_BODY_BYTES` para los cuerpos, más la
+sobrecarga de memoria del proceso. Mantén el límite bajo. El control global de
+concurrencia y de tasa queda para el proxy o la historia de rate limiting.
+
+SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
+`API_SHUTDOWN_TIMEOUT` y cierran el pool.
+
 ## Producción
 
 - Proxy HTTPS, certificados, red privada, política de firewall, límites de recursos, logs rotados, healthchecks, watchdog y alertas.

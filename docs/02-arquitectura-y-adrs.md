@@ -37,7 +37,9 @@ backend/                          módulo Go único (go.mod)
   internal/<módulo>               API de servicio del módulo (paquete raíz)
   internal/<módulo>/internal/...  repositorio e internals del dominio; Go prohíbe importarlos
   internal/<módulo>/httpapi       handlers net/http del módulo (transporte)
-  internal/infra/{db,httpx,auth,config,logging,outbox}
+  internal/infra/config           carga y validación de variables de entorno
+  internal/infra/httpx            middleware, errores JSON y registro de acceso HTTP
+  internal/infra/{db,auth,logging,outbox}
   db/migrations                   migraciones SQL goose
   db/queries                      consultas SQL para sqlc
   sqlc.yaml
