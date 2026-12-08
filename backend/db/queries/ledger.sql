@@ -62,3 +62,6 @@ GROUP BY a.id, b.debit_total_minor, b.credit_total_minor
 HAVING b.debit_total_minor IS DISTINCT FROM coalesce(sum(p.debit_minor), 0)
     OR b.credit_total_minor IS DISTINCT FROM coalesce(sum(p.credit_minor), 0)
 ORDER BY a.id;
+
+-- name: CIDemoDrift :one
+SELECT 1 AS demo;
