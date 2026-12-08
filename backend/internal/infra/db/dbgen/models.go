@@ -15,10 +15,32 @@ type AmunivaAuthEvent struct {
 	OccurredAt pgtype.Timestamptz
 }
 
+type AmunivaCreditCardDetail struct {
+	FinancialAccountID pgtype.UUID
+	AccountKind        string
+	CreditLimitMinor   pgtype.Int8
+	StatementDay       pgtype.Int2
+	DueDay             pgtype.Int2
+}
+
 type AmunivaCurrency struct {
 	Code       string
 	MinorUnits int16
 	Name       string
+}
+
+type AmunivaFinancialAccount struct {
+	ID                pgtype.UUID
+	SpaceID           pgtype.UUID
+	CurrencyCode      string
+	LedgerAccountID   int64
+	LedgerClass       string
+	Name              string
+	Kind              string
+	Status            string
+	IncludeInOverview bool
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
 }
 
 type AmunivaHousehold struct {
@@ -38,6 +60,53 @@ type AmunivaHouseholdInvitation struct {
 	CreatedAt        pgtype.Timestamptz
 	ExpiresAt        pgtype.Timestamptz
 	RespondedAt      pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+type AmunivaJournalEntry struct {
+	ID              int64
+	PublicID        pgtype.UUID
+	SpaceID         pgtype.UUID
+	SpaceKind       string
+	CurrencyCode    string
+	Kind            string
+	EffectiveDate   pgtype.Date
+	ReversalOfID    pgtype.Int8
+	CreatedByUserID pgtype.UUID
+	CreatedAt       pgtype.Timestamptz
+}
+
+type AmunivaJournalPosting struct {
+	ID              int64
+	JournalEntryID  int64
+	LedgerAccountID int64
+	SpaceID         pgtype.UUID
+	CurrencyCode    string
+	DebitMinor      int64
+	CreditMinor     int64
+	CreatedAt       pgtype.Timestamptz
+}
+
+type AmunivaLedgerAccount struct {
+	ID                    int64
+	SpaceID               pgtype.UUID
+	SpaceKind             string
+	CurrencyCode          string
+	Name                  string
+	Class                 string
+	SystemKey             pgtype.Text
+	CounterpartySpaceID   pgtype.UUID
+	CounterpartySpaceKind string
+	Status                string
+	CreatedAt             pgtype.Timestamptz
+}
+
+type AmunivaLedgerAccountBalance struct {
+	LedgerAccountID  int64
+	SpaceID          pgtype.UUID
+	CurrencyCode     string
+	DebitTotalMinor  int64
+	CreditTotalMinor int64
 	UpdatedAt        pgtype.Timestamptz
 }
 

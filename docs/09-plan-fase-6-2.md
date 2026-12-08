@@ -29,7 +29,7 @@
 - **DoD:** creación en BD vacía + tests uno-por-usuario / tipo HOUSEHOLD / acceso no inferido / consumo único de token en paralelo (DBT-008); queries sqlc generadas y compilando.
 
 ### DB-04 — Ledger y cuentas · subtarea de AMU-018
-- Aplica ADR-023 (aprobado 2026-12-03): categorías como dimensión, una cuenta INCOME y una EXPENSE de sistema por espacio.
+- Aplica ADR-023 (aprobado 2026-12-03 y enmendado 2026-12-08): categorías como dimensión y tres cuentas de sistema por espacio personal.
 - `ledger_accounts` (solo espacios PERSONAL por FK con discriminador, cuentas de sistema con `system_key`), `ledger_account_balances`, `financial_accounts`, `credit_card_details`, `journal_entries`, `journal_postings`.
 - BIGINT interno, UUIDv7 público solo cuando corresponda; importes bigint con tope 10¹⁴ y referencias estrictas espacio+moneda; tarjeta de crédito siempre apunta a ledger `LIABILITY` (FK por clase, no trigger).
 - Provisión de cuentas de sistema (Patrimonio de apertura, Ingresos, Gastos) al crear el espacio personal.

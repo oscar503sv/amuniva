@@ -35,12 +35,12 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `space_memberships` | bigint | `UNIQUE(space_id,user_id)`; estados ACTIVE/LEFT/REMOVED (sin INVITED: eso vive en invitaciones); CHECK de coherencia entre estado y `left_at`; al volver a un hogar se reactiva la fila y el historial queda en `space_membership_events` |
 | `space_membership_events` | bigint | append-only: alta, salida, expulsión, cambio de rol, con actor y fecha |
 | `household_invitations` | uuidv7 | `token_hash` único, vencimiento, estado; email normalizado; índice único parcial: una invitación PENDING por `(hogar, email)` |
-| `ledger_accounts` | bigint | `UNIQUE(id,space_id,currency_code)`; `space_kind = 'PERSONAL'` + FK `(space_id, space_kind, currency_code)` → el hogar no puede tener ledger (ADR-021); `class`; `system_key` opcional (`OPENING_EQUITY`, `INCOME`, `EXPENSE`, `HOUSEHOLD_RECEIVABLE`, `HOUSEHOLD_PAYABLE`) con `counterparty_space_id` para las cuentas por hogar; índice único `(space_id, system_key, counterparty_space_id) NULLS NOT DISTINCT` |
-| `ledger_account_balances` | ledger_account_id | saldo materializado actualizado solo por la función de contabilización (doc 04, ADR-024); reconstruible desde postings |
-| `financial_accounts` | uuidv7 | `UNIQUE(ledger_account_id)`; FK `(ledger_account_id, space_id, ledger_class) → ledger_accounts(id, space_id, class)`; CHECK `kind`↔`ledger_class` (CASH/BANK/OTHER_ASSET → ASSET; CREDIT_CARD/OTHER_LIABILITY → LIABILITY); `UNIQUE (id, kind)` |
+| `ledger_accounts` | bigint | `UNIQUE(id,space_id,currency_code)`; `space_kind = 'PERSONAL'` + FK `(space_id, space_kind, currency_code)` → el hogar no puede tener ledger (ADR-021); `class`; `system_key` opcional (`OPENING_EQUITY`, `INCOME`, `EXPENSE`, `HOUSEHOLD_RECEIVABLE`, `HOUSEHOLD_PAYABLE`) con `counterparty_space_id` para las cuentas por hogar; índice único parcial `(space_id, system_key, counterparty_space_id) NULLS NOT DISTINCT WHERE system_key IS NOT NULL` (una cuenta de sistema por clave; las `HOUSEHOLD_*`, una por hogar contraparte) |
+| `ledger_account_balances` | ledger_account_id | saldo materializado inicializado en cero al crear la cuenta; DB-05 incorpora su actualización al contabilizar (ADR-024) |
+| `financial_accounts` | uuidv7 | `UNIQUE(ledger_account_id)`; FK `(ledger_account_id, space_id, currency_code, ledger_class) → ledger_accounts(id, space_id, currency_code, class)`; CHECK `kind`↔`ledger_class` (CASH/BANK/OTHER_ASSET → ASSET; CREDIT_CARD/OTHER_LIABILITY → LIABILITY); `UNIQUE (id, kind)` |
 | `credit_card_details` | financial_account_id | `account_kind = 'CREDIT_CARD'` + FK `(financial_account_id, account_kind) → financial_accounts(id, kind)` |
 | `transaction_categories` | bigint | `public_id`; `UNIQUE(id,space_id)`; único `(space_id, kind, lower(name))`; parent del mismo espacio y mismo `kind`; dimensión de clasificación, no cuenta contable (ADR-023) |
-| `journal_entries` | bigint | public_id único; FK(space_id,currency_code), tipo, reversión única |
+| `journal_entries` | bigint | `public_id` UUIDv7 único; FK `(space_id, space_kind, currency_code)` para espacios personales y reversión única del mismo espacio y moneda |
 | `journal_postings` | bigint | FK entrada/ledger mismo espacio y moneda, lado de movimiento válido, importe con tope |
 | `financial_transactions` | bigint | public_id único, entrada única, misma cuenta/espacio, clase de operación, `category_id` del mismo espacio |
 | `shared_expenses` | bigint | public_id único, hogar válido, estado |
@@ -164,11 +164,24 @@ erDiagram
 - Los roles reciben grants explícitos. `app_runtime` solo actualiza las columnas concedidas. Los triggers protegen las columnas inmutables (`AM001`), los eventos append-only (`AM002`) y las marcas definitivas (`AM003`). Sus funciones son `SECURITY INVOKER` con `search_path` fijo. Los roles de aplicación y `PUBLIC` carecen de `EXECUTE`. `app_readonly` tiene `SELECT` únicamente en monedas, espacios, hogares, membresías y eventos de membresía. El runtime inserta valores de identidad por defecto sin grants sobre las secuencias.
 - Las consultas sqlc proyectan columnas explícitas, aíslan el hash de contraseña en la consulta de credenciales, distinguen la clase de sesión, consumen tokens en un solo `UPDATE … RETURNING` y listan espacios mediante membresías `ACTIVE`. Los permisos por actor y operación corresponden a los servicios (ADR-025).
 
+## Decisiones DB-04 (aprobadas por el titular 2026-12-08)
+
+- `00002_ledger_accounts.sql` crea las seis tablas de cuentas, saldos y asientos. Las cuentas financieras usan UUIDv7. El ledger, los asientos y las partidas usan `BIGINT GENERATED ALWAYS AS IDENTITY`. Los asientos también tienen un `public_id` UUIDv7. En desarrollo y CI, el `Down` elimina las tablas, el trigger con su función y exactamente las monedas añadidas por DB-04. En producción se corrige con otra migración hacia adelante y se ensaya la restauración en un entorno aislado.
+- En la transacción de alta de usuario, espacio personal y membresía `OWNER`, la aplicación llama a `ProvisionSystemLedgerAccounts` para crear `OPENING_EQUITY` (clase `EQUITY`), `INCOME` y `EXPENSE` con la moneda del espacio. El índice único parcial `(space_id, system_key, counterparty_space_id) NULLS NOT DISTINCT` y `ON CONFLICT DO NOTHING` permiten reintentar el aprovisionamiento. La consulta solo opera sobre espacios personales.
+- El catálogo añade GTQ (Quetzal), MXN (Mexican Peso) y HNL (Lempira), todas con dos unidades decimales. El producto continúa ofreciendo solo USD (ADR-018).
+- Las FKs compuestas restringen las cuentas contables y los asientos a espacios personales. Las cuentas financieras comparten espacio, moneda y clase con su cuenta contable. Los detalles de tarjeta requieren una cuenta financiera `CREDIT_CARD`. Las partidas comparten espacio y moneda con la cuenta y el asiento. Todas las FKs usan `ON DELETE RESTRICT` y cuentan con índices de soporte. Las claves `HOUSEHOLD_RECEIVABLE` (ASSET) y `HOUSEHOLD_PAYABLE` (LIABILITY) requieren una contraparte de tipo `HOUSEHOLD` y su provisión queda para una fase posterior; el índice ya admite una de cada clave por hogar contraparte.
+- Las cuentas de sistema no se pueden archivar (`CHECK (system_key IS NULL OR status = 'ACTIVE')`).
+- `journal_entries.created_by_user_id` debe ser el titular del espacio personal (FK compuesta a `spaces(id, personal_owner_user_id)`). Cuando la acción de otra persona origine un asiento en un espacio ajeno (p. ej. una deuda perdonada, doc 04), el asiento se atribuye al titular y el actor queda registrado en la operación del hogar.
+- AM001 protege todas las columnas de `journal_entries` y `journal_postings`, incluidos los importes. Cualquier columna que DB-05 añada debe sumarse a la lista del trigger.
+- Un trigger `AFTER INSERT` crea el saldo cero de cada cuenta. Su función pertenece a `amuniva_owner`, usa `SECURITY DEFINER` con `search_path = pg_catalog, pg_temp` y revoca `EXECUTE` a `PUBLIC`. Los triggers estructurales reutilizan `AM001`.
+- El runtime tiene `SELECT` en las seis tablas. Puede insertar cuentas contables, cuentas financieras y detalles de tarjeta, y actualizar únicamente las columnas de configuración concedidas. Asientos, partidas y saldos tienen acceso de solo lectura. `app_readonly` carece de grants sobre las seis tablas. Las lecturas sqlc filtran por espacio y la autorización del actor corresponde al servicio.
+- Cada partida tiene un único lado positivo entre 1 y 10¹⁴ unidades menores. El límite de crédito admite `NULL` o un importe de 0 a 10¹⁴. Los totales acumulados se almacenan como `BIGINT` y su aritmética se valida en DB-05. La cabecera se crea sin columna de estado. DB-05 define la publicación, la validación del balance y la ruta de escritura.
+
 ## Migraciones incrementales propuestas
 
 - `00001_core_identity_spaces`: monedas, usuarios, credenciales, sesiones, tokens, MFA, eventos de auth, espacios, membresías y sus eventos, invitaciones, roles y grants base.
-- `0002_ledger`: ledger accounts, saldos materializados, journal entries, postings, función de contabilización, triggers, índices.
-- `0003_financial_transactions`: financial_accounts, categorías, movimientos y tarjetas (se puede adelantar tabla de cuentas a `0002` según dependencias).
+- `00002_ledger_accounts`: cuentas contables y financieras, detalles de tarjeta, saldos, asientos y partidas.
+- DB-05 añade la función de contabilización y sus garantías. DB-06 añade categorías, movimientos, idempotencia y outbox.
 - `0004_shared_finances`: gastos, pagos, asignaciones y liquidaciones.
 - `0005_planning`: presupuestos, ocurrencias y metas.
 - `0006_commercial_platform`: planes, suscripciones, administración.

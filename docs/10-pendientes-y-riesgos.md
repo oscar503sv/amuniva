@@ -14,9 +14,19 @@ Cada una debe cerrarse con un ADR **antes** de empezar la épica que bloquea. La
 | Retención, anonimización y borrado de cuenta | nuevo | AMU-115 | Beta individual | Abierto (S5) |
 | Corrección de gasto compartido liquidado | 017 | AMU-114 | EP-08 | Abierto (S7) |
 | Moneda del hogar vs. moneda personal de cada miembro | 022 | — | Expansión regional | No aplica en MVP (todo USD) |
-| Categorías como dimensión, no cuentas del ledger | 023 | — | DB-04 | **Resuelto 2026-12-03:** una cuenta INCOME y una EXPENSE por espacio; categoría en el movimiento (doc 04) |
+| Categorías como dimensión, no cuentas del ledger | 023 | — | DB-04 | **Resuelto 2026-12-03:** categoría en el movimiento; enmienda del 2026-12-08: OPENING_EQUITY, INCOME y EXPENSE por espacio personal (doc 04) |
 | Ruta única de contabilización y saldos materializados | 024 | — | DB-05 | **Resuelto 2026-12-03:** función `post_journal_entry` + `ledger_account_balances` (doc 04); DB-05 lo valida con pruebas concurrentes |
 | Sin RLS en el MVP | 025 | — | — | **Resuelto 2026-12-03:** FKs compuestas + autorización en servicio (doc 03) |
+
+## Obligaciones que DB-04 deja a DB-05 y a los servicios
+
+Surgen de la revisión de seguridad de DB-04 (2026-12-08):
+
+- `post_journal_entry` debe rechazar la reversión de una reversión salvo especificación explícita (doc 04); hoy el esquema la admite.
+- `post_journal_entry` debe validar que las cuentas estén `ACTIVE`.
+- Toda columna nueva de `journal_entries` o `journal_postings` (p. ej. estado de publicación) debe añadirse a la lista del trigger AM001.
+- `app_runtime` puede escribir cuentas en cualquier espacio personal existente (ADR-025, sin RLS). Cada consulta debe recibir un `space_id` ya autorizado por el servicio, con pruebas negativas de acceso cruzado (doc 05).
+- PostgreSQL no tiene `INSERT` por columna: `app_runtime` puede fijar `created_at`/`updated_at` al insertar. Los servicios usan los valores por defecto.
 
 ## Pagos con Wompi El Salvador (ADR-009)
 
