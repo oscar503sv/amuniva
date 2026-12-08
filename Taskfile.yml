@@ -1,5 +1,7 @@
 version: "3"
 
+dotenv: [".env"]
+
 # Los comandos de DB leen la conexión del entorno; nunca hay credenciales en Git.
 # Herramientas (goose, sqlc, golangci-lint, task) fijadas en backend/tools/go.mod.
 
@@ -57,6 +59,51 @@ tasks:
     dir: backend
     cmds:
       - "{{.GO_TOOL}} sqlc diff"
+
+  env:init:
+    desc: Genera .env local con contraseñas aleatorias (no sobrescribe uno existente)
+    cmds:
+      - infrastructure/scripts/init-env.sh
+
+  db:start:
+    desc: Levanta PostgreSQL 19 de desarrollo con Compose y espera a que esté healthy
+    cmds:
+      - docker compose up -d --wait postgres
+
+  db:stop:
+    desc: Detiene PostgreSQL de desarrollo (conserva los datos)
+    cmds:
+      - docker compose stop postgres
+
+  db:logs:
+    desc: Sigue los logs de PostgreSQL de desarrollo
+    cmds:
+      - docker compose logs -f --tail=100 postgres
+
+  db:reset-test:
+    desc: "Borra y recrea SOLO la base de pruebas (postgres_test, volumen pgdata_test); destructivo, pide confirmación"
+    prompt: Esto elimina todos los datos de la base de PRUEBAS (no la de desarrollo). ¿Continuar?
+    cmds:
+      - docker compose --profile test rm -sf postgres_test
+      - docker volume rm -f amuniva_pgdata_test
+      - docker compose --profile test up -d --wait postgres_test
+
+  db:verify:
+    desc: "Verifica conexión de goose (app_migrator) y pgx (app_runtime) y la matriz de roles"
+    dir: backend
+    requires:
+      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL]
+    cmds:
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} postgres \"$DB_MIGRATE_URL\" version"
+      - go test -race -tags integration -count=1 ./internal/infra/db
+
+  test:db:
+    desc: Pruebas de integración contra PostgreSQL real (requiere task db:start)
+    dir: backend
+    requires:
+      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL]
+    cmds:
+      - go test -race -tags integration -count=1 ./...
 
   db:create:
     desc: "Crea una migración SQL goose secuencial (uso: task db:create -- nombre)"

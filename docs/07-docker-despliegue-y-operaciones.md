@@ -12,6 +12,20 @@
 - Secrets fuera del Git: `.env.example` sin credenciales, `.env` ignorado, valores válidos generados localmente.
 - Migraciones como job explícito (`goose up` con el rol `app_migrator`), no durante el arranque de la API.
 
+## Base de datos de desarrollo (DB-02)
+
+Implementado en `compose.yaml` e `infrastructure/docker/postgres/`:
+
+- **Imagen:** `postgres:19.0` con digest fijado. Subir de versión es una decisión deliberada: cambiar tag y digest en `compose.yaml` y repetir las pruebas (`task db:verify`, `task test:db`).
+- **Volumen:** se monta en `/var/lib/postgresql` (layout de PG18+; `PGDATA=/var/lib/postgresql/19/docker`).
+- **Red:** el puerto se publica solo en `127.0.0.1` (`PG_HOST_PORT`, 5432 por defecto). Nunca en `0.0.0.0`.
+- **Autenticación:** `scram-sha-256` en socket, loopback y red (`POSTGRES_INITDB_ARGS=--auth=scram-sha-256`); no hay `trust`.
+- **Secretos:** `.env` (ignorado por Git, permisos 600) lo genera `task env:init` con contraseñas aleatorias; `.env.example` no contiene valores reales. El superusuario del contenedor (`postgres`) es solo de administración local; API, worker y migraciones usan los roles de aplicación.
+- **Roles y schema** (`init/01-roles-and-schema.sh`, solo en volumen vacío): `amuniva_owner` (sin login), `app_migrator`, `app_runtime`, `app_readonly`, schema `amuniva`, `REVOKE` sobre `public` y la base, timeouts y `search_path` por rol. `app_migrator` entra directamente como `amuniva_owner` (`ALTER ROLE … SET role`), de modo que goose crea los objetos con ese dueño sin pasos extra. Las funciones nuevas de `amuniva_owner` no son ejecutables por `PUBLIC` (`ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE`); es solo una restricción, los `EXECUTE` y demás grants se escriben explícitos en cada migración.
+- **Configuración** (`postgresql.conf`): logs sin valores de parámetros, `jit = off`, `scram-sha-256`, `max_connections = 50`, memoria del punto de partida de 8 GB.
+- **Comandos:** `task env:init`, `db:start`, `db:stop`, `db:logs`, `db:verify`, `test:db` y `db:reset-test`. Esta última borra y recrea solo `postgres_test` (perfil `test`, volumen `pgdata_test`, puerto 5433) y pide confirmación; nunca toca la base de desarrollo.
+- **Verificación:** `task db:verify` conecta goose como `app_migrator` y ejecuta pruebas de integración con pgx como `app_runtime`/`app_migrator` (`-tags integration`); fallan, no se omiten, si faltan las variables.
+
 ## Producción
 
 - Proxy HTTPS, certificados, red privada, política de firewall, límites de recursos, logs rotados, healthchecks, watchdog y alertas.
