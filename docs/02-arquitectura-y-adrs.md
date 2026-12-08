@@ -56,9 +56,9 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 
 `handler (net/http) -> application service -> domain -> repository (sqlc/pgx)`. Validación y autorización en servidor; ningún endpoint permite construir partidas arbitrarias. `transactions` coordina con `ledger` para registrar asientos dentro de la misma transacción `pgx.Tx`. `sharedexpenses` no lee sin autorización cuentas personales. El manejo de transacciones DB vive en la capa de aplicación, no en los handlers.
 
-## ADR-028: autorización tipada y límites de módulos (propuesto)
+## ADR-028: autorización tipada y límites de módulos
 
-**Estado:** Propuesto 2026-12-08. Complementa ADR-025 (sin RLS) y se apoya en las reglas de `depguard` de `backend/.golangci.yml`.
+**Estado:** Aprobado 2026-12-08. Complementa ADR-025 (sin RLS) y se apoya en las reglas de `depguard` de `backend/.golangci.yml`.
 
 1. **Refuerzo de ADR-025.** La RLS no habría detenido a unas credenciales `app_runtime` filtradas: quien las tenga puede fijar también la variable de sesión que la política usaría. Su valor real es una segunda barrera contra errores IDOR en los servicios. ADR-028 aporta esa barrera en Go.
 2. **Autorización tipada.** Los repositorios y servicios de dominio nunca reciben un uuid de espacio crudo para datos personales o del hogar; reciben un valor `AuthorizedSpace` (campos no exportados: id de espacio, tipo, usuario actor y rol) que solo puede construir el servicio de espacios/autorización tras verificar membresía o propiedad. Olvidar autorizar entonces no compila. Se implementa en la primera historia de servicios (auth/spaces), no en este cambio.
@@ -95,11 +95,11 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 | 021 | Gasto compartido en el espacio personal: cada persona registra su parte como gasto; lo adelantado es cuenta por cobrar y lo adeudado cuenta por pagar. El hogar no tiene libro mayor en el MVP (doc 04) | Aprobado 2026-12-02 |
 | 022 | Moneda del hogar frente a monedas personales de sus miembros | No aplica en MVP (todo USD); decidir antes de habilitar una segunda moneda |
 | 023 | Categorías como dimensión de `financial_transactions`, no como cuentas del ledger; tres cuentas de sistema por espacio personal: OPENING_EQUITY (EQUITY), INCOME y EXPENSE. Recategorizar no exige reversión (doc 04) | Aprobado 2026-12-03 con INCOME y EXPENSE. Enmienda aprobada 2026-12-08: se añade OPENING_EQUITY |
-| 024 | Contabilización mediante `post_journal_entry` y reversión mediante `reverse_journal_entry` (`SECURITY DEFINER`, grants mínimos), validación inmediata del balance y saldos materializados síncronos en `ledger_account_balances` con bloqueo ordenado (doc 04) | Aprobado 2026-12-03; las pruebas concurrentes de DB-05 lo validan y, si fallan, se revisa |
+| 024 | Contabilización mediante `post_journal_entry` y reversión mediante `reverse_journal_entry` (`SECURITY DEFINER`, grants mínimos), validación inmediata del balance y saldos materializados síncronos en `ledger_account_balances` con bloqueo ordenado (doc 04) | Aprobado 2026-12-03; aclaración aprobada 2026-12-08: solo el dueño ejecuta las funciones de asientos. `app_runtime` ejecuta las fachadas `record_financial_transaction` y `reverse_financial_transaction`, que derivan las partidas en SQL |
 | 025 | Sin Row Level Security en el MVP: aislamiento por FKs compuestas, autorización en servicio y pruebas negativas; reevaluar si hay acceso a la BD fuera de la API (doc 03) | Aprobado 2026-12-03 |
-| 026 | Plan de migraciones y herramientas de DB: goose con numeración secuencial, solo hacia adelante en producción, nunca al arrancar la app; roles `amuniva_owner`/`app_migrator`/`app_runtime`/`app_readonly` y schema `amuniva` (doc 03, «Roles y privilegios» y «Política de migraciones»). Herramientas (goose, sqlc, golangci-lint, task) fijadas en un módulo aparte `backend/tools/go.mod` para no contaminar las dependencias de la app | Propuesto 2026-12-07 (DB-01) |
+| 026 | Plan de migraciones y herramientas de DB: goose con numeración secuencial, solo hacia adelante en producción, nunca al arrancar la app; roles `amuniva_owner`/`app_migrator`/`app_runtime`/`app_readonly`/`app_worker` y schema `amuniva` (doc 03, «Roles y privilegios» y «Política de migraciones»). Herramientas (goose, sqlc, golangci-lint, task) fijadas en un módulo aparte `backend/tools/go.mod` para no contaminar las dependencias de la app | Propuesto 2026-12-07 (DB-01) |
 | 027 | PostgreSQL **19** (lanzado 2026-11-19) en lugar de 18 como versión mayor del proyecto, desde el inicio y antes de datos reales. Evaluación, aprovechamiento y riesgos en `docs/11-postgresql-19.md`. Obliga a fijar tag patch y a repetir en 19 las pruebas de ADR-024 | Aprobado 2026-12-07 (instrucción del titular); riesgo de versión .0 documentado |
-| 028 | Autorización tipada (`AuthorizedSpace`) y límites de módulos impuestos por el compilador como refuerzo de ADR-025 (sin RLS); `depguard` cubre lo que el compilador no puede y checkpoint de RLS antes de la beta pública | Propuesto 2026-12-08 |
+| 028 | Autorización tipada (`AuthorizedSpace`) y límites de módulos impuestos por el compilador como refuerzo de ADR-025 (sin RLS); `depguard` cubre lo que el compilador no puede y checkpoint de RLS antes de la beta pública | Aprobado 2026-12-08 |
 
 ## Herramientas Go (fijadas en DB-01)
 

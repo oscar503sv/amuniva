@@ -19,6 +19,7 @@ func TestPostgresRoles(t *testing.T) {
 	t.Run("RuntimeLeastPrivilege", testRuntimeRoleIsLeastPrivilege)
 	t.Run("MigratorIsOwner", testMigratorActsAsOwnerAndCreatedObjectsAreNotPublic)
 	t.Run("ReadonlyCannotWrite", testReadonlyRoleCannotWriteOrCreate)
+	t.Run("WorkerLeastPrivilege", testWorkerRoleIsLeastPrivilege)
 	t.Run("PublicHasNoAccess", testPublicHasNoAccessByDefault)
 }
 
@@ -215,5 +216,43 @@ func testPublicHasNoAccessByDefault(t *testing.T) {
 	if dbConnect || dbPostgresConnect || publicSchemaUsage || publicSchemaCreate || appSchemaUsage {
 		t.Fatalf("PUBLIC no debe tener privilegios: connect amuniva=%v connect postgres=%v usage public=%v create public=%v usage amuniva=%v",
 			dbConnect, dbPostgresConnect, publicSchemaUsage, publicSchemaCreate, appSchemaUsage)
+	}
+}
+
+func testWorkerRoleIsLeastPrivilege(t *testing.T) {
+	conn := connectRoleCheck(t, "WORKER")
+	if got := scalar[string](t, conn, "SELECT current_user"); got != "app_worker" {
+		t.Fatalf("current_user = %q", got)
+	}
+	if scalar[bool](t, conn, `SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication
+		FROM pg_roles WHERE rolname = current_user`) {
+		t.Fatal("app_worker no debe tener atributos de administración")
+	}
+	for query, want := range map[string]string{
+		"SHOW search_path": "amuniva", "SHOW statement_timeout": "5s",
+		"SHOW lock_timeout": "2s", "SHOW idle_in_transaction_session_timeout": "15s",
+	} {
+		if got := scalar[string](t, conn, query); got != want {
+			t.Errorf("%s = %q, se esperaba %q", query, got, want)
+		}
+	}
+	for _, query := range []string{
+		"SET ROLE amuniva_owner",
+		"SET ROLE app_runtime",
+		"CREATE TABLE amuniva.no_debe_existir (i int)",
+		"SELECT * FROM amuniva.users",
+		"SELECT * FROM amuniva.financial_accounts",
+		"SELECT * FROM amuniva.journal_entries",
+		"SELECT * FROM amuniva.financial_transactions",
+		"SELECT * FROM amuniva.transaction_categories",
+		"SELECT * FROM amuniva.idempotency_records",
+		"SELECT * FROM amuniva.outbox_events",
+		"UPDATE amuniva.outbox_events SET attempts = 0 WHERE false",
+		"SELECT amuniva.record_financial_transaction(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+	} {
+		requireRollbackSQLState(t, conn, query, insufficientPrivilege)
+	}
+	if got := scalar[int64](t, conn, "SELECT count(*) FROM amuniva.claim_outbox_events(0)"); got != 0 {
+		t.Fatalf("lote vacío: %d", got)
 	}
 }

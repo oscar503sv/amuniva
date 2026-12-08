@@ -86,6 +86,7 @@ func assertJournalConsistency(t *testing.T, q *dbgen.Queries, space pgtype.UUID)
 func TestPostJournalEntryValidation(t *testing.T) {
 	runtime := connect(t, "DB_TEST_RUNTIME_URL")
 	q := dbgen.New(runtime)
+	post := dbgen.New(connect(t, "DB_TEST_MIGRATE_URL"))
 	base := journalFixture(t, runtime)
 	other := journalFixture(t, runtime)
 	gtqUser := createTestUser(t, q)
@@ -149,7 +150,7 @@ func TestPostJournalEntryValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := base
 			tc.change(&p)
-			_, err := q.PostJournalEntry(t.Context(), p)
+			_, err := post.PostJournalEntry(t.Context(), p)
 			requireJournalState(t, err, tc.code)
 			assertJournalCounts(t, runtime, p.SpaceID, 0, 0)
 			for _, id := range base.LedgerAccountIds {
@@ -162,13 +163,14 @@ func TestPostJournalEntryValidation(t *testing.T) {
 func TestJournalReversalAndScopedReads(t *testing.T) {
 	runtime := connect(t, "DB_TEST_RUNTIME_URL")
 	q := dbgen.New(runtime)
+	post := dbgen.New(connect(t, "DB_TEST_MIGRATE_URL"))
 	p := journalFixture(t, runtime)
 	other := journalFixture(t, runtime)
 	first, second := p.LedgerAccountIds[0], p.LedgerAccountIds[1]
 	// Se conservan dos partidas de débito para la misma cuenta.
 	p.LedgerAccountIds = []int64{first, second, first}
 	p.DebitMinor, p.CreditMinor = []int64{4, 0, 6}, []int64{0, 10, 0}
-	entry, err := q.PostJournalEntry(t.Context(), p)
+	entry, err := post.PostJournalEntry(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,10 +200,10 @@ func TestJournalReversalAndScopedReads(t *testing.T) {
 	r := dbgen.ReverseJournalEntryParams{
 		SpaceID: other.SpaceID, ActorUserID: other.ActorUserID, EffectiveDate: p.EffectiveDate, PublicID: entry.PublicID,
 	}
-	_, err = q.ReverseJournalEntry(t.Context(), r)
+	_, err = post.ReverseJournalEntry(t.Context(), r)
 	requireJournalState(t, err, invalidReversal)
 	r.SpaceID, r.ActorUserID = p.SpaceID, p.ActorUserID
-	reversal, err := q.ReverseJournalEntry(t.Context(), r)
+	reversal, err := post.ReverseJournalEntry(t.Context(), r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,10 +216,10 @@ func TestJournalReversalAndScopedReads(t *testing.T) {
 	assertJournalBalance(t, q, p.SpaceID, first, 10, 10)
 	assertJournalBalance(t, q, p.SpaceID, second, 10, 10)
 
-	_, err = q.ReverseJournalEntry(t.Context(), r)
+	_, err = post.ReverseJournalEntry(t.Context(), r)
 	requireJournalState(t, err, invalidReversal)
 	r.PublicID = reversal.PublicID
-	_, err = q.ReverseJournalEntry(t.Context(), r)
+	_, err = post.ReverseJournalEntry(t.Context(), r)
 	requireJournalState(t, err, invalidReversal)
 	assertJournalCounts(t, runtime, p.SpaceID, 2, 6)
 	assertJournalConsistency(t, q, p.SpaceID)
@@ -227,7 +229,7 @@ func TestJournalOwnerDefenses(t *testing.T) {
 	runtime := connect(t, "DB_TEST_RUNTIME_URL")
 	owner := connect(t, "DB_TEST_MIGRATE_URL")
 	p := journalFixture(t, runtime)
-	entry, err := dbgen.New(runtime).PostJournalEntry(t.Context(), p)
+	entry, err := dbgen.New(owner).PostJournalEntry(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +279,7 @@ func TestJournalBalanceOverflowRollsBack(t *testing.T) {
 	first, second := p.LedgerAccountIds[0], p.LedgerAccountIds[1]
 	// La segunda cuenta desborda después de aplicar el débito en la primera.
 	mustExec(t, owner, "UPDATE amuniva.ledger_account_balances SET credit_total_minor = $1 WHERE ledger_account_id = $2", int64(math.MaxInt64-1), second)
-	_, err := q.PostJournalEntry(t.Context(), p)
+	_, err := dbgen.New(owner).PostJournalEntry(t.Context(), p)
 	requireJournalState(t, err, balanceOverflow)
 	assertJournalCounts(t, runtime, p.SpaceID, 0, 0)
 	assertJournalBalance(t, q, p.SpaceID, first, 0, 0)
@@ -288,7 +290,7 @@ func TestJournalBalanceOverflowRollsBack(t *testing.T) {
 	}
 
 	mustExec(t, owner, "DELETE FROM amuniva.ledger_account_balances WHERE ledger_account_id = $1", second)
-	_, err = q.PostJournalEntry(t.Context(), p)
+	_, err = dbgen.New(owner).PostJournalEntry(t.Context(), p)
 	requireJournalState(t, err, missingBalance)
 	assertJournalCounts(t, runtime, p.SpaceID, 0, 0)
 	assertJournalBalance(t, q, p.SpaceID, first, 0, 0)
@@ -299,8 +301,8 @@ func TestJournalBalanceOverflowRollsBack(t *testing.T) {
 func TestConcurrentJournalPosting(t *testing.T) {
 	runtime := connect(t, "DB_TEST_RUNTIME_URL")
 	owner := connect(t, "DB_TEST_MIGRATE_URL")
-	firstConn := connect(t, "DB_TEST_RUNTIME_URL")
-	secondConn := connect(t, "DB_TEST_RUNTIME_URL")
+	firstConn := connect(t, "DB_TEST_MIGRATE_URL")
+	secondConn := connect(t, "DB_TEST_MIGRATE_URL")
 	p := journalFixture(t, runtime)
 	// Provoca un orden físico distinto al orden de los IDs.
 	for _, id := range []int64{p.LedgerAccountIds[1], p.LedgerAccountIds[0]} {
@@ -388,7 +390,7 @@ func TestConcurrentJournalPosting(t *testing.T) {
 	start := make(chan struct{})
 	results := make(chan error, workers)
 	for i := range workers {
-		conn := connect(t, "DB_TEST_RUNTIME_URL")
+		conn := connect(t, "DB_TEST_MIGRATE_URL")
 		params := p
 		if i%2 != 0 {
 			params = inverse
@@ -458,7 +460,7 @@ func TestPostingPinsAccountStatusUntilCommit(t *testing.T) {
 	runtime := connect(t, "DB_TEST_RUNTIME_URL")
 	owner := connect(t, "DB_TEST_MIGRATE_URL")
 	p := journalFixture(t, runtime)
-	tx, err := runtime.Begin(t.Context())
+	tx, err := owner.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,12 +470,12 @@ func TestPostingPinsAccountStatusUntilCommit(t *testing.T) {
 	}
 
 	const archive = "UPDATE amuniva.ledger_accounts SET status = 'ARCHIVED' WHERE id = $1"
-	mustExec(t, owner, "SET lock_timeout = '250ms'")
-	requireSQLState(t, owner, archive, "55P03", p.LedgerAccountIds[0])
+	mustExec(t, runtime, "SET lock_timeout = '250ms'")
+	requireSQLState(t, runtime, archive, "55P03", p.LedgerAccountIds[0])
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, owner, archive, p.LedgerAccountIds[0])
+	mustExec(t, runtime, archive, p.LedgerAccountIds[0])
 }
 
 func TestJournalEffectiveDateConstraint(t *testing.T) {

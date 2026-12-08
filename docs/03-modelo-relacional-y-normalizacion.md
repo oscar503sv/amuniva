@@ -132,16 +132,17 @@ erDiagram
 |---|---|---|
 | `amuniva_owner` | No | Dueño del schema `amuniva` y de todos los objetos. Nadie se conecta como él |
 | `app_migrator` | Sí | Ejecuta goose; hace `SET ROLE amuniva_owner`. Solo en el job de migración |
-| `app_runtime` | Sí | API y worker. Solo DML concedido tabla por tabla; nunca dueño de objetos |
+| `app_runtime` | Sí | API. Solo DML concedido tabla por tabla; nunca dueño de objetos |
 | `app_readonly` | Sí | Diagnóstico y respaldos lógicos si hacen falta; sin acceso a tablas de auth |
+| `app_worker` | Sí | Ejecuta las funciones de reclamo, confirmación, reintento y purgas. Carece de acceso directo a tablas y secuencias |
 
 - `REVOKE ALL ON SCHEMA public FROM PUBLIC`; `REVOKE ALL ON DATABASE … FROM PUBLIC`; `app_runtime` solo `USAGE` sobre `amuniva`.
 - Grants **explícitos en cada migración**, sin `ALTER DEFAULT PRIVILEGES` amplios (evita conceder por accidente `UPDATE/DELETE` sobre tablas contables).
 - Tablas contables (`journal_entries`, `journal_postings`, `ledger_account_balances`): `app_runtime` solo `SELECT`; la escritura pasa por la función de contabilización (doc 04).
 - Tablas append-only (`auth_events`, `space_membership_events`, auditoría): `INSERT, SELECT`, sin `UPDATE/DELETE`.
 - Los grants de `UPDATE` por columna limitan qué columnas puede escribir cada rol. Los triggers `AM001` y `AM003` validan los cambios de valor. El runtime carece de `TRUNCATE`, `REFERENCES` y `TRIGGER`.
-- El `search_path` del migrador sitúa `goose_db_version` en el schema `amuniva`. Su dueño es `amuniva_owner`. `app_runtime` y `app_readonly` carecen de privilegios sobre esa tabla.
-- Límites por rol (valores por defecto de sesión; no impiden que una sesión comprometida los cambie): `ALTER ROLE app_runtime SET statement_timeout = '5s'`, `lock_timeout = '2s'`, `idle_in_transaction_session_timeout = '15s'`, `search_path = amuniva`. El worker puede usar valores propios en su conexión.
+- El `search_path` del migrador sitúa `goose_db_version` en el schema `amuniva`. Su dueño es `amuniva_owner`. Los roles de aplicación carecen de privilegios sobre esa tabla.
+- Límites por rol (valores por defecto de sesión; no impiden que una sesión comprometida los cambie): `ALTER ROLE app_runtime SET statement_timeout = '5s'`, `lock_timeout = '2s'`, `idle_in_transaction_session_timeout = '15s'`, `search_path = amuniva`. `app_worker` usa los mismos valores iniciales.
 - Una prueba de integración compara la matriz real de privilegios (`information_schema.role_table_grants`, `routine_privileges`) con la esperada; un grant nuevo sin actualizar la prueba la rompe.
 - **Sin RLS en el MVP** (ADR-025): el aislamiento se garantiza con FKs compuestas por espacio, autorización en el servicio y pruebas negativas. Se reevalúa si aparece acceso a la BD fuera de la API.
 
@@ -177,16 +178,24 @@ erDiagram
 - El runtime tiene `SELECT` en las seis tablas. Puede insertar cuentas contables, cuentas financieras y detalles de tarjeta, y actualizar únicamente las columnas de configuración concedidas. Asientos, partidas y saldos tienen acceso de solo lectura. `app_readonly` carece de grants sobre las seis tablas. Las lecturas sqlc filtran por espacio y la autorización del actor corresponde al servicio.
 - Cada partida tiene un único lado positivo entre 1 y 10¹⁴ unidades menores. El límite de crédito admite `NULL` o un importe de 0 a 10¹⁴. Los totales acumulados se almacenan como `BIGINT` y su aritmética se valida en DB-05. La cabecera se crea sin columna de estado. DB-05 define la publicación, la validación del balance y la ruta de escritura.
 
+## Decisiones DB-06 (aprobadas 2026-12-08)
+
+- Las categorías son planas y pertenecen a un espacio personal mediante FK con discriminador. Cada nombre es único por espacio y tipo sin distinguir mayúsculas. Se pueden archivar y el movimiento histórico conserva la referencia. El alta del espacio crea las cuentas de sistema de DB-04 y deja el catálogo de categorías vacío.
+- Cada movimiento visible enlaza un único asiento del mismo espacio, moneda, tipo y fecha. Las FKs de cuentas y categoría aíslan el espacio. Una reversión es otro movimiento, vinculado al original por FK e índice único parcial. Las fachadas construyen los asientos y son las únicas rutas de escritura para el runtime.
+- El runtime lee movimientos, crea y mantiene categorías, reserva idempotencia y completa sus columnas de referencia. En el outbox solo puede insertar tipo, agregado y payload. El worker recibe exclusivamente permisos de ejecución sobre sus funciones acotadas por fila y lote. `app_readonly` carece de acceso a las cuatro tablas nuevas.
+- El `Down` de DB-06 elimina las cuatro tablas y sus datos, conserva el libro mayor y restablece los permisos de DB-05. Usarlo solo en desarrollo y CI. En producción se corrige hacia adelante y se ensaya una restauración en un entorno aislado si hay que recuperar el vínculo entre movimientos y asientos.
+
 ## Migraciones incrementales propuestas
 
 - `00001_core_identity_spaces`: monedas, usuarios, credenciales, sesiones, tokens, MFA, eventos de auth, espacios, membresías y sus eventos, invitaciones, roles y grants base.
 - `00002_ledger_accounts`: cuentas contables y financieras, detalles de tarjeta, saldos, asientos y partidas.
-- `00003_post_journal_entry` añade las funciones de contabilización y reversión, los triggers de protección y la marca local de transacción para el asiento abierto. DB-06 añade categorías, movimientos, idempotencia y outbox.
-- `0004_shared_finances`: gastos, pagos, asignaciones y liquidaciones.
-- `0005_planning`: presupuestos, ocurrencias y metas.
-- `0006_commercial_platform`: planes, suscripciones, administración.
-- `0007_operations`: idempotencia, outbox, auditoría. **Idempotencia/outbox mínimos se implementan antes** (DB-06) por dependencia del ledger.
+- `00003_post_journal_entry` añade las funciones de contabilización y reversión, los triggers de protección y la marca local de transacción para el asiento abierto.
+- `00004_financial_transactions` añade categorías, movimientos, idempotencia y outbox.
+- `shared_finances`: gastos, pagos, asignaciones y liquidaciones.
+- `planning`: presupuestos, ocurrencias y metas.
+- `commercial_platform`: planes, suscripciones, administración.
+- `operations`: auditoría y extensiones operativas.
 
 En `backend/db/migrations` escribir el esquema completo como migraciones SQL de goose (tablas, constraints, triggers, grants); el SQL es la fuente de verdad del esquema. En `backend/db/queries` escribir las consultas que `sqlc` convierte en código Go tipado sobre `pgx`. Preferir migraciones aditivas; migraciones destructivas siempre con plan de respaldo y validación.
 
-**Alcance en Fase 6.2:** solo `0001`..`0003` y la parte mínima de `0007` (idempotencia y outbox). `0004`..`0006` se diseñan dentro de sus épicas (ver `09-plan-fase-6-2.md`).
+**Alcance en Fase 6.2:** migraciones `00001` a `00004`. Las migraciones posteriores se diseñan dentro de sus épicas (ver `09-plan-fase-6-2.md`).

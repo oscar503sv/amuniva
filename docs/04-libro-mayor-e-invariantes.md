@@ -57,9 +57,20 @@ flowchart TD
 
 ### Garantía SQL: ruta única de contabilización (ADR-024)
 
-El rol `app_runtime` contabiliza mediante `amuniva.post_journal_entry` y revierte mediante `amuniva.reverse_journal_entry`. Ambas funciones pertenecen a `amuniva_owner`, usan `SECURITY DEFINER` con `search_path = pg_catalog, pg_temp` y conceden `EXECUTE` solo a `app_runtime` entre los roles de aplicación. Las dos usan la misma función interna de escritura, sin permiso de ejecución para los roles de aplicación. El runtime tiene acceso de lectura a los asientos, partidas y saldos.
+**Aclaración aprobada el 2026-12-08.** Tras DB-06, `app_runtime` contabiliza con `amuniva.record_financial_transaction` y revierte con `amuniva.reverse_financial_transaction`. Estas fachadas reciben identificadores públicos, derivan ambas partidas en SQL y devuelven los UUID públicos del movimiento y su asiento. Pertenecen a `amuniva_owner` y usan `SECURITY DEFINER` con `search_path = pg_catalog, pg_temp`. El dueño conserva las rutas internas `post_journal_entry`, `reverse_journal_entry` y `write_journal_entry`. El runtime conserva lectura de asientos, partidas y saldos.
 
-La contabilización recibe la cabecera y tres arrays tipados paralelos de 2 a 100 elementos (`bigint[]`). Cada partida tiene un solo lado positivo entre 1 y 10¹⁴ unidades menores. Se permiten IDs de cuenta repetidos y se conserva cada partida para auditoría. Se validan el balance en `numeric`, la titularidad del espacio personal, la moneda y las cuentas activas antes de insertar. La función toma locks compartidos sobre las cuentas para que su estado siga vigente hasta el commit.
+| Movimiento | Débito | Crédito |
+|---|---|---|
+| Apertura de activo | Cuenta financiera | OPENING_EQUITY |
+| Apertura de pasivo | OPENING_EQUITY | Cuenta financiera |
+| Ingreso | Activo | INCOME |
+| Gasto | EXPENSE | Cuenta financiera |
+| Transferencia | Activo destino | Activo origen |
+| Pago de tarjeta | Tarjeta destino | Activo origen |
+
+La cuenta primaria es el origen cuando hay dos cuentas. Un ingreso a un pasivo se rechaza. La categoría es opcional en ingresos y gastos y debe estar activa, ser del mismo tipo y pertenecer al mismo espacio. Aperturas, transferencias, pagos de tarjeta y reversiones carecen de categoría. La reversión invierte las partidas del original y conserva su enlace; el original mantiene la categoría histórica incluso archivada.
+
+La función interna de contabilización recibe la cabecera y tres arrays tipados paralelos de 2 a 100 elementos (`bigint[]`). Cada partida tiene un solo lado positivo entre 1 y 10¹⁴ unidades menores. Se permiten IDs de cuenta repetidos y se conserva cada partida para auditoría. Se validan el balance en `numeric`, la titularidad del espacio personal, la moneda y las cuentas activas antes de insertar. La función toma locks compartidos sobre las cuentas para que su estado siga vigente hasta el commit.
 
 La función agrupa las partidas por cuenta y bloquea las filas de saldo mediante `SELECT … FOR UPDATE` en orden ascendente de `ledger_account_id`. Suma en `numeric`, comprueba que los totales quepan en `BIGINT` y actualiza los saldos dentro de la misma transacción. La futura política de saldos negativos (ADR-016, AMU-112) se aplicará bajo ese bloqueo. El saldo refleja el asiento al confirmar. La consulta `ListLedgerBalanceMismatches` compara ambos totales con las sumas de las partidas en un espacio, e identifica también las filas de saldo faltantes. El worker podrá reportar discrepancias como incidentes (FIN-015).
 
@@ -80,7 +91,12 @@ La reversión bloquea el asiento original, construye sus partidas invertidas en 
 | AM109 | Desbordamiento del total acumulado |
 | AM110 | Falta la fila de saldo materializado |
 | AM111 | Tipo de asiento inválido o fecha ausente, infinita o fuera del intervalo 1900-01-01 a 9999-12-31 |
+| AM112 | Tipo de movimiento fuera del catálogo de la fachada |
+| AM113 | Cuenta con rol incompatible, ausente como contrapartida requerida, repetida o superflua |
+| AM114 | Categoría prohibida, ajena, inexistente, de otro tipo o archivada |
+| AM115 | Descripción superior a 500 caracteres |
 | AM002 | Mutación de una fila inmutable, truncado o inserción tardía |
+| AM003 | Finalización parcial o modificación de una referencia idempotente ya completada |
 
 El `Down` de 00003 conserva asientos, partidas y saldos, y retira las funciones y protecciones de DB-05. Se usa exclusivamente en desarrollo y CI. En producción se corrige con una migración hacia adelante y se ensaya la restauración en un entorno aislado.
 
@@ -88,17 +104,18 @@ El `Down` de 00003 conserva asientos, partidas y saldos, y retira las funciones 
 
 - La fila de `idempotency_records` se inserta **dentro de la transacción de la operación**, antes del asiento: `INSERT … ON CONFLICT (actor_user_id, operation, idempotency_key) DO NOTHING RETURNING id`.
 - Si dos solicitudes llegan a la vez, la segunda espera el lock del índice único; cuando la primera confirma, no inserta nada y lee el registro existente: mismo `request_hash` devuelve el resultado original (FIN-008); hash distinto devuelve 409 (FIN-009). Si la primera falla y hace rollback, no queda registro y el cliente puede reintentar.
-- Por eso no hacen falta estados `IN_PROGRESS`/`FAILED` ni limpieza de registros colgados.
+- El servicio completa las tres columnas de referencia antes de confirmar el mismo `pgx.Tx`. La reserva precede a la escritura y la fachada asigna el UUID del resultado, por lo que se necesita un `UPDATE` limitado a esas columnas. La base admite completar los tres valores una sola vez. Cualquier fallo revierte la reserva junto con el asiento, el movimiento y el evento.
 - Se guarda la referencia al recurso creado (`public_id`, código HTTP), no el cuerpo completo de la respuesta: en el replay se vuelve a leer el recurso con la autorización vigente. Así la tabla no acumula datos financieros.
-- `request_hash` = SHA-256 del payload canónico (campos ordenados, importes como string). Retención: `expires_at` de 7 días y purga diaria por lotes desde el worker.
+- `request_hash` = SHA-256 del payload canónico (campos ordenados, importes como string). Retención: `expires_at` de 7 días y purga diaria por lotes desde el worker. Una clave vencida sigue ocupada hasta la purga. Si una purga elimina la fila entre la colisión y la lectura, el servicio debe repetir el protocolo en una transacción nueva.
 
 ### Outbox
 
-- El evento se inserta en la misma transacción que el cambio (invariante 4). El payload lleva solo IDs y tipo de evento; el consumidor lee el estado actual con su propia autorización. Nunca importes, descripciones ni emails en el payload.
-- El worker reclama lotes con `SELECT … WHERE processed_at IS NULL AND available_at <= now() ORDER BY id LIMIT n FOR UPDATE SKIP LOCKED`, lo que permite más de un worker sin duplicar trabajo.
-- Reintentos con backoff exponencial (`available_at`), `attempts` y `last_error` saneado; tras N intentos el evento queda marcado para revisión y genera alerta.
-- Entrega al menos una vez: cada consumidor deduplica por `event_id`.
-- Purga de eventos procesados tras 30 días, por lotes, para evitar crecimiento y bloat. `LISTEN/NOTIFY` es opcional para bajar la latencia; el sondeo sigue siendo la garantía.
+- El servicio Go inserta el evento con sqlc en el mismo `pgx.Tx` que el movimiento y la reserva (invariante 4). El tipo queda en su columna. El payload es un objeto plano de IDs con claves terminadas en `_id` y valores UUID. El consumidor lee el estado con su propia autorización. Importes, descripciones y emails quedan fuera del evento.
+- El worker reclama filas disponibles, sin procesar, sin marca de agotamiento y sin arrendamiento vigente, en orden de ID con `FOR UPDATE SKIP LOCKED`. Cada fila recibe un token y un arrendamiento de cinco minutos. El worker confirma esa transacción corta antes de procesar el evento.
+- La confirmación y el reintento exigen el token vigente. El backoff duplica la espera desde un minuto con un máximo de una hora. El worker sanea `last_error` antes de enviarlo y SQL lo trunca a 500 caracteres. El décimo fallo marca `dead_at` y deja el evento para revisión.
+- La entrega es al menos una vez y cada consumidor deduplica por `event_id`. Las funciones `SECURITY DEFINER` de worker limitan las operaciones por fila sin conceder DML directo.
+- Se purgan en lotes los eventos procesados hace más de 30 días. Cada lote admite hasta 1000 filas. Los eventos agotados se conservan para revisión.
+
 
 ### Reversiones
 
