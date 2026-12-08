@@ -104,7 +104,7 @@ tasks:
     dir: backend
     deps: [db:check-logs]
     requires:
-      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL, DB_READONLY_URL]
+      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL, DB_READONLY_URL, DB_WORKER_URL]
     cmds:
       - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} version"
       - AMUNIVA_VERIFY_DEV=1 go test -race -tags integration -count=1 -run '^TestPostgresRoles$' ./internal/infra/db
@@ -113,7 +113,7 @@ tasks:
     desc: Pruebas de integración contra postgres_test ya migrado
     dir: backend
     requires:
-      vars: [DB_TEST_MIGRATE_URL, DB_TEST_RUNTIME_URL, DB_TEST_READONLY_URL]
+      vars: [DB_TEST_MIGRATE_URL, DB_TEST_RUNTIME_URL, DB_TEST_READONLY_URL, DB_TEST_WORKER_URL]
     cmds:
       - go test -race -tags integration -count=1 ./...
 

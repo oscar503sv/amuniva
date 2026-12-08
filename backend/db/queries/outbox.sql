@@ -1,0 +1,17 @@
+-- name: InsertOutboxEvent :exec
+INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload)
+VALUES ($1, $2, $3, $4);
+
+-- name: ClaimOutboxEvents :many
+SELECT id::bigint, event_id::uuid, event_type::text, aggregate_type::text, aggregate_public_id::uuid,
+    payload::jsonb, attempts::integer, claim_token::uuid, claimed_until::timestamptz
+FROM amuniva.claim_outbox_events(sqlc.arg(batch_size)::integer);
+
+-- name: AckOutboxEvent :one
+SELECT amuniva.ack_outbox_event(sqlc.arg(id)::bigint, sqlc.arg(claim_token)::uuid)::boolean;
+
+-- name: RetryOutboxEvent :one
+SELECT amuniva.retry_outbox_event(sqlc.arg(id)::bigint, sqlc.arg(claim_token)::uuid, sqlc.arg(last_error)::text)::boolean;
+
+-- name: PurgeProcessedOutboxEvents :one
+SELECT amuniva.purge_processed_outbox_events(sqlc.arg(batch_size)::integer)::bigint;

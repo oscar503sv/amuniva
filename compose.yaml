@@ -19,6 +19,7 @@ x-postgres: &postgres
     - app_migrator_password
     - app_runtime_password
     - app_readonly_password
+    - app_worker_password
   shm_size: 256mb
   security_opt:
     - no-new-privileges:true
@@ -63,6 +64,8 @@ secrets:
     environment: APP_RUNTIME_PASSWORD
   app_readonly_password:
     environment: APP_READONLY_PASSWORD
+  app_worker_password:
+    environment: APP_WORKER_PASSWORD
 
 volumes:
   pgdata:

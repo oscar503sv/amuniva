@@ -286,7 +286,14 @@ func TestSystemAccountsStayActiveAndCurrencyCatalog(t *testing.T) {
 
 func TestImmutableColumnTriggersCoverAllColumns(t *testing.T) {
 	owner := connect(t, "DB_TEST_MIGRATE_URL")
-	for _, table := range []string{"amuniva.journal_entries", "amuniva.journal_postings"} {
+	for table, mutable := range map[string][]string{
+		"amuniva.journal_entries":        nil,
+		"amuniva.journal_postings":       nil,
+		"amuniva.financial_transactions": nil,
+		"amuniva.transaction_categories": {"name", "active"},
+		"amuniva.idempotency_records":    {"resource_type", "resource_public_id", "response_code"},
+		"amuniva.outbox_events":          {"available_at", "attempts", "last_error", "claimed_until", "claim_token", "processed_at", "dead_at"},
+	} {
 		columns := scalar[[]string](t, owner, `
 			SELECT array_agg(attname::text ORDER BY attname::text COLLATE "C")
 			FROM pg_attribute
@@ -297,6 +304,7 @@ func TestImmutableColumnTriggersCoverAllColumns(t *testing.T) {
 			WHERE tgrelid = $1::text::regclass
 			  AND tgfoid = 'amuniva.prevent_immutable_columns()'::regprocedure
 			  AND NOT tgisinternal`, table)
+		columns = slices.DeleteFunc(columns, func(column string) bool { return slices.Contains(mutable, column) })
 		protected := strings.Split(strings.TrimSuffix(string(args), "\x00"), "\x00")
 		slices.Sort(protected)
 		if !slices.Equal(columns, protected) {

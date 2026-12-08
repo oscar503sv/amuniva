@@ -43,6 +43,23 @@ type AmunivaFinancialAccount struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
+type AmunivaFinancialTransaction struct {
+	ID                      int64
+	PublicID                pgtype.UUID
+	SpaceID                 pgtype.UUID
+	CurrencyCode            string
+	JournalEntryID          int64
+	Kind                    string
+	PrimaryAccountID        pgtype.UUID
+	OtherAccountID          pgtype.UUID
+	CategoryID              pgtype.Int8
+	AmountMinor             int64
+	Description             pgtype.Text
+	EffectiveDate           pgtype.Date
+	ReversalOfTransactionID pgtype.Int8
+	CreatedAt               pgtype.Timestamptz
+}
+
 type AmunivaHousehold struct {
 	SpaceID         pgtype.UUID
 	SpaceKind       string
@@ -61,6 +78,19 @@ type AmunivaHouseholdInvitation struct {
 	ExpiresAt        pgtype.Timestamptz
 	RespondedAt      pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+}
+
+type AmunivaIdempotencyRecord struct {
+	ID               int64
+	ActorUserID      pgtype.UUID
+	Operation        string
+	IdempotencyKey   string
+	RequestHash      []byte
+	ResourceType     pgtype.Text
+	ResourcePublicID pgtype.UUID
+	ResponseCode     pgtype.Int2
+	CreatedAt        pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
 }
 
 type AmunivaJournalEntry struct {
@@ -129,6 +159,23 @@ type AmunivaMfaTotpFactor struct {
 	CreatedAt        pgtype.Timestamptz
 }
 
+type AmunivaOutboxEvent struct {
+	ID                int64
+	EventID           pgtype.UUID
+	EventType         string
+	AggregateType     string
+	AggregatePublicID pgtype.UUID
+	Payload           []byte
+	CreatedAt         pgtype.Timestamptz
+	AvailableAt       pgtype.Timestamptz
+	Attempts          int32
+	LastError         pgtype.Text
+	ClaimedUntil      pgtype.Timestamptz
+	ClaimToken        pgtype.UUID
+	ProcessedAt       pgtype.Timestamptz
+	DeadAt            pgtype.Timestamptz
+}
+
 type AmunivaSpace struct {
 	ID                  pgtype.UUID
 	Kind                string
@@ -160,6 +207,17 @@ type AmunivaSpaceMembershipEvent struct {
 	ActorUserID  pgtype.UUID
 	EventType    string
 	OccurredAt   pgtype.Timestamptz
+}
+
+type AmunivaTransactionCategory struct {
+	ID        int64
+	PublicID  pgtype.UUID
+	SpaceID   pgtype.UUID
+	SpaceKind string
+	Kind      string
+	Name      string
+	Active    bool
+	CreatedAt pgtype.Timestamptz
 }
 
 type AmunivaUser struct {

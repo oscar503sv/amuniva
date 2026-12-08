@@ -11,7 +11,7 @@ if [ -e .env ]; then
 fi
 
 gen() { openssl rand -hex 24; }
-admin=$(gen); migrator=$(gen); runtime=$(gen); readonly_pw=$(gen)
+admin=$(gen); migrator=$(gen); runtime=$(gen); readonly_pw=$(gen); worker=$(gen)
 
 umask 077
 tmp=$(mktemp .env.XXXXXX)
@@ -23,10 +23,12 @@ while IFS= read -r line || [ -n "$line" ]; do
     APP_MIGRATOR_PASSWORD=*)   line="APP_MIGRATOR_PASSWORD=${migrator}" ;;
     APP_RUNTIME_PASSWORD=*)    line="APP_RUNTIME_PASSWORD=${runtime}" ;;
     APP_READONLY_PASSWORD=*)   line="APP_READONLY_PASSWORD=${readonly_pw}" ;;
+    APP_WORKER_PASSWORD=*)     line="APP_WORKER_PASSWORD=${worker}" ;;
     # Las URLs DB_* y DB_TEST_* usan los mismos roles en servicios separados.
     *) line=${line//app_migrator:<generada>/app_migrator:${migrator}}
        line=${line//app_runtime:<generada>/app_runtime:${runtime}}
-       line=${line//app_readonly:<generada>/app_readonly:${readonly_pw}} ;;
+       line=${line//app_readonly:<generada>/app_readonly:${readonly_pw}}
+       line=${line//app_worker:<generada>/app_worker:${worker}} ;;
   esac
   printf '%s\n' "$line"
 done < .env.example > "$tmp"
