@@ -13,7 +13,42 @@ FROM amuniva.reverse_financial_transaction(
 );
 
 -- name: GetFinancialTransactionByPublicID :one
-SELECT * FROM amuniva.financial_transactions WHERE public_id = $1 AND space_id = $2;
+-- Columnas explícitas: nunca se proyecta el id BIGINT interno; el recurso público
+-- se identifica por public_id. Las FKs internas se conservan porque las rutas de
+-- servicio y las pruebas de coherencia las necesitan.
+SELECT public_id, space_id, currency_code, journal_entry_id, kind,
+    primary_account_id, other_account_id, category_id, amount_minor, description,
+    effective_date, reversal_of_transaction_id, created_at
+FROM amuniva.financial_transactions
+WHERE public_id = sqlc.arg(public_id)::uuid AND space_id = sqlc.arg(space_id)::uuid;
+
+-- name: ListFinancialTransactionsBySpace :many
+-- Historial paginado por cursor opaco construido con public_id. El id BIGINT
+-- interno no se expone: se resuelve dentro del mismo espacio y solo alimenta la
+-- comparación de fila del índice. Con cursor nulo el COALESCE aporta la cota
+-- superior ('infinity', max bigint), así que la comparación entra siempre en
+-- financial_transactions_history_idx como condición de índice. El EXISTS con
+-- One-Time Filter devuelve cero filas si el cursor no existe en el espacio, en
+-- lugar de reiniciar el historial o filtrar datos ajenos.
+SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
+    t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor,
+    t.description, t.effective_date, t.reversal_of_transaction_id, t.created_at
+FROM amuniva.financial_transactions AS t
+WHERE t.space_id = sqlc.arg(space_id)::uuid
+  AND (t.effective_date, t.id) < (
+      COALESCE((SELECT c.effective_date FROM amuniva.financial_transactions AS c
+                WHERE c.public_id = sqlc.narg(cursor_public_id)::uuid
+                  AND c.space_id = sqlc.arg(space_id)::uuid), 'infinity'::date),
+      COALESCE((SELECT c.id FROM amuniva.financial_transactions AS c
+                WHERE c.public_id = sqlc.narg(cursor_public_id)::uuid
+                  AND c.space_id = sqlc.arg(space_id)::uuid), 9223372036854775807::bigint)
+  )
+  AND (sqlc.narg(cursor_public_id)::uuid IS NULL
+       OR EXISTS (SELECT 1 FROM amuniva.financial_transactions AS c
+                  WHERE c.public_id = sqlc.narg(cursor_public_id)::uuid
+                    AND c.space_id = sqlc.arg(space_id)::uuid))
+ORDER BY t.effective_date DESC, t.id DESC
+LIMIT sqlc.arg(page_size)::integer;
 
 -- name: CreateTransactionCategory :one
 INSERT INTO amuniva.transaction_categories (space_id, kind, name) VALUES ($1, $2, $3)

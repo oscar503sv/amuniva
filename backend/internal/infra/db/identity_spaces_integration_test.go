@@ -371,6 +371,7 @@ func TestImmutableIdentityAndSpaceData(t *testing.T) {
 		{"spaces/currency_code", "UPDATE amuniva.spaces SET currency_code = 'EUR' WHERE id = $1", []any{space}},
 		{"households/created_at", "UPDATE amuniva.households SET created_at = created_at - interval '1 second' WHERE space_id = $1", []any{household}},
 		{"space_memberships/user_id", "UPDATE amuniva.space_memberships SET user_id = uuidv7() WHERE id = $1", []any{membership.ID}},
+		{"space_memberships/joined_at", "UPDATE amuniva.space_memberships SET joined_at = joined_at - interval '1 second' WHERE id = $1", []any{membership.ID}},
 		{"household_invitations/token_hash", "UPDATE amuniva.household_invitations SET token_hash = $2 WHERE id = $1", []any{invitation, testHash()}},
 		{"household_invitations/expires_at", "UPDATE amuniva.household_invitations SET expires_at = expires_at + interval '1 hour' WHERE id = $1", []any{invitation}},
 	} {

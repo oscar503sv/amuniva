@@ -28,6 +28,8 @@ Surgen de la revisión de seguridad de DB-04 (2026-12-08):
 - Toda columna nueva de `journal_entries` o `journal_postings` debe añadirse al trigger AM001.
 - `app_runtime` puede escribir cuentas en cualquier espacio personal existente (ADR-025, sin RLS). Cada consulta debe recibir un `space_id` ya autorizado por el servicio, con pruebas negativas de acceso cruzado (doc 05).
 - PostgreSQL no tiene `INSERT` por columna: `app_runtime` puede fijar `created_at`/`updated_at` al insertar. Los servicios usan los valores por defecto.
+- Los tipos `Row` de dbgen con columnas BIGINT internas (p. ej. `journal_entry_id`, `category_id`, `reversal_of_transaction_id` en `GetFinancialTransactionByPublicID`) son solo internos: la capa HTTP los traduce a IDs públicos y nunca los serializa.
+- La capa de servicios limita `page_size` del historial paginado (p. ej. 1–100). Una página vacía significa tanto fin del historial como cursor inválido o ajeno; el cliente se detiene ante una página incompleta.
 
 ## Pagos con Wompi El Salvador (ADR-009)
 

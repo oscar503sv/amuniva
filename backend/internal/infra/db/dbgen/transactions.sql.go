@@ -47,7 +47,11 @@ func (q *Queries) CreateTransactionCategory(ctx context.Context, arg CreateTrans
 }
 
 const getFinancialTransactionByPublicID = `-- name: GetFinancialTransactionByPublicID :one
-SELECT id, public_id, space_id, currency_code, journal_entry_id, kind, primary_account_id, other_account_id, category_id, amount_minor, description, effective_date, reversal_of_transaction_id, created_at FROM amuniva.financial_transactions WHERE public_id = $1 AND space_id = $2
+SELECT public_id, space_id, currency_code, journal_entry_id, kind,
+    primary_account_id, other_account_id, category_id, amount_minor, description,
+    effective_date, reversal_of_transaction_id, created_at
+FROM amuniva.financial_transactions
+WHERE public_id = $1::uuid AND space_id = $2::uuid
 `
 
 type GetFinancialTransactionByPublicIDParams struct {
@@ -55,11 +59,29 @@ type GetFinancialTransactionByPublicIDParams struct {
 	SpaceID  pgtype.UUID
 }
 
-func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg GetFinancialTransactionByPublicIDParams) (AmunivaFinancialTransaction, error) {
+type GetFinancialTransactionByPublicIDRow struct {
+	PublicID                pgtype.UUID
+	SpaceID                 pgtype.UUID
+	CurrencyCode            string
+	JournalEntryID          int64
+	Kind                    string
+	PrimaryAccountID        pgtype.UUID
+	OtherAccountID          pgtype.UUID
+	CategoryID              pgtype.Int8
+	AmountMinor             int64
+	Description             pgtype.Text
+	EffectiveDate           pgtype.Date
+	ReversalOfTransactionID pgtype.Int8
+	CreatedAt               pgtype.Timestamptz
+}
+
+// Columnas explícitas: nunca se proyecta el id BIGINT interno; el recurso público
+// se identifica por public_id. Las FKs internas se conservan porque las rutas de
+// servicio y las pruebas de coherencia las necesitan.
+func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg GetFinancialTransactionByPublicIDParams) (GetFinancialTransactionByPublicIDRow, error) {
 	row := q.db.QueryRow(ctx, getFinancialTransactionByPublicID, arg.PublicID, arg.SpaceID)
-	var i AmunivaFinancialTransaction
+	var i GetFinancialTransactionByPublicIDRow
 	err := row.Scan(
-		&i.ID,
 		&i.PublicID,
 		&i.SpaceID,
 		&i.CurrencyCode,
@@ -75,6 +97,91 @@ func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg Get
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listFinancialTransactionsBySpace = `-- name: ListFinancialTransactionsBySpace :many
+SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
+    t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor,
+    t.description, t.effective_date, t.reversal_of_transaction_id, t.created_at
+FROM amuniva.financial_transactions AS t
+WHERE t.space_id = $1::uuid
+  AND (t.effective_date, t.id) < (
+      COALESCE((SELECT c.effective_date FROM amuniva.financial_transactions AS c
+                WHERE c.public_id = $2::uuid
+                  AND c.space_id = $1::uuid), 'infinity'::date),
+      COALESCE((SELECT c.id FROM amuniva.financial_transactions AS c
+                WHERE c.public_id = $2::uuid
+                  AND c.space_id = $1::uuid), 9223372036854775807::bigint)
+  )
+  AND ($2::uuid IS NULL
+       OR EXISTS (SELECT 1 FROM amuniva.financial_transactions AS c
+                  WHERE c.public_id = $2::uuid
+                    AND c.space_id = $1::uuid))
+ORDER BY t.effective_date DESC, t.id DESC
+LIMIT $3::integer
+`
+
+type ListFinancialTransactionsBySpaceParams struct {
+	SpaceID        pgtype.UUID
+	CursorPublicID pgtype.UUID
+	PageSize       int32
+}
+
+type ListFinancialTransactionsBySpaceRow struct {
+	PublicID                pgtype.UUID
+	SpaceID                 pgtype.UUID
+	CurrencyCode            string
+	JournalEntryID          int64
+	Kind                    string
+	PrimaryAccountID        pgtype.UUID
+	OtherAccountID          pgtype.UUID
+	CategoryID              pgtype.Int8
+	AmountMinor             int64
+	Description             pgtype.Text
+	EffectiveDate           pgtype.Date
+	ReversalOfTransactionID pgtype.Int8
+	CreatedAt               pgtype.Timestamptz
+}
+
+// Historial paginado por cursor opaco construido con public_id. El id BIGINT
+// interno no se expone: se resuelve dentro del mismo espacio y solo alimenta la
+// comparación de fila del índice. Con cursor nulo el COALESCE aporta la cota
+// superior ('infinity', max bigint), así que la comparación entra siempre en
+// financial_transactions_history_idx como condición de índice. El EXISTS con
+// One-Time Filter devuelve cero filas si el cursor no existe en el espacio, en
+// lugar de reiniciar el historial o filtrar datos ajenos.
+func (q *Queries) ListFinancialTransactionsBySpace(ctx context.Context, arg ListFinancialTransactionsBySpaceParams) ([]ListFinancialTransactionsBySpaceRow, error) {
+	rows, err := q.db.Query(ctx, listFinancialTransactionsBySpace, arg.SpaceID, arg.CursorPublicID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFinancialTransactionsBySpaceRow
+	for rows.Next() {
+		var i ListFinancialTransactionsBySpaceRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.SpaceID,
+			&i.CurrencyCode,
+			&i.JournalEntryID,
+			&i.Kind,
+			&i.PrimaryAccountID,
+			&i.OtherAccountID,
+			&i.CategoryID,
+			&i.AmountMinor,
+			&i.Description,
+			&i.EffectiveDate,
+			&i.ReversalOfTransactionID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTransactionCategoriesBySpace = `-- name: ListTransactionCategoriesBySpace :many
