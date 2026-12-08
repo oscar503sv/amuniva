@@ -62,6 +62,9 @@ func TestRuntimeRoleIsLeastPrivilege(t *testing.T) {
 	if got := scalar[string](t, conn, "select current_user"); got != "app_runtime" {
 		t.Fatalf("current_user = %q", got)
 	}
+	if got := scalar[string](t, conn, "select current_database()"); got != "amuniva" {
+		t.Fatalf("current_database = %q", got)
+	}
 	if scalar[bool](t, conn, "select rolsuper or rolcreaterole or rolcreatedb or rolbypassrls from pg_roles where rolname = current_user") {
 		t.Fatal("app_runtime no debe tener atributos de administración")
 	}
@@ -133,5 +136,42 @@ func TestMigratorActsAsOwnerAndCreatedObjectsAreNotPublic(t *testing.T) {
 	}
 	if !tableOwner {
 		t.Fatal("los objetos del migrador deben pertenecer a amuniva_owner")
+	}
+}
+
+func TestReadonlyRoleCannotWriteOrCreate(t *testing.T) {
+	url := os.Getenv("DB_READONLY_URL")
+	if url == "" {
+		t.Fatal("falta DB_READONLY_URL: ejecuta `task env:init` y `task db:start`")
+	}
+	conn := connect(t, "DB_READONLY_URL")
+
+	if got := scalar[string](t, conn, "select current_user"); got != "app_readonly" {
+		t.Fatalf("current_user = %q", got)
+	}
+	requireSQLState(t, conn, "create table amuniva.no_debe_existir (i int)", insufficientPrivilege)
+	requireSQLState(t, conn, "set role amuniva_owner", insufficientPrivilege)
+	if scalar[bool](t, conn, "select rolsuper or rolcreaterole or rolcreatedb or rolbypassrls from pg_roles where rolname = current_user") {
+		t.Fatal("app_readonly no debe tener atributos de administración")
+	}
+}
+
+func TestPublicHasNoAccessByDefault(t *testing.T) {
+	conn := connect(t, "DB_RUNTIME_URL")
+
+	var dbConnect, dbPostgresConnect, publicSchemaUsage, publicSchemaCreate, appSchemaUsage bool
+	err := conn.QueryRow(context.Background(), `select
+		has_database_privilege('public', 'amuniva', 'connect'),
+		has_database_privilege('public', 'postgres', 'connect'),
+		has_schema_privilege('public', 'public', 'usage'),
+		has_schema_privilege('public', 'public', 'create'),
+		has_schema_privilege('public', 'amuniva', 'usage')`).
+		Scan(&dbConnect, &dbPostgresConnect, &publicSchemaUsage, &publicSchemaCreate, &appSchemaUsage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dbConnect || dbPostgresConnect || publicSchemaUsage || publicSchemaCreate || appSchemaUsage {
+		t.Fatalf("PUBLIC no debe tener privilegios: connect amuniva=%v connect postgres=%v usage public=%v create public=%v usage amuniva=%v",
+			dbConnect, dbPostgresConnect, publicSchemaUsage, publicSchemaCreate, appSchemaUsage)
 	}
 }

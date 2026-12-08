@@ -1,17 +1,32 @@
 #!/bin/bash
 # Roles, schema y REVOKE iniciales de Amuniva (doc 03, «Roles y privilegios»).
 # Se ejecuta una sola vez, al inicializar un volumen vacío. Las contraseñas llegan
-# por variables de entorno (nunca en Git) y se pasan a psql sin pasar por argv.
+# como secretos de Compose (/run/secrets/*, no como variables del contenedor) y se
+# pasan a psql por entorno de ese único proceso, nunca por argv.
 set -euo pipefail
 
-for v in APP_MIGRATOR_PASSWORD APP_RUNTIME_PASSWORD APP_READONLY_PASSWORD; do
-  if [ -z "${!v:-}" ]; then
-    echo "ERROR: falta la variable de entorno $v" >&2
+read_secret() { # nombre archivo
+  local value
+  value=$(<"$2") || { echo "ERROR: no se puede leer el secreto $1" >&2; exit 1; }
+  # Rechaza vacíos, placeholders de .env.example y valores débiles.
+  if [ "${#value}" -lt 24 ] || [[ "$value" == *"<"* ]]; then
+    echo "ERROR: el secreto $1 está vacío, es un placeholder o tiene menos de 24 caracteres (usa task env:init)" >&2
     exit 1
   fi
-done
+  printf '%s' "$value"
+}
 
+admin_pw=$(read_secret postgres_admin_password /run/secrets/postgres_admin_password)
+migrator_pw=$(read_secret app_migrator_password /run/secrets/app_migrator_password)
+runtime_pw=$(read_secret app_runtime_password /run/secrets/app_runtime_password)
+readonly_pw=$(read_secret app_readonly_password /run/secrets/app_readonly_password)
+unset admin_pw
+
+# Las sentencias que contienen contraseñas no deben llegar al log del servidor
+# (log_statement = 'ddl' registraría CREATE ROLE ... PASSWORD). Se desactiva en la sesión.
+APP_MIGRATOR_PASSWORD="$migrator_pw" APP_RUNTIME_PASSWORD="$runtime_pw" APP_READONLY_PASSWORD="$readonly_pw" \
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+SET log_statement = 'none';
 \getenv migrator_pw APP_MIGRATOR_PASSWORD
 \getenv runtime_pw  APP_RUNTIME_PASSWORD
 \getenv readonly_pw APP_READONLY_PASSWORD
@@ -30,6 +45,9 @@ GRANT amuniva_owner TO app_migrator WITH INHERIT FALSE, SET TRUE;
 -- Base de datos: sin acceso por defecto.
 REVOKE ALL ON DATABASE amuniva FROM PUBLIC;
 GRANT CONNECT ON DATABASE amuniva TO app_migrator, app_runtime, app_readonly;
+
+-- Base `postgres` (mantenimiento): sin acceso por defecto para PUBLIC.
+REVOKE ALL ON DATABASE postgres FROM PUBLIC;
 
 -- Schema público: nadie lo usa.
 REVOKE ALL ON SCHEMA public FROM PUBLIC;

@@ -9,13 +9,16 @@ x-postgres: &postgres
   command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
   environment: &postgres-env
     POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
-    POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?define POSTGRES_ADMIN_PASSWORD en .env (task env:init)}
+    POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
     POSTGRES_DB: amuniva
     # scram-sha-256 también en socket local y loopback (sin `trust`).
     POSTGRES_INITDB_ARGS: "--auth=scram-sha-256"
-    APP_MIGRATOR_PASSWORD: ${APP_MIGRATOR_PASSWORD:?define APP_MIGRATOR_PASSWORD en .env}
-    APP_RUNTIME_PASSWORD: ${APP_RUNTIME_PASSWORD:?define APP_RUNTIME_PASSWORD en .env}
-    APP_READONLY_PASSWORD: ${APP_READONLY_PASSWORD:?define APP_READONLY_PASSWORD en .env}
+  # Los secretos se montan como archivos desde .env; no quedan en las variables del contenedor.
+  secrets:
+    - postgres_admin_password
+    - app_migrator_password
+    - app_runtime_password
+    - app_readonly_password
   shm_size: 256mb
   security_opt:
     - no-new-privileges:true
@@ -50,6 +53,16 @@ services:
       - ./infrastructure/docker/postgres/init:/docker-entrypoint-initdb.d:ro
     ports:
       - "127.0.0.1:${PG_TEST_HOST_PORT:-5433}:5432"
+
+secrets:
+  postgres_admin_password:
+    environment: POSTGRES_ADMIN_PASSWORD
+  app_migrator_password:
+    environment: APP_MIGRATOR_PASSWORD
+  app_runtime_password:
+    environment: APP_RUNTIME_PASSWORD
+  app_readonly_password:
+    environment: APP_READONLY_PASSWORD
 
 volumes:
   pgdata:

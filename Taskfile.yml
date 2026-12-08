@@ -9,6 +9,11 @@ vars:
   GO_TOOL: go tool -modfile=tools/go.mod
   MIGRATIONS_DIR: db/migrations
 
+# goose lee la conexión del entorno: la contraseña no aparece en argv ni en `ps`.
+env:
+  GOOSE_DRIVER: postgres
+  GOOSE_DBSTRING: "{{.DB_MIGRATE_URL}}"
+
 tasks:
   default:
     desc: Lista los comandos disponibles
@@ -88,20 +93,27 @@ tasks:
       - docker volume rm -f amuniva_pgdata_test
       - docker compose --profile test up -d --wait postgres_test
 
-  db:verify:
-    desc: "Verifica conexión de goose (app_migrator) y pgx (app_runtime) y la matriz de roles"
-    dir: backend
-    requires:
-      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL]
+  db:check-logs:
+    desc: Falla si el log de PostgreSQL contiene contraseñas de roles
     cmds:
-      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} postgres \"$DB_MIGRATE_URL\" version"
+      - cmd: "! docker compose logs postgres 2>&1 | grep -q \"PASSWORD '\""
+        silent: false
+
+  db:verify:
+    desc: "Verifica conexión de goose (app_migrator) y pgx (app_runtime), la matriz de roles y que los logs no filtren contraseñas"
+    dir: backend
+    deps: [db:check-logs]
+    requires:
+      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL, DB_READONLY_URL]
+    cmds:
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} version"
       - go test -race -tags integration -count=1 ./internal/infra/db
 
   test:db:
     desc: Pruebas de integración contra PostgreSQL real (requiere task db:start)
     dir: backend
     requires:
-      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL]
+      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL, DB_READONLY_URL]
     cmds:
       - go test -race -tags integration -count=1 ./...
 
@@ -116,8 +128,11 @@ tasks:
     dir: backend
     requires:
       vars: [DB_MIGRATE_URL]
+    preconditions:
+      - sh: 'case "$DB_MIGRATE_URL" in *@127.0.0.1:*|*@localhost:*) exit 0 ;; *) exit 1 ;; esac'
+        msg: "DB_MIGRATE_URL no apunta a loopback; las migraciones remotas se ejecutan como job explícito, no con task."
     cmds:
-      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} postgres \"$DB_MIGRATE_URL\" up"
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} up"
 
   db:status:
     desc: Muestra el estado de las migraciones (requiere DB_MIGRATE_URL)
@@ -125,7 +140,7 @@ tasks:
     requires:
       vars: [DB_MIGRATE_URL]
     cmds:
-      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} postgres \"$DB_MIGRATE_URL\" status"
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} status"
 
   db:down:
     desc: Revierte la última migración (solo desarrollo; destructivo, pide confirmación)
@@ -133,5 +148,8 @@ tasks:
     prompt: Esto revierte la última migración y puede borrar datos. ¿Continuar?
     requires:
       vars: [DB_MIGRATE_URL]
+    preconditions:
+      - sh: 'case "$DB_MIGRATE_URL" in *@127.0.0.1:*|*@localhost:*) exit 0 ;; *) exit 1 ;; esac'
+        msg: "DB_MIGRATE_URL no apunta a loopback; las migraciones remotas se ejecutan como job explícito, no con task."
     cmds:
-      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} postgres \"$DB_MIGRATE_URL\" down"
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} down"
