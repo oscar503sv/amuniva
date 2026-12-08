@@ -81,6 +81,6 @@ Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional, AMU-
 ## Reglas de cambio
 
 1. Toda decisión irreversible de esquema o política requiere ADR con motivación, alternativas y consecuencias.
-2. Evitar cambiar el stack aprobado (Go, React + Vite + TanStack, PG18, Docker), salvo argumento verificable y autorización.
+2. Evitar cambiar el stack aprobado (Go, React + Vite + TanStack, PG19, Docker), salvo argumento verificable y autorización.
 3. Si un modelo histórico contradice una invariante, priorizar la invariante y documentar la corrección.
 4. Si no hay conexión a Orbit, generar propuesta de tareas pero no afirmar que se crearon.

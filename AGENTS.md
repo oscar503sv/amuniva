@@ -5,7 +5,7 @@ Lee primero `docs/README.md`, `docs/02-arquitectura-y-adrs.md`, `docs/04-libro-m
 ## Contexto innegociable
 
 - Producto B2C para finanzas personales y hogares compartidos; privacidad como propiedad del dominio.
-- Backend **Go**: API y worker en un solo módulo (`backend/`), router `net/http` de la librería estándar, PostgreSQL **18** con `pgx` + `sqlc`, migraciones SQL versionadas con `goose`, logs con `log/slog`. Frontend React + TypeScript + Vite con TanStack Router y TanStack Query (SPA, sin SSR) para web y consola. Docker y Compose; monolito modular.
+- Backend **Go**: API y worker en un solo módulo (`backend/`), router `net/http` de la librería estándar, PostgreSQL **19** con `pgx` + `sqlc`, migraciones SQL versionadas con `goose`, logs con `log/slog`. Frontend React + TypeScript + Vite con TanStack Router y TanStack Query (SPA, sin SSR) para web y consola. Docker y Compose; monolito modular.
 - Autenticación **propia en Go** (Argon2id, sesiones opacas en PostgreSQL, cookies HttpOnly/Secure, TOTP para la consola). Todo cambio en auth requiere revisión de seguridad.
 - VPS inicial 4 vCPU, 8 GB RAM. No integrar Supabase, microservicios, Redis, ORMs, servicios bancarios, apps nativas ni IA en MVP salvo aprobación posterior.
 - ID híbrido: UUIDv7 en recursos públicos; BIGINT IDENTITY en entidades de alto volumen; `public_id` UUIDv7 adicional donde amerite exposición externa.
@@ -17,7 +17,7 @@ Lee primero `docs/README.md`, `docs/02-arquitectura-y-adrs.md`, `docs/04-libro-m
 
 1. Comprueba el estado real del repo y ejecuta comandos de verificación antes de modificarlo; no asumas que está vacío.
 2. Lee la historia de Orbit o markdown y dependencias; evita implementar fuera de alcance.
-3. Cuando toques esquema, crea migración goose versionada, documenta la estrategia de reversión segura, regenera `sqlc` y **prueba sobre PostgreSQL 18 real**.
+3. Cuando toques esquema, crea migración goose versionada, documenta la estrategia de reversión segura, regenera `sqlc` y **prueba sobre PostgreSQL 19 real**.
 4. Todo acceso de dominio debe validar identidad, espacio, recurso y operación; pruebas negativas de acceso cruzado obligatorias.
 5. En operaciones monetarias, crea pruebas de invariantes y concurrencia; escribe primero un caso de fallo reproducible cuando sea posible.
 6. No escribas logs con credenciales, tokens, saldos, descripciones financieras ni payloads privados.

@@ -1,11 +1,11 @@
-# Docker, PostgreSQL 18 y operación inicial en VPS
+# Docker, PostgreSQL 19 y operación inicial en VPS
 
 **Infraestructura definida:** VPS 4 vCPU / 8 GB RAM, almacenamiento SSD/NVMe 80–160 GB por cotizar, Docker Compose, un único servidor inicial (SPOF aceptado explícitamente para beta). **No se presupone que esta configuración garantice carga o alta disponibilidad.**
 
 ## Entorno de desarrollo
 
 - Compose con `api`, `postgres`, worker opcional para Fase 6.2. `web`/`console` se compilan con Vite a archivos estáticos servidos por el proxy (sin runtime Node en producción); en desarrollo, `vite dev` con proxy de `/api` hacia la API Go para conservar cookies de mismo sitio.
-- `postgres:18` **fijar digest o tag patch verificado** antes de producción. En PG18 el layout oficial del volumen de datos difiere del uso anterior; verificar `PGDATA` y ruta de volumen frente a documentación de la imagen.
+- `postgres:19` **fijar digest o tag patch verificado** antes de producción. Desde PG18 el layout oficial del volumen de datos difiere del uso anterior; verificar `PGDATA` y ruta de volumen frente a documentación de la imagen.
 - PG solo en red interna; no mapear 5432 a `0.0.0.0`. Para admin local usar `docker compose exec` o binding `127.0.0.1` explícito y temporal.
 - `healthcheck`, `depends_on` con `service_healthy`; api valida DB readiness y admite arranque/reintentos.
 - Imágenes Go multi-stage: compilar con `CGO_ENABLED=0` y ejecutar sobre imagen mínima (distroless/static o scratch con certificados) como usuario no root. `.dockerignore`.
