@@ -22,9 +22,9 @@ Cada una debe cerrarse con un ADR **antes** de empezar la épica que bloquea. La
 
 Surgen de la revisión de seguridad de DB-04 (2026-12-08):
 
-- `post_journal_entry` debe rechazar la reversión de una reversión salvo especificación explícita (doc 04); hoy el esquema la admite.
-- `post_journal_entry` debe validar que las cuentas estén `ACTIVE`.
-- Toda columna nueva de `journal_entries` o `journal_postings` (p. ej. estado de publicación) debe añadirse a la lista del trigger AM001.
+- `post_journal_entry` debe rechazar la reversión de una reversión salvo especificación explícita (doc 04); DB-05 la rechaza en `reverse_journal_entry` y reserva esa función para todas las reversiones.
+- `post_journal_entry` valida que las cuentas estén `ACTIVE` y mantiene ese estado bajo bloqueo compartido durante la contabilización.
+- Toda columna nueva de `journal_entries` o `journal_postings` debe añadirse al trigger AM001.
 - `app_runtime` puede escribir cuentas en cualquier espacio personal existente (ADR-025, sin RLS). Cada consulta debe recibir un `space_id` ya autorizado por el servicio, con pruebas negativas de acceso cruzado (doc 05).
 - PostgreSQL no tiene `INSERT` por columna: `app_runtime` puede fijar `created_at`/`updated_at` al insertar. Los servicios usan los valores por defecto.
 

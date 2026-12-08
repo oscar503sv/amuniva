@@ -57,17 +57,32 @@ flowchart TD
 
 ### Garantía SQL: ruta única de contabilización (ADR-024)
 
-El trigger diferido del SQL histórico (`assert_journal_balanced` por cada fila) no basta: dos transacciones que insertan partidas en el mismo asiento no ven las filas de la otra, y nada impide añadir partidas a un asiento ya confirmado. Diseño recomendado, a validar en DB-05:
+El rol `app_runtime` contabiliza mediante `amuniva.post_journal_entry` y revierte mediante `amuniva.reverse_journal_entry`. Ambas funciones pertenecen a `amuniva_owner`, usan `SECURITY DEFINER` con `search_path = pg_catalog, pg_temp` y conceden `EXECUTE` solo a `app_runtime` entre los roles de aplicación. Las dos usan la misma función interna de escritura, sin permiso de ejecución para los roles de aplicación. El runtime tiene acceso de lectura a los asientos, partidas y saldos.
 
-1. **Una sola función de escritura**, `amuniva.post_journal_entry(...)`, `SECURITY DEFINER`, dueña `amuniva_owner`, `SET search_path = amuniva, pg_temp`, `EXECUTE` revocado a `PUBLIC` y concedido solo a `app_runtime`. Recibe la cabecera y **todas** las partidas en una llamada (arrays tipados) e inserta todo en un solo paso.
-2. **Validación inmediata dentro de la función:** al menos dos partidas, una dirección por partida, `SUM(debit) = SUM(credit)`, mismo espacio y moneda, cuentas activas y del espacio indicado. Error con `ERRCODE` propio que Go mapea a `UNBALANCED_JOURNAL`, `CURRENCY_MISMATCH`, etc.
-3. **Sin escritura directa:** `app_runtime` solo tiene `SELECT` sobre `journal_entries`, `journal_postings` y `ledger_account_balances`. Como la función inserta las partidas del asiento que acaba de crear, las escrituras tardías son imposibles por privilegios (FIN-019 lo prueba conectándose como `app_runtime`).
-4. **Defensa en profundidad:** se conserva un constraint trigger diferido de balance (una comprobación por asiento, no por fila) y los triggers de inmutabilidad ante `UPDATE/DELETE`, por si un rol con más privilegios escribe a mano.
-5. **Saldos materializados síncronos:** la misma función actualiza `ledger_account_balances` dentro de la transacción. Antes de escribir, bloquea las filas de saldo con `SELECT … FOR UPDATE` **en orden ascendente de `ledger_account_id`** (orden fijo para evitar deadlocks). Ese bloqueo es también el punto donde se aplica la política de saldos negativos (ADR-016, AMU-112) sin carreras.
-6. **Lectura inmediata:** el saldo se lee de `ledger_account_balances` tras el commit (invariante 12), en O(1). Una prueba y una verificación periódica del worker comparan contra `SUM` de postings (FIN-015); una discrepancia es un incidente, no se corrige en silencio.
-7. **Topes:** cada importe entre 1 y 10¹⁴ unidades menores (doc 03, defecto 18); las sumas en la función usan `numeric` y las de Go detectan desbordamiento.
+La contabilización recibe la cabecera y tres arrays tipados paralelos de 2 a 100 elementos (`bigint[]`). Cada partida tiene un solo lado positivo entre 1 y 10¹⁴ unidades menores. Se permiten IDs de cuenta repetidos y se conserva cada partida para auditoría. Se validan el balance en `numeric`, la titularidad del espacio personal, la moneda y las cuentas activas antes de insertar. La función toma locks compartidos sobre las cuentas para que su estado siga vigente hasta el commit.
 
-La reversión usa la misma función, construyendo las partidas invertidas en el servidor a partir del asiento original (nunca desde el cliente).
+La función agrupa las partidas por cuenta y bloquea las filas de saldo mediante `SELECT … FOR UPDATE` en orden ascendente de `ledger_account_id`. Suma en `numeric`, comprueba que los totales quepan en `BIGINT` y actualiza los saldos dentro de la misma transacción. La futura política de saldos negativos (ADR-016, AMU-112) se aplicará bajo ese bloqueo. El saldo refleja el asiento al confirmar. La consulta `ListLedgerBalanceMismatches` compara ambos totales con las sumas de las partidas en un espacio, e identifica también las filas de saldo faltantes. El worker podrá reportar discrepancias como incidentes (FIN-015).
+
+Un constraint trigger diferido comprueba el mínimo de dos partidas y su balance una vez por asiento. Las transacciones de contabilización deben conservarlo diferido. Los triggers AM001 siguen protegiendo las columnas y AM002 impide actualizar, borrar o truncar cabeceras y partidas. Al insertar la cabecera, un trigger guarda su ID en la variable local de transacción `amuniva.open_journal_entry`. Para insertar una partida, la cabecera debe ser visible y su ID debe coincidir con esa marca. Se guarda un solo ID porque cada ruta escribe la cabecera seguida de todas sus partidas antes de abrir otro asiento. Las escrituras manuales del propietario siguen ese mismo orden. Un rollback a un savepoint restaura la marca anterior, y al terminar la transacción se descarta el valor local. La marca evita escrituras manuales accidentales. El propietario puede fijarla explícitamente. El control para `app_runtime` son los permisos que impiden insertar directamente en las tablas.
+
+La reversión bloquea el asiento original, construye sus partidas invertidas en el servidor y aplica las mismas validaciones. El índice único sobre la referencia original asegura una sola reversión. La reversión restaura el saldo neto y los acumulados conservan ambos movimientos.
+
+| SQLSTATE | Motivo |
+|---|---|
+| AM101 | Arrays nulos, dimensiones o longitudes incompatibles, o cantidad fuera de 2 a 100 |
+| AM102 | Partida con lado nulo, importe fuera del límite o sin exactamente un lado positivo |
+| AM103 | Débitos y créditos desbalanceados o menos de dos partidas al confirmar |
+| AM104 | Cuenta inexistente o ajena al espacio |
+| AM105 | Moneda de contabilización incompatible con el espacio o sus cuentas |
+| AM106 | Cuenta archivada |
+| AM107 | Actor distinto del titular o espacio personal inexistente |
+| AM108 | Reversión por ruta incorrecta, de otra reversión, duplicada o sin original en el espacio |
+| AM109 | Desbordamiento del total acumulado |
+| AM110 | Falta la fila de saldo materializado |
+| AM111 | Tipo de asiento inválido o fecha ausente, infinita o fuera del intervalo 1900-01-01 a 9999-12-31 |
+| AM002 | Mutación de una fila inmutable, truncado o inserción tardía |
+
+El `Down` de 00003 conserva asientos, partidas y saldos, y retira las funciones y protecciones de DB-05. Se usa exclusivamente en desarrollo y CI. En producción se corrige con una migración hacia adelante y se ensaya la restauración en un entorno aislado.
 
 ### Idempotencia en la misma transacción
 

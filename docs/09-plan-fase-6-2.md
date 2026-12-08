@@ -36,10 +36,10 @@
 - **DoD:** DBT-004, DBT-005 y DBT-009 verdes; FKs cruzadas rechazadas; migración aplicable desde cero y `up → down → up` en desarrollo.
 
 ### DB-05 — Inmutabilidad + balance DB · subtarea de AMU-022
-- Función `post_journal_entry` como única ruta de escritura (ADR-024, doc 04): `SECURITY DEFINER`, `search_path` fijo, `EXECUTE` revocado a `PUBLIC`; valida balance, espacio, moneda y cuentas; actualiza `ledger_account_balances` con bloqueo en orden de `ledger_account_id`.
+- Funciones `post_journal_entry` y `reverse_journal_entry` como rutas exclusivas de escritura (ADR-024, doc 04): `SECURITY DEFINER`, `search_path` fijo, `EXECUTE` revocado a `PUBLIC`; valida balance, espacio, moneda y cuentas; actualiza `ledger_account_balances` con bloqueo en orden de `ledger_account_id`.
 - `app_runtime` solo `SELECT` en tablas contables; constraint trigger diferido de balance (uno por asiento) y triggers de inmutabilidad como defensa.
 - Rol de runtime con privilegios mínimos y SQL versionado para triggers y grants.
-- **DoD:** FIN-006, 007, 014, 017, 018, 019 y DBT-002, DBT-003, DBT-006 verdes, incluidas dos conexiones `pgx` concurrentes reales contra PG19 (testcontainers-go) en `READ COMMITTED`. Estas pruebas validan ADR-024; si fallan, se revisa el ADR antes de continuar.
+- **DoD:** FIN-006, 007, 014, 015, 017, 018, 019 y DBT-002, DBT-003, DBT-006 verdes, incluidas dos conexiones `pgx` concurrentes reales contra PG19 en el servicio `postgres_test` de Docker Compose en `READ COMMITTED`. Estas pruebas validan ADR-024; si fallan, se revisa el ADR antes de continuar.
 
 ### DB-06 — Operaciones visibles, categorías, idempotencia y outbox · subtarea de AMU-023
 - `transaction_categories` (con `public_id`, único por `lower(name)`), `financial_transactions`; compatibilidad entry/transaction.

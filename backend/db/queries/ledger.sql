@@ -26,3 +26,39 @@ SELECT id, space_id, currency_code, ledger_account_id, name, kind, status, inclu
 FROM amuniva.financial_accounts
 WHERE space_id = $1
 ORDER BY id;
+
+-- name: PostJournalEntry :one
+SELECT id::bigint AS id, public_id::uuid AS public_id
+FROM amuniva.post_journal_entry(
+    sqlc.arg(space_id)::uuid, sqlc.arg(currency_code)::text::bpchar, sqlc.arg(kind)::text,
+    sqlc.arg(effective_date)::date, sqlc.arg(actor_user_id)::uuid,
+    sqlc.arg(ledger_account_ids)::bigint[], sqlc.arg(debit_minor)::bigint[], sqlc.arg(credit_minor)::bigint[]
+);
+
+-- name: ReverseJournalEntry :one
+SELECT id::bigint AS id, public_id::uuid AS public_id
+FROM amuniva.reverse_journal_entry(
+    sqlc.arg(space_id)::uuid, sqlc.arg(public_id)::uuid, sqlc.arg(actor_user_id)::uuid, sqlc.arg(effective_date)::date
+);
+
+-- name: GetJournalEntryByPublicID :one
+SELECT id, public_id, space_id, currency_code, kind, effective_date, reversal_of_id, created_by_user_id, created_at
+FROM amuniva.journal_entries
+WHERE public_id = $1 AND space_id = $2;
+
+-- name: ListJournalPostingsByEntry :many
+SELECT id, journal_entry_id, ledger_account_id, space_id, currency_code, debit_minor, credit_minor, created_at
+FROM amuniva.journal_postings
+WHERE journal_entry_id = $1 AND space_id = $2
+ORDER BY id;
+
+-- name: ListLedgerBalanceMismatches :many
+SELECT a.id AS ledger_account_id
+FROM amuniva.ledger_accounts AS a
+LEFT JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = a.id
+LEFT JOIN amuniva.journal_postings AS p ON p.ledger_account_id = a.id
+WHERE a.space_id = sqlc.arg(space_id)
+GROUP BY a.id, b.debit_total_minor, b.credit_total_minor
+HAVING b.debit_total_minor IS DISTINCT FROM coalesce(sum(p.debit_minor), 0)
+    OR b.credit_total_minor IS DISTINCT FROM coalesce(sum(p.credit_minor), 0)
+ORDER BY a.id;

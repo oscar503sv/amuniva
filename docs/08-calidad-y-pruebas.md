@@ -3,7 +3,7 @@
 ## Estrategia de testing
 
 - Unit (`go test`): cálculos int64 con desbordamiento, redondeo, asignación de porcentajes/importes, reglas de tipo contable, fechas.
-- Integración PG19 (testcontainers-go): migraciones vacías, FKs compuestas, constraints, triggers diferidos, reversión, idempotencia, carreras de transacción.
+- Integración PG19 (servicio `postgres_test` de Docker Compose): migraciones vacías, FKs compuestas, constraints, triggers diferidos, reversión, idempotencia, carreras de transacción.
 - Seguridad: acceso cruzado por IDs, membresías inactivas, recursos compartidos y salida de hogar.
 - API: DTOs, status codes, headers, paginación, errores y replay.
 - Frontend: Vitest + Testing Library para componentes y lógica de formularios (importes como string, nunca `number`).
@@ -37,13 +37,13 @@
 
 ## Suite mínima de base de datos
 
-Se ejecuta contra PostgreSQL 19 real (testcontainers-go), conectándose como `app_runtime` salvo que se indique otra cosa. Para que sea rápida: migrar una vez una base plantilla y clonar una base por test con `CREATE DATABASE … TEMPLATE`.
+Se ejecuta contra PostgreSQL 19 real en el servicio `postgres_test` de Docker Compose, como `app_runtime` salvo indicación expresa. Las pruebas concurrentes usan conexiones `pgx` separadas en `READ COMMITTED`.
 
 | Código | Caso | Resultado esperado |
 |---|---|---|
 | DBT-001 | Migraciones `up → down a 0 → up` desde base vacía | Sin errores; esquema final idéntico (`pg_dump --schema-only`) |
 | DBT-002 | Matriz de privilegios real vs. esperada (tablas y funciones) | Iguales; ninguna función ejecutable por `PUBLIC` |
-| DBT-003 | `app_runtime` intenta `INSERT/UPDATE/DELETE` directo en `journal_entries`/`journal_postings` | Permiso denegado |
+| DBT-003 | `app_runtime` intenta `INSERT/UPDATE/DELETE` directo en `journal_entries`/`journal_postings`/`ledger_account_balances` | Permiso denegado |
 | DBT-004 | `ledger_account` con `space_id` de un hogar | FK rechaza (ADR-021) |
 | DBT-005 | Tarjeta de crédito apuntando a ledger ASSET; `households` sobre espacio PERSONAL | FK/CHECK rechaza |
 | DBT-006 | Carga concurrente de asientos sobre las mismas cuentas | `ledger_account_balances` = `SUM` de postings; sin deadlocks |

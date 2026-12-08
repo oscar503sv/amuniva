@@ -5,6 +5,8 @@ package db_test
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -217,38 +219,52 @@ func TestJournalPostingIntegrity(t *testing.T) {
 	const insertPosting = `
 		INSERT INTO amuniva.journal_postings (journal_entry_id, ledger_account_id, space_id, currency_code, debit_minor, credit_minor)
 		VALUES ($1, $2, $3, $4, $5, $6)`
-	entry := scalar[int64](t, owner, insertEntry, space, "USD", user.ID)
-	gtqEntry := scalar[int64](t, owner, insertEntry, gtqSpace, "GTQ", gtqUser.ID)
+	tx, err := owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	reject := func(sql, state string, args ...any) {
+		t.Helper()
+		savepoint, err := tx.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = savepoint.Rollback(t.Context()) }()
+		requireSQLState(t, savepoint, sql, state, args...)
+	}
 	// El asiento usa la moneda del espacio y se atribuye a su titular.
-	requireSQLState(t, owner, insertEntry, fkViolation, space, "GTQ", user.ID)
-	requireSQLState(t, owner, insertEntry, fkViolation, space, "USD", gtqUser.ID)
+	reject(insertEntry, fkViolation, space, "GTQ", user.ID)
+	reject(insertEntry, fkViolation, space, "USD", gtqUser.ID)
 
-	requireSQLState(t, owner, insertPosting, fkViolation, entry, otherAccount, space, "USD", int64(1), int64(0))
-	requireSQLState(t, owner, insertPosting, fkViolation, entry, otherAccount, otherSpace, "USD", int64(1), int64(0))
-	requireSQLState(t, owner, insertPosting, fkViolation, entry, gtqAccount, space, "USD", int64(1), int64(0))
-	requireSQLState(t, owner, insertPosting, fkViolation, gtqEntry, gtqAccount, gtqSpace, "USD", int64(1), int64(0))
-	mustExec(t, owner, insertPosting, gtqEntry, gtqAccount, gtqSpace, "GTQ", int64(1), int64(0))
+	gtqEntry := scalar[int64](t, tx, insertEntry, gtqSpace, "GTQ", gtqUser.ID)
+	reject(insertPosting, fkViolation, gtqEntry, gtqAccount, gtqSpace, "USD", int64(1), int64(0))
+	mustExec(t, tx, insertPosting, gtqEntry, gtqAccount, gtqSpace, "GTQ", int64(1), int64(0))
+
+	entry := scalar[int64](t, tx, insertEntry, space, "USD", user.ID)
+	reject(insertPosting, fkViolation, entry, otherAccount, space, "USD", int64(1), int64(0))
+	reject(insertPosting, fkViolation, entry, otherAccount, otherSpace, "USD", int64(1), int64(0))
+	reject(insertPosting, fkViolation, entry, gtqAccount, space, "USD", int64(1), int64(0))
 
 	// DBT-009: ambos lados tienen los mismos límites y solo uno puede ser positivo.
 	for _, amounts := range [][2]int64{{0, 0}, {-1, 0}, {0, -1}, {1, -1}, {-1, 1}, {1, 1},
 		{maxEnteredMinor + 1, 0}, {0, maxEnteredMinor + 1}} {
-		requireSQLState(t, owner, insertPosting, checkViolation, entry, account, space, "USD", amounts[0], amounts[1])
+		reject(insertPosting, checkViolation, entry, account, space, "USD", amounts[0], amounts[1])
 	}
 	for _, amounts := range [][2]int64{{1, 0}, {0, 1}, {maxEnteredMinor, 0}, {0, maxEnteredMinor}} {
-		mustExec(t, owner, insertPosting, entry, account, space, "USD", amounts[0], amounts[1])
+		mustExec(t, tx, insertPosting, entry, account, space, "USD", amounts[0], amounts[1])
 	}
 
 	// AM001: asientos y partidas son inmutables incluso para el dueño del schema.
 	for _, sql := range []string{
 		"UPDATE amuniva.journal_entries SET kind = 'ADJUSTMENT' WHERE id = $1",
 		"UPDATE amuniva.journal_entries SET effective_date = effective_date + 1 WHERE id = $1",
-		"UPDATE amuniva.journal_postings SET debit_minor = debit_minor + credit_minor WHERE journal_entry_id = $1",
-		"UPDATE amuniva.journal_postings SET credit_minor = credit_minor + debit_minor WHERE journal_entry_id = $1",
+		"UPDATE amuniva.journal_postings SET debit_minor = debit_minor + credit_minor WHERE journal_entry_id = $1 AND credit_minor > 0",
+		"UPDATE amuniva.journal_postings SET credit_minor = credit_minor + debit_minor WHERE journal_entry_id = $1 AND debit_minor > 0",
 	} {
-		requireRollbackSQLState(t, owner, sql, "AM001", entry)
+		reject(sql, "AM001", entry)
 	}
-	requireRollbackSQLState(t, owner,
-		"UPDATE amuniva.journal_postings SET ledger_account_id = $2 WHERE journal_entry_id = $1", "AM001", entry, otherAccount)
+	reject("UPDATE amuniva.journal_postings SET ledger_account_id = $2 WHERE journal_entry_id = $1", "AM001", entry, otherAccount)
 }
 
 func TestSystemAccountsStayActiveAndCurrencyCatalog(t *testing.T) {
@@ -265,5 +281,26 @@ func TestSystemAccountsStayActiveAndCurrencyCatalog(t *testing.T) {
 	const seeded = "SELECT count(*) FROM amuniva.currencies WHERE code IN ('USD', 'GTQ', 'MXN', 'HNL') AND minor_units = 2"
 	if got := scalar[int64](t, runtime, seeded); got != 4 {
 		t.Fatalf("monedas del catálogo con dos decimales: %d, se esperaban 4", got)
+	}
+}
+
+func TestImmutableColumnTriggersCoverAllColumns(t *testing.T) {
+	owner := connect(t, "DB_TEST_MIGRATE_URL")
+	for _, table := range []string{"amuniva.journal_entries", "amuniva.journal_postings"} {
+		columns := scalar[[]string](t, owner, `
+			SELECT array_agg(attname::text ORDER BY attname::text COLLATE "C")
+			FROM pg_attribute
+			WHERE attrelid = $1::text::regclass AND attnum > 0 AND NOT attisdropped`, table)
+		args := scalar[[]byte](t, owner, `
+			SELECT tgargs
+			FROM pg_trigger
+			WHERE tgrelid = $1::text::regclass
+			  AND tgfoid = 'amuniva.prevent_immutable_columns()'::regprocedure
+			  AND NOT tgisinternal`, table)
+		protected := strings.Split(strings.TrimSuffix(string(args), "\x00"), "\x00")
+		slices.Sort(protected)
+		if !slices.Equal(columns, protected) {
+			t.Errorf("%s: columnas %v, protegidas por AM001 %v", table, columns, protected)
+		}
 	}
 }

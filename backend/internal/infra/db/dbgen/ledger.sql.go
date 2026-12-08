@@ -11,6 +11,46 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getJournalEntryByPublicID = `-- name: GetJournalEntryByPublicID :one
+SELECT id, public_id, space_id, currency_code, kind, effective_date, reversal_of_id, created_by_user_id, created_at
+FROM amuniva.journal_entries
+WHERE public_id = $1 AND space_id = $2
+`
+
+type GetJournalEntryByPublicIDParams struct {
+	PublicID pgtype.UUID
+	SpaceID  pgtype.UUID
+}
+
+type GetJournalEntryByPublicIDRow struct {
+	ID              int64
+	PublicID        pgtype.UUID
+	SpaceID         pgtype.UUID
+	CurrencyCode    string
+	Kind            string
+	EffectiveDate   pgtype.Date
+	ReversalOfID    pgtype.Int8
+	CreatedByUserID pgtype.UUID
+	CreatedAt       pgtype.Timestamptz
+}
+
+func (q *Queries) GetJournalEntryByPublicID(ctx context.Context, arg GetJournalEntryByPublicIDParams) (GetJournalEntryByPublicIDRow, error) {
+	row := q.db.QueryRow(ctx, getJournalEntryByPublicID, arg.PublicID, arg.SpaceID)
+	var i GetJournalEntryByPublicIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.SpaceID,
+		&i.CurrencyCode,
+		&i.Kind,
+		&i.EffectiveDate,
+		&i.ReversalOfID,
+		&i.CreatedByUserID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getLedgerAccountBalance = `-- name: GetLedgerAccountBalance :one
 SELECT ledger_account_id, space_id, currency_code, debit_total_minor, credit_total_minor, updated_at
 FROM amuniva.ledger_account_balances
@@ -87,6 +127,47 @@ func (q *Queries) ListFinancialAccountsBySpace(ctx context.Context, spaceID pgty
 	return items, nil
 }
 
+const listJournalPostingsByEntry = `-- name: ListJournalPostingsByEntry :many
+SELECT id, journal_entry_id, ledger_account_id, space_id, currency_code, debit_minor, credit_minor, created_at
+FROM amuniva.journal_postings
+WHERE journal_entry_id = $1 AND space_id = $2
+ORDER BY id
+`
+
+type ListJournalPostingsByEntryParams struct {
+	JournalEntryID int64
+	SpaceID        pgtype.UUID
+}
+
+func (q *Queries) ListJournalPostingsByEntry(ctx context.Context, arg ListJournalPostingsByEntryParams) ([]AmunivaJournalPosting, error) {
+	rows, err := q.db.Query(ctx, listJournalPostingsByEntry, arg.JournalEntryID, arg.SpaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AmunivaJournalPosting
+	for rows.Next() {
+		var i AmunivaJournalPosting
+		if err := rows.Scan(
+			&i.ID,
+			&i.JournalEntryID,
+			&i.LedgerAccountID,
+			&i.SpaceID,
+			&i.CurrencyCode,
+			&i.DebitMinor,
+			&i.CreditMinor,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLedgerAccountsBySpace = `-- name: ListLedgerAccountsBySpace :many
 SELECT id, space_id, currency_code, name, class, system_key, counterparty_space_id, status, created_at
 FROM amuniva.ledger_accounts
@@ -136,6 +217,79 @@ func (q *Queries) ListLedgerAccountsBySpace(ctx context.Context, spaceID pgtype.
 	return items, nil
 }
 
+const listLedgerBalanceMismatches = `-- name: ListLedgerBalanceMismatches :many
+SELECT a.id AS ledger_account_id
+FROM amuniva.ledger_accounts AS a
+LEFT JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = a.id
+LEFT JOIN amuniva.journal_postings AS p ON p.ledger_account_id = a.id
+WHERE a.space_id = $1
+GROUP BY a.id, b.debit_total_minor, b.credit_total_minor
+HAVING b.debit_total_minor IS DISTINCT FROM coalesce(sum(p.debit_minor), 0)
+    OR b.credit_total_minor IS DISTINCT FROM coalesce(sum(p.credit_minor), 0)
+ORDER BY a.id
+`
+
+func (q *Queries) ListLedgerBalanceMismatches(ctx context.Context, spaceID pgtype.UUID) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listLedgerBalanceMismatches, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var ledger_account_id int64
+		if err := rows.Scan(&ledger_account_id); err != nil {
+			return nil, err
+		}
+		items = append(items, ledger_account_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const postJournalEntry = `-- name: PostJournalEntry :one
+SELECT id::bigint AS id, public_id::uuid AS public_id
+FROM amuniva.post_journal_entry(
+    $1::uuid, $2::text::bpchar, $3::text,
+    $4::date, $5::uuid,
+    $6::bigint[], $7::bigint[], $8::bigint[]
+)
+`
+
+type PostJournalEntryParams struct {
+	SpaceID          pgtype.UUID
+	CurrencyCode     string
+	Kind             string
+	EffectiveDate    pgtype.Date
+	ActorUserID      pgtype.UUID
+	LedgerAccountIds []int64
+	DebitMinor       []int64
+	CreditMinor      []int64
+}
+
+type PostJournalEntryRow struct {
+	ID       int64
+	PublicID pgtype.UUID
+}
+
+func (q *Queries) PostJournalEntry(ctx context.Context, arg PostJournalEntryParams) (PostJournalEntryRow, error) {
+	row := q.db.QueryRow(ctx, postJournalEntry,
+		arg.SpaceID,
+		arg.CurrencyCode,
+		arg.Kind,
+		arg.EffectiveDate,
+		arg.ActorUserID,
+		arg.LedgerAccountIds,
+		arg.DebitMinor,
+		arg.CreditMinor,
+	)
+	var i PostJournalEntryRow
+	err := row.Scan(&i.ID, &i.PublicID)
+	return i, err
+}
+
 const provisionSystemLedgerAccounts = `-- name: ProvisionSystemLedgerAccounts :exec
 INSERT INTO amuniva.ledger_accounts (space_id, currency_code, name, class, system_key)
 SELECT s.id, s.currency_code, a.name, a.class, a.system_key
@@ -152,4 +306,35 @@ ON CONFLICT (space_id, system_key, counterparty_space_id) WHERE system_key IS NO
 func (q *Queries) ProvisionSystemLedgerAccounts(ctx context.Context, spaceID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, provisionSystemLedgerAccounts, spaceID)
 	return err
+}
+
+const reverseJournalEntry = `-- name: ReverseJournalEntry :one
+SELECT id::bigint AS id, public_id::uuid AS public_id
+FROM amuniva.reverse_journal_entry(
+    $1::uuid, $2::uuid, $3::uuid, $4::date
+)
+`
+
+type ReverseJournalEntryParams struct {
+	SpaceID       pgtype.UUID
+	PublicID      pgtype.UUID
+	ActorUserID   pgtype.UUID
+	EffectiveDate pgtype.Date
+}
+
+type ReverseJournalEntryRow struct {
+	ID       int64
+	PublicID pgtype.UUID
+}
+
+func (q *Queries) ReverseJournalEntry(ctx context.Context, arg ReverseJournalEntryParams) (ReverseJournalEntryRow, error) {
+	row := q.db.QueryRow(ctx, reverseJournalEntry,
+		arg.SpaceID,
+		arg.PublicID,
+		arg.ActorUserID,
+		arg.EffectiveDate,
+	)
+	var i ReverseJournalEntryRow
+	err := row.Scan(&i.ID, &i.PublicID)
+	return i, err
 }
