@@ -69,3 +69,18 @@ Se ejecuta contra PostgreSQL 19 real en el servicio `postgres_test` de Docker Co
 **Antes de beta individual:** FIN-001 a 010 y 013-019 verdes, DBT-001 a 009 verdes, sesiones/privacidad demostradas.  
 **Antes de beta hogares:** FIN-011,012,016,020 verdes + ejercicios de salida de hogar.  
 **Antes de lanzamiento:** restauración exitosa, pruebas de carga, cobros/cancelaciones, WCAG 2.2 AA, ES/EN, documentación legal revisada.
+
+## Checklist DB-10 — Auditoría del esquema del núcleo (2026-12-08)
+
+Informe completo con evidencia en [`12-auditoria-esquema-nucleo.md`](12-auditoria-esquema-nucleo.md). Resumen del estado:
+
+- [x] Normalización revisada (identidad, espacios, ledger, cuentas, movimientos, categorías, idempotencia, outbox): sin denormalizaciones accidentales; las intencionales están documentadas y protegidas por AM001.
+- [x] Migraciones desde base vacía `up → down a 0 → up` (DBT-001) con esquema idéntico (`pg_dump --schema-only`).
+- [x] Matriz de roles/privilegios volcada del catálogo y comparada con docs/03 y DBT-002 (tablas, columnas, funciones, secuencias, schema, base, default privileges, PUBLIC).
+- [x] Inventario de 35 FK / CHECKs / UNIQUEs / 32 triggers (AM001/AM002/AM003), incluido el constraint trigger diferido de balance; nada documentado falta.
+- [x] DBT-007 automatizado: `TestForeignKeySupportingIndexes` — 35/35 FK con índice de soporte; 4 sobre índices parciales `IS NOT NULL` justificados en la prueba; lista de excepciones vacía.
+- [x] `task check`, `task sqlc:diff` y `task test:db` (×2) verdes; mapeo DBT-001..009 y FIN-001..010, 013..019 (capa DB) con evidencia en el informe.
+- [x] Datos sintéticos + `EXPLAIN (ANALYZE, BUFFERS)` de las consultas principales (`task db:synthetic` / `task db:explain`, solo `postgres_test`): 160.000 movimientos generados **a través de la fachada**, sin desactivar triggers.
+- [x] Hallazgos registrados con severidad y recomendación (ninguno crítico/alto); problemas abiertos y limitaciones (datos sintéticos, no QA de producción) explícitos en el informe.
+
+Herramientas nuevas reutilizables: `infrastructure/scripts/db-synthetic.{sh,sql}` y `infrastructure/scripts/db-explain.{sh,sql}` con guardas que rechazan cualquier URL que no sea `postgres_test`.

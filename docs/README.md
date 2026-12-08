@@ -24,6 +24,7 @@
 11. `10-pendientes-y-riesgos.md`: decisiones abiertas y riesgos.
 12. `backlog/README.md`, `backlog/BACKLOG_COMPLETO.md`, `backlog/INDICE_EPICAS.md`: plan integral de épicas e historias para Orbit.
 13. `11-postgresql-19.md`: evaluación de PostgreSQL 19, riesgos y aprovechamiento (ADR-027).
+14. `12-auditoria-esquema-nucleo.md`: auditoría DB-10 del esquema del núcleo (normalización, roles, constraints, EXPLAIN con datos sintéticos).
 
 ## Qué es y qué no es esta documentación
 
