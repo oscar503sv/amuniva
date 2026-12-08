@@ -1,0 +1,11 @@
+# Opt-in para las herramientas Go y los clientes que se ejecutan en el host.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${PG_HOST_PORT:-5432}:5432"
+    networks:
+      - amuniva
+      - dev_access
+
+networks:
+  dev_access:

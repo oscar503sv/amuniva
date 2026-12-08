@@ -1,0 +1,9 @@
+.git
+**/.git
+.env*
+**/.env*
+docs/
+node_modules
+**/node_modules
+bin
+**/bin

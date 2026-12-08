@@ -8,6 +8,7 @@ dotenv: [".env"]
 vars:
   GO_TOOL: go tool -modfile=tools/go.mod
   MIGRATIONS_DIR: db/migrations
+  DEV_COMPOSE: docker compose -f compose.yaml -f compose.dev.yaml
 
 # goose lee la conexión del entorno: la contraseña no aparece en argv ni en `ps`.
 env:
@@ -80,32 +81,61 @@ tasks:
       - "{{.GO_TOOL}} govulncheck ./..."
 
   env:init:
-    desc: Genera .env local con contraseñas aleatorias (no sobrescribe uno existente)
+    desc: Prepara .env local y los archivos de secretos de Compose (conserva .env existente)
     cmds:
       - infrastructure/scripts/init-env.sh
+
+  app:build:
+    desc: Compila las imágenes de la API y del job de migración
+    cmds:
+      - docker compose --profile migrate build api migrate
+
+  app:up:
+    desc: Levanta PostgreSQL y la API y espera a que estén healthy
+    cmds:
+      - docker compose up -d --wait --wait-timeout 90
+
+  app:migrate:
+    desc: Aplica las migraciones con app_migrator en un contenedor desechable
+    cmds:
+      - docker compose run --rm --build migrate
+
+  app:down:
+    desc: Retira los contenedores de la aplicación y conserva los datos
+    cmds:
+      - docker compose down
 
   db:start:
     desc: Levanta PostgreSQL 19 de desarrollo con Compose y espera a que esté healthy
     cmds:
-      - docker compose up -d --wait postgres
+      - "{{.DEV_COMPOSE}} up -d --wait postgres"
 
   db:stop:
     desc: Detiene PostgreSQL de desarrollo (conserva los datos)
     cmds:
-      - docker compose stop postgres
+      - "{{.DEV_COMPOSE}} stop postgres"
 
   db:logs:
     desc: Sigue los logs de PostgreSQL de desarrollo
     cmds:
-      - docker compose logs -f --tail=100 postgres
+      - "{{.DEV_COMPOSE}} logs -f --tail=100 postgres"
 
   db:reset-test:
     desc: "Borra y recrea SOLO la base de pruebas (postgres_test, volumen pgdata_test); destructivo, pide confirmación"
     prompt: Esto elimina todos los datos de la base de PRUEBAS (no la de desarrollo). ¿Continuar?
     cmds:
-      - docker compose --profile test rm -sf postgres_test
-      - docker volume rm -f amuniva_pgdata_test
-      - docker compose --profile test up -d --wait postgres_test
+      - |
+        set -e -o pipefail
+        test_volume=$(docker compose --profile test config --format json |
+          jq -er '
+            .volumes
+            | select(.pgdata_test.name != .pgdata.name and .pgdata_test.external != true)
+            | .pgdata_test.name
+            | select(type == "string" and length > 0)
+          ')
+        docker compose --profile test rm -sf postgres_test
+        docker volume rm -f "$test_volume"
+        docker compose --profile test up -d --wait postgres_test
 
   db:check-logs:
     desc: Falla si el log de PostgreSQL contiene contraseñas de roles

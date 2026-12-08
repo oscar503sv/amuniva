@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -24,6 +25,16 @@ type databasePool interface {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+			if err := checkHealth(os.LookupEnv); err != nil {
+				_, _ = fmt.Fprintln(os.Stderr, "healthcheck:", err)
+				os.Exit(1)
+			}
+			return
+		}
+		os.Exit(1)
+	}
 	if err := start(); err != nil {
 		slog.Error("api stopped", "error", err)
 		os.Exit(1)

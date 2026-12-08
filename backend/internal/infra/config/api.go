@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"net/url"
 	"strconv"
 	"time"
 )
@@ -27,10 +26,10 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 	}
 
 	var cfg API
-	cfg.Addr = value("API_LISTEN_ADDR", "127.0.0.1:8080")
-	_, port, err := net.SplitHostPort(cfg.Addr)
-	if _, portErr := strconv.ParseUint(port, 10, 16); err != nil || portErr != nil {
-		return API{}, errors.New("API_LISTEN_ADDR must be a host:port with a numeric port")
+	var err error
+	cfg.Addr, err = APIListenAddr(lookup)
+	if err != nil {
+		return API{}, err
 	}
 
 	durations := []struct {
@@ -70,14 +69,22 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		return API{}, errors.New("API_LOG_LEVEL must be debug, info, warn or error")
 	}
 
-	cfg.DatabaseURL = value("DB_RUNTIME_URL", "")
-	if cfg.DatabaseURL == "" {
-		return API{}, errors.New("DB_RUNTIME_URL is required")
-	}
-	u, err := url.Parse(cfg.DatabaseURL)
-	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
-		u.Hostname() == "" || u.User.Username() != "app_runtime" || len(u.Path) < 2 {
-		return API{}, errors.New("DB_RUNTIME_URL must be a PostgreSQL URL for app_runtime")
+	cfg.DatabaseURL, err = DatabaseURL(lookup, "DB_RUNTIME_URL", "DB_RUNTIME_PASSWORD_FILE", "app_runtime")
+	if err != nil {
+		return API{}, err
 	}
 	return cfg, nil
+}
+
+// APIListenAddr loads just the address so the healthcheck needs no database credentials.
+func APIListenAddr(lookup func(string) (string, bool)) (string, error) {
+	addr, ok := lookup("API_LISTEN_ADDR")
+	if !ok {
+		addr = "127.0.0.1:8080"
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if _, portErr := strconv.ParseUint(port, 10, 16); err != nil || portErr != nil {
+		return "", errors.New("API_LISTEN_ADDR must be a host:port with a numeric port")
+	}
+	return addr, nil
 }
