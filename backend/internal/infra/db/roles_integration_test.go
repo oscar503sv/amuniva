@@ -51,7 +51,9 @@ func connect(t *testing.T, envVar string) *pgx.Conn {
 	return conn
 }
 
-func scalar[T any](t *testing.T, conn *pgx.Conn, sql string, args ...any) T {
+func scalar[T any](t *testing.T, conn interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, sql string, args ...any) T {
 	t.Helper()
 	var v T
 	if err := conn.QueryRow(t.Context(), sql, args...).Scan(&v); err != nil {

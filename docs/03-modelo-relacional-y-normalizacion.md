@@ -36,7 +36,7 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `space_membership_events` | bigint | append-only: alta, salida, expulsión, cambio de rol, con actor y fecha |
 | `household_invitations` | uuidv7 | `token_hash` único, vencimiento, estado; email normalizado; índice único parcial: una invitación PENDING por `(hogar, email)` |
 | `ledger_accounts` | bigint | `UNIQUE(id,space_id,currency_code)`; `space_kind = 'PERSONAL'` + FK `(space_id, space_kind, currency_code)` → el hogar no puede tener ledger (ADR-021); `class`; `system_key` opcional (`OPENING_EQUITY`, `INCOME`, `EXPENSE`, `HOUSEHOLD_RECEIVABLE`, `HOUSEHOLD_PAYABLE`) con `counterparty_space_id` para las cuentas por hogar; índice único parcial `(space_id, system_key, counterparty_space_id) NULLS NOT DISTINCT WHERE system_key IS NOT NULL` (una cuenta de sistema por clave; las `HOUSEHOLD_*`, una por hogar contraparte) |
-| `ledger_account_balances` | ledger_account_id | saldo materializado inicializado en cero al crear la cuenta; DB-05 incorpora su actualización al contabilizar (ADR-024) |
+| `ledger_account_balances` | ledger_account_id | saldo materializado inicializado en cero al crear la cuenta; se actualiza en la misma transacción al contabilizar o revertir (ADR-024) |
 | `financial_accounts` | uuidv7 | `UNIQUE(ledger_account_id)`; FK `(ledger_account_id, space_id, currency_code, ledger_class) → ledger_accounts(id, space_id, currency_code, class)`; CHECK `kind`↔`ledger_class` (CASH/BANK/OTHER_ASSET → ASSET; CREDIT_CARD/OTHER_LIABILITY → LIABILITY); `UNIQUE (id, kind)` |
 | `credit_card_details` | financial_account_id | `account_kind = 'CREDIT_CARD'` + FK `(financial_account_id, account_kind) → financial_accounts(id, kind)` |
 | `transaction_categories` | bigint | `public_id`; `UNIQUE(id,space_id)`; único `(space_id, kind, lower(name))`; parent del mismo espacio y mismo `kind`; dimensión de clasificación, no cuenta contable (ADR-023) |
@@ -181,7 +181,7 @@ erDiagram
 
 - `00001_core_identity_spaces`: monedas, usuarios, credenciales, sesiones, tokens, MFA, eventos de auth, espacios, membresías y sus eventos, invitaciones, roles y grants base.
 - `00002_ledger_accounts`: cuentas contables y financieras, detalles de tarjeta, saldos, asientos y partidas.
-- DB-05 añade la función de contabilización y sus garantías. DB-06 añade categorías, movimientos, idempotencia y outbox.
+- `00003_post_journal_entry` añade las funciones de contabilización y reversión, los triggers de protección y la marca local de transacción para el asiento abierto. DB-06 añade categorías, movimientos, idempotencia y outbox.
 - `0004_shared_finances`: gastos, pagos, asignaciones y liquidaciones.
 - `0005_planning`: presupuestos, ocurrencias y metas.
 - `0006_commercial_platform`: planes, suscripciones, administración.

@@ -122,32 +122,32 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		SELECT array_agg(p.proname::text ORDER BY p.proname)
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
-	if !slices.Equal(routines, []string{"initialize_ledger_account_balance", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_immutable_columns"}) {
+	if !slices.Equal(routines, []string{
+		"assert_journal_balance", "initialize_ledger_account_balance", "mark_open_journal_entry",
+		"post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
+		"prevent_immutable_columns", "prevent_late_journal_posting", "reverse_journal_entry", "write_journal_entry",
+	}) {
 		t.Fatalf("funciones de amuniva: %v", routines)
 	}
 
-	if !scalar[bool](t, conn, `
-		SELECT p.proowner = 'amuniva_owner'::regrole
-		    AND p.prosecdef
-		    AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
-		FROM pg_proc AS p
-		WHERE p.oid = 'amuniva.initialize_ledger_account_balance()'::regprocedure`) {
-		t.Error("propietario, modo de seguridad o search_path incorrecto en el trigger de saldo")
-	}
-
-	if got := scalar[int64](t, conn, `
-		SELECT count(*) FROM information_schema.routine_privileges
-		WHERE routine_schema = 'amuniva' AND grantee IN ('PUBLIC', 'app_runtime', 'app_readonly')`); got != 0 {
-		t.Errorf("grants inesperados en funciones: %d", got)
+	for _, routine := range routines {
+		runtimeExecutable := routine == "post_journal_entry" || routine == "reverse_journal_entry"
+		securityDefiner := runtimeExecutable || routine == "initialize_ledger_account_balance"
+		if !scalar[bool](t, conn, `
+			SELECT p.proowner = 'amuniva_owner'::regrole
+			    AND p.prosecdef = $2
+			    AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+			    AND has_function_privilege('app_runtime', p.oid, 'EXECUTE') = $3
+			    AND NOT has_function_privilege('app_readonly', p.oid, 'EXECUTE')
+			    AND NOT has_function_privilege('public', p.oid, 'EXECUTE')
+			    AND NOT has_function_privilege('app_runtime', p.oid, 'EXECUTE WITH GRANT OPTION')
+			FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
+			WHERE n.nspname = 'amuniva' AND p.proname = $1`, routine, securityDefiner, runtimeExecutable) {
+			t.Errorf("propietario, seguridad, search_path o grants incorrectos: %s", routine)
+		}
 	}
 
 	for _, role := range []string{"public", "app_runtime", "app_readonly"} {
-		if got := scalar[int64](t, conn, `
-			SELECT count(*)
-			FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
-			WHERE n.nspname = 'amuniva' AND has_function_privilege($1, p.oid, 'EXECUTE')`, role); got != 0 {
-			t.Errorf("%s tiene EXECUTE en %d funciones", role, got)
-		}
 		if got := scalar[int64](t, conn, `
 			SELECT count(*)
 			FROM pg_sequence AS seq
