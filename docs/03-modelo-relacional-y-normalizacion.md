@@ -154,7 +154,7 @@ erDiagram
 - Cambios incompatibles en dos pasos (expandir → desplegar código → contraer). Agregar `NOT NULL` o constraints a tablas grandes con `NOT VALID` y `VALIDATE CONSTRAINT` aparte.
 - Datos de referencia (USD, cuentas de sistema) en migraciones; datos de prueba en scripts separados que nunca corren en producción.
 
-## Decisiones DB-03 (2026-12-07, propuesto)
+## Decisiones DB-03 (propuestas 2026-12-07; aprobadas por el titular 2026-12-07)
 
 - `00001_core_identity_spaces.sql` contiene las 13 tablas de identidad y espacios, el seed de USD (2 unidades decimales), índices, triggers y grants. Los IDs públicos de usuarios, espacios e invitaciones usan `uuidv7()`. Las sesiones, tokens, factores y códigos MFA, eventos y membresías usan `BIGINT GENERATED ALWAYS AS IDENTITY`. El `Down` elimina los objetos y sus datos en orden de dependencias en desarrollo y CI. En producción se corrige con una nueva migración hacia adelante y se ensaya cualquier restauración en un entorno aislado.
 - Los emails de usuarios e invitaciones se guardan en minúsculas, sin espacios al inicio o al final, con un máximo de 254 caracteres y al menos una arroba. La aplicación valida el formato y la zona horaria IANA. Los estados usan `text` con `CHECK`; los instantes usan `timestamptz`. Sesiones, tokens, códigos de recuperación e invitaciones guardan hashes de 32 bytes. Las credenciales guardan un PHC de Argon2id, y los factores TOTP guardan el secreto cifrado y su `key_id`. Solo sesiones y tokens admiten borrado en cascada desde un usuario. Los eventos de auth registran tipo, instante y usuario opcional.

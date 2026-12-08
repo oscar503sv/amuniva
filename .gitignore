@@ -7,7 +7,14 @@
 /backend/bin/
 *.test
 *.out
+coverage/
 coverage.*
+
+# Frontend (se crea en AMU-002)
+node_modules/
+dist/
+.pnpm-store/
+*.tsbuildinfo
 
 # Editor / SO
 .idea/
