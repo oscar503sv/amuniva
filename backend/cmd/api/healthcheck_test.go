@@ -11,13 +11,13 @@ func TestHealthcheck(t *testing.T) {
 		name, wantError string
 		status          int
 	}{
-		{name: "healthy", status: http.StatusNoContent},
-		{name: "unavailable", status: http.StatusServiceUnavailable, wantError: "unexpected status 503"},
+		{name: "healthy", status: http.StatusOK},
+		{name: "not ready", status: http.StatusServiceUnavailable, wantError: "unexpected status 503"},
 		{name: "request failed", wantError: "request failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || r.URL.Path != "/api/v1/ping" {
+				if r.Method != http.MethodGet || r.URL.Path != "/health/ready" {
 					w.WriteHeader(http.StatusNotFound)
 					return
 				}

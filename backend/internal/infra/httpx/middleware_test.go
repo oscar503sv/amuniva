@@ -133,6 +133,46 @@ func TestRequestIDAndAccessLog(t *testing.T) {
 	}
 }
 
+func TestAccessLogOmitsSensitiveRequestData(t *testing.T) {
+	const body = `{"amount":"12345.67","description":"SECRET-DESC"}`
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/spaces/{id}/expenses", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	var logs bytes.Buffer
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/spaces/private-space/expenses?token=SECRET-QUERY", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer SECRET-TOKEN")
+	req.Header.Set("Cookie", "session=SECRET-COOKIE")
+	res := httptest.NewRecorder()
+	Handler(mux, slog.New(slog.NewJSONHandler(&logs, nil)), 1<<20).ServeHTTP(res, req)
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("status = %d", res.Code)
+	}
+	var entry struct {
+		Method, Route           string
+		RequestID               string `json:"request_id"`
+		Status, Bytes, Duration int64
+	}
+	if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Method != "POST" || entry.Route != "POST /api/v1/spaces/{id}/expenses" ||
+		entry.RequestID == "" || entry.Status != 204 || entry.Duration <= 0 {
+		t.Fatalf("unexpected access log: %s", &logs)
+	}
+	for _, private := range []string{
+		"SECRET-QUERY", "SECRET-TOKEN", "SECRET-COOKIE", "SECRET-DESC",
+		"12345.67", "Bearer", "private-space", "session=", "token=",
+	} {
+		if strings.Contains(logs.String(), private) {
+			t.Fatalf("access log contains %q: %s", private, &logs)
+		}
+	}
+}
+
 func TestResponseControllerFlush(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/stream", func(w http.ResponseWriter, _ *http.Request) {

@@ -30,12 +30,12 @@ func checkHealth(lookup func(string) (string, bool)) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	response, err := client.Get("http://" + net.JoinHostPort(host, port) + "/api/v1/ping")
+	response, err := client.Get("http://" + net.JoinHostPort(host, port) + "/health/ready")
 	if err != nil {
 		return errors.New("request failed")
 	}
 	_ = response.Body.Close()
-	if response.StatusCode != http.StatusNoContent {
+	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("unexpected status %d", response.StatusCode)
 	}
 	return nil

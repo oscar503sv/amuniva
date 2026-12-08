@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -38,6 +39,29 @@ func TestRunDatabaseFailure(t *testing.T) {
 	}
 }
 
+func TestStartupLogsDoNotLeakDatabaseURL(t *testing.T) {
+	const password = "synthetic-super-secret"
+	const host = "private-db.internal"
+	dsn := "postgres://app_runtime:" + password + "@" + host + ":5432/amuniva?sslmode=disable"
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	err := run(t.Context(), config.API{DBConnectTimeout: time.Second}, logger,
+		func(context.Context) (databasePool, error) {
+			// Simulate a driver error that embeds the connection string.
+			return nil, errors.New("pool initialization failed: " + dsn)
+		})
+	if err == nil {
+		t.Fatal("expected a startup error")
+	}
+	// main() logs the returned error as-is; mirror that here.
+	logger.Error("api stopped", "error", err)
+	for _, private := range []string{password, host, dsn, "postgres://"} {
+		if strings.Contains(err.Error(), private) || strings.Contains(logs.String(), private) {
+			t.Fatalf("startup output leaked %q", private)
+		}
+	}
+}
+
 type observedListener struct {
 	net.Listener
 	closed chan struct{}
@@ -61,7 +85,9 @@ func TestGracefulShutdown(t *testing.T) {
 	defer func() { _ = raw.Close() }()
 	listener := observedListener{raw, make(chan struct{})}
 	entered, release := make(chan struct{}), make(chan struct{})
-	server := newServer(config.API{}, slog.New(slog.DiscardHandler))
+	server := newServer(config.API{}, slog.New(slog.DiscardHandler), &fakePool{
+		ping: func(context.Context) error { return nil },
+	})
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		close(entered)
 		select {

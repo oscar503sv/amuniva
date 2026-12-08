@@ -11,7 +11,7 @@ import (
 type API struct {
 	Addr                                                      string
 	ReadHeaderTimeout, ReadTimeout, WriteTimeout, IdleTimeout time.Duration
-	ShutdownTimeout, DBConnectTimeout                         time.Duration
+	ShutdownTimeout, DBConnectTimeout, ReadyTimeout           time.Duration
 	MaxBodyBytes                                              int64
 	DatabaseURL                                               string
 	LogLevel                                                  slog.Level
@@ -42,6 +42,7 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		{"API_IDLE_TIMEOUT", "60s", &cfg.IdleTimeout},
 		{"API_SHUTDOWN_TIMEOUT", "10s", &cfg.ShutdownTimeout},
 		{"API_DB_CONNECT_TIMEOUT", "5s", &cfg.DBConnectTimeout},
+		{"API_READY_TIMEOUT", "1s", &cfg.ReadyTimeout},
 	}
 	for _, setting := range durations {
 		d, err := time.ParseDuration(value(setting.key, setting.fallback))
@@ -49,6 +50,12 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 			return API{}, errors.New(setting.key + " must be a positive duration")
 		}
 		*setting.dst = d
+	}
+	if cfg.ReadyTimeout > cfg.WriteTimeout {
+		return API{}, errors.New("API_READY_TIMEOUT must not exceed API_WRITE_TIMEOUT")
+	}
+	if cfg.ReadyTimeout > 2*time.Second {
+		return API{}, errors.New("API_READY_TIMEOUT must not exceed 2s")
 	}
 
 	cfg.MaxBodyBytes, err = strconv.ParseInt(value("API_MAX_BODY_BYTES", "1048576"), 10, 64)
