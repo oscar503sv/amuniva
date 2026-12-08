@@ -155,3 +155,21 @@ Mapeo entre los códigos del plan y las tareas del proyecto Orbit **Amuniva (`AM
 | DB-05 | AMUNI-132 | AMU-022 (AMUNI-38) |
 | DB-06 | AMUNI-133 | AMU-023 (AMUNI-39) |
 | DB-10 | AMUNI-134 | AMU-025 (AMUNI-41) |
+
+## Espejo en GitHub Projects
+
+Orbit sigue siendo la fuente de verdad. El proyecto privado [Amuniva — Fase 6.2](https://github.com/users/oscar503sv/projects/1) refleja solo lo que se ejecuta en el repo, para enlazar PRs e issues.
+
+| Orbit | Plan | Issue |
+|---|---|---|
+| AMUNI-128 | DB-01 | #1 |
+| AMUNI-129 | DB-02 | #2 |
+| AMUNI-130 | DB-03 | #3 |
+| AMUNI-131 | DB-04 | #4 |
+| AMUNI-132 | DB-05 | #5 |
+| AMUNI-133 | DB-06 | #6 |
+| AMUNI-134 | DB-10 | #7 |
+| AMUNI-13 | AMU-001 | #8 |
+| AMUNI-16 | AMU-004 | #9 |
+
+Los estados se actualizan en ambos lados; ante discrepancia manda Orbit. No espejar el resto del backlog.
