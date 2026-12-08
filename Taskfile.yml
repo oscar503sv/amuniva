@@ -1,0 +1,90 @@
+version: "3"
+
+# Los comandos de DB leen la conexión del entorno; nunca hay credenciales en Git.
+# Herramientas (goose, sqlc, golangci-lint, task) fijadas en backend/tools/go.mod.
+
+vars:
+  GO_TOOL: go tool -modfile=tools/go.mod
+  MIGRATIONS_DIR: db/migrations
+
+tasks:
+  default:
+    desc: Lista los comandos disponibles
+    cmds:
+      - task --list
+    silent: true
+
+  build:
+    desc: Compila todos los paquetes del backend
+    dir: backend
+    cmds:
+      - go build ./...
+
+  vet:
+    desc: go vet sobre el backend
+    dir: backend
+    cmds:
+      - go vet ./...
+
+  lint:
+    desc: golangci-lint sobre el backend
+    dir: backend
+    cmds:
+      - "{{.GO_TOOL}} golangci-lint run"
+
+  test:
+    desc: Pruebas unitarias del backend con detector de carreras
+    dir: backend
+    cmds:
+      - go test -race ./...
+
+  check:
+    desc: build + vet + lint + test
+    cmds:
+      - task: build
+      - task: vet
+      - task: lint
+      - task: test
+
+  sqlc:generate:
+    desc: Regenera el código de sqlc
+    dir: backend
+    cmds:
+      - "{{.GO_TOOL}} sqlc generate"
+
+  sqlc:diff:
+    desc: Falla si el código generado de sqlc no coincide con las consultas y migraciones
+    dir: backend
+    cmds:
+      - "{{.GO_TOOL}} sqlc diff"
+
+  db:create:
+    desc: "Crea una migración SQL goose secuencial (uso: task db:create -- nombre)"
+    dir: backend
+    cmds:
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} -s create {{.CLI_ARGS}} sql"
+
+  db:migrate:
+    desc: Aplica las migraciones pendientes (requiere DB_MIGRATE_URL, rol app_migrator)
+    dir: backend
+    requires:
+      vars: [DB_MIGRATE_URL]
+    cmds:
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} postgres \"$DB_MIGRATE_URL\" up"
+
+  db:status:
+    desc: Muestra el estado de las migraciones (requiere DB_MIGRATE_URL)
+    dir: backend
+    requires:
+      vars: [DB_MIGRATE_URL]
+    cmds:
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} postgres \"$DB_MIGRATE_URL\" status"
+
+  db:down:
+    desc: Revierte la última migración (solo desarrollo; destructivo, pide confirmación)
+    dir: backend
+    prompt: Esto revierte la última migración y puede borrar datos. ¿Continuar?
+    requires:
+      vars: [DB_MIGRATE_URL]
+    cmds:
+      - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} postgres \"$DB_MIGRATE_URL\" down"

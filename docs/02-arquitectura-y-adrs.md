@@ -82,14 +82,17 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 | 023 | Categorías como dimensión de `financial_transactions`, no como cuentas del ledger; una cuenta INCOME y una EXPENSE de sistema por espacio. Recategorizar no exige reversión (doc 04) | Aprobado 2026-12-03 |
 | 024 | Contabilización solo por la función `post_journal_entry` (`SECURITY DEFINER`, grants mínimos), validación inmediata del balance y saldos materializados síncronos en `ledger_account_balances` con bloqueo ordenado (doc 04) | Aprobado 2026-12-03; las pruebas concurrentes de DB-05 lo validan y, si fallan, se revisa |
 | 025 | Sin Row Level Security en el MVP: aislamiento por FKs compuestas, autorización en servicio y pruebas negativas; reevaluar si hay acceso a la BD fuera de la API (doc 03) | Aprobado 2026-12-03 |
+| 026 | Plan de migraciones y herramientas de DB: goose con numeración secuencial, solo hacia adelante en producción, nunca al arrancar la app; roles `amuniva_owner`/`app_migrator`/`app_runtime`/`app_readonly` y schema `amuniva` (doc 03, «Roles y privilegios» y «Política de migraciones»). Herramientas (goose, sqlc, golangci-lint, task) fijadas en un módulo aparte `backend/tools/go.mod` para no contaminar las dependencias de la app | Propuesto 2026-12-07 (DB-01) |
 
-## Herramientas Go (propuestas, a fijar en DB-01)
+## Herramientas Go (fijadas en DB-01)
 
-- Versión de Go: última estable al iniciar, fijada en `go.mod` (`toolchain`) y en la imagen Docker.
-- Calidad: `gofmt`, `go vet`, `golangci-lint`, `govulncheck`.
+- Versión de Go: `go 1.27.4` y `toolchain go1.27.4` en `backend/go.mod`; la imagen Docker debe usar la misma.
+- Herramientas de desarrollo (`task`, `goose`, `sqlc`, `golangci-lint`): directivas `tool` en `backend/tools/go.mod` (módulo separado). Se ejecutan con `go tool -modfile=tools/go.mod <herramienta>` desde `backend/`; el Taskfile ya lo hace.
+- Calidad: `gofmt`, `go vet`, `golangci-lint` (configuración en `backend/.golangci.yml`), `govulncheck` (pendiente de añadir al CI).
 - Pruebas: `go test -race`, `testcontainers-go` con `postgres:18` para integración y concurrencia.
 - Validación de entrada: funciones explícitas por DTO; evaluar `go-playground/validator` solo si reduce código sin ocultar reglas de dinero.
-- Comandos de proyecto: Taskfile o Makefile, compatible con desarrollo en Windows.
+- Comandos de proyecto: `Taskfile.yml` en la raíz (`task --list`). Requiere el binario `task` en el PATH; se obtiene con `go install github.com/go-task/task/v3/cmd/task@<versión de backend/tools/go.mod>` o con el gestor de paquetes del sistema.
+- `sqlc generate` y `sqlc diff` fallan mientras no existan consultas ni migraciones; empiezan a ser exigibles con DB-03.
 
 ## Criterios no funcionales
 
