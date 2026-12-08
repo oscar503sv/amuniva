@@ -2,15 +2,55 @@
 
 **Infraestructura definida:** VPS 4 vCPU / 8 GB RAM, almacenamiento SSD/NVMe 80–160 GB por cotizar, Docker Compose, un único servidor inicial (SPOF aceptado explícitamente para beta). **No se presupone que esta configuración garantice carga o alta disponibilidad.**
 
-## Entorno de desarrollo
+## API y PostgreSQL en Compose (AMU-005)
 
-- Compose con `api`, `postgres`, worker opcional para Fase 6.2. `web`/`console` se compilan con Vite a archivos estáticos servidos por el proxy (sin runtime Node en producción); en desarrollo, `vite dev` con proxy de `/api` hacia la API Go para conservar cookies de mismo sitio.
-- `postgres:19` **fijar digest o tag patch verificado** antes de producción. Desde PG18 el layout oficial del volumen de datos difiere del uso anterior; verificar `PGDATA` y ruta de volumen frente a documentación de la imagen.
-- PG solo en red interna; no mapear 5432 a `0.0.0.0`. Para admin local usar `docker compose exec` o binding `127.0.0.1` explícito y temporal.
-- `healthcheck`, `depends_on` con `service_healthy`; api valida DB readiness y admite arranque/reintentos.
-- Imágenes Go multi-stage: compilar con `CGO_ENABLED=0` y ejecutar sobre imagen mínima (distroless/static o scratch con certificados) como usuario no root. `.dockerignore`.
-- Secrets fuera del Git: `.env.example` sin credenciales, `.env` ignorado, valores válidos generados localmente.
-- Migraciones como job explícito (`goose up` con el rol `app_migrator`), no durante el arranque de la API.
+```bash
+task env:init
+docker compose up -d --wait
+task app:migrate
+curl -i http://127.0.0.1:8080/api/v1/ping
+```
+
+El ping devuelve 204. `task app:up` espera hasta 90 segundos a que los servicios estén saludables.
+`task app:build` construye ambas imágenes localmente y `task app:down` retira
+los contenedores y conserva el volumen de PostgreSQL.
+
+- API, PostgreSQL y el job de migración comparten una red interna. La API usa
+  una segunda red para publicar su puerto solo en loopback
+  (`127.0.0.1:${API_HOST_PORT:-8080}`). El Compose base deja PostgreSQL sin
+  puertos publicados.
+- PostgreSQL comprueba readiness por TCP. La API espera a PostgreSQL, valida
+  su conexión como `app_runtime` al arrancar y comprueba su salud con
+  `/api healthcheck`, que consulta el ping local con un plazo de dos segundos.
+  AMU-009 sustituirá esta comprobación provisional por endpoints de salud.
+- El Dockerfile compila con `CGO_ENABLED=0` y usa bases fijadas por digest.
+  Las imágenes finales usan distroless/static sin shell y UID/GID 65532.
+  Compose configura un sistema de archivos de solo lectura, elimina las
+  capabilities y bloquea la adquisición de privilegios. La API dispone de
+  15 segundos para detenerse y su plazo de apagado HTTP es de 10 segundos.
+- `task app:migrate` ejecuta explícitamente `goose up` como `app_migrator`
+  una vez que PostgreSQL está healthy. El código de salida del job indica el
+  resultado. La API arranca sin aplicar migraciones. Para un despliegue,
+  ejecuta el job antes de poner en servicio una API que requiera el esquema
+  actualizado.
+- `task env:init` prepara los archivos de `app_runtime` y `app_migrator` en
+  `.env.secrets/` (modo 0700, ignorado por Git y excluido del build). Los
+  archivos son legibles por el UID 65532 a través del montaje de solo lectura.
+  Si ya existe un `.env` generado por Task, vuelve a ejecutar `task env:init`
+  para preparar los montajes. Con credenciales personalizadas, aprovisiona
+  ambos archivos con las contraseñas de los roles existentes. Si cambias una
+  credencial, recrea los contenedores que montan el archivo.
+- Compose monta únicamente la contraseña del rol correspondiente en la API
+  y en el job de migración. Sus URLs omiten la contraseña. La API lee
+  `DB_RUNTIME_PASSWORD_FILE`; el launcher del job lee
+  `DB_MIGRATE_PASSWORD_FILE` y entrega la contraseña a goose en
+  `PGPASSWORD` dentro de su proceso, fuera de los argumentos y de
+  `docker inspect`. El launcher reutiliza la validación de URLs y
+  archivos de la API. Goose permanece fijado en `backend/tools/go.mod`.
+- AMU-008 definirá el despliegue con imágenes etiquetadas por commit.
+  El Compose de desarrollo construye las imágenes a partir del código local.
+- El worker se incorporará en AMU-106. `web` y `console` se compilarán con
+  Vite a archivos estáticos servidos por el proxy.
 
 ## Base de datos de desarrollo (DB-02)
 
@@ -18,7 +58,7 @@ Implementado en `compose.yaml` e `infrastructure/docker/postgres/`:
 
 - **Imagen:** `postgres:19.0` con digest fijado. Subir de versión es una decisión deliberada: cambiar tag y digest en `compose.yaml` y repetir las pruebas (`task db:verify`, `task test:db`).
 - **Volumen:** se monta en `/var/lib/postgresql` (layout de PG18+; `PGDATA=/var/lib/postgresql/19/docker`).
-- **Red:** el puerto se publica solo en `127.0.0.1` (`PG_HOST_PORT`, 5432 por defecto). Nunca en `0.0.0.0`.
+- **Red:** para el acceso desde el host, `task db:start` añade explícitamente `compose.dev.yaml`, que publica PostgreSQL en loopback (`PG_HOST_PORT`, 5432 por defecto). Usa este archivo solo en desarrollo. Si cambias el puerto, actualiza las URLs locales correspondientes en tu archivo de entorno.
 - **Autenticación:** `scram-sha-256` en socket, loopback y red (`POSTGRES_INITDB_ARGS=--auth=scram-sha-256`); no hay `trust`.
 - **Secretos:** `.env` (ignorado por Git, permisos 600) lo genera `task env:init` con contraseñas aleatorias, escribiendo a un temporal y sin que pasen por argv; `.env.example` no contiene valores reales. Compose monta las contraseñas como **secretos de archivo** (`/run/secrets/*`), por lo que no aparecen en `docker inspect` ni en el entorno del contenedor. El script de inicio rechaza secretos vacíos, con `<` (placeholder) o de menos de 24 caracteres. El superusuario del contenedor (`postgres`) es solo de administración local; API, worker y migraciones usan los roles de aplicación.
 - **Roles y schema** (`init/01-roles-and-schema.sh`, solo en volumen vacío): `amuniva_owner` (sin login), `app_migrator`, `app_runtime`, `app_readonly`, `app_worker`, schema `amuniva`, `REVOKE` sobre `public` y la base, timeouts y `search_path` por rol. `app_migrator` entra directamente como `amuniva_owner` (`ALTER ROLE … SET role`), de modo que goose crea los objetos con ese dueño sin pasos extra. Las funciones nuevas de `amuniva_owner` no son ejecutables por `PUBLIC` (`ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE`); es solo una restricción, los `EXECUTE` y demás grants se escriben explícitos en cada migración.
@@ -27,7 +67,7 @@ Implementado en `compose.yaml` e `infrastructure/docker/postgres/`:
 - **Credencial de migración:** `app_migrator` puede asumir `amuniva_owner` (equivale al dueño dentro del schema). Úsala solo en el job de migración; `task db:migrate` y `db:down` se niegan a ejecutarse contra un host que no sea loopback.
 - **No copiar a producción sin revisar:** este `postgresql.conf` usa `listen_addresses = '*'`, sin TLS y con `sslmode=disable` en las URLs de desarrollo.
 - **Desarrollo:** `task env:init`, `task db:start`, `task db:migrate` y `task db:verify`. La verificación usa `DB_MIGRATE_URL`, `DB_RUNTIME_URL`, `DB_READONLY_URL` y `DB_WORKER_URL` para comprobar el log de PostgreSQL, la versión de goose y los controles de roles y schema.
-- **Pruebas de base de datos:** `task db:reset-test --yes` recrea solo `postgres_test` (perfil `test`, volumen `pgdata_test`, puerto 5433). Luego `task db:test-migrations` ejecuta `up → down-to 0 → up`, compara volcados de esquema y borra los datos de las tablas migradas en esa base desechable. `task test:db` ejecuta la integración con detector de carreras sobre `postgres_test` ya migrado. Ambos comandos requieren las conexiones `DB_TEST_*` correspondientes, generadas para archivos nuevos por `task env:init`. Si el archivo ya existía, añade las URLs que falten según `.env.example` con las credenciales locales de los roles.
+- **Pruebas de base de datos:** `task db:reset-test --yes` recrea solo `postgres_test` (perfil `test`, volumen `pgdata_test`, puerto 5433 en loopback). Este puerto está reservado para CI y las pruebas locales. Despliega con el perfil `test` desactivado. Luego `task db:test-migrations` ejecuta `up → down-to 0 → up`, compara volcados de esquema y borra los datos de las tablas migradas en esa base desechable. `task test:db` ejecuta la integración con detector de carreras sobre `postgres_test` ya migrado. Ambos comandos requieren las conexiones `DB_TEST_*` correspondientes, generadas para archivos nuevos por `task env:init`. Si el archivo ya existía, añade las URLs que falten según `.env.example` con las credenciales locales de los roles.
 - **Actualización local a DB-06:** genera `APP_WORKER_PASSWORD` y añade `DB_WORKER_URL` y `DB_TEST_WORKER_URL` al `.env` existente. Recrea solo los volúmenes locales desechables después de verificar que puedes perder sus datos. Si conservas el volumen, aprovisiona `app_worker` con los mismos privilegios y parámetros del script de inicio antes de aplicar `00004`.
 - **Pendiente de mantenimiento:** el digest de la imagen se actualiza a mano (sin Dependabot/Renovate todavía) y las credenciales de dev y test comparten `.env`.
 

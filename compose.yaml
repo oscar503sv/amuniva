@@ -1,7 +1,15 @@
-# Entorno de desarrollo de Amuniva (Fase 6.2: solo PostgreSQL).
-# Uso: task env:init && task db:start   (los secretos viven en .env, ignorado por Git)
-
 name: amuniva
+
+x-app: &app
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    - amuniva
 
 x-postgres: &postgres
   image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
@@ -24,7 +32,7 @@ x-postgres: &postgres
   security_opt:
     - no-new-privileges:true
   healthcheck:
-    test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d amuniva"]
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d amuniva"]
     interval: 5s
     timeout: 3s
     retries: 12
@@ -33,6 +41,45 @@ x-postgres: &postgres
     - amuniva
 
 services:
+  api:
+    <<: *app
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    stop_grace_period: 15s
+    environment:
+      API_LISTEN_ADDR: "0.0.0.0:8080"
+      API_SHUTDOWN_TIMEOUT: 10s
+      DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
+      DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password
+    secrets:
+      - app_runtime_password
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
+    networks:
+      - amuniva
+      - host_access
+    healthcheck:
+      test: ["CMD", "/api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  # Job de una sola ejecución. Su código de salida indica éxito o fallo.
+  migrate:
+    <<: *app
+    profiles: ["migrate"]
+    build:
+      context: .
+      target: migrate
+    environment:
+      DB_MIGRATE_URL: "postgres://app_migrator@postgres:5432/amuniva?sslmode=disable"
+      DB_MIGRATE_PASSWORD_FILE: /run/secrets/app_migrator_password
+    secrets:
+      - app_migrator_password
+
   postgres:
     <<: *postgres
     volumes:
@@ -40,14 +87,13 @@ services:
       - pgdata:/var/lib/postgresql
       - ./infrastructure/docker/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ./infrastructure/docker/postgres/init:/docker-entrypoint-initdb.d:ro
-    ports:
-      # Solo loopback: PostgreSQL nunca se publica en 0.0.0.0.
-      - "127.0.0.1:${PG_HOST_PORT:-5432}:5432"
 
   # Base separada y desechable para pruebas (task db:reset-test). Solo con --profile test.
   postgres_test:
     <<: *postgres
     profiles: ["test"]
+    networks:
+      - test_access
     volumes:
       - pgdata_test:/var/lib/postgresql
       - ./infrastructure/docker/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
@@ -59,9 +105,9 @@ secrets:
   postgres_admin_password:
     environment: POSTGRES_ADMIN_PASSWORD
   app_migrator_password:
-    environment: APP_MIGRATOR_PASSWORD
+    file: ./.env.secrets/app_migrator_password
   app_runtime_password:
-    environment: APP_RUNTIME_PASSWORD
+    file: ./.env.secrets/app_runtime_password
   app_readonly_password:
     environment: APP_READONLY_PASSWORD
   app_worker_password:
@@ -73,3 +119,6 @@ volumes:
 
 networks:
   amuniva:
+    internal: true
+  host_access:
+  test_access:

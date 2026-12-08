@@ -7,13 +7,14 @@ La especificación completa, las decisiones y el backlog están en [docs/README.
 ## Requisitos
 
 - **Go 1.27.4** (`go version`), la misma versión fijada en `backend/go.mod`.
-- **Docker** y **Docker Compose** para PostgreSQL 19 de desarrollo.
+- **Docker** y **Docker Compose** para la API y PostgreSQL 19.
 - **Task 3.55.0** (`task --version`). Instalación:
   ```bash
   go install github.com/go-task/task/v3/cmd/task@v3.55.0
   export PATH="$HOME/go/bin:$PATH"
   ```
   También puede instalarse con el gestor de paquetes del sistema; debe ser una versión compatible con `Taskfile.yml`.
+- **jq**, necesario para resolver el volumen de pruebas en `task db:reset-test`.
 - **openssl**, necesario para que `task env:init` genere contraseñas locales.
 
 `goose`, `sqlc`, `golangci-lint` y `govulncheck` no se instalan aparte: están fijados en `backend/tools/go.mod` y se ejecutan con `go tool -modfile=tools/go.mod` desde el Taskfile.
@@ -21,12 +22,16 @@ La especificación completa, las decisiones y el backlog están en [docs/README.
 ## Primeros pasos desde un clon limpio
 
 ```bash
-task env:init      # genera .env local con contraseñas aleatorias; no sobrescribe uno existente
-task db:start      # levanta PostgreSQL 19 en 127.0.0.1 y espera a que esté healthy
-task db:migrate    # aplica las migraciones goose pendientes
-task db:verify     # comprueba conexiones, roles, schema y que los logs no filtren contraseñas
-task check         # build + vet + lint + test
+task env:init
+task app:up
+task app:migrate
+curl -i http://127.0.0.1:8080/api/v1/ping
 ```
+
+La API devuelve 204. `task app:down` detiene el entorno y conserva los datos.
+Para ejecutar la API y las herramientas de base de datos en el host, usa
+`task db:start` (publica PostgreSQL en loopback), `task db:migrate`,
+`task db:verify` y `task run:api`. Consulta la [guía de operación](docs/07-docker-despliegue-y-operaciones.md).
 
 Para compilar y validar sin levantar la base de datos: `task build`, `task vet` y `task lint`.
 
@@ -41,7 +46,7 @@ task test:db              # pruebas de integración con detector de carreras
 ## Árbol del repositorio
 
 ```text
-backend/                 módulo Go único (hoy: infraestructura DB, migraciones goose y consultas sqlc; API y worker en fases siguientes)
+backend/                 módulo Go único (hoy: API, infraestructura DB, migraciones goose y consultas sqlc; worker pendiente)
 api/                     contrato HTTP; api/openapi.yaml aún no existe (ADR-019 propuesto)
 infrastructure/          Docker de PostgreSQL y scripts de entorno y migraciones
 docs/                    especificación, ADRs, backlog y operación
@@ -52,7 +57,9 @@ packages/ui/             pendiente (AMU-002): sistema visual
 packages/design-tokens/  pendiente (AMU-002): tokens visuales
 pnpm-workspace.yaml      pendiente (AMU-002): workspace pnpm del frontend
 Taskfile.yml             comandos del proyecto (task --list)
-compose.yaml             PostgreSQL 19 de desarrollo y de pruebas
+Dockerfile               imágenes de API y migraciones
+compose.yaml             API, PostgreSQL 19 y perfiles de migración y pruebas
+compose.dev.yaml         publicación opcional de PostgreSQL en loopback
 .github/workflows/ci.yml CI: backend (gofmt, check, sqlc, govulncheck) y base de datos (DBT-001, integración)
 ```
 

@@ -1,43 +1,91 @@
 #!/usr/bin/env bash
-# Genera .env local con contraseñas aleatorias a partir de .env.example.
+# Genera .env local y los archivos de secretos de Compose.
 # No sobrescribe un .env existente. Solo usa funciones internas de bash para que
 # las contraseñas no pasen por argv; escribe a un temporal y lo mueve al final.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+umask 077
+
+init_env() (
+  gen() { openssl rand -hex 24; }
+  admin=$(gen); migrator=$(gen); runtime=$(gen); readonly_pw=$(gen); worker=$(gen)
+
+  tmp=$(mktemp .env.XXXXXX)
+  trap 'rm -f "$tmp"' EXIT
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      POSTGRES_ADMIN_PASSWORD=*) line="POSTGRES_ADMIN_PASSWORD=${admin}" ;;
+      APP_MIGRATOR_PASSWORD=*)   line="APP_MIGRATOR_PASSWORD=${migrator}" ;;
+      APP_RUNTIME_PASSWORD=*)    line="APP_RUNTIME_PASSWORD=${runtime}" ;;
+      APP_READONLY_PASSWORD=*)   line="APP_READONLY_PASSWORD=${readonly_pw}" ;;
+      APP_WORKER_PASSWORD=*)     line="APP_WORKER_PASSWORD=${worker}" ;;
+      # Las URLs DB_* y DB_TEST_* usan los mismos roles en servicios separados.
+      *) line=${line//app_migrator:<generada>/app_migrator:${migrator}}
+         line=${line//app_runtime:<generada>/app_runtime:${runtime}}
+         line=${line//app_readonly:<generada>/app_readonly:${readonly_pw}}
+         line=${line//app_worker:<generada>/app_worker:${worker}} ;;
+    esac
+    printf '%s\n' "$line"
+  done < .env.example > "$tmp"
+
+  if grep -q '<generada>' "$tmp"; then
+    echo "ERROR: quedaron placeholders sin sustituir; no se crea .env" >&2
+    exit 1
+  fi
+
+  mv "$tmp" .env
+  trap - EXIT
+  echo ".env creado (permisos 600) con contraseñas generadas localmente."
+)
+
 if [ -e .env ]; then
   echo ".env ya existe; no se modifica." >&2
-  exit 0
+else
+  init_env
 fi
 
-gen() { openssl rand -hex 24; }
-admin=$(gen); migrator=$(gen); runtime=$(gen); readonly_pw=$(gen); worker=$(gen)
-
-umask 077
-tmp=$(mktemp .env.XXXXXX)
-trap 'rm -f "$tmp"' EXIT
-
+# Compose exige secretos respaldados por archivos para servicios read_only.
+# Solo se leen las asignaciones de los dos roles; .env nunca se ejecuta como código.
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
-    POSTGRES_ADMIN_PASSWORD=*) line="POSTGRES_ADMIN_PASSWORD=${admin}" ;;
-    APP_MIGRATOR_PASSWORD=*)   line="APP_MIGRATOR_PASSWORD=${migrator}" ;;
-    APP_RUNTIME_PASSWORD=*)    line="APP_RUNTIME_PASSWORD=${runtime}" ;;
-    APP_READONLY_PASSWORD=*)   line="APP_READONLY_PASSWORD=${readonly_pw}" ;;
-    APP_WORKER_PASSWORD=*)     line="APP_WORKER_PASSWORD=${worker}" ;;
-    # Las URLs DB_* y DB_TEST_* usan los mismos roles en servicios separados.
-    *) line=${line//app_migrator:<generada>/app_migrator:${migrator}}
-       line=${line//app_runtime:<generada>/app_runtime:${runtime}}
-       line=${line//app_readonly:<generada>/app_readonly:${readonly_pw}}
-       line=${line//app_worker:<generada>/app_worker:${worker}} ;;
+    APP_RUNTIME_PASSWORD=*) runtime=${line#*=} ;;
+    APP_MIGRATOR_PASSWORD=*) migrator=${line#*=} ;;
   esac
-  printf '%s\n' "$line"
-done < .env.example > "$tmp"
+done < .env
 
-if grep -q '<generada>' "$tmp"; then
-  echo "ERROR: quedaron placeholders sin sustituir; no se crea .env" >&2
+secret_dir=.env.secrets
+if [ -L "$secret_dir" ]; then
+  echo "ERROR: .env.secrets debe ser un directorio local privado." >&2
   exit 1
 fi
+mkdir -p "$secret_dir"
+chmod 700 "$secret_dir"
 
-mv "$tmp" .env
-trap - EXIT
-echo ".env creado (permisos 600) con contraseñas generadas localmente."
+write_secret() (
+  local_name=$1
+  var_name=$2
+  value=$3
+  # El formato generado por init_env es hexadecimal sin comillas.
+  if [[ ! "$value" =~ ^[0-9a-f]{48}$ ]]; then
+    # Los operadores con credenciales personalizadas pueden aprovisionar estos archivos.
+    if [ -f "$secret_dir/$local_name" ]; then
+      echo "AVISO: se conserva $secret_dir/$local_name existente; verifica que coincide con $var_name en .env." >&2
+      exit 0
+    fi
+    echo "ERROR: configura el archivo de secreto $local_name para la credencial existente." >&2
+    exit 1
+  fi
+  tmp=$(mktemp "$secret_dir/.secret.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  printf '%s' "$value" > "$tmp"
+  # El UID no root del contenedor lee el bind mount. En el host el directorio
+  # 0700 restringe el acceso a los archivos a su propietario.
+  chmod 444 "$tmp"
+  mv -fT "$tmp" "$secret_dir/$local_name"
+)
+
+write_secret app_runtime_password APP_RUNTIME_PASSWORD "${runtime:-}"
+write_secret app_migrator_password APP_MIGRATOR_PASSWORD "${migrator:-}"
+echo "Archivos de secretos de Compose preparados."

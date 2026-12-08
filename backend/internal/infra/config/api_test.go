@@ -2,6 +2,9 @@ package config
 
 import (
 	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +56,52 @@ func TestLoadAPIInvalid(t *testing.T) {
 				if strings.Contains(err.Error(), secret) {
 					t.Fatal("configuration error leaked a value")
 				}
+			}
+		})
+	}
+}
+
+func TestLoadAPIPasswordFile(t *testing.T) {
+	const password = "synthetic p@ss:/?#%"
+	for _, tc := range []struct {
+		name, dsn, contents string
+		missing, wantError  bool
+	}{
+		{name: "escaped password", dsn: sampleURL + "?sslmode=disable", contents: password + "\r\n"},
+		{name: "missing file", dsn: sampleURL, missing: true, wantError: true},
+		{name: "empty file", dsn: sampleURL, contents: "\n", wantError: true},
+		{name: "large file", dsn: sampleURL, contents: strings.Repeat(password, 4096), wantError: true},
+		{name: "userinfo password", dsn: "postgres://app_runtime:synthetic@localhost/amuniva", wantError: true}, // #nosec G101 -- Synthetic password for rejection test.
+		{name: "empty userinfo password", dsn: "postgres://app_runtime:@localhost/amuniva", wantError: true},
+		{name: "query password", dsn: sampleURL + "?password=synthetic", wantError: true},
+		{name: "query user", dsn: sampleURL + "?user=postgres", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "synthetic-secret")
+			if !tc.missing {
+				if err := os.WriteFile(path, []byte(tc.contents), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := LoadAPI(lookup(map[string]string{
+				"DB_RUNTIME_URL": tc.dsn, "DB_RUNTIME_PASSWORD_FILE": path,
+			}))
+			if tc.wantError {
+				if err == nil || !strings.Contains(err.Error(), "DB_RUNTIME_PASSWORD_FILE") || strings.Contains(err.Error(), "synthetic") {
+					t.Fatal("expected a redacted password-file error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, err := url.Parse(cfg.DatabaseURL)
+			if err != nil {
+				t.Fatal("expected a valid database URL")
+			}
+			got, ok := u.User.Password()
+			if !ok || got != password || u.Query().Get("sslmode") != "disable" {
+				t.Fatal("expected decoded password and original query")
 			}
 		})
 	}

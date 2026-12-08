@@ -24,6 +24,7 @@ flowchart TB
 ```text
 backend/                          módulo Go único (go.mod)
   cmd/api                         binario HTTP
+  cmd/migrate                     launcher de goose para el job de migración
   cmd/worker                      binario outbox / correos / webhooks
   internal/identity               usuarios, credenciales, sesiones, MFA
   internal/spaces                 espacios, membresías, hogares, invitaciones
