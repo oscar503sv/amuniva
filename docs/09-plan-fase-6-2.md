@@ -1,4 +1,4 @@
-# Fase 6.2 — Ejecución inmediata: PostgreSQL 18 + goose + sqlc + Docker
+# Fase 6.2 — Ejecución inmediata: PostgreSQL 19 + goose + sqlc + Docker
 
 **Objetivo:** convertir la referencia relacional del **núcleo** (identidad, espacios, libro mayor, movimientos) en migraciones incrementales verificadas, con entorno reproducible y pruebas de integridad. **No** crear UI ni lógica de suscripciones en esta fase.
 
@@ -14,7 +14,7 @@
 - Registrar ADR técnico del plan de migraciones: goose con numeración secuencial, solo hacia adelante en producción, sin migraciones en el arranque; roles `amuniva_owner`/`app_migrator`/`app_runtime`/`app_readonly` y schema `amuniva` (doc 03, «Roles y privilegios» y «Política de migraciones»).
 - **DoD:** árbol y comandos documentados; `go build ./...`, `go vet ./...` y `golangci-lint run` ejecutan en limpio.
 
-### DB-02 — PostgreSQL 18 en Docker Compose · subtarea de AMU-004
+### DB-02 — PostgreSQL 19 en Docker Compose · subtarea de AMU-004
 - Imagen oficial con versión fijada, volumen de datos, red interna, healthcheck, env de ejemplo.
 - Script de inicialización que crea los roles y el schema con contraseñas desde variables de entorno (nunca en Git); `REVOKE` sobre `public` y la base; timeouts y `search_path` por rol.
 - Parámetros de PG que no escriben valores de parámetros en logs (doc 07).
@@ -24,7 +24,7 @@
 ### DB-03 — Esquema de identidad y espacios · subtarea de AMU-004
 - `currencies` (seed solo USD), `users`, `user_credentials`, `user_sessions`, `user_tokens`, `mfa_totp_factors` (+ códigos de recuperación), `auth_events`; `spaces`, `households`, `space_memberships`, `space_membership_events`, `household_invitations` (catálogo del doc 03).
 - Como la autenticación es propia (ADR-008), estas tablas son nuestras desde el inicio; no esperan a un proveedor externo.
-- UUIDv7 generado en PG18; email normalizado; `time_zone` y `preferred_locale`; FKs compuestas con discriminador (`households` solo sobre espacios HOUSEHOLD, sin trigger); membresías sin estado INVITED y con CHECK de coherencia; invitación PENDING única por hogar y email; columnas clave inmutables (grants por columna + trigger).
+- UUIDv7 generado con `uuidv7()` nativo (disponible desde PG18); email normalizado; `time_zone` y `preferred_locale`; FKs compuestas con discriminador (`households` solo sobre espacios HOUSEHOLD, sin trigger); membresías sin estado INVITED y con CHECK de coherencia; invitación PENDING única por hogar y email; columnas clave inmutables (grants por columna + trigger).
 - Grants explícitos por tabla para `app_runtime` (append-only en tablas de eventos).
 - **DoD:** creación en BD vacía + tests uno-por-usuario / tipo HOUSEHOLD / acceso no inferido / consumo único de token en paralelo (DBT-008); queries sqlc generadas y compilando.
 
@@ -39,7 +39,7 @@
 - Función `post_journal_entry` como única ruta de escritura (ADR-024, doc 04): `SECURITY DEFINER`, `search_path` fijo, `EXECUTE` revocado a `PUBLIC`; valida balance, espacio, moneda y cuentas; actualiza `ledger_account_balances` con bloqueo en orden de `ledger_account_id`.
 - `app_runtime` solo `SELECT` en tablas contables; constraint trigger diferido de balance (uno por asiento) y triggers de inmutabilidad como defensa.
 - Rol de runtime con privilegios mínimos y SQL versionado para triggers y grants.
-- **DoD:** FIN-006, 007, 014, 017, 018, 019 y DBT-002, DBT-003, DBT-006 verdes, incluidas dos conexiones `pgx` concurrentes reales contra PG18 (testcontainers-go) en `READ COMMITTED`. Estas pruebas validan ADR-024; si fallan, se revisa el ADR antes de continuar.
+- **DoD:** FIN-006, 007, 014, 017, 018, 019 y DBT-002, DBT-003, DBT-006 verdes, incluidas dos conexiones `pgx` concurrentes reales contra PG19 (testcontainers-go) en `READ COMMITTED`. Estas pruebas validan ADR-024; si fallan, se revisa el ADR antes de continuar.
 
 ### DB-06 — Operaciones visibles, categorías, idempotencia y outbox · subtarea de AMU-023
 - `transaction_categories` (con `public_id`, único por `lower(name)`), `financial_transactions`; compatibilidad entry/transaction.
@@ -68,7 +68,7 @@
 ## Comandos esperados
 
 - `db:migrate` (goose up), `db:verify`, `sqlc:generate` y `sqlc:check` (sin diferencias), `test:db` (nombres ajustables, documentados).
-- CI levanta postgres 18 efímero y migra desde cero; test separado del volumen de desarrollo.
+- CI levanta postgres 19 efímero y migra desde cero; test separado del volumen de desarrollo.
 - Pruebas concurrentes con conexiones diferentes; no solo mocks.
 
 ## Salida que el agente debe devolver en cada corte

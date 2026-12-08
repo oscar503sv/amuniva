@@ -3,7 +3,7 @@
 ## Estrategia de testing
 
 - Unit (`go test`): cálculos int64 con desbordamiento, redondeo, asignación de porcentajes/importes, reglas de tipo contable, fechas.
-- Integración PG18 (testcontainers-go): migraciones vacías, FKs compuestas, constraints, triggers diferidos, reversión, idempotencia, carreras de transacción.
+- Integración PG19 (testcontainers-go): migraciones vacías, FKs compuestas, constraints, triggers diferidos, reversión, idempotencia, carreras de transacción.
 - Seguridad: acceso cruzado por IDs, membresías inactivas, recursos compartidos y salida de hogar.
 - API: DTOs, status codes, headers, paginación, errores y replay.
 - Frontend: Vitest + Testing Library para componentes y lógica de formularios (importes como string, nunca `number`).
@@ -37,7 +37,7 @@
 
 ## Suite mínima de base de datos
 
-Se ejecuta contra PostgreSQL 18 real (testcontainers-go), conectándose como `app_runtime` salvo que se indique otra cosa. Para que sea rápida: migrar una vez una base plantilla y clonar una base por test con `CREATE DATABASE … TEMPLATE`.
+Se ejecuta contra PostgreSQL 19 real (testcontainers-go), conectándose como `app_runtime` salvo que se indique otra cosa. Para que sea rápida: migrar una vez una base plantilla y clonar una base por test con `CREATE DATABASE … TEMPLATE`.
 
 | Código | Caso | Resultado esperado |
 |---|---|---|

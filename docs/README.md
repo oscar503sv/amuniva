@@ -2,9 +2,9 @@
 
 **Estado:** especificación para comenzar desarrollo; **no** código productivo aprobado.  
 **Producto:** Amuniva (Arqora), «Tu dinero, tu camino».  
-**Foco inmediato:** Fase 6.2, infraestructura de desarrollo + esquema PostgreSQL 18 + migraciones SQL (goose) + acceso tipado (sqlc + pgx) + garantías y pruebas de integridad.  
+**Foco inmediato:** Fase 6.2, infraestructura de desarrollo + esquema PostgreSQL 19 + migraciones SQL (goose) + acceso tipado (sqlc + pgx) + garantías y pruebas de integridad.  
 **Horizonte de producto:** MVP de finanzas personales y hogares compartidos.  
-**Stack:** backend **Go** (API + worker en un solo módulo, `net/http` estándar), frontend React + TypeScript + Vite + TanStack (SPA), PostgreSQL 18, Docker Compose.  
+**Stack:** backend **Go** (API + worker en un solo módulo, `net/http` estándar), frontend React + TypeScript + Vite + TanStack (SPA), PostgreSQL 19, Docker Compose.  
 **Infraestructura inicial elegida:** VPS 4 vCPU / 8 GB RAM, Docker Compose, PostgreSQL independiente sin Supabase; respaldos externos obligatorios para uso real.  
 **Equipo:** una sola persona desarrolladora. Los sprints y la secuencia deben leerse con esa capacidad (ver `10-pendientes-y-riesgos.md`).  
 **Gestión de tareas:** Orbit, proyecto `AMUNI`.
@@ -23,6 +23,7 @@
 10. `09-plan-fase-6-2.md`: ejecución técnica inmediata y entregables.
 11. `10-pendientes-y-riesgos.md`: decisiones abiertas y riesgos.
 12. `backlog/README.md`, `backlog/BACKLOG_COMPLETO.md`, `backlog/INDICE_EPICAS.md`: plan integral de épicas e historias para Orbit.
+13. `11-postgresql-19.md`: evaluación de PostgreSQL 19, riesgos y aprovechamiento (ADR-027).
 
 ## Qué es y qué no es esta documentación
 
@@ -37,6 +38,7 @@
 - **2026-12-02:** ADR-021 aprobado (gasto compartido: parte propia + Por cobrar/Por pagar; el hogar sin libro mayor en el MVP). Bilingüe ES/EN desde el inicio. Respaldos, monitoreo, textos legales y proceso de privacidad pasan a antes de la beta individual (S6). Se agregan 11 historias (AMU-105..AMU-115).
 - **2026-12-02:** revisión de base de datos. Integridad declarativa con FKs compuestas y discriminadores (hogar sin ledger, tarjeta → LIABILITY), tablas de auth propias, roles y privilegios explícitos, política de migraciones solo hacia adelante en producción, idempotencia y outbox en la misma transacción, topes de importes, logs de PG sin parámetros y backups cifrados. Nuevos ADR propuestos: 023 (categorías como dimensión), 024 (ruta única de contabilización y saldos materializados) y 025 (sin RLS en el MVP). Nueva suite DBT-001..009 en doc 08. Backlog cargado en Orbit (`backlog/SYNC.md`).
 - **2026-12-03:** aprobados ADR-023 (categorías como dimensión), ADR-024 (ruta única de contabilización y saldos materializados) y ADR-025 (sin RLS en el MVP). DB-04 queda desbloqueada.
+- **2026-12-07:** el proyecto pasa de PostgreSQL 18 a **19** (ADR-027, lanzada 2026-11-19), antes de escribir migraciones. Evaluación y riesgos en `11-postgresql-19.md`. Las referencias históricas en `reference/` conservan la versión original.
 
 ## Orden de trabajo sugerido
 
@@ -44,7 +46,7 @@
 2. Cerrar las decisiones bloqueantes de `10-pendientes-y-riesgos.md` que afecten al esquema del núcleo.
 3. Crear épicas e historias en Orbit desde `backlog/README.md`.
 4. Ejecutar Fase 6.2 (`09-plan-fase-6-2.md`) sin adelantar funciones de producto.
-5. Validar SQL con PostgreSQL 18 real, pruebas de concurrencia e integridad.
+5. Validar SQL con PostgreSQL 19 real, pruebas de concurrencia e integridad.
 6. Continuar con el resto de EP-01 y el motor financiero.
 
 ## Regla para el agente

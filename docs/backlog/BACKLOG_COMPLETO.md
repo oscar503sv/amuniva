@@ -76,7 +76,7 @@
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
 - **Dependencias sugeridas:** AMU-001
 - **Criterio de aceptación:**
-  - Workflow en cada PR y en cada push a `main`: `gofmt` sin diferencias, `go vet`, `golangci-lint` (configuración versionada), `go test -race` contra PG18 real (testcontainers-go), `sqlc` sin diferencias, migraciones desde cero (DBT-001) y `govulncheck`.
+  - Workflow en cada PR y en cada push a `main`: `gofmt` sin diferencias, `go vet`, `golangci-lint` (configuración versionada), `go test -race` contra PG19 real (testcontainers-go), `sqlc` sin diferencias, migraciones desde cero (DBT-001) y `govulncheck`.
   - Acciones de terceros fijadas por SHA; token del workflow con permisos mínimos (`contents: read`).
   - `main` protegida: solo se integra con CI verde.
   - Typecheck, lint y tests del frontend se agregan al workflow con AMU-002.
