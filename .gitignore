@@ -1,0 +1,15 @@
+# Secretos y entorno local
+.env
+.env.*
+!.env.example
+
+# Binarios y artefactos
+/backend/bin/
+*.test
+*.out
+coverage.*
+
+# Editor / SO
+.idea/
+.vscode/
+.DS_Store
