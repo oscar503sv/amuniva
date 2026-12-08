@@ -67,7 +67,9 @@
 
 ## Comandos esperados
 
-- `db:migrate` (goose up), `db:verify`, `sqlc:generate` y `sqlc:check` (sin diferencias), `test:db` (nombres ajustables, documentados).
+- `task db:migrate` y `task db:verify` usan la base de desarrollo.
+- `task db:reset-test --yes`, `task db:test-migrations` y `task test:db` verifican migraciones e integración sobre `postgres_test`.
+- `task sqlc:generate` regenera el acceso tipado y `task sqlc:diff` verifica que la generación no deje diferencias.
 - CI levanta postgres 19 efímero y migra desde cero; test separado del volumen de desarrollo.
 - Pruebas concurrentes con conexiones diferentes; no solo mocks.
 

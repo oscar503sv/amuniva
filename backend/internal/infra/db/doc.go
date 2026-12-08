@@ -1,3 +1,3 @@
-// Package db contendrá el pool de pgx, la gestión de transacciones y el código
-// generado por sqlc (subpaquete dbgen). Se completa a partir de DB-02/DB-03.
+// Package db agrupa la infraestructura de PostgreSQL. El subpaquete dbgen
+// contiene las consultas generadas por sqlc para pgx.
 package db

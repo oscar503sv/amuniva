@@ -13,51 +13,87 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Estas pruebas requieren un PostgreSQL inicializado con infrastructure/docker/postgres/init
-// y las variables DB_RUNTIME_URL y DB_MIGRATE_URL (ver .env.example). Se ejecutan con
-// `task test:db`; sin variables fallan, no se omiten, para no dar un falso verde.
+// La suite de integración usa DB_TEST_* por defecto. db:verify selecciona solo
+// las pruebas de roles y activa sus conexiones a desarrollo explícitamente.
+func TestPostgresRoles(t *testing.T) {
+	t.Run("RuntimeLeastPrivilege", testRuntimeRoleIsLeastPrivilege)
+	t.Run("MigratorIsOwner", testMigratorActsAsOwnerAndCreatedObjectsAreNotPublic)
+	t.Run("ReadonlyCannotWrite", testReadonlyRoleCannotWriteOrCreate)
+	t.Run("PublicHasNoAccess", testPublicHasNoAccessByDefault)
+}
+
+func connectRoleCheck(t *testing.T, role string) *pgx.Conn {
+	t.Helper()
+	prefix := "DB_TEST_"
+	if os.Getenv("AMUNIVA_VERIFY_DEV") == "1" {
+		prefix = "DB_"
+	}
+	return connect(t, prefix+role+"_URL")
+}
 
 func connect(t *testing.T, envVar string) *pgx.Conn {
 	t.Helper()
 	url := os.Getenv(envVar)
 	if url == "" {
-		t.Fatalf("falta %s: ejecuta `task env:init` y `task db:start`", envVar)
+		t.Fatalf("falta %s: consulta .env.example", envVar)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
-		t.Fatalf("conexión con %s: %v", envVar, err)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			t.Fatalf("conexión con %s: SQLSTATE %s", envVar, pgErr.Code)
+		}
+		t.Fatalf("conexión con %s: %T", envVar, err)
 	}
 	t.Cleanup(func() { _ = conn.Close(context.Background()) })
 	return conn
 }
 
-func scalar[T any](t *testing.T, conn *pgx.Conn, sql string) T {
+func scalar[T any](t *testing.T, conn *pgx.Conn, sql string, args ...any) T {
 	t.Helper()
 	var v T
-	if err := conn.QueryRow(context.Background(), sql).Scan(&v); err != nil {
+	if err := conn.QueryRow(t.Context(), sql, args...).Scan(&v); err != nil {
 		t.Fatalf("%s: %v", sql, err)
 	}
 	return v
 }
 
-func requireSQLState(t *testing.T, conn *pgx.Conn, sql, wantCode string) {
+type sqlExecutor interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func requireSQLState(t *testing.T, conn sqlExecutor, sql, wantCode string, args ...any) {
 	t.Helper()
-	_, err := conn.Exec(context.Background(), sql)
+	_, err := conn.Exec(t.Context(), sql, args...)
+	if got := sqlState(err); got != wantCode {
+		t.Fatalf("%q: SQLSTATE %q, se esperaba %s (%v)", sql, got, wantCode, err)
+	}
+}
+
+func sqlState(err error) string {
 	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
-		t.Fatalf("%q: se esperaba error SQLSTATE %s, se obtuvo %v", sql, wantCode, err)
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
 	}
-	if pgErr.Code != wantCode {
-		t.Fatalf("%q: SQLSTATE %s, se esperaba %s (%s)", sql, pgErr.Code, wantCode, pgErr.Message)
+	return ""
+}
+
+func requireRollbackSQLState(t *testing.T, conn *pgx.Conn, sql, wantCode string, args ...any) {
+	t.Helper()
+	tx, err := conn.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	requireSQLState(t, tx, sql, wantCode, args...)
 }
 
 const insufficientPrivilege = "42501"
 
-func TestRuntimeRoleIsLeastPrivilege(t *testing.T) {
-	conn := connect(t, "DB_RUNTIME_URL")
+func testRuntimeRoleIsLeastPrivilege(t *testing.T) {
+	conn := connectRoleCheck(t, "RUNTIME")
 
 	if got := scalar[string](t, conn, "select current_user"); got != "app_runtime" {
 		t.Fatalf("current_user = %q", got)
@@ -82,16 +118,16 @@ func TestRuntimeRoleIsLeastPrivilege(t *testing.T) {
 	}
 
 	// Nunca puede crear objetos ni en el schema de la aplicación ni en public.
-	requireSQLState(t, conn, "create table amuniva.no_debe_existir (i int)", insufficientPrivilege)
-	requireSQLState(t, conn, "create table public.no_debe_existir (i int)", insufficientPrivilege)
+	requireRollbackSQLState(t, conn, "create table amuniva.no_debe_existir (i int)", insufficientPrivilege)
+	requireRollbackSQLState(t, conn, "create table public.no_debe_existir (i int)", insufficientPrivilege)
 	requireSQLState(t, conn, "select * from pg_authid", insufficientPrivilege)
 
 	// No puede asumir el rol dueño.
-	requireSQLState(t, conn, "set role amuniva_owner", insufficientPrivilege)
+	requireRollbackSQLState(t, conn, "set role amuniva_owner", insufficientPrivilege)
 }
 
-func TestMigratorActsAsOwnerAndCreatedObjectsAreNotPublic(t *testing.T) {
-	conn := connect(t, "DB_MIGRATE_URL")
+func testMigratorActsAsOwnerAndCreatedObjectsAreNotPublic(t *testing.T) {
+	conn := connectRoleCheck(t, "MIGRATE")
 	ctx := context.Background()
 
 	if got := scalar[string](t, conn, "select session_user"); got != "app_migrator" {
@@ -139,25 +175,29 @@ func TestMigratorActsAsOwnerAndCreatedObjectsAreNotPublic(t *testing.T) {
 	}
 }
 
-func TestReadonlyRoleCannotWriteOrCreate(t *testing.T) {
-	url := os.Getenv("DB_READONLY_URL")
-	if url == "" {
-		t.Fatal("falta DB_READONLY_URL: ejecuta `task env:init` y `task db:start`")
-	}
-	conn := connect(t, "DB_READONLY_URL")
+func testReadonlyRoleCannotWriteOrCreate(t *testing.T) {
+	conn := connectRoleCheck(t, "READONLY")
 
 	if got := scalar[string](t, conn, "select current_user"); got != "app_readonly" {
 		t.Fatalf("current_user = %q", got)
 	}
-	requireSQLState(t, conn, "create table amuniva.no_debe_existir (i int)", insufficientPrivilege)
-	requireSQLState(t, conn, "set role amuniva_owner", insufficientPrivilege)
+	_ = scalar[int64](t, conn, "select count(*) from amuniva.spaces")
+	for _, change := range []string{
+		"insert into amuniva.spaces (kind, currency_code, name) values ('HOUSEHOLD', 'USD', 'Prueba')",
+		"update amuniva.spaces set name = 'Prueba' where false",
+		"delete from amuniva.spaces where false",
+	} {
+		requireRollbackSQLState(t, conn, change, insufficientPrivilege)
+	}
+	requireRollbackSQLState(t, conn, "create table amuniva.no_debe_existir (i int)", insufficientPrivilege)
+	requireRollbackSQLState(t, conn, "set role amuniva_owner", insufficientPrivilege)
 	if scalar[bool](t, conn, "select rolsuper or rolcreaterole or rolcreatedb or rolbypassrls from pg_roles where rolname = current_user") {
 		t.Fatal("app_readonly no debe tener atributos de administración")
 	}
 }
 
-func TestPublicHasNoAccessByDefault(t *testing.T) {
-	conn := connect(t, "DB_RUNTIME_URL")
+func testPublicHasNoAccessByDefault(t *testing.T) {
+	conn := connectRoleCheck(t, "RUNTIME")
 
 	var dbConnect, dbPostgresConnect, publicSchemaUsage, publicSchemaCreate, appSchemaUsage bool
 	err := conn.QueryRow(context.Background(), `select

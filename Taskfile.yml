@@ -107,15 +107,22 @@ tasks:
       vars: [DB_MIGRATE_URL, DB_RUNTIME_URL, DB_READONLY_URL]
     cmds:
       - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} version"
-      - go test -race -tags integration -count=1 ./internal/infra/db
+      - AMUNIVA_VERIFY_DEV=1 go test -race -tags integration -count=1 -run '^TestPostgresRoles$' ./internal/infra/db
 
   test:db:
-    desc: Pruebas de integración contra PostgreSQL real (requiere task db:start)
+    desc: Pruebas de integración contra postgres_test ya migrado
     dir: backend
     requires:
-      vars: [DB_MIGRATE_URL, DB_RUNTIME_URL, DB_READONLY_URL]
+      vars: [DB_TEST_MIGRATE_URL, DB_TEST_RUNTIME_URL, DB_TEST_READONLY_URL]
     cmds:
       - go test -race -tags integration -count=1 ./...
+
+  db:test-migrations:
+    desc: "Compara el esquema tras up → down a 0 → up (borra datos de postgres_test)"
+    requires:
+      vars: [DB_TEST_MIGRATE_URL]
+    cmds:
+      - bash infrastructure/scripts/test-migrations.sh
 
   db:create:
     desc: "Crea una migración SQL goose secuencial (uso: task db:create -- nombre)"

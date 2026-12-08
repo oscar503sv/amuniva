@@ -26,8 +26,8 @@ Implementado en `compose.yaml` e `infrastructure/docker/postgres/`:
 - **Límites por rol:** `statement_timeout`, `lock_timeout` e `idle_in_transaction_session_timeout` son valores por defecto de sesión, no límites duros: una sesión comprometida de `app_runtime` podría cambiarlos. La defensa real es no aceptar SQL arbitrario; las funciones `SECURITY DEFINER` futuras fijan su propio `search_path`.
 - **Credencial de migración:** `app_migrator` puede asumir `amuniva_owner` (equivale al dueño dentro del schema). Úsala solo en el job de migración; `task db:migrate` y `db:down` se niegan a ejecutarse contra un host que no sea loopback.
 - **No copiar a producción sin revisar:** este `postgresql.conf` usa `listen_addresses = '*'`, sin TLS y con `sslmode=disable` en las URLs de desarrollo.
-- **Comandos:** `task env:init`, `db:start`, `db:stop`, `db:logs`, `db:verify`, `test:db` y `db:reset-test`. Esta última borra y recrea solo `postgres_test` (perfil `test`, volumen `pgdata_test`, puerto 5433) y pide confirmación; nunca toca la base de desarrollo.
-- **Verificación:** `task db:verify` comprueba que el log no contenga contraseñas, conecta goose como `app_migrator` y ejecuta pruebas de integración con pgx como `app_runtime`, `app_migrator` y `app_readonly` (`-tags integration`): atributos de rol, timeouts, imposibilidad de crear objetos, objetos no accesibles por `PUBLIC` y `CONNECT` de `PUBLIC` revocado. Fallan, no se omiten, si faltan las variables.
+- **Desarrollo:** `task env:init`, `task db:start`, `task db:migrate` y `task db:verify`. La verificación usa `DB_MIGRATE_URL`, `DB_RUNTIME_URL` y `DB_READONLY_URL` para comprobar el log de PostgreSQL, la versión de goose y los controles de roles y schema.
+- **Pruebas de base de datos:** `task db:reset-test --yes` recrea solo `postgres_test` (perfil `test`, volumen `pgdata_test`, puerto 5433). Luego `task db:test-migrations` ejecuta `up → down-to 0 → up`, compara volcados de esquema y borra los datos de las tablas migradas en esa base desechable. `task test:db` ejecuta la integración con detector de carreras sobre `postgres_test` ya migrado. Ambos comandos requieren las conexiones `DB_TEST_*` correspondientes, generadas para archivos nuevos por `task env:init`. Si el archivo ya existía, añade las tres URLs según `.env.example` con las credenciales locales de los roles.
 - **Pendiente de mantenimiento:** el digest de la imagen se actualiza a mano (sin Dependabot/Renovate todavía) y las credenciales de dev y test comparten `.env`.
 
 ## Producción
@@ -57,7 +57,7 @@ backend/go.mod
 backend/sqlc.yaml
 backend/db/migrations/
 backend/db/queries/
-Taskfile.yml o Makefile (db:start, db:stop, db:migrate, db:verify, db:reset-test, test:db)
+Taskfile.yml o Makefile (db:start, db:stop, db:migrate, db:verify, db:reset-test, db:test-migrations, test:db)
 infrastructure/runbooks/backup-restore.md
 ```
 
