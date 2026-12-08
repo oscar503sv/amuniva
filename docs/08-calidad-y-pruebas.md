@@ -70,6 +70,32 @@ Se ejecuta contra PostgreSQL 19 real en el servicio `postgres_test` de Docker Co
 **Antes de beta hogares:** FIN-011,012,016,020 verdes + ejercicios de salida de hogar.  
 **Antes de lanzamiento:** restauración exitosa, pruebas de carga, cobros/cancelaciones, WCAG 2.2 AA, ES/EN, documentación legal revisada.
 
+## Integración continua (CI)
+
+El workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) se ejecuta en cada PR hacia `main` y en cada push a `main`. El token del workflow es de solo lectura (`contents: read`); las acciones de terceros (`actions/checkout`, `actions/setup-go`) están fijadas por SHA de commit y el resto de herramientas (`task`, `sqlc`, `golangci-lint`, `govulncheck`…) salen de `backend/tools/go.mod`, sin instaladores adicionales. Un push nuevo sobre una PR cancela la ejecución anterior.
+
+| Job (check requerido) | Qué ejecuta |
+|---|---|
+| `backend` | `gofmt -l` sin resultados, `task check` (build, vet, golangci-lint y tests unitarios `-race`), `task sqlc:diff` y `task vulncheck` (`govulncheck`) |
+| `database` | `task env:init` (contraseñas desechables generadas en el runner, nunca impresas), `task db:reset-test --yes` (PG19 fijado por digest en `compose.yaml`), `task db:test-migrations` (DBT-001), `task test:db` (integración `-race`, DBT-007 y concurrencia) y `task db:check-logs-test` |
+
+Cada job declara `timeout-minutes` y usa la versión de Go de `backend/go.mod`. El typecheck, lint y tests del frontend se incorporan al workflow con AMU-002.
+
+Reproducción local (mismos comandos que la CI):
+
+```bash
+task check
+task sqlc:diff
+task vulncheck
+task env:init              # solo la primera vez
+task db:reset-test --yes
+task db:test-migrations
+task test:db
+task db:check-logs-test
+```
+
+Un fallo deliberado (test roto, `sqlc` desactualizado, `gofmt` pendiente o migración que no vuelve a subir) deja el PR en rojo.
+
 ## Checklist DB-10 — Auditoría del esquema del núcleo (2026-12-08)
 
 Informe completo con evidencia en [`12-auditoria-esquema-nucleo.md`](12-auditoria-esquema-nucleo.md). Resumen del estado:

@@ -104,8 +104,8 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 ## Herramientas Go (fijadas en DB-01)
 
 - Versión de Go: `go 1.27.4` en `backend/go.mod`; con esa directiva el toolchain queda fijado (Go 1.27 elimina como redundante una línea `toolchain go1.27.4` idéntica). La imagen Docker debe usar la misma versión.
-- Herramientas de desarrollo (`task`, `goose`, `sqlc`, `golangci-lint`): directivas `tool` en `backend/tools/go.mod` (módulo separado). Se ejecutan con `go tool -modfile=tools/go.mod <herramienta>` desde `backend/`; el Taskfile ya lo hace.
-- Calidad: `gofmt`, `go vet`, `golangci-lint` (configuración en `backend/.golangci.yml`), `govulncheck` (pendiente de añadir al CI).
+- Herramientas de desarrollo (`task`, `goose`, `sqlc`, `golangci-lint`, `govulncheck`): directivas `tool` en `backend/tools/go.mod` (módulo separado). Se ejecutan con `go tool -modfile=tools/go.mod <herramienta>` desde `backend/`; el Taskfile ya lo hace.
+- Calidad: `gofmt`, `go vet`, `golangci-lint` (configuración en `backend/.golangci.yml`) y `govulncheck` (`task vulncheck`), todos ejecutados en CI.
 - Pruebas: `go test -race`, PostgreSQL 19 real en el servicio `postgres_test` de Docker Compose, con conexiones `pgx` separadas en `READ COMMITTED` para concurrencia.
 - Validación de entrada: funciones explícitas por DTO; evaluar `go-playground/validator` solo si reduce código sin ocultar reglas de dinero.
 - Comandos de proyecto: `Taskfile.yml` en la raíz (`task --list`). Requiere el binario `task` en el PATH; se obtiene con `go install github.com/go-task/task/v3/cmd/task@<versión de backend/tools/go.mod>` o con el gestor de paquetes del sistema.

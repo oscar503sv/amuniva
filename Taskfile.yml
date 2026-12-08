@@ -65,6 +65,12 @@ tasks:
     cmds:
       - "{{.GO_TOOL}} sqlc diff"
 
+  vulncheck:
+    desc: govulncheck sobre las dependencias del backend (consulta la base pública de vulnerabilidades)
+    dir: backend
+    cmds:
+      - "{{.GO_TOOL}} govulncheck ./..."
+
   env:init:
     desc: Genera .env local con contraseñas aleatorias (no sobrescribe uno existente)
     cmds:
@@ -97,6 +103,12 @@ tasks:
     desc: Falla si el log de PostgreSQL contiene contraseñas de roles
     cmds:
       - cmd: "! docker compose logs postgres 2>&1 | grep -q \"PASSWORD '\""
+        silent: false
+
+  db:check-logs-test:
+    desc: Falla si el log de postgres_test contiene contraseñas de roles (usado por CI)
+    cmds:
+      - cmd: "! docker compose --profile test logs postgres_test 2>&1 | grep -q \"PASSWORD '\""
         silent: false
 
   db:verify:

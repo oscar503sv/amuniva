@@ -1,0 +1,101 @@
+# Integración continua de Amuniva.
+#
+# Reglas:
+# - Token del workflow con permisos mínimos: solo lectura del repositorio.
+# - Acciones de terceros fijadas por SHA de commit (no por tag móvil).
+# - Sin secretos de GitHub: la base de pruebas usa contraseñas desechables
+#   generadas en el runner por `task env:init` y nunca se imprimen.
+# - Nombres de job estables (`backend`, `database`): son los checks requeridos
+#   de la rama `main`.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configurar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: |
+            backend/go.sum
+            backend/tools/go.sum
+      - name: Instalar task (fijado en backend/tools/go.mod)
+        working-directory: backend
+        run: |
+          mkdir -p "$HOME/go/bin"
+          go build -modfile=tools/go.mod -o "$HOME/go/bin/task" github.com/go-task/task/v3/cmd/task
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+      - name: gofmt sin diferencias
+        working-directory: backend
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Archivos que gofmt reformatearía:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: build, vet, golangci-lint y tests unitarios (-race)
+        run: task check
+      - name: sqlc sin diferencias
+        run: task sqlc:diff
+      - name: govulncheck
+        run: task vulncheck
+
+  database:
+    name: database
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configurar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: |
+            backend/go.sum
+            backend/tools/go.sum
+      - name: Instalar task (fijado en backend/tools/go.mod)
+        working-directory: backend
+        run: |
+          mkdir -p "$HOME/go/bin"
+          go build -modfile=tools/go.mod -o "$HOME/go/bin/task" github.com/go-task/task/v3/cmd/task
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+      - name: Generar .env desechable
+        # Contraseñas aleatorias generadas en el runner; el script no las imprime.
+        run: task env:init
+      - name: Levantar postgres_test (PG19 fijado por digest)
+        run: task db:reset-test --yes
+      - name: Migraciones desde base vacía (DBT-001)
+        run: task db:test-migrations
+      - name: Pruebas de integración contra PG19 (-race)
+        run: task test:db
+      - name: Logs de postgres_test sin contraseñas
+        run: task db:check-logs-test
+
+  # El typecheck, lint y tests del frontend se añaden a este workflow con AMU-002.

@@ -16,7 +16,7 @@ La especificación completa, las decisiones y el backlog están en [docs/README.
   También puede instalarse con el gestor de paquetes del sistema; debe ser una versión compatible con `Taskfile.yml`.
 - **openssl**, necesario para que `task env:init` genere contraseñas locales.
 
-`goose`, `sqlc` y `golangci-lint` no se instalan aparte: están fijados en `backend/tools/go.mod` y se ejecutan con `go tool -modfile=tools/go.mod` desde el Taskfile.
+`goose`, `sqlc`, `golangci-lint` y `govulncheck` no se instalan aparte: están fijados en `backend/tools/go.mod` y se ejecutan con `go tool -modfile=tools/go.mod` desde el Taskfile.
 
 ## Primeros pasos desde un clon limpio
 
@@ -53,6 +53,7 @@ packages/design-tokens/  pendiente (AMU-002): tokens visuales
 pnpm-workspace.yaml      pendiente (AMU-002): workspace pnpm del frontend
 Taskfile.yml             comandos del proyecto (task --list)
 compose.yaml             PostgreSQL 19 de desarrollo y de pruebas
+.github/workflows/ci.yml CI: backend (gofmt, check, sqlc, govulncheck) y base de datos (DBT-001, integración)
 ```
 
 El frontend (`apps/web`, `apps/console`) y el workspace pnpm se crean con AMU-002. `api/openapi.yaml` también está pendiente; ninguna de esas rutas forma parte todavía del árbol.
@@ -60,6 +61,7 @@ El frontend (`apps/web`, `apps/console`) y el workspace pnpm se crean con AMU-00
 ## Flujo de trabajo
 
 - `main` está protegida: todo cambio entra por pull request desde ramas `feat/...`, `fix/...` o `docs/...`.
+- La CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) exige `gofmt`, `task check`, `sqlc` sin diferencias, `govulncheck` y las pruebas de integración contra `postgres_test`; ver [calidad y pruebas](docs/08-calidad-y-pruebas.md).
 - Commits convencionales (`feat:`, `fix:`, `docs:`, `test:`, `chore:`…).
 - Las migraciones goose son versionadas y solo hacia adelante en entornos compartidos; no se edita una migración ya aplicada.
 - `.env` nunca se sube a Git. `.env.example` no contiene credenciales reales.
