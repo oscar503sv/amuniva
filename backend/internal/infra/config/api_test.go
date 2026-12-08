@@ -27,7 +27,8 @@ func TestLoadAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.DatabaseURL != sampleURL || cfg.Addr != "127.0.0.1:8080" ||
-		cfg.MaxBodyBytes != 1<<20 || cfg.LogLevel != slog.LevelWarn || cfg.ShutdownTimeout != 2*time.Second {
+		cfg.MaxBodyBytes != 1<<20 || cfg.LogLevel != slog.LevelWarn || cfg.ShutdownTimeout != 2*time.Second ||
+		cfg.ReadyTimeout != time.Second {
 		t.Fatal("unexpected API configuration")
 	}
 }
@@ -44,6 +45,9 @@ func TestLoadAPIInvalid(t *testing.T) {
 		{"API_IDLE_TIMEOUT", ""},
 		{"API_SHUTDOWN_TIMEOUT", "0"},
 		{"API_DB_CONNECT_TIMEOUT", "0s"},
+		{"API_READY_TIMEOUT", "0s"},
+		{"API_READY_TIMEOUT", "2.5s"},
+		{"API_READY_TIMEOUT", "31s"},
 		{"API_MAX_BODY_BYTES", "8388609"},
 		{"API_LOG_LEVEL", "private-input"},
 	} {

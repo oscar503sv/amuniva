@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"runtime/debug"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,11 @@ func Handler(mux *http.ServeMux, logger *slog.Logger, maxBodyBytes int64) http.H
 			route := r.Pattern
 			if status >= 300 && status < 400 || r.Method == http.MethodConnect {
 				route = ""
+			}
+			// Successful health probes are constant traffic. Failures stay
+			// visible so an unhealthy instance is observable.
+			if status < http.StatusBadRequest && strings.HasPrefix(route, "GET /health/") {
+				return
 			}
 			logger.Info("http request", "method", logMethod(r.Method), "route", route,
 				"status", status, "duration", time.Since(start), "bytes", response.bytes, "request_id", id)

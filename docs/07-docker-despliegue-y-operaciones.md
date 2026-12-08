@@ -9,9 +9,14 @@ task env:init
 docker compose up -d --wait
 task app:migrate
 curl -i http://127.0.0.1:8080/api/v1/ping
+curl -i http://127.0.0.1:8080/health/live
+curl -i http://127.0.0.1:8080/health/ready
 ```
 
-El ping devuelve 204. `task app:up` espera hasta 90 segundos a que los servicios estén saludables.
+El ping devuelve 204. `/health/live` responde 200 sin tocar dependencias y
+`/health/ready` responde 200 solo si PostgreSQL está disponible (503
+`NOT_READY` en caso contrario, doc 06). `task app:up` espera hasta 90 segundos
+a que los servicios estén saludables.
 `task app:build` construye ambas imágenes localmente y `task app:down` retira
 los contenedores y conserva el volumen de PostgreSQL.
 
@@ -20,9 +25,19 @@ los contenedores y conserva el volumen de PostgreSQL.
   (`127.0.0.1:${API_HOST_PORT:-8080}`). El Compose base deja PostgreSQL sin
   puertos publicados.
 - PostgreSQL comprueba readiness por TCP. La API espera a PostgreSQL, valida
-  su conexión como `app_runtime` al arrancar y comprueba su salud con
-  `/api healthcheck`, que consulta el ping local con un plazo de dos segundos.
-  AMU-009 sustituirá esta comprobación provisional por endpoints de salud.
+  su conexión como `app_runtime` al arrancar y su healthcheck de Compose
+  (`/api healthcheck`) consulta `GET /health/ready` con un plazo de dos
+  segundos. Compose usa readiness, no liveness, para `service_healthy`:
+  mientras PostgreSQL no responda la API figura como no sana y no recibe
+  tráfico nuevo, pero el proceso sigue vivo y se recupera solo cuando la
+  base vuelve.
+- El access log JSON registra request ID, método, patrón de ruta, status,
+  duración y bytes; nunca cuerpos, query strings, cookies, `Authorization`
+  ni datos financieros. Las sondas correctas de `/health/*` se omiten del
+  access log para no generar ruido; los fallos de readiness (503) sí se
+  registran.
+- `/health/*` es solo para sondas internas (Compose y operación). El proxy
+  inverso de AMU-110 no debe publicar estas rutas en Internet.
 - El Dockerfile compila con `CGO_ENABLED=0` y usa bases fijadas por digest.
   Las imágenes finales usan distroless/static sin shell y UID/GID 65532.
   Compose configura un sistema de archivos de solo lectura, elimina las

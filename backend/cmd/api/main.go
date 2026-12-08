@@ -88,16 +88,17 @@ func run(ctx context.Context, cfg config.API, logger *slog.Logger, openPool func
 
 	requestCtx, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
-	server := newServer(cfg, logger)
+	server := newServer(cfg, logger, pool)
 	server.BaseContext = func(net.Listener) context.Context { return requestCtx }
 	return serve(ctx, server, listener, cfg.ShutdownTimeout)
 }
 
-func newServer(cfg config.API, logger *slog.Logger) *http.Server {
+func newServer(cfg config.API, logger *slog.Logger, checker httpx.PingChecker) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
+	httpx.RegisterHealth(mux, logger, checker, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 	return &http.Server{
 		Addr: cfg.Addr, Handler: httpx.Handler(mux, logger, cfg.MaxBodyBytes),
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout, ReadTimeout: cfg.ReadTimeout,

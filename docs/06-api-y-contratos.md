@@ -61,12 +61,40 @@ Familias: AUTH/RESOURCE_FORBIDDEN/NOT_FOUND; INVALID_AMOUNT/CURRENCY_MISMATCH; I
 | 405 | `METHOD_NOT_ALLOWED` |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 500 | `INTERNAL_ERROR` |
+| 503 | `NOT_READY` |
 
 Los errores incluyen `Content-Type: application/json; charset=utf-8` y
 `X-Content-Type-Options: nosniff`. El 405 conserva el encabezado `Allow`.
 La API devuelve `X-Request-ID` y lo copia a `error.requestId`. Acepta un
 único ID de entrada de 1 a 64 caracteres ASCII, con primera letra o dígito
 y el resto entre letras, dígitos, guiones y guiones bajos.
+
+## Salud
+
+Endpoints operativos, fuera de `/api` (no forman parte del contrato de
+negocio):
+
+| Método | Ruta | Respuesta |
+|---|---|---|
+| GET | `/health/live` | 200 `{"status":"ok"}` sin tocar dependencias |
+| GET | `/health/ready` | 200 `{"status":"ok"}` si PostgreSQL responde; 503 `NOT_READY` si no |
+
+- Ambos responden `Cache-Control: no-store`, `Content-Type:
+  application/json; charset=utf-8` y `X-Content-Type-Options: nosniff`.
+- `/health/ready` hace `Ping` al pool con `API_READY_TIMEOUT` (1s por
+  defecto; la configuración rechaza valores no positivos, mayores que
+  `API_WRITE_TIMEOUT` o superiores a 2s). El resultado se reutiliza durante
+  1s y las sondas concurrentes comparten un único ping en vuelo mediante un
+  canal de sincronización, sin dependencias nuevas, para evitar estampidas
+  contra la base de datos. El ping no se cancela si desaparece el cliente
+  que lo originó; su resultado se cachea siempre.
+- El 503 usa el sobre de error común (`{"error":{"code":"NOT_READY",…}}`) y
+  nunca incluye el error del driver, el host, el usuario, el SQL ni el DSN.
+  El fallo se registra en el servidor con un mensaje genérico y el tipo de
+  error, no con su texto.
+- Las sondas correctas de `/health/*` no se escriben en el access log. Los
+  fallos (por ejemplo 503) sí se registran para que una instancia no sana
+  sea observable.
 
 ## Reglas API
 
