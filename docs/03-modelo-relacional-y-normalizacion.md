@@ -23,11 +23,12 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | Tabla | PK | Claves y restricciones críticas |
 |---|---|---|
 | `currencies` | `code CHAR(3)` | minor_units 0..4; seed solo USD (ADR-018); filas usadas no se modifican |
-| `users` | uuidv7 | `email` guardado normalizado (`CHECK (email = lower(email))`) y único; `preferred_locale IN ('es','en')`; `time_zone` IANA (default `America/El_Salvador`); `email_verified_at`; estado ACTIVE/SUSPENDED/CLOSED |
+| `users` | uuidv7 | `email` guardado normalizado (`CHECK (email = lower(btrim(email)))`) y único; `preferred_locale IN ('es','en')`; `time_zone` IANA (default `America/El_Salvador`); `email_verified_at`; estado ACTIVE/SUSPENDED/CLOSED |
 | `user_credentials` | user_id | hash Argon2id en formato PHC (incluye parámetros); tabla aparte para que ninguna consulta de `users` arrastre el hash |
-| `user_sessions` | bigint | `token_hash bytea UNIQUE` (`octet_length = 32`), `kind` USER/CONSOLE, `expires_at`, `idle_expires_at`, `revoked_at`, `mfa_verified_at` (consola); índice `(user_id) WHERE revoked_at IS NULL` |
+| `user_sessions` | bigint | `token_hash bytea UNIQUE` (`octet_length = 32`), `kind` USER/CONSOLE, `absolute_expires_at`, `idle_expires_at`, `revoked_at`, `mfa_verified_at` (consola); índice `(user_id) WHERE revoked_at IS NULL` |
 | `user_tokens` | bigint | `purpose` (EMAIL_VERIFY, PASSWORD_RESET), `token_hash bytea UNIQUE`, `expires_at`, `consumed_at`; consumo atómico con `UPDATE … WHERE consumed_at IS NULL AND expires_at > now() RETURNING` |
 | `mfa_totp_factors` | bigint | secreto **cifrado** en aplicación (AES-GCM, `key_id` para rotación), `last_used_step` contra reutilización; códigos de recuperación en tabla aparte, hasheados y de un solo uso |
+| `mfa_recovery_codes` | bigint | `code_hash bytea UNIQUE` de 32 bytes, `used_at` para registrar el consumo |
 | `auth_events` | bigint | append-only: login, fallo, cambio de contraseña, revocación, MFA; sin contraseñas ni tokens |
 | `spaces` | uuidv7 | `kind` PERSONAL/HOUSEHOLD, `currency_code` FK; `UNIQUE (id, kind, currency_code)` para FKs con discriminador; `kind` y `currency_code` inmutables |
 | `households` | space_id | `space_kind = 'HOUSEHOLD'` + FK `(space_id, space_kind) → spaces(id, kind)` (sin trigger) |
@@ -138,7 +139,8 @@ erDiagram
 - Grants **explícitos en cada migración**, sin `ALTER DEFAULT PRIVILEGES` amplios (evita conceder por accidente `UPDATE/DELETE` sobre tablas contables).
 - Tablas contables (`journal_entries`, `journal_postings`, `ledger_account_balances`): `app_runtime` solo `SELECT`; la escritura pasa por la función de contabilización (doc 04).
 - Tablas append-only (`auth_events`, `space_membership_events`, auditoría): `INSERT, SELECT`, sin `UPDATE/DELETE`.
-- `UPDATE` por columna donde aplica (defecto 21). Sin `TRUNCATE`, `REFERENCES` ni `TRIGGER` para runtime. Sin acceso a `goose_db_version`.
+- Los grants de `UPDATE` por columna limitan qué columnas puede escribir cada rol. Los triggers `AM001` y `AM003` validan los cambios de valor. El runtime carece de `TRUNCATE`, `REFERENCES` y `TRIGGER`.
+- El `search_path` del migrador sitúa `goose_db_version` en el schema `amuniva`. Su dueño es `amuniva_owner`. `app_runtime` y `app_readonly` carecen de privilegios sobre esa tabla.
 - Límites por rol (valores por defecto de sesión; no impiden que una sesión comprometida los cambie): `ALTER ROLE app_runtime SET statement_timeout = '5s'`, `lock_timeout = '2s'`, `idle_in_transaction_session_timeout = '15s'`, `search_path = amuniva`. El worker puede usar valores propios en su conexión.
 - Una prueba de integración compara la matriz real de privilegios (`information_schema.role_table_grants`, `routine_privileges`) con la esperada; un grant nuevo sin actualizar la prueba la rompe.
 - **Sin RLS en el MVP** (ADR-025): el aislamiento se garantiza con FKs compuestas por espacio, autorización en el servicio y pruebas negativas. Se reevalúa si aparece acceso a la BD fuera de la API.
@@ -152,9 +154,19 @@ erDiagram
 - Cambios incompatibles en dos pasos (expandir → desplegar código → contraer). Agregar `NOT NULL` o constraints a tablas grandes con `NOT VALID` y `VALIDATE CONSTRAINT` aparte.
 - Datos de referencia (USD, cuentas de sistema) en migraciones; datos de prueba en scripts separados que nunca corren en producción.
 
+## Decisiones DB-03 (2026-12-07, propuesto)
+
+- `00001_core_identity_spaces.sql` contiene las 13 tablas de identidad y espacios, el seed de USD (2 unidades decimales), índices, triggers y grants. Los IDs públicos de usuarios, espacios e invitaciones usan `uuidv7()`. Las sesiones, tokens, factores y códigos MFA, eventos y membresías usan `BIGINT GENERATED ALWAYS AS IDENTITY`. El `Down` elimina los objetos y sus datos en orden de dependencias en desarrollo y CI. En producción se corrige con una nueva migración hacia adelante y se ensaya cualquier restauración en un entorno aislado.
+- Los emails de usuarios e invitaciones se guardan en minúsculas, sin espacios al inicio o al final, con un máximo de 254 caracteres y al menos una arroba. La aplicación valida el formato y la zona horaria IANA. Los estados usan `text` con `CHECK`; los instantes usan `timestamptz`. Sesiones, tokens, códigos de recuperación e invitaciones guardan hashes de 32 bytes. Las credenciales guardan un PHC de Argon2id, y los factores TOTP guardan el secreto cifrado y su `key_id`. Solo sesiones y tokens admiten borrado en cascada desde un usuario. Los eventos de auth registran tipo, instante y usuario opcional.
+- Un usuario tiene como máximo un espacio personal y cada espacio personal admite como máximo una membresía. Una columna generada y una FK compuesta exigen que esa membresía sea del titular. El alta de usuario debe provisionar el espacio personal y su membresía `OWNER` en la misma transacción de aplicación. `households` y las membresías comprueban el tipo por FK compuesta. El reingreso a un hogar reactiva la fila existente y registra un evento. La FK compuesta de eventos comprueba que el espacio y el usuario correspondan a la membresía.
+- Solo puede existir una invitación `PENDING` por hogar y email. `PENDING` y `EXPIRED` requieren `responded_at IS NULL`. `ACCEPTED`, `DECLINED` y `REVOKED` requieren el instante de respuesta o revocación. La búsqueda pendiente excluye las invitaciones vencidas aunque su estado aún sea `PENDING`. Para volver a invitar, la aplicación marca la invitación vencida como `EXPIRED` e inserta otra con un hash y un vencimiento nuevos. `token_hash` y `expires_at` quedan fuera del grant de `UPDATE` y el trigger de inmutabilidad los protege con `AM001`.
+- `user_tokens.consumed_at`, `mfa_recovery_codes.used_at` y `user_sessions.revoked_at` se pueden establecer desde `NULL` una sola vez. El trigger rechaza cualquier cambio posterior con `AM003`, incluso volver a `NULL`.
+- Los roles reciben grants explícitos. `app_runtime` solo actualiza las columnas concedidas. Los triggers protegen las columnas inmutables (`AM001`), los eventos append-only (`AM002`) y las marcas definitivas (`AM003`). Sus funciones son `SECURITY INVOKER` con `search_path` fijo. Los roles de aplicación y `PUBLIC` carecen de `EXECUTE`. `app_readonly` tiene `SELECT` únicamente en monedas, espacios, hogares, membresías y eventos de membresía. El runtime inserta valores de identidad por defecto sin grants sobre las secuencias.
+- Las consultas sqlc proyectan columnas explícitas, aíslan el hash de contraseña en la consulta de credenciales, distinguen la clase de sesión, consumen tokens en un solo `UPDATE … RETURNING` y listan espacios mediante membresías `ACTIVE`. Los permisos por actor y operación corresponden a los servicios (ADR-025).
+
 ## Migraciones incrementales propuestas
 
-- `0001_core_catalogs_users_spaces`: monedas, usuarios, credenciales, sesiones, tokens, MFA, eventos de auth, espacios, membresías y sus eventos, invitaciones, roles y grants base.
+- `00001_core_identity_spaces`: monedas, usuarios, credenciales, sesiones, tokens, MFA, eventos de auth, espacios, membresías y sus eventos, invitaciones, roles y grants base.
 - `0002_ledger`: ledger accounts, saldos materializados, journal entries, postings, función de contabilización, triggers, índices.
 - `0003_financial_transactions`: financial_accounts, categorías, movimientos y tarjetas (se puede adelantar tabla de cuentas a `0002` según dependencias).
 - `0004_shared_finances`: gastos, pagos, asignaciones y liquidaciones.
