@@ -8,7 +8,7 @@
 
 - La 19.0 tiene semanas de vida. Las versiones menores corrigen errores relevantes en los primeros meses.
 - **Mitigación:** fijar tag patch concreto (`postgres:19.x`, no `postgres:19`) y subirlo de forma deliberada; no ir a producción real con una `.0` sin revisar las notas de versiones menores posteriores y sin haber ejecutado DBT-001..009 y las pruebas concurrentes de DB-05 sobre la 19.
-- **Compatibilidad de herramientas por verificar en DB-01/DB-02:** `sqlc` (su parser puede no reconocer sintaxis nueva como `ON CONFLICT DO SELECT`), `pgx`, `goose` y `testcontainers-go` frente a la 19. Si `sqlc` no la acepta, esa consulta se escribe de otra forma (ver más abajo).
+- **Compatibilidad de herramientas por verificar en DB-01/DB-02:** `sqlc` (su parser puede no reconocer sintaxis nueva como `ON CONFLICT DO SELECT`), `pgx` y `goose` frente a la 19. Si `sqlc` no la acepta, esa consulta se escribe de otra forma (ver más abajo).
 - Respaldos: usar `pg_dump`/`pg_basebackup` de la misma versión mayor que el servidor.
 
 ## Cambios incompatibles que nos tocan
