@@ -15,6 +15,66 @@ linters:
     - gosec
     - errorlint
     - sqlclosecheck
+    - depguard
+  settings:
+    depguard:
+      rules:
+        # financialrules: cálculos puros, sin I/O ni transporte (docs/02).
+        financialrules:
+          list-mode: lax
+          files:
+            - "**/internal/financialrules/**"
+          deny:
+            - pkg: net/http
+              desc: "financialrules hace cálculos deterministas sin I/O ni HTTP (docs/02)"
+            - pkg: database/sql
+              desc: "financialrules hace cálculos deterministas sin I/O ni SQL (docs/02)"
+            - pkg: os
+              desc: "financialrules hace cálculos deterministas sin acceso al sistema (docs/02)"
+            - pkg: github.com/jackc/pgx/v5
+              desc: "financialrules no accede a la base de datos (docs/02)"
+            - pkg: github.com/oscar503sv/amuniva/backend/internal/infra
+              desc: "financialrules no depende de infraestructura (docs/02)"
+        # net/http solo en el transporte: cmd, infra/httpx y <modulo>/httpapi.
+        no-http-outside-transport:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/cmd/**"
+            - "!**/internal/infra/httpx/**"
+            - "!**/internal/*/httpapi/**"
+          deny:
+            - pkg: net/http
+              desc: "net/http solo se importa desde cmd/**, internal/infra/httpx/** o internal/<modulo>/httpapi/** (ADR-028)"
+        # sqlc + pgx son la única vía de acceso a datos (AGENTS.md).
+        no-orm-or-legacy-drivers:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: gorm.io
+              desc: "solo sqlc + pgx; no se permiten ORMs (AGENTS.md, ADR-007)"
+            - pkg: github.com/jmoiron/sqlx
+              desc: "solo sqlc + pgx; no se permiten ORMs ni wrappers (AGENTS.md, ADR-007)"
+            - pkg: entgo.io
+              desc: "solo sqlc + pgx; no se permiten ORMs (AGENTS.md, ADR-007)"
+            - pkg: github.com/lib/pq
+              desc: "solo sqlc + pgx; no se permiten drivers legacy (AGENTS.md, ADR-007)"
+            - pkg: github.com/go-pg
+              desc: "solo sqlc + pgx; no se permiten ORMs ni drivers legacy (AGENTS.md, ADR-007)"
+            - pkg: github.com/uptrace/bun
+              desc: "solo sqlc + pgx; no se permiten ORMs (AGENTS.md, ADR-007)"
+        # dbgen es compartido por todas las tablas (limitación conocida de ADR-028):
+        # solo lo importan la capa db y los paquetes privados de cada módulo.
+        dbgen-only-in-repositories:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/internal/infra/db/**"
+            - "!**/internal/*/internal/**"
+          deny:
+            - pkg: github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen
+              desc: "dbgen solo se importa desde internal/infra/db/** o internal/<modulo>/internal/** (ADR-028)"
 formatters:
   enable:
     - gofmt
