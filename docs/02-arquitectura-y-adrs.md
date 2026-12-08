@@ -34,6 +34,9 @@ backend/                          módulo Go único (go.mod)
   internal/billing                planes, suscripciones, webhooks
   internal/platform               consola, auditoría administrativa
   internal/financialrules         cálculos deterministas sin I/O (redondeo, repartos, importes)
+  internal/<módulo>               API de servicio del módulo (paquete raíz)
+  internal/<módulo>/internal/...  repositorio e internals del dominio; Go prohíbe importarlos
+  internal/<módulo>/httpapi       handlers net/http del módulo (transporte)
   internal/infra/{db,httpx,auth,config,logging,outbox}
   db/migrations                   migraciones SQL goose
   db/queries                      consultas SQL para sqlc
@@ -47,11 +50,23 @@ packages/design-tokens            tokens visuales
 infrastructure/docker             dockerfiles, compose, backup, runbooks
 ```
 
-Los nombres exactos se fijan en DB-01; lo importante son los límites: el dominio no importa paquetes HTTP, `financialrules` no hace I/O y ningún módulo lee tablas de otro módulo sin pasar por su servicio.
+Los nombres exactos se fijan en DB-01; lo importante son los límites: el dominio no importa paquetes HTTP, `financialrules` no hace I/O y ningún módulo lee tablas de otro módulo sin pasar por su servicio. Cada módulo expone su API de servicio en el paquete raíz `internal/<módulo>`; sus paquetes privados (repositorio, internals del dominio) viven bajo `internal/<módulo>/internal/...`, de modo que la regla `internal` de Go impide que otro módulo los importe. Los handlers HTTP viven en `internal/<módulo>/httpapi`.
 
 ## Reglas de capas
 
 `handler (net/http) -> application service -> domain -> repository (sqlc/pgx)`. Validación y autorización en servidor; ningún endpoint permite construir partidas arbitrarias. `transactions` coordina con `ledger` para registrar asientos dentro de la misma transacción `pgx.Tx`. `sharedexpenses` no lee sin autorización cuentas personales. El manejo de transacciones DB vive en la capa de aplicación, no en los handlers.
+
+## ADR-028: autorización tipada y límites de módulos (propuesto)
+
+**Estado:** Propuesto 2026-12-08. Complementa ADR-025 (sin RLS) y se apoya en las reglas de `depguard` de `backend/.golangci.yml`.
+
+1. **Refuerzo de ADR-025.** La RLS no habría detenido a unas credenciales `app_runtime` filtradas: quien las tenga puede fijar también la variable de sesión que la política usaría. Su valor real es una segunda barrera contra errores IDOR en los servicios. ADR-028 aporta esa barrera en Go.
+2. **Autorización tipada.** Los repositorios y servicios de dominio nunca reciben un uuid de espacio crudo para datos personales o del hogar; reciben un valor `AuthorizedSpace` (campos no exportados: id de espacio, tipo, usuario actor y rol) que solo puede construir el servicio de espacios/autorización tras verificar membresía o propiedad. Olvidar autorizar entonces no compila. Se implementa en la primera historia de servicios (auth/spaces), no en este cambio.
+3. **El actor viene de la sesión.** Ningún DTO de entrada lleva `user_id`/`actor_id`; el actor siempre se toma de la sesión autenticada. Se verificará con pruebas y lint cuando exista la capa HTTP.
+4. **Límites de módulo por el compilador.** Cada módulo `internal/<módulo>/` expone su API de servicio en el paquete raíz y deja sus paquetes privados (repositorio, internals del dominio) bajo `internal/<módulo>/internal/...`; la regla `internal` de Go impide que otro módulo los importe. Las llamadas entre módulos pasan por el servicio del paquete raíz. `internal/infra/*` y `internal/financialrules` son compartidos. Los handlers HTTP viven en `internal/<módulo>/httpapi`. Limitación conocida: el paquete generado por sqlc `internal/infra/db/dbgen` es compartido por todos los módulos, así que «ningún módulo lee tablas de otro» sigue siendo una regla de revisión hasta que (o salvo que) se separe la salida de sqlc por módulo.
+5. **Reglas de depguard.** Las reglas de `backend/.golangci.yml` cubren lo que el compilador no puede: `financialrules` sin I/O, `net/http` solo en el transporte (`cmd/**`, `internal/infra/httpx/**`, `internal/<módulo>/httpapi/**`), prohibición de ORMs y drivers legacy, y `dbgen` solo desde la capa de base de datos o los paquetes privados de un módulo.
+6. **Pruebas negativas por endpoint.** Todo endpoint HTTP lleva pruebas de acceso cruzado (un usuario ajeno → 404/403), tabuladas sobre todos los endpoints.
+7. **Checkpoint antes de la beta pública.** Reevaluar RLS en las tablas personales más sensibles (`financial_accounts`, `journal_entries`, `journal_postings`) como defensa en profundidad; añadirla después es incremental porque ya llevan `space_id`.
 
 ## Registro ADR
 
@@ -84,6 +99,7 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 | 025 | Sin Row Level Security en el MVP: aislamiento por FKs compuestas, autorización en servicio y pruebas negativas; reevaluar si hay acceso a la BD fuera de la API (doc 03) | Aprobado 2026-12-03 |
 | 026 | Plan de migraciones y herramientas de DB: goose con numeración secuencial, solo hacia adelante en producción, nunca al arrancar la app; roles `amuniva_owner`/`app_migrator`/`app_runtime`/`app_readonly` y schema `amuniva` (doc 03, «Roles y privilegios» y «Política de migraciones»). Herramientas (goose, sqlc, golangci-lint, task) fijadas en un módulo aparte `backend/tools/go.mod` para no contaminar las dependencias de la app | Propuesto 2026-12-07 (DB-01) |
 | 027 | PostgreSQL **19** (lanzado 2026-11-19) en lugar de 18 como versión mayor del proyecto, desde el inicio y antes de datos reales. Evaluación, aprovechamiento y riesgos en `docs/11-postgresql-19.md`. Obliga a fijar tag patch y a repetir en 19 las pruebas de ADR-024 | Aprobado 2026-12-07 (instrucción del titular); riesgo de versión .0 documentado |
+| 028 | Autorización tipada (`AuthorizedSpace`) y límites de módulos impuestos por el compilador como refuerzo de ADR-025 (sin RLS); `depguard` cubre lo que el compilador no puede y checkpoint de RLS antes de la beta pública | Propuesto 2026-12-08 |
 
 ## Herramientas Go (fijadas en DB-01)
 
