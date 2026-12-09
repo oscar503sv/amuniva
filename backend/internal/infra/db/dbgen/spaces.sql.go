@@ -85,6 +85,39 @@ func (q *Queries) CreatePersonalSpace(ctx context.Context, arg CreatePersonalSpa
 	return i, err
 }
 
+const getActiveMembershipForSpace = `-- name: GetActiveMembershipForSpace :one
+SELECT s.id, s.kind, s.currency_code, s.name, m.role
+FROM amuniva.space_memberships AS m
+JOIN amuniva.spaces AS s ON s.id = m.space_id AND s.kind = m.space_kind
+WHERE s.id = $1 AND m.user_id = $2 AND m.status = 'ACTIVE'
+`
+
+type GetActiveMembershipForSpaceParams struct {
+	ID     pgtype.UUID
+	UserID pgtype.UUID
+}
+
+type GetActiveMembershipForSpaceRow struct {
+	ID           pgtype.UUID
+	Kind         string
+	CurrencyCode string
+	Name         string
+	Role         string
+}
+
+func (q *Queries) GetActiveMembershipForSpace(ctx context.Context, arg GetActiveMembershipForSpaceParams) (GetActiveMembershipForSpaceRow, error) {
+	row := q.db.QueryRow(ctx, getActiveMembershipForSpace, arg.ID, arg.UserID)
+	var i GetActiveMembershipForSpaceRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.CurrencyCode,
+		&i.Name,
+		&i.Role,
+	)
+	return i, err
+}
+
 const getPendingInvitationByTokenHash = `-- name: GetPendingInvitationByTokenHash :one
 SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at, responded_at, updated_at
 FROM amuniva.household_invitations
@@ -121,30 +154,36 @@ func (q *Queries) GetPendingInvitationByTokenHash(ctx context.Context, tokenHash
 }
 
 const listSpacesForUser = `-- name: ListSpacesForUser :many
-SELECT s.id, s.kind, s.currency_code, s.name, s.personal_owner_user_id, s.created_at, s.updated_at
+SELECT s.id, s.kind, s.currency_code, s.name, m.role
 FROM amuniva.space_memberships AS m
 JOIN amuniva.spaces AS s ON s.id = m.space_id AND s.kind = m.space_kind
 WHERE m.user_id = $1 AND m.status = 'ACTIVE'
 ORDER BY s.created_at, s.id
 `
 
-func (q *Queries) ListSpacesForUser(ctx context.Context, userID pgtype.UUID) ([]AmunivaSpace, error) {
+type ListSpacesForUserRow struct {
+	ID           pgtype.UUID
+	Kind         string
+	CurrencyCode string
+	Name         string
+	Role         string
+}
+
+func (q *Queries) ListSpacesForUser(ctx context.Context, userID pgtype.UUID) ([]ListSpacesForUserRow, error) {
 	rows, err := q.db.Query(ctx, listSpacesForUser, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AmunivaSpace
+	var items []ListSpacesForUserRow
 	for rows.Next() {
-		var i AmunivaSpace
+		var i ListSpacesForUserRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Kind,
 			&i.CurrencyCode,
 			&i.Name,
-			&i.PersonalOwnerUserID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.Role,
 		); err != nil {
 			return nil, err
 		}

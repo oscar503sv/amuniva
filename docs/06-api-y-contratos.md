@@ -11,7 +11,8 @@ Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones d
 | GET | `/auth/session` | Consultar sesión actual |
 | POST | `/auth/logout` | Cerrar sesión actual |
 | POST | `/auth/logout-all` | Cerrar todas las sesiones del usuario |
-| GET | `/spaces` | Espacios autorizados |
+| GET | `/spaces` | Listar espacios con membresía activa |
+| GET | `/spaces/{spaceId}` | Detalle de un espacio con membresía activa |
 | GET,POST | `/spaces/{spaceId}/accounts` | Listar/crear cuentas |
 | GET | `/spaces/{spaceId}/accounts/{accountId}/balance` | Saldo registrado |
 | POST | `/spaces/{spaceId}/transactions/income` | Ingreso |
@@ -48,6 +49,14 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 - `POST /auth/logout-all` requiere una sesión válida. Devuelve 204 y borra la cookie tras confirmar la revocación de todas las sesiones del usuario.
 - Una sesión ausente o inválida en una ruta que exige autenticación devuelve 401 `UNAUTHENTICATED`. Si llegó una cookie de sesión inválida, la respuesta la borra con `Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0` y una fecha vencida. Si falla el acceso a la base, la API devuelve 503 `AUTH_UNAVAILABLE` y conserva la cookie para permitir un reintento.
 
+## Espacios
+
+- `GET /api/v1/spaces` devuelve 200 con un arreglo de espacios donde el usuario tiene membresía activa, ordenado por creación y luego por ID. Un listado vacío se representa como `[]`.
+- `GET /api/v1/spaces/{spaceId}` devuelve 200 con un objeto del mismo formato para cualquier rol activo. Cada objeto contiene `id`, `kind`, `name`, `currencyCode` y `role`. Los tipos son `PERSONAL` y `HOUSEHOLD`, y los roles son `OWNER`, `ADMIN` y `MEMBER`.
+- Ambas rutas exigen sesión válida y devuelven `Cache-Control: no-store`. Si falla una consulta de sesión o membresía, devuelven 503 `AUTH_UNAVAILABLE`.
+- El detalle exige un UUID canónico en minúsculas. Un identificador malformado devuelve 404 `NOT_FOUND` sin consultar la membresía. Un espacio inexistente, ajeno o con membresía inactiva devuelve la misma respuesta en estado, cuerpo y encabezados, salvo el ID de solicitud.
+- Cuando una ruta exige roles específicos, devuelve 403 `FORBIDDEN` únicamente tras verificar una membresía activa que no tiene un rol permitido.
+
 ## Payload de egreso
 
 ```http
@@ -78,13 +87,13 @@ Los handlers responden con DTOs propios; los structs generados por `sqlc` nunca 
 {"error":{"code":"CURRENCY_MISMATCH","message":"La moneda no coincide.","requestId":"req_123","details":{}}}
 ```
 
-Familias: AUTH/RESOURCE_FORBIDDEN/NOT_FOUND; INVALID_AMOUNT/CURRENCY_MISMATCH; IDEMPOTENCY_CONFLICT; UNBALANCED_JOURNAL; CONCURRENT_MODIFICATION; ALLOCATION_MISMATCH; ALREADY_REVERSED. Nunca devolver SQL/stacktrace ni revelar existencia de recurso de otro espacio. En Go, los errores de dominio se mapean a códigos estables en un único punto (no `err.Error()` hacia el cliente).
+Familias: AUTH/FORBIDDEN/NOT_FOUND; INVALID_AMOUNT/CURRENCY_MISMATCH; IDEMPOTENCY_CONFLICT; UNBALANCED_JOURNAL; CONCURRENT_MODIFICATION; ALLOCATION_MISMATCH; ALREADY_REVERSED. Nunca devolver SQL/stacktrace ni revelar existencia de recurso de otro espacio. En Go, los errores de dominio se mapean a códigos estables en un único punto (no `err.Error()` hacia el cliente).
 
 | Estado HTTP | Código |
 |---|---|
 | 400 | `INVALID_REQUEST`, `VALIDATION_FAILED` |
 | 401 | `INVALID_CREDENTIALS`, `UNAUTHENTICATED` |
-| 403 | `FORBIDDEN_ORIGIN` |
+| 403 | `FORBIDDEN_ORIGIN`, `FORBIDDEN` |
 | 404 | `NOT_FOUND` |
 | 405 | `METHOD_NOT_ALLOWED` |
 | 413 | `PAYLOAD_TOO_LARGE` |

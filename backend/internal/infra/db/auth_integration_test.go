@@ -67,6 +67,26 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	secondEmail := authEmail()
+	if err := service.Register(t.Context(), secondEmail, authFixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, registeredEmail := range []string{email, secondEmail} {
+		if got := scalar[int64](t, pool, "SELECT count(*) FROM amuniva.users WHERE email = $1", registeredEmail); got != 1 {
+			t.Fatalf("expected exactly one user, got %d", got)
+		}
+		owner := scalar[pgtype.UUID](t, pool, "SELECT id FROM amuniva.users WHERE email = $1", registeredEmail)
+		if got := scalar[int64](t, pool, `SELECT count(*) FROM amuniva.spaces
+			WHERE personal_owner_user_id = $1 AND kind = 'PERSONAL'`, owner); got != 1 {
+			t.Fatalf("expected exactly one owned PERSONAL space, got %d", got)
+		}
+		space := scalar[pgtype.UUID](t, pool, `SELECT id FROM amuniva.spaces
+			WHERE personal_owner_user_id = $1 AND kind = 'PERSONAL'`, owner)
+		if got := scalar[int64](t, pool, `SELECT count(*) FROM amuniva.space_memberships
+			WHERE space_id = $1 AND user_id = $2 AND space_kind = 'PERSONAL' AND role = 'OWNER' AND status = 'ACTIVE'`, space, owner); got != 1 {
+			t.Fatalf("expected exactly one active OWNER membership, got %d", got)
+		}
+	}
 	if err := service.Register(t.Context(), email, "another-fixture-passphrase"); err != nil {
 		t.Fatal(err)
 	}
