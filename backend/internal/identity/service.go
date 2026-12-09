@@ -1,0 +1,222 @@
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/password"
+	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/repository"
+	"golang.org/x/text/unicode/norm"
+)
+
+var ErrInvalidCredentials = errors.New("invalid credentials")
+
+type ValidationError struct {
+	Fields []string
+}
+
+func (e *ValidationError) Error() string { return "invalid authentication fields" }
+
+type passwordHasher interface {
+	Hash(context.Context, string) (string, error)
+	Verify(context.Context, string, string) (bool, bool, error)
+	Dummy(context.Context, string) error
+}
+
+type Service struct {
+	db                  repository.DB
+	passwords           passwordHasher
+	registerMinDuration time.Duration
+	now                 func() time.Time
+	wait                func(context.Context, time.Duration) error
+}
+
+func New(db interface {
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}, registerMinDuration time.Duration) *Service {
+	return &Service{
+		db: db, passwords: password.New(), registerMinDuration: registerMinDuration,
+		now: time.Now, wait: waitDuration,
+	}
+}
+
+var emailDomainLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func normalizeEmail(email string) (string, bool) {
+	if !utf8.ValidString(email) {
+		return "", false
+	}
+	email = strings.TrimSpace(email)
+	local, domain, found := strings.Cut(email, "@")
+	if !found || local == "" || strings.HasPrefix(local, ".") || strings.HasSuffix(local, ".") ||
+		strings.Contains(local, "..") ||
+		strings.IndexFunc(local, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.C, r) }) != -1 {
+		return "", false
+	}
+	// Check the original domain before Unicode transformations so it must
+	// actually be ASCII. Case-folding can otherwise turn some runes into ASCII.
+	for _, r := range domain {
+		if r > unicode.MaxASCII {
+			return "", false
+		}
+	}
+	domain = strings.ToLower(domain)
+	if !strings.Contains(domain, ".") {
+		return "", false
+	}
+	for label := range strings.SplitSeq(domain, ".") {
+		if !emailDomainLabel.MatchString(label) {
+			return "", false
+		}
+	}
+	email = norm.NFC.String(strings.ToLower(local)) + "@" + domain
+	return email, utf8.RuneCountInString(email) <= 254
+}
+
+func validate(email, secret string, minRunes int) (string, error) {
+	normalized, valid := normalizeEmail(email)
+	var fields []string
+	if !valid {
+		fields = append(fields, "email")
+	}
+	if len(secret) > password.MaxBytes || !utf8.ValidString(secret) {
+		fields = append(fields, "password")
+	} else if count := utf8.RuneCountInString(secret); count < minRunes || count > 128 {
+		fields = append(fields, "password")
+	}
+	if len(fields) != 0 {
+		return "", &ValidationError{Fields: fields}
+	}
+	return normalized, nil
+}
+
+func (s *Service) Register(ctx context.Context, email, secret string) error {
+	start := s.now()
+	email, err := validate(email, secret, 12)
+	if err != nil {
+		return err
+	}
+	hash, err := s.passwords.Hash(ctx, secret)
+	if err == nil {
+		var random [16]byte
+		rand.Read(random[:])
+		throwawayEmail := hex.EncodeToString(random[:]) + "@registration.invalid"
+		err = repository.Register(ctx, s.db, email, throwawayEmail, hash)
+	}
+	// Wait after releasing the database connection and Argon2 slot.
+	if waitErr := s.wait(ctx, start.Add(s.registerMinDuration).Sub(s.now())); waitErr != nil {
+		return waitErr
+	}
+	return err
+}
+
+func waitDuration(ctx context.Context, duration time.Duration) error {
+	if duration <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return ctx.Err()
+	}
+}
+
+func (s *Service) Login(ctx context.Context, email, secret string) (Session, error) {
+	email, err := validate(email, secret, 1)
+	if err != nil {
+		return Session{}, err
+	}
+	var session Session
+	err = repository.InTx(ctx, s.db, func(tx repository.Tx) error {
+		// Serialize attempts against the same account, including the first one
+		// before any throttle row exists. Status changes also take this lock.
+		account, err := tx.LockAccount(ctx, email)
+		if err != nil {
+			return err
+		}
+		if !account.Active {
+			return s.reject(ctx, tx, account, secret)
+		}
+		throttle, err := tx.Throttle(ctx, account)
+		if err != nil {
+			return err
+		}
+		if throttle.Until.After(s.now()) {
+			return s.reject(ctx, tx, account, secret)
+		}
+
+		hash, err := tx.LockHash(ctx, account)
+		if err != nil {
+			return err
+		}
+		match, rehash, err := s.passwords.Verify(ctx, secret, hash)
+		if errors.Is(err, password.ErrInvalidHash) {
+			return s.reject(ctx, tx, account, secret)
+		}
+		if err != nil {
+			return err
+		}
+		if !match {
+			if err := tx.SaveThrottle(ctx, account, afterFailure(throttle, s.now())); err != nil {
+				return err
+			}
+			return tx.Event(ctx, account.ID, "LOGIN_FAILED")
+		}
+		if rehash {
+			hash, err := s.passwords.Hash(ctx, secret)
+			if err != nil {
+				return err
+			}
+			if err := tx.Rehash(ctx, account, hash); err != nil {
+				return err
+			}
+		}
+		if throttle != (repository.Throttle{}) {
+			if err := tx.SaveThrottle(ctx, account, repository.Throttle{}); err != nil {
+				return err
+			}
+		}
+		session, err = createSession(ctx, tx, account, s.now())
+		if err != nil {
+			return err
+		}
+		return tx.Event(ctx, account.ID, "LOGIN_SUCCEEDED")
+	})
+	if err != nil {
+		return Session{}, err
+	}
+	if session.Token == "" {
+		return Session{}, ErrInvalidCredentials
+	}
+	return session, nil
+}
+
+func (s *Service) reject(ctx context.Context, tx repository.Tx, account repository.Account, secret string) error {
+	if err := s.passwords.Dummy(ctx, secret); err != nil {
+		return err
+	}
+	return tx.Event(ctx, account.ID, "LOGIN_FAILED")
+}
+
+var lockDurations = [...]time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour}
+
+func afterFailure(throttle repository.Throttle, now time.Time) repository.Throttle {
+	throttle.Failures++
+	if throttle.Failures == 5 {
+		throttle.Failures = 0
+		throttle.Level = min(throttle.Level+1, int32(len(lockDurations)))
+		throttle.Until = now.Add(lockDurations[throttle.Level-1])
+	}
+	return throttle
+}

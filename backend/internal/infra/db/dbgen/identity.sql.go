@@ -113,6 +113,55 @@ func (q *Queries) CreateUser(ctx context.Context, email string) (AmunivaUser, er
 	return i, err
 }
 
+const createUserCredential = `-- name: CreateUserCredential :exec
+INSERT INTO amuniva.user_credentials (user_id, password_hash)
+VALUES ($1, $2)
+`
+
+type CreateUserCredentialParams struct {
+	UserID       pgtype.UUID
+	PasswordHash string
+}
+
+func (q *Queries) CreateUserCredential(ctx context.Context, arg CreateUserCredentialParams) error {
+	_, err := q.db.Exec(ctx, createUserCredential, arg.UserID, arg.PasswordHash)
+	return err
+}
+
+const createUserForRegistration = `-- name: CreateUserForRegistration :one
+WITH registered AS (
+    INSERT INTO amuniva.users (email)
+    VALUES ($1)
+    ON CONFLICT (email) DO NOTHING
+    RETURNING id
+), throwaway AS (
+    INSERT INTO amuniva.users (email)
+    SELECT $2
+    WHERE NOT EXISTS (SELECT 1 FROM registered)
+    RETURNING id
+)
+SELECT id, false AS duplicate FROM registered
+UNION ALL
+SELECT id, true AS duplicate FROM throwaway
+`
+
+type CreateUserForRegistrationParams struct {
+	Email          string
+	ThrowawayEmail string
+}
+
+type CreateUserForRegistrationRow struct {
+	ID        pgtype.UUID
+	Duplicate bool
+}
+
+func (q *Queries) CreateUserForRegistration(ctx context.Context, arg CreateUserForRegistrationParams) (CreateUserForRegistrationRow, error) {
+	row := q.db.QueryRow(ctx, createUserForRegistration, arg.Email, arg.ThrowawayEmail)
+	var i CreateUserForRegistrationRow
+	err := row.Scan(&i.ID, &i.Duplicate)
+	return i, err
+}
+
 const createUserToken = `-- name: CreateUserToken :one
 INSERT INTO amuniva.user_tokens (user_id, purpose, token_hash, expires_at)
 VALUES ($1, $2, $3, $4)
@@ -198,6 +247,25 @@ func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, arg GetActive
 	return i, err
 }
 
+const getLoginThrottle = `-- name: GetLoginThrottle :one
+SELECT failed_attempts, lock_level, locked_until
+FROM amuniva.auth_login_throttles
+WHERE user_id = $1
+`
+
+type GetLoginThrottleRow struct {
+	FailedAttempts int32
+	LockLevel      int32
+	LockedUntil    pgtype.Timestamptz
+}
+
+func (q *Queries) GetLoginThrottle(ctx context.Context, userID pgtype.UUID) (GetLoginThrottleRow, error) {
+	row := q.db.QueryRow(ctx, getLoginThrottle, userID)
+	var i GetLoginThrottleRow
+	err := row.Scan(&i.FailedAttempts, &i.LockLevel, &i.LockedUntil)
+	return i, err
+}
+
 const getPasswordHashByUserID = `-- name: GetPasswordHashByUserID :one
 SELECT password_hash
 FROM amuniva.user_credentials
@@ -278,6 +346,55 @@ func (q *Queries) InsertAuthEvent(ctx context.Context, arg InsertAuthEventParams
 	return i, err
 }
 
+const lockPasswordHashForLogin = `-- name: LockPasswordHashForLogin :one
+SELECT password_hash
+FROM amuniva.user_credentials
+WHERE user_id = $1
+FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockPasswordHashForLogin(ctx context.Context, userID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockPasswordHashForLogin, userID)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
+const lockUserForLogin = `-- name: LockUserForLogin :one
+SELECT id, status
+FROM amuniva.users
+WHERE email = $1
+FOR NO KEY UPDATE
+`
+
+type LockUserForLoginRow struct {
+	ID     pgtype.UUID
+	Status string
+}
+
+func (q *Queries) LockUserForLogin(ctx context.Context, email string) (LockUserForLoginRow, error) {
+	row := q.db.QueryRow(ctx, lockUserForLogin, email)
+	var i LockUserForLoginRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
+const rehashUserPassword = `-- name: RehashUserPassword :exec
+UPDATE amuniva.user_credentials
+SET password_hash = $2, updated_at = clock_timestamp()
+WHERE user_id = $1
+`
+
+type RehashUserPasswordParams struct {
+	UserID       pgtype.UUID
+	PasswordHash string
+}
+
+func (q *Queries) RehashUserPassword(ctx context.Context, arg RehashUserPasswordParams) error {
+	_, err := q.db.Exec(ctx, rehashUserPassword, arg.UserID, arg.PasswordHash)
+	return err
+}
+
 const revokeSession = `-- name: RevokeSession :execrows
 UPDATE amuniva.user_sessions
 SET revoked_at = now()
@@ -296,4 +413,29 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const saveLoginThrottle = `-- name: SaveLoginThrottle :exec
+INSERT INTO amuniva.auth_login_throttles (user_id, failed_attempts, lock_level, locked_until)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE
+SET failed_attempts = EXCLUDED.failed_attempts, lock_level = EXCLUDED.lock_level,
+    locked_until = EXCLUDED.locked_until, updated_at = clock_timestamp()
+`
+
+type SaveLoginThrottleParams struct {
+	UserID         pgtype.UUID
+	FailedAttempts int32
+	LockLevel      int32
+	LockedUntil    pgtype.Timestamptz
+}
+
+func (q *Queries) SaveLoginThrottle(ctx context.Context, arg SaveLoginThrottleParams) error {
+	_, err := q.db.Exec(ctx, saveLoginThrottle,
+		arg.UserID,
+		arg.FailedAttempts,
+		arg.LockLevel,
+		arg.LockedUntil,
+	)
+	return err
 }

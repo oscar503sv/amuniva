@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 )
 
@@ -21,6 +22,10 @@ type fakePool struct {
 
 func (p *fakePool) Ping(ctx context.Context) error { return p.ping(ctx) }
 func (p *fakePool) Close()                         { p.closed = true }
+
+func (p *fakePool) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) {
+	return nil, errors.New("unexpected database transaction")
+}
 
 func TestRunDatabaseFailure(t *testing.T) {
 	cfg := config.API{DBConnectTimeout: time.Second}

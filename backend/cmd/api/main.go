@@ -14,13 +14,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
 )
 
 type databasePool interface {
 	Ping(context.Context) error
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 	Close()
 }
 
@@ -93,12 +97,15 @@ func run(ctx context.Context, cfg config.API, logger *slog.Logger, openPool func
 	return serve(ctx, server, listener, cfg.ShutdownTimeout)
 }
 
-func newServer(cfg config.API, logger *slog.Logger, checker httpx.PingChecker) *http.Server {
+func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-	httpx.RegisterHealth(mux, logger, checker, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
+	httpapi.Register(mux, identity.New(pool, cfg.RegisterMinDuration), logger, httpapi.Options{
+		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
+	})
+	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 	return &http.Server{
 		Addr: cfg.Addr, Handler: httpx.Handler(mux, logger, cfg.MaxBodyBytes),
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout, ReadTimeout: cfg.ReadTimeout,

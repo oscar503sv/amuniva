@@ -11,6 +11,7 @@ import (
 )
 
 const sampleURL = "postgres://app_runtime@localhost:5432/amuniva"
+const sampleOrigin = "http://localhost:5173"
 
 func lookup(values map[string]string) func(string) (string, bool) {
 	return func(key string) (string, bool) {
@@ -21,14 +22,15 @@ func lookup(values map[string]string) func(string) (string, bool) {
 
 func TestLoadAPI(t *testing.T) {
 	cfg, err := LoadAPI(lookup(map[string]string{
-		"DB_RUNTIME_URL": sampleURL, "API_LOG_LEVEL": "warn", "API_SHUTDOWN_TIMEOUT": "2s",
+		"DB_RUNTIME_URL": sampleURL, "API_ALLOWED_ORIGIN": sampleOrigin, "API_LOG_LEVEL": "warn", "API_SHUTDOWN_TIMEOUT": "2s",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.DatabaseURL != sampleURL || cfg.Addr != "127.0.0.1:8080" ||
 		cfg.MaxBodyBytes != 1<<20 || cfg.LogLevel != slog.LevelWarn || cfg.ShutdownTimeout != 2*time.Second ||
-		cfg.ReadyTimeout != time.Second {
+		cfg.ReadyTimeout != time.Second || cfg.AllowedOrigin != sampleOrigin ||
+		cfg.RegisterMinDuration != 250*time.Millisecond || cfg.RegisterGlobalLimit != 100 {
 		t.Fatal("unexpected API configuration")
 	}
 }
@@ -39,6 +41,20 @@ func TestLoadAPIInvalid(t *testing.T) {
 		{"DB_RUNTIME_URL", "postgres://app_runtime:sample-password@%junk/amuniva"},
 		{"DB_RUNTIME_URL", "postgres://app_migrator:sample-password@localhost/amuniva"},
 		{"API_LISTEN_ADDR", "localhost:private-input"},
+		{"API_ALLOWED_ORIGIN", "https://example.test/path"},
+		{"API_ALLOWED_ORIGIN", "https://private-input@example.test"},
+		{"API_ALLOWED_ORIGIN", "https://example.test?"},
+		{"API_ALLOWED_ORIGIN", "https://example.test:65536"},
+		{"API_ALLOWED_ORIGIN", "https://*.example.test"},
+		{"API_ALLOWED_ORIGIN", "ftp://example.test"},
+		{"API_ALLOWED_ORIGIN", "null"},
+		{"API_ALLOWED_ORIGIN", ""},
+		{"API_REGISTER_MIN_DURATION", "49ms"},
+		{"API_REGISTER_MIN_DURATION", "2001ms"},
+		{"API_REGISTER_MIN_DURATION", "invalid"},
+		{"API_REGISTER_GLOBAL_LIMIT", "0"},
+		{"API_REGISTER_GLOBAL_LIMIT", "-1"},
+		{"API_REGISTER_GLOBAL_LIMIT", "invalid"},
 		{"API_READ_HEADER_TIMEOUT", "private-input"},
 		{"API_READ_TIMEOUT", "0s"},
 		{"API_WRITE_TIMEOUT", "-1s"},
@@ -52,7 +68,9 @@ func TestLoadAPIInvalid(t *testing.T) {
 		{"API_LOG_LEVEL", "private-input"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
-			_, err := LoadAPI(lookup(map[string]string{"DB_RUNTIME_URL": sampleURL, tc.key: tc.value}))
+			values := map[string]string{"DB_RUNTIME_URL": sampleURL, "API_ALLOWED_ORIGIN": sampleOrigin}
+			values[tc.key] = tc.value
+			_, err := LoadAPI(lookup(values))
 			if err == nil || !strings.Contains(err.Error(), tc.key) {
 				t.Fatal("expected configuration error naming the variable")
 			}
@@ -62,6 +80,13 @@ func TestLoadAPIInvalid(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLoadAPIRequiresOrigin(t *testing.T) {
+	_, err := LoadAPI(lookup(map[string]string{"DB_RUNTIME_URL": sampleURL}))
+	if err == nil || !strings.Contains(err.Error(), "API_ALLOWED_ORIGIN is required") {
+		t.Fatal("expected a missing origin to fail startup")
 	}
 }
 
@@ -88,7 +113,7 @@ func TestLoadAPIPasswordFile(t *testing.T) {
 				}
 			}
 			cfg, err := LoadAPI(lookup(map[string]string{
-				"DB_RUNTIME_URL": tc.dsn, "DB_RUNTIME_PASSWORD_FILE": path,
+				"DB_RUNTIME_URL": tc.dsn, "DB_RUNTIME_PASSWORD_FILE": path, "API_ALLOWED_ORIGIN": sampleOrigin,
 			}))
 			if tc.wantError {
 				if err == nil || !strings.Contains(err.Error(), "DB_RUNTIME_PASSWORD_FILE") || strings.Contains(err.Error(), "synthetic") {

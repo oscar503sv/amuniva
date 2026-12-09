@@ -15,6 +15,14 @@ type AmunivaAuthEvent struct {
 	OccurredAt pgtype.Timestamptz
 }
 
+type AmunivaAuthLoginThrottle struct {
+	UserID         pgtype.UUID
+	FailedAttempts int32
+	LockLevel      int32
+	LockedUntil    pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
 type AmunivaCreditCardDetail struct {
 	FinancialAccountID pgtype.UUID
 	AccountKind        string

@@ -1,11 +1,13 @@
 # API Go y contratos propuestos
 
-Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. **Los endpoints no se consideran implementados.**
+Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. El contrato de registro e inicio de sesión corresponde a AMU-010. Las rutas financieras de la tabla son propuestas.
 
 ## Rutas MVP
 
 | Método | Ruta | Operación |
 |---|---|---|
+| POST | `/auth/register` | Registro |
+| POST | `/auth/login` | Inicio de sesión |
 | GET | `/spaces` | Espacios autorizados |
 | GET,POST | `/spaces/{spaceId}/accounts` | Listar/crear cuentas |
 | GET | `/spaces/{spaceId}/accounts/{accountId}/balance` | Saldo registrado |
@@ -20,7 +22,20 @@ Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones d
 | GET | `/households/{householdId}/shared-expenses` | Listado compartido |
 | POST | `/households/{householdId}/settlements` | Acuerdo de reembolso |
 
-Las rutas de autenticación (registro, login, logout, verificación, recuperación, sesiones) se definen junto con el diseño de auth propia (doc 05, AMU-010..AMU-014).
+## Registro e inicio de sesión
+
+Ambas rutas reciben un único objeto JSON de hasta 8 KiB y exigen `Content-Type: application/json` y el control de origen del doc 05. El objeto contiene únicamente `email` y `password`, ambos strings y sin claves duplicadas.
+
+```json
+{"email":"persona@example.test","password":"frase de ejemplo"}
+```
+
+El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC. Admite hasta 254 caracteres, una sola arroba, ambas partes presentes y ningún espacio en el valor normalizado. La parte local excluye caracteres Unicode de control (`Cc`), de formato (`Cf`, incluidos los controles bidireccionales), sin asignar (`Cn`), de uso privado (`Co`) y sustitutos (`Cs`). En ambas partes se rechazan puntos iniciales, finales o consecutivos. El dominio debe contener al menos un punto. Sus etiquetas ASCII tienen de 1 a 63 caracteres entre `a-z`, `0-9` y guiones, con letras o dígitos en ambos extremos. Por ahora se admiten dominios ASCII sin conversión de nombres internacionalizados. El registro exige de 12 a 128 caracteres de contraseña. El inicio de sesión acepta entre 1 y 128 caracteres para contrastar credenciales existentes. Ambos limitan la contraseña a 512 bytes.
+
+- `POST /api/v1/auth/register` devuelve 202 sin cuerpo ni cookie tanto para un registro nuevo como para un email duplicado. El alta provisiona usuario, credencial, espacio personal en USD y membresía OWNER en una transacción.
+- `POST /api/v1/auth/login` devuelve 204 sin cuerpo y emite la cookie `__Host-amuniva_session`. Una contraseña incorrecta, un email desconocido o una cuenta bloqueada, suspendida o cerrada reciben el mismo 401.
+- Un 400 de validación incluye `error.details.fields` con los nombres de los campos inválidos, o `body` o `contentType` para el formato. El 429 incluye `Retry-After` en segundos. Las respuestas de las rutas de autenticación se sirven con `Cache-Control: no-store` tras pasar el control de origen.
+
 
 ## Payload de egreso
 
@@ -56,12 +71,15 @@ Familias: AUTH/RESOURCE_FORBIDDEN/NOT_FOUND; INVALID_AMOUNT/CURRENCY_MISMATCH; I
 
 | Estado HTTP | Código |
 |---|---|
-| 400 | `INVALID_REQUEST` |
+| 400 | `INVALID_REQUEST`, `VALIDATION_FAILED` |
+| 401 | `INVALID_CREDENTIALS` |
+| 403 | `FORBIDDEN_ORIGIN` |
 | 404 | `NOT_FOUND` |
 | 405 | `METHOD_NOT_ALLOWED` |
 | 413 | `PAYLOAD_TOO_LARGE` |
+| 429 | `RATE_LIMITED` |
 | 500 | `INTERNAL_ERROR` |
-| 503 | `NOT_READY` |
+| 503 | `NOT_READY`, `AUTH_UNAVAILABLE` |
 
 Los errores incluyen `Content-Type: application/json; charset=utf-8` y
 `X-Content-Type-Options: nosniff`. El 405 conserva el encabezado `Allow`.

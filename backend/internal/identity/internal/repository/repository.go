@@ -1,0 +1,130 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
+)
+
+type DB interface {
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}
+
+type Tx struct {
+	queries *dbgen.Queries
+}
+
+func InTx(ctx context.Context, db DB, fn func(Tx) error) error {
+	return pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		return fn(Tx{queries: dbgen.New(tx)})
+	})
+}
+
+// Register performs the same provisioning for both paths. The duplicate path
+// rolls back the throwaway identity and never touches the existing account.
+func Register(ctx context.Context, db DB, email, throwawayEmail, hash string) error {
+	raw, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = raw.Rollback(ctx) }()
+	tx := Tx{queries: dbgen.New(raw)}
+	user, err := tx.queries.CreateUserForRegistration(ctx, dbgen.CreateUserForRegistrationParams{
+		Email: email, ThrowawayEmail: throwawayEmail,
+	})
+	if err != nil {
+		return err
+	}
+	if err := tx.provisionPersonalSpace(ctx, user.ID, hash); err != nil {
+		return err
+	}
+	if user.Duplicate {
+		return raw.Rollback(ctx)
+	}
+	return raw.Commit(ctx)
+}
+
+func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash string) error {
+	if err := tx.queries.CreateUserCredential(ctx, dbgen.CreateUserCredentialParams{
+		UserID: id, PasswordHash: hash,
+	}); err != nil {
+		return err
+	}
+	space, err := tx.queries.CreatePersonalSpace(ctx, dbgen.CreatePersonalSpaceParams{
+		CurrencyCode: "USD", Name: "Espacio personal", PersonalOwnerUserID: id,
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.queries.CreateMembership(ctx, dbgen.CreateMembershipParams{
+		SpaceID: space.ID, SpaceKind: space.Kind, UserID: id, Role: "OWNER",
+	}); err != nil {
+		return err
+	}
+	return tx.Event(ctx, id, "REGISTRATION_SUCCEEDED")
+}
+
+type Account struct {
+	ID     pgtype.UUID
+	Active bool
+}
+
+func (tx Tx) LockAccount(ctx context.Context, email string) (Account, error) {
+	user, err := tx.queries.LockUserForLogin(ctx, email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Account{}, nil
+	}
+	return Account{ID: user.ID, Active: user.Status == "ACTIVE"}, err
+}
+
+func (tx Tx) LockHash(ctx context.Context, account Account) (string, error) {
+	hash, err := tx.queries.LockPasswordHashForLogin(ctx, account.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return hash, err
+}
+
+func (tx Tx) Rehash(ctx context.Context, account Account, hash string) error {
+	return tx.queries.RehashUserPassword(ctx, dbgen.RehashUserPasswordParams{
+		UserID: account.ID, PasswordHash: hash,
+	})
+}
+
+type Throttle struct {
+	Failures, Level int32
+	Until           time.Time
+}
+
+func (tx Tx) Throttle(ctx context.Context, account Account) (Throttle, error) {
+	row, err := tx.queries.GetLoginThrottle(ctx, account.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Throttle{}, nil
+	}
+	return Throttle{Failures: row.FailedAttempts, Level: row.LockLevel, Until: row.LockedUntil.Time}, err
+}
+
+func (tx Tx) SaveThrottle(ctx context.Context, account Account, throttle Throttle) error {
+	return tx.queries.SaveLoginThrottle(ctx, dbgen.SaveLoginThrottleParams{
+		UserID: account.ID, FailedAttempts: throttle.Failures, LockLevel: throttle.Level,
+		LockedUntil: pgtype.Timestamptz{Time: throttle.Until, Valid: !throttle.Until.IsZero()},
+	})
+}
+
+func (tx Tx) Event(ctx context.Context, id pgtype.UUID, kind string) error {
+	_, err := tx.queries.InsertAuthEvent(ctx, dbgen.InsertAuthEventParams{UserID: id, EventType: kind})
+	return err
+}
+
+func (tx Tx) CreateUserSession(ctx context.Context, account Account, hash []byte, idle, absolute time.Time) error {
+	_, err := tx.queries.CreateSession(ctx, dbgen.CreateSessionParams{
+		UserID: account.ID, TokenHash: hash, Kind: "USER",
+		IdleExpiresAt:     pgtype.Timestamptz{Time: idle, Valid: true},
+		AbsoluteExpiresAt: pgtype.Timestamptz{Time: absolute, Valid: true},
+	})
+	return err
+}

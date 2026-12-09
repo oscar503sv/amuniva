@@ -212,3 +212,11 @@ La auditoría DB-10 no encontró hallazgos críticos ni altos. `00005_audit_hard
 En `backend/db/migrations` escribir el esquema completo como migraciones SQL de goose (tablas, constraints, triggers, grants); el SQL es la fuente de verdad del esquema. En `backend/db/queries` escribir las consultas que `sqlc` convierte en código Go tipado sobre `pgx`. Preferir migraciones aditivas; migraciones destructivas siempre con plan de respaldo y validación.
 
 **Alcance en Fase 6.2:** migraciones `00001` a `00005`. Las migraciones posteriores se diseñan dentro de sus épicas (ver `09-plan-fase-6-2.md`).
+
+## AMU-010: registro y control de intentos
+
+`00006_registration_login.sql` crea `auth_login_throttles` bajo `amuniva_owner`. Su PK sobre `user_id` también cubre la FK a `users`. La fila conserva fallos del lote actual, nivel de bloqueo y vencimiento. Los intentos toman un bloqueo de la fila del usuario antes de leer el contador, incluso si aún no existe una fila de control. El runtime lee y escribe las columnas necesarias mediante grants explícitos. Los roles de lectura y worker carecen de acceso.
+
+El registro agrega `REGISTRATION_SUCCEEDED` en la misma transacción que el usuario, su credencial, el espacio personal y la membresía `OWNER`. El login confirma en conjunto la sesión, el evento y la actualización del control de intentos cuando corresponda.
+
+El `Down` se usa en desarrollo y CI. Descarta los contadores y bloqueos temporales y restablece el CHECK de tipos anterior como `NOT VALID`, conservando los eventos históricos de registro sin modificar el historial append-only. Las nuevas filas vuelven a estar sujetas a la lista anterior. Reaplicar `Up` reconstruye el control vacío y valida todos los eventos con la lista ampliada. En entornos compartidos, usar una migración hacia adelante.

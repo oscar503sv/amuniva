@@ -4,14 +4,19 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/url"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
 type API struct {
-	Addr                                                      string
+	Addr, AllowedOrigin                                       string
 	ReadHeaderTimeout, ReadTimeout, WriteTimeout, IdleTimeout time.Duration
 	ShutdownTimeout, DBConnectTimeout, ReadyTimeout           time.Duration
+	RegisterMinDuration                                       time.Duration
+	RegisterGlobalLimit                                       int
 	MaxBodyBytes                                              int64
 	DatabaseURL                                               string
 	LogLevel                                                  slog.Level
@@ -30,6 +35,14 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 	cfg.Addr, err = APIListenAddr(lookup)
 	if err != nil {
 		return API{}, err
+	}
+
+	cfg.AllowedOrigin = value("API_ALLOWED_ORIGIN", "")
+	if cfg.AllowedOrigin == "" {
+		return API{}, errors.New("API_ALLOWED_ORIGIN is required")
+	}
+	if !validOrigin(cfg.AllowedOrigin) {
+		return API{}, errors.New("API_ALLOWED_ORIGIN must be a serialized HTTP or HTTPS origin")
 	}
 
 	durations := []struct {
@@ -56,6 +69,15 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 	}
 	if cfg.ReadyTimeout > 2*time.Second {
 		return API{}, errors.New("API_READY_TIMEOUT must not exceed 2s")
+	}
+
+	cfg.RegisterMinDuration, err = time.ParseDuration(value("API_REGISTER_MIN_DURATION", "250ms"))
+	if err != nil || cfg.RegisterMinDuration < 50*time.Millisecond || cfg.RegisterMinDuration > 2*time.Second {
+		return API{}, errors.New("API_REGISTER_MIN_DURATION must be between 50ms and 2s")
+	}
+	cfg.RegisterGlobalLimit, err = strconv.Atoi(value("API_REGISTER_GLOBAL_LIMIT", "100"))
+	if err != nil || cfg.RegisterGlobalLimit < 1 {
+		return API{}, errors.New("API_REGISTER_GLOBAL_LIMIT must be a positive integer")
 	}
 
 	cfg.MaxBodyBytes, err = strconv.ParseInt(value("API_MAX_BODY_BYTES", "1048576"), 10, 64)
@@ -94,4 +116,31 @@ func APIListenAddr(lookup func(string) (string, bool)) (string, error) {
 		return "", errors.New("API_LISTEN_ADDR must be a host:port with a numeric port")
 	}
 	return addr, nil
+}
+
+var originDNSLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func validOrigin(value string) bool {
+	origin, err := url.Parse(value)
+	if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") ||
+		value != origin.Scheme+"://"+origin.Host || strings.HasSuffix(origin.Host, ":") {
+		return false
+	}
+	host := origin.Hostname()
+	if strings.HasPrefix(origin.Host, "[") {
+		if !strings.Contains(host, ":") || net.ParseIP(host) == nil {
+			return false
+		}
+	} else {
+		for _, label := range strings.Split(strings.TrimSuffix(host, "."), ".") {
+			if !originDNSLabel.MatchString(label) {
+				return false
+			}
+		}
+	}
+	if port := origin.Port(); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		return err == nil && number > 0
+	}
+	return true
 }

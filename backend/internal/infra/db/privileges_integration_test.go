@@ -33,7 +33,7 @@ func TestSchemaGrants(t *testing.T) {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 		want[grant{grantee: "app_runtime", table: table, privilege: "INSERT"}] = true
 	}
-	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories"} {
+	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 	}
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
@@ -43,6 +43,7 @@ func TestSchemaGrants(t *testing.T) {
 		want[grant{grantee: "app_runtime", table: table, privilege: "DELETE"}] = true
 	}
 	for table, columns := range map[string][]string{
+		"auth_login_throttles":   {"user_id", "failed_attempts", "lock_level", "locked_until"},
 		"transaction_categories": {"space_id", "kind", "name"},
 		"outbox_events":          {"event_type", "aggregate_type", "aggregate_public_id", "payload"},
 		"idempotency_records":    {"actor_user_id", "operation", "idempotency_key", "request_hash"},
@@ -52,6 +53,7 @@ func TestSchemaGrants(t *testing.T) {
 		}
 	}
 	for table, columns := range map[string][]string{
+		"auth_login_throttles":   {"failed_attempts", "lock_level", "locked_until", "updated_at"},
 		"transaction_categories": {"name", "active"},
 		"idempotency_records":    {"resource_type", "resource_public_id", "response_code"},
 		"users":                  {"email", "email_verified_at", "preferred_locale", "time_zone", "status", "updated_at"},
@@ -117,7 +119,7 @@ func TestSchemaGrants(t *testing.T) {
 	readonly := connect(t, "DB_TEST_READONLY_URL")
 	for _, table := range []string{
 		"users", "user_credentials", "user_sessions", "user_tokens", "mfa_totp_factors",
-		"mfa_recovery_codes", "auth_events", "household_invitations",
+		"mfa_recovery_codes", "auth_events", "household_invitations", "auth_login_throttles",
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
 		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events",
