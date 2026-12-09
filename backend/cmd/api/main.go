@@ -21,6 +21,8 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
 )
 
 type databasePool interface {
@@ -106,9 +108,11 @@ func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Ser
 	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-	httpapi.Register(mux, identity.New(pool, cfg.RegisterMinDuration), logger, httpapi.Options{
+	sessions := identity.New(pool, cfg.RegisterMinDuration)
+	httpapi.Register(mux, sessions, logger, httpapi.Options{
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
 	})
+	spaceshttp.Register(mux, spaces.New(pool), sessions, logger)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 	return &http.Server{
 		Addr: cfg.Addr, Handler: httpx.Handler(mux, logger, cfg.MaxBodyBytes),
