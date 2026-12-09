@@ -30,6 +30,8 @@ backend/                          módulo Go único (go.mod)
     httpapi                       rutas de autenticación, middleware de sesión y límite por IP
     internal/password             PHC y presupuesto de concurrencia de Argon2id
     internal/repository           transacciones de identidad y provisión personal mediante sqlc
+  internal/audit                  contrato tipado de eventos de auditoría de cambios sensibles
+    internal/repository           escritor sqlc; recibe siempre la transacción del llamador
   internal/spaces                 espacios, membresías, hogares, invitaciones
   internal/ledger                 cuentas contables, asientos, partidas, reversiones
   internal/transactions           movimientos visibles, categorías, tarjetas
@@ -43,6 +45,7 @@ backend/                          módulo Go único (go.mod)
   internal/<módulo>/httpapi       handlers net/http del módulo (transporte)
   internal/infra/config           carga y validación de variables de entorno
   internal/infra/httpx            middleware, errores JSON y registro de acceso HTTP
+  internal/infra/requestid        transporte del request ID por contexto, sin net/http
   internal/infra/{db,auth,logging,outbox}
   db/migrations                   migraciones SQL goose
   db/queries                      consultas SQL para sqlc

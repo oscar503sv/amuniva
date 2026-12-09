@@ -15,8 +15,13 @@ import (
 // huérfana (constraint inexistente) rompe la prueba: hay que retirarla al
 // eliminar la FK.
 //
-// Hoy la lista está vacía: las FK del núcleo tienen índice de soporte.
-var fkIndexExceptions = map[string]string{}
+// Toda FK nueva sin índice debe añadir aquí su justificación.
+var fkIndexExceptions = map[string]string{
+	// space_id es opcional y la auditoría se consulta por actor o recurso.
+	// Los espacios no se eliminan (ON DELETE RESTRICT), así que el borrado
+	// masivo que justificaría el índice no ocurre.
+	"audit_events.audit_events_space_id_fkey": "space_id opcional; consultas por actor/recurso y espacios sin borrado",
+}
 
 // Un índice parcial soporta una FK solo si su predicado excluye justo las
 // filas con columnas FK nulas (la FK no aplica a esas filas), es decir, una

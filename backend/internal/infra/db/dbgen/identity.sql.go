@@ -430,6 +430,26 @@ func (q *Queries) LockUserForLogin(ctx context.Context, email string) (LockUserF
 	return i, err
 }
 
+const lockUserProfile = `-- name: LockUserProfile :one
+SELECT display_name, preferred_locale, time_zone
+FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE'
+FOR NO KEY UPDATE
+`
+
+type LockUserProfileRow struct {
+	DisplayName     pgtype.Text
+	PreferredLocale string
+	TimeZone        string
+}
+
+func (q *Queries) LockUserProfile(ctx context.Context, id pgtype.UUID) (LockUserProfileRow, error) {
+	row := q.db.QueryRow(ctx, lockUserProfile, id)
+	var i LockUserProfileRow
+	err := row.Scan(&i.DisplayName, &i.PreferredLocale, &i.TimeZone)
+	return i, err
+}
+
 const refreshUserSession = `-- name: RefreshUserSession :execrows
 UPDATE amuniva.user_sessions s
 SET last_seen_at = statement_timestamp(),

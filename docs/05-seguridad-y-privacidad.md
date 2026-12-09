@@ -41,7 +41,7 @@ Al no usar un proveedor externo, estos controles son responsabilidad del código
 - FK compuestas por espacio; evitar IDOR con pruebas de accesos cruzados y campos proyectados mínimos.
 - SQL parametrizado; secretos fuera de Git e imágenes; roles PG separados para runtime y migraciones.
 - No exponer base de datos a internet; TLS HTTPS público; credenciales DB privadas.
-- `audit_events` de cambios de acceso, movimientos, suscripciones y operaciones administrativas sin copiar descripciones/saldos sensibles.
+- `audit_events` registra cambios sensibles (perfil hoy; movimientos, suscripciones y operaciones administrativas en historias posteriores) con actor, recurso y acción, sin copiar descripciones, valores, saldos ni payloads sensibles.
 - Exportación solo de información autorizada; eliminación con retención/ciclo de vida explícito.
 - Controles de sesión de soporte: elevación acotada, consentimiento cuando corresponda, duración limitada, auditoría y revocación.
 - No grabación de pantallas financieras en analítica y no volcar payloads sensibles en Sentry/logs.
@@ -70,3 +70,28 @@ No eliminar cascada contable; separar identidad visible actual de historial acto
 ### Privacidad del perfil
 
 El perfil se consulta y edita con el actor de la sesión. Las escrituras exigen el mismo origen. El nombre visible es texto controlado por el usuario. Los clientes deben renderizarlo como texto escapado en HTML. Los nombres, emails, zonas horarias y cuerpos de solicitud quedan fuera de los logs. `auth_events` registra operaciones de autenticación. Las ediciones del perfil se guardan con `users.updated_at`.
+
+### Auditoría de cambios sensibles (AMU-017)
+
+`audit_events` guarda **hechos**, no contenido: actor (`actor_user_id`, `NULL`
+solo para un actor de sistema), acción tipada, tipo e ID del recurso, espacio
+opcional, instante del servidor y el `request_id` ya validado por el middleware.
+El `request_id` puede proceder de un `X-Request-ID` enviado por el cliente si
+cumple la forma admitida: es metadatos de correlación con los logs, **no** una
+prueba de origen ni de autenticidad de la solicitud.
+Hoy audita los cambios reales de `display_name`, `preferred_locale` y
+`time_zone` del perfil; cada campo modificado produce un evento y un `PATCH` sin
+cambios no produce ninguno. El evento se escribe en la misma transacción que el
+`UPDATE`, por lo que no puede quedar un cambio sin auditoría ni una auditoría
+sin cambio.
+
+Nunca se almacenan en `audit_events`: valores anteriores o nuevos, nombres,
+emails, zonas horarias como dato, descripciones financieras, saldos, importes,
+tokens, cookies, cuerpos de solicitud o respuesta, direcciones IP ni user agent.
+Las operaciones de autenticación permanecen en `auth_events` y las de membresía
+en `space_membership_events` para no duplicar historial. Los rechazos por
+`404`/`403` (incluidos intentos IDOR) **no** se guardan: registrar cada rechazo
+permitiría inflar la tabla y facilitaría inferir la existencia de recursos por
+canales laterales. La política de retención, anonimización y borrado de
+`audit_events` sigue pendiente en AMU-115; la lectura administrativa queda para
+AMU-090.

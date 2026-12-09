@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
 
@@ -19,12 +20,44 @@ func GetProfile(ctx context.Context, db DB, actor pgtype.UUID) (Profile, error) 
 	return profile(row), err
 }
 
+// UpdateProfile writes the change and its audit events in the same transaction.
+// Only the fields whose value actually changed produce an event.
 func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, setName bool, name, locale, zone *string) (Profile, error) {
-	row, err := dbgen.New(db).UpdateUserProfile(ctx, dbgen.UpdateUserProfileParams{
-		UserID: actor, SetDisplayName: setName, DisplayName: nullableText(name),
-		PreferredLocale: nullableText(locale), TimeZone: nullableText(zone),
+	var result Profile
+	err := InTx(ctx, db, func(tx Tx) error {
+		old, err := tx.queries.LockUserProfile(ctx, actor)
+		if err != nil {
+			return err
+		}
+		row, err := tx.queries.UpdateUserProfile(ctx, dbgen.UpdateUserProfileParams{
+			UserID: actor, SetDisplayName: setName, DisplayName: nullableText(name),
+			PreferredLocale: nullableText(locale), TimeZone: nullableText(zone),
+		})
+		if err != nil {
+			return err
+		}
+		for _, change := range []struct {
+			action  audit.Action
+			changed bool
+		}{
+			{audit.ActionProfileDisplayNameChanged, old.DisplayName != row.DisplayName},
+			{audit.ActionProfileLocaleChanged, old.PreferredLocale != row.PreferredLocale},
+			{audit.ActionProfileTimeZoneChanged, old.TimeZone != row.TimeZone},
+		} {
+			if !change.changed {
+				continue
+			}
+			if err := audit.Record(ctx, tx.raw, audit.Event{
+				ActorUserID: actor, Action: change.action,
+				ResourceType: audit.ResourceUser, ResourceID: actor,
+			}); err != nil {
+				return err
+			}
+		}
+		result = profile(dbgen.GetUserProfileRow(row))
+		return nil
 	})
-	return profile(dbgen.GetUserProfileRow(row)), err
+	return result, err
 }
 
 func profile(row dbgen.GetUserProfileRow) Profile {

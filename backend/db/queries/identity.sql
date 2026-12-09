@@ -144,6 +144,12 @@ SELECT email, display_name, preferred_locale, time_zone
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE';
 
+-- name: LockUserProfile :one
+SELECT display_name, preferred_locale, time_zone
+FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE'
+FOR NO KEY UPDATE;
+
 -- name: UpdateUserProfile :one
 UPDATE amuniva.users
 SET display_name = CASE WHEN sqlc.arg(set_display_name)::boolean THEN sqlc.narg(display_name)::text ELSE display_name END,
