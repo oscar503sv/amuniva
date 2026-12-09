@@ -6,6 +6,14 @@ import (
 )
 
 func writeError(w http.ResponseWriter, status int, code, message string) int {
+	return WriteError(w, status, code, message, struct{}{})
+}
+
+// WriteError writes the common API envelope. Details must contain only safe metadata.
+func WriteError(w http.ResponseWriter, status int, code, message string, details any) int {
+	if details == nil {
+		details = struct{}{}
+	}
 	h := w.Header()
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -14,7 +22,7 @@ func writeError(w http.ResponseWriter, status int, code, message string) int {
 	body, _ := json.Marshal(map[string]any{
 		"error": map[string]any{
 			"code": code, "message": message, "requestId": h.Get("X-Request-ID"),
-			"details": struct{}{},
+			"details": details,
 		},
 	})
 	n, _ := w.Write(append(body, '\n'))

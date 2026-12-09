@@ -1,0 +1,326 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
+)
+
+type fakeService struct {
+	registered  bool
+	internalErr error
+}
+
+func (s *fakeService) Register(_ context.Context, _, _ string) error {
+	if s.internalErr != nil {
+		return s.internalErr
+	}
+	if !s.registered {
+		s.registered = true
+	}
+	return nil
+}
+
+var expiry = time.Date(2028, time.January, 2, 3, 4, 5, 0, time.UTC)
+
+func (s *fakeService) Login(_ context.Context, email, secret string) (identity.Session, error) {
+	if s.internalErr != nil {
+		return identity.Session{}, s.internalErr
+	}
+	if email == "active@example.test" && secret == "fixture-password" {
+		return identity.Session{Token: "fixture-token", ExpiresAt: expiry}, nil
+	}
+	return identity.Session{}, identity.ErrInvalidCredentials
+}
+
+func authRequest(mux *http.ServeMux, operation, body, mediaType string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/"+operation, strings.NewReader(body))
+	req.Header.Set("Content-Type", mediaType)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("X-Forwarded-For", fmt.Sprintf("192.0.2.%d", len(body)%255))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	return w
+}
+
+const input = `{"email":"active@example.test","password":"fixture-password"}`
+
+func TestRegisterResponseParity(t *testing.T) {
+	mux := http.NewServeMux()
+	service := &fakeService{}
+	Register(mux, service, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 100})
+	for _, existing := range []bool{false, true} {
+		if service.registered != existing {
+			t.Fatal("test did not exercise both account states")
+		}
+		w := authRequest(mux, "register", input, "application/json")
+		if w.Code != http.StatusAccepted || w.Body.Len() != 0 || w.Header().Get("Set-Cookie") != "" {
+			t.Fatalf("unexpected registration response for existing=%t: %d", existing, w.Code)
+		}
+	}
+}
+
+func TestLoginResponses(t *testing.T) {
+	mux := http.NewServeMux()
+	Register(mux, &fakeService{}, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 100})
+	var baseline string
+	for _, name := range []string{"unknown", "active", "locked", "suspended"} {
+		body := fmt.Sprintf(`{"email":"%s@example.test","password":"wrong-fixture-password"}`, name)
+		w := authRequest(mux, "login", body, "application/json")
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "INVALID_CREDENTIALS") ||
+			w.Header().Get("Set-Cookie") != "" {
+			t.Fatalf("%s: unexpected response %d", name, w.Code)
+		}
+		if baseline != "" && baseline != w.Body.String() {
+			t.Fatalf("%s: invalid-credentials response differs", name)
+		}
+		baseline = w.Body.String()
+	}
+	w := authRequest(mux, "login", input, "application/json; charset=utf-8")
+	want := "__Host-amuniva_session=fixture-token; Path=/; Expires=Sun, 02 Jan 2028 03:04:05 GMT; HttpOnly; Secure; SameSite=Lax"
+	if w.Code != http.StatusNoContent || w.Body.Len() != 0 || w.Header().Get("Set-Cookie") != want {
+		t.Fatalf("unexpected success response: %d %s", w.Code, w.Header().Get("Set-Cookie"))
+	}
+}
+
+func TestStrictBodyAndRateLimit(t *testing.T) {
+	mux := http.NewServeMux()
+	Register(mux, &fakeService{}, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 100})
+	for _, tc := range []struct {
+		body, contentType, code string
+		status                  int
+	}{
+		{input, "text/plain", "VALIDATION_FAILED", 400},
+		{`{"email":"active@example.test","password":"fixture-password","user_id":"other"}`, "application/json", "VALIDATION_FAILED", 400},
+		{input + " {}", "application/json", "VALIDATION_FAILED", 400},
+		{strings.Repeat("x", maxBodyBytes+1), "application/json", "PAYLOAD_TOO_LARGE", 413},
+	} {
+		w := authRequest(mux, "login", tc.body, tc.contentType)
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.code) || strings.Contains(w.Body.String(), "fixture-password") {
+			t.Fatalf("unexpected validation response: %d %s", w.Code, w.Body.String())
+		}
+	}
+	for i := 4; i < ipLimit; i++ {
+		if w := authRequest(mux, "login", input, "application/json"); w.Code != http.StatusNoContent {
+			t.Fatalf("rate limited early at attempt %d", i+1)
+		}
+	}
+	w := authRequest(mux, "login", input+" ", "application/json")
+	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "RATE_LIMITED") || w.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After, got %d", w.Code)
+	}
+	if w := authRequest(mux, "register", input, "application/json"); w.Code != http.StatusAccepted {
+		t.Fatal("registration and login share an IP bucket")
+	}
+}
+
+func TestIPLimiterCapacityAndEviction(t *testing.T) {
+	l := newIPLimiter()
+	now := time.Now()
+	for i := range ipCapacity {
+		if delay := l.attempt(fmt.Sprintf("[2001:db8:%x::1]:1234", i), now); delay != 0 {
+			t.Fatal("limiter rejected before reaching capacity")
+		}
+	}
+	if delay := l.attempt("192.0.2.1:1234", now.Add(time.Minute)); delay != 14*time.Minute || len(l.buckets) != ipCapacity {
+		t.Fatal("limiter did not enforce capacity")
+	}
+	expiry := now.Add(ipWindow)
+	for i := range ipLimit {
+		if delay := l.attempt(fmt.Sprintf("192.0.2.1:%d", 4000+i), expiry); delay != 0 {
+			t.Fatal("expired buckets blocked a new attempt")
+		}
+	}
+	if len(l.buckets) != 1 || l.expirations.Len() != 1 {
+		t.Fatal("expired buckets were retained")
+	}
+	if delay := l.attempt("[::ffff:192.0.2.1]:6000", expiry); delay != ipWindow {
+		t.Fatal("mapped IPv4 address had a different bucket")
+	}
+}
+
+func TestAuthRejectsDuplicateJSONKeys(t *testing.T) {
+	mux := http.NewServeMux()
+	service := &fakeService{}
+	Register(mux, service, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 100})
+	for _, body := range []string{
+		`{"email":"other@example.test","email":"active@example.test","password":"fixture-password"}`,
+		`{"email":"active@example.test","password":"wrong","pa\u0073sword":"fixture-password"}`,
+		`{"Email":"other@example.test","email":"active@example.test","password":"fixture-password"}`,
+	} {
+		w := authRequest(mux, "register", body, "application/json")
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "VALIDATION_FAILED") || service.registered {
+			t.Fatalf("ambiguous JSON reached registration: %d", w.Code)
+		}
+	}
+}
+
+func TestIPv6SubnetQuota(t *testing.T) {
+	l := newIPLimiter()
+	now := time.Now()
+	for i := range ipLimit {
+		if delay := l.attempt(fmt.Sprintf("[2001:db8:1:2::%x]:1234", i+1), now); delay != 0 {
+			t.Fatalf("throttled subnet early at attempt %d", i+1)
+		}
+	}
+	if l.attempt("[2001:db8:1:2::abcd]:5678", now) != ipWindow {
+		t.Fatal("addresses in the same /64 must share the quota")
+	}
+	if l.attempt("[2001:db8:1:3::abcd]:5678", now) != 0 {
+		t.Fatal("different /64 prefixes must have independent quotas")
+	}
+}
+
+func TestRegisterGlobalRateLimit(t *testing.T) {
+	mux := http.NewServeMux()
+	Register(mux, &fakeService{}, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 2})
+	for i, want := range []int{202, 202, 429} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(input))
+		req.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", i+1)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("request %d: expected %d, got %d", i+1, want, w.Code)
+		}
+		if want == 429 && (w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), "RATE_LIMITED")) {
+			t.Fatal("global limit did not return the common rate-limit response")
+		}
+	}
+	if w := authRequest(mux, "login", input, "application/json"); w.Code != http.StatusNoContent {
+		t.Fatal("registration exhausted the login limit")
+	}
+
+	limit := &globalLimiter{limit: 1}
+	now := time.Now()
+	if limit.attempt(now) != 0 || limit.attempt(now.Add(time.Minute)) != 14*time.Minute ||
+		limit.attempt(now.Add(ipWindow)) != 0 {
+		t.Fatal("incorrect global window reset")
+	}
+}
+
+func TestAuthRoutesEnforceOrigin(t *testing.T) {
+	for _, operation := range []string{"register", "login"} {
+		for _, tc := range []struct {
+			name, origin, site string
+			rejected           bool
+		}{
+			{"absent", "", "", true},
+			{"opaque", "null", "", true},
+			{"cross-site", "https://other.example.test", "cross-site", true},
+			{"same-origin", "", "same-origin", false},
+		} {
+			t.Run(operation+"/"+tc.name, func(t *testing.T) {
+				mux := http.NewServeMux()
+				logger := slog.New(slog.DiscardHandler)
+				Register(mux, &fakeService{}, logger, Options{
+					AllowedOrigin: "https://app.example.test", RegisterGlobalLimit: 100,
+				})
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/"+operation, strings.NewReader(input))
+				req.Header.Set("Content-Type", "application/json")
+				if tc.origin != "" {
+					req.Header.Set("Origin", tc.origin)
+				}
+				if tc.site != "" {
+					req.Header.Set("Sec-Fetch-Site", tc.site)
+				}
+				w := httptest.NewRecorder()
+				httpx.Handler(mux, logger, 1<<20).ServeHTTP(w, req)
+				if tc.rejected {
+					if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "FORBIDDEN_ORIGIN") {
+						t.Fatalf("origin was not rejected: %d %s", w.Code, w.Body.String())
+					}
+				} else if operation == "register" && w.Code != http.StatusAccepted ||
+					operation == "login" && w.Code != http.StatusNoContent {
+					t.Fatalf("same-origin request failed: %d", w.Code)
+				}
+			})
+		}
+	}
+}
+
+func TestAuthRoutesDoNotLogCredentials(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	service := &fakeService{}
+	mux := http.NewServeMux()
+	Register(mux, service, logger, Options{RegisterGlobalLimit: 100})
+	handler := httpx.Handler(mux, logger, 1<<20)
+
+	request := func(operation, body, id string, want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/"+operation, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("X-Request-ID", id)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s: got %d, want %d", id, w.Code, want)
+		}
+	}
+	request("register", input, "registration-success", 202)
+	request("login", input, "login-success", 204)
+	request("login", `{"email":"active@example.test","password":"fixture-incorrect-password"}`, "login-rejected", 401)
+
+	// Simulate driver errors that include every secret marker. The production
+	// logger must emit only the request ID and error type for these errors.
+	service.internalErr = errors.New("active@example.test fixture-password fixture-token")
+	request("register", input, "registration-failed", 500)
+	request("login", input, "login-failed", 500)
+
+	for _, marker := range []string{"active@example.test", "fixture-password", "fixture-incorrect-password", "fixture-token"} {
+		if strings.Contains(logs.String(), marker) {
+			t.Fatal("authentication logs contained a credential marker")
+		}
+	}
+	if strings.Count(logs.String(), `"error_type":"*errors.errorString"`) != 2 ||
+		!strings.Contains(logs.String(), `"msg":"authentication failed","request_id":"registration-failed"`) ||
+		!strings.Contains(logs.String(), `"msg":"authentication failed","request_id":"login-failed"`) {
+		t.Fatal("internal failures were not logged with their type and request ID")
+	}
+}
+
+func TestAuthRejectsDisallowedUnicodeInEmail(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	mux := http.NewServeMux()
+	Register(mux, identity.New(nil, 0), logger, Options{RegisterGlobalLimit: 100})
+	handler := httpx.Handler(mux, logger, 1<<20)
+	for _, operation := range []string{"register", "login"} {
+		for _, tc := range []struct {
+			name, escape, field string
+		}{
+			{"bidi embedding", `\u202a`, "email"},
+			{"zero-width space", `\u200b`, "email"},
+			{"BOM", `\ufeff`, "email"},
+			{"private use", `\ue000`, "email"},
+			{"unassigned", `\u0378`, "email"},
+			{"unpaired surrogate", `\ud800`, "body"},
+		} {
+			t.Run(operation+"/"+tc.name, func(t *testing.T) {
+				body := fmt.Sprintf(`{"email":"per%sson@example.test","password":"fixture-password"}`, tc.escape)
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/"+operation, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Sec-Fetch-Site", "same-origin")
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+				if w.Code != http.StatusBadRequest ||
+					!strings.Contains(w.Body.String(), `"code":"VALIDATION_FAILED"`) ||
+					!strings.Contains(w.Body.String(), `"fields":["`+tc.field+`"]`) {
+					t.Fatalf("unexpected response: %d %s", w.Code, w.Body.String())
+				}
+			})
+		}
+	}
+}

@@ -91,6 +91,12 @@ Estas historias estaban programadas después de la beta individual (S6), pero se
 
 Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional, AMU-106 worker con outbox, AMU-107 contrato OpenAPI y cliente TS, AMU-108 categorías por defecto, AMU-109 editar/archivar cuentas y tarjetas, AMU-110 proxy TLS, dominio, DNS y decisión de staging, AMU-111 alta en Wompi, AMU-112..AMU-115 decisiones de dominio pendientes.
 
+- **IP detrás del proxy (AMU-110).** AMU-010 limita registro y login usando la IP de la conexión directa. Detrás de un proxy, sus clientes pueden compartir cuota hasta que se configure un origen de IP verificado para proxies de confianza.
+- **Capacidad del limitador.** Una tabla llena rechaza nuevos orígenes hasta que venza la entrada más antigua, con una espera máxima de 15 minutos. Mantener este límite acota la memoria por instancia.
+- **Lectura de cuerpos antes de autenticar (AMU-110).** El middleware general puede leer hasta `API_MAX_BODY_BYTES` antes del control de origen y del límite de autenticación. Revisar límites en el proxy o por conexión para reducir el coste de rechazar solicitudes ajenas.
+- **Bloqueo inducido de cuentas (riesgo aceptado).** Quien sepa un email puede provocar bloqueos temporales con cinco contraseñas incorrectas por lote. AMU-011 y AMU-105 contemplarán una notificación y una vía de desbloqueo por correo que no revele la existencia de cuentas.
+- **Retención de eventos de autenticación.** Los `LOGIN_FAILED` anónimos pueden aumentar el tamaño de `auth_events`. Queda por definir un plazo de retención y un proceso de purga con privilegios acotados.
+
 ## Reglas de cambio
 
 1. Toda decisión irreversible de esquema o política requiere ADR con motivación, alternativas y consecuencias.

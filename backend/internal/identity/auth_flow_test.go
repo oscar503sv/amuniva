@@ -1,0 +1,197 @@
+package identity
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type observedHasher struct {
+	hashes, realVerifications, dummyVerifications int
+}
+
+func (h *observedHasher) Hash(context.Context, string) (string, error) {
+	h.hashes++
+	return "fixture-encoded-hash", nil
+}
+
+func (h *observedHasher) Verify(context.Context, string, string) (bool, bool, error) {
+	h.realVerifications++
+	return false, false, nil
+}
+
+func (h *observedHasher) Dummy(context.Context, string) error {
+	h.dummyVerifications++
+	return nil
+}
+
+type observedDB struct {
+	pgx.Tx
+	t                *testing.T
+	statements       []string
+	finalized        string
+	duplicate        bool
+	email, throwaway string
+	status           string
+	lockedUntil      time.Time
+}
+
+var fixtureUser = pgtype.UUID{Bytes: [16]byte{1}, Valid: true}
+
+func (db *observedDB) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) {
+	db.statements = append(db.statements, "begin")
+	return db, nil
+}
+
+func (db *observedDB) Commit(context.Context) error {
+	db.finalized = "commit"
+	return nil
+}
+
+func (db *observedDB) Rollback(context.Context) error {
+	if db.finalized != "" {
+		return pgx.ErrTxClosed
+	}
+	db.finalized = "rollback"
+	return nil
+}
+
+func (db *observedDB) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
+	db.t.Helper()
+	if !strings.Contains(sql, "INSERT INTO amuniva.user_credentials") {
+		db.t.Fatalf("unexpected statement: %s", sql)
+	}
+	db.statements = append(db.statements, "credential")
+	return pgconn.NewCommandTag("INSERT 0 1"), nil
+}
+
+type observedRow func(...any) error
+
+func (row observedRow) Scan(dest ...any) error { return row(dest...) }
+
+func (db *observedDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+	db.t.Helper()
+	return observedRow(func(dest ...any) error {
+		switch {
+		case strings.Contains(sql, "INSERT INTO amuniva.users"):
+			db.statements = append(db.statements, "user")
+			db.email, db.throwaway = args[0].(string), args[1].(string)
+			*dest[0].(*pgtype.UUID) = fixtureUser
+			*dest[1].(*bool) = db.duplicate
+		case strings.Contains(sql, "INSERT INTO amuniva.spaces"):
+			db.statements = append(db.statements, "space")
+			*dest[0].(*pgtype.UUID) = pgtype.UUID{Bytes: [16]byte{2}, Valid: true}
+			*dest[1].(*string) = "PERSONAL"
+		case strings.Contains(sql, "INSERT INTO amuniva.space_memberships"):
+			db.statements = append(db.statements, "owner")
+		case strings.Contains(sql, "INSERT INTO amuniva.auth_events"):
+			db.statements = append(db.statements, args[1].(string))
+		case strings.Contains(sql, "FOR NO KEY UPDATE") && strings.Contains(sql, "FROM amuniva.users"):
+			db.statements = append(db.statements, "account")
+			if db.status == "" {
+				return pgx.ErrNoRows
+			}
+			*dest[0].(*pgtype.UUID) = fixtureUser
+			*dest[1].(*string) = db.status
+		case strings.Contains(sql, "FROM amuniva.auth_login_throttles"):
+			db.statements = append(db.statements, "throttle")
+			*dest[2].(*pgtype.Timestamptz) = pgtype.Timestamptz{Time: db.lockedUntil, Valid: true}
+		default:
+			db.t.Fatalf("unexpected statement: %s", sql)
+		}
+		return nil
+	})
+}
+
+func TestRegistrationWorkAndResponseFloor(t *testing.T) {
+	const floor = 250 * time.Millisecond
+	const workTime = 70 * time.Millisecond
+	now := time.Unix(1000, 0)
+	var throwaway string
+	for _, tc := range []struct {
+		name, finalize string
+		duplicate      bool
+	}{
+		{"new", "commit", false},
+		{"duplicate", "rollback", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := &observedDB{t: t, duplicate: tc.duplicate}
+			hasher := &observedHasher{}
+			service := New(db, floor)
+			service.passwords = hasher
+			ticks := []time.Time{now, now.Add(workTime)}
+			service.now = func() time.Time {
+				tick := ticks[0]
+				ticks = ticks[1:]
+				return tick
+			}
+			var waited time.Duration
+			service.wait = func(ctx context.Context, delay time.Duration) error {
+				if db.finalized != tc.finalize {
+					t.Fatalf("waiting before %s", tc.finalize)
+				}
+				waited += delay
+				return ctx.Err()
+			}
+			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password"); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"begin", "user", "credential", "space", "owner", "REGISTRATION_SUCCEEDED"}
+			if !slices.Equal(db.statements, want) || db.finalized != tc.finalize {
+				t.Fatalf("provisioning: %v, finalized: %s", db.statements, db.finalized)
+			}
+			if waited != floor-workTime || hasher.hashes != 1 {
+				t.Fatalf("waited %s; password hashes: %d", waited, hasher.hashes)
+			}
+			if db.email != "user@example.test" || !strings.HasSuffix(db.throwaway, "@registration.invalid") ||
+				db.throwaway == throwaway {
+				t.Fatal("registration did not provide a fresh throwaway identity")
+			}
+			throwaway = db.throwaway
+		})
+	}
+}
+
+func TestRegistrationWaitHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := waitDuration(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Fatal("registration floor did not respect cancellation")
+	}
+}
+
+func TestIneligibleLoginsRunExactlyOneDummyVerification(t *testing.T) {
+	now := time.Unix(1000, 0)
+	for _, tc := range []struct {
+		name, status string
+		lockedUntil  time.Time
+	}{
+		{name: "unknown"},
+		{name: "locked", status: "ACTIVE", lockedUntil: now.Add(time.Minute)},
+		{name: "suspended", status: "SUSPENDED"},
+		{name: "closed", status: "CLOSED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := &observedDB{t: t, status: tc.status, lockedUntil: tc.lockedUntil}
+			hasher := &observedHasher{}
+			service := New(db, 0)
+			service.passwords = hasher
+			service.now = func() time.Time { return now }
+			session, err := service.Login(t.Context(), "user@example.test", "fixture-long-password")
+			if !errors.Is(err, ErrInvalidCredentials) || session != (Session{}) {
+				t.Fatal("ineligible account did not get the generic rejection")
+			}
+			if hasher.dummyVerifications != 1 || hasher.realVerifications != 0 || hasher.hashes != 0 {
+				t.Fatalf("expected exactly one dummy verification, got %+v", *hasher)
+			}
+		})
+	}
+}

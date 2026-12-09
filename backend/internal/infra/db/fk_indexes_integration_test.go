@@ -15,7 +15,7 @@ import (
 // huérfana (constraint inexistente) rompe la prueba: hay que retirarla al
 // eliminar la FK.
 //
-// Hoy la lista está vacía: las 35 FK del núcleo tienen índice de soporte.
+// Hoy la lista está vacía: las FK del núcleo tienen índice de soporte.
 var fkIndexExceptions = map[string]string{}
 
 // Un índice parcial soporta una FK solo si su predicado excluye justo las

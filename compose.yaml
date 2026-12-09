@@ -50,6 +50,9 @@ services:
     stop_grace_period: 15s
     environment:
       API_LISTEN_ADDR: "0.0.0.0:8080"
+      API_ALLOWED_ORIGIN: "${API_ALLOWED_ORIGIN:-http://localhost:5173}"
+      API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
+      API_REGISTER_GLOBAL_LIMIT: "${API_REGISTER_GLOBAL_LIMIT:-100}"
       API_SHUTDOWN_TIMEOUT: 10s
       DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
       DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password

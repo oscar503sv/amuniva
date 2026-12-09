@@ -52,3 +52,52 @@ RETURNING id, user_id, purpose, consumed_at;
 INSERT INTO amuniva.auth_events (user_id, event_type)
 VALUES ($1, $2)
 RETURNING id, user_id, event_type, occurred_at;
+
+-- name: CreateUserForRegistration :one
+WITH registered AS (
+    INSERT INTO amuniva.users (email)
+    VALUES (sqlc.arg(email))
+    ON CONFLICT (email) DO NOTHING
+    RETURNING id
+), throwaway AS (
+    INSERT INTO amuniva.users (email)
+    SELECT sqlc.arg(throwaway_email)
+    WHERE NOT EXISTS (SELECT 1 FROM registered)
+    RETURNING id
+)
+SELECT id, false AS duplicate FROM registered
+UNION ALL
+SELECT id, true AS duplicate FROM throwaway;
+
+-- name: CreateUserCredential :exec
+INSERT INTO amuniva.user_credentials (user_id, password_hash)
+VALUES ($1, $2);
+
+-- name: LockUserForLogin :one
+SELECT id, status
+FROM amuniva.users
+WHERE email = $1
+FOR NO KEY UPDATE;
+
+-- name: LockPasswordHashForLogin :one
+SELECT password_hash
+FROM amuniva.user_credentials
+WHERE user_id = $1
+FOR NO KEY UPDATE;
+
+-- name: RehashUserPassword :exec
+UPDATE amuniva.user_credentials
+SET password_hash = $2, updated_at = clock_timestamp()
+WHERE user_id = $1;
+
+-- name: GetLoginThrottle :one
+SELECT failed_attempts, lock_level, locked_until
+FROM amuniva.auth_login_throttles
+WHERE user_id = $1;
+
+-- name: SaveLoginThrottle :exec
+INSERT INTO amuniva.auth_login_throttles (user_id, failed_attempts, lock_level, locked_until)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE
+SET failed_attempts = EXCLUDED.failed_attempts, lock_level = EXCLUDED.lock_level,
+    locked_until = EXCLUDED.locked_until, updated_at = clock_timestamp();
