@@ -11,6 +11,8 @@ Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones d
 | GET | `/auth/session` | Consultar sesión actual |
 | POST | `/auth/logout` | Cerrar sesión actual |
 | POST | `/auth/logout-all` | Cerrar todas las sesiones del usuario |
+| GET | `/me/profile` | Consultar el perfil propio |
+| PATCH | `/me/profile` | Editar las preferencias propias |
 | GET | `/spaces` | Listar espacios con membresía activa |
 | GET | `/spaces/{spaceId}` | Detalle de un espacio con membresía activa |
 | GET,POST | `/spaces/{spaceId}/accounts` | Listar/crear cuentas |
@@ -48,6 +50,18 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 - `POST /auth/logout` devuelve 204 y borra la cookie. Una cookie ausente o inválida recibe la misma respuesta.
 - `POST /auth/logout-all` requiere una sesión válida. Devuelve 204 y borra la cookie tras confirmar la revocación de todas las sesiones del usuario.
 - Una sesión ausente o inválida en una ruta que exige autenticación devuelve 401 `UNAUTHENTICATED`. Si llegó una cookie de sesión inválida, la respuesta la borra con `Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0` y una fecha vencida. Si falla el acceso a la base, la API devuelve 503 `AUTH_UNAVAILABLE` y conserva la cookie para permitir un reintento.
+
+## Perfil y preferencias regionales
+
+`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` (solo lectura), `displayName` (string o `null`), `preferredLocale` y `timeZone`. Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías.
+
+El PATCH exige el mismo origen y un único objeto `application/json` de hasta 8 KiB, con al menos uno de los campos siguientes. Los campos omitidos conservan su valor.
+
+- `displayName` admite `null` para borrar el nombre. Los strings se normalizan a NFC y se recortan los espacios de los extremos. El nombre resultante admite de 1 a 60 caracteres Unicode y hasta 240 bytes. Se rechazan las categorías Cc, Cf, Cn, Co, Cs, Zl y Zp, incluso en los extremos. Un nombre compuesto solo por espacios es inválido.
+- `preferredLocale` admite exactamente `es` o `en`.
+- `timeZone` admite nombres IANA ASCII de hasta 64 bytes que `time.LoadLocation` pueda resolver. Se excluye `Local`. La API incorpora `time/tzdata` para resolver zonas en la imagen distroless.
+
+Una sesión ausente, vencida o revocada devuelve 401 `UNAUTHENTICATED`. Un origen rechazado en un PATCH autenticado devuelve 403 `FORBIDDEN_ORIGIN`. Campos desconocidos o duplicados, tipos incorrectos, un objeto vacío o valores inválidos devuelven 400 `VALIDATION_FAILED` con `error.details.fields`.
 
 ## Espacios
 

@@ -93,22 +93,34 @@ func Register(mux *http.ServeMux, service Service, logger *slog.Logger, opts Opt
 
 func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
 	var input credentials
+	decoder := readJSONBody(w, r)
+	if decoder == nil {
+		return input, false
+	}
+	if !decodeCredentials(decoder, &input) {
+		writeValidation(w, []string{"body"})
+		return credentials{}, false
+	}
+	return input, true
+}
+
+func readJSONBody(w http.ResponseWriter, r *http.Request) *json.Decoder {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
 		writeValidation(w, []string{"contentType"})
-		return input, false
+		return nil
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		httpx.WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "El cuerpo supera el límite permitido.", nil)
-		return input, false
+		return nil
 	}
-	if err != nil || !jsontext.Value(data).IsValid() || !decodeCredentials(json.NewDecoder(bytes.NewReader(data)), &input) {
+	if err != nil || !jsontext.Value(data).IsValid() {
 		writeValidation(w, []string{"body"})
-		return credentials{}, false
+		return nil
 	}
-	return input, true
+	return json.NewDecoder(bytes.NewReader(data))
 }
 
 func decodeCredentials(decoder *json.Decoder, input *credentials) bool {

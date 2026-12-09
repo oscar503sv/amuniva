@@ -1,17 +1,17 @@
 -- name: GetUserByID :one
-SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at
+SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name
 FROM amuniva.users
 WHERE id = $1;
 
 -- name: GetUserByEmail :one
-SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at
+SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name
 FROM amuniva.users
 WHERE email = $1;
 
 -- name: CreateUser :one
 INSERT INTO amuniva.users (email)
 VALUES ($1)
-RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at;
+RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name;
 
 -- name: GetPasswordHashByUserID :one
 SELECT password_hash
@@ -138,3 +138,17 @@ VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id) DO UPDATE
 SET failed_attempts = EXCLUDED.failed_attempts, lock_level = EXCLUDED.lock_level,
     locked_until = EXCLUDED.locked_until, updated_at = clock_timestamp();
+
+-- name: GetUserProfile :one
+SELECT email, display_name, preferred_locale, time_zone
+FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE';
+
+-- name: UpdateUserProfile :one
+UPDATE amuniva.users
+SET display_name = CASE WHEN sqlc.arg(set_display_name)::boolean THEN sqlc.narg(display_name)::text ELSE display_name END,
+    preferred_locale = coalesce(sqlc.narg(preferred_locale)::text, preferred_locale),
+    time_zone = coalesce(sqlc.narg(time_zone)::text, time_zone),
+    updated_at = statement_timestamp()
+WHERE id = sqlc.arg(user_id) AND status = 'ACTIVE'
+RETURNING email, display_name, preferred_locale, time_zone;

@@ -237,6 +237,7 @@ type AmunivaUser struct {
 	Status          string
 	CreatedAt       pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
+	DisplayName     pgtype.Text
 }
 
 type AmunivaUserCredential struct {

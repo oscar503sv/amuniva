@@ -94,7 +94,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (C
 const createUser = `-- name: CreateUser :one
 INSERT INTO amuniva.users (email)
 VALUES ($1)
-RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at
+RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name
 `
 
 func (q *Queries) CreateUser(ctx context.Context, email string) (AmunivaUser, error) {
@@ -109,6 +109,7 @@ func (q *Queries) CreateUser(ctx context.Context, email string) (AmunivaUser, er
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }
@@ -271,7 +272,7 @@ func (q *Queries) GetPasswordHashByUserID(ctx context.Context, userID pgtype.UUI
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at
+SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name
 FROM amuniva.users
 WHERE email = $1
 `
@@ -288,12 +289,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (AmunivaUser
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at
+SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name
 FROM amuniva.users
 WHERE id = $1
 `
@@ -310,6 +312,32 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (AmunivaUser,
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DisplayName,
+	)
+	return i, err
+}
+
+const getUserProfile = `-- name: GetUserProfile :one
+SELECT email, display_name, preferred_locale, time_zone
+FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE'
+`
+
+type GetUserProfileRow struct {
+	Email           string
+	DisplayName     pgtype.Text
+	PreferredLocale string
+	TimeZone        string
+}
+
+func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserProfileRow, error) {
+	row := q.db.QueryRow(ctx, getUserProfile, id)
+	var i GetUserProfileRow
+	err := row.Scan(
+		&i.Email,
+		&i.DisplayName,
+		&i.PreferredLocale,
+		&i.TimeZone,
 	)
 	return i, err
 }
@@ -512,4 +540,47 @@ func (q *Queries) SaveLoginThrottle(ctx context.Context, arg SaveLoginThrottlePa
 		arg.LockedUntil,
 	)
 	return err
+}
+
+const updateUserProfile = `-- name: UpdateUserProfile :one
+UPDATE amuniva.users
+SET display_name = CASE WHEN $1::boolean THEN $2::text ELSE display_name END,
+    preferred_locale = coalesce($3::text, preferred_locale),
+    time_zone = coalesce($4::text, time_zone),
+    updated_at = statement_timestamp()
+WHERE id = $5 AND status = 'ACTIVE'
+RETURNING email, display_name, preferred_locale, time_zone
+`
+
+type UpdateUserProfileParams struct {
+	SetDisplayName  bool
+	DisplayName     pgtype.Text
+	PreferredLocale pgtype.Text
+	TimeZone        pgtype.Text
+	UserID          pgtype.UUID
+}
+
+type UpdateUserProfileRow struct {
+	Email           string
+	DisplayName     pgtype.Text
+	PreferredLocale string
+	TimeZone        string
+}
+
+func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
+	row := q.db.QueryRow(ctx, updateUserProfile,
+		arg.SetDisplayName,
+		arg.DisplayName,
+		arg.PreferredLocale,
+		arg.TimeZone,
+		arg.UserID,
+	)
+	var i UpdateUserProfileRow
+	err := row.Scan(
+		&i.Email,
+		&i.DisplayName,
+		&i.PreferredLocale,
+		&i.TimeZone,
+	)
+	return i, err
 }

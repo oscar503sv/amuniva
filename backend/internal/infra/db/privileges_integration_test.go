@@ -56,7 +56,7 @@ func TestSchemaGrants(t *testing.T) {
 		"auth_login_throttles":   {"failed_attempts", "lock_level", "locked_until", "updated_at"},
 		"transaction_categories": {"name", "active"},
 		"idempotency_records":    {"resource_type", "resource_public_id", "response_code"},
-		"users":                  {"email", "email_verified_at", "preferred_locale", "time_zone", "status", "updated_at"},
+		"users":                  {"email", "email_verified_at", "display_name", "preferred_locale", "time_zone", "status", "updated_at"},
 		"user_credentials":       {"password_hash", "updated_at"},
 		"user_sessions":          {"last_seen_at", "idle_expires_at", "mfa_verified_at", "revoked_at"},
 		"user_tokens":            {"consumed_at"},
