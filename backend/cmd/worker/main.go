@@ -1,0 +1,70 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	var err error
+	switch {
+	case len(os.Args) == 1:
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+		err = run(ctx, logger)
+		stop()
+	case len(os.Args) == 2 && os.Args[1] == "healthcheck":
+		err = checkHealth(os.LookupEnv, time.Now())
+	default:
+		err = errors.New("invalid worker command")
+	}
+	if err != nil {
+		logger.Error("worker stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, logger *slog.Logger) error {
+	cfg, err := loadConfig(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	poolConfig, err := pgxpool.ParseConfig(cfg.databaseURL)
+	if err != nil || poolConfig.ConnConfig.User != "app_worker" {
+		return errors.New("DB_WORKER_URL is not a valid connection URL for app_worker")
+	}
+	poolConfig.ConnConfig.ConnectTimeout = 5 * time.Second
+	poolConfig.MaxConns = cfg.options.Concurrency + 1
+	connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	pool, err := pgxpool.NewWithConfig(connectCtx, poolConfig)
+	if err != nil {
+		return errors.New("could not initialize the database pool from DB_WORKER_URL")
+	}
+	defer pool.Close()
+	if err := pool.Ping(connectCtx); err != nil {
+		return errors.New("database connection check failed for DB_WORKER_URL")
+	}
+	cancel()
+
+	if err := os.WriteFile(cfg.heartbeatFile, nil, 0600); err != nil {
+		return errors.New("could not initialize WORKER_HEARTBEAT_FILE")
+	}
+	cfg.options.Heartbeat = func() error {
+		now := time.Now()
+		return os.Chtimes(cfg.heartbeatFile, now, now)
+	}
+	logger.Info("worker started", "shutdown_timeout", cfg.options.ShutdownTimeout.String())
+	outbox.New(db.NewOutboxStore(pool), outbox.Registry{}, logger, cfg.options).Run(ctx)
+	logger.Info("worker stopped")
+	return nil
+}

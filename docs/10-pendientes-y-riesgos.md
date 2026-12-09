@@ -97,7 +97,8 @@ Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional, AMU-
 - **Bloqueo inducido de cuentas (riesgo aceptado).** Quien sepa un email puede provocar bloqueos temporales con cinco contraseñas incorrectas por lote. AMU-011 y AMU-105 contemplarán una notificación y una vía de desbloqueo por correo que no revele la existencia de cuentas.
 - **Retención de eventos de autenticación.** Los `LOGIN_FAILED` anónimos pueden aumentar el tamaño de `auth_events`. Queda por definir un plazo de retención y un proceso de purga con privilegios acotados.
 
-- **Gestión de sesiones pendiente tras AMU-014.** Listar y revocar sesiones individuales desde otros dispositivos, rotar tokens periódicamente durante una sesión y purgar las filas vencidas por lotes. Los flujos de suspensión y cierre deben integrar la revocación transaccional descrita en el doc 05.
+- **Gestión de sesiones pendiente tras AMU-014.** Listar y revocar sesiones individuales desde otros dispositivos, y rotar tokens periódicamente durante una sesión. Los flujos de suspensión y cierre deben integrar la revocación transaccional descrita en el doc 05.
+- **Purga de sesiones resuelta en AMU-106.** El worker conserva siete días de gracia desde la revocación o vencimiento y purga por lotes. La política de retención de `auth_login_throttles` sigue pendiente.
 
 ## Reglas de cambio
 

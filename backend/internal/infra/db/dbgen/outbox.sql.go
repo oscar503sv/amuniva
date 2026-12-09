@@ -97,6 +97,35 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 	return err
 }
 
+const outboxStats = `-- name: OutboxStats :one
+SELECT pending_count::bigint, oldest_pending_age_seconds::bigint, dead_count::bigint
+FROM amuniva.outbox_stats()
+`
+
+type OutboxStatsRow struct {
+	PendingCount            int64
+	OldestPendingAgeSeconds int64
+	DeadCount               int64
+}
+
+func (q *Queries) OutboxStats(ctx context.Context) (OutboxStatsRow, error) {
+	row := q.db.QueryRow(ctx, outboxStats)
+	var i OutboxStatsRow
+	err := row.Scan(&i.PendingCount, &i.OldestPendingAgeSeconds, &i.DeadCount)
+	return i, err
+}
+
+const purgeExpiredSessions = `-- name: PurgeExpiredSessions :one
+SELECT amuniva.purge_expired_sessions($1::integer)::bigint
+`
+
+func (q *Queries) PurgeExpiredSessions(ctx context.Context, batchSize int32) (int64, error) {
+	row := q.db.QueryRow(ctx, purgeExpiredSessions, batchSize)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const purgeProcessedOutboxEvents = `-- name: PurgeProcessedOutboxEvents :one
 SELECT amuniva.purge_processed_outbox_events($1::integer)::bigint
 `

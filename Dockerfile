@@ -8,6 +8,9 @@ COPY backend/internal/ ./internal/
 FROM build AS build-api
 RUN go build -mod=readonly -trimpath -o /out/api ./cmd/api
 
+FROM build AS build-worker
+RUN go build -mod=readonly -trimpath -o /out/worker ./cmd/worker
+
 FROM build AS build-migrate
 COPY backend/tools/go.mod backend/tools/go.sum ./tools/
 RUN go build -mod=readonly -trimpath -o /out/migrate ./cmd/migrate \
@@ -26,3 +29,7 @@ ENTRYPOINT ["/migrate"]
 FROM runtime AS api
 COPY --from=build-api /out/api /api
 ENTRYPOINT ["/api"]
+
+FROM runtime AS worker
+COPY --from=build-worker /out/worker /worker
+ENTRYPOINT ["/worker"]
