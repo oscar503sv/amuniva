@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+
+	"github.com/oscar503sv/amuniva/backend/internal/infra/requestid"
 )
 
 func TestErrors(t *testing.T) {
@@ -89,7 +91,9 @@ func TestErrors(t *testing.T) {
 
 func TestRequestIDAndAccessLog(t *testing.T) {
 	mux := http.NewServeMux()
+	var contextID string
 	mux.HandleFunc("POST /api/v1/spaces/{id}", func(w http.ResponseWriter, r *http.Request) {
+		contextID = requestid.FromContext(r.Context())
 		if r.PathValue("id") == "" {
 			t.Error("ServeMux path value missing")
 		}
@@ -106,11 +110,14 @@ func TestRequestIDAndAccessLog(t *testing.T) {
 			t.Fatalf("body at limit rejected: %d", res.Code)
 		}
 		got := res.Header().Get("X-Request-ID")
+		if contextID != got {
+			t.Fatalf("context request ID = %q, response header = %q", contextID, got)
+		}
 		if id == "valid_123-ID" {
 			if got != id {
 				t.Fatalf("request ID = %q, want %q", got, id)
 			}
-		} else if got == id || len(got) != 32 || !safeRequestID.MatchString(got) {
+		} else if got == id || len(got) != 32 || !requestid.Valid(got) {
 			t.Fatalf("invalid request ID replacement: %q", got)
 		}
 		var entry struct {

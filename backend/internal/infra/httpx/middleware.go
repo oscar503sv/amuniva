@@ -9,26 +9,27 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"runtime/debug"
 	"strings"
 	"time"
-)
 
-var safeRequestID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	"github.com/oscar503sv/amuniva/backend/internal/infra/requestid"
+)
 
 func Handler(mux *http.ServeMux, logger *slog.Logger, maxBodyBytes int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		ids := r.Header.Values("X-Request-ID")
 		var id string
-		if len(ids) == 1 && safeRequestID.MatchString(ids[0]) {
+		if len(ids) == 1 && requestid.Valid(ids[0]) {
 			id = ids[0]
 		} else {
 			var random [16]byte
 			rand.Read(random[:])
 			id = hex.EncodeToString(random[:])
 		}
+		// Handlers and services read the same validated ID from the context.
+		r = r.WithContext(requestid.With(r.Context(), id))
 		w.Header().Set("X-Request-ID", id)
 		response := &responseWriter{ResponseWriter: w, request: r}
 		defer func() {

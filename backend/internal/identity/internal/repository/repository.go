@@ -17,11 +17,12 @@ type DB interface {
 
 type Tx struct {
 	queries *dbgen.Queries
+	raw     pgx.Tx
 }
 
 func InTx(ctx context.Context, db DB, fn func(Tx) error) error {
 	return pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		return fn(Tx{queries: dbgen.New(tx)})
+		return fn(Tx{queries: dbgen.New(tx), raw: tx})
 	})
 }
 
@@ -33,7 +34,7 @@ func Register(ctx context.Context, db DB, email, throwawayEmail, hash string) er
 		return err
 	}
 	defer func() { _ = raw.Rollback(ctx) }()
-	tx := Tx{queries: dbgen.New(raw)}
+	tx := Tx{queries: dbgen.New(raw), raw: raw}
 	user, err := tx.queries.CreateUserForRegistration(ctx, dbgen.CreateUserForRegistrationParams{
 		Email: email, ThrowawayEmail: throwawayEmail,
 	})

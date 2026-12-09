@@ -1,0 +1,91 @@
+// Package audit define el contrato tipado de los eventos de auditoría de
+// cambios sensibles. Los llamadores solo pueden usar las acciones y los tipos
+// de recurso declarados aquí; no se aceptan cadenas arbitrarias.
+package audit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	auditrepository "github.com/oscar503sv/amuniva/backend/internal/audit/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/requestid"
+)
+
+// Action identifica la operación auditada. Debe coincidir con el CHECK de
+// amuniva.audit_events; una acción nueva requiere migración.
+type Action string
+
+const (
+	ActionProfileDisplayNameChanged Action = "PROFILE_DISPLAY_NAME_CHANGED"
+	ActionProfileLocaleChanged      Action = "PROFILE_LOCALE_CHANGED"
+	ActionProfileTimeZoneChanged    Action = "PROFILE_TIME_ZONE_CHANGED"
+)
+
+// ResourceType identifica la entidad afectada.
+type ResourceType string
+
+const (
+	ResourceUser ResourceType = "USER"
+)
+
+// Event describe un hecho auditado. ActorUserID inválido representa al actor de
+// sistema; SpaceID inválido significa que el evento no pertenece a un espacio.
+// No incluye valores anteriores/nuevos, payloads, IP ni user agent.
+type Event struct {
+	ActorUserID  pgtype.UUID
+	Action       Action
+	ResourceType ResourceType
+	ResourceID   pgtype.UUID
+	SpaceID      pgtype.UUID
+}
+
+// Querier es la transacción (o pool) del llamador. Record debe invocarse dentro
+// de la transacción que modifica el recurso para que ambos confirmen o
+// reviertan juntos.
+type Querier interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func (e Event) validate() error {
+	switch e.Action {
+	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged:
+	default:
+		return fmt.Errorf("audit: acción no soportada %q", e.Action)
+	}
+	switch e.ResourceType {
+	case ResourceUser:
+	default:
+		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
+	}
+	if !e.ResourceID.Valid {
+		return errors.New("audit: resource_id es obligatorio")
+	}
+	return nil
+}
+
+// Record escribe un evento con la transacción del llamador y toma el request ID
+// ya validado del contexto. Un request ID inválido en el contexto es un error:
+// la operación revierte en lugar de registrar auditoría dudosa.
+func Record(ctx context.Context, q Querier, event Event) error {
+	if err := event.validate(); err != nil {
+		return err
+	}
+	requestID := requestid.FromContext(ctx)
+	if requestID != "" && !requestid.Valid(requestID) {
+		return errors.New("audit: request_id inválido en el contexto")
+	}
+	return auditrepository.Record(ctx, q, auditrepository.Event{
+		ActorUserID:  event.ActorUserID,
+		Action:       string(event.Action),
+		ResourceType: string(event.ResourceType),
+		ResourceID:   event.ResourceID,
+		SpaceID:      event.SpaceID,
+		RequestID:    requestID,
+	})
+}

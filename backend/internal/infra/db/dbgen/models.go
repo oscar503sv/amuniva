@@ -8,6 +8,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AmunivaAuditEvent struct {
+	ID           int64
+	OccurredAt   pgtype.Timestamptz
+	ActorUserID  pgtype.UUID
+	Action       string
+	ResourceType string
+	ResourceID   pgtype.UUID
+	SpaceID      pgtype.UUID
+	RequestID    pgtype.Text
+}
+
 type AmunivaAuthEvent struct {
 	ID         int64
 	UserID     pgtype.UUID

@@ -30,6 +30,7 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `mfa_totp_factors` | bigint | secreto **cifrado** en aplicación (AES-GCM, `key_id` para rotación), `last_used_step` contra reutilización; códigos de recuperación en tabla aparte, hasheados y de un solo uso |
 | `mfa_recovery_codes` | bigint | `code_hash bytea UNIQUE` de 32 bytes, `used_at` para registrar el consumo |
 | `auth_events` | bigint | append-only: login, fallo, cambio de contraseña, revocación, MFA; sin contraseñas ni tokens |
+| `audit_events` | bigint | append-only: actor, acción tipada (`PROFILE_*`), recurso `USER` y `request_id`; sin valores anteriores/nuevos, payloads, IP ni user agent; `space_id` opcional |
 | `spaces` | uuidv7 | `kind` PERSONAL/HOUSEHOLD, `currency_code` FK; `UNIQUE (id, kind, currency_code)` para FKs con discriminador; `kind` y `currency_code` inmutables |
 | `households` | space_id | `space_kind = 'HOUSEHOLD'` + FK `(space_id, space_kind) → spaces(id, kind)` (sin trigger) |
 | `space_memberships` | bigint | `UNIQUE(space_id,user_id)`; estados ACTIVE/LEFT/REMOVED (sin INVITED: eso vive en invitaciones); CHECK de coherencia entre estado y `left_at`; al volver a un hogar se reactiva la fila y el historial queda en `space_membership_events` |
@@ -133,7 +134,7 @@ erDiagram
 | `amuniva_owner` | No | Dueño del schema `amuniva` y de todos los objetos. Nadie se conecta como él |
 | `app_migrator` | Sí | Ejecuta goose; hace `SET ROLE amuniva_owner`. Solo en el job de migración |
 | `app_runtime` | Sí | API. Solo DML concedido tabla por tabla; nunca dueño de objetos |
-| `app_readonly` | Sí | Diagnóstico y respaldos lógicos si hacen falta; sin acceso a tablas de auth |
+| `app_readonly` | Sí | Diagnóstico y respaldos lógicos si hacen falta; sin acceso a tablas de auth ni auditoría |
 | `app_worker` | Sí | Ejecuta las funciones de reclamo, confirmación, reintento y purgas. Carece de acceso directo a tablas y secuencias |
 
 - `REVOKE ALL ON SCHEMA public FROM PUBLIC`; `REVOKE ALL ON DATABASE … FROM PUBLIC`; `app_runtime` solo `USAGE` sobre `amuniva`.
@@ -162,7 +163,7 @@ erDiagram
 - Un usuario tiene como máximo un espacio personal y cada espacio personal admite como máximo una membresía. Una columna generada y una FK compuesta exigen que esa membresía sea del titular. El alta de usuario debe provisionar el espacio personal y su membresía `OWNER` en la misma transacción de aplicación. `households` y las membresías comprueban el tipo por FK compuesta. El reingreso a un hogar reactiva la fila existente y registra un evento. La FK compuesta de eventos comprueba que el espacio y el usuario correspondan a la membresía.
 - Solo puede existir una invitación `PENDING` por hogar y email. `PENDING` y `EXPIRED` requieren `responded_at IS NULL`. `ACCEPTED`, `DECLINED` y `REVOKED` requieren el instante de respuesta o revocación. La búsqueda pendiente excluye las invitaciones vencidas aunque su estado aún sea `PENDING`. Para volver a invitar, la aplicación marca la invitación vencida como `EXPIRED` e inserta otra con un hash y un vencimiento nuevos. `token_hash` y `expires_at` quedan fuera del grant de `UPDATE` y el trigger de inmutabilidad los protege con `AM001`.
 - `user_tokens.consumed_at`, `mfa_recovery_codes.used_at` y `user_sessions.revoked_at` se pueden establecer desde `NULL` una sola vez. El trigger rechaza cualquier cambio posterior con `AM003`, incluso volver a `NULL`.
-- Los roles reciben grants explícitos. `app_runtime` solo actualiza las columnas concedidas. Los triggers protegen las columnas inmutables (`AM001`), los eventos append-only (`AM002`) y las marcas definitivas (`AM003`). Sus funciones son `SECURITY INVOKER` con `search_path` fijo. Los roles de aplicación y `PUBLIC` carecen de `EXECUTE`. `app_readonly` tiene `SELECT` únicamente en monedas, espacios, hogares, membresías y eventos de membresía. El runtime inserta valores de identidad por defecto sin grants sobre las secuencias.
+- Los roles reciben grants explícitos. `app_runtime` solo actualiza las columnas concedidas. Los triggers protegen las columnas inmutables (`AM001`), los eventos append-only (`AM002`) y las marcas definitivas (`AM003`). Sus funciones son `SECURITY INVOKER` con `search_path` fijo. Los roles de aplicación y `PUBLIC` carecen de `EXECUTE`. `app_readonly` tiene `SELECT` únicamente en monedas, espacios, hogares, membresías y eventos de membresía; tampoco lee `auth_events` ni `audit_events`. El runtime inserta valores de identidad por defecto sin grants sobre las secuencias.
 - Las consultas sqlc proyectan columnas explícitas, aíslan el hash de contraseña en la consulta de credenciales, distinguen la clase de sesión, consumen tokens en un solo `UPDATE … RETURNING` y listan espacios mediante membresías `ACTIVE`. Los permisos por actor y operación corresponden a los servicios (ADR-025).
 
 ## Decisiones DB-04 (aprobadas por el titular 2026-12-08)
@@ -237,3 +238,29 @@ permite usar el índice de vencimiento por inactividad para cubrir ambos plazos.
 Un índice parcial sobre `revoked_at` cubre la rama de revocación. El
 `Down` retira las dos funciones y ambos índices nuevos. Las filas ya purgadas solo se pueden
 recuperar desde un respaldo.
+
+### Auditoría de cambios sensibles (AMU-017)
+
+`00009_audit_events.sql` crea `amuniva.audit_events`, append-only, con
+`occurred_at` (`statement_timestamp()` por defecto), `actor_user_id` opcional
+(`NULL` reservado a un actor de sistema), `action`, `resource_type`,
+`resource_id`, `space_id` opcional y `request_id` opcional. No tiene columna de
+metadatos ni de valores anteriores/nuevos. Los `CHECK` limitan `action` a
+`PROFILE_DISPLAY_NAME_CHANGED`, `PROFILE_LOCALE_CHANGED` y
+`PROFILE_TIME_ZONE_CHANGED`, `resource_type` a `USER`, y `request_id` a la misma
+forma que valida el middleware HTTP (`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`).
+`app_runtime` recibe solo `SELECT` e `INSERT` por columna (sin `id` ni
+`occurred_at`, que fija el servidor); `app_readonly` y `app_worker` carecen de
+acceso. El trigger `audit_events_prevent_mutation` reutiliza
+`prevent_event_mutation` (`AM002`) y bloquea `UPDATE`/`DELETE` incluso para el
+dueño. Los índices cubren la consulta por actor, por recurso y una futura purga
+por antigüedad. El `Down` elimina la tabla y con ella todo el historial: es una
+operación de desarrollo y CI, no una corrección de producción.
+
+El paquete Go `internal/audit` expone acciones y tipos de recurso tipados; su
+escritor privado usa sqlc y recibe la transacción del llamador, de modo que el
+evento confirma o revierte junto con el cambio. El request ID viaja en el
+contexto (`internal/infra/requestid`), nunca en un payload de auditoría. El
+perfil (`PATCH /api/v1/me/profile`) registra un evento por campo cuyo valor
+cambió realmente, comparando el valor anterior bajo bloqueo con el devuelto por
+el `UPDATE`; un `PATCH` sin cambios reales no escribe eventos.

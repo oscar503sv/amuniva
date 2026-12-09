@@ -21,11 +21,11 @@ func TestSchemaGrants(t *testing.T) {
 	want := make(map[grant]bool)
 	for _, table := range []string{
 		"currencies", "users", "user_credentials", "user_sessions", "user_tokens",
-		"mfa_totp_factors", "mfa_recovery_codes", "auth_events", "spaces", "households",
+		"mfa_totp_factors", "mfa_recovery_codes", "auth_events", "audit_events", "spaces", "households",
 		"space_memberships", "space_membership_events", "household_invitations",
 	} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
-		if table != "currencies" {
+		if table != "currencies" && table != "audit_events" {
 			want[grant{grantee: "app_runtime", table: table, privilege: "INSERT"}] = true
 		}
 	}
@@ -47,6 +47,7 @@ func TestSchemaGrants(t *testing.T) {
 		"transaction_categories": {"space_id", "kind", "name"},
 		"outbox_events":          {"event_type", "aggregate_type", "aggregate_public_id", "payload"},
 		"idempotency_records":    {"actor_user_id", "operation", "idempotency_key", "request_hash"},
+		"audit_events":           {"actor_user_id", "action", "resource_type", "resource_id", "space_id", "request_id"},
 	} {
 		for _, column := range columns {
 			want[grant{grantee: "app_runtime", table: table, column: column, privilege: "INSERT"}] = true
@@ -119,7 +120,7 @@ func TestSchemaGrants(t *testing.T) {
 	readonly := connect(t, "DB_TEST_READONLY_URL")
 	for _, table := range []string{
 		"users", "user_credentials", "user_sessions", "user_tokens", "mfa_totp_factors",
-		"mfa_recovery_codes", "auth_events", "household_invitations", "auth_login_throttles",
+		"mfa_recovery_codes", "auth_events", "audit_events", "household_invitations", "auth_login_throttles",
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
 		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events",
