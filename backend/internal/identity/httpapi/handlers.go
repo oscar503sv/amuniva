@@ -25,7 +25,10 @@ const (
 
 type Service interface {
 	Register(context.Context, string, string) error
-	Login(context.Context, string, string) (identity.Session, error)
+	LoginReplacingSession(context.Context, string, string, string) (identity.Session, error)
+	SessionValidator
+	Logout(context.Context, identity.Principal) error
+	LogoutAll(context.Context, identity.Principal) error
 }
 
 type credentials struct {
@@ -39,10 +42,9 @@ type Options struct {
 }
 
 func Register(mux *http.ServeMux, service Service, logger *slog.Logger, opts Options) {
-	bind := func(pattern string, global *globalLimiter, action func(context.Context, http.ResponseWriter, credentials) error) {
+	bind := func(pattern string, global *globalLimiter, action func(context.Context, http.ResponseWriter, *http.Request, credentials) error) {
 		limiter := newIPLimiter()
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
 			now := time.Now()
 			retry := limiter.attempt(r.RemoteAddr, now)
 			if retry == 0 && global != nil {
@@ -59,31 +61,34 @@ func Register(mux *http.ServeMux, service Service, logger *slog.Logger, opts Opt
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
-			if err := action(ctx, w, input); err != nil {
+			if err := action(ctx, w, r, input); err != nil {
 				writeServiceError(ctx, logger, w, err)
 			}
 		})
-		mux.Handle(pattern, httpx.RequireSameOrigin(opts.AllowedOrigin, handler))
+		checkOrigin := httpx.RequireSameOrigin(opts.AllowedOrigin, handler)
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			checkOrigin.ServeHTTP(w, r)
+		})
 	}
-	bind("POST /api/v1/auth/register", &globalLimiter{limit: opts.RegisterGlobalLimit}, func(ctx context.Context, w http.ResponseWriter, input credentials) error {
+	bind("POST /api/v1/auth/register", &globalLimiter{limit: opts.RegisterGlobalLimit}, func(ctx context.Context, w http.ResponseWriter, _ *http.Request, input credentials) error {
 		if err := service.Register(ctx, input.Email, input.Password); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusAccepted)
 		return nil
 	})
-	bind("POST /api/v1/auth/login", nil, func(ctx context.Context, w http.ResponseWriter, input credentials) error {
-		session, err := service.Login(ctx, input.Email, input.Password)
+	bind("POST /api/v1/auth/login", nil, func(ctx context.Context, w http.ResponseWriter, r *http.Request, input credentials) error {
+		previous, _ := sessionCookie(r)
+		session, err := service.LoginReplacingSession(ctx, input.Email, input.Password, previous)
 		if err != nil {
 			return err
 		}
-		http.SetCookie(w, &http.Cookie{
-			Name: cookieName, Value: session.Token, Path: "/", Expires: session.ExpiresAt,
-			Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
-		})
+		setSessionCookie(w, session.Token, session.ExpiresAt, 0)
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	})
+	registerSessionRoutes(mux, service, logger, opts.AllowedOrigin)
 }
 
 func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {

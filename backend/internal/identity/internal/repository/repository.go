@@ -11,6 +11,7 @@ import (
 )
 
 type DB interface {
+	dbgen.DBTX
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
 

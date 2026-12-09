@@ -204,13 +204,14 @@ func (q *Queries) CreateUserToken(ctx context.Context, arg CreateUserTokenParams
 }
 
 const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one
-SELECT id, user_id, kind, created_at, last_seen_at, idle_expires_at, absolute_expires_at, mfa_verified_at, revoked_at
-FROM amuniva.user_sessions
-WHERE token_hash = $1
-  AND kind = $2
-  AND revoked_at IS NULL
-  AND idle_expires_at > now()
-  AND absolute_expires_at > now()
+SELECT s.id, s.user_id, s.absolute_expires_at,
+       (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due
+FROM amuniva.user_sessions s
+JOIN amuniva.users u ON u.id = s.user_id
+WHERE s.token_hash = $1 AND s.kind = $2 AND u.status = 'ACTIVE'
+  AND s.revoked_at IS NULL
+  AND s.idle_expires_at > statement_timestamp()
+  AND s.absolute_expires_at > statement_timestamp()
 `
 
 type GetActiveSessionByTokenHashParams struct {
@@ -221,13 +222,8 @@ type GetActiveSessionByTokenHashParams struct {
 type GetActiveSessionByTokenHashRow struct {
 	ID                int64
 	UserID            pgtype.UUID
-	Kind              string
-	CreatedAt         pgtype.Timestamptz
-	LastSeenAt        pgtype.Timestamptz
-	IdleExpiresAt     pgtype.Timestamptz
 	AbsoluteExpiresAt pgtype.Timestamptz
-	MfaVerifiedAt     pgtype.Timestamptz
-	RevokedAt         pgtype.Timestamptz
+	RefreshDue        bool
 }
 
 func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, arg GetActiveSessionByTokenHashParams) (GetActiveSessionByTokenHashRow, error) {
@@ -236,13 +232,8 @@ func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, arg GetActive
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
-		&i.Kind,
-		&i.CreatedAt,
-		&i.LastSeenAt,
-		&i.IdleExpiresAt,
 		&i.AbsoluteExpiresAt,
-		&i.MfaVerifiedAt,
-		&i.RevokedAt,
+		&i.RefreshDue,
 	)
 	return i, err
 }
@@ -346,6 +337,38 @@ func (q *Queries) InsertAuthEvent(ctx context.Context, arg InsertAuthEventParams
 	return i, err
 }
 
+const lockActiveSessionUser = `-- name: LockActiveSessionUser :one
+SELECT id FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE'
+FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockActiveSessionUser(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockActiveSessionUser, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const lockCurrentUserSession = `-- name: LockCurrentUserSession :one
+SELECT id FROM amuniva.user_sessions
+WHERE id = $1 AND user_id = $2 AND kind = 'USER' AND revoked_at IS NULL
+  AND idle_expires_at > statement_timestamp() AND absolute_expires_at > statement_timestamp()
+FOR NO KEY UPDATE
+`
+
+type LockCurrentUserSessionParams struct {
+	ID     int64
+	UserID pgtype.UUID
+}
+
+func (q *Queries) LockCurrentUserSession(ctx context.Context, arg LockCurrentUserSessionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockCurrentUserSession, arg.ID, arg.UserID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockPasswordHashForLogin = `-- name: LockPasswordHashForLogin :one
 SELECT password_hash
 FROM amuniva.user_credentials
@@ -379,6 +402,26 @@ func (q *Queries) LockUserForLogin(ctx context.Context, email string) (LockUserF
 	return i, err
 }
 
+const refreshUserSession = `-- name: RefreshUserSession :execrows
+UPDATE amuniva.user_sessions s
+SET last_seen_at = statement_timestamp(),
+    idle_expires_at = least(statement_timestamp() + interval '24 hours', s.absolute_expires_at)
+FROM amuniva.users u
+WHERE s.id = $1 AND u.id = s.user_id AND s.kind = 'USER' AND u.status = 'ACTIVE'
+  AND s.revoked_at IS NULL
+  AND s.idle_expires_at > statement_timestamp()
+  AND s.absolute_expires_at > statement_timestamp()
+  AND s.last_seen_at < statement_timestamp() - interval '5 minutes'
+`
+
+func (q *Queries) RefreshUserSession(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, refreshUserSession, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const rehashUserPassword = `-- name: RehashUserPassword :exec
 UPDATE amuniva.user_credentials
 SET password_hash = $2, updated_at = clock_timestamp()
@@ -395,9 +438,40 @@ func (q *Queries) RehashUserPassword(ctx context.Context, arg RehashUserPassword
 	return err
 }
 
+const revokeAllSessionsForUser = `-- name: RevokeAllSessionsForUser :exec
+UPDATE amuniva.user_sessions
+SET revoked_at = statement_timestamp()
+WHERE user_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeAllSessionsForUser(ctx context.Context, userID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, revokeAllSessionsForUser, userID)
+	return err
+}
+
+const revokePreviousUserSession = `-- name: RevokePreviousUserSession :exec
+UPDATE amuniva.user_sessions s
+SET revoked_at = statement_timestamp()
+FROM amuniva.users u
+WHERE s.token_hash = $1 AND s.user_id = $2 AND u.id = s.user_id AND s.kind = 'USER' AND u.status = 'ACTIVE'
+  AND s.revoked_at IS NULL
+  AND s.idle_expires_at > statement_timestamp()
+  AND s.absolute_expires_at > statement_timestamp()
+`
+
+type RevokePreviousUserSessionParams struct {
+	TokenHash []byte
+	UserID    pgtype.UUID
+}
+
+func (q *Queries) RevokePreviousUserSession(ctx context.Context, arg RevokePreviousUserSessionParams) error {
+	_, err := q.db.Exec(ctx, revokePreviousUserSession, arg.TokenHash, arg.UserID)
+	return err
+}
+
 const revokeSession = `-- name: RevokeSession :execrows
 UPDATE amuniva.user_sessions
-SET revoked_at = now()
+SET revoked_at = statement_timestamp()
 WHERE id = $1 AND user_id = $2 AND kind = $3 AND revoked_at IS NULL
 `
 

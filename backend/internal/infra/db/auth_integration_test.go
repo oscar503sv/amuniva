@@ -86,7 +86,7 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 		t.Fatalf("duplicate registration changed the password: %v", err)
 	}
 
-	failure := &failMembershipDB{pool: pool}
+	failure := &failMembershipDB{Pool: pool}
 	rejectedEmail := authEmail()
 	if err := identity.New(failure, 250*time.Millisecond).Register(t.Context(), rejectedEmail, authFixture); sqlState(err) != "23514" {
 		t.Fatalf("expected a PostgreSQL membership constraint failure, got %v", err)
@@ -102,12 +102,12 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 }
 
 type failMembershipDB struct {
-	pool   *pgxpool.Pool
+	*pgxpool.Pool
 	userID pgtype.UUID
 }
 
 func (d *failMembershipDB) BeginTx(ctx context.Context, options pgx.TxOptions) (pgx.Tx, error) {
-	tx, err := d.pool.BeginTx(ctx, options)
+	tx, err := d.Pool.BeginTx(ctx, options)
 	if err != nil {
 		return nil, err
 	}

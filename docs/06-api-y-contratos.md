@@ -1,6 +1,6 @@
 # API Go y contratos propuestos
 
-Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. El contrato de registro e inicio de sesión corresponde a AMU-010. Las rutas financieras de la tabla son propuestas.
+Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. El contrato de registro e inicio de sesión corresponde a AMU-010. El contrato de sesión y cierre de sesión corresponde a AMU-014. Las rutas financieras de la tabla son propuestas.
 
 ## Rutas MVP
 
@@ -8,6 +8,9 @@ Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones d
 |---|---|---|
 | POST | `/auth/register` | Registro |
 | POST | `/auth/login` | Inicio de sesión |
+| GET | `/auth/session` | Consultar sesión actual |
+| POST | `/auth/logout` | Cerrar sesión actual |
+| POST | `/auth/logout-all` | Cerrar todas las sesiones del usuario |
 | GET | `/spaces` | Espacios autorizados |
 | GET,POST | `/spaces/{spaceId}/accounts` | Listar/crear cuentas |
 | GET | `/spaces/{spaceId}/accounts/{accountId}/balance` | Saldo registrado |
@@ -34,8 +37,16 @@ El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC
 
 - `POST /api/v1/auth/register` devuelve 202 sin cuerpo ni cookie tanto para un registro nuevo como para un email duplicado. El alta provisiona usuario, credencial, espacio personal en USD y membresía OWNER en una transacción.
 - `POST /api/v1/auth/login` devuelve 204 sin cuerpo y emite la cookie `__Host-amuniva_session`. Una contraseña incorrecta, un email desconocido o una cuenta bloqueada, suspendida o cerrada reciben el mismo 401.
-- Un 400 de validación incluye `error.details.fields` con los nombres de los campos inválidos, o `body` o `contentType` para el formato. El 429 incluye `Retry-After` en segundos. Las respuestas de las rutas de autenticación se sirven con `Cache-Control: no-store` tras pasar el control de origen.
+- Un 400 de validación incluye `error.details.fields` con los nombres de los campos inválidos, o `body` o `contentType` para el formato. El 429 incluye `Retry-After` en segundos. Las respuestas de las rutas de autenticación se sirven con `Cache-Control: no-store` incluso cuando se rechaza el origen.
 
+## Sesión y cierre de sesión
+
+Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Control: no-store`. Los POST no requieren cuerpo y aplican el control de origen antes de validar la cookie.
+
+- `GET /auth/session` devuelve 200 con `userId` (UUID público) y `expiresAt` (vencimiento absoluto en UTC, RFC 3339).
+- `POST /auth/logout` devuelve 204 y borra la cookie. Una cookie ausente o inválida recibe la misma respuesta.
+- `POST /auth/logout-all` requiere una sesión válida. Devuelve 204 y borra la cookie tras confirmar la revocación de todas las sesiones del usuario.
+- Una sesión ausente o inválida en una ruta que exige autenticación devuelve 401 `UNAUTHENTICATED`. Si llegó una cookie de sesión inválida, la respuesta la borra con `Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0` y una fecha vencida. Si falla el acceso a la base, la API devuelve 503 `AUTH_UNAVAILABLE` y conserva la cookie para permitir un reintento.
 
 ## Payload de egreso
 
@@ -72,7 +83,7 @@ Familias: AUTH/RESOURCE_FORBIDDEN/NOT_FOUND; INVALID_AMOUNT/CURRENCY_MISMATCH; I
 | Estado HTTP | Código |
 |---|---|
 | 400 | `INVALID_REQUEST`, `VALIDATION_FAILED` |
-| 401 | `INVALID_CREDENTIALS` |
+| 401 | `INVALID_CREDENTIALS`, `UNAUTHENTICATED` |
 | 403 | `FORBIDDEN_ORIGIN` |
 | 404 | `NOT_FOUND` |
 | 405 | `METHOD_NOT_ALLOWED` |
