@@ -11,7 +11,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/password"
 	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/repository"
 	"golang.org/x/text/unicode/norm"
@@ -39,9 +38,7 @@ type Service struct {
 	wait                func(context.Context, time.Duration) error
 }
 
-func New(db interface {
-	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
-}, registerMinDuration time.Duration) *Service {
+func New(db repository.DB, registerMinDuration time.Duration) *Service {
 	return &Service{
 		db: db, passwords: password.New(), registerMinDuration: registerMinDuration,
 		now: time.Now, wait: waitDuration,
@@ -133,6 +130,13 @@ func waitDuration(ctx context.Context, duration time.Duration) error {
 }
 
 func (s *Service) Login(ctx context.Context, email, secret string) (Session, error) {
+	return s.LoginReplacingSession(ctx, email, secret, "")
+}
+
+// LoginReplacingSession revokes a presented session for the same account only after credentials
+// have been verified, in the same transaction as issuance.
+func (s *Service) LoginReplacingSession(ctx context.Context, email, secret, previousToken string) (Session, error) {
+	oldHash, replace := sessionHash(previousToken)
 	email, err := validate(email, secret, 1)
 	if err != nil {
 		return Session{}, err
@@ -184,6 +188,11 @@ func (s *Service) Login(ctx context.Context, email, secret string) (Session, err
 		}
 		if throttle != (repository.Throttle{}) {
 			if err := tx.SaveThrottle(ctx, account, repository.Throttle{}); err != nil {
+				return err
+			}
+		}
+		if replace {
+			if err := tx.RevokePreviousUserSession(ctx, account, oldHash[:]); err != nil {
 				return err
 			}
 		}

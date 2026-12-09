@@ -24,17 +24,54 @@ VALUES ($1, $2, $3, $4, $5)
 RETURNING id, user_id, kind, created_at, last_seen_at, idle_expires_at, absolute_expires_at, mfa_verified_at, revoked_at;
 
 -- name: GetActiveSessionByTokenHash :one
-SELECT id, user_id, kind, created_at, last_seen_at, idle_expires_at, absolute_expires_at, mfa_verified_at, revoked_at
-FROM amuniva.user_sessions
-WHERE token_hash = $1
-  AND kind = $2
-  AND revoked_at IS NULL
-  AND idle_expires_at > now()
-  AND absolute_expires_at > now();
+SELECT s.id, s.user_id, s.absolute_expires_at,
+       (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due
+FROM amuniva.user_sessions s
+JOIN amuniva.users u ON u.id = s.user_id
+WHERE s.token_hash = $1 AND s.kind = $2 AND u.status = 'ACTIVE'
+  AND s.revoked_at IS NULL
+  AND s.idle_expires_at > statement_timestamp()
+  AND s.absolute_expires_at > statement_timestamp();
+
+-- name: RefreshUserSession :execrows
+UPDATE amuniva.user_sessions s
+SET last_seen_at = statement_timestamp(),
+    idle_expires_at = least(statement_timestamp() + interval '24 hours', s.absolute_expires_at)
+FROM amuniva.users u
+WHERE s.id = $1 AND u.id = s.user_id AND s.kind = 'USER' AND u.status = 'ACTIVE'
+  AND s.revoked_at IS NULL
+  AND s.idle_expires_at > statement_timestamp()
+  AND s.absolute_expires_at > statement_timestamp()
+  AND s.last_seen_at < statement_timestamp() - interval '5 minutes';
+
+-- name: RevokePreviousUserSession :exec
+UPDATE amuniva.user_sessions s
+SET revoked_at = statement_timestamp()
+FROM amuniva.users u
+WHERE s.token_hash = $1 AND s.user_id = $2 AND u.id = s.user_id AND s.kind = 'USER' AND u.status = 'ACTIVE'
+  AND s.revoked_at IS NULL
+  AND s.idle_expires_at > statement_timestamp()
+  AND s.absolute_expires_at > statement_timestamp();
+
+-- name: LockActiveSessionUser :one
+SELECT id FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE'
+FOR NO KEY UPDATE;
+
+-- name: LockCurrentUserSession :one
+SELECT id FROM amuniva.user_sessions
+WHERE id = $1 AND user_id = $2 AND kind = 'USER' AND revoked_at IS NULL
+  AND idle_expires_at > statement_timestamp() AND absolute_expires_at > statement_timestamp()
+FOR NO KEY UPDATE;
+
+-- name: RevokeAllSessionsForUser :exec
+UPDATE amuniva.user_sessions
+SET revoked_at = statement_timestamp()
+WHERE user_id = $1 AND revoked_at IS NULL;
 
 -- name: RevokeSession :execrows
 UPDATE amuniva.user_sessions
-SET revoked_at = now()
+SET revoked_at = statement_timestamp()
 WHERE id = $1 AND user_id = $2 AND kind = $3 AND revoked_at IS NULL;
 
 -- name: CreateUserToken :one

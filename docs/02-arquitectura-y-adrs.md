@@ -26,8 +26,8 @@ backend/                          módulo Go único (go.mod)
   cmd/api                         binario HTTP
   cmd/migrate                     launcher de goose para el job de migración
   cmd/worker                      binario outbox / correos / webhooks
-  internal/identity               servicio de registro, autenticación y emisión de sesión USER
-    httpapi                       rutas de autenticación y límite por IP
+  internal/identity               registro, autenticación y ciclo de vida de sesión USER
+    httpapi                       rutas de autenticación, middleware de sesión y límite por IP
     internal/password             PHC y presupuesto de concurrencia de Argon2id
     internal/repository           transacciones de identidad y provisión personal mediante sqlc
   internal/spaces                 espacios, membresías, hogares, invitaciones

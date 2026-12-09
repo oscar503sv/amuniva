@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 )
 
 type fakePool struct {
+	*pgxpool.Pool
 	ping   func(context.Context) error
 	closed bool
 }

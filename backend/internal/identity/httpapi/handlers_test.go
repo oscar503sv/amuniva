@@ -19,6 +19,7 @@ import (
 type fakeService struct {
 	registered  bool
 	internalErr error
+	Service
 }
 
 func (s *fakeService) Register(_ context.Context, _, _ string) error {
@@ -33,7 +34,7 @@ func (s *fakeService) Register(_ context.Context, _, _ string) error {
 
 var expiry = time.Date(2028, time.January, 2, 3, 4, 5, 0, time.UTC)
 
-func (s *fakeService) Login(_ context.Context, email, secret string) (identity.Session, error) {
+func (s *fakeService) LoginReplacingSession(_ context.Context, email, secret, _ string) (identity.Session, error) {
 	if s.internalErr != nil {
 		return identity.Session{}, s.internalErr
 	}
@@ -237,6 +238,9 @@ func TestAuthRoutesEnforceOrigin(t *testing.T) {
 				}
 				w := httptest.NewRecorder()
 				httpx.Handler(mux, logger, 1<<20).ServeHTTP(w, req)
+				if got := w.Header().Get("Cache-Control"); got != "no-store" {
+					t.Errorf("Cache-Control = %q for HTTP %d, want no-store", got, w.Code)
+				}
 				if tc.rejected {
 					if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "FORBIDDEN_ORIGIN") {
 						t.Fatalf("origin was not rejected: %d %s", w.Code, w.Body.String())
