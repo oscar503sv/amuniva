@@ -86,12 +86,12 @@ tasks:
       - infrastructure/scripts/init-env.sh
 
   app:build:
-    desc: Compila las imágenes de la API y del job de migración
+    desc: Compila las imágenes de la API, el worker y el job de migración
     cmds:
-      - docker compose --profile migrate build api migrate
+      - docker compose --profile migrate build api worker migrate
 
   app:up:
-    desc: Levanta PostgreSQL y la API y espera a que estén healthy
+    desc: Levanta PostgreSQL, la API y el worker y espera a que estén healthy
     cmds:
       - docker compose up -d --wait --wait-timeout 90
 

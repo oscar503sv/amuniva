@@ -1,0 +1,61 @@
+package db
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
+)
+
+type OutboxStore struct {
+	queries *dbgen.Queries
+}
+
+func NewOutboxStore(pool *pgxpool.Pool) *OutboxStore {
+	return &OutboxStore{queries: dbgen.New(pool)}
+}
+
+func (s *OutboxStore) Claim(ctx context.Context, batchSize int32) ([]outbox.Claim, error) {
+	rows, err := s.queries.ClaimOutboxEvents(ctx, batchSize)
+	if err != nil {
+		return nil, err
+	}
+	claims := make([]outbox.Claim, 0, len(rows))
+	for _, row := range rows {
+		claims = append(claims, outbox.Claim{
+			ID: row.ID, Token: row.ClaimToken.Bytes,
+			Event: outbox.Event{
+				EventID: row.EventID.String(), Type: row.EventType, AggregateType: row.AggregateType,
+				AggregateID: row.AggregatePublicID.String(), Payload: string(row.Payload), Attempts: row.Attempts,
+			},
+		})
+	}
+	return claims, nil
+}
+
+func (s *OutboxStore) Ack(ctx context.Context, claim outbox.Claim) (bool, error) {
+	return s.queries.AckOutboxEvent(ctx, dbgen.AckOutboxEventParams{
+		ID: claim.ID, ClaimToken: pgtype.UUID{Bytes: claim.Token, Valid: true},
+	})
+}
+
+func (s *OutboxStore) Retry(ctx context.Context, claim outbox.Claim, failure string) (bool, error) {
+	return s.queries.RetryOutboxEvent(ctx, dbgen.RetryOutboxEventParams{
+		ID: claim.ID, ClaimToken: pgtype.UUID{Bytes: claim.Token, Valid: true}, LastError: failure,
+	})
+}
+
+func (s *OutboxStore) Stats(ctx context.Context) (outbox.Stats, error) {
+	row, err := s.queries.OutboxStats(ctx)
+	return outbox.Stats(row), err
+}
+
+func (s *OutboxStore) PurgeSessions(ctx context.Context, limit int32) (int64, error) {
+	return s.queries.PurgeExpiredSessions(ctx, limit)
+}
+
+func (s *OutboxStore) PurgeProcessed(ctx context.Context, limit int32) (int64, error) {
+	return s.queries.PurgeProcessedOutboxEvents(ctx, limit)
+}

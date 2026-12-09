@@ -47,11 +47,12 @@ else
 fi
 
 # Compose exige secretos respaldados por archivos para servicios read_only.
-# Solo se leen las asignaciones de los dos roles; .env nunca se ejecuta como código.
+# Solo se leen las asignaciones de los roles; .env nunca se ejecuta como código.
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     APP_RUNTIME_PASSWORD=*) runtime=${line#*=} ;;
     APP_MIGRATOR_PASSWORD=*) migrator=${line#*=} ;;
+    APP_WORKER_PASSWORD=*) worker=${line#*=} ;;
   esac
 done < .env
 
@@ -83,9 +84,22 @@ write_secret() (
   # El UID no root del contenedor lee el bind mount. En el host el directorio
   # 0700 restringe el acceso a los archivos a su propietario.
   chmod 444 "$tmp"
-  mv -fT "$tmp" "$secret_dir/$local_name"
+  if [ "$local_name" = app_worker_password ]; then
+    mv -nT "$tmp" "$secret_dir/$local_name"
+  else
+    mv -fT "$tmp" "$secret_dir/$local_name"
+  fi
 )
 
 write_secret app_runtime_password APP_RUNTIME_PASSWORD "${runtime:-}"
 write_secret app_migrator_password APP_MIGRATOR_PASSWORD "${migrator:-}"
+worker_secret="$secret_dir/app_worker_password"
+if [ -e "$worker_secret" ]; then
+  worker_file_value=$(< "$worker_secret")
+  if [[ "$worker_file_value" != "${worker:-}" ]]; then
+    echo "AVISO: $worker_secret prevalece sobre APP_WORKER_PASSWORD en .env. Para rotar en una base existente, actualiza la contraseña del rol app_worker en PostgreSQL, sincroniza el archivo y .env, y recrea los contenedores que montan el archivo." >&2
+  fi
+else
+  write_secret app_worker_password APP_WORKER_PASSWORD "${worker:-}"
+fi
 echo "Archivos de secretos de Compose preparados."

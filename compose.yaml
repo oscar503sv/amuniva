@@ -70,6 +70,34 @@ services:
       retries: 12
       start_period: 10s
 
+  worker:
+    <<: *app
+    build:
+      context: .
+      target: worker
+    restart: unless-stopped
+    stop_grace_period: "${WORKER_STOP_GRACE_PERIOD:-40s}"
+    tmpfs:
+      - /tmp:mode=1777
+    environment:
+      DB_WORKER_URL: "postgres://app_worker@postgres:5432/amuniva?sslmode=disable"
+      DB_WORKER_PASSWORD_FILE: /run/secrets/app_worker_password
+      WORKER_POLL_INTERVAL: "${WORKER_POLL_INTERVAL:-1s}"
+      WORKER_BATCH_SIZE: "${WORKER_BATCH_SIZE:-10}"
+      WORKER_CONCURRENCY: "${WORKER_CONCURRENCY:-4}"
+      WORKER_HANDLER_TIMEOUT: "${WORKER_HANDLER_TIMEOUT:-2m}"
+      WORKER_SHUTDOWN_TIMEOUT: "${WORKER_SHUTDOWN_TIMEOUT:-30s}"
+      WORKER_LAG_LOG_INTERVAL: "${WORKER_LAG_LOG_INTERVAL:-60s}"
+      WORKER_SESSION_PURGE_INTERVAL: "${WORKER_SESSION_PURGE_INTERVAL:-1h}"
+      WORKER_HEARTBEAT_FILE: "${WORKER_HEARTBEAT_FILE:-/tmp/worker-heartbeat}"
+    secrets:
+      - app_worker_password
+    healthcheck:
+      test: ["CMD", "/worker", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
   # Job de una sola ejecución. Su código de salida indica éxito o fallo.
   migrate:
     <<: *app
@@ -114,7 +142,7 @@ secrets:
   app_readonly_password:
     environment: APP_READONLY_PASSWORD
   app_worker_password:
-    environment: APP_WORKER_PASSWORD
+    file: ./.env.secrets/app_worker_password
 
 volumes:
   pgdata:

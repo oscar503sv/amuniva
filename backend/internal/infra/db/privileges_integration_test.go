@@ -138,8 +138,9 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
 		"ack_outbox_event", "assert_journal_balance", "claim_outbox_events", "initialize_ledger_account_balance", "mark_open_journal_entry",
-		"post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
-		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "purge_idempotency_records", "purge_processed_outbox_events",
+		"outbox_stats", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
+		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
+		"purge_expired_sessions", "purge_idempotency_records", "purge_processed_outbox_events",
 		"record_financial_transaction", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry", "write_journal_entry",
 	}) {
 		t.Fatalf("funciones de amuniva: %v", routines)
@@ -148,7 +149,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 	for _, routine := range routines {
 		runtimeExecutable := routine == "record_financial_transaction" || routine == "reverse_financial_transaction"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_outbox_events", "retry_outbox_event",
-			"purge_idempotency_records", "purge_processed_outbox_events"}, routine)
+			"outbox_stats", "purge_expired_sessions", "purge_idempotency_records", "purge_processed_outbox_events"}, routine)
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
 			routine == "post_journal_entry" || routine == "reverse_journal_entry"
 		if !scalar[bool](t, conn, `

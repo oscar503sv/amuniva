@@ -15,3 +15,10 @@ SELECT amuniva.retry_outbox_event(sqlc.arg(id)::bigint, sqlc.arg(claim_token)::u
 
 -- name: PurgeProcessedOutboxEvents :one
 SELECT amuniva.purge_processed_outbox_events(sqlc.arg(batch_size)::integer)::bigint;
+
+-- name: OutboxStats :one
+SELECT pending_count::bigint, oldest_pending_age_seconds::bigint, dead_count::bigint
+FROM amuniva.outbox_stats();
+
+-- name: PurgeExpiredSessions :one
+SELECT amuniva.purge_expired_sessions(sqlc.arg(batch_size)::integer)::bigint;

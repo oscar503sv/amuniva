@@ -48,12 +48,12 @@ los contenedores y conserva el volumen de PostgreSQL.
   resultado. La API arranca sin aplicar migraciones. Para un despliegue,
   ejecuta el job antes de poner en servicio una API que requiera el esquema
   actualizado.
-- `task env:init` prepara los archivos de `app_runtime` y `app_migrator` en
-  `.env.secrets/` (modo 0700, ignorado por Git y excluido del build). Los
+- `task env:init` prepara los archivos de `app_runtime`, `app_migrator` y
+  `app_worker` en `.env.secrets/` (modo 0700, ignorado por Git y excluido del build). Los
   archivos son legibles por el UID 65532 a través del montaje de solo lectura.
   Si ya existe un `.env` generado por Task, vuelve a ejecutar `task env:init`
   para preparar los montajes. Con credenciales personalizadas, aprovisiona
-  ambos archivos con las contraseñas de los roles existentes. Si cambias una
+  los archivos con las contraseñas de los roles existentes. Si cambias una
   credencial, recrea los contenedores que montan el archivo.
 - Compose monta únicamente la contraseña del rol correspondiente en la API
   y en el job de migración. Sus URLs omiten la contraseña. La API lee
@@ -64,8 +64,55 @@ los contenedores y conserva el volumen de PostgreSQL.
   archivos de la API. Goose permanece fijado en `backend/tools/go.mod`.
 - AMU-008 definirá el despliegue con imágenes etiquetadas por commit.
   El Compose de desarrollo construye las imágenes a partir del código local.
-- El worker se incorporará en AMU-106. `web` y `console` se compilarán con
-  Vite a archivos estáticos servidos por el proxy.
+- `web` y `console` se compilarán con Vite a archivos estáticos servidos por el proxy.
+
+### Worker de outbox (AMU-106)
+
+Ejecuta `task env:init` para preparar también el archivo de `app_worker`, y aplica
+`task app:migrate` antes de levantar la aplicación con `task app:up`. Si la
+contraseña de `app_worker` es personalizada, prepara su archivo de secreto
+con permisos 444 dentro del directorio 0700. El worker usa `DB_WORKER_URL`
+con `DB_WORKER_PASSWORD_FILE` en Compose. Corre como UID 65532, en la red
+interna, con raíz de solo lectura y `/tmp` en tmpfs.
+Si `APP_WORKER_PASSWORD` difiere del archivo existente, `task env:init` avisa
+y conserva el archivo, que prevalece en Compose. Para rotar la credencial en
+una base existente, actualiza el rol `app_worker` en PostgreSQL, sincroniza el
+archivo y las credenciales de `.env`, y recrea los contenedores que montan el archivo.
+
+| Variable | Predeterminado | Comportamiento |
+| --- | --- | --- |
+| `WORKER_POLL_INTERVAL` | `1s` | Intervalo de reclamo |
+| `WORKER_BATCH_SIZE` | `10` | Tope por reclamo, máximo 100 |
+| `WORKER_CONCURRENCY` | `4` | Manejadores simultáneos, máximo 16 |
+| `WORKER_HANDLER_TIMEOUT` | `2m` | Plazo por manejador, máximo 4 minutos |
+| `WORKER_SHUTDOWN_TIMEOUT` | `30s` | Plazo para completar trabajo en curso tras SIGTERM o SIGINT |
+| `WORKER_STOP_GRACE_PERIOD` | `40s` | Debe ser al menos `WORKER_SHUTDOWN_TIMEOUT + 10s` |
+| `WORKER_LAG_LOG_INTERVAL` | `60s` | Frecuencia del log `outbox lag` |
+| `WORKER_SESSION_PURGE_INTERVAL` | `1h` | Intervalo de purga de sesiones y eventos procesados |
+| `WORKER_HEARTBEAT_FILE` | `/tmp/worker-heartbeat` | Archivo de actividad para `/worker healthcheck` |
+
+Cada reclamo se limita a los slots libres para que los eventos empiecen a
+procesarse dentro del lease de cinco minutos. Ante un fallo o un tipo
+desconocido se reintenta con backoff de un minuto a una hora, y el décimo
+fallo marca el evento como muerto. Un reclamo sin confirmar vuelve a estar
+disponible tras vencer. El apagado detiene los reclamos y cancela el trabajo
+pendiente al terminar el plazo. El log de arranque indica el plazo efectivo.
+Si el margen de Compose es insuficiente, un SIGKILL puede interrumpir el
+drenado y los eventos sin confirmar se reentregan al vencer el lease. Los manejadores deben respetar la cancelación
+y deduplicar efectos por `event_id`, también en los sistemas externos que los
+reciben. El registro se inicia vacío hasta integrar consumidores del producto.
+
+El healthcheck mide actividad del bucle por la antigüedad del archivo,
+con umbral de tres veces el intervalo de reclamo o 30 segundos, el que sea mayor.
+El log `outbox lag` informa `pending_count`, `oldest_pending_age_seconds`
+y `dead_count`. Cuenta como pendiente todo evento sin procesar y sin marca
+de muerto, incluidos los reclamados y los que esperan un reintento. Los logs
+por lote registran procesados, reintentos y fallos de confirmación o reintento.
+Los errores registran tipos y excluyen el payload y los mensajes originales.
+
+Al iniciar y periódicamente, el worker elimina por lotes de hasta 1000
+sesiones que terminaron hace más de siete días y eventos procesados hace
+más de 30 días.
 
 ## Base de datos de desarrollo (DB-02)
 
@@ -109,9 +156,9 @@ SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
 - Backups **externos** con política de retención, restauraciones ensayadas; WAL/PITR si se pretende RPO <=15min. Snapshot de volumen **no** es respaldo completo.
 - Backups **cifrados antes de salir del VPS** (por ejemplo con `age` o el cifrado del propio gestor de WAL), con la clave guardada fuera del VPS. El destino externo solo recibe datos cifrados. Disco del VPS cifrado si el proveedor lo permite.
 - Configuración de PostgreSQL que evita filtrar datos financieros a los logs: `log_parameter_max_length = 0` y `log_parameter_max_length_on_error = 0` (por defecto PG escribe los valores de los parámetros en logs de consultas lentas y errores), `log_statement = 'ddl'`, `log_min_duration_statement` solo con esos límites activos. `pg_stat_statements` sí puede usarse: guarda consultas normalizadas sin valores.
-- Conexiones: `max_connections` bajo (≈50); `pgxpool` de la API y del worker dimensionados en función de los vCPU (empezar con 10 y 4) y medidos. Timeouts por rol definidos en doc 03.
+- Conexiones: `max_connections` bajo (≈50); `pgxpool` de la API y del worker dimensionados en función de los vCPU (empezar con 10 y 5) y medidos. Timeouts por rol definidos en doc 03.
 - Memoria en un VPS de 8 GB compartido con API y worker: punto de partida `shared_buffers` ≈ 1,5–2 GB, `effective_cache_size` ≈ 4 GB, `work_mem` moderado; ajustar con métricas, no a ciegas.
-- Tablas de alta rotación (`outbox_events`, `user_sessions`, `idempotency_records`): purga por lotes desde el worker y autovacuum vigilado.
+- Tablas de alta rotación (`outbox_events`, `user_sessions`, `idempotency_records`): purga por lotes y autovacuum vigilado.
 - RTO objetivo 4 h; establecer solo tras ensayo. Pruebas periódicas de restore; restaurar en entorno aislado.
 - Control de capacidad: memoria PG, memoria de los procesos Go (`GOMEMLIMIT`), disco/WAL, índices, conexiones (tamaño del pool `pgxpool`), colas.
 - No implementar Redis por defecto. Outbox PG + worker Go; Redis solo bajo necesidad medida. El rate limiting en memoria es válido mientras haya una sola instancia de API.
@@ -121,8 +168,7 @@ SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
 ```text
 compose.yaml
 .env.example
-infrastructure/docker/api.Dockerfile
-infrastructure/docker/worker.Dockerfile (si se implementa)
+Dockerfile (targets api, migrate y worker)
 infrastructure/docker/postgres/init/ (roles, schema y REVOKE iniciales; contraseñas por entorno)
 infrastructure/docker/postgres/postgresql.conf (logs sin parámetros, memoria, conexiones)
 backend/go.mod

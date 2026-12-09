@@ -224,3 +224,16 @@ El `Down` se usa en desarrollo y CI. Descarta los contadores y bloqueos temporal
 ### AMU-013 · Preferencias de perfil
 
 `00007_profile_preferences.sql` agrega `users.display_name`. El alta deja la columna en `NULL`. `app_runtime` recibe UPDATE sobre esa columna. El Down elimina los nombres guardados, por lo que se limita a entornos sin datos reales o a una reversión con exportación previa. En producción, la corrección se aplica con una migración hacia adelante.
+
+### Mantenimiento del worker (AMU-106)
+
+`00008_worker_maintenance.sql` añade dos funciones `SECURITY DEFINER` de
+`amuniva_owner`, con `search_path` fijo y ejecución concedida a `app_worker`.
+`outbox_stats()` devuelve tres agregados de la cola. Un índice parcial cubre
+los eventos sin procesar. `purge_expired_sessions(integer)` borra por llamada
+hasta 10 000 sesiones revocadas o vencidas hace más de siete
+días y devuelve el total eliminado. La restricción `idle_expires_at <= absolute_expires_at`
+permite usar el índice de vencimiento por inactividad para cubrir ambos plazos.
+Un índice parcial sobre `revoked_at` cubre la rama de revocación. El
+`Down` retira las dos funciones y ambos índices nuevos. Las filas ya purgadas solo se pueden
+recuperar desde un respaldo.

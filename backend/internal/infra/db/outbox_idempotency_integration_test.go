@@ -320,6 +320,10 @@ func TestOutboxClaimsRetriesAndRetention(t *testing.T) {
 	if count := scalar[int64](t, owner, "SELECT count(*) FROM amuniva.outbox_events WHERE aggregate_public_id = $1", aggregate); count != 4 {
 		t.Fatalf("retención inesperada: %d eventos", count)
 	}
+	stats, err := worker.OutboxStats(t.Context())
+	if err != nil || stats.PendingCount != 1 || stats.DeadCount != 1 || stats.OldestPendingAgeSeconds < 31*24*60*60 {
+		t.Fatalf("outbox lag inesperado: %+v (%T)", stats, err)
+	}
 	if !scalar[bool](t, owner, "SELECT EXISTS (SELECT 1 FROM amuniva.outbox_events WHERE id = $1 AND processed_at IS NULL)", pending) {
 		t.Fatal("la purga eliminó un evento sin procesar")
 	}
