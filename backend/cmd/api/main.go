@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // Provide IANA zones in the distroless runtime.
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -112,6 +113,7 @@ func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Ser
 	httpapi.Register(mux, sessions, logger, httpapi.Options{
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
 	})
+	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin)
 	spaceshttp.Register(mux, spaces.New(pool), sessions, logger)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 	return &http.Server{

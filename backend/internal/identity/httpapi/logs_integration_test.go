@@ -36,7 +36,9 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
 	mux := http.NewServeMux()
-	Register(mux, identity.New(pool, 250*time.Millisecond), logger, Options{RegisterGlobalLimit: 100})
+	service := identity.New(pool, 250*time.Millisecond)
+	Register(mux, service, logger, Options{RegisterGlobalLimit: 100})
+	RegisterProfile(mux, service, logger, "")
 	handler := httpx.Handler(mux, logger, 1<<20)
 
 	var random [8]byte
@@ -107,6 +109,55 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 	var payload map[string]string
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &payload) != nil || len(payload) != 2 || payload["userId"] == "" || payload["expiresAt"] == "" {
 		t.Fatalf("session returned an unexpected payload: %d", w.Code)
+	}
+	const profilePath = "/api/v1/me/profile"
+	const zoneMarker = "Pacific/Chatham"
+	nameMarker := fmt.Sprintf("profile-log-marker-%x", random)
+	invalidName := nameMarker + "-invalid\u202e"
+	profileMarkers := []string{email, nameMarker, zoneMarker, invalidName, "displayName", "timeZone"}
+	for _, tc := range []struct {
+		method, name string
+		want         int
+	}{
+		{http.MethodPatch, nameMarker, http.StatusOK},
+		{http.MethodGet, "", http.StatusOK},
+		{http.MethodPatch, invalidName, http.StatusBadRequest},
+	} {
+		var body []byte
+		if tc.method == http.MethodPatch {
+			body, err = json.Marshal(map[string]string{"displayName": tc.name, "timeZone": zoneMarker})
+			if err != nil {
+				t.Fatal(err)
+			}
+			profileMarkers = append(profileMarkers, string(body))
+		}
+		req := httptest.NewRequest(tc.method, profilePath, bytes.NewReader(body))
+		req.Header.Set("Cookie", cookie)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Fatalf("profile %s returned %d, want %d", tc.method, w.Code, tc.want)
+		}
+		if tc.want == http.StatusBadRequest && !bytes.Contains(w.Body.Bytes(), []byte(`"fields":["displayName"]`)) {
+			t.Fatal("profile PATCH did not reject the invalid display name")
+		}
+		if tc.method == http.MethodGet {
+			var profile map[string]string
+			if json.Unmarshal(w.Body.Bytes(), &profile) != nil || profile["email"] != email ||
+				profile["displayName"] != nameMarker || profile["timeZone"] != zoneMarker {
+				t.Fatal("profile GET did not return the personal data markers")
+			}
+		}
+	}
+	if !strings.Contains(logs.String(), profilePath) {
+		t.Fatal("expected profile access logs")
+	}
+	for _, marker := range profileMarkers {
+		if strings.Contains(logs.String(), marker) {
+			t.Fatal("personal data or request body material appeared in profile logs")
+		}
 	}
 	w = sessionRequest(handler, http.MethodPost, "/api/v1/auth/logout", true, cookie)
 	if w.Code != 204 || w.Header().Get("Set-Cookie") != clearingCookie {

@@ -66,3 +66,7 @@ Al no usar un proveedor externo, estos controles son responsabilidad del código
 ## Modelado de historial
 
 No eliminar cascada contable; separar identidad visible actual de historial actor/membresía. Decidir política legal de retención y anonimización antes de funcionalidades de eliminación de cuenta.
+
+### Privacidad del perfil
+
+El perfil se consulta y edita con el actor de la sesión. Las escrituras exigen el mismo origen. El nombre visible es texto controlado por el usuario. Los clientes deben renderizarlo como texto escapado en HTML. Los nombres, emails, zonas horarias y cuerpos de solicitud quedan fuera de los logs. `auth_events` registra operaciones de autenticación. Las ediciones del perfil se guardan con `users.updated_at`.

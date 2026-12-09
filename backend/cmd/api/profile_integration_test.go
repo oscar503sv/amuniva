@@ -1,0 +1,140 @@
+//go:build integration
+
+package main
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
+)
+
+func TestProfileRoutes(t *testing.T) {
+	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
+	migrator := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
+	const origin = "https://amuniva.example.test"
+	handler := newServer(config.API{AllowedOrigin: origin, MaxBodyBytes: 1 << 20}, slog.New(slog.DiscardHandler), runtime).Handler
+	service := identity.New(runtime, 0)
+	register := func() (email, id, token string) {
+		t.Helper()
+		var random [12]byte
+		rand.Read(random[:])
+		email = fmt.Sprintf("profile-%x@example.test", random)
+		const password = "fixture-long-passphrase"
+		if err := service.Register(t.Context(), email, password); err != nil {
+			t.Fatal(err)
+		}
+		session, err := service.Login(t.Context(), email, password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := runtime.QueryRow(t.Context(), "SELECT id::text FROM amuniva.users WHERE email = $1", email).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return email, id, session.Token
+	}
+	emailA, a, tokenA := register()
+	emailB, b, tokenB := register()
+	var household string
+	if err := migrator.QueryRow(t.Context(), `INSERT INTO amuniva.spaces (kind, currency_code, name)
+		VALUES ('HOUSEHOLD', 'USD', 'Hogar') RETURNING id::text`).Scan(&household); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Exec(t.Context(), "INSERT INTO amuniva.households (space_id, created_by_user_id) VALUES ($1, $2)", household, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Exec(t.Context(), `INSERT INTO amuniva.space_memberships (space_id, space_kind, user_id, role)
+		VALUES ($1, 'HOUSEHOLD', $2, 'ADMIN'), ($1, 'HOUSEHOLD', $3, 'MEMBER')`, household, a, b); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() string {
+		t.Helper()
+		var result string
+		if err := runtime.QueryRow(t.Context(), `SELECT jsonb_build_array(
+			(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM amuniva.spaces s
+			 WHERE s.personal_owner_user_id IN ($1, $2) OR s.id = $3),
+			(SELECT jsonb_agg(to_jsonb(m) ORDER BY space_id, user_id) FROM amuniva.space_memberships m
+			 WHERE m.user_id IN ($1, $2))
+		)::text`, a, b, household).Scan(&result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	before := snapshot()
+	request := func(method, token, requestOrigin, body string, status int, code string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/v1/me/profile", strings.NewReader(body))
+		r.Header.Set("Origin", requestOrigin)
+		r.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			r.Header.Set("Cookie", "__Host-amuniva_session="+token)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != status || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s got status %d, want %d, cache control %q", method, w.Code, status, w.Header().Get("Cache-Control"))
+		}
+		if code != "" && !strings.Contains(w.Body.String(), `"code":"`+code+`"`) {
+			t.Fatalf("%s expected error code %s", method, code)
+		}
+		return w
+	}
+	checkProfile := func(w *httptest.ResponseRecorder, email, locale, zone string, name *string) {
+		t.Helper()
+		var got identity.Profile
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 4 ||
+			fields["displayName"] == nil || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatal("unexpected profile shape")
+		}
+		if got.Email != email || got.PreferredLocale != locale || got.TimeZone != zone ||
+			(name == nil && (got.DisplayName != nil || string(fields["displayName"]) != "null")) ||
+			(name != nil && (got.DisplayName == nil || *got.DisplayName != *name)) {
+			t.Fatal("unexpected profile values")
+		}
+	}
+
+	const defaultZone = "America/El_Salvador"
+	checkProfile(request("GET", tokenA, "", "", 200, ""), emailA, "es", defaultZone, nil)
+	name := "José"
+	checkProfile(request("PATCH", tokenA, origin, `{"displayName":" Jose\u0301 "}`, 200, ""), emailA, "es", defaultZone, &name)
+	checkProfile(request("PATCH", tokenA, origin, `{"preferredLocale":"en"}`, 200, ""), emailA, "en", defaultZone, &name)
+	checkProfile(request("PATCH", tokenA, origin, `{"timeZone":"Europe/Madrid"}`, 200, ""), emailA, "en", "Europe/Madrid", &name)
+	checkProfile(request("GET", tokenA, "", "", 200, ""), emailA, "en", "Europe/Madrid", &name)
+	checkProfile(request("PATCH", tokenA, origin, `{"displayName":null}`, 200, ""), emailA, "en", "Europe/Madrid", nil)
+	request("PATCH", tokenA, "https://other.example.test", `{"preferredLocale":"es"}`, 403, "FORBIDDEN_ORIGIN")
+	request("PATCH", tokenA, origin, fmt.Sprintf(`{"userId":%q,"preferredLocale":"es"}`, b), 400, "VALIDATION_FAILED")
+	checkProfile(request("GET", tokenB, "", "", 200, ""), emailB, "es", defaultZone, nil)
+
+	for _, invalid := range []string{"", " Ana", "Ana ", strings.Repeat("😀", 61)} {
+		_, err := runtime.Exec(t.Context(), "INSERT INTO amuniva.users (email, display_name) VALUES ($1, $2)", "invalid-"+emailA, invalid)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "users_display_name_check" {
+			t.Fatal("expected users_display_name_check to reject direct runtime insertion")
+		}
+	}
+	checkProfile(request("GET", tokenA, "", "", 200, ""), emailA, "en", "Europe/Madrid", nil)
+	if snapshot() != before {
+		t.Fatal("profile update changed spaces or memberships")
+	}
+
+	actor, err := service.ValidateSession(t.Context(), tokenA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Logout(t.Context(), actor); err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"", tokenA} {
+		request("GET", token, "", "", 401, "UNAUTHENTICATED")
+		request("PATCH", token, origin, `{"preferredLocale":"es"}`, 401, "UNAUTHENTICATED")
+	}
+}
