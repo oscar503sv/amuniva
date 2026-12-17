@@ -47,8 +47,25 @@ type Movement struct {
 	CreatedAt        time.Time `json:"createdAt"`
 }
 
+type MovementKind string
+
+const (
+	MovementIncome   MovementKind = "INCOME"
+	MovementExpense  MovementKind = "EXPENSE"
+	MovementTransfer MovementKind = "TRANSFER"
+)
+
+func (kind MovementKind) Valid() bool {
+	switch kind {
+	case MovementIncome, MovementExpense, MovementTransfer:
+		return true
+	default:
+		return false
+	}
+}
+
 type CreateMovement struct {
-	Type             CategoryKind `json:"type"`
+	Type             MovementKind `json:"type"`
 	AccountID        string       `json:"accountId"`
 	CounterAccountID *string      `json:"counterAccountId"`
 	CategoryID       *string      `json:"categoryId"`
@@ -149,7 +166,7 @@ func getMovement(ctx context.Context, db repository.DB, space spaces.AuthorizedS
 
 func validateCreate(input CreateMovement, exponent int) (repository.NewMovement, error) {
 	var result repository.NewMovement
-	if !input.Type.Valid() && input.Type != MovementTransfer {
+	if !input.Type.Valid() {
 		return result, ValidationError("type")
 	}
 	result.Kind = string(input.Type)
@@ -255,13 +272,14 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				return writeCommand{}, err
 			}
 			return writeCommand{canonical: id.String(), run: func() (pgtype.UUID, error) {
-				if !CategoryKind(original.Kind).Valid() && original.Kind != string(MovementTransfer) {
+				kind := MovementKind(original.Kind)
+				if !kind.Valid() {
 					return pgtype.UUID{}, ErrNotReversible
 				}
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
 				}
-				if original.Kind == string(MovementTransfer) {
+				if kind == MovementTransfer {
 					return reverseTransfer(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
 				}
 				// Reversal requires the original account to stay active and to

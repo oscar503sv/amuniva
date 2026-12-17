@@ -1,12 +1,15 @@
 package transactions
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
@@ -15,7 +18,7 @@ func TestValidateCreate(t *testing.T) {
 	const id = "01980000-1234-7000-ab00-000000000000"
 	const today = "2026-12-16"
 	description := "  Cafe\u0301  "
-	base := CreateMovement{Type: CategoryIncome, AccountID: id, Amount: "001.2", EffectiveDate: today, Description: &description, CategoryID: new(string(id))}
+	base := CreateMovement{Type: MovementIncome, AccountID: id, Amount: "001.2", EffectiveDate: today, Description: &description, CategoryID: new(string(id))}
 	got, err := validateCreate(base, 2)
 	if err != nil || got.Amount != 120 || got.Description.String != "Café" || !got.Category.Valid {
 		t.Fatalf("invalid canonical movement: %+v %v", got, err)
@@ -30,7 +33,7 @@ func TestValidateCreate(t *testing.T) {
 		input := base
 		switch tc.field {
 		case "type":
-			input.Type = CategoryKind(tc.value)
+			input.Type = MovementKind(tc.value)
 		case "accountId":
 			input.AccountID = tc.value
 		case "categoryId":
@@ -50,7 +53,7 @@ func TestValidateCreate(t *testing.T) {
 	if v, err := validateCreate(base, 2); err != nil || v.Amount != 100_000_000_000_000 {
 		t.Fatalf("inclusive lower date and upper amount: %v", err)
 	}
-	base.Type = CategoryExpense
+	base.Type = MovementExpense
 	if v, err := validateCreate(base, 2); err != nil || v.Kind != "EXPENSE" {
 		t.Fatalf("expense movement (including card purchases): %+v %v", v, err)
 	}
@@ -80,6 +83,41 @@ func TestPostingErrorMapping(t *testing.T) {
 	} {
 		if err := mapPostingError(&pgconn.PgError{Code: code}); !errors.Is(err, want) {
 			t.Errorf("%s returned %v, want %v", code, err, want)
+		}
+	}
+}
+
+func TestCanonicalIncomeAndExpenseCompatibility(t *testing.T) {
+	const account = "01980000-1234-7000-ab00-000000000000"
+	const category = "01980000-1234-7000-ab00-000000000001"
+	for _, kind := range []MovementKind{MovementIncome, MovementExpense} {
+		current, err := validateCreate(CreateMovement{
+			Type: kind, AccountID: account, CategoryID: new(string(category)),
+			Amount: "10.00", EffectiveDate: "2026-12-16", Description: new(string("Fixture")),
+		}, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy := struct {
+			Kind              string
+			Account, Category pgtype.UUID
+			Amount            int64
+			Description       pgtype.Text
+			Date              pgtype.Date
+		}{
+			Kind: string(kind), Account: current.Account, Category: current.Category,
+			Amount: current.Amount, Description: current.Description, Date: current.Date,
+		}
+		got, err := json.Marshal(current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := json.Marshal(legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("canonical JSON changed for %s", kind)
 		}
 	}
 }

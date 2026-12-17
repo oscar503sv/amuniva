@@ -8,8 +8,6 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/transactions/internal/repository"
 )
 
-const MovementTransfer CategoryKind = "TRANSFER"
-
 func validateTransferFields(input CreateMovement, result *repository.NewMovement) error {
 	if input.Type != MovementTransfer {
 		if input.CounterAccountID != nil {
@@ -24,7 +22,7 @@ func validateTransferFields(input CreateMovement, result *repository.NewMovement
 		return ValidationError("counterAccountId")
 	}
 	result.CounterAccount = ParseID(*input.CounterAccountID)
-	if !result.CounterAccount.Valid {
+	if !result.CounterAccount.Valid || result.Account == result.CounterAccount {
 		return ValidationError("counterAccountId")
 	}
 	return nil
@@ -68,7 +66,8 @@ func validateTransferAccounts(from, to repository.TransferAccount) error {
 	if from.Status != "ACTIVE" || from.LedgerClass != "ASSET" {
 		return ValidationError("accountId")
 	}
-	if to.ID == from.ID || to.Status != "ACTIVE" || to.LedgerClass != "ASSET" || to.CurrencyCode != from.CurrencyCode {
+	// The composite foreign keys and SQLSTATE AM105 also enforce currency consistency.
+	if to.Status != "ACTIVE" || to.LedgerClass != "ASSET" || to.CurrencyCode != from.CurrencyCode {
 		return ValidationError("counterAccountId")
 	}
 	return nil

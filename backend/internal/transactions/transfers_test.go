@@ -20,14 +20,15 @@ func TestTransferValidation(t *testing.T) {
 		t.Fatalf("valid transfer: %v", err)
 	}
 	for _, variant := range []struct {
-		kind              CategoryKind
+		kind              MovementKind
 		counter, category *string
 		field             string
 	}{
 		{MovementTransfer, nil, nil, "counterAccountId"},
+		{MovementTransfer, new(string(source)), nil, "counterAccountId"},
 		{MovementTransfer, new(string("malformed")), nil, "counterAccountId"},
 		{MovementTransfer, new(string(destination)), new(string(source)), "categoryId"},
-		{CategoryIncome, new(string(destination)), nil, "counterAccountId"},
+		{MovementIncome, new(string(destination)), nil, "counterAccountId"},
 	} {
 		input.Type, input.CounterAccountID, input.CategoryID = variant.kind, variant.counter, variant.category
 		if _, err := validateCreate(input, 2); !errors.Is(err, ValidationError(variant.field)) {

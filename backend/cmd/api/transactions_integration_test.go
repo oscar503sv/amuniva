@@ -398,12 +398,12 @@ SELECT $1, 'GTQ', id, 'ASSET', 'Fixture', 'BANK' FROM account`, space)
 	if !errors.As(currencyErr, &constraint) || constraint.Code != "23503" || constraint.ConstraintName != "financial_accounts_ledger_account_fkey" {
 		t.Fatalf("expected cross-currency account to violate its ledger foreign key: %v", currencyErr)
 	}
-	for _, endpoints := range [][2]string{{foreign, bank}, {bank, foreign}, {missingID, bank}, {bank, missingID}, {foreign, foreign}} {
+	for _, endpoints := range [][2]string{{foreign, bank}, {bank, foreign}, {missingID, bank}, {bank, missingID}} {
 		uniform(create("transfer-denied", transfer(endpoints[0], endpoints[1], "1")))
 	}
 	uniform(send("POST", path(household), token, "transfer-denied", transfer(bank, cash, "1"), origin))
 	uniform(send("POST", path(otherSpace), token, "transfer-denied", transfer(bank, cash, "1"), origin))
-	for _, endpoints := range [][2]string{{cash, cash}, {liability, bank}, {bank, liability}} {
+	for _, endpoints := range [][2]string{{cash, cash}, {foreign, foreign}, {missingID, missingID}, {liability, bank}, {bank, liability}} {
 		check(create("invalid-transfer", transfer(endpoints[0], endpoints[1], "1")), 400, "VALIDATION_FAILED")
 	}
 	withCategory := strings.TrimSuffix(transfer(bank, cash, "1"), "}") + fmt.Sprintf(`,"categoryId":%q}`, incomeCategory)
@@ -520,7 +520,7 @@ WHERE space_id=$1 AND actor_user_id=$2 AND resource_type='FINANCIAL_TRANSACTION'
 	}
 	exec("UPDATE amuniva.space_memberships SET status='REMOVED', left_at=now() WHERE space_id=$1 AND user_id=$2", space, user)
 	svc := transactions.NewMovements(runtime, now)
-	_, err = svc.Create(t.Context(), stale, "revoked", transactions.CreateMovement{Type: transactions.CategoryIncome, AccountID: cash, Amount: "1", EffectiveDate: day})
+	_, err = svc.Create(t.Context(), stale, "revoked", transactions.CreateMovement{Type: transactions.MovementIncome, AccountID: cash, Amount: "1", EffectiveDate: day})
 	if !errors.Is(err, spaces.ErrSpaceNotFound) {
 		t.Fatalf("stale create: %v", err)
 	}
