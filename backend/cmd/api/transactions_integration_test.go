@@ -535,6 +535,8 @@ WHERE a.space_id=$1 AND a.system_key='EXPENSE'`, space).Scan(&total); err != nil
 
 	bankBeforePayment := balanceOf(bank)
 	payload := payment(bank, card, "2")
+	// The earlier bank-to-cash transfer used the same payer and amount.
+	check(create("transfer-to-cash", payload), 409, "IDEMPOTENCY_KEY_REUSED")
 	paymentResponse := create("card-payment", payload)
 	paid := read(paymentResponse, 201, space)
 	isPayment := func(item transactions.Movement) bool {
@@ -624,10 +626,16 @@ WHERE space_id=$1 AND actor_user_id=$2 AND resource_type='FINANCIAL_TRANSACTION'
 	if firstPayment.Code == 422 {
 		firstPayment, secondPayment = secondPayment, firstPayment
 	}
-	check(firstPayment, 201, "")
+	cashPayment := read(firstPayment, 201, space)
 	check(secondPayment, 422, "INSUFFICIENT_CASH")
 	if balanceOf(cash) != "0.00" || balanceOf(card) != "-1.34" || expenseTotal() != expensesAfterPurchase {
 		t.Fatal("concurrent payments must debit cash and reduce the card balance exactly once")
+	}
+
+	// Reversing the payment debits CASH, so it can restore funds even at zero.
+	read(reverse("payment-reverse-cash", cashPayment.ID), 201, space)
+	if balanceOf(cash) != "0.34" || balanceOf(card) != "-1.00" || expenseTotal() != expensesAfterPurchase {
+		t.Fatal("cash payment reversal must restore the payer and card balances without changing expenses")
 	}
 
 	actor, err := sessions.ValidateSession(t.Context(), token)

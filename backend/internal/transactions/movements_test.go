@@ -97,6 +97,7 @@ func TestCanonicalMovementCompatibility(t *testing.T) {
 		{MovementIncome, new(string(other)), nil, `{"Kind":"INCOME","Account":"` + account + `","Category":"` + other + `","Amount":1000,"Description":"Fixture","Date":"2026-12-16"}`},
 		{MovementExpense, new(string(other)), nil, `{"Kind":"EXPENSE","Account":"` + account + `","Category":"` + other + `","Amount":1000,"Description":"Fixture","Date":"2026-12-16"}`},
 		{MovementTransfer, nil, new(string(other)), `{"Kind":"TRANSFER","Account":"` + account + `","Category":null,"CounterAccount":"` + other + `","Amount":1000,"Description":"Fixture","Date":"2026-12-16"}`},
+		{MovementCardPayment, nil, new(string(other)), `{"Kind":"CARD_PAYMENT","Account":"` + account + `","Category":null,"CounterAccount":"` + other + `","Amount":1000,"Description":"Fixture","Date":"2026-12-16"}`},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			current, err := validateCreate(CreateMovement{
