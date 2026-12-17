@@ -8,10 +8,10 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
-type TransferAccount = dbgen.LockTransferAccountsRow
+type PairedAccount = dbgen.LockAccountPairRow
 
-func LockTransferAccounts(ctx context.Context, db DB, space spaces.AuthorizedSpace, source, destination pgtype.UUID) ([]TransferAccount, error) {
-	return dbgen.New(db).LockTransferAccounts(ctx, dbgen.LockTransferAccountsParams{
+func LockAccountPair(ctx context.Context, db DB, space spaces.AuthorizedSpace, source, destination pgtype.UUID) ([]PairedAccount, error) {
+	return dbgen.New(db).LockAccountPair(ctx, dbgen.LockAccountPairParams{
 		SpaceID: space.SpaceID(), SourceID: source, DestinationID: destination,
 	})
 }

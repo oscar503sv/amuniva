@@ -28,6 +28,7 @@ func TestTransferValidation(t *testing.T) {
 		{MovementTransfer, new(string(source)), nil, "counterAccountId"},
 		{MovementTransfer, new(string("malformed")), nil, "counterAccountId"},
 		{MovementTransfer, new(string(destination)), new(string(source)), "categoryId"},
+		{MovementCardPayment, nil, nil, "counterAccountId"},
 		{MovementIncome, new(string(destination)), nil, "counterAccountId"},
 	} {
 		input.Type, input.CounterAccountID, input.CategoryID = variant.kind, variant.counter, variant.category
@@ -36,9 +37,9 @@ func TestTransferValidation(t *testing.T) {
 		}
 	}
 
-	from := repository.TransferAccount{ID: ParseID(source), CurrencyCode: "USD", LedgerClass: "ASSET", Status: "ACTIVE"}
-	to := repository.TransferAccount{ID: ParseID(destination), CurrencyCode: "EUR", LedgerClass: "ASSET", Status: "ACTIVE"}
-	if err := validateTransferAccounts(from, to); !errors.Is(err, ValidationError("counterAccountId")) {
+	from := repository.PairedAccount{ID: ParseID(source), CurrencyCode: "USD", LedgerClass: "ASSET", Status: "ACTIVE"}
+	to := repository.PairedAccount{ID: ParseID(destination), CurrencyCode: "EUR", LedgerClass: "ASSET", Status: "ACTIVE"}
+	if err := validateAccountPair(MovementTransfer, from, to); !errors.Is(err, ValidationError("counterAccountId")) {
 		t.Fatalf("different currency: %v", err)
 	}
 }

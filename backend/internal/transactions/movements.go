@@ -50,18 +50,23 @@ type Movement struct {
 type MovementKind string
 
 const (
-	MovementIncome   MovementKind = "INCOME"
-	MovementExpense  MovementKind = "EXPENSE"
-	MovementTransfer MovementKind = "TRANSFER"
+	MovementIncome      MovementKind = "INCOME"
+	MovementExpense     MovementKind = "EXPENSE"
+	MovementTransfer    MovementKind = "TRANSFER"
+	MovementCardPayment MovementKind = "CARD_PAYMENT"
 )
 
 func (kind MovementKind) Valid() bool {
 	switch kind {
-	case MovementIncome, MovementExpense, MovementTransfer:
+	case MovementIncome, MovementExpense, MovementTransfer, MovementCardPayment:
 		return true
 	default:
 		return false
 	}
+}
+
+func (kind MovementKind) hasCounterAccount() bool {
+	return kind == MovementTransfer || kind == MovementCardPayment
 }
 
 type CreateMovement struct {
@@ -174,7 +179,7 @@ func validateCreate(input CreateMovement, exponent int) (repository.NewMovement,
 	if !result.Account.Valid {
 		return result, ValidationError("accountId")
 	}
-	if err := validateTransferFields(input, &result); err != nil {
+	if err := validateAccountPairFields(input, &result); err != nil {
 		return result, err
 	}
 	if input.CategoryID != nil {
@@ -242,8 +247,8 @@ func (s *Movements) Create(ctx context.Context, space spaces.AuthorizedSpace, ke
 				if err := validateNotFuture(input.EffectiveDate, today); err != nil {
 					return pgtype.UUID{}, err
 				}
-				if input.Type == MovementTransfer {
-					return recordTransfer(ctx, tx, space, validated)
+				if input.Type.hasCounterAccount() {
+					return recordPairedMovement(ctx, tx, space, validated)
 				}
 				allowed, err := repository.IsAccountAllowed(ctx, tx, space, validated.Account, validated.Kind)
 				if err != nil {
@@ -279,8 +284,8 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
 				}
-				if kind == MovementTransfer {
-					return reverseTransfer(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
+				if kind.hasCounterAccount() {
+					return reversePairedMovement(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
 				}
 				// Reversal requires the original account to stay active and to
 				// match the original movement kind: assets for income, assets or

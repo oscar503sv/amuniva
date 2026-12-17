@@ -1,7 +1,6 @@
 package transactions
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -9,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
@@ -24,7 +22,7 @@ func TestValidateCreate(t *testing.T) {
 		t.Fatalf("invalid canonical movement: %+v %v", got, err)
 	}
 	for _, tc := range []struct{ field, value string }{
-		{"type", "CARD_PAYMENT"}, {"type", "expense"}, {"accountId", strings.ToUpper(id)}, {"categoryId", ""},
+		{"type", "OPENING"}, {"type", "expense"}, {"accountId", strings.ToUpper(id)}, {"categoryId", ""},
 		{"amount", "0.00"}, {"amount", "-1"}, {"amount", "+1"}, {"amount", ".1"}, {"amount", "1."},
 		{"amount", "1e1"}, {"amount", "1.001"}, {"amount", "1000000000000.01"}, {"amount", " 1"},
 		{"effectiveDate", "1969-12-31"}, {"effectiveDate", "2026-2-01"}, {"effectiveDate", "2026-02-29"},
@@ -87,37 +85,39 @@ func TestPostingErrorMapping(t *testing.T) {
 	}
 }
 
-func TestCanonicalIncomeAndExpenseCompatibility(t *testing.T) {
+func TestCanonicalMovementCompatibility(t *testing.T) {
 	const account = "01980000-1234-7000-ab00-000000000000"
-	const category = "01980000-1234-7000-ab00-000000000001"
-	for _, kind := range []MovementKind{MovementIncome, MovementExpense} {
-		current, err := validateCreate(CreateMovement{
-			Type: kind, AccountID: account, CategoryID: new(string(category)),
-			Amount: "10.00", EffectiveDate: "2026-12-16", Description: new(string("Fixture")),
-		}, 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		legacy := struct {
-			Kind              string
-			Account, Category pgtype.UUID
-			Amount            int64
-			Description       pgtype.Text
-			Date              pgtype.Date
-		}{
-			Kind: string(kind), Account: current.Account, Category: current.Category,
-			Amount: current.Amount, Description: current.Description, Date: current.Date,
-		}
-		got, err := json.Marshal(current)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, err := json.Marshal(legacy)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, want) {
-			t.Fatalf("canonical JSON changed for %s", kind)
-		}
+	const other = "01980000-1234-7000-ab00-000000000001"
+	const space = "01980000-1234-7000-ab00-000000000002"
+	for _, tc := range []struct {
+		kind              MovementKind
+		category, counter *string
+		requestJSON       string
+	}{
+		{MovementIncome, new(string(other)), nil, `{"Kind":"INCOME","Account":"` + account + `","Category":"` + other + `","Amount":1000,"Description":"Fixture","Date":"2026-12-16"}`},
+		{MovementExpense, new(string(other)), nil, `{"Kind":"EXPENSE","Account":"` + account + `","Category":"` + other + `","Amount":1000,"Description":"Fixture","Date":"2026-12-16"}`},
+		{MovementTransfer, nil, new(string(other)), `{"Kind":"TRANSFER","Account":"` + account + `","Category":null,"CounterAccount":"` + other + `","Amount":1000,"Description":"Fixture","Date":"2026-12-16"}`},
+		{MovementCardPayment, nil, new(string(other)), `{"Kind":"CARD_PAYMENT","Account":"` + account + `","Category":null,"CounterAccount":"` + other + `","Amount":1000,"Description":"Fixture","Date":"2026-12-16"}`},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			current, err := validateCreate(CreateMovement{
+				Type: tc.kind, AccountID: account, CategoryID: tc.category, CounterAccountID: tc.counter,
+				Amount: "10.00", EffectiveDate: "2026-12-16", Description: new(string("Fixture")),
+			}, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(struct {
+				Space   string
+				Request any
+			}{Space: space, Request: current})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := `{"Space":"` + space + `","Request":` + tc.requestJSON + `}`
+			if string(got) != want {
+				t.Fatalf("canonical JSON changed: got %s, want %s", got, want)
+			}
+		})
 	}
 }

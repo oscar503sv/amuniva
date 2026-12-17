@@ -284,8 +284,8 @@ func (q *Queries) ListTransactionCategoriesBySpace(ctx context.Context, arg List
 	return items, nil
 }
 
-const lockTransferAccounts = `-- name: LockTransferAccounts :many
-SELECT id, currency_code, ledger_class, status
+const lockAccountPair = `-- name: LockAccountPair :many
+SELECT id, currency_code, ledger_class, status, kind
 FROM amuniva.financial_accounts
 WHERE space_id = $1::uuid
   AND id IN ($2::uuid, $3::uuid)
@@ -293,33 +293,35 @@ ORDER BY id
 FOR SHARE
 `
 
-type LockTransferAccountsParams struct {
+type LockAccountPairParams struct {
 	SpaceID       pgtype.UUID
 	SourceID      pgtype.UUID
 	DestinationID pgtype.UUID
 }
 
-type LockTransferAccountsRow struct {
+type LockAccountPairRow struct {
 	ID           pgtype.UUID
 	CurrencyCode string
 	LedgerClass  string
 	Status       string
+	Kind         string
 }
 
-func (q *Queries) LockTransferAccounts(ctx context.Context, arg LockTransferAccountsParams) ([]LockTransferAccountsRow, error) {
-	rows, err := q.db.Query(ctx, lockTransferAccounts, arg.SpaceID, arg.SourceID, arg.DestinationID)
+func (q *Queries) LockAccountPair(ctx context.Context, arg LockAccountPairParams) ([]LockAccountPairRow, error) {
+	rows, err := q.db.Query(ctx, lockAccountPair, arg.SpaceID, arg.SourceID, arg.DestinationID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []LockTransferAccountsRow
+	var items []LockAccountPairRow
 	for rows.Next() {
-		var i LockTransferAccountsRow
+		var i LockAccountPairRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.CurrencyCode,
 			&i.LedgerClass,
 			&i.Status,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
