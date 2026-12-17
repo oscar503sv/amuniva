@@ -25,9 +25,11 @@ func CurrencyExponent(ctx context.Context, db DB, currency string) (int, error) 
 	return int(units), err
 }
 
+// Omit an absent counter account to preserve the canonical JSON of existing requests.
 type NewMovement struct {
 	Kind              string
 	Account, Category pgtype.UUID
+	CounterAccount    pgtype.UUID `json:",omitzero"`
 	Amount            int64
 	Description       pgtype.Text
 	Date              pgtype.Date
@@ -36,7 +38,7 @@ type NewMovement struct {
 func RecordMovement(ctx context.Context, db DB, space spaces.AuthorizedSpace, input NewMovement) (pgtype.UUID, error) {
 	row, err := dbgen.New(db).RecordFinancialTransaction(ctx, dbgen.RecordFinancialTransactionParams{
 		SpaceID: space.SpaceID(), ActorUserID: space.ActorUserID(), Kind: input.Kind,
-		PrimaryAccountID: input.Account, CategoryPublicID: input.Category, AmountMinor: input.Amount,
+		PrimaryAccountID: input.Account, OtherAccountID: input.CounterAccount, CategoryPublicID: input.Category, AmountMinor: input.Amount,
 		Description: input.Description, EffectiveDate: input.Date,
 	})
 	return row.TransactionPublicID, err

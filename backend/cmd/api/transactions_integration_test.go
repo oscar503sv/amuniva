@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger"
@@ -150,7 +151,7 @@ func TestFinancialTransactions(t *testing.T) {
 			w := create(kind+movementKind, payload)
 			item := read(w, 201, space)
 			chronological = append(chronological, item.ID)
-			if item.Type != movementKind || item.Amount != amount || item.AccountID != account || item.CategoryID == nil || *item.CategoryID != cat ||
+			if item.CounterAccountID != nil || item.Type != movementKind || item.Amount != amount || item.AccountID != account || item.CategoryID == nil || *item.CategoryID != cat ||
 				item.Currency != "USD" || item.EffectiveDate != day || item.Description == nil || *item.Description != "Café privado" ||
 				item.ReversalOf != nil || item.ReversedBy != nil || item.CreatedAt.IsZero() {
 				t.Fatal("incorrect movement projection")
@@ -380,6 +381,135 @@ func TestFinancialTransactions(t *testing.T) {
 	check(send("POST", base, "", "denied", cashIncomeBody, origin), 401, "UNAUTHENTICATED")
 	check(send("POST", base, token, "denied", cashIncomeBody, "https://other.example.test"), 403, "FORBIDDEN_ORIGIN")
 	check(send("POST", base+"/"+cashIncome.ID+"/reversal", token, "denied", "", "https://other.example.test"), 403, "FORBIDDEN_ORIGIN")
+	transfer := func(from, to, amount string) string {
+		return fmt.Sprintf(`{"type":"TRANSFER","accountId":%q,"counterAccountId":%q,"amount":%q,"effectiveDate":%q}`, from, to, amount, day)
+	}
+	bank, otherAsset := accounts["BANK"], accounts["OTHER_ASSET"]
+	// The schema rejects a second currency in the same space. The service's
+	// explicit mismatch check is also covered with synthetic rows in unit tests.
+	_, currencyErr := migrator.Exec(t.Context(), `
+WITH account AS (
+  INSERT INTO amuniva.ledger_accounts(space_id, currency_code, name, class)
+  VALUES ($1, 'USD', 'Fixture', 'ASSET') RETURNING id
+)
+INSERT INTO amuniva.financial_accounts(space_id, currency_code, ledger_account_id, ledger_class, name, kind)
+SELECT $1, 'GTQ', id, 'ASSET', 'Fixture', 'BANK' FROM account`, space)
+	var constraint *pgconn.PgError
+	if !errors.As(currencyErr, &constraint) || constraint.Code != "23503" || constraint.ConstraintName != "financial_accounts_ledger_account_fkey" {
+		t.Fatalf("expected cross-currency account to violate its ledger foreign key: %v", currencyErr)
+	}
+	for _, endpoints := range [][2]string{{foreign, bank}, {bank, foreign}, {missingID, bank}, {bank, missingID}} {
+		uniform(create("transfer-denied", transfer(endpoints[0], endpoints[1], "1")))
+	}
+	uniform(send("POST", path(household), token, "transfer-denied", transfer(bank, cash, "1"), origin))
+	uniform(send("POST", path(otherSpace), token, "transfer-denied", transfer(bank, cash, "1"), origin))
+	for _, endpoints := range [][2]string{{cash, cash}, {foreign, foreign}, {missingID, missingID}, {liability, bank}, {bank, liability}} {
+		check(create("invalid-transfer", transfer(endpoints[0], endpoints[1], "1")), 400, "VALIDATION_FAILED")
+	}
+	withCategory := strings.TrimSuffix(transfer(bank, cash, "1"), "}") + fmt.Sprintf(`,"categoryId":%q}`, incomeCategory)
+	check(create("transfer-category", withCategory), 400, "VALIDATION_FAILED")
+	check(create("transfer-no-cash", transfer(cash, bank, "2")), 422, "INSUFFICIENT_CASH")
+
+	balanceOf := func(id string) string {
+		t.Helper()
+		w := send("GET", "/api/v1/spaces/"+space+"/accounts/"+id, token, "", "", origin)
+		check(w, 200, "")
+		var account ledger.Account
+		if err := json.Unmarshal(w.Body.Bytes(), &account); err != nil {
+			t.Fatal(err)
+		}
+		return account.Balance
+	}
+	bankBefore := balanceOf(bank)
+	w := create("transfer-to-cash", transfer(bank, cash, "2"))
+	posted := read(w, 201, space)
+	if posted.Type != "TRANSFER" || posted.AccountID != bank || posted.CounterAccountID == nil ||
+		*posted.CounterAccountID != cash || posted.CategoryID != nil || posted.Currency != "USD" || posted.Amount != "2.00" {
+		t.Fatal("incorrect transfer projection")
+	}
+	if balanceOf(cash) != "3.34" || balanceOf(bank) != "10.32" {
+		t.Fatal("incorrect transfer balances")
+	}
+	if got := read(detail(posted.ID), 200, space); got.CounterAccountID == nil || *got.CounterAccountID != cash {
+		t.Fatal("detail omitted destination")
+	}
+	list := send("GET", base, token, "", "", origin)
+	check(list, 200, "")
+	var transferPage struct{ Transactions []transactions.Movement }
+	if err := json.Unmarshal(list.Body.Bytes(), &transferPage); err != nil || !slices.ContainsFunc(transferPage.Transactions, func(item transactions.Movement) bool {
+		return item.ID == posted.ID && item.CounterAccountID != nil && *item.CounterAccountID == cash
+	}) {
+		t.Fatal("history omitted transfer destination")
+	}
+	var postings, expectedPostings int
+	if err := runtime.QueryRow(t.Context(), `
+SELECT count(*), count(*) FILTER (WHERE a.class='ASSET' AND p.currency_code='USD'
+  AND ((f.id=$2 AND p.credit_minor=200 AND p.debit_minor=0)
+    OR (f.id=$3 AND p.debit_minor=200 AND p.credit_minor=0)))
+FROM amuniva.financial_transactions m
+JOIN amuniva.journal_postings p ON p.journal_entry_id=m.journal_entry_id
+JOIN amuniva.ledger_accounts a ON a.id=p.ledger_account_id
+LEFT JOIN amuniva.financial_accounts f ON f.ledger_account_id=a.id
+WHERE m.public_id=$1`, posted.ID, bank, cash).Scan(&postings, &expectedPostings); err != nil {
+		t.Fatal(err)
+	}
+	if postings != 2 || expectedPostings != 2 {
+		t.Fatal("transfer journal must credit source and debit destination without system postings")
+	}
+	if replay := create("transfer-to-cash", transfer(bank, cash, "02.00")); replay.Code != 201 || replay.Body.String() != w.Body.String() {
+		t.Fatal("transfer replay differs")
+	}
+	check(create("transfer-to-cash", transfer(bank, otherAsset, "2")), 409, "IDEMPOTENCY_KEY_REUSED")
+
+	for _, id := range []string{bank, cash} {
+		exec("UPDATE amuniva.financial_accounts SET status='ARCHIVED' WHERE id=$1", id)
+		check(create("archived-transfer", transfer(bank, cash, "1")), 400, "VALIDATION_FAILED")
+		check(reverse("reverse-transfer", posted.ID), 400, "VALIDATION_FAILED")
+		exec("UPDATE amuniva.financial_accounts SET status='ACTIVE' WHERE id=$1", id)
+	}
+	spent := read(create("transfer-from-cash", transfer(cash, otherAsset, "2.50")), 201, space)
+	check(reverse("reverse-transfer", posted.ID), 422, "INSUFFICIENT_CASH")
+	read(reverse("restore-cash", spent.ID), 201, space)
+	undo := read(reverse("reverse-transfer", posted.ID), 201, space)
+	if undo.Type != "REVERSAL" || undo.ReversalOf == nil || *undo.ReversalOf != posted.ID ||
+		undo.AccountID != bank || undo.CounterAccountID == nil || *undo.CounterAccountID != cash ||
+		balanceOf(cash) != "1.34" || balanceOf(bank) != bankBefore {
+		t.Fatal("transfer reversal did not restore both balances and preserve account references")
+	}
+	check(reverse("reverse-transfer-twice", posted.ID), 409, "ALREADY_REVERSED")
+	if replay := read(reverse("reverse-transfer", posted.ID), 201, space); replay.ID != undo.ID {
+		t.Fatal("idempotent reversal created another transfer reversal")
+	}
+	var transferAudits int
+	if err := runtime.QueryRow(t.Context(), `
+SELECT count(*) FROM amuniva.audit_events
+WHERE space_id=$1 AND actor_user_id=$2 AND resource_type='FINANCIAL_TRANSACTION'
+  AND ((resource_id=$3 AND action='FINANCIAL_TRANSACTION_RECORDED')
+    OR (resource_id=$4 AND action='FINANCIAL_TRANSACTION_REVERSED'))`,
+		space, user, posted.ID, undo.ID).Scan(&transferAudits); err != nil {
+		t.Fatal(err)
+	}
+	if transferAudits != 2 {
+		t.Fatal("expected exactly one audit event for the transfer and one for its reversal")
+	}
+	uniform(send("POST", path(otherSpace)+"/"+posted.ID+"/reversal", otherToken, "transfer-denied", "", origin))
+
+	ready := make(chan struct{})
+	raceResults := make(chan *httptest.ResponseRecorder, 2)
+	for _, key := range []string{"transfer-race-1", "transfer-race-2"} {
+		go func() { <-ready; raceResults <- create(key, transfer(cash, bank, "1")) }()
+	}
+	close(ready)
+	firstTransfer, secondTransfer := <-raceResults, <-raceResults
+	if firstTransfer.Code == 422 {
+		firstTransfer, secondTransfer = secondTransfer, firstTransfer
+	}
+	check(firstTransfer, 201, "")
+	check(secondTransfer, 422, "INSUFFICIENT_CASH")
+	if balanceOf(cash) != "0.34" {
+		t.Fatal("concurrent transfers debited CASH an incorrect amount")
+	}
+
 	actor, err := sessions.ValidateSession(t.Context(), token)
 	if err != nil {
 		t.Fatal(err)
@@ -390,7 +520,7 @@ func TestFinancialTransactions(t *testing.T) {
 	}
 	exec("UPDATE amuniva.space_memberships SET status='REMOVED', left_at=now() WHERE space_id=$1 AND user_id=$2", space, user)
 	svc := transactions.NewMovements(runtime, now)
-	_, err = svc.Create(t.Context(), stale, "revoked", transactions.CreateMovement{Type: transactions.CategoryIncome, AccountID: cash, Amount: "1", EffectiveDate: day})
+	_, err = svc.Create(t.Context(), stale, "revoked", transactions.CreateMovement{Type: transactions.MovementIncome, AccountID: cash, Amount: "1", EffectiveDate: day})
 	if !errors.Is(err, spaces.ErrSpaceNotFound) {
 		t.Fatalf("stale create: %v", err)
 	}
