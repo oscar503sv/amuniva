@@ -147,6 +147,7 @@ fi
 chmod -h 444 "$resend_secret"
 if [ ! -s "$resend_secret" ]; then
   echo "Para habilitar el envío real, guarda una clave de Resend con permiso Sending access en $resend_secret:"
-  echo "  printf '%s' 're_...' | install -m 0444 /dev/stdin $resend_secret"
+  echo "  read -rs RESEND_KEY && printf '%s' \"\$RESEND_KEY\" | install -m 0444 /dev/stdin $resend_secret && unset RESEND_KEY"
+  echo "Pega la clave y pulsa Enter; no se muestra ni queda en el historial."
 fi
 echo "Archivos de secretos de Compose preparados."

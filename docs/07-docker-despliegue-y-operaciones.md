@@ -136,10 +136,11 @@ seguir enlaces simbólicos. Para habilitar Resend en Compose, guarda la clave en
 ese archivo con el mismo modo:
 
 ```bash
-printf '%s' 're_...' | install -m 0444 /dev/stdin .env.secrets/resend_api_key
+read -rs RESEND_KEY && printf '%s' "$RESEND_KEY" | install -m 0444 /dev/stdin .env.secrets/resend_api_key && unset RESEND_KEY
 ```
 
-El driver `log` ignora el contenido del archivo.
+Pega la clave y pulsa Enter; no se muestra ni queda en el historial. El
+driver `log` ignora el contenido del archivo.
 
 Los rechazos permanentes del proveedor se registran en WARN con el tipo e ID
 del evento y la razón `send_permanent`. El worker confirma y descarta ese envío.
