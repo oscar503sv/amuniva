@@ -76,13 +76,6 @@ ORDER BY kind, id;
 -- name: ArchiveTransactionCategory :execrows
 UPDATE amuniva.transaction_categories SET active = false WHERE public_id = $1 AND space_id = $2 AND active;
 
--- name: IsTransactionAssetAccount :one
-SELECT EXISTS (
-    SELECT 1 FROM amuniva.financial_accounts
-    WHERE id = sqlc.arg(account_id) AND space_id = sqlc.arg(space_id)
-      AND ledger_class = 'ASSET' AND status = 'ACTIVE'
-);
-
 -- name: IsTransactionAccountAllowed :one
 -- Los ingresos solo admiten activos; los gastos admiten activos y pasivos
 -- (compras con tarjeta u otros pasivos). La cuenta debe estar activa.

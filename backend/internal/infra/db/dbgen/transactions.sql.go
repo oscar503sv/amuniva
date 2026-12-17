@@ -140,26 +140,6 @@ func (q *Queries) IsTransactionAccountAllowed(ctx context.Context, arg IsTransac
 	return exists, err
 }
 
-const isTransactionAssetAccount = `-- name: IsTransactionAssetAccount :one
-SELECT EXISTS (
-    SELECT 1 FROM amuniva.financial_accounts
-    WHERE id = $1 AND space_id = $2
-      AND ledger_class = 'ASSET' AND status = 'ACTIVE'
-)
-`
-
-type IsTransactionAssetAccountParams struct {
-	AccountID pgtype.UUID
-	SpaceID   pgtype.UUID
-}
-
-func (q *Queries) IsTransactionAssetAccount(ctx context.Context, arg IsTransactionAssetAccountParams) (bool, error) {
-	row := q.db.QueryRow(ctx, isTransactionAssetAccount, arg.AccountID, arg.SpaceID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const listFinancialTransactionsBySpace = `-- name: ListFinancialTransactionsBySpace :many
 SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,

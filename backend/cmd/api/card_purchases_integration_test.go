@@ -343,6 +343,61 @@ func TestCreditCardPurchases(t *testing.T) {
 		t.Fatal("reversal after restoring active state failed")
 	}
 
+	// An expense on another liability type (OTHER_LIABILITY) follows the same rule: the
+	// liability balance rises by the exact amount, the expense is recorded once and
+	// the posting is balanced; its reversal restores both balances.
+	liabilityPayload := body("EXPENSE", liability, "25.00", expenseCategory, "Seguro")
+	liabilityPurchase := read(create(space, token, "liability-purchase", liabilityPayload), 201, space)
+	if liabilityPurchase.Type != "EXPENSE" || liabilityPurchase.AccountID != liability ||
+		liabilityPurchase.Amount != "25.00" || liabilityPurchase.CategoryID == nil ||
+		*liabilityPurchase.CategoryID != expenseCategory || liabilityPurchase.Description == nil ||
+		*liabilityPurchase.Description != "Seguro" {
+		t.Fatal("incorrect other-liability purchase projection")
+	}
+	if got := balanceOf(liability); got != "25.00" {
+		t.Fatalf("other-liability balance after purchase = %q", got)
+	}
+	entries, postings, expenseDebit, cardCredit, expenseCredit, cardDebit, amountMinor = ledgerTotals(liabilityPurchase.ID)
+	if entries != 1 || postings != 2 || expenseDebit != 2500 || cardCredit != 2500 ||
+		expenseCredit != 0 || cardDebit != 0 || amountMinor != 2500 {
+		t.Fatalf("unexpected other-liability postings: %d %d %d %d %d %d %d",
+			entries, postings, expenseDebit, cardCredit, expenseCredit, cardDebit, amountMinor)
+	}
+	assertBalanced(liabilityPurchase.ID)
+	if got := ledgerBalance("EXPENSE"); got != 4500 {
+		t.Fatalf("expense ledger balance after other-liability purchase = %d", got)
+	}
+	if err := runtime.QueryRow(t.Context(), `
+    SELECT count(*)::bigint FROM amuniva.financial_transactions m
+    JOIN amuniva.journal_postings p ON p.journal_entry_id=m.journal_entry_id
+    JOIN amuniva.ledger_accounts a ON a.id=p.ledger_account_id
+    WHERE m.space_id=$1 AND m.public_id=$2 AND m.category_id=(SELECT id FROM amuniva.transaction_categories WHERE public_id=$3)
+      AND a.system_key='EXPENSE' AND p.debit_minor=2500`, space, liabilityPurchase.ID, expenseCategory).Scan(&categorized); err != nil {
+		t.Fatal(err)
+	}
+	if categorized != 1 {
+		t.Fatalf("other-liability category expense postings = %d", categorized)
+	}
+	liabilityReversal := read(reverse(space, token, "liability-reverse", liabilityPurchase.ID), 201, space)
+	if liabilityReversal.Type != "REVERSAL" || liabilityReversal.AccountID != liability ||
+		liabilityReversal.Amount != "25.00" || liabilityReversal.CategoryID != nil ||
+		liabilityReversal.Description != nil || liabilityReversal.ReversalOf == nil ||
+		*liabilityReversal.ReversalOf != liabilityPurchase.ID {
+		t.Fatal("incorrect other-liability reversal projection")
+	}
+	assertBalanced(liabilityReversal.ID)
+	if got := balanceOf(liability); got != "0.00" {
+		t.Fatalf("other-liability balance after reversal = %q", got)
+	}
+	if got := ledgerBalance("EXPENSE"); got != 2000 {
+		t.Fatalf("expense ledger balance after other-liability reversal = %d", got)
+	}
+	liabilityOriginal := read(send("GET", base+"/"+liabilityPurchase.ID, token, "", "", origin), 200, space)
+	if liabilityOriginal.ReversedBy == nil || *liabilityOriginal.ReversedBy != liabilityReversal.ID ||
+		liabilityOriginal.CategoryID == nil || *liabilityOriginal.CategoryID != expenseCategory {
+		t.Fatal("original other-liability purchase lost reversal linkage or category")
+	}
+
 	// Other users' accounts, other spaces and households return uniform 404s.
 	missing := send("GET", base+"/"+missingID, token, "", "", origin)
 	check(missing, 404, "NOT_FOUND")
@@ -390,7 +445,7 @@ func TestCreditCardPurchases(t *testing.T) {
 		space, user).Scan(&movements, &audits, &records); err != nil {
 		t.Fatal(err)
 	}
-	if movements != 5 || audits != 5 || records != 0 {
+	if movements != 7 || audits != 7 || records != 0 {
 		t.Fatalf("persisted counts: movements %d audits %d failed reservations %d", movements, audits, records)
 	}
 }
