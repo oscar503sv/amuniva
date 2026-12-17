@@ -113,6 +113,33 @@ func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg Get
 	return i, err
 }
 
+const isTransactionAccountAllowed = `-- name: IsTransactionAccountAllowed :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.financial_accounts
+    WHERE id = $1 AND space_id = $2
+      AND status = 'ACTIVE'
+      AND (
+          ($3::text = 'INCOME' AND ledger_class = 'ASSET')
+          OR ($3::text = 'EXPENSE' AND ledger_class IN ('ASSET', 'LIABILITY'))
+      )
+)
+`
+
+type IsTransactionAccountAllowedParams struct {
+	AccountID pgtype.UUID
+	SpaceID   pgtype.UUID
+	Kind      string
+}
+
+// Los ingresos solo admiten activos; los gastos admiten activos y pasivos
+// (compras con tarjeta u otros pasivos). La cuenta debe estar activa.
+func (q *Queries) IsTransactionAccountAllowed(ctx context.Context, arg IsTransactionAccountAllowedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isTransactionAccountAllowed, arg.AccountID, arg.SpaceID, arg.Kind)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const isTransactionAssetAccount = `-- name: IsTransactionAssetAccount :one
 SELECT EXISTS (
     SELECT 1 FROM amuniva.financial_accounts

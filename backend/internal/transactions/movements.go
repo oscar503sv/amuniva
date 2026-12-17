@@ -220,7 +220,7 @@ func (s *Movements) Create(ctx context.Context, space spaces.AuthorizedSpace, ke
 				if err := validateNotFuture(input.EffectiveDate, today); err != nil {
 					return pgtype.UUID{}, err
 				}
-				allowed, err := repository.IsAssetAccount(ctx, tx, space, validated.Account)
+				allowed, err := repository.IsAccountAllowed(ctx, tx, space, validated.Account, validated.Kind)
 				if err != nil {
 					return pgtype.UUID{}, err
 				}
@@ -253,9 +253,11 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
 				}
-				// Reversal currently requires an active asset account. AMU-109
-				// will decide whether archived accounts can be reversed.
-				allowed, err := repository.IsAssetAccount(ctx, tx, space, original.PrimaryAccountID)
+				// Reversal requires the original account to stay active and to
+				// match the original movement kind: assets for income, assets or
+				// liabilities for expenses (including credit card purchases).
+				// AMU-109 will decide whether archived accounts can be reversed.
+				allowed, err := repository.IsAccountAllowed(ctx, tx, space, original.PrimaryAccountID, original.Kind)
 				if err != nil {
 					return pgtype.UUID{}, err
 				}

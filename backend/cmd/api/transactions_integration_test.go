@@ -273,12 +273,18 @@ func TestFinancialTransactions(t *testing.T) {
 			t.Fatal("category rejection reveals existence")
 		}
 	}
-	for _, account := range []string{liability, foreign, missingID} {
+	for _, account := range []string{foreign, missingID} {
 		w := create("bad-account", body("EXPENSE", account, "1", day, ""))
 		check(w, 400, "VALIDATION_FAILED")
 		if w.Body.String() != create("bad-account", body("EXPENSE", missingID, "1", day, "")).Body.String() {
 			t.Fatal("account rejection reveals existence")
 		}
+	}
+	// INCOME is still rejected for liabilities, uniformly with an unknown account.
+	incomeOnLiability := create("income-liability", body("INCOME", liability, "1", day, ""))
+	check(incomeOnLiability, 400, "VALIDATION_FAILED")
+	if incomeOnLiability.Body.String() != create("income-liability", body("INCOME", missingID, "1", day, "")).Body.String() {
+		t.Fatal("liability income rejection reveals existence")
 	}
 	var records, reversals, invalidAudit int
 	if err := runtime.QueryRow(t.Context(), `SELECT

@@ -82,3 +82,16 @@ SELECT EXISTS (
     WHERE id = sqlc.arg(account_id) AND space_id = sqlc.arg(space_id)
       AND ledger_class = 'ASSET' AND status = 'ACTIVE'
 );
+
+-- name: IsTransactionAccountAllowed :one
+-- Los ingresos solo admiten activos; los gastos admiten activos y pasivos
+-- (compras con tarjeta u otros pasivos). La cuenta debe estar activa.
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.financial_accounts
+    WHERE id = sqlc.arg(account_id) AND space_id = sqlc.arg(space_id)
+      AND status = 'ACTIVE'
+      AND (
+          (sqlc.arg(kind)::text = 'INCOME' AND ledger_class = 'ASSET')
+          OR (sqlc.arg(kind)::text = 'EXPENSE' AND ledger_class IN ('ASSET', 'LIABILITY'))
+      )
+);
