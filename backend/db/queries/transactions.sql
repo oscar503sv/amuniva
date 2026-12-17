@@ -88,3 +88,11 @@ SELECT EXISTS (
           OR (sqlc.arg(kind)::text = 'EXPENSE' AND ledger_class IN ('ASSET', 'LIABILITY'))
       )
 );
+
+-- name: LockTransferAccounts :many
+SELECT id, currency_code, ledger_class, status
+FROM amuniva.financial_accounts
+WHERE space_id = sqlc.arg(space_id)::uuid
+  AND id IN (sqlc.arg(source_id)::uuid, sqlc.arg(destination_id)::uuid)
+ORDER BY id
+FOR SHARE;

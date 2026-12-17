@@ -21,7 +21,7 @@ func TestValidateCreate(t *testing.T) {
 		t.Fatalf("invalid canonical movement: %+v %v", got, err)
 	}
 	for _, tc := range []struct{ field, value string }{
-		{"type", "TRANSFER"}, {"type", "expense"}, {"accountId", strings.ToUpper(id)}, {"categoryId", ""},
+		{"type", "CARD_PAYMENT"}, {"type", "expense"}, {"accountId", strings.ToUpper(id)}, {"categoryId", ""},
 		{"amount", "0.00"}, {"amount", "-1"}, {"amount", "+1"}, {"amount", ".1"}, {"amount", "1."},
 		{"amount", "1e1"}, {"amount", "1.001"}, {"amount", "1000000000000.01"}, {"amount", " 1"},
 		{"effectiveDate", "1969-12-31"}, {"effectiveDate", "2026-2-01"}, {"effectiveDate", "2026-02-29"},

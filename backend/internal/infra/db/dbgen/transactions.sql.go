@@ -284,6 +284,53 @@ func (q *Queries) ListTransactionCategoriesBySpace(ctx context.Context, arg List
 	return items, nil
 }
 
+const lockTransferAccounts = `-- name: LockTransferAccounts :many
+SELECT id, currency_code, ledger_class, status
+FROM amuniva.financial_accounts
+WHERE space_id = $1::uuid
+  AND id IN ($2::uuid, $3::uuid)
+ORDER BY id
+FOR SHARE
+`
+
+type LockTransferAccountsParams struct {
+	SpaceID       pgtype.UUID
+	SourceID      pgtype.UUID
+	DestinationID pgtype.UUID
+}
+
+type LockTransferAccountsRow struct {
+	ID           pgtype.UUID
+	CurrencyCode string
+	LedgerClass  string
+	Status       string
+}
+
+func (q *Queries) LockTransferAccounts(ctx context.Context, arg LockTransferAccountsParams) ([]LockTransferAccountsRow, error) {
+	rows, err := q.db.Query(ctx, lockTransferAccounts, arg.SpaceID, arg.SourceID, arg.DestinationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockTransferAccountsRow
+	for rows.Next() {
+		var i LockTransferAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CurrencyCode,
+			&i.LedgerClass,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordFinancialTransaction = `-- name: RecordFinancialTransaction :one
 SELECT transaction_public_id::uuid, journal_entry_public_id::uuid
 FROM amuniva.record_financial_transaction(

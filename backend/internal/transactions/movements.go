@@ -33,26 +33,28 @@ type ValidationError string
 func (e ValidationError) Error() string { return "invalid transaction field: " + string(e) }
 
 type Movement struct {
-	ID            string    `json:"id"`
-	Type          string    `json:"type"`
-	AccountID     string    `json:"accountId"`
-	CategoryID    *string   `json:"categoryId"`
-	Amount        string    `json:"amount"`
-	Currency      string    `json:"currency"`
-	EffectiveDate string    `json:"effectiveDate"`
-	Description   *string   `json:"description"`
-	ReversalOf    *string   `json:"reversalOf"`
-	ReversedBy    *string   `json:"reversedBy"`
-	CreatedAt     time.Time `json:"createdAt"`
+	ID               string    `json:"id"`
+	Type             string    `json:"type"`
+	AccountID        string    `json:"accountId"`
+	CounterAccountID *string   `json:"counterAccountId"`
+	CategoryID       *string   `json:"categoryId"`
+	Amount           string    `json:"amount"`
+	Currency         string    `json:"currency"`
+	EffectiveDate    string    `json:"effectiveDate"`
+	Description      *string   `json:"description"`
+	ReversalOf       *string   `json:"reversalOf"`
+	ReversedBy       *string   `json:"reversedBy"`
+	CreatedAt        time.Time `json:"createdAt"`
 }
 
 type CreateMovement struct {
-	Type          CategoryKind `json:"type"`
-	AccountID     string       `json:"accountId"`
-	CategoryID    *string      `json:"categoryId"`
-	Amount        string       `json:"amount"`
-	EffectiveDate string       `json:"effectiveDate"`
-	Description   *string      `json:"description"`
+	Type             CategoryKind `json:"type"`
+	AccountID        string       `json:"accountId"`
+	CounterAccountID *string      `json:"counterAccountId"`
+	CategoryID       *string      `json:"categoryId"`
+	Amount           string       `json:"amount"`
+	EffectiveDate    string       `json:"effectiveDate"`
+	Description      *string      `json:"description"`
 }
 
 type MovementDB interface {
@@ -92,7 +94,7 @@ func movement(row repository.MovementRow) Movement {
 	}
 	return Movement{
 		ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
-		CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
+		CounterAccountID: optionalID(row.OtherAccountID), CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
 		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
 		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
 		ReversedBy: optionalID(row.ReversedByPublicID), CreatedAt: row.CreatedAt.Time.UTC(),
@@ -147,13 +149,16 @@ func getMovement(ctx context.Context, db repository.DB, space spaces.AuthorizedS
 
 func validateCreate(input CreateMovement, exponent int) (repository.NewMovement, error) {
 	var result repository.NewMovement
-	if !input.Type.Valid() {
+	if !input.Type.Valid() && input.Type != MovementTransfer {
 		return result, ValidationError("type")
 	}
 	result.Kind = string(input.Type)
 	result.Account = ParseID(input.AccountID)
 	if !result.Account.Valid {
 		return result, ValidationError("accountId")
+	}
+	if err := validateTransferFields(input, &result); err != nil {
+		return result, err
 	}
 	if input.CategoryID != nil {
 		result.Category = ParseID(*input.CategoryID)
@@ -220,6 +225,9 @@ func (s *Movements) Create(ctx context.Context, space spaces.AuthorizedSpace, ke
 				if err := validateNotFuture(input.EffectiveDate, today); err != nil {
 					return pgtype.UUID{}, err
 				}
+				if input.Type == MovementTransfer {
+					return recordTransfer(ctx, tx, space, validated)
+				}
 				allowed, err := repository.IsAccountAllowed(ctx, tx, space, validated.Account, validated.Kind)
 				if err != nil {
 					return pgtype.UUID{}, err
@@ -247,11 +255,14 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				return writeCommand{}, err
 			}
 			return writeCommand{canonical: id.String(), run: func() (pgtype.UUID, error) {
-				if !CategoryKind(original.Kind).Valid() {
+				if !CategoryKind(original.Kind).Valid() && original.Kind != string(MovementTransfer) {
 					return pgtype.UUID{}, ErrNotReversible
 				}
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
+				}
+				if original.Kind == string(MovementTransfer) {
+					return reverseTransfer(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
 				}
 				// Reversal requires the original account to stay active and to
 				// match the original movement kind: assets for income, assets or
