@@ -102,4 +102,11 @@ if [ -e "$worker_secret" ]; then
 else
   write_secret app_worker_password APP_WORKER_PASSWORD "${worker:-}"
 fi
+resend_secret="$secret_dir/resend_api_key"
+if [ ! -e "$resend_secret" ] && [ ! -L "$resend_secret" ]; then
+  (set -o noclobber; : > "$resend_secret")
+fi
+if [ -f "$resend_secret" ] && [ ! -s "$resend_secret" ]; then
+  echo "Para habilitar el envío real, pega una clave de Resend con permiso Sending access en $resend_secret."
+fi
 echo "Archivos de secretos de Compose preparados."

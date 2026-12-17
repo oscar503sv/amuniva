@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/email/resend"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
 )
 
@@ -38,6 +40,15 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	var sender email.Sender = email.LogSender{Logger: logger}
+	if cfg.email.Driver == "resend" {
+		sender, err = resend.New(cfg.email.From, cfg.email.APIKey)
+		if err != nil {
+			return err
+		}
+	}
+	logger.Info("email driver configured", "driver", cfg.email.Driver)
+
 	poolConfig, err := pgxpool.ParseConfig(cfg.databaseURL)
 	if err != nil || poolConfig.ConnConfig.User != "app_worker" {
 		return errors.New("DB_WORKER_URL is not a valid connection URL for app_worker")
@@ -64,7 +75,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return os.Chtimes(cfg.heartbeatFile, now, now)
 	}
 	logger.Info("worker started", "shutdown_timeout", cfg.options.ShutdownTimeout.String())
-	outbox.New(db.NewOutboxStore(pool), outbox.Registry{}, logger, cfg.options).Run(ctx)
+	outbox.New(db.NewOutboxStore(pool), buildRegistry(sender), logger, cfg.options).Run(ctx)
 	logger.Info("worker stopped")
 	return nil
+}
+
+// AMU-011 will register email handlers here using the configured sender.
+func buildRegistry(_ email.Sender) outbox.Registry {
+	return outbox.Registry{}
 }

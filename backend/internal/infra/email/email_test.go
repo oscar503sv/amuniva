@@ -1,0 +1,138 @@
+package email
+
+import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+const actionURL = "https://amuniva.example/account?token=fixture"
+const recipient = "private@example.com"
+
+func TestRender(t *testing.T) {
+	action := Action{To: recipient, ActionURL: actionURL}
+	for kind, data := range map[Kind]any{
+		KindVerifyEmail:   VerifyEmailData{Action: action, ExpiresInMinutes: 20},
+		KindResetPassword: ResetPasswordData{Action: action, ExpiresInMinutes: 30},
+		KindHouseholdInvitation: HouseholdInvitationData{
+			Action: action, InviterName: "<script>inviter</script>",
+			HouseholdName: "<script>household</script>", ExpiresInDays: 7,
+		},
+	} {
+		for _, locale := range []Locale{LocaleES, LocaleEN} {
+			t.Run(string(kind)+"/"+string(locale), func(t *testing.T) {
+				message, err := Render(kind, locale, data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if message.To != recipient || message.Subject == "" ||
+					!strings.Contains(message.HTML, `href="`+actionURL+`"`) ||
+					!strings.Contains(message.Text, actionURL) {
+					t.Fatal("missing email fields")
+				}
+				if kind == KindHouseholdInvitation &&
+					(strings.Contains(message.HTML, "<script>") ||
+						!strings.Contains(message.HTML, "&lt;script&gt;inviter") ||
+						!strings.Contains(message.HTML, "&lt;script&gt;household")) {
+					t.Fatal("HTML did not escape both names")
+				}
+			})
+		}
+	}
+}
+
+func TestValidateSubject(t *testing.T) {
+	for _, subject := range []string{
+		"Subject\r\nBcc: inbox@example.com",
+		"Subject\n",
+		"\tSubject",
+		"Subject\x00",
+		"Subject\x7f",
+		strings.Repeat("á", 201),
+	} {
+		if err := ValidateSubject(subject); !errors.Is(err, ErrInvalidSubject) {
+			t.Error("expected a typed error for an invalid subject")
+		}
+	}
+	if err := ValidateSubject(strings.Repeat("á", 200)); err != nil {
+		t.Fatal("expected the limit to count runes:", err)
+	}
+}
+
+func TestRenderInvalid(t *testing.T) {
+	action := Action{To: recipient, ActionURL: actionURL}
+	verify := VerifyEmailData{Action: action, ExpiresInMinutes: 20}
+	for _, tc := range []struct {
+		name   string
+		kind   Kind
+		locale Locale
+		data   any
+	}{
+		{"missing data", KindVerifyEmail, LocaleES, nil},
+		{"wrong type", KindResetPassword, LocaleES, verify},
+		{"unsupported kind", "other", LocaleES, verify},
+		{"unsupported locale", KindVerifyEmail, "fr", verify},
+		{"missing expiry", KindVerifyEmail, LocaleES, VerifyEmailData{Action: action}},
+		{"missing invitation names", KindHouseholdInvitation, LocaleES, HouseholdInvitationData{Action: action, ExpiresInDays: 7}},
+		{"invalid recipient", KindVerifyEmail, LocaleES, VerifyEmailData{Action: Action{To: "invalid", ActionURL: actionURL}, ExpiresInMinutes: 20}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Render(tc.kind, tc.locale, tc.data); err == nil {
+				t.Fatal("expected invalid template input to fail")
+			}
+		})
+	}
+}
+
+func TestActionURL(t *testing.T) {
+	for _, tc := range []struct {
+		url          string
+		dev, allowed bool
+	}{
+		{actionURL, false, true},
+		{"http://localhost:5173/account", true, true},
+		{"http://127.0.0.1/account", true, true},
+		{"http://localhost/account", false, false},
+		{"http://example.com/account", true, false},
+		{"http://localhost.example.com/account", true, false},
+		{"http://localhost@example.com/account", true, false},
+		{"https:account", false, false},
+		{"//example.com/account", false, false},
+		{"/account", false, false},
+		{"javascript:alert(1)", true, false},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			data := VerifyEmailData{Action: Action{To: recipient, ActionURL: tc.url, AllowLocalHTTP: tc.dev}, ExpiresInMinutes: 20}
+			_, err := Render(KindVerifyEmail, LocaleEN, data)
+			if (err == nil) != tc.allowed {
+				t.Fatalf("unexpected render result: %v", err)
+			}
+		})
+	}
+}
+
+func TestLogSender(t *testing.T) {
+	var output bytes.Buffer
+	sender := LogSender{Logger: slog.New(slog.NewJSONHandler(&output, nil))}
+	message, err := Render(KindVerifyEmail, LocaleES, VerifyEmailData{
+		Action: Action{To: recipient, ActionURL: actionURL}, ExpiresInMinutes: 20,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sender.Send(t.Context(), message, "fixture-event"); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{recipient, message.Subject, actionURL, message.Text, message.HTML} {
+		if strings.Contains(output.String(), value) {
+			t.Fatal("email data leaked into log")
+		}
+	}
+	for _, value := range []string{`"level":"INFO"`, `"email_kind":"verify_email"`, `"locale":"es"`, `"idempotency_key":"fixture-event"`} {
+		if !strings.Contains(output.String(), value) {
+			t.Fatal("missing email log metadata")
+		}
+	}
+}

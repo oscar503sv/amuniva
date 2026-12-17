@@ -6,7 +6,7 @@ La especificación completa, las decisiones y el backlog están en [docs/README.
 
 ## Requisitos
 
-- **Go 1.27.4** (`go version`), la misma versión fijada en `backend/go.mod`.
+- **Go 1.27.5** (`go version`), la misma versión fijada en `backend/go.mod`.
 - **Docker** y **Docker Compose** para la API y PostgreSQL 19.
 - **Task 3.55.0** (`task --version`). Instalación:
   ```bash

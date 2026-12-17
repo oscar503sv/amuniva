@@ -1,0 +1,5 @@
+{{.InviterName}} te invita a unirte al hogar «{{.HouseholdName}}» en Amuniva.
+
+Ver invitación: {{.ActionURL}}
+
+Vigencia de la invitación (en días): {{.ExpiresInDays}}.
