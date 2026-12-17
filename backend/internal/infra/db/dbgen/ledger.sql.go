@@ -76,6 +76,40 @@ func (q *Queries) GetLedgerAccountBalance(ctx context.Context, arg GetLedgerAcco
 	return i, err
 }
 
+const listDefaultSystemLedgerAccounts = `-- name: ListDefaultSystemLedgerAccounts :many
+SELECT id, class, system_key
+FROM amuniva.ledger_accounts
+WHERE space_id = $1
+  AND system_key IN ('OPENING_EQUITY', 'INCOME', 'EXPENSE')
+ORDER BY system_key
+`
+
+type ListDefaultSystemLedgerAccountsRow struct {
+	ID        int64
+	Class     string
+	SystemKey pgtype.Text
+}
+
+func (q *Queries) ListDefaultSystemLedgerAccounts(ctx context.Context, spaceID pgtype.UUID) ([]ListDefaultSystemLedgerAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listDefaultSystemLedgerAccounts, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDefaultSystemLedgerAccountsRow
+	for rows.Next() {
+		var i ListDefaultSystemLedgerAccountsRow
+		if err := rows.Scan(&i.ID, &i.Class, &i.SystemKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFinancialAccountsBySpace = `-- name: ListFinancialAccountsBySpace :many
 SELECT id, space_id, currency_code, ledger_account_id, name, kind, status, include_in_overview, created_at, updated_at
 FROM amuniva.financial_accounts

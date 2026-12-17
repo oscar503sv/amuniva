@@ -70,6 +70,9 @@ func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash st
 	}); err != nil {
 		return err
 	}
+	if err := tx.queries.ProvisionSystemLedgerAccounts(ctx, space.ID); err != nil {
+		return err
+	}
 	return tx.Event(ctx, id, "REGISTRATION_SUCCEEDED")
 }
 

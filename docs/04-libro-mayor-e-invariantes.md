@@ -14,7 +14,7 @@
 
 ## Partidas canónicas (USD)
 
-La categoría (Alimentación, Transporte…) es un atributo de `financial_transactions`. Cada espacio personal tiene tres cuentas de sistema: `OPENING_EQUITY` (clase `EQUITY`), `INCOME` y `EXPENSE`. La enmienda del ADR-023 del 2026-12-08 añadió `OPENING_EQUITY` a las dos cuentas aprobadas el 2026-12-03. Los reportes por categoría unen postings con movimientos.
+La categoría (Alimentación, Transporte…) es un atributo de `financial_transactions`. Cada espacio personal tiene tres cuentas de sistema: `OPENING_EQUITY` (clase `EQUITY`), `INCOME` y `EXPENSE`. La enmienda del ADR-023 del 2026-12-08 añadió `OPENING_EQUITY` a las dos cuentas aprobadas el 2026-12-03. Los reportes por categoría unen postings con movimientos. El registro provisiona las tres cuentas con saldo cero y en la moneda del espacio personal, en la misma transacción que crea el usuario, el espacio y su membresía. Ante un email duplicado se provisionan en el espacio temporal y se revierte la transacción completa. La migración 00011 completa las cuentas faltantes en espacios personales preexistentes.
 
 | Operación | Débito | Crédito | Nuevo gasto de consumo |
 |---|---|---|---|
