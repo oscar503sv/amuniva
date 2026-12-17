@@ -50,6 +50,10 @@ func TestValidateCreate(t *testing.T) {
 	if v, err := validateCreate(base, 2); err != nil || v.Amount != 100_000_000_000_000 {
 		t.Fatalf("inclusive lower date and upper amount: %v", err)
 	}
+	base.Type = CategoryExpense
+	if v, err := validateCreate(base, 2); err != nil || v.Kind != "EXPENSE" {
+		t.Fatalf("expense movement (including card purchases): %+v %v", v, err)
+	}
 }
 
 func TestProfileDateAroundMidnight(t *testing.T) {
@@ -70,6 +74,8 @@ func TestPostingErrorMapping(t *testing.T) {
 	for code, want := range map[string]error{
 		"AM117": posting.ErrInsufficientCash, "AM108": ErrAlreadyReversed,
 		"AM107": spaces.ErrSpaceNotFound, "AM104": ValidationError("accountId"),
+		"AM105": ValidationError("accountId"), "AM106": ValidationError("accountId"),
+		"AM113": ValidationError("accountId"),
 		"AM114": ValidationError("categoryId"), "AM109": ValidationError("amount"),
 	} {
 		if err := mapPostingError(&pgconn.PgError{Code: code}); !errors.Is(err, want) {

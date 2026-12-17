@@ -42,8 +42,10 @@ func RecordMovement(ctx context.Context, db DB, space spaces.AuthorizedSpace, in
 	return row.TransactionPublicID, err
 }
 
-func IsAssetAccount(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pgtype.UUID) (bool, error) {
-	return dbgen.New(db).IsTransactionAssetAccount(ctx, dbgen.IsTransactionAssetAccountParams{AccountID: id, SpaceID: space.SpaceID()})
+func IsAccountAllowed(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pgtype.UUID, kind string) (bool, error) {
+	return dbgen.New(db).IsTransactionAccountAllowed(ctx, dbgen.IsTransactionAccountAllowedParams{
+		AccountID: id, SpaceID: space.SpaceID(), Kind: kind,
+	})
 }
 
 func ReverseMovement(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pgtype.UUID, date pgtype.Date) (pgtype.UUID, error) {
