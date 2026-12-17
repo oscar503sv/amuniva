@@ -510,6 +510,126 @@ WHERE space_id=$1 AND actor_user_id=$2 AND resource_type='FINANCIAL_TRANSACTION'
 		t.Fatal("concurrent transfers debited CASH an incorrect amount")
 	}
 
+	card := createAccount(space, token, "CREDIT_CARD")
+	foreignCard := createAccount(otherSpace, otherToken, "CREDIT_CARD")
+	payment := func(from, to, amount string) string {
+		return fmt.Sprintf(`{"type":"CARD_PAYMENT","accountId":%q,"counterAccountId":%q,"amount":%q,"effectiveDate":%q}`, from, to, amount, day)
+	}
+	expenseTotal := func() int64 {
+		t.Helper()
+		var total int64
+		if err := runtime.QueryRow(t.Context(), `
+SELECT b.debit_total_minor-b.credit_total_minor
+FROM amuniva.ledger_accounts a JOIN amuniva.ledger_account_balances b ON b.ledger_account_id=a.id
+WHERE a.space_id=$1 AND a.system_key='EXPENSE'`, space).Scan(&total); err != nil {
+			t.Fatal(err)
+		}
+		return total
+	}
+	expensesBefore := expenseTotal()
+	read(create("payment-purchase", body("EXPENSE", card, "5", day, expenseCategory)), 201, space)
+	expensesAfterPurchase := expenseTotal()
+	if expensesAfterPurchase != expensesBefore+500 || balanceOf(card) != "5.00" {
+		t.Fatal("card purchase did not record the expense and debt")
+	}
+
+	bankBeforePayment := balanceOf(bank)
+	payload := payment(bank, card, "2")
+	paymentResponse := create("card-payment", payload)
+	paid := read(paymentResponse, 201, space)
+	isPayment := func(item transactions.Movement) bool {
+		return item.ID == paid.ID && item.Type == "CARD_PAYMENT" && item.AccountID == bank &&
+			item.CounterAccountID != nil && *item.CounterAccountID == card && item.CategoryID == nil && item.Amount == "2.00"
+	}
+	if !isPayment(paid) || !isPayment(read(detail(paid.ID), 200, space)) {
+		t.Fatal("incorrect card payment projection")
+	}
+	list = send("GET", base, token, "", "", origin)
+	check(list, 200, "")
+	if err := json.Unmarshal(list.Body.Bytes(), &transferPage); err != nil || !slices.ContainsFunc(transferPage.Transactions, isPayment) {
+		t.Fatal("history omitted the card payment")
+	}
+	if balanceOf(card) != "3.00" || balanceOf(bank) != "11.32" || expenseTotal() != expensesAfterPurchase {
+		t.Fatal("payment must reduce debt and assets without changing expenses")
+	}
+	if err := runtime.QueryRow(t.Context(), `
+SELECT count(*), count(*) FILTER (WHERE p.currency_code='USD'
+  AND ((a.class='ASSET' AND f.id=$2 AND p.credit_minor=200 AND p.debit_minor=0)
+    OR (a.class='LIABILITY' AND f.id=$3 AND p.debit_minor=200 AND p.credit_minor=0)))
+FROM amuniva.financial_transactions m
+JOIN amuniva.journal_postings p ON p.journal_entry_id=m.journal_entry_id
+JOIN amuniva.ledger_accounts a ON a.id=p.ledger_account_id
+LEFT JOIN amuniva.financial_accounts f ON f.ledger_account_id=a.id
+WHERE m.public_id=$1`, paid.ID, bank, card).Scan(&postings, &expectedPostings); err != nil {
+		t.Fatal(err)
+	}
+	if postings != 2 || expectedPostings != 2 {
+		t.Fatal("payment must debit the card and credit the bank without income or expense postings")
+	}
+	for _, endpoints := range [][2]string{{foreign, card}, {missingID, card}, {bank, foreignCard}, {bank, missingID}} {
+		uniform(create("payment-denied", payment(endpoints[0], endpoints[1], "1")))
+	}
+	uniform(send("POST", path(household), token, "payment-denied", payload, origin))
+	uniform(send("POST", path(otherSpace), token, "payment-denied", payload, origin))
+	uniform(send("POST", base, otherToken, "payment-denied", payload, origin))
+	for _, endpoints := range [][2]string{{otherAsset, bank}, {bank, liability}, {liability, card}, {card, card}} {
+		check(create("payment-invalid", payment(endpoints[0], endpoints[1], "1")), 400, "VALIDATION_FAILED")
+	}
+	check(create("payment-category", strings.TrimSuffix(payload, "}")+fmt.Sprintf(`,"categoryId":%q}`, expenseCategory)), 400, "VALIDATION_FAILED")
+	check(create("payment-no-cash", payment(cash, card, "0.35")), 422, "INSUFFICIENT_CASH")
+	check(create("card-payment", payment(bank, card, "2.01")), 409, "IDEMPOTENCY_KEY_REUSED")
+	for _, id := range []string{bank, card} {
+		exec("UPDATE amuniva.financial_accounts SET status='ARCHIVED' WHERE id=$1", id)
+		check(create("payment-archived", payload), 400, "VALIDATION_FAILED")
+		check(reverse("payment-reverse", paid.ID), 400, "VALIDATION_FAILED")
+		exec("UPDATE amuniva.financial_accounts SET status='ACTIVE' WHERE id=$1", id)
+	}
+	reversedPayment := read(reverse("payment-reverse", paid.ID), 201, space)
+	if reversedPayment.Type != "REVERSAL" || reversedPayment.ReversalOf == nil || *reversedPayment.ReversalOf != paid.ID ||
+		reversedPayment.AccountID != bank || reversedPayment.CounterAccountID == nil || *reversedPayment.CounterAccountID != card ||
+		balanceOf(card) != "5.00" || balanceOf(bank) != bankBeforePayment || expenseTotal() != expensesAfterPurchase {
+		t.Fatal("payment reversal did not restore both accounts and preserve expense")
+	}
+	if got := read(detail(paid.ID), 200, space); got.ReversedBy == nil || *got.ReversedBy != reversedPayment.ID {
+		t.Fatal("payment detail omitted its reversal")
+	}
+	check(reverse("payment-reverse-twice", paid.ID), 409, "ALREADY_REVERSED")
+	check(reverse("payment-reverse-reversal", reversedPayment.ID), 409, "NOT_REVERSIBLE")
+	if replay := create("card-payment", payment(bank, card, "02.00")); replay.Code != 201 || replay.Body.String() != paymentResponse.Body.String() {
+		t.Fatal("payment replay differs")
+	}
+	var paymentAudits int
+	if err := runtime.QueryRow(t.Context(), `
+SELECT count(*) FROM amuniva.audit_events
+WHERE space_id=$1 AND actor_user_id=$2 AND resource_type='FINANCIAL_TRANSACTION'
+  AND ((resource_id=$3 AND action='FINANCIAL_TRANSACTION_RECORDED')
+    OR (resource_id=$4 AND action='FINANCIAL_TRANSACTION_REVERSED'))`,
+		space, user, paid.ID, reversedPayment.ID).Scan(&paymentAudits); err != nil {
+		t.Fatal(err)
+	}
+	if paymentAudits != 2 {
+		t.Fatal("payment and reversal must each have exactly one audit event")
+	}
+
+	read(create("payment-overpay", payment(bank, card, "6")), 201, space)
+	if balanceOf(card) != "-1.00" || balanceOf(bank) != "7.32" {
+		t.Fatal("overpayment did not leave a credit on the card")
+	}
+	ready = make(chan struct{})
+	for _, key := range []string{"payment-race-1", "payment-race-2"} {
+		go func() { <-ready; raceResults <- create(key, payment(cash, card, "0.34")) }()
+	}
+	close(ready)
+	firstPayment, secondPayment := <-raceResults, <-raceResults
+	if firstPayment.Code == 422 {
+		firstPayment, secondPayment = secondPayment, firstPayment
+	}
+	check(firstPayment, 201, "")
+	check(secondPayment, 422, "INSUFFICIENT_CASH")
+	if balanceOf(cash) != "0.00" || balanceOf(card) != "-1.34" || expenseTotal() != expensesAfterPurchase {
+		t.Fatal("concurrent payments must debit cash and reduce the card balance exactly once")
+	}
+
 	actor, err := sessions.ValidateSession(t.Context(), token)
 	if err != nil {
 		t.Fatal(err)

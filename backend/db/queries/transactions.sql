@@ -89,8 +89,8 @@ SELECT EXISTS (
       )
 );
 
--- name: LockTransferAccounts :many
-SELECT id, currency_code, ledger_class, status
+-- name: LockAccountPair :many
+SELECT id, currency_code, ledger_class, status, kind
 FROM amuniva.financial_accounts
 WHERE space_id = sqlc.arg(space_id)::uuid
   AND id IN (sqlc.arg(source_id)::uuid, sqlc.arg(destination_id)::uuid)
