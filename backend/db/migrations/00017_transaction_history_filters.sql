@@ -4,10 +4,8 @@
 -- categoría conserva el orden (effective_date DESC, id DESC) para keyset sin
 -- ordenar todo el subconjunto. La cuenta ya usa sus índices existentes junto
 -- con financial_transactions_history_idx.
--- Nota de orden: la rama paralela de AMU-109 usa 00016. En un entorno donde
--- 00017 ya se aplicó, 00016 debe entrar antes de ejecutar goose sin
--- allow-missing; desde una base vacía la secuencia actual aplica 00017 sin
--- problema porque el hueco no existe todavía en el directorio.
+-- La secuencia es contigua: 00016 (AMU-109) ya precede a esta migración, así
+-- que no hay hueco de versiones.
 SET lock_timeout = '5s';
 
 CREATE INDEX financial_transactions_history_kind_idx
