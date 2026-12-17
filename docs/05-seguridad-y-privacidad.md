@@ -54,6 +54,9 @@ y clics en el dominio de envío. Los logs excluyen destinatarios, asuntos, cuerp
 tokens y claves del proveedor. El outbox conserva solo identificadores y nunca almacena
 tokens en claro. AMU-011 generará los tokens en el worker y resolverá el destinatario con
 una función `SECURITY DEFINER` de privilegios mínimos para `app_worker`.
+Los enlaces de acción usan HTTPS. AMU-011 solo podrá habilitar `Action.AllowLocalHTTP`
+a partir de una señal de configuración exclusiva de desarrollo local. En producción
+el valor debe ser siempre falso.
 
 ## Autorización de espacios (ADR-028)
 

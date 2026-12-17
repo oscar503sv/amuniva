@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	texttemplate "text/template"
+	"unicode/utf8"
 )
 
 type Kind string
@@ -28,9 +29,11 @@ const (
 
 // Action contains the destination and link common to transactional emails.
 type Action struct {
-	To             string
-	ActionURL      string
-	AllowLocalHTTP bool // Explicit opt-in for local development only.
+	To        string
+	ActionURL string
+	// AllowLocalHTTP must come from a development-only configuration signal.
+	// It must always be false in production.
+	AllowLocalHTTP bool
 }
 
 type VerifyEmailData struct {
@@ -54,6 +57,24 @@ type Message struct {
 	To, Subject, HTML, Text string
 	kind                    Kind
 	locale                  Locale
+}
+
+// ErrInvalidSubject identifies a subject with control characters or an invalid length.
+var ErrInvalidSubject = errors.New("email subject must contain 1 to 200 characters and no ASCII control characters")
+
+// ValidateSubject checks a subject rendered from a template or supplied directly.
+func ValidateSubject(subject string) error {
+	if len(subject) == 0 || utf8.RuneCountInString(subject) > 200 || HasHeaderControl(subject) {
+		return ErrInvalidSubject
+	}
+	return nil
+}
+
+// HasHeaderControl reports whether a header value contains ASCII control characters.
+func HasHeaderControl(value string) bool {
+	return strings.IndexFunc(value, func(r rune) bool {
+		return r < 0x20 || r == 0x7f
+	}) >= 0
 }
 
 type Sender interface {
@@ -105,7 +126,7 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		return Message{}, errors.New("unsupported email template data")
 	}
 	recipient, err := mail.ParseAddress(action.To)
-	if err != nil {
+	if err != nil || HasHeaderControl(action.To) {
 		return Message{}, errors.New("invalid email recipient")
 	}
 	if !validActionURL(action) {
@@ -119,8 +140,12 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		plain.ExecuteTemplate(&body, name+".txt", data) != nil {
 		return Message{}, errors.New("could not render email template")
 	}
+	renderedSubject := subject.String()
+	if err := ValidateSubject(renderedSubject); err != nil {
+		return Message{}, err
+	}
 	return Message{
-		To: recipient.Address, Subject: strings.TrimSpace(subject.String()),
+		To: recipient.Address, Subject: renderedSubject,
 		HTML: markup.String(), Text: body.String(), kind: kind, locale: locale,
 	}, nil
 }

@@ -1,6 +1,7 @@
 package resend
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -99,10 +100,75 @@ func TestSendTimeout(t *testing.T) {
 	defer server.Close()
 	sender := testSender(t, server)
 	sender.client.Timeout = 100 * time.Millisecond
-	if err := sender.Send(t.Context(), fixtureMessage, fixtureEvent); errors.Is(err, ErrRetryable) {
+	if err := sender.Send(t.Context(), fixtureMessage, fixtureEvent); errors.Is(err, ErrRetryable) && errors.Is(err, ErrTimeout) && !errors.Is(err, context.DeadlineExceeded) {
 		assertRedacted(t, err)
 	} else {
 		t.Fatal("expected retryable timeout")
+	}
+}
+
+func TestSendCallerContext(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request reached Resend with a finished context")
+	}))
+	defer server.Close()
+	sender := testSender(t, server)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, cancelDeadline := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancelDeadline()
+	for _, ctx := range []context.Context{canceled, expired} {
+		err := sender.Send(ctx, fixtureMessage, fixtureEvent)
+		if !errors.Is(err, ErrRetryable) || !errors.Is(err, ctx.Err()) ||
+			errors.Is(err, ErrTimeout) || errors.Is(err, ErrNetwork) {
+			t.Fatal("expected retryable error wrapping the caller context error")
+		}
+		assertRedacted(t, err)
+	}
+}
+
+type failingTransport struct{}
+
+func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New(fixtureKey)
+}
+
+func TestSendNetworkError(t *testing.T) {
+	sender, err := newSender(fixtureFrom, fixtureKey, func(sender *Sender) {
+		sender.client.Transport = failingTransport{}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = sender.Send(t.Context(), fixtureMessage, fixtureEvent)
+	if !errors.Is(err, ErrRetryable) || !errors.Is(err, ErrNetwork) || errors.Is(err, ErrTimeout) {
+		t.Fatal("expected a retryable network error")
+	}
+	assertRedacted(t, err)
+}
+
+func TestSendRejectsInvalidHeaders(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("invalid email headers reached Resend")
+	}))
+	defer server.Close()
+	sender := testSender(t, server)
+	message := fixtureMessage
+	message.Subject += "\r\nBcc: inbox@example.com"
+	err := sender.Send(t.Context(), message, fixtureEvent)
+	if !errors.Is(err, ErrPermanent) || !errors.Is(err, email.ErrInvalidSubject) {
+		t.Fatal("expected a permanent invalid subject error")
+	}
+	assertRedacted(t, err)
+
+	message = fixtureMessage
+	message.To += "\r\nBcc: inbox@example.com"
+	if err := sender.Send(t.Context(), message, fixtureEvent); !errors.Is(err, ErrPermanent) {
+		t.Fatal("expected a permanent invalid recipient error")
+	}
+	sender.from += "\r\n"
+	if err := sender.Send(t.Context(), fixtureMessage, fixtureEvent); !errors.Is(err, ErrPermanent) {
+		t.Fatal("expected a permanent invalid sender error")
 	}
 }
 

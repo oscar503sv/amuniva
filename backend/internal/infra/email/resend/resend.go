@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -24,6 +25,8 @@ const (
 var (
 	ErrRetryable = errors.New("retryable resend error")
 	ErrPermanent = errors.New("permanent resend error")
+	ErrTimeout   = errors.New("resend transport timed out")
+	ErrNetwork   = errors.New("resend network error")
 )
 
 type sendError struct {
@@ -53,7 +56,7 @@ func New(from, apiKey string) (*Sender, error) {
 
 // The override is package-private so production callers always use baseURL.
 func newSender(from, apiKey string, testOption func(*Sender)) (*Sender, error) {
-	if _, err := mail.ParseAddress(from); err != nil {
+	if _, err := mail.ParseAddress(from); err != nil || email.HasHeaderControl(from) {
 		return nil, errors.New("EMAIL_FROM must be a valid email address")
 	}
 	if !visibleASCII(apiKey) {
@@ -78,6 +81,12 @@ func (sender *Sender) Send(ctx context.Context, message email.Message, idempoten
 	if len(idempotencyKey) > 256 || !visibleASCII(idempotencyKey) {
 		return fmt.Errorf("%w: invalid idempotency key", ErrPermanent)
 	}
+	if err := email.ValidateSubject(message.Subject); err != nil {
+		return fmt.Errorf("%w: %w", ErrPermanent, err)
+	}
+	if email.HasHeaderControl(message.To) || email.HasHeaderControl(sender.from) {
+		return fmt.Errorf("%w: invalid email address header", ErrPermanent)
+	}
 	payload, err := json.Marshal(struct {
 		From    string   `json:"from"`
 		To      []string `json:"to"`
@@ -100,7 +109,14 @@ func (sender *Sender) Send(ctx context.Context, message email.Message, idempoten
 
 	response, err := sender.client.Do(req)
 	if err != nil {
-		return &sendError{class: ErrRetryable}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("%w: %w", ErrRetryable, ctxErr)
+		}
+		var networkErr net.Error
+		if errors.As(err, &networkErr) && networkErr.Timeout() {
+			return fmt.Errorf("%w: %w", ErrRetryable, ErrTimeout)
+		}
+		return fmt.Errorf("%w: %w", ErrRetryable, ErrNetwork)
 	}
 	defer func() { _ = response.Body.Close() }()
 	// The status determines the outcome. Discard the bounded body even when

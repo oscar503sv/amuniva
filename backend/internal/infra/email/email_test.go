@@ -2,6 +2,7 @@ package email
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -39,6 +40,24 @@ func TestRender(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestValidateSubject(t *testing.T) {
+	for _, subject := range []string{
+		"Subject\r\nBcc: inbox@example.com",
+		"Subject\n",
+		"\tSubject",
+		"Subject\x00",
+		"Subject\x7f",
+		strings.Repeat("á", 201),
+	} {
+		if err := ValidateSubject(subject); !errors.Is(err, ErrInvalidSubject) {
+			t.Error("expected a typed error for an invalid subject")
+		}
+	}
+	if err := ValidateSubject(strings.Repeat("á", 200)); err != nil {
+		t.Fatal("expected the limit to count runes:", err)
 	}
 }
 
