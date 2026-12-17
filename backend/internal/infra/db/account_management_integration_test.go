@@ -25,6 +25,12 @@ func TestAccountArchiveLocksAgainstPosting(t *testing.T) {
 				archiveConn := connect(t, "DB_TEST_RUNTIME_URL")
 				postConn := connect(t, "DB_TEST_RUNTIME_URL")
 				observer := connect(t, "DB_TEST_RUNTIME_URL")
+				// Keep the contenders waiting past the observer's three-second deadline.
+				for _, conn := range []*pgx.Conn{archiveConn, postConn} {
+					if _, err := conn.Exec(ctx, "SET lock_timeout = '6s'"); err != nil {
+						t.Fatal(err)
+					}
+				}
 				f := createMovementFixture(t, archiveConn)
 				f.params.Kind = "TRANSFER"
 				f.params.OtherAccountID = f.destination
