@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+	"github.com/oscar503sv/amuniva/backend/internal/transactions"
 )
 
 func TestFinancialAccounts(t *testing.T) {
@@ -277,6 +279,56 @@ func TestFinancialAccounts(t *testing.T) {
 	exec("INSERT INTO amuniva.households (space_id, created_by_user_id) VALUES ($1, $2)", household, userA)
 	exec(`INSERT INTO amuniva.space_memberships (space_id, space_kind, user_id, role)
 		VALUES ($1, 'HOUSEHOLD', $2, 'ADMIN'), ($1, 'HOUSEHOLD', $3, 'MEMBER')`, household, userA, userB)
+
+	t.Run("categories", func(t *testing.T) {
+		categoryPath := func(space string) string { return "/api/v1/spaces/" + space + "/categories" }
+		list := func(target, token string) *httptest.ResponseRecorder {
+			return send("GET", target, token, "", "", origin)
+		}
+		base := categoryPath(spaceA)
+		w := list(base, tokenA)
+		check(w, 200, "")
+		var result struct{ Categories []transactions.Category }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.Categories) != 14 {
+			t.Fatalf("unexpected categories: %s (%v)", w.Body, err)
+		}
+		if first := result.Categories[0]; first.Name != "Comida" || first.Kind != transactions.CategoryExpense || !first.Active || len(first.ID) != 36 {
+			t.Fatalf("unexpected first category: %+v", first)
+		}
+		for _, filter := range []struct {
+			kind transactions.CategoryKind
+			want []transactions.Category
+		}{{transactions.CategoryExpense, result.Categories[:10]}, {transactions.CategoryIncome, result.Categories[10:]}} {
+			w := list(base+"?kind="+string(filter.kind), tokenA)
+			check(w, 200, "")
+			var filtered struct{ Categories []transactions.Category }
+			if err := json.Unmarshal(w.Body.Bytes(), &filtered); err != nil || !slices.Equal(filtered.Categories, filter.want) {
+				t.Fatalf("unexpected %s categories: %s (%v)", filter.kind, w.Body, err)
+			}
+			for _, category := range filtered.Categories {
+				if category.Kind != filter.kind {
+					t.Fatalf("unexpected category kind %s", category.Kind)
+				}
+			}
+		}
+		exec("UPDATE amuniva.transaction_categories SET active = false WHERE public_id = $1", result.Categories[0].ID)
+		archived := list(base+"?kind=EXPENSE", tokenA)
+		check(archived, 200, "")
+		if !strings.Contains(archived.Body.String(), `"active":false`) {
+			t.Fatal("archived category missing")
+		}
+		for _, query := range []string{"?kind=ALL", "?kind=", "?kind=INCOME&kind=EXPENSE", "?kind=%GG"} {
+			check(list(base+query, tokenA), 400, "VALIDATION_FAILED")
+		}
+		for _, denied := range []string{spaceB, household, "malformed", strings.ToUpper(spaceA)} {
+			w := list(categoryPath(denied)+"?kind=invalid", tokenA)
+			check(w, 404, "NOT_FOUND")
+			if w.Body.String() != missing.Body.String() {
+				t.Fatalf("nonuniform 404 for %s", denied)
+			}
+		}
+		check(list(base, ""), 401, "UNAUTHENTICATED")
+	})
 
 	for _, target := range []string{spaceA, household} {
 		uniform("GET", path(target), tokenB)

@@ -56,7 +56,10 @@ RETURNING public_id;
 
 -- name: ListTransactionCategoriesBySpace :many
 SELECT public_id, kind, name, active
-FROM amuniva.transaction_categories WHERE space_id = $1 ORDER BY kind, lower(name), id;
+FROM amuniva.transaction_categories
+WHERE space_id = sqlc.arg(space_id)
+  AND (sqlc.arg(kind)::text = '' OR kind = sqlc.arg(kind)::text)
+ORDER BY kind, id;
 
 -- name: ArchiveTransactionCategory :execrows
 UPDATE amuniva.transaction_categories SET active = false WHERE public_id = $1 AND space_id = $2 AND active;

@@ -26,6 +26,8 @@ import (
 	ledgerhttp "github.com/oscar503sv/amuniva/backend/internal/ledger/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
+	"github.com/oscar503sv/amuniva/backend/internal/transactions"
+	transactionshttp "github.com/oscar503sv/amuniva/backend/internal/transactions/httpapi"
 )
 
 type databasePool interface {
@@ -119,6 +121,7 @@ func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Ser
 	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin, cfg.PasswordResetGlobalLimit)
 	spaceService := spaces.New(pool)
 	spaceshttp.Register(mux, spaceService, sessions, logger)
+	transactionshttp.RegisterCategories(mux, transactions.NewCategories(pool), spaceService, sessions, logger)
 	ledgerhttp.Register(mux, ledger.NewAccounts(pool), spaceService, sessions, logger, cfg.AllowedOrigin)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 	return &http.Server{

@@ -39,6 +39,7 @@ type observedDB struct {
 	finalized        string
 	duplicate        bool
 	email, throwaway string
+	locale           string
 	status           string
 	lockedUntil      time.Time
 }
@@ -63,13 +64,23 @@ func (db *observedDB) Rollback(context.Context) error {
 	return nil
 }
 
-func (db *observedDB) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
+func (db *observedDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	db.t.Helper()
 	switch {
 	case strings.Contains(sql, "INSERT INTO amuniva.user_credentials"):
 		db.statements = append(db.statements, "credential")
 	case strings.Contains(sql, "INSERT INTO amuniva.ledger_accounts"):
 		db.statements = append(db.statements, "ledger")
+	case strings.Contains(sql, "INSERT INTO amuniva.transaction_categories"):
+		db.statements = append(db.statements, "categories")
+		kinds, names := args[1].([]string), args[2].([]string)
+		wantFirst := "Comida"
+		if db.locale == "en" {
+			wantFirst = "Food"
+		}
+		if len(kinds) != 14 || len(names) != 14 || names[0] != wantFirst {
+			db.t.Fatal("registration did not insert the full localized catalog")
+		}
 	case strings.Contains(sql, "INSERT INTO amuniva.outbox_events"):
 		db.statements = append(db.statements, "outbox")
 	default:
@@ -90,7 +101,8 @@ func (db *observedDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 			db.statements = append(db.statements, "user")
 			db.email, db.throwaway = args[0].(string), args[1].(string)
 			*dest[0].(*pgtype.UUID) = fixtureUser
-			*dest[1].(*bool) = db.duplicate
+			*dest[1].(*string) = db.locale
+			*dest[2].(*bool) = db.duplicate
 		case strings.Contains(sql, "INSERT INTO amuniva.spaces"):
 			db.statements = append(db.statements, "space")
 			*dest[0].(*pgtype.UUID) = pgtype.UUID{Bytes: [16]byte{2}, Valid: true}
@@ -122,14 +134,16 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 	now := time.Unix(1000, 0)
 	var throwaway string
 	for _, tc := range []struct {
-		name, finalize string
-		duplicate      bool
+		name, finalize, locale string
+		duplicate              bool
 	}{
-		{"new", "commit", false},
-		{"duplicate", "rollback", true},
+		{"new", "commit", "es", false},
+		{"duplicate", "rollback", "es", true},
+		{"new-English", "commit", "en", false},
+		{"duplicate-English", "rollback", "en", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := &observedDB{t: t, duplicate: tc.duplicate}
+			db := &observedDB{t: t, duplicate: tc.duplicate, locale: tc.locale}
 			hasher := &observedHasher{}
 			service := New(db, floor)
 			service.passwords = hasher
@@ -150,7 +164,7 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password"); err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"begin", "user", "credential", "space", "owner", "ledger", "REGISTRATION_SUCCEEDED", "outbox"}
+			want := []string{"begin", "user", "credential", "space", "owner", "ledger", "categories", "REGISTRATION_SUCCEEDED", "outbox"}
 			if !slices.Equal(db.statements, want) || db.finalized != tc.finalize {
 				t.Fatalf("provisioning: %v, finalized: %s", db.statements, db.finalized)
 			}

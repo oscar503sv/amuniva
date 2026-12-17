@@ -73,7 +73,7 @@ La cuenta primaria es el origen cuando hay dos cuentas. Un ingreso a un pasivo s
 
 La función interna de contabilización recibe la cabecera y tres arrays tipados paralelos de 2 a 100 elementos (`bigint[]`). Cada partida tiene un solo lado positivo entre 1 y 10¹⁴ unidades menores. Se permiten IDs de cuenta repetidos y se conserva cada partida para auditoría. Se validan el balance en `numeric`, la titularidad del espacio personal, la moneda y las cuentas activas antes de insertar. La función toma locks compartidos sobre las cuentas para que su estado siga vigente hasta el commit.
 
-La función agrupa las partidas por cuenta y bloquea las filas de saldo mediante `SELECT … FOR UPDATE` en orden ascendente de `ledger_account_id`. Suma en `numeric`, comprueba que los totales quepan en `BIGINT` y actualiza los saldos dentro de la misma transacción. La futura política de saldos negativos (ADR-016, AMU-112) se aplicará bajo ese bloqueo. El saldo refleja el asiento al confirmar. La consulta `ListLedgerBalanceMismatches` compara ambos totales con las sumas de las partidas en un espacio, e identifica también las filas de saldo faltantes. El worker podrá reportar discrepancias como incidentes (FIN-015).
+La función agrupa las partidas por cuenta y bloquea las filas de saldo mediante `SELECT … FOR UPDATE` en orden ascendente de `ledger_account_id`. Suma en `numeric`, comprueba que los totales quepan en `BIGINT` y actualiza los saldos dentro de la misma transacción. Bajo ese bloqueo, la política ADR-016 rechaza cualquier asiento que deje una cuenta CASH con débitos menos créditos por debajo de cero (AM117). BANK y OTHER_ASSET admiten sobregiros. CREDIT_CARD y OTHER_LIABILITY admiten saldos negativos por sobrepagos. Si revertir un ingreso en efectivo deja el saldo por debajo de cero, el usuario debe revertir primero los gastos posteriores que consumieron ese efectivo. El saldo refleja el asiento al confirmar. La consulta `ListLedgerBalanceMismatches` compara ambos totales con las sumas de las partidas en un espacio, e identifica también las filas de saldo faltantes. El worker podrá reportar discrepancias como incidentes (FIN-015).
 
 Un constraint trigger diferido comprueba el mínimo de dos partidas y su balance una vez por asiento. Las transacciones de contabilización deben conservarlo diferido. Los triggers AM001 siguen protegiendo las columnas y AM002 impide actualizar, borrar o truncar cabeceras y partidas. Al insertar la cabecera, un trigger guarda su ID en la variable local de transacción `amuniva.open_journal_entry`. Para insertar una partida, la cabecera debe ser visible y su ID debe coincidir con esa marca. Se guarda un solo ID porque cada ruta escribe la cabecera seguida de todas sus partidas antes de abrir otro asiento. Las escrituras manuales del propietario siguen ese mismo orden. Un rollback a un savepoint restaura la marca anterior, y al terminar la transacción se descarta el valor local. La marca evita escrituras manuales accidentales. El propietario puede fijarla explícitamente. El control para `app_runtime` son los permisos que impiden insertar directamente en las tablas.
 
@@ -97,6 +97,7 @@ La reversión bloquea el asiento original, construye sus partidas invertidas en 
 | AM114 | Categoría prohibida, ajena, inexistente, de otro tipo o archivada |
 | AM115 | Descripción superior a 500 caracteres |
 | AM116 | La cuenta financiera o contable se creó en otra transacción, o la cuenta contable ya tiene partidas |
+| AM117 | El asiento dejaría una cuenta CASH con saldo negativo |
 | AM002 | Mutación de una fila inmutable, truncado o inserción tardía |
 | AM003 | Finalización parcial o modificación de una referencia idempotente ya completada |
 
@@ -163,7 +164,6 @@ El hogar guarda solo `shared_expenses`, asignaciones, pagos y liquidaciones. Su 
 
 ## Pendientes que requieren ADR
 
-- Sobregiros/saldos negativos por tipo de cuenta (ADR-016, AMU-112).
 - Moneda del hogar distinta de la moneda personal de un miembro: exigir igualdad o permitir solo pago externo (ADR-022; no aplica en MVP, todo USD).
 - Semántica de gasto compartido pagado parcialmente sin vinculación bancaria.
 - Cambios de reglas tras reembolsos o salida de miembros.

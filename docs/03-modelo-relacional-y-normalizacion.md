@@ -181,7 +181,7 @@ erDiagram
 
 ## Decisiones DB-06 (aprobadas 2026-12-08)
 
-- Las categorías son planas y pertenecen a un espacio personal mediante FK con discriminador. Cada nombre es único por espacio y tipo sin distinguir mayúsculas. Se pueden archivar y el movimiento histórico conserva la referencia. El alta del espacio crea las cuentas de sistema de DB-04 y deja el catálogo de categorías vacío.
+- Las categorías son planas y pertenecen a un espacio personal mediante FK con discriminador. Cada nombre es único por espacio y tipo sin distinguir mayúsculas. Se pueden archivar y el movimiento histórico conserva la referencia. El alta del espacio crea las cuentas de sistema de DB-04 y provisiona 14 categorías según el idioma preferido del titular en la misma transacción.
 - Cada movimiento visible enlaza un único asiento del mismo espacio, moneda, tipo y fecha. Las FKs de cuentas y categoría aíslan el espacio. Una reversión es otro movimiento, vinculado al original por FK e índice único parcial. Las fachadas construyen los asientos y son las únicas rutas de escritura para el runtime.
 - El runtime lee movimientos, crea y mantiene categorías, reserva idempotencia y completa sus columnas de referencia. En el outbox solo puede insertar tipo, agregado y payload. El worker recibe exclusivamente permisos de ejecución sobre sus funciones acotadas por fila y lote. `app_readonly` carece de acceso a las cuatro tablas nuevas.
 - El `Down` de DB-06 elimina las cuatro tablas y sus datos, conserva el libro mayor y restablece los permisos de DB-05. Usarlo solo en desarrollo y CI. En producción se corrige hacia adelante y se ensaya una restauración en un entorno aislado si hay que recuperar el vínculo entre movimientos y asientos.
@@ -304,3 +304,13 @@ Durante el despliegue, detener y drenar el registro de la versión anterior ante
 `00012_financial_account_opening.sql` amplía los CHECK de `audit_events` con la acción `FINANCIAL_ACCOUNT_CREATED` y el recurso `FINANCIAL_ACCOUNT`. El evento conserva actor, espacio, recurso e ID de solicitud. La función `post_financial_account_opening` resuelve las dos cuentas y llama a la vía interna de contabilización. Solo `app_runtime` recibe permiso adicional para ejecutar esta función específica.
 
 El `Down` retira la función y restaura los CHECK previos. Si hay eventos de alta de cuenta, los CHECK anteriores rechazan el rollback en una sola transacción. En ese caso se conserva la auditoría y se corrige con una migración hacia adelante.
+
+## Migración 00013 — Saldo de efectivo (AMU-112)
+
+`00013_cash_balance_policy.sql` reemplaza la función interna de contabilización y comprueba el saldo final de las cuentas CASH con la fila de saldo bloqueada. Conserva la firma, los permisos y el `search_path`. La migración deja intactos los saldos históricos. Si existe un CASH negativo anterior al despliegue, su próximo asiento debe llevar el saldo a cero o más. El `Down` restaura la política anterior sin modificar movimientos, asientos ni saldos. Usarlo solo en desarrollo y CI. En producción, corregir con una migración hacia adelante.
+
+## Migración 00014 — Catálogo inicial de categorías (AMU-108)
+
+`00014_backfill_default_categories.sql` usa una copia histórica del catálogo Go para completar los espacios PERSONALES sin categorías, según `users.preferred_locale`. Conserva los espacios con categorías, incluso si están archivadas. El `Down` conserva las categorías porque pueden haber cambiado o tener movimientos asociados. Reaplicar `Up` conserva los IDs existentes.
+
+Detener y drenar el registro de la versión anterior antes de aplicar 00014. Reanudarlo con la versión que provisiona categorías al registrar.

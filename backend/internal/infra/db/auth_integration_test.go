@@ -75,6 +75,7 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 	}
 	var firstSpace pgtype.UUID
 	var firstAccountIDs []int64
+	var firstCategories []dbgen.ListTransactionCategoriesBySpaceRow
 	for _, registeredEmail := range []string{email, secondEmail} {
 		if got := scalar[int64](t, pool, "SELECT count(*) FROM amuniva.users WHERE email = $1", registeredEmail); got != 1 {
 			t.Fatalf("expected exactly one user, got %d", got)
@@ -90,9 +91,24 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 			WHERE space_id = $1 AND user_id = $2 AND space_kind = 'PERSONAL' AND role = 'OWNER' AND status = 'ACTIVE'`, space, owner); got != 1 {
 			t.Fatalf("expected exactly one active OWNER membership, got %d", got)
 		}
-		ids := assertDefaultSystemAccounts(t, dbgen.New(pool), space, "USD")
+		q := dbgen.New(pool)
+		ids := assertDefaultSystemAccounts(t, q, space, "USD")
+		categories, err := q.ListTransactionCategoriesBySpace(t.Context(), dbgen.ListTransactionCategoriesBySpaceParams{SpaceID: space})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"Comida", "Supermercado", "Transporte", "Vivienda", "Servicios", "Salud", "Educación",
+			"Entretenimiento", "Ropa", "Otros gastos", "Salario", "Negocio", "Regalos", "Otros ingresos"}
+		if len(categories) != len(want) {
+			t.Fatalf("expected %d categories, got %d", len(want), len(categories))
+		}
+		for i, category := range categories {
+			if category.Name != want[i] || !category.Active || !category.PublicID.Valid {
+				t.Fatalf("unexpected category: %+v", category)
+			}
+		}
 		if registeredEmail == email {
-			firstSpace, firstAccountIDs = space, ids
+			firstSpace, firstAccountIDs, firstCategories = space, ids, categories
 		}
 	}
 	if err := service.Register(t.Context(), email, "another-fixture-passphrase"); err != nil {
@@ -100,6 +116,10 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 	}
 	if ids := assertDefaultSystemAccounts(t, dbgen.New(pool), firstSpace, "USD"); !slices.Equal(ids, firstAccountIDs) {
 		t.Fatal("duplicate registration replaced existing ledger accounts")
+	}
+	categories, err := dbgen.New(pool).ListTransactionCategoriesBySpace(t.Context(), dbgen.ListTransactionCategoriesBySpaceParams{SpaceID: firstSpace})
+	if err != nil || !slices.Equal(categories, firstCategories) {
+		t.Fatalf("duplicate registration changed categories: %v", err)
 	}
 	if got := scalar[int64](t, pool, `SELECT count(*)
 		FROM amuniva.users u
