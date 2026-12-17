@@ -19,6 +19,10 @@ Cada una debe cerrarse con un ADR **antes** de empezar la épica que bloquea. La
 | Sin RLS en el MVP | 025 | — | — | **Resuelto 2026-12-03:** FKs compuestas + autorización en servicio (doc 03) |
 | Checkpoint de RLS en tablas personales sensibles (`financial_accounts`, `journal_entries`, `journal_postings`) | 028 | — | Beta pública | Pendiente: reevaluar como defensa en profundidad antes de la beta; incremental porque ya existe `space_id` (doc 02) |
 
+## Catálogo técnico de monedas
+
+Pendiente de alinear con ADR-018. El MVP se lanza solo en USD y el registro crea espacios en USD. La migración 00002 también siembra GTQ, MXN y HNL. La provisión histórica de cuentas de sistema conserva la moneda de cada espacio existente.
+
 ## Obligaciones que DB-04 deja a DB-05 y a los servicios
 
 Surgen de la revisión de seguridad de DB-04 (2026-12-08):

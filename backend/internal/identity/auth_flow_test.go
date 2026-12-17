@@ -68,6 +68,8 @@ func (db *observedDB) Exec(_ context.Context, sql string, _ ...any) (pgconn.Comm
 	switch {
 	case strings.Contains(sql, "INSERT INTO amuniva.user_credentials"):
 		db.statements = append(db.statements, "credential")
+	case strings.Contains(sql, "INSERT INTO amuniva.ledger_accounts"):
+		db.statements = append(db.statements, "ledger")
 	case strings.Contains(sql, "INSERT INTO amuniva.outbox_events"):
 		db.statements = append(db.statements, "outbox")
 	default:
@@ -148,7 +150,7 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password"); err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"begin", "user", "credential", "space", "owner", "REGISTRATION_SUCCEEDED", "outbox"}
+			want := []string{"begin", "user", "credential", "space", "owner", "ledger", "REGISTRATION_SUCCEEDED", "outbox"}
 			if !slices.Equal(db.statements, want) || db.finalized != tc.finalize {
 				t.Fatalf("provisioning: %v, finalized: %s", db.statements, db.finalized)
 			}

@@ -10,6 +10,13 @@ CROSS JOIN (VALUES
 WHERE s.id = sqlc.arg(space_id) AND s.kind = 'PERSONAL'
 ON CONFLICT (space_id, system_key, counterparty_space_id) WHERE system_key IS NOT NULL DO NOTHING;
 
+-- name: ListDefaultSystemLedgerAccounts :many
+SELECT id, class, system_key
+FROM amuniva.ledger_accounts
+WHERE space_id = sqlc.arg(space_id)
+  AND system_key IN ('OPENING_EQUITY', 'INCOME', 'EXPENSE')
+ORDER BY system_key;
+
 -- name: ListLedgerAccountsBySpace :many
 SELECT id, space_id, currency_code, name, class, system_key, counterparty_space_id, status, created_at
 FROM amuniva.ledger_accounts

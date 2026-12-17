@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -71,6 +73,8 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 	if err := service.Register(t.Context(), secondEmail, authFixture); err != nil {
 		t.Fatal(err)
 	}
+	var firstSpace pgtype.UUID
+	var firstAccountIDs []int64
 	for _, registeredEmail := range []string{email, secondEmail} {
 		if got := scalar[int64](t, pool, "SELECT count(*) FROM amuniva.users WHERE email = $1", registeredEmail); got != 1 {
 			t.Fatalf("expected exactly one user, got %d", got)
@@ -86,9 +90,16 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 			WHERE space_id = $1 AND user_id = $2 AND space_kind = 'PERSONAL' AND role = 'OWNER' AND status = 'ACTIVE'`, space, owner); got != 1 {
 			t.Fatalf("expected exactly one active OWNER membership, got %d", got)
 		}
+		ids := assertDefaultSystemAccounts(t, dbgen.New(pool), space, "USD")
+		if registeredEmail == email {
+			firstSpace, firstAccountIDs = space, ids
+		}
 	}
 	if err := service.Register(t.Context(), email, "another-fixture-passphrase"); err != nil {
 		t.Fatal(err)
+	}
+	if ids := assertDefaultSystemAccounts(t, dbgen.New(pool), firstSpace, "USD"); !slices.Equal(ids, firstAccountIDs) {
+		t.Fatal("duplicate registration replaced existing ledger accounts")
 	}
 	if got := scalar[int64](t, pool, `SELECT count(*)
 		FROM amuniva.users u

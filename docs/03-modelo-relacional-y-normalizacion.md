@@ -290,3 +290,11 @@ tokens y sus metadatos para mantener la asociación con los eventos al
 reaplicar la migración. La reversión no recupera tokens purgados.
 La emisión omite eventos de más de siete días para impedir que un reintento
 recree un token cuya fila ya se purgó.
+
+## Migración 00011 — Provisión histórica de cuentas de sistema (AMU-019)
+
+`00011_backfill_system_ledger_accounts.sql` inserta las cuentas faltantes de patrimonio de apertura, ingresos y gastos para cada espacio PERSONAL, con su moneda. Emplea el mismo catálogo y el mismo índice único que `ProvisionSystemLedgerAccounts`. El trigger de 00002 inicializa en cero únicamente los saldos de las cuentas nuevas.
+
+El `Down` conserva cuentas y saldos porque pueden tener partidas o referencias. Reaplicar `Up` conserva los IDs y saldos existentes. En producción se corrige mediante una migración hacia adelante.
+
+Durante el despliegue, detener y drenar el registro de la versión anterior antes de aplicar 00011. Reanudarlo con la versión que provisiona las cuentas en la transacción de alta. Así se cubren también los espacios creados justo antes del corte.
