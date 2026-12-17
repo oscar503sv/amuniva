@@ -1,6 +1,6 @@
 module github.com/oscar503sv/amuniva/backend/tools
 
-go 1.27.4
+go 1.27.5
 
 tool (
 	github.com/go-task/task/v3/cmd/task

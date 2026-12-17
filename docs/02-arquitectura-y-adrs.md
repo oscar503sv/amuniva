@@ -124,7 +124,7 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 
 ## Herramientas Go (fijadas en DB-01)
 
-- Versión de Go: `go 1.27.4` en `backend/go.mod`; con esa directiva el toolchain queda fijado (Go 1.27 elimina como redundante una línea `toolchain go1.27.4` idéntica). La imagen Docker debe usar la misma versión.
+- Versión de Go: `go 1.27.5` en `backend/go.mod`; con esa directiva el toolchain queda fijado (Go 1.27 elimina como redundante una línea `toolchain go1.27.5` idéntica). La imagen Docker debe usar la misma versión.
 - Herramientas de desarrollo (`task`, `goose`, `sqlc`, `golangci-lint`, `govulncheck`): directivas `tool` en `backend/tools/go.mod` (módulo separado). Se ejecutan con `go tool -modfile=tools/go.mod <herramienta>` desde `backend/`; el Taskfile ya lo hace.
 - Calidad: `gofmt`, `go vet`, `golangci-lint` (configuración en `backend/.golangci.yml`) y `govulncheck` (`task vulncheck`), todos ejecutados en CI.
 - Pruebas: `go test -race`, PostgreSQL 19 real en el servicio `postgres_test` de Docker Compose, con conexiones `pgx` separadas en `READ COMMITTED` para concurrencia.
