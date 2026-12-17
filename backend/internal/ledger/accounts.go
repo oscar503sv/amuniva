@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -16,16 +15,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger/internal/repository"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	"golang.org/x/text/unicode/norm"
 )
 
 var (
-	ErrInsufficientCash    = errors.New("insufficient cash")
+	ErrInsufficientCash    = posting.ErrInsufficientCash
 	ErrAccountNotFound     = spaces.ErrSpaceNotFound
-	ErrIdempotencyConflict = repository.ErrConflict
-	idempotencyKey         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,179}$`)
+	ErrIdempotencyConflict = idempotency.ErrConflict
 )
 
 type ValidationError string
@@ -208,7 +208,7 @@ func validateAccount(input CreateAccount, currency string, exponent int) (reposi
 
 func validCardDay(day *int16) bool { return day == nil || (*day >= 1 && *day <= 28) }
 
-func ValidIdempotencyKey(key string) bool { return idempotencyKey.MatchString(key) }
+func ValidIdempotencyKey(key string) bool { return idempotency.ValidKey(key) }
 
 func (s *Accounts) Create(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateAccount) (Account, error) {
 	if !CanAccessAccounts(space) {
@@ -219,7 +219,7 @@ func (s *Accounts) Create(ctx context.Context, space spaces.AuthorizedSpace, key
 	}
 	for {
 		account, err := s.create(ctx, space, key, input)
-		if !errors.Is(err, repository.ErrPurged) {
+		if !errors.Is(err, idempotency.ErrPurged) {
 			return account, err
 		}
 		if err := ctx.Err(); err != nil {
@@ -276,15 +276,10 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		id, err = repository.InsertAccount(ctx, tx, space, validated)
 		if err != nil {
 			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) {
-				switch pgErr.Code {
-				case "AM109":
-					return Account{}, ValidationError("openingBalance")
-				case "AM117":
-					return Account{}, ErrInsufficientCash
-				}
+			if errors.As(err, &pgErr) && pgErr.Code == "AM109" {
+				return Account{}, ValidationError("openingBalance")
 			}
-			return Account{}, err
+			return Account{}, posting.MapError(err)
 		}
 		if err := audit.Record(ctx, tx, audit.Event{
 			ActorUserID: space.ActorUserID(), SpaceID: space.SpaceID(), ResourceID: id,

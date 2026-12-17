@@ -111,6 +111,14 @@ Se bloquea la membresía de titular activa y se confirma en una sola transacció
 
 Los triggers de inserción registran en ambas cuentas el identificador `xid8` de la transacción principal. La apertura exige que ambas marcas correspondan a la transacción actual. Los savepoints comparten esa marca y las ediciones posteriores la conservan. Las cuentas anteriores a la migración carecen de marca y quedan fuera de esta ruta de apertura.
 
+### Ingresos y gastos personales (AMU-026)
+
+El titular registra ingresos y gastos en cuentas activas CASH, BANK u OTHER_ASSET. La API autoriza de nuevo la membresía dentro de la transacción, valida cuenta y categoría en el mismo espacio y delega las partidas a las dos fachadas SQL. Un ingreso debita el activo y acredita INCOME. Un gasto debita EXPENSE y acredita el activo. La categoría opcional solo clasifica el movimiento.
+
+Para corregir se solicita una reversión completa. El original conserva su fecha, categoría y descripción. La reversión registra el día actual en la zona del perfil y apunta al original. Se admite una sola reversión por movimiento y editar o borrar movimientos queda pendiente de AMU-113. La reversión requiere que la cuenta original siga activa y sea de clase ASSET. AMU-109 definirá si se admite revertir movimientos de cuentas archivadas. Una reversión puede fallar por saldo insuficiente en CASH.
+
+El asiento, el movimiento visible, la auditoría y la referencia idempotente confirman juntos. El replay reconstituye el 201 de creación con `reversedBy: null`. Las lecturas del historial y del detalle muestran la referencia actual de reversión.
+
 ### Idempotencia en la misma transacción
 
 - La fila de `idempotency_records` se inserta **dentro de la transacción de la operación**, antes del asiento: `INSERT … ON CONFLICT (actor_user_id, operation, idempotency_key) DO NOTHING RETURNING id`.

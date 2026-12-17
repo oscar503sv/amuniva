@@ -43,7 +43,7 @@ Al no usar un proveedor externo, estos controles son responsabilidad del código
 - En altas y replays, la transacción vuelve a verificar el titular y toma un bloqueo compartido sobre la membresía para serializar la revocación. El evento de alta registra actor, espacio y cuenta, sin nombre, saldo ni cuerpo de la solicitud.
 - SQL parametrizado; secretos fuera de Git e imágenes; roles PG separados para runtime y migraciones.
 - No exponer base de datos a internet; TLS HTTPS público; credenciales DB privadas.
-- `audit_events` registra cambios sensibles (perfil hoy; movimientos, suscripciones y operaciones administrativas en historias posteriores) con actor, recurso y acción, sin copiar descripciones, valores, saldos ni payloads sensibles.
+- `audit_events` registra cambios sensibles (perfil, cuentas y movimientos personales) con actor, recurso y acción, sin copiar descripciones, valores, saldos ni payloads sensibles.
 - Exportación solo de información autorizada; eliminación con retención/ciclo de vida explícito.
 - Controles de sesión de soporte: elevación acotada, consentimiento cuando corresponda, duración limitada, auditoría y revocación.
 - No grabación de pantallas financieras en analítica y no volcar payloads sensibles en Sentry/logs.
@@ -138,3 +138,5 @@ permitiría inflar la tabla y facilitaría inferir la existencia de recursos por
 canales laterales. La política de retención, anonimización y borrado de
 `audit_events` sigue pendiente en AMU-115; la lectura administrativa queda para
 AMU-090.
+
+Las descripciones de ingresos y gastos se conservan en el movimiento privado. Solo el titular del espacio personal puede leerlas en el detalle o historial. La auditoría de alta y reversión contiene acción, actor, espacio, movimiento e ID de solicitud. Los logs y la auditoría excluyen la descripción y el importe.

@@ -37,7 +37,7 @@ Surgen de la revisión de seguridad de DB-04 (2026-12-08):
 - `app_runtime` puede escribir cuentas en cualquier espacio personal existente (ADR-025, sin RLS). Cada consulta debe recibir un `space_id` ya autorizado por el servicio, con pruebas negativas de acceso cruzado (doc 05).
 - PostgreSQL no tiene `INSERT` por columna: `app_runtime` puede fijar `created_at`/`updated_at` al insertar. Los servicios usan los valores por defecto.
 - Los tipos `Row` de dbgen con columnas BIGINT internas (p. ej. `journal_entry_id`, `category_id`, `reversal_of_transaction_id` en `GetFinancialTransactionByPublicID`) son solo internos: la capa HTTP los traduce a IDs públicos y nunca los serializa.
-- La capa de servicios limita `page_size` del historial paginado (p. ej. 1–100). Una página vacía significa tanto fin del historial como cursor inválido o ajeno; el cliente se detiene ante una página incompleta.
+- La capa de servicios limita `page_size` del historial paginado (p. ej. 1–100). La API indica el fin con `nextCursor: null`. Un cursor inválido o ajeno devuelve 400.
 
 ## Pagos con Wompi El Salvador (ADR-009)
 
@@ -116,3 +116,9 @@ Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional (Rese
 2. Evitar cambiar el stack aprobado (Go, React + Vite + TanStack, PG19, Docker), salvo argumento verificable y autorización.
 3. Si un modelo histórico contradice una invariante, priorizar la invariante y documentar la corrección.
 4. Si no hay conexión a Orbit, generar propuesta de tareas pero no afirmar que se crearon.
+
+## Movimientos personales
+
+AMU-026 permite ingresos, gastos y su corrección por reversión. Quedan pendientes
+los filtros de historial (AMU-029), las transferencias (AMU-028), las compras de
+tarjeta (AMU-030) y la edición auditada (AMU-113).

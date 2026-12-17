@@ -356,6 +356,17 @@ func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserPr
 	return i, err
 }
 
+const getUserTimeZone = `-- name: GetUserTimeZone :one
+SELECT time_zone FROM amuniva.users WHERE id = $1
+`
+
+func (q *Queries) GetUserTimeZone(ctx context.Context, id pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getUserTimeZone, id)
+	var time_zone string
+	err := row.Scan(&time_zone)
+	return time_zone, err
+}
+
 const insertAuthEvent = `-- name: InsertAuthEvent :one
 INSERT INTO amuniva.auth_events (user_id, event_type)
 VALUES ($1, $2)

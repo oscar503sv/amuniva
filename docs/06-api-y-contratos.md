@@ -129,29 +129,50 @@ El parámetro opcional `kind` acepta una sola aparición con valor `INCOME` o `E
 
 Cada nuevo espacio personal recibe diez categorías de gasto y cuatro de ingreso con nombres en el idioma preferido del titular. El registro empieza en español. Cambiar el idioma del perfil después conserva los nombres guardados.
 
-## Payload de egreso
+## Ingresos, gastos y reversiones (AMU-026)
 
-```http
-POST /api/v1/spaces/{spaceId}/transactions/expense
-Idempotency-Key: 4f20d92e-76a3-4c31-b42d-8be3a4f570b6
-Content-Type: application/json
-```
+Todas las rutas requieren sesión válida y membresía activa como titular del espacio PERSONAL. Un identificador de ruta malformado, un UUID con representación no canónica, un espacio HOUSEHOLD y un movimiento o espacio inexistente o ajeno devuelven el mismo 404 `NOT_FOUND`. Las respuestas usan JSON y `Cache-Control: no-store`. Los POST exigen mismo origen y exactamente una cabecera `Idempotency-Key` con la sintaxis y retención de las cuentas.
+
+| Método | Ruta relativa a `/api/v1/spaces/{spaceId}` | Respuesta |
+|---|---|---|
+| POST | `/transactions` | 201 con el movimiento y `Location` al detalle |
+| GET | `/transactions` | 200 con `{"transactions":[...],"nextCursor":null}` o un cursor en lugar de `null` |
+| GET | `/transactions/{transactionId}` | 200 con el movimiento |
+| POST | `/transactions/{transactionId}/reversal` | 201 con la reversión y `Location` al detalle de la reversión |
+
+El alta acepta un objeto JSON de hasta 8 KiB con esta forma.
 
 ```json
 {
-  "accountId": "b5e7a1d0-2137-47db-b0e3-a2b59bd0f451",
-  "amount": {"minor":"4500","currency":"USD"},
-  "categoryId": "<public-category-id-defined-by-contract>",
-  "description": "Supermercado",
-  "effectiveDate": "2026-11-16"
+  "type": "EXPENSE",
+  "accountId": "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0",
+  "amount": "45.00",
+  "effectiveDate": "2026-11-16",
+  "categoryId": "0193d88a-a633-739d-997a-f41a630af065",
+  "description": "Supermercado"
 }
 ```
 
-`categoryId` es el `public_id` UUIDv7 de la categoría (decidido en la revisión de BD del 2026-12-02, doc 03); el BIGINT interno nunca sale de la API.
+- `type` admite `INCOME` y `EXPENSE`. `accountId` identifica una cuenta activa de tipo CASH, BANK u OTHER_ASSET. Compras de tarjeta (AMU-030), transferencias (AMU-028) y pagos de tarjeta tienen flujos separados.
+- `amount` es un string decimal positivo, con escala máxima según la moneda y tope de 10¹⁴ unidades menores. Para USD, `"45"` y `"45.00"` representan el mismo importe. La respuesta usa la escala fija de la moneda.
+- `effectiveDate` es una fecha civil válida `YYYY-MM-DD`, desde 1970-01-01 hasta el día actual inclusive según `users.time_zone`. La reversión toma la fecha actual en esa misma zona horaria.
+- `categoryId` es opcional y admite el UUID público de una categoría activa del mismo espacio y tipo. Los IDs de cuenta o categoría ajenos e inexistentes devuelven el mismo 400 `VALIDATION_FAILED` para el campo correspondiente. También se rechazan cuentas no admitidas y categorías archivadas o de tipo incompatible.
+- `description` es opcional. Se normaliza a NFC y se recortan espacios externos. Si se envía, debe contener de 1 a 500 caracteres después de normalizar. Se rechazan caracteres de control, de formato, sin asignar y otros caracteres no gráficos.
+- Se exige `Content-Type: application/json` para los cuerpos JSON. Se rechazan claves desconocidas, duplicadas o valores `null`. La reversión acepta un cuerpo vacío o `{}`.
+- Un reintento con la misma clave y solicitud canónica reproduce el 201 original, incluso si el movimiento se revirtió después. La clave se vincula al actor y a la operación. Alta y reversión tienen claves independientes.
 
-Respuesta 201: ID público, `type`, `status`, monto, fecha; sin journal/posting IDs internos. En reintento idem misma clave/payload devolver el mismo resultado según contrato; distinta solicitud con misma clave => 409. El replay vuelve a leer el recurso con la autorización vigente; no se guarda el cuerpo de la respuesta (doc 04).
+El movimiento contiene `id`, `type`, `accountId`, `categoryId`, `amount`, `currency`, `effectiveDate`, `description`, `reversalOf`, `reversedBy` y `createdAt` (ISO 8601 UTC). Los identificadores de recursos son UUID públicos. `categoryId`, `description`, `reversalOf` y `reversedBy` pueden ser `null`. En un detalle leído tras revertir, `reversedBy` apunta al movimiento de tipo `REVERSAL`, que enlaza el original en `reversalOf`. La reversión tiene importe positivo y conserva moneda y cuenta, con categoría y descripción nulas.
 
-Los handlers responden con DTOs propios; los structs generados por `sqlc` nunca se serializan directamente.
+El historial ordena por fecha efectiva descendente y, dentro del día, por orden de inserción descendente. `limit` es opcional y admite de 1 a 100 (50 por defecto). Para seguir, se envía el `nextCursor` anterior en `cursor`. El cursor es opaco y versionado, usa base64url sin relleno y referencia un movimiento del espacio autorizado. Un formato inválido, una versión desconocida o una referencia inexistente o ajena devuelve 400 `VALIDATION_FAILED`. Los filtros de historial quedan para AMU-029.
+
+Además de los errores comunes, la API responde con los siguientes códigos.
+
+| Estado | Código | Causa |
+|---|---|---|
+| 409 | `IDEMPOTENCY_KEY_REUSED` | Misma clave y operación con otra solicitud canónica |
+| 409 | `ALREADY_REVERSED` | El original ya tiene una reversión |
+| 409 | `NOT_REVERSIBLE` | Se intentó revertir una reversión u otro tipo fuera de este flujo |
+| 422 | `INSUFFICIENT_CASH` | El asiento de alta o reversión dejaría el efectivo por debajo de cero |
 
 ## Errores
 

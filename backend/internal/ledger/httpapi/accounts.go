@@ -1,15 +1,10 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"time"
 
@@ -99,27 +94,14 @@ func Register(mux *http.ServeMux, service accountService, authorizer spaceshttp.
 
 func decodeCreate(w http.ResponseWriter, r *http.Request) (ledger.CreateAccount, error) {
 	var input ledger.CreateAccount
-	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || contentType != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
-		return input, ledger.ValidationError("contentType")
-	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<10))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return input, err
-		}
-		return input, ledger.ValidationError("body")
-	}
-	if err := jsonv2.Unmarshal(data, &input, jsonv2.RejectUnknownMembers(true)); err != nil {
-		return input, ledger.ValidationError("body")
-	}
-	// Optional request fields may be omitted. Null is not a request value.
-	decoder := jsontext.NewDecoder(bytes.NewReader(data))
-	for decoder.PeekKind() != 0 {
-		token, err := decoder.ReadToken()
-		if err != nil || token.Kind() == 'n' {
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		switch {
+		case errors.Is(err, httpx.ErrJSONContentType):
+			return input, ledger.ValidationError("contentType")
+		case errors.Is(err, httpx.ErrJSONBody):
 			return input, ledger.ValidationError("body")
+		default:
+			return input, err
 		}
 	}
 	return input, nil

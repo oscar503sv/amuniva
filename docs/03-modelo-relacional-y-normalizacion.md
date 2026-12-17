@@ -314,3 +314,11 @@ El `Down` retira la función y restaura los CHECK previos. Si hay eventos de alt
 `00014_backfill_default_categories.sql` usa una copia histórica del catálogo Go para completar los espacios PERSONALES sin categorías, según `users.preferred_locale`. Conserva los espacios con categorías, incluso si están archivadas. El `Down` conserva las categorías porque pueden haber cambiado o tener movimientos asociados. Reaplicar `Up` conserva los IDs existentes.
 
 Detener y drenar el registro de la versión anterior antes de aplicar 00014. Reanudarlo con la versión que provisiona categorías al registrar.
+
+## Migración 00015 — Auditoría de ingresos, gastos y reversiones (AMU-026)
+
+`00015_transaction_audit.sql` amplía los CHECK de `audit_events` con las acciones
+`FINANCIAL_TRANSACTION_RECORDED` y `FINANCIAL_TRANSACTION_REVERSED`, y el tipo
+`FINANCIAL_TRANSACTION`. Se conservan los permisos y las fachadas de contabilización.
+El `Down` restaura los CHECK previos y falla atómicamente si ya existen eventos nuevos.
+Para una base con esos eventos, aplicar una migración correctiva hacia adelante.

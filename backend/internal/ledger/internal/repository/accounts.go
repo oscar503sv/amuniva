@@ -1,13 +1,12 @@
 package repository
 
 import (
-	"bytes"
 	"context"
-	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
@@ -83,43 +82,10 @@ const (
 	accountResource        = "FINANCIAL_ACCOUNT"
 )
 
-var (
-	ErrConflict = errors.New("idempotency key reused")
-	ErrPurged   = errors.New("idempotency record purged during replay")
-)
-
 func ReserveAccountCreation(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, key string, hash []byte) (int64, pgtype.UUID, error) {
-	q := dbgen.New(tx)
-	id, err := q.ReserveIdempotencyRecord(ctx, dbgen.ReserveIdempotencyRecordParams{
-		ActorUserID: space.ActorUserID(), Operation: accountCreateOperation, IdempotencyKey: key, RequestHash: hash,
-	})
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return id, pgtype.UUID{}, err
-	}
-	record, err := q.GetIdempotencyRecord(ctx, dbgen.GetIdempotencyRecordParams{
-		ActorUserID: space.ActorUserID(), Operation: accountCreateOperation, IdempotencyKey: key,
-	})
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return 0, pgtype.UUID{}, ErrPurged
-	case err != nil:
-		return 0, pgtype.UUID{}, err
-	case !bytes.Equal(record.RequestHash, hash):
-		return 0, pgtype.UUID{}, ErrConflict
-	case !record.ResourcePublicID.Valid || record.ResourceType.String != accountResource || record.ResponseCode.Int16 != 201:
-		return 0, pgtype.UUID{}, errors.New("invalid account creation replay reference")
-	default:
-		return 0, record.ResourcePublicID, nil
-	}
+	return idempotency.Reserve(ctx, tx, space.ActorUserID(), accountCreateOperation, accountResource, key, hash)
 }
 
 func CompleteAccountCreation(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, reservation int64, id pgtype.UUID) error {
-	count, err := dbgen.New(tx).CompleteIdempotencyRecord(ctx, dbgen.CompleteIdempotencyRecordParams{
-		ResourceType: pgtype.Text{String: accountResource, Valid: true}, ResourcePublicID: id,
-		ResponseCode: pgtype.Int2{Int16: 201, Valid: true}, ID: reservation, ActorUserID: space.ActorUserID(),
-	})
-	if err == nil && count != 1 {
-		return errors.New("account creation reservation missing")
-	}
-	return err
+	return idempotency.Complete(ctx, tx, space.ActorUserID(), accountResource, reservation, id)
 }
