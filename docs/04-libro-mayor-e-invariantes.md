@@ -179,3 +179,8 @@ El hogar guarda solo `shared_expenses`, asignaciones, pagos y liquidaciones. Su 
 - Cambios de reglas tras reembolsos o salida de miembros.
 - Reembolsos parcialmente confirmados / disputados y resolución del historial.
 - Correcciones: si cambiar categoría o descripción de un movimiento confirmado es edición libre o exige reversión (AMU-113; con ADR-023 la categoría no toca el ledger, así que puede ser edición auditada sin reversión); qué pasa al revertir un movimiento vinculado a un gasto compartido o a una obligación pagada (AMU-113, AMU-114).
+
+
+### Archivo de cuentas financieras
+
+El archivo cambia el estado de la cuenta financiera y su cuenta contable en una sola transacción. Se conservan el saldo materializado y los asientos ya contabilizados. Las fachadas de alta y reversión comprueban que todas las cuentas financieras involucradas estén activas mientras las mantienen bloqueadas en orden de ID. Una cuenta archivada debe reactivarse antes de volver a usarla en un asiento. Las cuentas de sistema conservan su estado activo.

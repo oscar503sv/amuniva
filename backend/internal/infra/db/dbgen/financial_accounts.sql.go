@@ -161,9 +161,14 @@ FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
 LEFT JOIN amuniva.credit_card_details AS d ON d.financial_account_id = f.id
-WHERE f.space_id = $1
+WHERE f.space_id = $1 AND ($2::text = 'ALL' OR f.status = $2)
 ORDER BY f.created_at, f.id
 `
+
+type ListUserFinancialAccountsParams struct {
+	SpaceID      pgtype.UUID
+	StatusFilter string
+}
 
 type ListUserFinancialAccountsRow struct {
 	ID                pgtype.UUID
@@ -182,8 +187,8 @@ type ListUserFinancialAccountsRow struct {
 	DueDay            pgtype.Int2
 }
 
-func (q *Queries) ListUserFinancialAccounts(ctx context.Context, spaceID pgtype.UUID) ([]ListUserFinancialAccountsRow, error) {
-	rows, err := q.db.Query(ctx, listUserFinancialAccounts, spaceID)
+func (q *Queries) ListUserFinancialAccounts(ctx context.Context, arg ListUserFinancialAccountsParams) ([]ListUserFinancialAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listUserFinancialAccounts, arg.SpaceID, arg.StatusFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +222,31 @@ func (q *Queries) ListUserFinancialAccounts(ctx context.Context, spaceID pgtype.
 	return items, nil
 }
 
+const lockUserFinancialAccount = `-- name: LockUserFinancialAccount :one
+SELECT kind, status, ledger_account_id
+FROM amuniva.financial_accounts
+WHERE space_id = $1 AND id = $2
+FOR NO KEY UPDATE
+`
+
+type LockUserFinancialAccountParams struct {
+	SpaceID pgtype.UUID
+	ID      pgtype.UUID
+}
+
+type LockUserFinancialAccountRow struct {
+	Kind            string
+	Status          string
+	LedgerAccountID int64
+}
+
+func (q *Queries) LockUserFinancialAccount(ctx context.Context, arg LockUserFinancialAccountParams) (LockUserFinancialAccountRow, error) {
+	row := q.db.QueryRow(ctx, lockUserFinancialAccount, arg.SpaceID, arg.ID)
+	var i LockUserFinancialAccountRow
+	err := row.Scan(&i.Kind, &i.Status, &i.LedgerAccountID)
+	return i, err
+}
+
 const postFinancialAccountOpening = `-- name: PostFinancialAccountOpening :exec
 SELECT amuniva.post_financial_account_opening(
     $1::uuid, $2::uuid, $3::uuid, $4::bigint
@@ -238,4 +268,92 @@ func (q *Queries) PostFinancialAccountOpening(ctx context.Context, arg PostFinan
 		arg.Amount,
 	)
 	return err
+}
+
+const updateUserCreditCard = `-- name: UpdateUserCreditCard :execrows
+UPDATE amuniva.credit_card_details
+SET credit_limit_minor = CASE WHEN $2::boolean THEN $3 ELSE credit_limit_minor END,
+    statement_day = CASE WHEN $4::boolean THEN $5 ELSE statement_day END,
+    due_day = CASE WHEN $6::boolean THEN $7 ELSE due_day END
+WHERE financial_account_id = $1
+`
+
+type UpdateUserCreditCardParams struct {
+	FinancialAccountID pgtype.UUID
+	SetLimit           bool
+	CreditLimitMinor   pgtype.Int8
+	SetStatement       bool
+	StatementDay       pgtype.Int2
+	SetDue             bool
+	DueDay             pgtype.Int2
+}
+
+func (q *Queries) UpdateUserCreditCard(ctx context.Context, arg UpdateUserCreditCardParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateUserCreditCard,
+		arg.FinancialAccountID,
+		arg.SetLimit,
+		arg.CreditLimitMinor,
+		arg.SetStatement,
+		arg.StatementDay,
+		arg.SetDue,
+		arg.DueDay,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateUserFinancialAccount = `-- name: UpdateUserFinancialAccount :exec
+UPDATE amuniva.financial_accounts
+SET name = coalesce($3, name),
+    include_in_overview = coalesce($4, include_in_overview),
+    status = coalesce($5, status),
+    updated_at = now()
+WHERE space_id = $1 AND id = $2
+`
+
+type UpdateUserFinancialAccountParams struct {
+	SpaceID           pgtype.UUID
+	ID                pgtype.UUID
+	Name              pgtype.Text
+	IncludeInOverview pgtype.Bool
+	Status            pgtype.Text
+}
+
+func (q *Queries) UpdateUserFinancialAccount(ctx context.Context, arg UpdateUserFinancialAccountParams) error {
+	_, err := q.db.Exec(ctx, updateUserFinancialAccount,
+		arg.SpaceID,
+		arg.ID,
+		arg.Name,
+		arg.IncludeInOverview,
+		arg.Status,
+	)
+	return err
+}
+
+const updateUserLedgerAccount = `-- name: UpdateUserLedgerAccount :execrows
+UPDATE amuniva.ledger_accounts
+SET name = coalesce($3, name), status = coalesce($4, status)
+WHERE space_id = $1 AND id = $2 AND system_key IS NULL
+`
+
+type UpdateUserLedgerAccountParams struct {
+	SpaceID pgtype.UUID
+	ID      int64
+	Name    pgtype.Text
+	Status  pgtype.Text
+}
+
+func (q *Queries) UpdateUserLedgerAccount(ctx context.Context, arg UpdateUserLedgerAccountParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateUserLedgerAccount,
+		arg.SpaceID,
+		arg.ID,
+		arg.Name,
+		arg.Status,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

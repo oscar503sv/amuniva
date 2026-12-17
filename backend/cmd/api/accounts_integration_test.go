@@ -280,6 +280,148 @@ func TestFinancialAccounts(t *testing.T) {
 	exec(`INSERT INTO amuniva.space_memberships (space_id, space_kind, user_id, role)
 		VALUES ($1, 'HOUSEHOLD', $2, 'ADMIN'), ($1, 'HOUSEHOLD', $3, 'MEMBER')`, household, userA, userB)
 
+	t.Run("management", func(t *testing.T) {
+		bank, card := path(spaceA)+"/"+ids[3], path(spaceA)+"/"+ids[7]
+		accountRequest := func(method, target, body string) *httptest.ResponseRecorder {
+			return send(method, target, tokenA, "", body, origin)
+		}
+		patch := func(target, body string) ledger.Account {
+			t.Helper()
+			w := accountRequest("PATCH", target, body)
+			check(w, 200, "")
+			var account ledger.Account
+			if err := json.Unmarshal(w.Body.Bytes(), &account); err != nil {
+				t.Fatal(err)
+			}
+			return account
+		}
+		if a := patch(bank, `{"name":"  Ahorro  "}`); a.Name != "Ahorro" || !a.IncludeInOverview {
+			t.Fatal("rename did not preserve omitted fields")
+		}
+		if a := patch(bank, `{"includeInOverview":false}`); a.IncludeInOverview || a.Name != "Ahorro" {
+			t.Fatal("overview update did not preserve name")
+		}
+		if a := patch(card, `{"creditLimit":"123.45"}`); a.CreditCard == nil || *a.CreditCard.Limit != "123.45" || *a.CreditCard.StatementDay != 1 || *a.CreditCard.PaymentDueDay != 28 {
+			t.Fatal("limit update did not preserve billing days")
+		}
+		if a := patch(card, `{"statementDay":28}`); *a.CreditCard.StatementDay != 28 {
+			t.Fatal("statement day did not update")
+		}
+		if a := patch(card, `{"dueDay":1}`); *a.CreditCard.PaymentDueDay != 1 {
+			t.Fatal("due day did not update")
+		}
+		if a := patch(card, `{"name":"Viajes","includeInOverview":false,"creditLimit":null,"statementDay":null,"dueDay":null}`); a.Name != "Viajes" || a.IncludeInOverview || a.CreditCard == nil ||
+			a.CreditCard.Limit != nil || a.CreditCard.StatementDay != nil || a.CreditCard.PaymentDueDay != nil {
+			t.Fatal("combined patch did not clear optional card details")
+		}
+		for _, body := range []string{
+			"", `{}`, `null`, `{"name":""}`, `{"name":" "}`, fmt.Sprintf(`{"name":%q}`, strings.Repeat("a", 61)),
+			`{"name":null}`, `{"includeInOverview":null}`, `{"name":"one","name":"two"}`,
+			`{"statementDay":0}`, `{"dueDay":29}`, `{"dueDay":1.5}`, `{"creditLimit":1}`,
+			`{"creditLimit":"-1"}`, `{"creditLimit":"9223372036854775808"}`, `{"creditLimit":"1000000000000.01"}`,
+			`{"type":"BANK"}`, `{"kind":"BANK"}`, `{"currency":"USD"}`, `{"status":"ACTIVE"}`,
+		} {
+			check(accountRequest("PATCH", card, body), 400, "VALIDATION_FAILED")
+		}
+		for _, body := range []string{`{"creditLimit":null}`, `{"statementDay":2}`, `{"dueDay":2}`} {
+			check(accountRequest("PATCH", bank, body), 400, "VALIDATION_FAILED")
+		}
+		for _, query := range []string{"?status=", "?status=archived", "?status=ACTIVE&status=ALL", "?status=%GG"} {
+			check(accountRequest("GET", path(spaceA)+query, ""), 400, "VALIDATION_FAILED")
+		}
+		for _, endpoint := range []struct{ method, suffix, body string }{
+			{"PATCH", "", `{"name":"Denied"}`}, {"POST", "/archive", ""}, {"POST", "/reactivate", ""},
+		} {
+			for _, denied := range []string{path(spaceB) + "/" + ids[3], path(household) + "/" + ids[3], path(spaceA) + "/invalid", path(spaceA) + "/00000000-0000-0000-0000-000000000000"} {
+				w := accountRequest(endpoint.method, denied+endpoint.suffix, endpoint.body)
+				check(w, 404, "NOT_FOUND")
+				if w.Body.String() != missing.Body.String() {
+					t.Fatal("nonuniform account 404")
+				}
+			}
+			check(send(endpoint.method, bank+endpoint.suffix, tokenB, "", endpoint.body, origin), 404, "NOT_FOUND")
+			check(send(endpoint.method, bank+endpoint.suffix, tokenA, "", endpoint.body, "https://other.example.test"), 403, "FORBIDDEN_ORIGIN")
+			check(send(endpoint.method, bank+endpoint.suffix, "", "", endpoint.body, origin), 401, "UNAUTHENTICATED")
+		}
+		movementPath := "/api/v1/spaces/" + spaceA + "/transactions"
+		movement := func(key, kind, primary, other string) *httptest.ResponseRecorder {
+			body := fmt.Sprintf(`{"type":%q,"accountId":%q,"amount":"1","effectiveDate":"2025-01-01"}`, kind, primary)
+			if other != "" {
+				body = strings.TrimSuffix(body, "}") + fmt.Sprintf(`,"counterAccountId":%q}`, other)
+			}
+			return send("POST", movementPath, tokenA, key, body, origin)
+		}
+		w := movement("management-original", "TRANSFER", ids[2], ids[3])
+		check(w, 201, "")
+		original := w.Header().Get("Location")
+		w = accountRequest("POST", bank+"/archive", "")
+		check(w, 200, "")
+		if !strings.Contains(w.Body.String(), `"status":"ARCHIVED"`) || !strings.Contains(w.Body.String(), `"balance":"13.34"`) {
+			t.Fatal("archive did not preserve balance")
+		}
+		w = accountRequest("POST", bank+"/archive", "{}")
+		check(w, 200, "")
+		for query, present := range map[string]bool{"": false, "?status=ACTIVE": false, "?status=ARCHIVED": true, "?status=ALL": true} {
+			w := accountRequest("GET", path(spaceA)+query, "")
+			check(w, 200, "")
+			if strings.Contains(w.Body.String(), ids[3]) != present {
+				t.Fatal("wrong account list for " + query)
+			}
+		}
+		for i, attempt := range []struct{ kind, primary, other string }{
+			{"INCOME", ids[3], ""}, {"EXPENSE", ids[3], ""},
+			{"TRANSFER", ids[3], ids[2]}, {"TRANSFER", ids[2], ids[3]},
+			{"CARD_PAYMENT", ids[3], ids[7]},
+		} {
+			check(movement(fmt.Sprintf("blocked-%d", i), attempt.kind, attempt.primary, attempt.other), 400, "VALIDATION_FAILED")
+		}
+		check(accountRequest("POST", card+"/archive", ""), 200, "")
+		check(movement("blocked-card-purchase", "EXPENSE", ids[7], ""), 400, "VALIDATION_FAILED")
+		check(movement("blocked-card-payment", "CARD_PAYMENT", ids[2], ids[7]), 400, "VALIDATION_FAILED")
+		history := accountRequest("GET", original, "")
+		check(history, 200, "")
+		check(send("POST", original+"/reversal", tokenA, "management-reverse", "", origin), 400, "VALIDATION_FAILED")
+		if read := accountRequest("GET", original, ""); read.Body.String() != history.Body.String() {
+			t.Fatal("rejected reversal changed movement history")
+		}
+		assertLedger := func(status string) {
+			t.Helper()
+			var fStatus, lStatus, lName string
+			if err := runtime.QueryRow(t.Context(), `
+				SELECT f.status, l.status, l.name FROM amuniva.financial_accounts f
+				JOIN amuniva.ledger_accounts l ON l.id = f.ledger_account_id WHERE f.id = $1
+			`, ids[3]).Scan(&fStatus, &lStatus, &lName); err != nil {
+				t.Fatal(err)
+			}
+			if fStatus != status || lStatus != status || lName != "Ahorro" {
+				t.Fatal("financial and ledger settings diverged")
+			}
+		}
+		assertLedger("ARCHIVED")
+		for range 2 {
+			w := accountRequest("POST", bank+"/reactivate", "")
+			check(w, 200, "")
+			if !strings.Contains(w.Body.String(), `"status":"ACTIVE"`) || !strings.Contains(w.Body.String(), `"balance":"13.34"`) {
+				t.Fatal("reactivation did not preserve balance")
+			}
+		}
+		assertLedger("ACTIVE")
+		check(send("POST", original+"/reversal", tokenA, "management-reverse", "", origin), 201, "")
+		var updates, archives, reactivations int
+		if err := runtime.QueryRow(t.Context(), `
+			SELECT count(*) FILTER (WHERE action = 'FINANCIAL_ACCOUNT_UPDATED'),
+			       count(*) FILTER (WHERE action = 'FINANCIAL_ACCOUNT_ARCHIVED'),
+			       count(*) FILTER (WHERE action = 'FINANCIAL_ACCOUNT_REACTIVATED')
+			FROM amuniva.audit_events WHERE space_id = $1 AND actor_user_id = $2
+			  AND resource_type = 'FINANCIAL_ACCOUNT' AND resource_id = $3 AND request_id = 'account-fixture'
+		`, spaceA, userA, ids[3]).Scan(&updates, &archives, &reactivations); err != nil {
+			t.Fatal(err)
+		}
+		if updates != 2 || archives != 1 || reactivations != 1 {
+			t.Fatalf("unexpected account audit counts: %d %d %d", updates, archives, reactivations)
+		}
+	})
+
 	t.Run("categories", func(t *testing.T) {
 		categoryPath := func(space string) string { return "/api/v1/spaces/" + space + "/categories" }
 		list := func(target, token string) *httptest.ResponseRecorder {
@@ -366,6 +508,20 @@ func TestFinancialAccounts(t *testing.T) {
 		})
 		if !errors.Is(err, ledger.ErrAccountNotFound) {
 			t.Fatalf("stale authorization allowed a write: %v", err)
+		}
+		var accountID pgtype.UUID
+		if err := accountID.Scan(ids[0]); err != nil {
+			t.Fatal(err)
+		}
+		name := "Denied"
+		accounts := ledger.NewAccounts(runtime)
+		if _, err := accounts.Update(t.Context(), stale, accountID, ledger.AccountPatch{Name: &name}); !errors.Is(err, ledger.ErrAccountNotFound) {
+			t.Fatalf("stale authorization allowed a patch: %v", err)
+		}
+		for _, archived := range []bool{true, false} {
+			if _, err := accounts.SetArchived(t.Context(), stale, accountID, archived); !errors.Is(err, ledger.ErrAccountNotFound) {
+				t.Fatalf("stale authorization allowed a status request: %v", err)
+			}
 		}
 	}
 }

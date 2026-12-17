@@ -85,11 +85,16 @@ func CanAccessAccounts(space spaces.AuthorizedSpace) bool {
 	return space.IsPersonalOwner()
 }
 
-func (s *Accounts) List(ctx context.Context, space spaces.AuthorizedSpace) ([]Account, error) {
+func (s *Accounts) List(ctx context.Context, space spaces.AuthorizedSpace, status string) ([]Account, error) {
 	if !CanAccessAccounts(space) {
 		return nil, ErrAccountNotFound
 	}
-	rows, err := repository.ListAccounts(ctx, s.db, space)
+	switch status {
+	case "ACTIVE", "ARCHIVED", "ALL":
+	default:
+		return nil, ValidationError("status")
+	}
+	rows, err := repository.ListAccounts(ctx, s.db, space, status)
 	if err != nil {
 		return nil, err
 	}
