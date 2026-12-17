@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/categorycatalog"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
 
@@ -41,7 +42,7 @@ func Register(ctx context.Context, db DB, email, throwawayEmail, hash string) er
 	if err != nil {
 		return err
 	}
-	if err := tx.provisionPersonalSpace(ctx, user.ID, hash); err != nil {
+	if err := tx.provisionPersonalSpace(ctx, user.ID, hash, user.PreferredLocale); err != nil {
 		return err
 	}
 	if err := tx.enqueueEmail(ctx, user.ID, verifyRequested); err != nil {
@@ -53,7 +54,7 @@ func Register(ctx context.Context, db DB, email, throwawayEmail, hash string) er
 	return raw.Commit(ctx)
 }
 
-func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash string) error {
+func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash, locale string) error {
 	if err := tx.queries.CreateUserCredential(ctx, dbgen.CreateUserCredentialParams{
 		UserID: id, PasswordHash: hash,
 	}); err != nil {
@@ -71,6 +72,14 @@ func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash st
 		return err
 	}
 	if err := tx.queries.ProvisionSystemLedgerAccounts(ctx, space.ID); err != nil {
+		return err
+	}
+	params := dbgen.InsertDefaultCategoriesParams{SpaceID: space.ID}
+	for _, category := range categorycatalog.Defaults {
+		params.Kinds = append(params.Kinds, string(category.Kind))
+		params.Names = append(params.Names, category.Name(locale))
+	}
+	if err := tx.queries.InsertDefaultCategories(ctx, params); err != nil {
 		return err
 	}
 	return tx.Event(ctx, id, "REGISTRATION_SUCCEEDED")

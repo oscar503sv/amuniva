@@ -2,7 +2,7 @@
 
 ## Alcance posterior al alta de cuentas
 
-AMU-020 y AMU-021 cubren el alta y la consulta, con los cruces de espacio de AMU-016 probados en estas rutas. AMU-109 conserva como pendiente la edición y el archivo de cuentas. AMU-112 conserva abierta la política de sobregiros y saldos negativos por tipo de cuenta después de la apertura.
+AMU-020 y AMU-021 cubren el alta y la consulta, con los cruces de espacio de AMU-016 probados en estas rutas. AMU-109 conserva como pendiente la edición y el archivo de cuentas. AMU-112 aplica ADR-016 al contabilizar. AMU-108 provisiona categorías en el registro y completa los catálogos vacíos en espacios personales existentes. La consulta de categorías está disponible para el titular del espacio.
 
 ## Decisiones de dominio que bloquean épicas
 
@@ -13,7 +13,7 @@ Cada una debe cerrarse con un ADR **antes** de empezar la épica que bloquea. La
 | Asientos personales de un gasto compartido y de su reembolso | 021 | — | EP-08, EP-09 | **Resuelto 2026-12-02:** parte propia + Por cobrar/Por pagar (doc 04) |
 | Qué contiene el espacio HOUSEHOLD | 021 | — | EP-07, EP-08 | **Resuelto 2026-12-02:** sin libro mayor en el MVP (doc 04) |
 | Catálogo de monedas al lanzar | 018 | — | — | **Resuelto 2026-12-02:** MVP solo USD |
-| Saldos negativos y sobregiro por tipo de cuenta | 016 | AMU-112 | EP-04 | Abierto (S3). No bloquear tarjetas por regla de caja |
+| Saldos negativos y sobregiro por tipo de cuenta | 016 | AMU-112 | EP-04 | **Resuelto:** saldo final no negativo para CASH; sobregiros de otros activos y sobrepagos de pasivos permitidos |
 | Edición de campos no monetarios y efectos de reversiones | nuevo | AMU-113 | EP-04 | Abierto (S3) |
 | Retención, anonimización y borrado de cuenta | nuevo | AMU-115 | Beta individual | Abierto (S5) |
 | Corrección de gasto compartido liquidado | 017 | AMU-114 | EP-08 | Abierto (S7) |

@@ -52,6 +52,7 @@ func TestAccountErrorEnvelope(t *testing.T) {
 	}{
 		{ledger.ErrAccountNotFound, 404, "NOT_FOUND"},
 		{ledger.ErrIdempotencyConflict, 409, "IDEMPOTENCY_KEY_REUSED"},
+		{ledger.ErrInsufficientCash, 422, "INSUFFICIENT_CASH"},
 		{ledger.ValidationError("openingBalance"), 400, "VALIDATION_FAILED"},
 		{&http.MaxBytesError{Limit: 8192}, 413, "PAYLOAD_TOO_LARGE"},
 	} {

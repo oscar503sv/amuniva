@@ -22,6 +22,7 @@ import (
 )
 
 var (
+	ErrInsufficientCash    = errors.New("insufficient cash")
 	ErrAccountNotFound     = spaces.ErrSpaceNotFound
 	ErrIdempotencyConflict = repository.ErrConflict
 	idempotencyKey         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,179}$`)
@@ -81,8 +82,7 @@ type Accounts struct{ db AccountDB }
 func NewAccounts(db AccountDB) *Accounts { return &Accounts{db: db} }
 
 func CanAccessAccounts(space spaces.AuthorizedSpace) bool {
-	return space.Kind() == spaces.KindPersonal && space.Role() == spaces.RoleOwner &&
-		space.SpaceID().Valid && space.ActorUserID().Valid
+	return space.IsPersonalOwner()
 }
 
 func (s *Accounts) List(ctx context.Context, space spaces.AuthorizedSpace) ([]Account, error) {
@@ -276,8 +276,13 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		id, err = repository.InsertAccount(ctx, tx, space, validated)
 		if err != nil {
 			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == "AM109" {
-				return Account{}, ValidationError("openingBalance")
+			if errors.As(err, &pgErr) {
+				switch pgErr.Code {
+				case "AM109":
+					return Account{}, ValidationError("openingBalance")
+				case "AM117":
+					return Account{}, ErrInsufficientCash
+				}
 			}
 			return Account{}, err
 		}

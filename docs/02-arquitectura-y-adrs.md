@@ -65,6 +65,20 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 
 `handler (net/http) -> application service -> domain -> repository (sqlc/pgx)`. Validación y autorización en servidor; ningún endpoint permite construir partidas arbitrarias. `transactions` coordina con `ledger` para registrar asientos dentro de la misma transacción `pgx.Tx`. `sharedexpenses` no lee sin autorización cuentas personales. El manejo de transacciones DB vive en la capa de aplicación, no en los handlers.
 
+## ADR-016 — Saldos negativos por tipo de cuenta
+
+**Estado:** Aprobado.
+
+| Tipo de cuenta financiera | ¿Puede quedar con saldo negativo? |
+|---|---|
+| CASH | No. Se permite llegar exactamente a cero. |
+| BANK | Sí, por sobregiro. |
+| OTHER_ASSET | Sí, por sobregiro. |
+| CREDIT_CARD | Sí, un sobrepago deja un crédito a favor. |
+| OTHER_LIABILITY | Sí, un sobrepago deja un crédito a favor. |
+
+PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas las transferencias y reversiones, bajo el bloqueo de la fila de saldo. Revertir un ingreso ya gastado puede exigir revertir primero los gastos posteriores. El saldo se interpreta como débitos menos créditos para activos y créditos menos débitos para pasivos.
+
 ## ADR-028: autorización tipada y límites de módulos
 
 **Estado:** Aprobado 2026-12-08. Complementa ADR-025 (sin RLS) y se apoya en las reglas de `depguard` de `backend/.golangci.yml`.
@@ -107,7 +121,7 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 | 013 | PostgreSQL autogestionado sin Supabase en VPS inicial | Aprobado |
 | 014 | Redis opcional, no requisito inicial | Recomendado |
 | 015 | UUIDv7 público + BIGINT IDENTITY interno de alto volumen | Aprobado |
-| 016 | Manejo de saldo negativo por tipo/cuenta | Pendiente de política |
+| 016 | Política de saldo negativo por tipo de cuenta (AMU-112) | Aprobado |
 | 017 | Corrección de gasto compartido liquidado | Pendiente de especificación |
 | 018 | Moneda inicial y soporte FX | Aprobado 2026-12-02: MVP solo USD (lanzamiento en El Salvador), sin FX; catálogo extensible para la expansión regional |
 | 019 | Contrato HTTP en `api/openapi.yaml`; cliente TS generado (`openapi-typescript`) y consumido con TanStack Query; en Go, handlers con `net/http` y generación opcional de tipos (`oapi-codegen`, modo std-http) | Propuesto |

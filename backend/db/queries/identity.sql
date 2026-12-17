@@ -95,16 +95,16 @@ WITH registered AS (
     INSERT INTO amuniva.users (email)
     VALUES (sqlc.arg(email))
     ON CONFLICT (email) DO NOTHING
-    RETURNING id
+    RETURNING id, preferred_locale
 ), throwaway AS (
     INSERT INTO amuniva.users (email)
     SELECT sqlc.arg(throwaway_email)
     WHERE NOT EXISTS (SELECT 1 FROM registered)
-    RETURNING id
+    RETURNING id, preferred_locale
 )
-SELECT id, false AS duplicate FROM registered
+SELECT id, preferred_locale, false AS duplicate FROM registered
 UNION ALL
-SELECT id, true AS duplicate FROM throwaway;
+SELECT id, preferred_locale, true AS duplicate FROM throwaway;
 
 -- name: CreateUserCredential :exec
 INSERT INTO amuniva.user_credentials (user_id, password_hash)

@@ -110,7 +110,7 @@ Las tres rutas requieren sesión y membresía activa como titular del espacio PE
 - `GET /api/v1/spaces/{spaceId}/accounts/{accountId}` devuelve 200 con una cuenta.
 - `POST /api/v1/spaces/{spaceId}/accounts` devuelve 201 con una cuenta y `Location: /api/v1/spaces/{spaceId}/accounts/{accountId}`.
 
-Una cuenta contiene `id`, `name`, `type`, `class`, `status`, `includeInOverview`, `currency`, `balance`, `creditCard` y `createdAt`. El saldo decimal usa la escala de la moneda y se lee del libro mayor materializado. Es débitos menos créditos para activos y créditos menos débitos para pasivos. Puede ser negativo si así resulta del libro mayor. `creditCard` es `null` para los tipos distintos de `CREDIT_CARD`. Para tarjetas es un objeto con `limit` (string decimal o `null`), `statementDay` (1 a 28 o `null`) y `paymentDueDay` (1 a 28 o `null`).
+Una cuenta contiene `id`, `name`, `type`, `class`, `status`, `includeInOverview`, `currency`, `balance`, `creditCard` y `createdAt`. El saldo decimal usa la escala de la moneda y se lee del libro mayor materializado. Es débitos menos créditos para activos y créditos menos débitos para pasivos. ADR-016 permite saldos negativos para BANK, OTHER_ASSET y pasivos. La contabilización en CASH exige un saldo final de al menos cero. Un asiento que infringe esa regla devuelve 422 `INSUFFICIENT_CASH` (SQLSTATE `AM117`). Para revertir un ingreso ya gastado puede ser necesario revertir primero los gastos posteriores. `creditCard` es `null` para los tipos distintos de `CREDIT_CARD`. Para tarjetas es un objeto con `limit` (string decimal o `null`), `statementDay` (1 a 28 o `null`) y `paymentDueDay` (1 a 28 o `null`).
 
 El POST exige el mismo origen, un objeto `application/json` de hasta 8 KiB y un único encabezado `Idempotency-Key`. La clave admite de 1 a 180 caracteres ASCII, empieza con una letra o dígito y puede incluir puntos, guiones, guiones bajos y virgulillas en el resto. Se rechazan claves JSON duplicadas, campos desconocidos y valores `null`.
 
@@ -120,6 +120,14 @@ El POST exige el mismo origen, un objeto `application/json` de hasta 8 KiB y un 
 - `includeInOverview` es un booleano opcional que vale `true` por omisión. `creditCard` es un objeto opcional exclusivo de `CREDIT_CARD`. Sus tres campos son opcionales. `limit` sigue las reglas de `openingBalance`, y los días deben ser enteros del 1 al 28.
 
 Una sesión ausente o inválida devuelve 401 `UNAUTHENTICATED`. Un POST autorizado para el espacio con origen rechazado devuelve 403 `FORBIDDEN_ORIGIN`. Los campos o claves de idempotencia inválidos devuelven 400 `VALIDATION_FAILED`. Un cuerpo superior a 8 KiB devuelve 413 `PAYLOAD_TOO_LARGE`. Repetir la clave con la misma solicitud normalizada devuelve el 201 original con el mismo cuerpo y `Location`. Reutilizarla con una solicitud distinta devuelve 409 `IDEMPOTENCY_KEY_REUSED`. La clave pertenece al actor y a la operación de creación. El hash incluye el espacio.
+
+## Categorías personales
+
+`GET /api/v1/spaces/{spaceId}/categories` devuelve 200 con `{"categories":[]}` o un arreglo de objetos con `id` (UUIDv7 público), `kind` (`EXPENSE` o `INCOME`), `name` y `active` (booleano). Incluye categorías activas y archivadas. Ordena por tipo (`EXPENSE` primero) y luego por el ID interno de creación.
+
+El parámetro opcional `kind` acepta una sola aparición con valor `INCOME` o `EXPENSE`. Un valor inválido, vacío o repetido devuelve 400 `VALIDATION_FAILED`. La ruta exige sesión válida (401 `UNAUTHENTICATED`) y membresía activa como titular del espacio PERSONAL. Un ID malformado o un espacio inexistente, ajeno o HOUSEHOLD devuelve el mismo 404 `NOT_FOUND`. Todas las respuestas llevan `Cache-Control: no-store`.
+
+Cada nuevo espacio personal recibe diez categorías de gasto y cuatro de ingreso con nombres en el idioma preferido del titular. El registro empieza en español. Cambiar el idioma del perfil después conserva los nombres guardados.
 
 ## Payload de egreso
 

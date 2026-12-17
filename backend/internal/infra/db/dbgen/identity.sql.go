@@ -134,16 +134,16 @@ WITH registered AS (
     INSERT INTO amuniva.users (email)
     VALUES ($1)
     ON CONFLICT (email) DO NOTHING
-    RETURNING id
+    RETURNING id, preferred_locale
 ), throwaway AS (
     INSERT INTO amuniva.users (email)
     SELECT $2
     WHERE NOT EXISTS (SELECT 1 FROM registered)
-    RETURNING id
+    RETURNING id, preferred_locale
 )
-SELECT id, false AS duplicate FROM registered
+SELECT id, preferred_locale, false AS duplicate FROM registered
 UNION ALL
-SELECT id, true AS duplicate FROM throwaway
+SELECT id, preferred_locale, true AS duplicate FROM throwaway
 `
 
 type CreateUserForRegistrationParams struct {
@@ -152,14 +152,15 @@ type CreateUserForRegistrationParams struct {
 }
 
 type CreateUserForRegistrationRow struct {
-	ID        pgtype.UUID
-	Duplicate bool
+	ID              pgtype.UUID
+	PreferredLocale string
+	Duplicate       bool
 }
 
 func (q *Queries) CreateUserForRegistration(ctx context.Context, arg CreateUserForRegistrationParams) (CreateUserForRegistrationRow, error) {
 	row := q.db.QueryRow(ctx, createUserForRegistration, arg.Email, arg.ThrowawayEmail)
 	var i CreateUserForRegistrationRow
-	err := row.Scan(&i.ID, &i.Duplicate)
+	err := row.Scan(&i.ID, &i.PreferredLocale, &i.Duplicate)
 	return i, err
 }
 

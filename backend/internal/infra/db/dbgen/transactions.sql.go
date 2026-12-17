@@ -186,8 +186,16 @@ func (q *Queries) ListFinancialTransactionsBySpace(ctx context.Context, arg List
 
 const listTransactionCategoriesBySpace = `-- name: ListTransactionCategoriesBySpace :many
 SELECT public_id, kind, name, active
-FROM amuniva.transaction_categories WHERE space_id = $1 ORDER BY kind, lower(name), id
+FROM amuniva.transaction_categories
+WHERE space_id = $1
+  AND ($2::text = '' OR kind = $2::text)
+ORDER BY kind, id
 `
+
+type ListTransactionCategoriesBySpaceParams struct {
+	SpaceID pgtype.UUID
+	Kind    string
+}
 
 type ListTransactionCategoriesBySpaceRow struct {
 	PublicID pgtype.UUID
@@ -196,8 +204,8 @@ type ListTransactionCategoriesBySpaceRow struct {
 	Active   bool
 }
 
-func (q *Queries) ListTransactionCategoriesBySpace(ctx context.Context, spaceID pgtype.UUID) ([]ListTransactionCategoriesBySpaceRow, error) {
-	rows, err := q.db.Query(ctx, listTransactionCategoriesBySpace, spaceID)
+func (q *Queries) ListTransactionCategoriesBySpace(ctx context.Context, arg ListTransactionCategoriesBySpaceParams) ([]ListTransactionCategoriesBySpaceRow, error) {
+	rows, err := q.db.Query(ctx, listTransactionCategoriesBySpace, arg.SpaceID, arg.Kind)
 	if err != nil {
 		return nil, err
 	}

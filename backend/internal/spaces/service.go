@@ -101,6 +101,10 @@ func visibleSpace(row repository.Membership) Space {
 	}
 }
 
+func (s AuthorizedSpace) IsPersonalOwner() bool {
+	return s.Kind() == KindPersonal && s.Role() == RoleOwner && s.SpaceID().Valid && s.ActorUserID().Valid
+}
+
 // LockPersonalOwner revalidates the authorization and keeps the membership stable until the transaction ends.
 func (s AuthorizedSpace) LockPersonalOwner(ctx context.Context, tx pgx.Tx) (string, error) {
 	if s.Kind() != KindPersonal || s.Role() != RoleOwner || !s.SpaceID().Valid || !s.ActorUserID().Valid {

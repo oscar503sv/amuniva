@@ -133,12 +133,14 @@ func writeError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter,
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
 	case errors.Is(err, ledger.ErrIdempotencyConflict):
 		httpx.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "La clave ya se usó con otra solicitud.", nil)
+	case errors.Is(err, ledger.ErrInsufficientCash):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
 	case errors.As(err, &invalid):
 		httpx.WriteError(w, http.StatusBadRequest, "VALIDATION_FAILED", "Solicitud inválida.", map[string][]string{"fields": {string(invalid)}})
 	case errors.As(err, &tooLarge):
 		httpx.WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "El cuerpo supera el límite permitido.", nil)
 	default:
-		logger.ErrorContext(ctx, "financial account operation failed")
+		logger.ErrorContext(ctx, "financial resource operation failed")
 		httpx.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Error interno.", nil)
 	}
 }
