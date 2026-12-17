@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -17,9 +18,11 @@ import (
 )
 
 type accountService interface {
-	List(context.Context, spaces.AuthorizedSpace) ([]ledger.Account, error)
+	List(context.Context, spaces.AuthorizedSpace, string) ([]ledger.Account, error)
 	Get(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (ledger.Account, error)
 	Create(context.Context, spaces.AuthorizedSpace, string, ledger.CreateAccount) (ledger.Account, error)
+	Update(context.Context, spaces.AuthorizedSpace, pgtype.UUID, ledger.AccountPatch) (ledger.Account, error)
+	SetArchived(context.Context, spaces.AuthorizedSpace, pgtype.UUID, bool) (ledger.Account, error)
 }
 
 const accountsPath = "/api/v1/spaces/{spaceId}/accounts"
@@ -44,7 +47,20 @@ func Register(mux *http.ServeMux, service accountService, authorizer spaceshttp.
 
 	mux.Handle("GET "+accountsPath, wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		space, _ := spaceshttp.AuthorizedSpaceFromContext(r.Context())
-		accounts, err := service.List(r.Context(), space)
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		status := "ACTIVE"
+		if values, present := query["status"]; present {
+			if len(values) != 1 || values[0] == "" {
+				writeError(r.Context(), logger, w, ledger.ValidationError("status"))
+				return
+			}
+			status = values[0]
+		}
+		if err != nil {
+			writeError(r.Context(), logger, w, ledger.ValidationError("status"))
+			return
+		}
+		accounts, err := service.List(r.Context(), space, status)
 		if err != nil {
 			writeError(r.Context(), logger, w, err)
 			return
@@ -54,21 +70,44 @@ func Register(mux *http.ServeMux, service accountService, authorizer spaceshttp.
 		}{Accounts: accounts})
 	}), false))
 
-	mux.Handle("GET "+accountsPath+"/{accountId}", wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		space, _ := spaceshttp.AuthorizedSpaceFromContext(r.Context())
-		raw := r.PathValue("accountId")
-		var id pgtype.UUID
-		if len(raw) != 36 || id.Scan(raw) != nil || id.String() != raw {
-			writeError(r.Context(), logger, w, ledger.ErrAccountNotFound)
-			return
-		}
-		account, err := service.Get(r.Context(), space, id)
-		if err != nil {
-			writeError(r.Context(), logger, w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, account)
+	accountHandler := func(operation func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace, pgtype.UUID) (ledger.Account, error)) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			space, _ := spaceshttp.AuthorizedSpaceFromContext(r.Context())
+			raw := r.PathValue("accountId")
+			var id pgtype.UUID
+			if len(raw) != 36 || id.Scan(raw) != nil || id.String() != raw {
+				writeError(r.Context(), logger, w, ledger.ErrAccountNotFound)
+				return
+			}
+			account, err := operation(w, r, space, id)
+			if err != nil {
+				writeError(r.Context(), logger, w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, account)
+		})
+	}
+	accountPath := accountsPath + "/{accountId}"
+	mux.Handle("GET "+accountPath, wrap(accountHandler(func(_ http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) (ledger.Account, error) {
+		return service.Get(r.Context(), space, id)
 	}), false))
+	mux.Handle("PATCH "+accountPath, wrap(accountHandler(func(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) (ledger.Account, error) {
+		patch, err := decodePatch(w, r)
+		if err != nil {
+			return ledger.Account{}, err
+		}
+		return service.Update(r.Context(), space, id, patch)
+	}), true))
+	statusHandler := func(archived bool) http.Handler {
+		return accountHandler(func(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) (ledger.Account, error) {
+			if err := httpx.DecodeStrictJSON(w, r, &struct{}{}, true); err != nil {
+				return ledger.Account{}, accountJSONError(err)
+			}
+			return service.SetArchived(r.Context(), space, id, archived)
+		})
+	}
+	mux.Handle("POST "+accountPath+"/archive", wrap(statusHandler(true), true))
+	mux.Handle("POST "+accountPath+"/reactivate", wrap(statusHandler(false), true))
 
 	mux.Handle("POST "+accountsPath, wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		keys := r.Header.Values("Idempotency-Key")
@@ -94,17 +133,19 @@ func Register(mux *http.ServeMux, service accountService, authorizer spaceshttp.
 
 func decodeCreate(w http.ResponseWriter, r *http.Request) (ledger.CreateAccount, error) {
 	var input ledger.CreateAccount
-	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
-		switch {
-		case errors.Is(err, httpx.ErrJSONContentType):
-			return input, ledger.ValidationError("contentType")
-		case errors.Is(err, httpx.ErrJSONBody):
-			return input, ledger.ValidationError("body")
-		default:
-			return input, err
-		}
+	err := httpx.DecodeStrictJSON(w, r, &input, false)
+	return input, accountJSONError(err)
+}
+
+func accountJSONError(err error) error {
+	switch {
+	case errors.Is(err, httpx.ErrJSONContentType):
+		return ledger.ValidationError("contentType")
+	case errors.Is(err, httpx.ErrJSONBody):
+		return ledger.ValidationError("body")
+	default:
+		return err
 	}
-	return input, nil
 }
 
 func writeError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, err error) {

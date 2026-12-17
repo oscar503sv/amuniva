@@ -102,6 +102,15 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 
 [API de envío de Resend](https://resend.com/docs/api-reference/emails/send-email)
 
+## ADR-030 — Ciclo de vida de cuentas financieras personales
+
+**Estado:** Aprobado.
+
+- La edición parcial modifica nombre, visibilidad en el resumen y datos de tarjeta. Las operaciones explícitas de archivo y reactivación sincronizan la cuenta financiera y la contable en la misma transacción. El archivo admite cualquier saldo y conserva las referencias, el historial y los saldos. Las cuentas de sistema se mantienen activas.
+- El archivo es idempotente. El listado muestra cuentas activas por omisión y permite consultar las archivadas. Cada edición y cada cambio efectivo de estado se registra en la misma transacción, con identificadores y sin valores privados.
+- Tras revalidar la titularidad, la edición y el cambio de estado bloquean la cuenta financiera con `FOR NO KEY UPDATE`. Las fachadas de alta y reversión validan el estado bajo `FOR SHARE` y ordenan por ID de cuenta financiera antes de contabilizar. Las cuentas archivadas rechazan nuevas altas y reversiones con `AM106`.
+- El Down de 00016 restaura la fachada previa y el catálogo anterior de auditoría. Si existen eventos nuevos, el Down falla de forma atómica para preservar su integridad. En una base con eventos de gestión, corregir hacia adelante mediante otra migración.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -135,6 +144,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 027 | PostgreSQL **19** (lanzado 2026-11-19) en lugar de 18 como versión mayor del proyecto, desde el inicio y antes de datos reales. Evaluación, aprovechamiento y riesgos en `docs/11-postgresql-19.md`. Obliga a fijar tag patch y a repetir en 19 las pruebas de ADR-024 | Aprobado 2026-12-07 (instrucción del titular); riesgo de versión .0 documentado |
 | 028 | Autorización tipada (`AuthorizedSpace`) y límites de módulos impuestos por el compilador como refuerzo de ADR-025 (sin RLS); `depguard` cubre lo que el compilador no puede y checkpoint de RLS antes de la beta pública | Aprobado 2026-12-08 |
 | 029 | Correo transaccional con Resend, idempotencia por evento y salida de red exclusiva del worker | Aprobado |
+| 030 | Ciclo de vida de cuentas financieras personales | Aprobado |
 
 ## Herramientas Go (fijadas en DB-01)
 

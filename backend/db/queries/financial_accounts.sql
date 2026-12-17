@@ -26,7 +26,7 @@ FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
 LEFT JOIN amuniva.credit_card_details AS d ON d.financial_account_id = f.id
-WHERE f.space_id = $1
+WHERE f.space_id = $1 AND (sqlc.arg(status_filter)::text = 'ALL' OR f.status = sqlc.arg(status_filter))
 ORDER BY f.created_at, f.id;
 
 -- name: GetUserFinancialAccount :one
@@ -38,3 +38,29 @@ JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
 LEFT JOIN amuniva.credit_card_details AS d ON d.financial_account_id = f.id
 WHERE f.space_id = $1 AND f.id = $2;
+
+-- name: LockUserFinancialAccount :one
+SELECT kind, status, ledger_account_id
+FROM amuniva.financial_accounts
+WHERE space_id = $1 AND id = $2
+FOR NO KEY UPDATE;
+
+-- name: UpdateUserFinancialAccount :exec
+UPDATE amuniva.financial_accounts
+SET name = coalesce(sqlc.narg(name), name),
+    include_in_overview = coalesce(sqlc.narg(include_in_overview), include_in_overview),
+    status = coalesce(sqlc.narg(status), status),
+    updated_at = now()
+WHERE space_id = $1 AND id = $2;
+
+-- name: UpdateUserLedgerAccount :execrows
+UPDATE amuniva.ledger_accounts
+SET name = coalesce(sqlc.narg(name), name), status = coalesce(sqlc.narg(status), status)
+WHERE space_id = $1 AND id = $2 AND system_key IS NULL;
+
+-- name: UpdateUserCreditCard :execrows
+UPDATE amuniva.credit_card_details
+SET credit_limit_minor = CASE WHEN sqlc.arg(set_limit)::boolean THEN sqlc.narg(credit_limit_minor) ELSE credit_limit_minor END,
+    statement_day = CASE WHEN sqlc.arg(set_statement)::boolean THEN sqlc.narg(statement_day) ELSE statement_day END,
+    due_day = CASE WHEN sqlc.arg(set_due)::boolean THEN sqlc.narg(due_day) ELSE due_day END
+WHERE financial_account_id = $1;

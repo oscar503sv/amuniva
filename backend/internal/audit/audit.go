@@ -24,6 +24,9 @@ const (
 	ActionProfileLocaleChanged         Action = "PROFILE_LOCALE_CHANGED"
 	ActionProfileTimeZoneChanged       Action = "PROFILE_TIME_ZONE_CHANGED"
 	ActionFinancialAccountCreated      Action = "FINANCIAL_ACCOUNT_CREATED"
+	ActionFinancialAccountUpdated      Action = "FINANCIAL_ACCOUNT_UPDATED"
+	ActionFinancialAccountArchived     Action = "FINANCIAL_ACCOUNT_ARCHIVED"
+	ActionFinancialAccountReactivated  Action = "FINANCIAL_ACCOUNT_REACTIVATED"
 	ActionFinancialTransactionRecorded Action = "FINANCIAL_TRANSACTION_RECORDED"
 	ActionFinancialTransactionReversed Action = "FINANCIAL_TRANSACTION_REVERSED"
 )
@@ -59,7 +62,9 @@ type Querier interface {
 
 func (e Event) validate() error {
 	switch e.Action {
-	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged, ActionFinancialAccountCreated, ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed:
+	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged, ActionFinancialAccountCreated,
+		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
+		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed:
 	default:
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}

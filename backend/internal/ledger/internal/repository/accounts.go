@@ -16,8 +16,8 @@ func GetAccount(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pgt
 	return dbgen.New(db).GetUserFinancialAccount(ctx, dbgen.GetUserFinancialAccountParams{SpaceID: space.SpaceID(), ID: id})
 }
 
-func ListAccounts(ctx context.Context, db DB, space spaces.AuthorizedSpace) ([]AccountRow, error) {
-	rows, err := dbgen.New(db).ListUserFinancialAccounts(ctx, space.SpaceID())
+func ListAccounts(ctx context.Context, db DB, space spaces.AuthorizedSpace, status string) ([]AccountRow, error) {
+	rows, err := dbgen.New(db).ListUserFinancialAccounts(ctx, dbgen.ListUserFinancialAccountsParams{SpaceID: space.SpaceID(), StatusFilter: status})
 	result := make([]AccountRow, len(rows))
 	for i, row := range rows {
 		result[i] = AccountRow(row)

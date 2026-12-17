@@ -18,6 +18,15 @@ var (
 // DecodeStrictJSON accepts one JSON object up to 8 KiB. Optional fields must
 // be omitted when absent. allowEmpty also accepts a zero-length body.
 func DecodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpty bool) error {
+	return decodeStrictJSON(w, r, dst, allowEmpty, false)
+}
+
+// DecodeStrictNullableJSON leaves field-level null validation to the caller.
+func DecodeStrictNullableJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decodeStrictJSON(w, r, dst, false, true)
+}
+
+func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpty, allowNull bool) error {
 	isJSON := hasJSONContentType(r)
 	if !allowEmpty && !isJSON {
 		return ErrJSONContentType
@@ -42,7 +51,7 @@ func DecodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, allowEmpt
 	}
 	for decoder.PeekKind() != 0 {
 		token, err := decoder.ReadToken()
-		if err != nil || token.Kind() == 'n' {
+		if err != nil || (!allowNull && token.Kind() == 'n') {
 			return ErrJSONBody
 		}
 	}
