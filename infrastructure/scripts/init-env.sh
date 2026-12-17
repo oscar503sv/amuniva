@@ -115,20 +115,39 @@ if [ ! -e "$email_token_key" ]; then
     trap 'rm -f "$tmp"' EXIT
     openssl rand -hex 32 > "$tmp"
     if (( EUID == 0 )); then chown 65532:65532 "$tmp"; fi
+    chmod 444 "$tmp"
     mv -nT "$tmp" "$email_token_key"
   )
 fi
-if [ ! -f "$email_token_key" ]; then
+if [ ! -f "$email_token_key" ] || [ -L "$email_token_key" ]; then
   echo "ERROR: email_token_key debe ser un archivo local privado." >&2
   exit 1
 fi
-chmod 600 "$email_token_key"
+# Corrige instalaciones antiguas con modo 0600 sin seguir enlaces simbólicos.
+chmod -h 444 "$email_token_key"
 
 resend_secret="$secret_dir/resend_api_key"
-if [ ! -e "$resend_secret" ] && [ ! -L "$resend_secret" ]; then
-  (set -o noclobber; : > "$resend_secret")
+if [ -L "$resend_secret" ]; then
+  echo "ERROR: resend_api_key debe ser un archivo local privado." >&2
+  exit 1
 fi
-if [ -f "$resend_secret" ] && [ ! -s "$resend_secret" ]; then
-  echo "Para habilitar el envío real, pega una clave de Resend con permiso Sending access en $resend_secret."
+if [ ! -e "$resend_secret" ]; then
+  (
+    tmp=$(mktemp "$secret_dir/.secret.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    chmod 444 "$tmp"
+    mv -nT "$tmp" "$resend_secret"
+  )
+fi
+if [ ! -f "$resend_secret" ] || [ -L "$resend_secret" ]; then
+  echo "ERROR: resend_api_key debe ser un archivo local privado." >&2
+  exit 1
+fi
+# Corrige instalaciones antiguas con modo 0600 sin seguir enlaces simbólicos.
+chmod -h 444 "$resend_secret"
+if [ ! -s "$resend_secret" ]; then
+  echo "Para habilitar el envío real, guarda una clave de Resend con permiso Sending access en $resend_secret:"
+  echo "  read -rs RESEND_KEY && printf '%s' \"\$RESEND_KEY\" | install -m 0444 /dev/stdin $resend_secret && unset RESEND_KEY"
+  echo "Pega la clave y pulsa Enter; no se muestra ni queda en el historial."
 fi
 echo "Archivos de secretos de Compose preparados."
