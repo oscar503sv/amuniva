@@ -1,6 +1,6 @@
 # API Go y contratos propuestos
 
-Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. El contrato de registro e inicio de sesión corresponde a AMU-010. El contrato de sesión y cierre de sesión corresponde a AMU-014. Las rutas financieras de la tabla son propuestas.
+Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. El contrato de registro e inicio de sesión corresponde a AMU-010. El contrato de sesión y cierre de sesión corresponde a AMU-014. Las tres rutas de cuentas descritas abajo están implementadas. Las demás rutas financieras de la tabla son propuestas.
 
 ## Rutas MVP
 
@@ -20,7 +20,7 @@ Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones d
 | GET | `/spaces` | Listar espacios con membresía activa |
 | GET | `/spaces/{spaceId}` | Detalle de un espacio con membresía activa |
 | GET,POST | `/spaces/{spaceId}/accounts` | Listar/crear cuentas |
-| GET | `/spaces/{spaceId}/accounts/{accountId}/balance` | Saldo registrado |
+| GET | `/spaces/{spaceId}/accounts/{accountId}` | Consultar cuenta y saldo registrado |
 | POST | `/spaces/{spaceId}/transactions/income` | Ingreso |
 | POST | `/spaces/{spaceId}/transactions/expense` | Gasto |
 | POST | `/spaces/{spaceId}/transactions/transfer` | Transferencia |
@@ -101,6 +101,25 @@ Una sesión ausente, vencida o revocada devuelve 401 `UNAUTHENTICATED`. Un orige
 - Ambas rutas exigen sesión válida y devuelven `Cache-Control: no-store`. Si falla una consulta de sesión o membresía, devuelven 503 `AUTH_UNAVAILABLE`.
 - El detalle exige un UUID canónico en minúsculas. Un identificador malformado devuelve 404 `NOT_FOUND` sin consultar la membresía. Un espacio inexistente, ajeno o con membresía inactiva devuelve la misma respuesta en estado, cuerpo y encabezados, salvo el ID de solicitud.
 - Cuando una ruta exige roles específicos, devuelve 403 `FORBIDDEN` únicamente tras verificar una membresía activa que no tiene un rol permitido.
+
+## Cuentas financieras personales
+
+Las tres rutas requieren sesión y membresía activa como titular del espacio PERSONAL. Devuelven JSON con `Cache-Control: no-store`. Un espacio ajeno, inexistente, HOUSEHOLD o con membresía inactiva devuelve 404 `NOT_FOUND`. El detalle devuelve el mismo 404 para una cuenta ajena, inexistente o con identificador malformado o no canónico. Los identificadores son UUID canónicos en minúsculas.
+
+- `GET /api/v1/spaces/{spaceId}/accounts` devuelve 200 con `{"accounts":[]}` o una lista de cuentas ordenada por creación e ID.
+- `GET /api/v1/spaces/{spaceId}/accounts/{accountId}` devuelve 200 con una cuenta.
+- `POST /api/v1/spaces/{spaceId}/accounts` devuelve 201 con una cuenta y `Location: /api/v1/spaces/{spaceId}/accounts/{accountId}`.
+
+Una cuenta contiene `id`, `name`, `type`, `class`, `status`, `includeInOverview`, `currency`, `balance`, `creditCard` y `createdAt`. El saldo decimal usa la escala de la moneda y se lee del libro mayor materializado. Es débitos menos créditos para activos y créditos menos débitos para pasivos. Puede ser negativo si así resulta del libro mayor. `creditCard` es `null` para los tipos distintos de `CREDIT_CARD`. Para tarjetas es un objeto con `limit` (string decimal o `null`), `statementDay` (1 a 28 o `null`) y `paymentDueDay` (1 a 28 o `null`).
+
+El POST exige el mismo origen, un objeto `application/json` de hasta 8 KiB y un único encabezado `Idempotency-Key`. La clave admite de 1 a 180 caracteres ASCII, empieza con una letra o dígito y puede incluir puntos, guiones, guiones bajos y virgulillas en el resto. Se rechazan claves JSON duplicadas, campos desconocidos y valores `null`.
+
+- `name` es obligatorio, se normaliza a NFC y se recortan espacios en los extremos. Admite de 1 a 60 caracteres gráficos Unicode y rechaza controles y caracteres de formato o sin asignar.
+- `type` es obligatorio. `CASH`, `BANK` y `OTHER_ASSET` son activos. `CREDIT_CARD` y `OTHER_LIABILITY` son pasivos.
+- `openingBalance` es obligatorio y admite cero. El valor declara cuánto tiene el usuario en un activo o cuánto debe en un pasivo. Se expresa como string decimal de dígitos ASCII, con punto opcional, sin signo, exponente ni espacios. La fracción no puede exceder la escala de la moneda y el máximo es 10¹⁴ unidades menores.
+- `includeInOverview` es un booleano opcional que vale `true` por omisión. `creditCard` es un objeto opcional exclusivo de `CREDIT_CARD`. Sus tres campos son opcionales. `limit` sigue las reglas de `openingBalance`, y los días deben ser enteros del 1 al 28.
+
+Una sesión ausente o inválida devuelve 401 `UNAUTHENTICATED`. Un POST autorizado para el espacio con origen rechazado devuelve 403 `FORBIDDEN_ORIGIN`. Los campos o claves de idempotencia inválidos devuelven 400 `VALIDATION_FAILED`. Un cuerpo superior a 8 KiB devuelve 413 `PAYLOAD_TOO_LARGE`. Repetir la clave con la misma solicitud normalizada devuelve el 201 original con el mismo cuerpo y `Location`. Reutilizarla con una solicitud distinta devuelve 409 `IDEMPOTENCY_KEY_REUSED`. La clave pertenece al actor y a la operación de creación. El hash incluye el espacio.
 
 ## Payload de egreso
 

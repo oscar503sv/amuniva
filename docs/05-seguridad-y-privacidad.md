@@ -39,6 +39,8 @@ Al no usar un proveedor externo, estos controles son responsabilidad del código
 - **Comparaciones de secretos** en tiempo constante (`crypto/subtle`).
 - Pruebas: enumeración de cuentas, fijación de sesión, reutilización de tokens, sesión revocada, cookie robada tras logout.
 - FK compuestas por espacio; evitar IDOR con pruebas de accesos cruzados y campos proyectados mínimos.
+- Las cuentas financieras se exponen al titular activo de su espacio personal. El detalle filtra por el ID público de cuenta y el ID del espacio autorizado. Un hogar, espacio ajeno o inactivo y una cuenta ajena, inexistente o con UUID malformado o no canónico devuelven el mismo 404 `NOT_FOUND`, salvo el ID de solicitud.
+- En altas y replays, la transacción vuelve a verificar el titular y toma un bloqueo compartido sobre la membresía para serializar la revocación. El evento de alta registra actor, espacio y cuenta, sin nombre, saldo ni cuerpo de la solicitud.
 - SQL parametrizado; secretos fuera de Git e imágenes; roles PG separados para runtime y migraciones.
 - No exponer base de datos a internet; TLS HTTPS público; credenciales DB privadas.
 - `audit_events` registra cambios sensibles (perfil hoy; movimientos, suscripciones y operaciones administrativas en historias posteriores) con actor, recurso y acción, sin copiar descripciones, valores, saldos ni payloads sensibles.

@@ -24,6 +24,7 @@ La categoría (Alimentación, Transporte…) es un atributo de `financial_transa
 | Compra TC $150 (cat. Alimentación) | Gastos 15000 | Pasivo TC 15000 | Sí, $150 |
 | Pago TC $150 | Pasivo TC 15000 | Banco 15000 | No |
 | Apertura activo $300 | Activo 30000 | Patrimonio apertura 30000 | No |
+| Apertura pasivo $300 | Patrimonio apertura 30000 | Pasivo 30000 | No |
 | Reversión | Contraasiento exacto | Contraasiento exacto | Revierte efecto original |
 
 ## Invariantes obligatorias
@@ -99,6 +100,12 @@ La reversión bloquea el asiento original, construye sus partidas invertidas en 
 | AM003 | Finalización parcial o modificación de una referencia idempotente ya completada |
 
 El `Down` de 00003 conserva asientos, partidas y saldos, y retira las funciones y protecciones de DB-05. Se usa exclusivamente en desarrollo y CI. En producción se corrige con una migración hacia adelante y se ensaya la restauración en un entorno aislado.
+
+### Alta de cuentas y saldo inicial (AMU-020 y AMU-021)
+
+El titular declara el saldo al crear la cuenta. Un importe no negativo representa fondos para un activo y deuda para un pasivo. Cero crea la cuenta con el saldo materializado en cero. Un importe positivo contabiliza un asiento `OPENING` con dos partidas frente a `OPENING_EQUITY`. El runtime llama a `post_financial_account_opening`, que determina las partidas y delega su escritura a `post_journal_entry`. La apertura no crea un movimiento de consumo ni toca `INCOME` o `EXPENSE`.
+
+Se bloquea la membresía de titular activa y se confirma en una sola transacción la reserva, las cuentas, el detalle opcional, la apertura y el hecho auditado. El alta no produce un evento de outbox. En un replay, la referencia se consulta en el espacio autorizado y se reconstruye el 201 con los valores de creación confirmados por el hash y la fecha de la cuenta.
 
 ### Idempotencia en la misma transacción
 

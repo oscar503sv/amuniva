@@ -194,3 +194,24 @@ func (q *Queries) ListSpacesForUser(ctx context.Context, userID pgtype.UUID) ([]
 	}
 	return items, nil
 }
+
+const lockActivePersonalOwner = `-- name: LockActivePersonalOwner :one
+SELECT s.currency_code
+FROM amuniva.space_memberships AS m
+JOIN amuniva.spaces AS s ON s.id = m.space_id AND s.kind = m.space_kind
+WHERE s.id = $1 AND s.kind = 'PERSONAL' AND s.personal_owner_user_id = $2
+  AND m.user_id = $2 AND m.role = 'OWNER' AND m.status = 'ACTIVE'
+FOR SHARE OF m
+`
+
+type LockActivePersonalOwnerParams struct {
+	ID                  pgtype.UUID
+	PersonalOwnerUserID pgtype.UUID
+}
+
+func (q *Queries) LockActivePersonalOwner(ctx context.Context, arg LockActivePersonalOwnerParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockActivePersonalOwner, arg.ID, arg.PersonalOwnerUserID)
+	var currency_code string
+	err := row.Scan(&currency_code)
+	return currency_code, err
+}

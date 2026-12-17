@@ -298,3 +298,9 @@ recree un token cuya fila ya se purgó.
 El `Down` conserva cuentas y saldos porque pueden tener partidas o referencias. Reaplicar `Up` conserva los IDs y saldos existentes. En producción se corrige mediante una migración hacia adelante.
 
 Durante el despliegue, detener y drenar el registro de la versión anterior antes de aplicar 00011. Reanudarlo con la versión que provisiona las cuentas en la transacción de alta. Así se cubren también los espacios creados justo antes del corte.
+
+## Migración 00012 — Alta de cuentas financieras y apertura (AMU-020 y AMU-021)
+
+`00012_financial_account_opening.sql` amplía los CHECK de `audit_events` con la acción `FINANCIAL_ACCOUNT_CREATED` y el recurso `FINANCIAL_ACCOUNT`. El evento conserva actor, espacio, recurso e ID de solicitud. La función `post_financial_account_opening` resuelve las dos cuentas y llama a la vía interna de contabilización. Solo `app_runtime` recibe permiso adicional para ejecutar esta función específica.
+
+El `Down` retira la función y restaura los CHECK previos. Si hay eventos de alta de cuenta, los CHECK anteriores rechazan el rollback en una sola transacción. En ese caso se conserva la auditoría y se corrige con una migración hacia adelante.
