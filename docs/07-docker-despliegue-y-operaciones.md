@@ -124,17 +124,22 @@ mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
 | --- | --- | --- |
 | `EMAIL_TOKEN_KEY_FILE` | `/run/secrets/email_token_key` | Obligatorio con cualquier driver. Debe contener 32 bytes codificados en hexadecimal. |
 | `WEB_BASE_URL` | Sin valor | Origen público de los enlaces, sin ruta, consulta ni fragmento. Usa HTTPS en producción. El .env de desarrollo nuevo usa `http://localhost:5173`, igual que `API_ALLOWED_ORIGIN`. |
-| `WORKER_UID`, `WORKER_GID` | `65532`, `65532` | Identidad sin privilegios del worker. Debe poder leer el secreto de token con modo 0600. |
+| `WORKER_UID`, `WORKER_GID` | `65532`, `65532` | Identidad sin privilegios del worker. Los secretos montados tienen modo `0444` y son legibles por esa identidad. |
 | `EMAIL_DRIVER` | `log` | Simula entregas. Usa `resend` para habilitar el proveedor real. |
 | `EMAIL_FROM` | vacío | Obligatorio para Resend. Usa `Amuniva <no-reply@mail.amuniva.com>` con el dominio verificado. |
 | `RESEND_API_KEY_FILE` | `/run/secrets/resend_api_key` | Ruta al secreto de archivo. Con `resend` debe contener una clave y tener como máximo 4096 bytes. |
 
-El inicializador crea `.env.secrets/resend_api_key` vacío con permisos `0600`.
-Conserva el archivo si ya existe. Para habilitar Resend en Compose, pega la clave
-en ese archivo y permite su lectura al UID configurado del worker. En Docker local con
-montaje de archivo y sin remapeo de UID, aplica `chmod 0444 .env.secrets/resend_api_key`
-y conserva el directorio padre con permisos `0700`, igual que para los secretos
-de PostgreSQL que monta el worker. El driver `log` ignora el contenido del archivo.
+El inicializador crea `.env.secrets/resend_api_key` vacío con permisos `0444`,
+igual que los secretos de PostgreSQL, y conserva el directorio padre con
+permisos `0700`. Conserva el archivo si ya existe y corrige su modo a `0444` sin
+seguir enlaces simbólicos. Para habilitar Resend en Compose, guarda la clave en
+ese archivo con el mismo modo:
+
+```bash
+printf '%s' 're_...' | install -m 0444 /dev/stdin .env.secrets/resend_api_key
+```
+
+El driver `log` ignora el contenido del archivo.
 
 Los rechazos permanentes del proveedor se registran en WARN con el tipo e ID
 del evento y la razón `send_permanent`. El worker confirma y descarta ese envío.
@@ -142,13 +147,12 @@ Los errores transitorios se reintentan. Cada intento muestra los minutos
 restantes hasta el vencimiento y omite el envío si el token ya caducó.
 
 El inicializador genera `.env.secrets/email_token_key` con 32 bytes aleatorios
-en hexadecimal, modo 0600, y conserva el valor que encuentre. Para un `.env`
-existente, agrega `WEB_BASE_URL` y ajusta `WORKER_UID` y `WORKER_GID` al
-propietario del secreto si coincide con el usuario sin privilegios del despliegue.
-También puedes aprovisionar el secreto con propietario 65532 para usar los
-valores predeterminados. Compose monta el archivo y mantiene su modo del host.
-Tras reemplazar la clave, recrea todos los workers juntos. Consulta el doc 05
-para el efecto sobre enlaces y reintentos.
+en hexadecimal, modo `0444`, y conserva el valor que encuentre. Si un archivo
+existente tiene modo `0600`, corrige el modo a `0444` sin tocar el contenido ni
+seguir enlaces simbólicos. Compose monta el archivo y mantiene su modo del host;
+la identidad `WORKER_UID`/`WORKER_GID` sin privilegios puede leerlo. Tras
+reemplazar la clave, recrea todos los workers juntos. Consulta el doc 05 para el
+efecto sobre enlaces y reintentos.
 
 **DNS de envío pendiente del propietario de `amuniva.com`.**
 
