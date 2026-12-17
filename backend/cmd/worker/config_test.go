@@ -86,3 +86,52 @@ func TestHealthcheck(t *testing.T) {
 		})
 	}
 }
+
+func TestEmailConfig(t *testing.T) {
+	const key = "fixture-resend-key"
+	path := filepath.Join(t.TempDir(), "resend-key")
+	for _, tc := range []struct {
+		name, driver, from, file, contents, wantError string
+	}{
+		{name: "default log ignores file", file: "/missing/resend-key"},
+		{name: "invalid driver", driver: "smtp", wantError: "EMAIL_DRIVER"},
+		{name: "invalid sender", driver: "resend", from: "invalid", file: path, contents: key, wantError: "EMAIL_FROM"},
+		{name: "missing path", driver: "resend", wantError: "RESEND_API_KEY_FILE"},
+		{name: "missing file", driver: "resend", file: "/missing/resend-key", wantError: "RESEND_API_KEY_FILE"},
+		{name: "empty file", driver: "resend", file: path, contents: "  \n", wantError: "RESEND_API_KEY_FILE is empty"},
+		{name: "large file", driver: "resend", file: path, contents: key + strings.Repeat("x", 4096), wantError: "RESEND_API_KEY_FILE exceeds 4096 bytes"},
+		{name: "valid resend", driver: "resend", file: path, contents: " " + key + "\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			from := tc.from
+			if from == "" {
+				from = "Amuniva <no-reply@mail.amuniva.com>"
+			}
+			if tc.file == path {
+				if err := os.WriteFile(path, []byte(tc.contents), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := loadConfig(env(map[string]string{
+				"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva",
+				"EMAIL_DRIVER":  tc.driver, "EMAIL_FROM": from, "RESEND_API_KEY_FILE": tc.file,
+			}))
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || strings.Contains(err.Error(), key) {
+					t.Fatal("expected redacted email configuration error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.driver == "resend" {
+				if cfg.email.Driver != "resend" || cfg.email.From != from || cfg.email.APIKey != key {
+					t.Fatal("unexpected Resend configuration")
+				}
+			} else if cfg.email.Driver != "log" || cfg.email.APIKey != "" {
+				t.Fatal("unexpected default email configuration")
+			}
+		})
+	}
+}

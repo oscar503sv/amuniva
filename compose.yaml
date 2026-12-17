@@ -77,9 +77,15 @@ services:
       target: worker
     restart: unless-stopped
     stop_grace_period: "${WORKER_STOP_GRACE_PERIOD:-40s}"
+    networks:
+      - amuniva
+      - egress
     tmpfs:
       - /tmp:mode=1777
     environment:
+      EMAIL_DRIVER: "${EMAIL_DRIVER:-log}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      RESEND_API_KEY_FILE: /run/secrets/resend_api_key
       DB_WORKER_URL: "postgres://app_worker@postgres:5432/amuniva?sslmode=disable"
       DB_WORKER_PASSWORD_FILE: /run/secrets/app_worker_password
       WORKER_POLL_INTERVAL: "${WORKER_POLL_INTERVAL:-1s}"
@@ -92,6 +98,7 @@ services:
       WORKER_HEARTBEAT_FILE: "${WORKER_HEARTBEAT_FILE:-/tmp/worker-heartbeat}"
     secrets:
       - app_worker_password
+      - resend_api_key
     healthcheck:
       test: ["CMD", "/worker", "healthcheck"]
       interval: 5s
@@ -143,6 +150,8 @@ secrets:
     environment: APP_READONLY_PASSWORD
   app_worker_password:
     file: ./.env.secrets/app_worker_password
+  resend_api_key:
+    file: ./.env.secrets/resend_api_key
 
 volumes:
   pgdata:
@@ -151,5 +160,6 @@ volumes:
 networks:
   amuniva:
     internal: true
+  egress:
   host_access:
   test_access:

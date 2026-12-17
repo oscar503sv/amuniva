@@ -14,6 +14,7 @@ type lookupEnv func(string) (string, bool)
 
 type workerConfig struct {
 	options       outbox.Options
+	email         config.Email
 	databaseURL   string
 	heartbeatFile string
 }
@@ -56,6 +57,10 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 			}
 			*item.target = int32(size)
 		}
+	}
+	cfg.email, err = config.LoadEmail(lookup)
+	if err != nil {
+		return cfg, err
 	}
 	cfg.databaseURL, err = config.DatabaseURL(lookup, "DB_WORKER_URL", "DB_WORKER_PASSWORD_FILE", "app_worker")
 	return cfg, err

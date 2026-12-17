@@ -46,7 +46,7 @@ backend/                          módulo Go único (go.mod)
   internal/infra/config           carga y validación de variables de entorno
   internal/infra/httpx            middleware, errores JSON y registro de acceso HTTP
   internal/infra/requestid        transporte del request ID por contexto, sin net/http
-  internal/infra/{db,auth,logging,outbox}
+  internal/infra/{db,auth,logging,outbox,email}
   db/migrations                   migraciones SQL goose
   db/queries                      consultas SQL para sqlc
   sqlc.yaml
@@ -73,9 +73,20 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 2. **Autorización tipada.** Los repositorios y servicios de dominio nunca reciben un uuid de espacio crudo para datos personales o del hogar; reciben un valor `AuthorizedSpace` (campos no exportados: id de espacio, tipo, usuario actor y rol) que solo puede construir el servicio de espacios/autorización tras verificar membresía o propiedad. Olvidar autorizar entonces no compila. El tipo vive en el paquete raíz `internal/spaces`. Su servicio lo construye tras verificar una membresía activa y el transporte `internal/spaces/httpapi` lo propaga mediante el contexto HTTP. Los consumidores deben exigir el valor devuelto por el servicio o verificar la presencia del contexto autorizado. `AuthorizedSpace` refleja la membresía y el rol en el momento de la consulta. A partir de AMU-016, las rutas que modifican datos deben volver a validar la membresía activa y el rol dentro de la transacción de escritura para evitar carreras con revocaciones o reducciones de permisos.
 3. **El actor viene de la sesión.** Ningún DTO de entrada lleva `user_id`/`actor_id`; el actor siempre se toma de la sesión autenticada. Se verificará con pruebas y lint cuando exista la capa HTTP.
 4. **Límites de módulo por el compilador.** Cada módulo `internal/<módulo>/` expone su API de servicio en el paquete raíz y deja sus paquetes privados (repositorio, internals del dominio) bajo `internal/<módulo>/internal/...`; la regla `internal` de Go impide que otro módulo los importe. Las llamadas entre módulos pasan por el servicio del paquete raíz. `internal/infra/*` y `internal/financialrules` son compartidos. Los handlers HTTP viven en `internal/<módulo>/httpapi`. Limitación conocida: el paquete generado por sqlc `internal/infra/db/dbgen` es compartido por todos los módulos, así que «ningún módulo lee tablas de otro» sigue siendo una regla de revisión hasta que (o salvo que) se separe la salida de sqlc por módulo.
-5. **Reglas de depguard.** Las reglas de `backend/.golangci.yml` cubren lo que el compilador no puede: `financialrules` sin I/O, `net/http` solo en el transporte (`cmd/**`, `internal/infra/httpx/**`, `internal/<módulo>/httpapi/**`), prohibición de ORMs y drivers legacy, y `dbgen` solo desde la capa de base de datos o los paquetes privados de un módulo.
+5. **Reglas de depguard.** Las reglas de `backend/.golangci.yml` cubren lo que el compilador no puede: `financialrules` sin I/O, `net/http` solo en el transporte (`cmd/**`, `internal/infra/httpx/**`, `internal/<módulo>/httpapi/**`) y en el adaptador de salida de Resend (ADR-029), prohibición de ORMs y drivers legacy, y `dbgen` solo desde la capa de base de datos o los paquetes privados de un módulo.
 6. **Pruebas negativas por endpoint.** Todo endpoint HTTP lleva pruebas de acceso cruzado (un usuario ajeno → 404/403), tabuladas sobre todos los endpoints.
 7. **Checkpoint antes de la beta pública.** Reevaluar RLS en las tablas personales más sensibles (`financial_accounts`, `journal_entries`, `journal_postings`) como defensa en profundidad; añadirla después es incremental porque ya llevan `space_id`.
+
+## ADR-029: correo transaccional con Resend
+
+**Estado:** Aprobado.
+
+- El worker usa la API HTTP de Resend por HTTPS con el cliente estándar de Go. La excepción de `depguard` para `net/http` se limita a `internal/infra/email/resend/**`. El worker es el único servicio conectado a `egress` y el único que monta la clave de envío.
+- La clave de idempotencia de Resend es el `event_id` del outbox. AMU-105 prepara los adaptadores y plantillas ES/EN. AMU-011 conectará los eventos y la consulta de destinatarios con privilegios mínimos.
+- El driver `log` es el predeterminado en desarrollo y CI. Simula la entrega y registra solo el tipo de correo, el idioma y la clave de idempotencia.
+- Se consideraron Postmark como alternativa especializada, SES como opción que añade operación en AWS y SMTP propio, que exige operar colas y reputación de envío. Resend cubre el envío inicial mediante una API HTTPS con idempotencia y una clave limitada al dominio, sin añadir un SDK.
+
+[API de envío de Resend](https://resend.com/docs/api-reference/emails/send-email)
 
 ## Registro ADR
 
@@ -109,6 +120,7 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 | 026 | Plan de migraciones y herramientas de DB: goose con numeración secuencial, solo hacia adelante en producción, nunca al arrancar la app; roles `amuniva_owner`/`app_migrator`/`app_runtime`/`app_readonly`/`app_worker` y schema `amuniva` (doc 03, «Roles y privilegios» y «Política de migraciones»). Herramientas (goose, sqlc, golangci-lint, task) fijadas en un módulo aparte `backend/tools/go.mod` para no contaminar las dependencias de la app | Propuesto 2026-12-07 (DB-01) |
 | 027 | PostgreSQL **19** (lanzado 2026-11-19) en lugar de 18 como versión mayor del proyecto, desde el inicio y antes de datos reales. Evaluación, aprovechamiento y riesgos en `docs/11-postgresql-19.md`. Obliga a fijar tag patch y a repetir en 19 las pruebas de ADR-024 | Aprobado 2026-12-07 (instrucción del titular); riesgo de versión .0 documentado |
 | 028 | Autorización tipada (`AuthorizedSpace`) y límites de módulos impuestos por el compilador como refuerzo de ADR-025 (sin RLS); `depguard` cubre lo que el compilador no puede y checkpoint de RLS antes de la beta pública | Aprobado 2026-12-08 |
+| 029 | Correo transaccional con Resend, idempotencia por evento y salida de red exclusiva del worker | Aprobado |
 
 ## Herramientas Go (fijadas en DB-01)
 

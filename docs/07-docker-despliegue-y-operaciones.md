@@ -114,6 +114,41 @@ Al iniciar y periódicamente, el worker elimina por lotes de hasta 1000
 sesiones que terminaron hace más de siete días y eventos procesados hace
 más de 30 días.
 
+## Correo transaccional (AMU-105, ADR-029)
+
+Solo el worker se conecta a la red `egress` para salir por HTTPS hacia Resend. También
+mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
+`resend_api_key` se monta exclusivamente en el worker.
+
+| Variable | Predeterminado en Compose | Comportamiento |
+| --- | --- | --- |
+| `EMAIL_DRIVER` | `log` | Simula entregas. Usa `resend` para habilitar el proveedor real. |
+| `EMAIL_FROM` | vacío | Obligatorio para Resend. Usa `Amuniva <no-reply@mail.amuniva.com>` con el dominio verificado. |
+| `RESEND_API_KEY_FILE` | `/run/secrets/resend_api_key` | Ruta al secreto de archivo. Con `resend` debe contener una clave y tener como máximo 4096 bytes. |
+
+El inicializador crea `.env.secrets/resend_api_key` vacío con permisos `0600`.
+Conserva el archivo si ya existe. Para habilitar Resend en Compose, pega la clave
+en ese archivo y permite su lectura al UID 65532 del worker. En Docker local con
+montaje de archivo y sin remapeo de UID, aplica `chmod 0444 .env.secrets/resend_api_key`
+y conserva el directorio padre con permisos `0700`, igual que para los secretos
+de PostgreSQL que monta el worker. El driver `log` ignora el contenido del archivo.
+AMU-011 conectará el adaptador al outbox.
+
+**DNS de envío pendiente del propietario de `amuniva.com`.**
+
+1. Añadir y verificar el subdominio de envío `mail.amuniva.com` en Resend. Desactivar el seguimiento de aperturas y clics.
+2. Publicar el TXT DKIM de `resend._domainkey.mail.amuniva.com` con el valor que entregue Resend. Publicar SPF (TXT) y MX en el subdominio de rebotes según los nombres, valores y prioridad que indique Resend.
+3. Publicar un TXT en `_dmarc.amuniva.com` con `v=DMARC1; p=none; rua=mailto:dmarc@amuniva.com` y usar un buzón de informes habilitado. Revisar la alineación y los informes antes de pasar a `p=quarantine` y luego a `p=reject`.
+4. Crear una clave con permiso «Sending access» restringida a `mail.amuniva.com` y configurar `EMAIL_DRIVER=resend` y el remitente.
+
+Para rotar la clave, crea otra con el mismo permiso y alcance. Reemplaza el archivo
+local con la clave nueva, mantén los permisos de lectura del montaje y recrea
+solo el worker (`docker compose up -d --no-deps --force-recreate worker`).
+Verifica el arranque y, cuando AMU-011 habilite los envíos, confirma una entrega
+controlada antes de revocar la clave anterior.
+
+[Dominios verificados en Resend](https://resend.com/docs/dashboard/domains/introduction)
+
 ## Base de datos de desarrollo (DB-02)
 
 Implementado en `compose.yaml` e `infrastructure/docker/postgres/`:

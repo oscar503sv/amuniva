@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const maxPasswordFileBytes = 4096
+const maxSecretFileBytes = 4096
 
 // DatabaseURL reads a PostgreSQL URL and optionally supplies its password from a secret file.
 func DatabaseURL(lookup func(string) (string, bool), urlKey, fileKey, role string) (string, error) {
@@ -34,7 +34,7 @@ func DatabaseURL(lookup func(string) (string, bool), urlKey, fileKey, role strin
 	if _, hasPassword := u.User.Password(); hasPassword || query.Has("password") || query.Has("user") {
 		return "", errors.New(urlKey + " must use URL userinfo without a password when " + fileKey + " is set")
 	}
-	password, err := readPasswordFile(path, fileKey)
+	password, err := readSecretFile(path, fileKey, trimPasswordLineEnding)
 	if err != nil {
 		return "", err
 	}
@@ -42,23 +42,27 @@ func DatabaseURL(lookup func(string) (string, bool), urlKey, fileKey, role strin
 	return u.String(), nil
 }
 
-func readPasswordFile(path, key string) (string, error) {
+func trimPasswordLineEnding(value string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(value, "\n"), "\r")
+}
+
+func readSecretFile(path, key string, trim func(string) string) (string, error) {
 	file, err := os.Open(path) // #nosec G304 -- The operator configures the mounted secret path.
 	if err != nil {
 		return "", errors.New("could not open " + key)
 	}
 	defer func() { _ = file.Close() }()
 
-	data, err := io.ReadAll(io.LimitReader(file, maxPasswordFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, maxSecretFileBytes+1))
 	if err != nil {
 		return "", errors.New("could not read " + key)
 	}
-	if len(data) > maxPasswordFileBytes {
+	if len(data) > maxSecretFileBytes {
 		return "", errors.New(key + " exceeds 4096 bytes")
 	}
-	password := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
-	if password == "" {
+	secret := trim(string(data))
+	if secret == "" {
 		return "", errors.New(key + " is empty")
 	}
-	return password, nil
+	return secret, nil
 }

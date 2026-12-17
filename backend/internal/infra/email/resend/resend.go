@@ -1,0 +1,125 @@
+// Package resend sends transactional email through the Resend HTTP API.
+package resend
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/mail"
+	"strings"
+	"time"
+
+	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
+)
+
+const (
+	baseURL          = "https://api.resend.com"
+	maxResponseBytes = 64 << 10
+)
+
+var (
+	ErrRetryable = errors.New("retryable resend error")
+	ErrPermanent = errors.New("permanent resend error")
+)
+
+type sendError struct {
+	class  error
+	status int
+}
+
+func (err *sendError) Error() string {
+	if err.status == 0 {
+		return err.class.Error()
+	}
+	return fmt.Sprintf("%s (HTTP %d)", err.class, err.status)
+}
+
+func (err *sendError) Unwrap() error { return err.class }
+
+type Sender struct {
+	from, apiKey, baseURL string
+	client                http.Client
+}
+
+var _ email.Sender = (*Sender)(nil)
+
+func New(from, apiKey string) (*Sender, error) {
+	return newSender(from, apiKey, nil)
+}
+
+// The override is package-private so production callers always use baseURL.
+func newSender(from, apiKey string, testOption func(*Sender)) (*Sender, error) {
+	if _, err := mail.ParseAddress(from); err != nil {
+		return nil, errors.New("EMAIL_FROM must be a valid email address")
+	}
+	if !visibleASCII(apiKey) {
+		return nil, errors.New("RESEND_API_KEY_FILE must contain a valid API key")
+	}
+	sender := &Sender{
+		from: from, apiKey: apiKey, baseURL: baseURL,
+		client: http.Client{
+			Timeout: 10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+	}
+	if testOption != nil {
+		testOption(sender)
+	}
+	return sender, nil
+}
+
+func (sender *Sender) Send(ctx context.Context, message email.Message, idempotencyKey string) error {
+	if len(idempotencyKey) > 256 || !visibleASCII(idempotencyKey) {
+		return fmt.Errorf("%w: invalid idempotency key", ErrPermanent)
+	}
+	payload, err := json.Marshal(struct {
+		From    string   `json:"from"`
+		To      []string `json:"to"`
+		Subject string   `json:"subject"`
+		HTML    string   `json:"html"`
+		Text    string   `json:"text"`
+	}{sender.from, []string{message.To}, message.Subject, message.HTML, message.Text})
+	if err != nil {
+		return ErrPermanent
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sender.baseURL+"/emails", bytes.NewReader(payload))
+	if err != nil {
+		return ErrPermanent
+	}
+	req.Header.Set("Authorization", "Bearer "+sender.apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", idempotencyKey)
+	req.Header.Set("User-Agent", "amuniva-worker")
+
+	response, err := sender.client.Do(req)
+	if err != nil {
+		return &sendError{class: ErrRetryable}
+	}
+	defer func() { _ = response.Body.Close() }()
+	// The status determines the outcome. Discard the bounded body even when
+	// it contains echoed request data or the connection ends early.
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes))
+
+	status := response.StatusCode
+	switch {
+	case status >= 200 && status < 300:
+		return nil
+	case status == http.StatusTooManyRequests || (status >= 500 && status < 600):
+		return &sendError{class: ErrRetryable, status: status}
+	default:
+		return &sendError{class: ErrPermanent, status: status}
+	}
+}
+
+func visibleASCII(value string) bool {
+	return value != "" && strings.IndexFunc(value, func(r rune) bool {
+		return r <= ' ' || r > '~'
+	}) == -1
+}

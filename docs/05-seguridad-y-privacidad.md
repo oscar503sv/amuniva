@@ -46,6 +46,15 @@ Al no usar un proveedor externo, estos controles son responsabilidad del código
 - Controles de sesión de soporte: elevación acotada, consentimiento cuando corresponda, duración limitada, auditoría y revocación.
 - No grabación de pantallas financieras en analítica y no volcar payloads sensibles en Sentry/logs.
 
+## Correo transaccional (ADR-029)
+
+Los correos de verificación, recuperación e invitación contienen los datos personales mínimos
+para completar la acción y excluyen datos financieros. Desactiva el seguimiento de aperturas
+y clics en el dominio de envío. Los logs excluyen destinatarios, asuntos, cuerpos, URLs,
+tokens y claves del proveedor. El outbox conserva solo identificadores y nunca almacena
+tokens en claro. AMU-011 generará los tokens en el worker y resolverá el destinatario con
+una función `SECURITY DEFINER` de privilegios mínimos para `app_worker`.
+
 ## Autorización de espacios (ADR-028)
 
 - Las rutas de espacios validan primero la sesión. El listado solo incluye membresías activas del actor y el detalle comprueba en una sola consulta el par espacio–actor y el estado activo. Un hogar compartido no concede acceso al espacio personal de otro miembro.
