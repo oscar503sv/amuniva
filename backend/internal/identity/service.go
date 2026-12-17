@@ -78,15 +78,23 @@ func normalizeEmail(email string) (string, bool) {
 	return email, utf8.RuneCountInString(email) <= 254
 }
 
+const registrationMinRunes = 12
+
+func validPassword(secret string, minRunes int) bool {
+	if len(secret) > password.MaxBytes || !utf8.ValidString(secret) {
+		return false
+	}
+	count := utf8.RuneCountInString(secret)
+	return count >= minRunes && count <= 128
+}
+
 func validate(email, secret string, minRunes int) (string, error) {
 	normalized, valid := normalizeEmail(email)
 	var fields []string
 	if !valid {
 		fields = append(fields, "email")
 	}
-	if len(secret) > password.MaxBytes || !utf8.ValidString(secret) {
-		fields = append(fields, "password")
-	} else if count := utf8.RuneCountInString(secret); count < minRunes || count > 128 {
+	if !validPassword(secret, minRunes) {
 		fields = append(fields, "password")
 	}
 	if len(fields) != 0 {
@@ -97,7 +105,7 @@ func validate(email, secret string, minRunes int) (string, error) {
 
 func (s *Service) Register(ctx context.Context, email, secret string) error {
 	start := s.now()
-	email, err := validate(email, secret, 12)
+	email, err := validate(email, secret, registrationMinRunes)
 	if err != nil {
 		return err
 	}

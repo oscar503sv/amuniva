@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -229,10 +230,13 @@ func TestOutboxClaimsRetriesAndRetention(t *testing.T) {
 		invalid.Payload = []byte(payload)
 		requireJournalState(t, q.InsertOutboxEvent(t.Context(), invalid), "23514")
 	}
-	for range 4 {
-		if err := q.InsertOutboxEvent(t.Context(), event); err != nil {
-			t.Fatal(err)
-		}
+	// Give these fixtures priority over events from packages exercising real
+	// registration concurrently against the same integration database.
+	for id := int64(-4); id < 0; id++ {
+		mustExec(t, owner, `INSERT INTO amuniva.outbox_events
+			(id, event_type, aggregate_type, aggregate_public_id, payload)
+			OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5)`,
+			id, event.EventType, event.AggregateType, event.AggregatePublicID, event.Payload)
 	}
 	txA, txB := beginTestTx(t, workerA), beginTestTx(t, workerB)
 	batchA := claimOutbox(t, dbgen.New(txA), 2)
@@ -306,8 +310,13 @@ func TestOutboxClaimsRetriesAndRetention(t *testing.T) {
 		t.Fatal("décimo fallo no quedó marcado")
 	}
 	mustExec(t, owner, "UPDATE amuniva.outbox_events SET available_at = now() WHERE id = $1", target.ID)
-	if claimed, err := worker.ClaimOutboxEvents(t.Context(), 1); err != nil || len(claimed) != 0 {
-		t.Fatalf("el evento muerto no debe reclamarse: %d (%v)", len(claimed), err)
+	check := beginTestTx(t, workerB)
+	claimed, err := dbgen.New(check).ClaimOutboxEvents(t.Context(), 1)
+	if err != nil || slices.ContainsFunc(claimed, func(row dbgen.ClaimOutboxEventsRow) bool { return row.ID == target.ID }) {
+		t.Fatalf("el evento muerto no debe reclamarse: %v", err)
+	}
+	if err := check.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	// Un evento antiguo sin procesar debe sobrevivir la purga.
 	pending := scalar[int64](t, owner, `
@@ -321,7 +330,7 @@ func TestOutboxClaimsRetriesAndRetention(t *testing.T) {
 		t.Fatalf("retención inesperada: %d eventos", count)
 	}
 	stats, err := worker.OutboxStats(t.Context())
-	if err != nil || stats.PendingCount != 1 || stats.DeadCount != 1 || stats.OldestPendingAgeSeconds < 31*24*60*60 {
+	if err != nil || stats.PendingCount < 1 || stats.DeadCount < 1 || stats.OldestPendingAgeSeconds < 31*24*60*60 {
 		t.Fatalf("outbox lag inesperado: %+v (%T)", stats, err)
 	}
 	if !scalar[bool](t, owner, "SELECT EXISTS (SELECT 1 FROM amuniva.outbox_events WHERE id = $1 AND processed_at IS NULL)", pending) {

@@ -52,11 +52,38 @@ Los correos de verificación, recuperación e invitación contienen los datos pe
 para completar la acción y excluyen datos financieros. Desactiva el seguimiento de aperturas
 y clics en el dominio de envío. Los logs excluyen destinatarios, asuntos, cuerpos, URLs,
 tokens y claves del proveedor. El outbox conserva solo identificadores y nunca almacena
-tokens en claro. AMU-011 generará los tokens en el worker y resolverá el destinatario con
-una función `SECURITY DEFINER` de privilegios mínimos para `app_worker`.
-Los enlaces de acción usan HTTPS. AMU-011 solo podrá habilitar `Action.AllowLocalHTTP`
-a partir de una señal de configuración exclusiva de desarrollo local. En producción
-el valor debe ser siempre falso.
+tokens en claro.
+
+AMU-011 deriva 32 bytes por HMAC-SHA256 en el worker con `email_token_key`,
+el propósito y el UUID del evento. El worker codifica el resultado en base64url
+sin relleno. PostgreSQL conserva el SHA-256 del string codificado, el propósito
+y el vencimiento. El token vive 24 horas para verificación o 30 minutos para
+recuperación, contados desde la primera emisión. El enlace HTTPS lleva el token en
+`#token=…`. El navegador no incluye ese fragmento en la petición de navegación
+ni en el encabezado Referer. HTTP solo se admite para `localhost` y
+`127.0.0.1` en desarrollo.
+
+El evento solo incluye `user_id`. Una función `SECURITY DEFINER` comprueba
+el evento reclamado, el propósito y la cuenta activa antes de resolver
+el destinatario. El worker envía como máximo tres tokens por cuenta y propósito
+en una hora. Los reintentos conservan el token, el idioma, el vencimiento y la
+clave de idempotencia del proveedor. La huella del destinatario impide usar o
+reenviar un token si cambió el correo. Mantén estable el origen web mientras
+haya reintentos pendientes.
+
+La solicitud de recuperación comparte el tiempo mínimo configurado de registro
+y devuelve la misma respuesta vacía para cuentas activas, inactivas y desconocidas.
+Cada ruta aplica 20 solicitudes por IP en 15 minutos. El reenvío añade la misma
+cuota por sesión. El consumo atómico coincide con el hash y el propósito y exige
+un token vigente, sin consumir y vinculado a una cuenta activa. La recuperación
+cambia el hash Argon2id, revoca todas las sesiones y restablece el contador de
+intentos en una transacción. Registra `PASSWORD_RESET_COMPLETED` y `SESSION_REVOKED`.
+
+Al rotar `email_token_key`, los enlaces que ya se enviaron siguen siendo válidos
+hasta su vencimiento o uso, porque la API valida el hash almacenado. Si un evento
+pendiente ya tenía un token emitido y aún no se envió, el worker omite ese
+reintento al detectar que cambió el hash. Los eventos pendientes sin emisión
+previa usan la clave nueva.
 
 ## Autorización de espacios (ADR-028)
 

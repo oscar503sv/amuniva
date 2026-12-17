@@ -97,6 +97,44 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 	return err
 }
 
+const issueUserToken = `-- name: IssueUserToken :one
+SELECT coalesce(recipient, '')::text AS recipient, coalesce(locale, '')::text AS locale,
+    expires_at::timestamptz, should_send::boolean
+FROM amuniva.issue_user_token($1::uuid, $2::uuid,
+    $3::text, $4::bytea)
+`
+
+type IssueUserTokenParams struct {
+	EventID   pgtype.UUID
+	UserID    pgtype.UUID
+	Purpose   string
+	TokenHash []byte
+}
+
+type IssueUserTokenRow struct {
+	Recipient  string
+	Locale     string
+	ExpiresAt  pgtype.Timestamptz
+	ShouldSend bool
+}
+
+func (q *Queries) IssueUserToken(ctx context.Context, arg IssueUserTokenParams) (IssueUserTokenRow, error) {
+	row := q.db.QueryRow(ctx, issueUserToken,
+		arg.EventID,
+		arg.UserID,
+		arg.Purpose,
+		arg.TokenHash,
+	)
+	var i IssueUserTokenRow
+	err := row.Scan(
+		&i.Recipient,
+		&i.Locale,
+		&i.ExpiresAt,
+		&i.ShouldSend,
+	)
+	return i, err
+}
+
 const outboxStats = `-- name: OutboxStats :one
 SELECT pending_count::bigint, oldest_pending_age_seconds::bigint, dead_count::bigint
 FROM amuniva.outbox_stats()
@@ -121,6 +159,17 @@ SELECT amuniva.purge_expired_sessions($1::integer)::bigint
 
 func (q *Queries) PurgeExpiredSessions(ctx context.Context, batchSize int32) (int64, error) {
 	row := q.db.QueryRow(ctx, purgeExpiredSessions, batchSize)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const purgeExpiredUserTokens = `-- name: PurgeExpiredUserTokens :one
+SELECT amuniva.purge_expired_user_tokens($1::integer)::bigint
+`
+
+func (q *Queries) PurgeExpiredUserTokens(ctx context.Context, batchSize int32) (int64, error) {
+	row := q.db.QueryRow(ctx, purgeExpiredUserTokens, batchSize)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err

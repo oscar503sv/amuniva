@@ -14,20 +14,28 @@ const (
 	ipCapacity = 4096
 )
 
-type ipBucket struct {
-	host  netip.Addr
+type rateBucket[K comparable] struct {
+	key   K
 	until time.Time
 	count int
 }
 
-type ipLimiter struct {
+type keyedLimiter[K comparable] struct {
 	mu          sync.Mutex
-	buckets     map[netip.Addr]*ipBucket
+	buckets     map[K]*rateBucket[K]
 	expirations list.List
 }
 
+func newKeyedLimiter[K comparable]() *keyedLimiter[K] {
+	return &keyedLimiter[K]{buckets: make(map[K]*rateBucket[K])}
+}
+
+type ipLimiter struct {
+	*keyedLimiter[netip.Addr]
+}
+
 func newIPLimiter() *ipLimiter {
-	return &ipLimiter{buckets: make(map[netip.Addr]*ipBucket)}
+	return &ipLimiter{newKeyedLimiter[netip.Addr]()}
 }
 
 func (l *ipLimiter) attempt(remote string, now time.Time) time.Duration {
@@ -37,17 +45,21 @@ func (l *ipLimiter) attempt(remote string, now time.Time) time.Duration {
 	if ip.Is6() {
 		ip = netip.PrefixFrom(ip, 64).Masked().Addr()
 	}
+	return l.keyedLimiter.attempt(ip, now)
+}
+
+func (l *keyedLimiter[K]) attempt(key K, now time.Time) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for front := l.expirations.Front(); front != nil; front = l.expirations.Front() {
-		bucket := front.Value.(*ipBucket)
+		bucket := front.Value.(*rateBucket[K])
 		if bucket.until.After(now) {
 			break
 		}
-		delete(l.buckets, bucket.host)
+		delete(l.buckets, bucket.key)
 		l.expirations.Remove(front)
 	}
-	if bucket, exists := l.buckets[ip]; exists {
+	if bucket, exists := l.buckets[key]; exists {
 		if bucket.count >= ipLimit {
 			return bucket.until.Sub(now)
 		}
@@ -55,10 +67,10 @@ func (l *ipLimiter) attempt(remote string, now time.Time) time.Duration {
 		return 0
 	}
 	if len(l.buckets) == ipCapacity {
-		return l.expirations.Front().Value.(*ipBucket).until.Sub(now)
+		return l.expirations.Front().Value.(*rateBucket[K]).until.Sub(now)
 	}
-	bucket := &ipBucket{host: ip, until: now.Add(ipWindow), count: 1}
-	l.buckets[ip] = bucket
+	bucket := &rateBucket[K]{key: key, until: now.Add(ipWindow), count: 1}
+	l.buckets[key] = bucket
 	l.expirations.PushBack(bucket)
 	return 0
 }

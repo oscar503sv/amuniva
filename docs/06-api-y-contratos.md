@@ -11,6 +11,10 @@ Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones d
 | GET | `/auth/session` | Consultar sesión actual |
 | POST | `/auth/logout` | Cerrar sesión actual |
 | POST | `/auth/logout-all` | Cerrar todas las sesiones del usuario |
+| POST | `/auth/email-verification/resend` | Solicitar otro enlace de verificación |
+| POST | `/auth/email-verification/confirm` | Verificar la dirección de correo |
+| POST | `/auth/password-reset/request` | Solicitar un enlace de recuperación |
+| POST | `/auth/password-reset/confirm` | Cambiar la contraseña con un enlace de recuperación |
 | GET | `/me/profile` | Consultar el perfil propio |
 | PATCH | `/me/profile` | Editar las preferencias propias |
 | GET | `/spaces` | Listar espacios con membresía activa |
@@ -38,7 +42,7 @@ Ambas rutas reciben un único objeto JSON de hasta 8 KiB y exigen `Content-Type:
 
 El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC. Admite hasta 254 caracteres, una sola arroba, ambas partes presentes y ningún espacio en el valor normalizado. La parte local excluye caracteres Unicode de control (`Cc`), de formato (`Cf`, incluidos los controles bidireccionales), sin asignar (`Cn`), de uso privado (`Co`) y sustitutos (`Cs`). En ambas partes se rechazan puntos iniciales, finales o consecutivos. El dominio debe contener al menos un punto. Sus etiquetas ASCII tienen de 1 a 63 caracteres entre `a-z`, `0-9` y guiones, con letras o dígitos en ambos extremos. Por ahora se admiten dominios ASCII sin conversión de nombres internacionalizados. El registro exige de 12 a 128 caracteres de contraseña. El inicio de sesión acepta entre 1 y 128 caracteres para contrastar credenciales existentes. Ambos limitan la contraseña a 512 bytes.
 
-- `POST /api/v1/auth/register` devuelve 202 sin cuerpo ni cookie tanto para un registro nuevo como para un email duplicado. El alta provisiona usuario, credencial, espacio personal en USD y membresía OWNER en una transacción.
+- `POST /api/v1/auth/register` devuelve 202 sin cuerpo ni cookie tanto para un registro nuevo como para un email duplicado. El alta provisiona usuario, credencial, espacio personal en USD, membresía OWNER y evento de verificación en una transacción.
 - `POST /api/v1/auth/login` devuelve 204 sin cuerpo y emite la cookie `__Host-amuniva_session`. Una contraseña incorrecta, un email desconocido o una cuenta bloqueada, suspendida o cerrada reciben el mismo 401.
 - Un 400 de validación incluye `error.details.fields` con los nombres de los campos inválidos, o `body` o `contentType` para el formato. El 429 incluye `Retry-After` en segundos. Las respuestas de las rutas de autenticación se sirven con `Cache-Control: no-store` incluso cuando se rechaza el origen.
 
@@ -51,9 +55,34 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 - `POST /auth/logout-all` requiere una sesión válida. Devuelve 204 y borra la cookie tras confirmar la revocación de todas las sesiones del usuario.
 - Una sesión ausente o inválida en una ruta que exige autenticación devuelve 401 `UNAUTHENTICATED`. Si llegó una cookie de sesión inválida, la respuesta la borra con `Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0` y una fecha vencida. Si falla el acceso a la base, la API devuelve 503 `AUTH_UNAVAILABLE` y conserva la cookie para permitir un reintento.
 
+## Verificación y recuperación (AMU-011)
+
+Las cuatro rutas POST exigen el mismo origen, `Content-Type: application/json`
+y un único objeto de hasta 8 KiB. Rechazan claves desconocidas o duplicadas y
+valores que no sean strings. Incluso los errores llevan `Cache-Control: no-store`.
+
+| Ruta bajo `/api/v1/auth` | Cuerpo | Respuesta |
+|---|---|---|
+| `/email-verification/resend` | `{}` | 202 sin cuerpo con sesión válida. Si ya está verificado, no se encola otro correo. |
+| `/email-verification/confirm` | `{"token":"…"}` | 204 tras verificar el correo. |
+| `/password-reset/request` | `{"email":"persona@example.test"}` | 202 sin cuerpo para todo correo válido, exista o no una cuenta activa. |
+| `/password-reset/confirm` | `{"token":"…","newPassword":"…"}` | 204 tras cambiar la contraseña y revocar todas las sesiones. Borra la cookie de sesión si llegó una. |
+
+Los tokens son de uso único y se reciben desde el fragmento del enlace. Verificar
+el correo o confirmar un cambio de contraseña no requiere sesión. Los tokens
+desconocidos, vencidos, consumidos, malformados, de otro propósito o de una
+cuenta inactiva reciben 400 `INVALID_TOKEN`. `newPassword` cumple la política
+del registro. Una contraseña inválida devuelve 400 `VALIDATION_FAILED` sin
+consumir el token. La recuperación no inicia una sesión y el estado de
+verificación no impide iniciar sesión en una cuenta activa.
+
+Cada ruta tiene su propia cuota por IP y el reenvío aplica también una cuota por
+sesión. El 429 incluye `Retry-After`. Una sesión inválida o ausente al reenviar
+devuelve 401 `UNAUTHENTICATED`.
+
 ## Perfil y preferencias regionales
 
-`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` (solo lectura), `displayName` (string o `null`), `preferredLocale` y `timeZone`. Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías.
+`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale` y `timeZone`. Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías.
 
 El PATCH exige el mismo origen y un único objeto `application/json` de hasta 8 KiB, con al menos uno de los campos siguientes. Los campos omitidos conservan su valor.
 
@@ -105,7 +134,7 @@ Familias: AUTH/FORBIDDEN/NOT_FOUND; INVALID_AMOUNT/CURRENCY_MISMATCH; IDEMPOTENC
 
 | Estado HTTP | Código |
 |---|---|
-| 400 | `INVALID_REQUEST`, `VALIDATION_FAILED` |
+| 400 | `INVALID_REQUEST`, `VALIDATION_FAILED`, `INVALID_TOKEN` |
 | 401 | `INVALID_CREDENTIALS`, `UNAUTHENTICATED` |
 | 403 | `FORBIDDEN_ORIGIN`, `FORBIDDEN` |
 | 404 | `NOT_FOUND` |

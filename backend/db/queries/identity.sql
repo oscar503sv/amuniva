@@ -81,8 +81,8 @@ RETURNING id, user_id, purpose, created_at, expires_at, consumed_at;
 
 -- name: ConsumeUserToken :one
 UPDATE amuniva.user_tokens
-SET consumed_at = now()
-WHERE token_hash = $1 AND purpose = $2 AND consumed_at IS NULL AND expires_at > now()
+SET consumed_at = statement_timestamp()
+WHERE token_hash = $1 AND purpose = $2 AND consumed_at IS NULL AND expires_at > statement_timestamp()
 RETURNING id, user_id, purpose, consumed_at;
 
 -- name: InsertAuthEvent :one
@@ -140,7 +140,7 @@ SET failed_attempts = EXCLUDED.failed_attempts, lock_level = EXCLUDED.lock_level
     locked_until = EXCLUDED.locked_until, updated_at = clock_timestamp();
 
 -- name: GetUserProfile :one
-SELECT email, display_name, preferred_locale, time_zone
+SELECT email, display_name, preferred_locale, time_zone, (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE';
 
@@ -157,4 +157,27 @@ SET display_name = CASE WHEN sqlc.arg(set_display_name)::boolean THEN sqlc.narg(
     time_zone = coalesce(sqlc.narg(time_zone)::text, time_zone),
     updated_at = statement_timestamp()
 WHERE id = sqlc.arg(user_id) AND status = 'ACTIVE'
-RETURNING email, display_name, preferred_locale, time_zone;
+RETURNING email, display_name, preferred_locale, time_zone, (email_verified_at IS NOT NULL)::boolean AS email_verified;
+
+-- name: FindActiveResetAccount :one
+SELECT id FROM amuniva.users WHERE email = $1 AND status = 'ACTIVE';
+
+-- name: IsEmailVerified :one
+SELECT (email_verified_at IS NOT NULL)::boolean AS email_verified
+FROM amuniva.users WHERE id = $1;
+
+-- name: LockUserForToken :one
+SELECT u.id FROM amuniva.user_tokens AS t
+JOIN amuniva.users AS u ON u.id = t.user_id
+WHERE t.token_hash = $1 AND t.purpose = $2 AND t.consumed_at IS NULL
+  AND t.expires_at > statement_timestamp() AND u.status = 'ACTIVE'
+  AND (t.delivery_event_id IS NULL OR t.delivery_email_hash = sha256(convert_to(u.email, 'UTF8')))
+FOR NO KEY UPDATE OF u;
+
+-- name: VerifyUserEmail :execrows
+UPDATE amuniva.users SET email_verified_at = statement_timestamp()
+WHERE id = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL;
+
+-- name: ResetPasswordHash :execrows
+UPDATE amuniva.user_credentials SET password_hash = $2, updated_at = statement_timestamp()
+WHERE user_id = $1;

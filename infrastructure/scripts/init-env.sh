@@ -21,6 +21,8 @@ init_env() (
       APP_RUNTIME_PASSWORD=*)    line="APP_RUNTIME_PASSWORD=${runtime}" ;;
       APP_READONLY_PASSWORD=*)   line="APP_READONLY_PASSWORD=${readonly_pw}" ;;
       APP_WORKER_PASSWORD=*)     line="APP_WORKER_PASSWORD=${worker}" ;;
+      WORKER_UID=*)              line="WORKER_UID=$((EUID == 0 ? 65532 : EUID))" ;;
+      WORKER_GID=*)              line="WORKER_GID=$(if (( EUID == 0 )); then echo 65532; else id -g; fi)" ;;
       # Las URLs DB_* y DB_TEST_* usan los mismos roles en servicios separados.
       *) line=${line//app_migrator:<generada>/app_migrator:${migrator}}
          line=${line//app_runtime:<generada>/app_runtime:${runtime}}
@@ -102,6 +104,26 @@ if [ -e "$worker_secret" ]; then
 else
   write_secret app_worker_password APP_WORKER_PASSWORD "${worker:-}"
 fi
+email_token_key="$secret_dir/email_token_key"
+if [ -L "$email_token_key" ]; then
+  echo "ERROR: email_token_key debe ser un archivo local privado." >&2
+  exit 1
+fi
+if [ ! -e "$email_token_key" ]; then
+  (
+    tmp=$(mktemp "$secret_dir/.secret.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    openssl rand -hex 32 > "$tmp"
+    if (( EUID == 0 )); then chown 65532:65532 "$tmp"; fi
+    mv -nT "$tmp" "$email_token_key"
+  )
+fi
+if [ ! -f "$email_token_key" ]; then
+  echo "ERROR: email_token_key debe ser un archivo local privado." >&2
+  exit 1
+fi
+chmod 600 "$email_token_key"
+
 resend_secret="$secret_dir/resend_api_key"
 if [ ! -e "$resend_secret" ] && [ ! -L "$resend_secret" ]; then
   (set -o noclobber; : > "$resend_secret")

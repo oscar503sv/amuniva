@@ -82,7 +82,7 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 **Estado:** Aprobado.
 
 - El worker usa la API HTTP de Resend por HTTPS con el cliente estándar de Go. La excepción de `depguard` para `net/http` se limita a `internal/infra/email/resend/**`. El worker es el único servicio conectado a `egress` y el único que monta la clave de envío.
-- La clave de idempotencia de Resend es el `event_id` del outbox. AMU-105 prepara los adaptadores y plantillas ES/EN. AMU-011 conectará los eventos y la consulta de destinatarios con privilegios mínimos.
+- La clave de idempotencia de Resend es el `event_id` del outbox. AMU-105 prepara los adaptadores y plantillas ES/EN. AMU-011 conecta los eventos y la consulta de destinatarios con privilegios mínimos.
 - El driver `log` es el predeterminado en desarrollo y CI. Simula la entrega y registra solo el tipo de correo, el idioma y la clave de idempotencia.
 - Se consideraron Postmark como alternativa especializada, SES como opción que añade operación en AWS y SMTP propio, que exige operar colas y reputación de envío. Resend cubre el envío inicial mediante una API HTTPS con idempotencia y una clave limitada al dominio, sin añadir un SDK.
 

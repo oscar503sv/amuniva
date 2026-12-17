@@ -91,6 +91,7 @@ func writeProfile(ctx context.Context, logger *slog.Logger, w http.ResponseWrite
 			DisplayName     *string `json:"displayName"`
 			PreferredLocale string  `json:"preferredLocale"`
 			TimeZone        string  `json:"timeZone"`
+			EmailVerified   bool    `json:"emailVerified"`
 		}(profile))
 	}
 }

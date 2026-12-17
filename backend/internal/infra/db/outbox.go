@@ -59,3 +59,14 @@ func (s *OutboxStore) PurgeSessions(ctx context.Context, limit int32) (int64, er
 func (s *OutboxStore) PurgeProcessed(ctx context.Context, limit int32) (int64, error) {
 	return s.queries.PurgeProcessedOutboxEvents(ctx, limit)
 }
+
+func (s *OutboxStore) PurgeUserTokens(ctx context.Context, limit int32) (int64, error) {
+	return s.queries.PurgeExpiredUserTokens(ctx, limit)
+}
+
+func (s *OutboxStore) IssueUserToken(ctx context.Context, eventID, userID pgtype.UUID, purpose string, hash []byte) (string, string, bool, error) {
+	row, err := s.queries.IssueUserToken(ctx, dbgen.IssueUserTokenParams{
+		EventID: eventID, UserID: userID, Purpose: purpose, TokenHash: hash,
+	})
+	return row.Recipient, row.Locale, row.ShouldSend, err
+}

@@ -72,6 +72,7 @@ services:
 
   worker:
     <<: *app
+    user: "${WORKER_UID:-65532}:${WORKER_GID:-65532}"
     build:
       context: .
       target: worker
@@ -83,6 +84,8 @@ services:
     tmpfs:
       - /tmp:mode=1777
     environment:
+      WEB_BASE_URL: "${WEB_BASE_URL:-}"
+      EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
       EMAIL_DRIVER: "${EMAIL_DRIVER:-log}"
       EMAIL_FROM: "${EMAIL_FROM:-}"
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
@@ -99,6 +102,7 @@ services:
     secrets:
       - app_worker_password
       - resend_api_key
+      - email_token_key
     healthcheck:
       test: ["CMD", "/worker", "healthcheck"]
       interval: 5s
@@ -152,6 +156,8 @@ secrets:
     file: ./.env.secrets/app_worker_password
   resend_api_key:
     file: ./.env.secrets/resend_api_key
+  email_token_key:
+    file: ./.env.secrets/email_token_key
 
 volumes:
   pgdata:
