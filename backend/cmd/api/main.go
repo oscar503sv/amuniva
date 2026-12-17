@@ -114,6 +114,7 @@ func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Ser
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
 	})
 	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin)
+	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin, cfg.PasswordResetGlobalLimit)
 	spaceshttp.Register(mux, spaces.New(pool), sessions, logger)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 	return &http.Server{

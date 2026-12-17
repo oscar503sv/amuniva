@@ -100,7 +100,7 @@ pendiente al terminar el plazo. El log de arranque indica el plazo efectivo.
 Si el margen de Compose es insuficiente, un SIGKILL puede interrumpir el
 drenado y los eventos sin confirmar se reentregan al vencer el lease. Los manejadores deben respetar la cancelación
 y deduplicar efectos por `event_id`, también en los sistemas externos que los
-reciben. El registro se inicia vacío hasta integrar consumidores del producto.
+reciben. El registro incluye las solicitudes de correo de verificación y recuperación.
 
 El healthcheck mide actividad del bucle por la antigüedad del archivo,
 con umbral de tres veces el intervalo de reclamo o 30 segundos, el que sea mayor.
@@ -111,28 +111,44 @@ por lote registran procesados, reintentos y fallos de confirmación o reintento.
 Los errores registran tipos y excluyen el payload y los mensajes originales.
 
 Al iniciar y periódicamente, el worker elimina por lotes de hasta 1000
-sesiones que terminaron hace más de siete días y eventos procesados hace
-más de 30 días.
+sesiones que terminaron y tokens que vencieron o se consumieron hace más de
+siete días, además de eventos procesados hace más de 30 días.
 
-## Correo transaccional (AMU-105, ADR-029)
+## Correo transaccional (AMU-105, AMU-011, ADR-029)
 
 Solo el worker se conecta a la red `egress` para salir por HTTPS hacia Resend. También
 mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
-`resend_api_key` se monta exclusivamente en el worker.
+`resend_api_key` y `email_token_key` se montan exclusivamente en el worker.
 
 | Variable | Predeterminado en Compose | Comportamiento |
 | --- | --- | --- |
+| `EMAIL_TOKEN_KEY_FILE` | `/run/secrets/email_token_key` | Obligatorio con cualquier driver. Debe contener 32 bytes codificados en hexadecimal. |
+| `WEB_BASE_URL` | Sin valor | Origen público de los enlaces, sin ruta, consulta ni fragmento. Usa HTTPS en producción. El .env de desarrollo nuevo usa `http://localhost:5173`, igual que `API_ALLOWED_ORIGIN`. |
+| `WORKER_UID`, `WORKER_GID` | `65532`, `65532` | Identidad sin privilegios del worker. Debe poder leer el secreto de token con modo 0600. |
 | `EMAIL_DRIVER` | `log` | Simula entregas. Usa `resend` para habilitar el proveedor real. |
 | `EMAIL_FROM` | vacío | Obligatorio para Resend. Usa `Amuniva <no-reply@mail.amuniva.com>` con el dominio verificado. |
 | `RESEND_API_KEY_FILE` | `/run/secrets/resend_api_key` | Ruta al secreto de archivo. Con `resend` debe contener una clave y tener como máximo 4096 bytes. |
 
 El inicializador crea `.env.secrets/resend_api_key` vacío con permisos `0600`.
 Conserva el archivo si ya existe. Para habilitar Resend en Compose, pega la clave
-en ese archivo y permite su lectura al UID 65532 del worker. En Docker local con
+en ese archivo y permite su lectura al UID configurado del worker. En Docker local con
 montaje de archivo y sin remapeo de UID, aplica `chmod 0444 .env.secrets/resend_api_key`
 y conserva el directorio padre con permisos `0700`, igual que para los secretos
 de PostgreSQL que monta el worker. El driver `log` ignora el contenido del archivo.
-AMU-011 conectará el adaptador al outbox.
+
+Los rechazos permanentes del proveedor se registran en WARN con el tipo e ID
+del evento y la razón `send_permanent`. El worker confirma y descarta ese envío.
+Los errores transitorios se reintentan. Cada intento muestra los minutos
+restantes hasta el vencimiento y omite el envío si el token ya caducó.
+
+El inicializador genera `.env.secrets/email_token_key` con 32 bytes aleatorios
+en hexadecimal, modo 0600, y conserva el valor que encuentre. Para un `.env`
+existente, agrega `WEB_BASE_URL` y ajusta `WORKER_UID` y `WORKER_GID` al
+propietario del secreto si coincide con el usuario sin privilegios del despliegue.
+También puedes aprovisionar el secreto con propietario 65532 para usar los
+valores predeterminados. Compose monta el archivo y mantiene su modo del host.
+Tras reemplazar la clave, recrea todos los workers juntos. Consulta el doc 05
+para el efecto sobre enlaces y reintentos.
 
 **DNS de envío pendiente del propietario de `amuniva.com`.**
 
@@ -144,7 +160,7 @@ AMU-011 conectará el adaptador al outbox.
 Para rotar la clave, crea otra con el mismo permiso y alcance. Reemplaza el archivo
 local con la clave nueva, mantén los permisos de lectura del montaje y recrea
 solo el worker (`docker compose up -d --no-deps --force-recreate worker`).
-Verifica el arranque y, cuando AMU-011 habilite los envíos, confirma una entrega
+Verifica el arranque y confirma una entrega
 controlada antes de revocar la clave anterior.
 
 [Dominios verificados en Resend](https://resend.com/docs/dashboard/domains/introduction)
@@ -178,8 +194,12 @@ y aplica un límite de cuerpo configurable, con 1 MiB por defecto y un máximo d
 8 MiB. La API lee el cuerpo completo antes de ejecutar el handler para poder
 responder con 413 incluso si la solicitud llega por fragmentos. Presupuesta
 `solicitudes concurrentes × API_MAX_BODY_BYTES` para los cuerpos, más la
-sobrecarga de memoria del proceso. Mantén el límite bajo. El control global de
-concurrencia y de tasa queda para el proxy o la historia de rate limiting.
+sobrecarga de memoria del proceso. Mantén el límite bajo. El control general
+de concurrencia y tasa queda para el proxy o la historia de rate limiting.
+
+`API_PASSWORD_RESET_GLOBAL_LIMIT` acota las solicitudes de recuperación a
+100 por cada ventana de 15 minutos por instancia de API de forma
+predeterminada. Configura un entero positivo para ajustar esa cuota.
 
 SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
 `API_SHUTDOWN_TIMEOUT` y cierran el pool.

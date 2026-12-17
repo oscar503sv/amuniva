@@ -264,3 +264,29 @@ contexto (`internal/infra/requestid`), nunca en un payload de auditoría. El
 perfil (`PATCH /api/v1/me/profile`) registra un evento por campo cuyo valor
 cambió realmente, comparando el valor anterior bajo bloqueo con el devuelto por
 el `UPDATE`; un `PATCH` sin cambios reales no escribe eventos.
+
+
+### Tokens de verificación y recuperación (AMU-011)
+
+`00010_identity_email_tokens.sql` concede a `app_worker` ejecución de
+`issue_user_token` y `purge_expired_user_tokens`. Ambas funciones son
+`SECURITY DEFINER` con `search_path = pg_catalog, pg_temp`. El worker carece de
+acceso directo a tablas. `PUBLIC`, `app_readonly` y `app_runtime` carecen de
+ejecución. El permiso existente de `app_runtime` permite marcar
+`users.email_verified_at` y consumir tokens de forma atómica.
+
+El índice único parcial de `delivery_event_id` vincula la emisión con el evento
+reclamado. `delivery_locale` fija el idioma del primer envío y
+`delivery_email_hash` vincula el token con el correo de esa emisión. Los tokens
+previos conservan valores nulos para esos metadatos. El bloqueo de la cuenta
+serializa la emisión y el índice `(user_id, purpose, created_at)` cubre el
+conteo acotado de tres emisiones recientes por propósito. La purga usa el
+índice existente de vencimiento y el nuevo índice parcial de consumo. El lote
+está acotado a 10 000 filas y conserva siete días desde el vencimiento o consumo.
+
+Para revertir, detén los binarios que usan las funciones y aplica goose Down
+de 00010. Se retiran las funciones y los índices nuevos. Se conservan los
+tokens y sus metadatos para mantener la asociación con los eventos al
+reaplicar la migración. La reversión no recupera tokens purgados.
+La emisión omite eventos de más de siete días para impedir que un reintento
+recree un token cuya fila ya se purgó.

@@ -53,6 +53,7 @@ services:
       API_ALLOWED_ORIGIN: "${API_ALLOWED_ORIGIN:-http://localhost:5173}"
       API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
       API_REGISTER_GLOBAL_LIMIT: "${API_REGISTER_GLOBAL_LIMIT:-100}"
+      API_PASSWORD_RESET_GLOBAL_LIMIT: "${API_PASSWORD_RESET_GLOBAL_LIMIT:-100}"
       API_SHUTDOWN_TIMEOUT: 10s
       DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
       DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password
@@ -72,6 +73,7 @@ services:
 
   worker:
     <<: *app
+    user: "${WORKER_UID:-65532}:${WORKER_GID:-65532}"
     build:
       context: .
       target: worker
@@ -83,6 +85,8 @@ services:
     tmpfs:
       - /tmp:mode=1777
     environment:
+      WEB_BASE_URL: "${WEB_BASE_URL:-}"
+      EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
       EMAIL_DRIVER: "${EMAIL_DRIVER:-log}"
       EMAIL_FROM: "${EMAIL_FROM:-}"
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
@@ -99,6 +103,7 @@ services:
     secrets:
       - app_worker_password
       - resend_api_key
+      - email_token_key
     healthcheck:
       test: ["CMD", "/worker", "healthcheck"]
       interval: 5s
@@ -152,6 +157,8 @@ secrets:
     file: ./.env.secrets/app_worker_password
   resend_api_key:
     file: ./.env.secrets/resend_api_key
+  email_token_key:
+    file: ./.env.secrets/email_token_key
 
 volumes:
   pgdata:

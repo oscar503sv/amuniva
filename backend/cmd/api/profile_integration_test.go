@@ -91,7 +91,7 @@ func TestProfileRoutes(t *testing.T) {
 		t.Helper()
 		var got identity.Profile
 		var fields map[string]json.RawMessage
-		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 4 ||
+		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 5 || string(fields["emailVerified"]) != "false" ||
 			fields["displayName"] == nil || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 			t.Fatal("unexpected profile shape")
 		}

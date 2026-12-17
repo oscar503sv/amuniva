@@ -43,6 +43,7 @@ type Store interface {
 	Retry(context.Context, Claim, string) (bool, error)
 	Stats(context.Context) (Stats, error)
 	PurgeSessions(context.Context, int32) (int64, error)
+	PurgeUserTokens(context.Context, int32) (int64, error)
 	PurgeProcessed(context.Context, int32) (int64, error)
 }
 
@@ -233,6 +234,7 @@ func (d *Dispatcher) purge(ctx context.Context) {
 		purge func(context.Context, int32) (int64, error)
 	}{
 		{"expired sessions", d.store.PurgeSessions},
+		{"expired user tokens", d.store.PurgeUserTokens},
 		{"processed outbox events", d.store.PurgeProcessed},
 	} {
 		for ctx.Err() == nil {

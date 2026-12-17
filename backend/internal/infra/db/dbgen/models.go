@@ -272,11 +272,14 @@ type AmunivaUserSession struct {
 }
 
 type AmunivaUserToken struct {
-	ID         int64
-	UserID     pgtype.UUID
-	Purpose    string
-	TokenHash  []byte
-	CreatedAt  pgtype.Timestamptz
-	ExpiresAt  pgtype.Timestamptz
-	ConsumedAt pgtype.Timestamptz
+	ID                int64
+	UserID            pgtype.UUID
+	Purpose           string
+	TokenHash         []byte
+	CreatedAt         pgtype.Timestamptz
+	ExpiresAt         pgtype.Timestamptz
+	ConsumedAt        pgtype.Timestamptz
+	DeliveryEventID   pgtype.UUID
+	DeliveryLocale    pgtype.Text
+	DeliveryEmailHash []byte
 }

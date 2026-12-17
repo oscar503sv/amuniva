@@ -13,10 +13,13 @@ import (
 type lookupEnv func(string) (string, bool)
 
 type workerConfig struct {
-	options       outbox.Options
-	email         config.Email
-	databaseURL   string
-	heartbeatFile string
+	options        outbox.Options
+	email          config.Email
+	databaseURL    string
+	heartbeatFile  string
+	emailTokenKey  [32]byte
+	webBaseURL     string
+	allowLocalHTTP bool
 }
 
 func loadConfig(lookup lookupEnv) (workerConfig, error) {
@@ -59,6 +62,14 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 		}
 	}
 	cfg.email, err = config.LoadEmail(lookup)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.emailTokenKey, err = config.LoadEmailTokenKey(lookup)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.webBaseURL, cfg.allowLocalHTTP, err = config.LoadWebBaseURL(lookup)
 	if err != nil {
 		return cfg, err
 	}

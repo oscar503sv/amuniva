@@ -44,6 +44,9 @@ func Register(ctx context.Context, db DB, email, throwawayEmail, hash string) er
 	if err := tx.provisionPersonalSpace(ctx, user.ID, hash); err != nil {
 		return err
 	}
+	if err := tx.enqueueEmail(ctx, user.ID, verifyRequested); err != nil {
+		return err
+	}
 	if user.Duplicate {
 		return raw.Rollback(ctx)
 	}

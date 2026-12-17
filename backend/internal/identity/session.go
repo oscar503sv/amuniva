@@ -44,6 +44,14 @@ func (p Principal) SessionID() int64     { return p.sessionID }
 func (p Principal) ExpiresAt() time.Time { return p.expiresAt }
 
 func sessionHash(raw string) ([32]byte, bool) {
+	token, valid := decodeToken(raw)
+	if !valid {
+		return [32]byte{}, false
+	}
+	return sha256.Sum256(token[:]), true
+}
+
+func decodeToken(raw string) ([32]byte, bool) {
 	var token [32]byte
 	// Strict base64 still ignores CR/LF. Reject them before decoding.
 	if len(raw) != base64.RawURLEncoding.EncodedLen(len(token)) || strings.ContainsAny(raw, "\r\n") {
@@ -53,7 +61,7 @@ func sessionHash(raw string) ([32]byte, bool) {
 	if err != nil || n != len(token) {
 		return [32]byte{}, false
 	}
-	return sha256.Sum256(token[:]), true
+	return token, true
 }
 
 func (s *Service) ValidateSession(ctx context.Context, raw string) (Principal, error) {

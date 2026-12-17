@@ -13,6 +13,7 @@ type Profile struct {
 	DisplayName     *string
 	PreferredLocale string
 	TimeZone        string
+	EmailVerified   bool
 }
 
 func GetProfile(ctx context.Context, db DB, actor pgtype.UUID) (Profile, error) {
@@ -65,7 +66,7 @@ func profile(row dbgen.GetUserProfileRow) Profile {
 	if row.DisplayName.Valid {
 		name = &row.DisplayName.String
 	}
-	return Profile{Email: row.Email, DisplayName: name, PreferredLocale: row.PreferredLocale, TimeZone: row.TimeZone}
+	return Profile{Email: row.Email, DisplayName: name, PreferredLocale: row.PreferredLocale, TimeZone: row.TimeZone, EmailVerified: row.EmailVerified}
 }
 
 func nullableText(value *string) pgtype.Text {

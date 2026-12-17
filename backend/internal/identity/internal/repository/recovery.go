@@ -1,0 +1,112 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
+)
+
+const (
+	verifyRequested = "identity.email_verification.requested"
+	resetRequested  = "identity.password_reset.requested"
+	verifyPurpose   = "EMAIL_VERIFY"
+	resetPurpose    = "PASSWORD_RESET"
+)
+
+var ErrInvalidToken = errors.New("invalid user token")
+
+func (tx Tx) enqueueEmail(ctx context.Context, id pgtype.UUID, event string) error {
+	payload, err := json.Marshal(map[string]string{"user_id": id.String()})
+	if err != nil {
+		return err
+	}
+	return tx.queries.InsertOutboxEvent(ctx, dbgen.InsertOutboxEventParams{
+		EventType: event, AggregateType: "user", AggregatePublicID: id, Payload: payload,
+	})
+}
+
+func RequestVerification(ctx context.Context, db DB, id pgtype.UUID, session int64) error {
+	return InTx(ctx, db, func(tx Tx) error {
+		if err := tx.LockActiveSessionUser(ctx, session, id); err != nil {
+			return err
+		}
+		verified, err := tx.queries.IsEmailVerified(ctx, id)
+		if err != nil || verified {
+			return err
+		}
+		return tx.enqueueEmail(ctx, id, verifyRequested)
+	})
+}
+
+func RequestPasswordReset(ctx context.Context, db DB, email string) error {
+	return InTx(ctx, db, func(tx Tx) error {
+		id, err := tx.queries.FindActiveResetAccount(ctx, email)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := tx.enqueueEmail(ctx, id, resetRequested); err != nil {
+			return err
+		}
+		return tx.Event(ctx, id, "PASSWORD_RESET_REQUESTED")
+	})
+}
+
+// Lock the account before updating the token. This is the same lock order as
+// issuance and serializes a reset with credential checks and session creation.
+func (tx Tx) consumeToken(ctx context.Context, hash []byte, purpose string) (pgtype.UUID, error) {
+	id, err := tx.queries.LockUserForToken(ctx, dbgen.LockUserForTokenParams{TokenHash: hash, Purpose: purpose})
+	if err == nil {
+		_, err = tx.queries.ConsumeUserToken(ctx, dbgen.ConsumeUserTokenParams{TokenHash: hash, Purpose: purpose})
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.UUID{}, ErrInvalidToken
+	}
+	return id, err
+}
+
+func ConfirmVerification(ctx context.Context, db DB, hash []byte) error {
+	return InTx(ctx, db, func(tx Tx) error {
+		id, err := tx.consumeToken(ctx, hash, verifyPurpose)
+		if err != nil {
+			return err
+		}
+		changed, err := tx.queries.VerifyUserEmail(ctx, id)
+		if err != nil || changed == 0 {
+			return err
+		}
+		return tx.Event(ctx, id, "EMAIL_VERIFIED")
+	})
+}
+
+func ConfirmPasswordReset(ctx context.Context, db DB, tokenHash []byte, passwordHash string) error {
+	return InTx(ctx, db, func(tx Tx) error {
+		id, err := tx.consumeToken(ctx, tokenHash, resetPurpose)
+		if err != nil {
+			return err
+		}
+		changed, err := tx.queries.ResetPasswordHash(ctx, dbgen.ResetPasswordHashParams{UserID: id, PasswordHash: passwordHash})
+		if err != nil {
+			return err
+		}
+		if changed == 0 {
+			return ErrInvalidToken
+		}
+		if err := tx.RevokeAllSessionsForUser(ctx, id); err != nil {
+			return err
+		}
+		if err := tx.SaveThrottle(ctx, Account{ID: id}, Throttle{}); err != nil {
+			return err
+		}
+		if err := tx.Event(ctx, id, "SESSION_REVOKED"); err != nil {
+			return err
+		}
+		return tx.Event(ctx, id, "PASSWORD_RESET_COMPLETED")
+	})
+}

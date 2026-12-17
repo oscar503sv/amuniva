@@ -30,7 +30,7 @@ func TestLoadAPI(t *testing.T) {
 	if cfg.DatabaseURL != sampleURL || cfg.Addr != "127.0.0.1:8080" ||
 		cfg.MaxBodyBytes != 1<<20 || cfg.LogLevel != slog.LevelWarn || cfg.ShutdownTimeout != 2*time.Second ||
 		cfg.ReadyTimeout != time.Second || cfg.AllowedOrigin != sampleOrigin ||
-		cfg.RegisterMinDuration != 250*time.Millisecond || cfg.RegisterGlobalLimit != 100 {
+		cfg.RegisterMinDuration != 250*time.Millisecond || cfg.RegisterGlobalLimit != 100 || cfg.PasswordResetGlobalLimit != 100 {
 		t.Fatal("unexpected API configuration")
 	}
 }
@@ -55,6 +55,9 @@ func TestLoadAPIInvalid(t *testing.T) {
 		{"API_REGISTER_GLOBAL_LIMIT", "0"},
 		{"API_REGISTER_GLOBAL_LIMIT", "-1"},
 		{"API_REGISTER_GLOBAL_LIMIT", "invalid"},
+		{"API_PASSWORD_RESET_GLOBAL_LIMIT", "0"},
+		{"API_PASSWORD_RESET_GLOBAL_LIMIT", "-1"},
+		{"API_PASSWORD_RESET_GLOBAL_LIMIT", "invalid"},
 		{"API_READ_HEADER_TIMEOUT", "private-input"},
 		{"API_READ_TIMEOUT", "0s"},
 		{"API_WRITE_TIMEOUT", "-1s"},

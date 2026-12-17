@@ -1,0 +1,95 @@
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type recoveryServiceStub struct {
+	recoveryService
+	requests int
+}
+
+func (s *recoveryServiceStub) RequestPasswordReset(context.Context, string) error {
+	s.requests++
+	return nil
+}
+
+func TestRecoveryTransportRejectsBeforeCallingService(t *testing.T) {
+	const origin = "https://amuniva.example.test"
+	mux := http.NewServeMux()
+	service := &recoveryServiceStub{}
+	RegisterRecovery(mux, service, slog.New(slog.DiscardHandler), origin, 100)
+	post := func(path, body, requestOrigin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth"+path, strings.NewReader(body))
+		r.Header.Set("Origin", requestOrigin)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("missing no-store")
+		}
+		return w
+	}
+	const body = `{"email":"person@example.test"}`
+	const route = "/password-reset/request"
+	if got := post(route, body, "https://other.example.test"); got.Code != 403 {
+		t.Fatalf("foreign origin status %d", got.Code)
+	}
+	for _, malformed := range []string{`[]`, `{"EMAIL":"person@example.test"}`, `{"email":"a","email":"b"}`, `{"email":42}`, body + body} {
+		if got := post(route, malformed, origin); got.Code != 400 {
+			t.Fatalf("malformed request status %d", got.Code)
+		}
+	}
+	if service.requests != 0 {
+		t.Fatal("rejected requests reached service")
+	}
+	for range ipLimit - 5 {
+		if got := post(route, body, origin); got.Code != 202 || got.Body.Len() != 0 {
+			t.Fatalf("accepted request status %d", got.Code)
+		}
+	}
+	if got := post(route, body, origin); got.Code != 429 || got.Header().Get("Retry-After") == "" {
+		t.Fatal("per-IP bucket was not enforced")
+	}
+	if got := post("/email-verification/resend", "{}", origin); got.Code != 401 {
+		t.Fatal("resend should use a separate bucket and require a session")
+	}
+}
+
+func TestPasswordResetGlobalLimitAcrossIPs(t *testing.T) {
+	const origin = "https://amuniva.example.test"
+	mux := http.NewServeMux()
+	service := &recoveryServiceStub{}
+	RegisterRecovery(mux, service, slog.New(slog.DiscardHandler), origin, 2)
+	for _, tc := range []struct {
+		ip   string
+		want int
+	}{
+		{"192.0.2.1:1234", http.StatusAccepted},
+		{"192.0.2.2:1234", http.StatusAccepted},
+		{"192.0.2.3:1234", http.StatusTooManyRequests},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/password-reset/request",
+			strings.NewReader(`{"email":"person@example.test"}`))
+		r.RemoteAddr = tc.ip
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("got status %d, want %d with no-store", w.Code, tc.want)
+		}
+		if w.Code == http.StatusTooManyRequests &&
+			(w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), `"code":"RATE_LIMITED"`)) {
+			t.Fatal("global limit must return the standard rate limit response")
+		}
+	}
+	if service.requests != 2 {
+		t.Fatalf("service received %d calls, want 2", service.requests)
+	}
+}

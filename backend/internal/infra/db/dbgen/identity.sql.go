@@ -13,8 +13,8 @@ import (
 
 const consumeUserToken = `-- name: ConsumeUserToken :one
 UPDATE amuniva.user_tokens
-SET consumed_at = now()
-WHERE token_hash = $1 AND purpose = $2 AND consumed_at IS NULL AND expires_at > now()
+SET consumed_at = statement_timestamp()
+WHERE token_hash = $1 AND purpose = $2 AND consumed_at IS NULL AND expires_at > statement_timestamp()
 RETURNING id, user_id, purpose, consumed_at
 `
 
@@ -204,6 +204,17 @@ func (q *Queries) CreateUserToken(ctx context.Context, arg CreateUserTokenParams
 	return i, err
 }
 
+const findActiveResetAccount = `-- name: FindActiveResetAccount :one
+SELECT id FROM amuniva.users WHERE email = $1 AND status = 'ACTIVE'
+`
+
+func (q *Queries) FindActiveResetAccount(ctx context.Context, email string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, findActiveResetAccount, email)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one
 SELECT s.id, s.user_id, s.absolute_expires_at,
        (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due
@@ -318,7 +329,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (AmunivaUser,
 }
 
 const getUserProfile = `-- name: GetUserProfile :one
-SELECT email, display_name, preferred_locale, time_zone
+SELECT email, display_name, preferred_locale, time_zone, (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 `
@@ -328,6 +339,7 @@ type GetUserProfileRow struct {
 	DisplayName     pgtype.Text
 	PreferredLocale string
 	TimeZone        string
+	EmailVerified   bool
 }
 
 func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserProfileRow, error) {
@@ -338,6 +350,7 @@ func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserPr
 		&i.DisplayName,
 		&i.PreferredLocale,
 		&i.TimeZone,
+		&i.EmailVerified,
 	)
 	return i, err
 }
@@ -363,6 +376,18 @@ func (q *Queries) InsertAuthEvent(ctx context.Context, arg InsertAuthEventParams
 		&i.OccurredAt,
 	)
 	return i, err
+}
+
+const isEmailVerified = `-- name: IsEmailVerified :one
+SELECT (email_verified_at IS NOT NULL)::boolean AS email_verified
+FROM amuniva.users WHERE id = $1
+`
+
+func (q *Queries) IsEmailVerified(ctx context.Context, id pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isEmailVerified, id)
+	var email_verified bool
+	err := row.Scan(&email_verified)
+	return email_verified, err
 }
 
 const lockActiveSessionUser = `-- name: LockActiveSessionUser :one
@@ -430,6 +455,27 @@ func (q *Queries) LockUserForLogin(ctx context.Context, email string) (LockUserF
 	return i, err
 }
 
+const lockUserForToken = `-- name: LockUserForToken :one
+SELECT u.id FROM amuniva.user_tokens AS t
+JOIN amuniva.users AS u ON u.id = t.user_id
+WHERE t.token_hash = $1 AND t.purpose = $2 AND t.consumed_at IS NULL
+  AND t.expires_at > statement_timestamp() AND u.status = 'ACTIVE'
+  AND (t.delivery_event_id IS NULL OR t.delivery_email_hash = sha256(convert_to(u.email, 'UTF8')))
+FOR NO KEY UPDATE OF u
+`
+
+type LockUserForTokenParams struct {
+	TokenHash []byte
+	Purpose   string
+}
+
+func (q *Queries) LockUserForToken(ctx context.Context, arg LockUserForTokenParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUserForToken, arg.TokenHash, arg.Purpose)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockUserProfile = `-- name: LockUserProfile :one
 SELECT display_name, preferred_locale, time_zone
 FROM amuniva.users
@@ -484,6 +530,24 @@ type RehashUserPasswordParams struct {
 func (q *Queries) RehashUserPassword(ctx context.Context, arg RehashUserPasswordParams) error {
 	_, err := q.db.Exec(ctx, rehashUserPassword, arg.UserID, arg.PasswordHash)
 	return err
+}
+
+const resetPasswordHash = `-- name: ResetPasswordHash :execrows
+UPDATE amuniva.user_credentials SET password_hash = $2, updated_at = statement_timestamp()
+WHERE user_id = $1
+`
+
+type ResetPasswordHashParams struct {
+	UserID       pgtype.UUID
+	PasswordHash string
+}
+
+func (q *Queries) ResetPasswordHash(ctx context.Context, arg ResetPasswordHashParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resetPasswordHash, arg.UserID, arg.PasswordHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const revokeAllSessionsForUser = `-- name: RevokeAllSessionsForUser :exec
@@ -569,7 +633,7 @@ SET display_name = CASE WHEN $1::boolean THEN $2::text ELSE display_name END,
     time_zone = coalesce($4::text, time_zone),
     updated_at = statement_timestamp()
 WHERE id = $5 AND status = 'ACTIVE'
-RETURNING email, display_name, preferred_locale, time_zone
+RETURNING email, display_name, preferred_locale, time_zone, (email_verified_at IS NOT NULL)::boolean AS email_verified
 `
 
 type UpdateUserProfileParams struct {
@@ -585,6 +649,7 @@ type UpdateUserProfileRow struct {
 	DisplayName     pgtype.Text
 	PreferredLocale string
 	TimeZone        string
+	EmailVerified   bool
 }
 
 func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
@@ -601,6 +666,20 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.DisplayName,
 		&i.PreferredLocale,
 		&i.TimeZone,
+		&i.EmailVerified,
 	)
 	return i, err
+}
+
+const verifyUserEmail = `-- name: VerifyUserEmail :execrows
+UPDATE amuniva.users SET email_verified_at = statement_timestamp()
+WHERE id = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
+`
+
+func (q *Queries) VerifyUserEmail(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, verifyUserEmail, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

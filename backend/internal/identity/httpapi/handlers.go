@@ -51,8 +51,7 @@ func Register(mux *http.ServeMux, service Service, logger *slog.Logger, opts Opt
 				retry = global.attempt(now)
 			}
 			if retry > 0 {
-				w.Header().Set("Retry-After", strconv.FormatInt(int64((retry-1)/time.Second+1), 10))
-				httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED", "Demasiadas solicitudes.", nil)
+				writeRateLimit(w, retry)
 				return
 			}
 			input, ok := readCredentials(w, r)
@@ -124,10 +123,13 @@ func readJSONBody(w http.ResponseWriter, r *http.Request) *json.Decoder {
 }
 
 func decodeCredentials(decoder *json.Decoder, input *credentials) bool {
+	return decodeStringFields(decoder, map[string]*string{"email": &input.Email, "password": &input.Password})
+}
+
+func decodeStringFields(decoder *json.Decoder, fields map[string]*string) bool {
 	if open, err := decoder.Token(); err != nil || open != json.Delim('{') {
 		return false
 	}
-	fields := map[string]*string{"email": &input.Email, "password": &input.Password}
 	for decoder.More() {
 		token, err := decoder.Token()
 		key, isString := token.(string)
@@ -149,6 +151,11 @@ func decodeCredentials(decoder *json.Decoder, input *credentials) bool {
 	return err == io.EOF
 }
 
+func writeRateLimit(w http.ResponseWriter, retry time.Duration) {
+	w.Header().Set("Retry-After", strconv.FormatInt(int64((retry-1)/time.Second+1), 10))
+	httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED", "Demasiadas solicitudes.", nil)
+}
+
 func writeValidation(w http.ResponseWriter, fields []string) {
 	httpx.WriteError(w, http.StatusBadRequest, "VALIDATION_FAILED", "Solicitud inválida.",
 		map[string][]string{"fields": fields})
@@ -159,6 +166,8 @@ func writeServiceError(ctx context.Context, logger *slog.Logger, w http.Response
 	switch {
 	case errors.As(err, &validation):
 		writeValidation(w, validation.Fields)
+	case errors.Is(err, identity.ErrInvalidToken):
+		httpx.WriteError(w, http.StatusBadRequest, "INVALID_TOKEN", "Token no válido.", nil)
 	case errors.Is(err, identity.ErrInvalidCredentials):
 		httpx.WriteError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Credenciales inválidas.", nil)
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):

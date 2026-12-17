@@ -144,7 +144,7 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 			t.Fatal("profile PATCH did not reject the invalid display name")
 		}
 		if tc.method == http.MethodGet {
-			var profile map[string]string
+			var profile map[string]any
 			if json.Unmarshal(w.Body.Bytes(), &profile) != nil || profile["email"] != email ||
 				profile["displayName"] != nameMarker || profile["timeZone"] != zoneMarker {
 				t.Fatal("profile GET did not return the personal data markers")

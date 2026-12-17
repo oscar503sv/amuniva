@@ -22,3 +22,12 @@ FROM amuniva.outbox_stats();
 
 -- name: PurgeExpiredSessions :one
 SELECT amuniva.purge_expired_sessions(sqlc.arg(batch_size)::integer)::bigint;
+
+-- name: IssueUserToken :one
+SELECT coalesce(recipient, '')::text AS recipient, coalesce(locale, '')::text AS locale,
+    expires_at::timestamptz, should_send::boolean
+FROM amuniva.issue_user_token(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid,
+    sqlc.arg(purpose)::text, sqlc.arg(token_hash)::bytea);
+
+-- name: PurgeExpiredUserTokens :one
+SELECT amuniva.purge_expired_user_tokens(sqlc.arg(batch_size)::integer)::bigint;

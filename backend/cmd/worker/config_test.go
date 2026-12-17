@@ -15,9 +15,20 @@ func env(values map[string]string) lookupEnv {
 	}
 }
 
+func workerTestEnv(t *testing.T, values map[string]string) lookupEnv {
+	t.Helper()
+	keyPath := filepath.Join(t.TempDir(), "email-token-key")
+	if err := os.WriteFile(keyPath, []byte(strings.Repeat("ab", 32)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	values["EMAIL_TOKEN_KEY_FILE"] = keyPath
+	values["WEB_BASE_URL"] = "http://localhost:5173"
+	return env(values)
+}
+
 func TestWorkerConfig(t *testing.T) {
 	const dsn = "postgres://app_worker@localhost/amuniva"
-	cfg, err := loadConfig(env(map[string]string{"DB_WORKER_URL": dsn}))
+	cfg, err := loadConfig(workerTestEnv(t, map[string]string{"DB_WORKER_URL": dsn}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +50,7 @@ func TestWorkerConfig(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			values := map[string]string{"DB_WORKER_URL": dsn}
 			values[key] = value
-			if _, err := loadConfig(env(values)); err == nil || !strings.Contains(err.Error(), key) {
+			if _, err := loadConfig(workerTestEnv(t, values)); err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatal("expected a validation error for", key)
 			}
 		})
@@ -48,7 +59,7 @@ func TestWorkerConfig(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("fixture-secret\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = loadConfig(env(map[string]string{
+	cfg, err = loadConfig(workerTestEnv(t, map[string]string{
 		"DB_WORKER_URL": dsn, "DB_WORKER_PASSWORD_FILE": secret, "WORKER_HANDLER_TIMEOUT": "4m",
 	}))
 	if err != nil || !strings.Contains(cfg.databaseURL, "fixture-secret@") || cfg.options.HandlerTimeout != 4*time.Minute {
@@ -112,7 +123,7 @@ func TestEmailConfig(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cfg, err := loadConfig(env(map[string]string{
+			cfg, err := loadConfig(workerTestEnv(t, map[string]string{
 				"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva",
 				"EMAIL_DRIVER":  tc.driver, "EMAIL_FROM": from, "RESEND_API_KEY_FILE": tc.file,
 			}))
@@ -133,5 +144,42 @@ func TestEmailConfig(t *testing.T) {
 				t.Fatal("unexpected default email configuration")
 			}
 		})
+	}
+}
+
+func TestTokenEmailConfig(t *testing.T) {
+	for _, origin := range []string{"", "http://public.test", "http://localhost.evil.test", "http://[::1]:5173", "https://user@public.test", "https://public.test/", "https://public.test#token=x", "https://public.test?q=x"} {
+		lookup := workerTestEnv(t, map[string]string{"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva"})
+		cfg, err := loadConfig(func(key string) (string, bool) {
+			if key == "WEB_BASE_URL" {
+				return origin, true
+			}
+			return lookup(key)
+		})
+		if err == nil || cfg.allowLocalHTTP || !strings.Contains(err.Error(), "WEB_BASE_URL") {
+			t.Fatal("accepted an invalid web origin")
+		}
+	}
+	for _, origin := range []string{"https://public.test", "http://localhost:5173", "http://127.0.0.1:5173"} {
+		lookup := workerTestEnv(t, map[string]string{"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva"})
+		cfg, err := loadConfig(func(key string) (string, bool) {
+			if key == "WEB_BASE_URL" {
+				return origin, true
+			}
+			return lookup(key)
+		})
+		if err != nil || cfg.webBaseURL != origin || cfg.allowLocalHTTP != strings.HasPrefix(origin, "http:") {
+			t.Fatal("rejected a valid web origin")
+		}
+	}
+	for _, value := range []string{"", strings.Repeat("ab", 31), strings.Repeat("zz", 32), strings.Repeat("s", 4097), " \t" + strings.Repeat("ab", 32) + "\r\n"} {
+		path := filepath.Join(t.TempDir(), "test-key")
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := loadConfig(env(map[string]string{"EMAIL_TOKEN_KEY_FILE": path, "WEB_BASE_URL": "https://public.test", "DB_WORKER_URL": "postgres://app_worker@localhost/amuniva"}))
+		if (err == nil) != strings.HasPrefix(value, " ") || (err != nil && !strings.Contains(err.Error(), "EMAIL_TOKEN_KEY_FILE")) {
+			t.Fatal("unexpected email token key validation result")
+		}
 	}
 }

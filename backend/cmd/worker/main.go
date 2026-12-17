@@ -75,12 +75,8 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return os.Chtimes(cfg.heartbeatFile, now, now)
 	}
 	logger.Info("worker started", "shutdown_timeout", cfg.options.ShutdownTimeout.String())
-	outbox.New(db.NewOutboxStore(pool), buildRegistry(sender), logger, cfg.options).Run(ctx)
+	store := db.NewOutboxStore(pool)
+	outbox.New(store, buildRegistry(store, sender, cfg, logger), logger, cfg.options).Run(ctx)
 	logger.Info("worker stopped")
 	return nil
-}
-
-// AMU-011 will register email handlers here using the configured sender.
-func buildRegistry(_ email.Sender) outbox.Registry {
-	return outbox.Registry{}
 }
