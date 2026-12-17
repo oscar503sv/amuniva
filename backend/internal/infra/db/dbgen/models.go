@@ -60,6 +60,7 @@ type AmunivaFinancialAccount struct {
 	IncludeInOverview bool
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	CreatedXactID     pgtype.Uint64
 }
 
 type AmunivaFinancialTransaction struct {
@@ -148,6 +149,7 @@ type AmunivaLedgerAccount struct {
 	CounterpartySpaceKind string
 	Status                string
 	CreatedAt             pgtype.Timestamptz
+	CreatedXactID         pgtype.Uint64
 }
 
 type AmunivaLedgerAccountBalance struct {

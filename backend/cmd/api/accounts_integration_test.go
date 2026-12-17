@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
@@ -150,6 +151,13 @@ func TestFinancialAccounts(t *testing.T) {
 				t.Fatalf("incorrect opening journal for %s", kind)
 			}
 		}
+	}
+
+	// The first account was committed with a zero opening. Runtime cannot post its opening later.
+	_, err := runtime.Exec(t.Context(), "SELECT amuniva.post_financial_account_opening($1, $2, $3, 100)", spaceA, userA, ids[0])
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "AM116" {
+		t.Fatalf("late opening returned %v, want AM116", err)
 	}
 
 	// Retries use the normalized payload, including default overview and decimal scale.
