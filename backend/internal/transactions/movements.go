@@ -123,12 +123,15 @@ func movement(row repository.MovementRow) Movement {
 	}
 }
 
-func (s *Movements) List(ctx context.Context, space spaces.AuthorizedSpace, cursor pgtype.UUID, limit int32) ([]Movement, error) {
+func (s *Movements) List(ctx context.Context, space spaces.AuthorizedSpace, filter ListFilter, cursor pgtype.UUID, limit int32) ([]Movement, error) {
 	if !space.IsPersonalOwner() {
 		return nil, spaces.ErrSpaceNotFound
 	}
 	if limit < 1 || limit > 101 {
 		return nil, ValidationError("limit")
+	}
+	if err := filter.Validate(); err != nil {
+		return nil, err
 	}
 	if cursor.Valid {
 		_, err := getMovement(ctx, s.db, space, cursor)
@@ -139,7 +142,10 @@ func (s *Movements) List(ctx context.Context, space spaces.AuthorizedSpace, curs
 			return nil, err
 		}
 	}
-	rows, err := repository.ListMovements(ctx, s.db, space, cursor, limit)
+	rows, err := repository.ListMovements(ctx, s.db, space, repository.MovementFilter{
+		AccountID: filter.AccountID, CategoryID: filter.CategoryID, Types: filter.Types,
+		From: filter.From, To: filter.To,
+	}, cursor, limit)
 	if err != nil {
 		return nil, err
 	}

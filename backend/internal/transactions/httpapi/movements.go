@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -21,7 +23,7 @@ import (
 )
 
 type movementService interface {
-	List(context.Context, spaces.AuthorizedSpace, pgtype.UUID, int32) ([]transactions.Movement, error)
+	List(context.Context, spaces.AuthorizedSpace, transactions.ListFilter, pgtype.UUID, int32) ([]transactions.Movement, error)
 	Get(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (transactions.Movement, error)
 	Create(context.Context, spaces.AuthorizedSpace, string, transactions.CreateMovement) (transactions.Movement, error)
 	Reverse(context.Context, spaces.AuthorizedSpace, string, pgtype.UUID) (transactions.Movement, error)
@@ -60,25 +62,20 @@ type movementHandlers struct {
 }
 
 func (h movementHandlers) list(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		h.writeError(w, r, transactions.ValidationError("query"))
-		return
-	}
-	limit, cursor, err := movementPage(query)
+	page, err := movementPage(r.URL.RawQuery)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
 	}
-	rows, err := h.service.List(r.Context(), space, cursor, limit+1)
+	rows, err := h.service.List(r.Context(), space, page.filter, page.cursor, page.limit+1)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
 	}
 	var next *string
-	if len(rows) > int(limit) {
-		rows = rows[:limit]
-		value := encodeCursor(transactions.ParseID(rows[len(rows)-1].ID))
+	if len(rows) > int(page.limit) {
+		rows = rows[:page.limit]
+		value := encodeCursor(transactions.ParseID(rows[len(rows)-1].ID), page.fingerprint)
 		next = &value
 	}
 	writeMovementJSON(w, http.StatusOK, struct {
@@ -87,29 +84,115 @@ func (h movementHandlers) list(w http.ResponseWriter, r *http.Request, space spa
 	}{Transactions: rows, NextCursor: next})
 }
 
-func movementPage(query url.Values) (int32, pgtype.UUID, error) {
-	var cursor pgtype.UUID
-	limit := int32(50)
-	for field, values := range query {
-		if len(values) != 1 || (field != "limit" && field != "cursor") {
-			return 0, cursor, transactions.ValidationError("query")
+type movementPageQuery struct {
+	limit       int32
+	filter      transactions.ListFilter
+	cursor      pgtype.UUID
+	fingerprint [16]byte
+}
+
+func movementPage(rawQuery string) (movementPageQuery, error) {
+	var page movementPageQuery
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return page, transactions.ValidationError("query")
+	}
+	fields := make([]string, 0, len(query))
+	for field := range query {
+		fields = append(fields, field)
+	}
+	sort.Strings(fields)
+	for _, field := range fields {
+		switch field {
+		case "limit", "cursor", "accountId", "categoryId", "type", "from", "to":
+			if len(query[field]) != 1 {
+				return page, transactions.ValidationError(field)
+			}
+		default:
+			return page, transactions.ValidationError("query")
 		}
 	}
-	if query.Has("limit") {
-		value, err := strconv.ParseUint(query.Get("limit"), 10, 8)
+	page.limit = 50
+	if values, ok := query["limit"]; ok {
+		value, err := strconv.ParseUint(values[0], 10, 8)
 		if err != nil || value < 1 || value > 100 {
-			return 0, cursor, transactions.ValidationError("limit")
+			return page, transactions.ValidationError("limit")
 		}
-		limit = int32(value)
+		page.limit = int32(value)
 	}
-	if query.Has("cursor") {
-		var ok bool
-		cursor, ok = decodeCursor(query.Get("cursor"))
-		if !ok {
-			return 0, cursor, transactions.ValidationError("cursor")
+	if values, ok := query["accountId"]; ok {
+		page.filter.AccountID = transactions.ParseID(values[0])
+		if !page.filter.AccountID.Valid {
+			return page, transactions.ValidationError("accountId")
 		}
 	}
-	return limit, cursor, nil
+	if values, ok := query["categoryId"]; ok {
+		page.filter.CategoryID = transactions.ParseID(values[0])
+		if !page.filter.CategoryID.Valid {
+			return page, transactions.ValidationError("categoryId")
+		}
+	}
+	if values, ok := query["type"]; ok {
+		types, valid := movementTypes(values[0])
+		if !valid {
+			return page, transactions.ValidationError("type")
+		}
+		page.filter.Types = types
+	}
+	for _, field := range []struct {
+		name  string
+		value *pgtype.Date
+	}{{"from", &page.filter.From}, {"to", &page.filter.To}} {
+		if values, ok := query[field.name]; ok {
+			date, valid := transactions.ParseFilterDate(values[0])
+			if !valid {
+				return page, transactions.ValidationError(field.name)
+			}
+			*field.value = date
+		}
+	}
+	if page.filter.From.Valid && page.filter.To.Valid && page.filter.From.Time.After(page.filter.To.Time) {
+		return page, transactions.ValidationError("from")
+	}
+	page.fingerprint = filterFingerprint(page.filter)
+	if values, ok := query["cursor"]; ok {
+		cursor, valid := decodeCursor(values[0])
+		if !valid {
+			return page, transactions.ValidationError("cursor")
+		}
+		// Version 1 cursors predate filters and are only valid for the
+		// unfiltered history; version 2 must match the current filters.
+		if cursor.version == legacyCursorVersion {
+			if !page.filter.Empty() {
+				return page, transactions.ValidationError("cursor")
+			}
+		} else if cursor.fingerprint != page.fingerprint {
+			return page, transactions.ValidationError("cursor")
+		}
+		page.cursor = cursor.id
+	}
+	return page, nil
+}
+
+func movementTypes(raw string) ([]string, bool) {
+	if raw == "" {
+		return nil, false
+	}
+	parts := strings.Split(raw, ",")
+	seen := make(map[string]struct{}, len(parts))
+	types := make([]string, 0, len(parts))
+	for _, kind := range parts {
+		if !transactions.ValidListType(kind) {
+			return nil, false
+		}
+		if _, duplicate := seen[kind]; duplicate {
+			return nil, false
+		}
+		seen[kind] = struct{}{}
+		types = append(types, kind)
+	}
+	sort.Strings(types)
+	return types, true
 }
 
 func (h movementHandlers) get(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
