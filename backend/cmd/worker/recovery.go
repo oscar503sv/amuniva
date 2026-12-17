@@ -9,6 +9,8 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"log/slog"
+	"math"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
@@ -17,7 +19,7 @@ import (
 )
 
 type userTokenStore interface {
-	IssueUserToken(context.Context, pgtype.UUID, pgtype.UUID, string, []byte) (string, string, bool, error)
+	IssueUserToken(context.Context, pgtype.UUID, pgtype.UUID, string, []byte) (string, string, time.Time, bool, error)
 }
 
 type tokenEmailHandler struct {
@@ -28,12 +30,13 @@ type tokenEmailHandler struct {
 	origin         string
 	allowLocalHTTP bool
 	purpose        string
+	now            func() time.Time
 }
 
 func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, logger *slog.Logger) outbox.Registry {
 	verify := tokenEmailHandler{
 		store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
-		origin: cfg.webBaseURL, allowLocalHTTP: cfg.allowLocalHTTP, purpose: "EMAIL_VERIFY",
+		origin: cfg.webBaseURL, allowLocalHTTP: cfg.allowLocalHTTP, purpose: "EMAIL_VERIFY", now: time.Now,
 	}
 	reset := verify
 	reset.purpose = "PASSWORD_RESET"
@@ -71,7 +74,7 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 	}
 	token := deriveEmailToken(h.key, h.purpose, eventID.String())
 	hash := sha256.Sum256([]byte(token))
-	recipient, locale, shouldSend, err := h.store.IssueUserToken(ctx, eventID, userID, h.purpose, hash[:])
+	recipient, locale, expiresAt, shouldSend, err := h.store.IssueUserToken(ctx, eventID, userID, h.purpose, hash[:])
 	if err != nil {
 		return err
 	}
@@ -79,25 +82,32 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 		h.logger.InfoContext(ctx, "token email skipped", "event_type", event.Type, "event_id", eventID.String(), "reason", "issuance_denied")
 		return nil
 	}
+	remaining := expiresAt.Sub(h.now())
+	if remaining <= 0 {
+		h.logger.InfoContext(ctx, "token email skipped", "event_type", event.Type, "event_id", eventID.String(), "reason", "token_expired")
+		return nil
+	}
+	minutes := int(math.Ceil(remaining.Minutes()))
 	action := email.Action{To: recipient, AllowLocalHTTP: h.allowLocalHTTP}
 	var message email.Message
 	if h.purpose == "EMAIL_VERIFY" {
 		action.ActionURL = h.origin + "/verify-email#token=" + token
-		message, err = email.Render(email.KindVerifyEmail, email.Locale(locale), email.VerifyEmailData{Action: action, ExpiresInMinutes: 1440})
+		message, err = email.Render(email.KindVerifyEmail, email.Locale(locale), email.VerifyEmailData{Action: action, ExpiresInMinutes: minutes})
 	} else {
 		action.ActionURL = h.origin + "/reset-password#token=" + token
-		message, err = email.Render(email.KindResetPassword, email.Locale(locale), email.ResetPasswordData{Action: action, ExpiresInMinutes: 30})
+		message, err = email.Render(email.KindResetPassword, email.Locale(locale), email.ResetPasswordData{Action: action, ExpiresInMinutes: minutes})
 	}
 	if err != nil {
 		h.logger.WarnContext(ctx, "token email failed", "event_type", event.Type, "event_id", eventID.String(), "reason", "render_failed")
 		return err
 	}
 	if err := h.sender.Send(ctx, message, eventID.String()); err != nil {
+		if errors.Is(err, resend.ErrPermanent) {
+			h.logger.WarnContext(ctx, "token email dropped", "event_type", event.Type, "event_id", eventID.String(), "reason", "send_permanent")
+			return nil
+		}
 		reason := "send_failed"
-		switch {
-		case errors.Is(err, resend.ErrPermanent):
-			reason = "send_permanent"
-		case errors.Is(err, resend.ErrRetryable):
+		if errors.Is(err, resend.ErrRetryable) {
 			reason = "send_retryable"
 		}
 		h.logger.WarnContext(ctx, "token email failed", "event_type", event.Type, "event_id", eventID.String(), "reason", reason)

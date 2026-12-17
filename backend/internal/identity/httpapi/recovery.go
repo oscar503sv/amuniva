@@ -23,8 +23,8 @@ type recoveryInput struct {
 	email, token, newPassword string
 }
 
-func RegisterRecovery(mux *http.ServeMux, service recoveryService, logger *slog.Logger, origin string) {
-	bind := func(path string, status int, sessionRequired bool,
+func RegisterRecovery(mux *http.ServeMux, service recoveryService, logger *slog.Logger, origin string, passwordResetGlobalLimit int) {
+	bind := func(path string, status int, sessionRequired bool, global *globalLimiter,
 		fields func(*recoveryInput) map[string]*string,
 		action func(http.ResponseWriter, *http.Request, recoveryInput) error,
 	) {
@@ -63,7 +63,12 @@ func RegisterRecovery(mux *http.ServeMux, service recoveryService, logger *slog.
 			handler = RequireSession(service, logger, handler)
 		}
 		checked := httpx.RequireSameOrigin(origin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if retry := ipLimit.attempt(r.RemoteAddr, time.Now()); retry > 0 {
+			now := time.Now()
+			retry := ipLimit.attempt(r.RemoteAddr, now)
+			if retry == 0 && global != nil {
+				retry = global.attempt(now)
+			}
+			if retry > 0 {
 				writeRateLimit(w, retry)
 				return
 			}
@@ -74,23 +79,23 @@ func RegisterRecovery(mux *http.ServeMux, service recoveryService, logger *slog.
 			checked.ServeHTTP(w, r)
 		})
 	}
-	bind("/email-verification/resend", http.StatusAccepted, true,
+	bind("/email-verification/resend", http.StatusAccepted, true, nil,
 		func(*recoveryInput) map[string]*string { return nil },
 		func(_ http.ResponseWriter, r *http.Request, _ recoveryInput) error {
 			actor, _ := PrincipalFromContext(r.Context())
 			return service.ResendVerification(r.Context(), actor)
 		})
-	bind("/email-verification/confirm", http.StatusNoContent, false,
+	bind("/email-verification/confirm", http.StatusNoContent, false, nil,
 		func(i *recoveryInput) map[string]*string { return map[string]*string{"token": &i.token} },
 		func(_ http.ResponseWriter, r *http.Request, i recoveryInput) error {
 			return service.ConfirmVerification(r.Context(), i.token)
 		})
-	bind("/password-reset/request", http.StatusAccepted, false,
+	bind("/password-reset/request", http.StatusAccepted, false, &globalLimiter{limit: passwordResetGlobalLimit},
 		func(i *recoveryInput) map[string]*string { return map[string]*string{"email": &i.email} },
 		func(_ http.ResponseWriter, r *http.Request, i recoveryInput) error {
 			return service.RequestPasswordReset(r.Context(), i.email)
 		})
-	bind("/password-reset/confirm", http.StatusNoContent, false,
+	bind("/password-reset/confirm", http.StatusNoContent, false, nil,
 		func(i *recoveryInput) map[string]*string {
 			return map[string]*string{"token": &i.token, "newPassword": &i.newPassword}
 		},

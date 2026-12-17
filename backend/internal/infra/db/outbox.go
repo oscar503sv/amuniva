@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -64,9 +65,9 @@ func (s *OutboxStore) PurgeUserTokens(ctx context.Context, limit int32) (int64, 
 	return s.queries.PurgeExpiredUserTokens(ctx, limit)
 }
 
-func (s *OutboxStore) IssueUserToken(ctx context.Context, eventID, userID pgtype.UUID, purpose string, hash []byte) (string, string, bool, error) {
+func (s *OutboxStore) IssueUserToken(ctx context.Context, eventID, userID pgtype.UUID, purpose string, hash []byte) (string, string, time.Time, bool, error) {
 	row, err := s.queries.IssueUserToken(ctx, dbgen.IssueUserTokenParams{
 		EventID: eventID, UserID: userID, Purpose: purpose, TokenHash: hash,
 	})
-	return row.Recipient, row.Locale, row.ShouldSend, err
+	return row.Recipient, row.Locale, row.ExpiresAt.Time, row.ShouldSend, err
 }

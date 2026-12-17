@@ -16,7 +16,7 @@ type API struct {
 	ReadHeaderTimeout, ReadTimeout, WriteTimeout, IdleTimeout time.Duration
 	ShutdownTimeout, DBConnectTimeout, ReadyTimeout           time.Duration
 	RegisterMinDuration                                       time.Duration
-	RegisterGlobalLimit                                       int
+	RegisterGlobalLimit, PasswordResetGlobalLimit             int
 	MaxBodyBytes                                              int64
 	DatabaseURL                                               string
 	LogLevel                                                  slog.Level
@@ -75,9 +75,18 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 	if err != nil || cfg.RegisterMinDuration < 50*time.Millisecond || cfg.RegisterMinDuration > 2*time.Second {
 		return API{}, errors.New("API_REGISTER_MIN_DURATION must be between 50ms and 2s")
 	}
-	cfg.RegisterGlobalLimit, err = strconv.Atoi(value("API_REGISTER_GLOBAL_LIMIT", "100"))
-	if err != nil || cfg.RegisterGlobalLimit < 1 {
-		return API{}, errors.New("API_REGISTER_GLOBAL_LIMIT must be a positive integer")
+	for _, setting := range []struct {
+		key string
+		dst *int
+	}{
+		{"API_REGISTER_GLOBAL_LIMIT", &cfg.RegisterGlobalLimit},
+		{"API_PASSWORD_RESET_GLOBAL_LIMIT", &cfg.PasswordResetGlobalLimit},
+	} {
+		limit, err := strconv.Atoi(value(setting.key, "100"))
+		if err != nil || limit < 1 {
+			return API{}, errors.New(setting.key + " must be a positive integer")
+		}
+		*setting.dst = limit
 	}
 
 	cfg.MaxBodyBytes, err = strconv.ParseInt(value("API_MAX_BODY_BYTES", "1048576"), 10, 64)

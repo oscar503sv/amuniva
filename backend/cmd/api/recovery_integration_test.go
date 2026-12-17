@@ -24,7 +24,7 @@ func TestRecoveryRoutes(t *testing.T) {
 	worker := spaceTestPool(t, "DB_TEST_WORKER_URL")
 	ctx := t.Context()
 	const origin = "https://amuniva.example.test"
-	handler := newServer(config.API{AllowedOrigin: origin, MaxBodyBytes: 1 << 20, RegisterMinDuration: 50 * time.Millisecond}, slog.New(slog.DiscardHandler), runtime).Handler
+	handler := newServer(config.API{AllowedOrigin: origin, MaxBodyBytes: 1 << 20, RegisterMinDuration: 50 * time.Millisecond, PasswordResetGlobalLimit: 100}, slog.New(slog.DiscardHandler), runtime).Handler
 	request := func(method, path, body, cookie, source string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
 		r.Header.Set("Origin", source)

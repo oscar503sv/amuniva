@@ -67,14 +67,16 @@ El evento solo incluye `user_id`. Una función `SECURITY DEFINER` comprueba
 el evento reclamado, el propósito y la cuenta activa antes de resolver
 el destinatario. El worker envía como máximo tres tokens por cuenta y propósito
 en una hora. Los reintentos conservan el token, el idioma, el vencimiento y la
-clave de idempotencia del proveedor. La huella del destinatario impide usar o
+clave de idempotencia del proveedor. El texto recalcula los minutos restantes
+en cada intento. La huella del destinatario impide usar o
 reenviar un token si cambió el correo. Mantén estable el origen web mientras
 haya reintentos pendientes.
 
 La solicitud de recuperación comparte el tiempo mínimo configurado de registro
 y devuelve la misma respuesta vacía para cuentas activas, inactivas y desconocidas.
 Cada ruta aplica 20 solicitudes por IP en 15 minutos. El reenvío añade la misma
-cuota por sesión. El consumo atómico coincide con el hash y el propósito y exige
+cuota por sesión y la solicitud de recuperación tiene además una cuota global
+por instancia. El consumo atómico coincide con el hash y el propósito y exige
 un token vigente, sin consumir y vinculado a una cuenta activa. La recuperación
 cambia el hash Argon2id, revoca todas las sesiones y restablece el contador de
 intentos en una transacción. Registra `PASSWORD_RESET_COMPLETED` y `SESSION_REVOKED`.

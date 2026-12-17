@@ -77,7 +77,9 @@ consumir el token. La recuperación no inicia una sesión y el estado de
 verificación no impide iniciar sesión en una cuenta activa.
 
 Cada ruta tiene su propia cuota por IP y el reenvío aplica también una cuota por
-sesión. El 429 incluye `Retry-After`. Una sesión inválida o ausente al reenviar
+sesión. La solicitud de recuperación tiene además una cuota global por
+instancia de `API_PASSWORD_RESET_GLOBAL_LIMIT` solicitudes por 15 minutos
+(100 por defecto). El 429 `RATE_LIMITED` incluye `Retry-After`. Una sesión inválida o ausente al reenviar
 devuelve 401 `UNAUTHENTICATED`.
 
 ## Perfil y preferencias regionales

@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
@@ -25,39 +28,48 @@ func TestDeriveEmailToken(t *testing.T) {
 }
 
 type tokenStoreFixture struct {
-	sends bool
-	calls int
+	sends     bool
+	calls     int
+	expiresAt time.Time
 }
 
-func (s *tokenStoreFixture) IssueUserToken(context.Context, pgtype.UUID, pgtype.UUID, string, []byte) (string, string, bool, error) {
+func (s *tokenStoreFixture) IssueUserToken(context.Context, pgtype.UUID, pgtype.UUID, string, []byte) (string, string, time.Time, bool, error) {
 	s.calls++
-	return "person@example.test", "en", s.sends, nil
+	return "person@example.test", "en", s.expiresAt, s.sends, nil
 }
 
 type tokenSenderFixture struct {
 	messages []email.Message
 	keys     []string
+	err      error
 }
 
 func (s *tokenSenderFixture) Send(_ context.Context, message email.Message, key string) error {
 	s.messages = append(s.messages, message)
 	s.keys = append(s.keys, key)
-	if len(s.messages) == 1 {
-		return resend.ErrRetryable
-	}
-	return nil
+	return s.err
 }
 
-func TestTokenEmailHandler(t *testing.T) {
-	store, sender := &tokenStoreFixture{}, &tokenSenderFixture{}
-	const kind = "identity.email_verification.requested"
-	event := outbox.Event{
+func tokenEmailEvent(kind string) outbox.Event {
+	return outbox.Event{
 		Type: kind, EventID: "01900000-1234-7000-8000-123456781234",
 		AggregateType: "user", AggregateID: "01900000-1234-7000-8000-123456781235",
 		Payload: `{"user_id":"01900000-1234-7000-8000-123456781235"}`,
 	}
+}
+
+func TestTokenEmailHandler(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &tokenStoreFixture{expiresAt: now.Add(24 * time.Hour)}
+	sender := &tokenSenderFixture{err: resend.ErrRetryable}
+	const kind = "identity.email_verification.requested"
+	event := tokenEmailEvent(kind)
 	cfg := workerConfig{webBaseURL: "https://amuniva.example.test", emailTokenKey: [32]byte{1}}
-	handler := buildRegistry(store, sender, cfg, slog.New(slog.DiscardHandler))[kind]
+	handler, ok := buildRegistry(store, sender, cfg, slog.New(slog.DiscardHandler))[kind].(tokenEmailHandler)
+	if !ok {
+		t.Fatal("verification handler is missing")
+	}
+	handler.now = func() time.Time { return now }
 	for _, payload := range []string{
 		`null`, `{}`, `{"user_id":"broken"}`, `{"user_id":null}`,
 		`{"user_id":"01900000-1234-7000-8000-123456781234"}`,
@@ -80,12 +92,54 @@ func TestTokenEmailHandler(t *testing.T) {
 	if err := handler.Handle(t.Context(), event); !errors.Is(err, resend.ErrRetryable) {
 		t.Fatal("send failure should reach dispatcher")
 	}
+	sender.err = nil
+	now = store.expiresAt.Add(-30 * time.Second)
 	if err := handler.Handle(t.Context(), event); err != nil {
 		t.Fatal("retry failed")
 	}
-	if sender.messages[0] != sender.messages[1] || sender.keys[0] != event.EventID || sender.keys[1] != event.EventID ||
-		!strings.Contains(sender.messages[0].HTML, "/verify-email#token=") ||
-		!strings.Contains(sender.messages[0].Text, "/verify-email#token=") {
-		t.Fatal("retry changed message or idempotency key, or link does not use a fragment")
+	first, retry := sender.messages[0], sender.messages[1]
+	if strings.ReplaceAll(first.HTML, "1440 min.", "1 min.") != retry.HTML ||
+		strings.ReplaceAll(first.Text, "1440 min.", "1 min.") != retry.Text ||
+		sender.keys[0] != event.EventID || sender.keys[1] != event.EventID ||
+		!strings.Contains(first.HTML, "/verify-email#token=") ||
+		!strings.Contains(first.Text, "1440 min.") || !strings.Contains(retry.Text, "1 min.") {
+		t.Fatal("retry should preserve the link and key and show the remaining minutes")
+	}
+}
+
+func TestResetEmailExpiryAndPermanentRejection(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &tokenStoreFixture{sends: true, expiresAt: now.Add(30 * time.Minute)}
+	sender := &tokenSenderFixture{err: fmt.Errorf("%w: private provider details", resend.ErrPermanent)}
+	var logs bytes.Buffer
+	event := tokenEmailEvent("identity.password_reset.requested")
+	handler := tokenEmailHandler{
+		store: store, sender: sender, origin: "https://amuniva.example.test",
+		logger: slog.New(slog.NewJSONHandler(&logs, nil)), purpose: "PASSWORD_RESET",
+		now: func() time.Time { return now },
+	}
+	if err := handler.Handle(t.Context(), event); err != nil {
+		t.Fatal("permanent rejection should acknowledge the event")
+	}
+	if len(sender.messages) != 1 || !strings.Contains(sender.messages[0].Text, "30 min.") ||
+		!strings.Contains(sender.messages[0].HTML, "30 min.") {
+		t.Fatal("fresh reset message must show the 30-minute expiration")
+	}
+	output := logs.String()
+	for _, want := range []string{`"level":"WARN"`, `"reason":"send_permanent"`, event.EventID, event.Type} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing permanent rejection log field %s", want)
+		}
+	}
+	for _, private := range []string{"private provider details", "person@example.test", "#token=", event.AggregateID} {
+		if strings.Contains(output, private) {
+			t.Fatal("permanent rejection log revealed private details")
+		}
+	}
+
+	now = store.expiresAt
+	if err := handler.Handle(t.Context(), event); err != nil || len(sender.messages) != 1 ||
+		!strings.Contains(logs.String(), `"reason":"token_expired"`) {
+		t.Fatal("expired token should acknowledge without attempting another send")
 	}
 }

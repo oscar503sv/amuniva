@@ -135,6 +135,12 @@ en ese archivo y permite su lectura al UID configurado del worker. En Docker loc
 montaje de archivo y sin remapeo de UID, aplica `chmod 0444 .env.secrets/resend_api_key`
 y conserva el directorio padre con permisos `0700`, igual que para los secretos
 de PostgreSQL que monta el worker. El driver `log` ignora el contenido del archivo.
+
+Los rechazos permanentes del proveedor se registran en WARN con el tipo e ID
+del evento y la razón `send_permanent`. El worker confirma y descarta ese envío.
+Los errores transitorios se reintentan. Cada intento muestra los minutos
+restantes hasta el vencimiento y omite el envío si el token ya caducó.
+
 El inicializador genera `.env.secrets/email_token_key` con 32 bytes aleatorios
 en hexadecimal, modo 0600, y conserva el valor que encuentre. Para un `.env`
 existente, agrega `WEB_BASE_URL` y ajusta `WORKER_UID` y `WORKER_GID` al
@@ -188,8 +194,12 @@ y aplica un límite de cuerpo configurable, con 1 MiB por defecto y un máximo d
 8 MiB. La API lee el cuerpo completo antes de ejecutar el handler para poder
 responder con 413 incluso si la solicitud llega por fragmentos. Presupuesta
 `solicitudes concurrentes × API_MAX_BODY_BYTES` para los cuerpos, más la
-sobrecarga de memoria del proceso. Mantén el límite bajo. El control global de
-concurrencia y de tasa queda para el proxy o la historia de rate limiting.
+sobrecarga de memoria del proceso. Mantén el límite bajo. El control general
+de concurrencia y tasa queda para el proxy o la historia de rate limiting.
+
+`API_PASSWORD_RESET_GLOBAL_LIMIT` acota las solicitudes de recuperación a
+100 por cada ventana de 15 minutos por instancia de API de forma
+predeterminada. Configura un entero positivo para ajustar esa cuota.
 
 SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
 `API_SHUTDOWN_TIMEOUT` y cierran el pool.
