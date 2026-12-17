@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,27 +15,21 @@ import (
 )
 
 func TestMovementCursor(t *testing.T) {
-	codec := newCursorCodec()
-	space := transactions.ParseID("01980000-0000-7000-8000-000000000000")
 	id := transactions.ParseID("01980001-0000-7000-8000-000000000000")
-	encoded := codec.encode(space, id)
-	if got, ok := codec.decode(space, encoded); !ok || got != id {
+	encoded := encodeCursor(id)
+	if got, ok := decodeCursor(encoded); !ok || got != id {
 		t.Fatal("cursor did not round trip")
 	}
-	tampered := "A" + encoded[1:]
-	if tampered == encoded {
-		tampered = "B" + encoded[1:]
-	}
-	for _, value := range []string{"", encoded + "=", tampered, strings.Repeat("!", len(encoded))} {
-		if _, ok := codec.decode(space, value); ok {
-			t.Errorf("accepted invalid cursor %q", value)
+	// Both the altered version and the final character with nonzero unused bits
+	// can be decoded by a permissive base64 decoder.
+	wrongVersion := "B" + encoded[1:]
+	nonCanonical := encoded[:len(encoded)-1] + "B"
+	for _, value := range []string{"", encoded[:len(encoded)-1], encoded + "=", wrongVersion, nonCanonical, strings.Repeat("!", len(encoded))} {
+		if _, _, err := movementPage(url.Values{"cursor": {value}}); !errors.Is(err, transactions.ValidationError("cursor")) {
+			t.Errorf("invalid cursor %q: got %v", value, err)
 		}
 	}
-	if _, ok := codec.decode(id, encoded); ok {
-		t.Fatal("accepted a cursor from another space")
-	}
-	h := movementHandlers{cursors: codec}
-	if limit, got, err := h.page(url.Values{"limit": {"100"}, "cursor": {encoded}}, space); err != nil || got != id || limit != 100 {
+	if limit, got, err := movementPage(url.Values{"limit": {"100"}, "cursor": {encoded}}); err != nil || got != id || limit != 100 {
 		t.Fatalf("invalid page: %d %v %v", limit, got, err)
 	}
 }

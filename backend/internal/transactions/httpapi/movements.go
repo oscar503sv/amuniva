@@ -30,7 +30,7 @@ type movementService interface {
 const movementsPath = "/api/v1/spaces/{spaceId}/transactions"
 
 func RegisterMovements(mux *http.ServeMux, service movementService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
-	handlers := movementHandlers{service: service, logger: logger, cursors: newCursorCodec()}
+	handlers := movementHandlers{service: service, logger: logger}
 	wrap := func(fn func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace), write bool) http.Handler {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
@@ -57,7 +57,6 @@ func RegisterMovements(mux *http.ServeMux, service movementService, authorizer s
 type movementHandlers struct {
 	service movementService
 	logger  *slog.Logger
-	cursors cursorCodec
 }
 
 func (h movementHandlers) list(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
@@ -66,7 +65,7 @@ func (h movementHandlers) list(w http.ResponseWriter, r *http.Request, space spa
 		h.writeError(w, r, transactions.ValidationError("query"))
 		return
 	}
-	limit, cursor, err := h.page(query, space.SpaceID())
+	limit, cursor, err := movementPage(query)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -79,7 +78,7 @@ func (h movementHandlers) list(w http.ResponseWriter, r *http.Request, space spa
 	var next *string
 	if len(rows) > int(limit) {
 		rows = rows[:limit]
-		value := h.cursors.encode(space.SpaceID(), transactions.ParseID(rows[len(rows)-1].ID))
+		value := encodeCursor(transactions.ParseID(rows[len(rows)-1].ID))
 		next = &value
 	}
 	writeMovementJSON(w, http.StatusOK, struct {
@@ -88,7 +87,7 @@ func (h movementHandlers) list(w http.ResponseWriter, r *http.Request, space spa
 	}{Transactions: rows, NextCursor: next})
 }
 
-func (h movementHandlers) page(query url.Values, space pgtype.UUID) (int32, pgtype.UUID, error) {
+func movementPage(query url.Values) (int32, pgtype.UUID, error) {
 	var cursor pgtype.UUID
 	limit := int32(50)
 	for field, values := range query {
@@ -105,7 +104,7 @@ func (h movementHandlers) page(query url.Values, space pgtype.UUID) (int32, pgty
 	}
 	if query.Has("cursor") {
 		var ok bool
-		cursor, ok = h.cursors.decode(space, query.Get("cursor"))
+		cursor, ok = decodeCursor(query.Get("cursor"))
 		if !ok {
 			return 0, cursor, transactions.ValidationError("cursor")
 		}

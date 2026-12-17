@@ -1,43 +1,33 @@
 package httpapi
 
 import (
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type cursorCodec [32]byte
+const (
+	cursorVersion = 1
+	cursorSize    = 17 // Version byte followed by the movement's 16-byte public ID.
+)
 
-func newCursorCodec() cursorCodec {
-	var key cursorCodec
-	rand.Read(key[:])
-	return key
+func encodeCursor(id pgtype.UUID) string {
+	var payload [cursorSize]byte
+	payload[0] = cursorVersion
+	copy(payload[1:], id.Bytes[:])
+	return base64.RawURLEncoding.EncodeToString(payload[:])
 }
 
-func (key cursorCodec) signature(space pgtype.UUID, id []byte) []byte {
-	mac := hmac.New(sha256.New, key[:])
-	_, _ = mac.Write(space.Bytes[:])
-	_, _ = mac.Write(id)
-	return mac.Sum(nil)
-}
-
-func (key cursorCodec) encode(space, id pgtype.UUID) string {
-	return base64.RawURLEncoding.EncodeToString(append(id.Bytes[:], key.signature(space, id.Bytes[:])...))
-}
-
-func (key cursorCodec) decode(space pgtype.UUID, value string) (pgtype.UUID, bool) {
+func decodeCursor(value string) (pgtype.UUID, bool) {
 	var id pgtype.UUID
-	if len(value) != base64.RawURLEncoding.EncodedLen(16+sha256.Size) {
+	if len(value) != base64.RawURLEncoding.EncodedLen(cursorSize) {
 		return id, false
 	}
 	payload, err := base64.RawURLEncoding.Strict().DecodeString(value)
-	if err != nil || len(payload) != 16+sha256.Size || !hmac.Equal(payload[16:], key.signature(space, payload[:16])) {
+	if err != nil || len(payload) != cursorSize || payload[0] != cursorVersion {
 		return id, false
 	}
-	copy(id.Bytes[:], payload[:16])
+	copy(id.Bytes[:], payload[1:])
 	id.Valid = true
 	return id, true
 }

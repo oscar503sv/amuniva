@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
@@ -25,7 +26,10 @@ func TestFinancialTransactions(t *testing.T) {
 	const missingID = "00000000-0000-0000-0000-000000000000"
 	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
 	migrator := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
-	handler := newServer(config.API{MaxBodyBytes: 1 << 20, AllowedOrigin: origin}, slog.New(slog.DiscardHandler), runtime).Handler
+	cfg := config.API{MaxBodyBytes: 1 << 20, AllowedOrigin: origin}
+	logger := slog.New(slog.DiscardHandler)
+	now := func() time.Time { return time.Date(2026, time.December, 17, 0, 1, 0, 0, time.UTC) }
+	handler := newServerWithMovementClock(cfg, logger, runtime, now).Handler
 	sessions := identity.New(runtime, 0)
 	register := func() (user, space, token string) {
 		t.Helper()
@@ -76,6 +80,7 @@ func TestFinancialTransactions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	exec("UPDATE amuniva.users SET time_zone = 'America/El_Salvador' WHERE id = $1", user)
 	createAccount := func(s, tok, kind string) string {
 		t.Helper()
 		w := send("POST", "/api/v1/spaces/"+s+"/accounts", tok, "account-"+kind, fmt.Sprintf(`{"type":%q,"name":%q,"openingBalance":"0"}`, kind, kind), origin)
@@ -218,7 +223,7 @@ func TestFinancialTransactions(t *testing.T) {
 	expenseID := chronological[1]
 	reversed := reverse("CASHEXPENSE", expenseID)
 	reversal := read(reversed, 201, space)
-	if reversal.Type != "REVERSAL" || reversal.Amount != "2.04" || reversal.CategoryID != nil || reversal.Description != nil ||
+	if reversal.Type != "REVERSAL" || reversal.EffectiveDate != "2026-12-16" || reversal.Amount != "2.04" || reversal.CategoryID != nil || reversal.Description != nil ||
 		reversal.ReversalOf == nil || *reversal.ReversalOf != expenseID {
 		t.Fatal("incorrect reversal projection")
 	}
@@ -314,6 +319,9 @@ func TestFinancialTransactions(t *testing.T) {
 			t.Fatal("unexpected additional page")
 		}
 		next = "&cursor=" + *page.NextCursor
+		if len(listed) == 2 {
+			handler = newServerWithMovementClock(cfg, logger, runtime, now).Handler
+		}
 		altered := "A" + (*page.NextCursor)[1:]
 		if altered == *page.NextCursor {
 			altered = "B" + (*page.NextCursor)[1:]
@@ -323,6 +331,12 @@ func TestFinancialTransactions(t *testing.T) {
 	}
 	if !slices.Equal(listed, expected) {
 		t.Fatal("page order, gaps or duplicates")
+	}
+	// At 00:01 UTC, the owner in El Salvador is still on December 16.
+	check(create("profile-date", body("INCOME", accounts["BANK"], "1.01", "2026-12-17", "")), 400, "VALIDATION_FAILED")
+	dated := read(create("profile-date", body("INCOME", accounts["BANK"], "1.01", "2026-12-16", "")), 201, space)
+	if dated.EffectiveDate != "2026-12-16" {
+		t.Fatal("the profile's current civil date was not preserved")
 	}
 	for _, query := range []string{"limit=0", "limit=101", "limit=1&limit=2", "cursor=invalid"} {
 		check(send("GET", base+"?"+query, token, "", "", origin), 400, "VALIDATION_FAILED")
@@ -369,7 +383,7 @@ func TestFinancialTransactions(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec("UPDATE amuniva.space_memberships SET status='REMOVED', left_at=now() WHERE space_id=$1 AND user_id=$2", space, user)
-	svc := transactions.NewMovements(runtime)
+	svc := transactions.NewMovements(runtime, now)
 	_, err = svc.Create(t.Context(), stale, "revoked", transactions.CreateMovement{Type: transactions.CategoryIncome, AccountID: cash, Amount: "1", EffectiveDate: day})
 	if !errors.Is(err, spaces.ErrSpaceNotFound) {
 		t.Fatalf("stale create: %v", err)

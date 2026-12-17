@@ -60,9 +60,14 @@ type MovementDB interface {
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
 
-type Movements struct{ db MovementDB }
+type Movements struct {
+	db  MovementDB
+	now func() time.Time
+}
 
-func NewMovements(db MovementDB) *Movements { return &Movements{db: db} }
+func NewMovements(db MovementDB, now func() time.Time) *Movements {
+	return &Movements{db: db, now: now}
+}
 
 func ParseID(raw string) pgtype.UUID {
 	var id pgtype.UUID
@@ -248,6 +253,8 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
 				}
+				// Reversal currently requires an active asset account. AMU-109
+				// will decide whether archived accounts can be reversed.
 				allowed, err := repository.IsAssetAccount(ctx, tx, space, original.PrimaryAccountID)
 				if err != nil {
 					return pgtype.UUID{}, err
@@ -299,7 +306,7 @@ func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace,
 	if err != nil {
 		return Movement{}, err
 	}
-	today, err := profileDate(time.Now(), zone)
+	today, err := profileDate(s.now(), zone)
 	if err != nil {
 		return Movement{}, err
 	}

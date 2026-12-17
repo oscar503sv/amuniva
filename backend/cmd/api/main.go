@@ -109,6 +109,10 @@ func run(ctx context.Context, cfg config.API, logger *slog.Logger, openPool func
 }
 
 func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Server {
+	return newServerWithMovementClock(cfg, logger, pool, time.Now)
+}
+
+func newServerWithMovementClock(cfg config.API, logger *slog.Logger, pool databasePool, now func() time.Time) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -122,7 +126,7 @@ func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Ser
 	spaceService := spaces.New(pool)
 	spaceshttp.Register(mux, spaceService, sessions, logger)
 	transactionshttp.RegisterCategories(mux, transactions.NewCategories(pool), spaceService, sessions, logger)
-	transactionshttp.RegisterMovements(mux, transactions.NewMovements(pool), spaceService, sessions, logger, cfg.AllowedOrigin)
+	transactionshttp.RegisterMovements(mux, transactions.NewMovements(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin)
 	ledgerhttp.Register(mux, ledger.NewAccounts(pool), spaceService, sessions, logger, cfg.AllowedOrigin)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 	return &http.Server{

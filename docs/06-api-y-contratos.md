@@ -163,7 +163,7 @@ El alta acepta un objeto JSON de hasta 8 KiB con esta forma.
 
 El movimiento contiene `id`, `type`, `accountId`, `categoryId`, `amount`, `currency`, `effectiveDate`, `description`, `reversalOf`, `reversedBy` y `createdAt` (ISO 8601 UTC). Los identificadores de recursos son UUID públicos. `categoryId`, `description`, `reversalOf` y `reversedBy` pueden ser `null`. En un detalle leído tras revertir, `reversedBy` apunta al movimiento de tipo `REVERSAL`, que enlaza el original en `reversalOf`. La reversión tiene importe positivo y conserva moneda y cuenta, con categoría y descripción nulas.
 
-El historial ordena por fecha efectiva descendente y, dentro del día, por orden de inserción descendente. `limit` es opcional y admite de 1 a 100 (50 por defecto). Para seguir, se envía el `nextCursor` anterior en `cursor`. El cursor es opaco, usa base64url y queda ligado al espacio y a la instancia de API que lo emitió. Un cursor alterado, inválido o de otra instancia devuelve 400 `VALIDATION_FAILED`. Tras un reinicio se puede comenzar otra vez desde la primera página. Los filtros de historial quedan para AMU-029.
+El historial ordena por fecha efectiva descendente y, dentro del día, por orden de inserción descendente. `limit` es opcional y admite de 1 a 100 (50 por defecto). Para seguir, se envía el `nextCursor` anterior en `cursor`. El cursor es opaco y versionado, usa base64url sin relleno y referencia un movimiento del espacio autorizado. Un formato inválido, una versión desconocida o una referencia inexistente o ajena devuelve 400 `VALIDATION_FAILED`. Los filtros de historial quedan para AMU-029.
 
 Además de los errores comunes, la API responde con los siguientes códigos.
 
