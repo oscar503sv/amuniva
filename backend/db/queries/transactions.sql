@@ -16,11 +16,17 @@ FROM amuniva.reverse_financial_transaction(
 -- Columnas explícitas: nunca se proyecta el id BIGINT interno; el recurso público
 -- se identifica por public_id. Las FKs internas se conservan porque las rutas de
 -- servicio y las pruebas de coherencia las necesitan.
-SELECT public_id, space_id, currency_code, journal_entry_id, kind,
-    primary_account_id, other_account_id, category_id, amount_minor, description,
-    effective_date, reversal_of_transaction_id, created_at
-FROM amuniva.financial_transactions
-WHERE public_id = sqlc.arg(public_id)::uuid AND space_id = sqlc.arg(space_id)::uuid;
+SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
+    t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,
+    t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
+    cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
+    reversal.public_id AS reversed_by_public_id
+FROM amuniva.financial_transactions AS t
+JOIN amuniva.currencies AS c ON c.code = t.currency_code
+LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
+LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
+LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
+WHERE t.public_id = sqlc.arg(public_id)::uuid AND t.space_id = sqlc.arg(space_id)::uuid;
 
 -- name: ListFinancialTransactionsBySpace :many
 -- Historial paginado por cursor opaco construido con public_id. El id BIGINT
@@ -31,9 +37,15 @@ WHERE public_id = sqlc.arg(public_id)::uuid AND space_id = sqlc.arg(space_id)::u
 -- One-Time Filter devuelve cero filas si el cursor no existe en el espacio, en
 -- lugar de reiniciar el historial o filtrar datos ajenos.
 SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
-    t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor,
-    t.description, t.effective_date, t.reversal_of_transaction_id, t.created_at
+    t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,
+    t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
+    cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
+    reversal.public_id AS reversed_by_public_id
 FROM amuniva.financial_transactions AS t
+JOIN amuniva.currencies AS c ON c.code = t.currency_code
+LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
+LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
+LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
 WHERE t.space_id = sqlc.arg(space_id)::uuid
   AND (t.effective_date, t.id) < (
       COALESCE((SELECT c.effective_date FROM amuniva.financial_transactions AS c
@@ -63,3 +75,10 @@ ORDER BY kind, id;
 
 -- name: ArchiveTransactionCategory :execrows
 UPDATE amuniva.transaction_categories SET active = false WHERE public_id = $1 AND space_id = $2 AND active;
+
+-- name: IsTransactionAssetAccount :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.financial_accounts
+    WHERE id = sqlc.arg(account_id) AND space_id = sqlc.arg(space_id)
+      AND ledger_class = 'ASSET' AND status = 'ACTIVE'
+);

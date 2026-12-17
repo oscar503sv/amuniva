@@ -1,0 +1,367 @@
+package transactions
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+	"github.com/oscar503sv/amuniva/backend/internal/transactions/internal/repository"
+	"golang.org/x/text/unicode/norm"
+)
+
+var (
+	ErrAlreadyReversed = errors.New("transaction already reversed")
+	ErrNotReversible   = errors.New("transaction cannot be reversed")
+)
+
+type ValidationError string
+
+func (e ValidationError) Error() string { return "invalid transaction field: " + string(e) }
+
+type Movement struct {
+	ID            string    `json:"id"`
+	Type          string    `json:"type"`
+	AccountID     string    `json:"accountId"`
+	CategoryID    *string   `json:"categoryId"`
+	Amount        string    `json:"amount"`
+	Currency      string    `json:"currency"`
+	EffectiveDate string    `json:"effectiveDate"`
+	Description   *string   `json:"description"`
+	ReversalOf    *string   `json:"reversalOf"`
+	ReversedBy    *string   `json:"reversedBy"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+type CreateMovement struct {
+	Type          CategoryKind `json:"type"`
+	AccountID     string       `json:"accountId"`
+	CategoryID    *string      `json:"categoryId"`
+	Amount        string       `json:"amount"`
+	EffectiveDate string       `json:"effectiveDate"`
+	Description   *string      `json:"description"`
+}
+
+type MovementDB interface {
+	repository.DB
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}
+
+type Movements struct{ db MovementDB }
+
+func NewMovements(db MovementDB) *Movements { return &Movements{db: db} }
+
+func ParseID(raw string) pgtype.UUID {
+	var id pgtype.UUID
+	if len(raw) != 36 || id.Scan(raw) != nil || id.String() != raw {
+		return pgtype.UUID{}
+	}
+	return id
+}
+
+func optionalID(id pgtype.UUID) *string {
+	if !id.Valid {
+		return nil
+	}
+	value := id.String()
+	return &value
+}
+
+func movement(row repository.MovementRow) Movement {
+	var description *string
+	if row.Description.Valid {
+		description = &row.Description.String
+	}
+	return Movement{
+		ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
+		CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
+		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
+		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
+		ReversedBy: optionalID(row.ReversedByPublicID), CreatedAt: row.CreatedAt.Time.UTC(),
+	}
+}
+
+func (s *Movements) List(ctx context.Context, space spaces.AuthorizedSpace, cursor pgtype.UUID, limit int32) ([]Movement, error) {
+	if !space.IsPersonalOwner() {
+		return nil, spaces.ErrSpaceNotFound
+	}
+	if limit < 1 || limit > 101 {
+		return nil, ValidationError("limit")
+	}
+	if cursor.Valid {
+		_, err := getMovement(ctx, s.db, space, cursor)
+		if errors.Is(err, spaces.ErrSpaceNotFound) {
+			return nil, ValidationError("cursor")
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	rows, err := repository.ListMovements(ctx, s.db, space, cursor, limit)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]Movement, len(rows))
+	for i, row := range rows {
+		result[i] = movement(repository.MovementRow(row))
+	}
+	return result, nil
+}
+
+func (s *Movements) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) (Movement, error) {
+	if !space.IsPersonalOwner() || !id.Valid {
+		return Movement{}, spaces.ErrSpaceNotFound
+	}
+	row, err := getMovement(ctx, s.db, space, id)
+	if err != nil {
+		return Movement{}, err
+	}
+	return movement(row), nil
+}
+
+func getMovement(ctx context.Context, db repository.DB, space spaces.AuthorizedSpace, id pgtype.UUID) (repository.MovementRow, error) {
+	row, err := repository.GetMovement(ctx, db, space, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, spaces.ErrSpaceNotFound
+	}
+	return row, err
+}
+
+func validateCreate(input CreateMovement, exponent int) (repository.NewMovement, error) {
+	var result repository.NewMovement
+	if !input.Type.Valid() {
+		return result, ValidationError("type")
+	}
+	result.Kind = string(input.Type)
+	result.Account = ParseID(input.AccountID)
+	if !result.Account.Valid {
+		return result, ValidationError("accountId")
+	}
+	if input.CategoryID != nil {
+		result.Category = ParseID(*input.CategoryID)
+		if !result.Category.Valid {
+			return result, ValidationError("categoryId")
+		}
+	}
+	amount, err := money.Parse(input.Amount, exponent)
+	if err != nil || amount <= 0 {
+		return result, ValidationError("amount")
+	}
+	result.Amount = amount
+	day, err := time.Parse(time.DateOnly, input.EffectiveDate)
+	if err != nil || day.Format(time.DateOnly) != input.EffectiveDate || input.EffectiveDate < "1970-01-01" {
+		return result, ValidationError("effectiveDate")
+	}
+	result.Date = pgtype.Date{Time: day, Valid: true}
+	if input.Description != nil {
+		raw := *input.Description
+		if !utf8.ValidString(raw) {
+			return result, ValidationError("description")
+		}
+		for _, r := range raw {
+			if !unicode.IsGraphic(r) {
+				return result, ValidationError("description")
+			}
+		}
+		description := strings.TrimSpace(norm.NFC.String(raw))
+		if description == "" || utf8.RuneCountInString(description) > 500 {
+			return result, ValidationError("description")
+		}
+		result.Description = pgtype.Text{String: description, Valid: true}
+	}
+	return result, nil
+}
+
+func validateNotFuture(date, today string) error {
+	if date > today {
+		return ValidationError("effectiveDate")
+	}
+	return nil
+}
+
+func profileDate(now time.Time, zone string) (string, error) {
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return "", err
+	}
+	return now.In(location).Format(time.DateOnly), nil
+}
+
+func (s *Movements) Create(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateMovement) (Movement, error) {
+	return s.write(ctx, space, key, "financial_transaction.create", audit.ActionFinancialTransactionRecorded,
+		func(tx pgx.Tx, currency, today string) (writeCommand, error) {
+			exponent, err := repository.CurrencyExponent(ctx, tx, currency)
+			if err != nil {
+				return writeCommand{}, err
+			}
+			validated, err := validateCreate(input, exponent)
+			if err != nil {
+				return writeCommand{}, err
+			}
+			return writeCommand{canonical: validated, run: func() (pgtype.UUID, error) {
+				if err := validateNotFuture(input.EffectiveDate, today); err != nil {
+					return pgtype.UUID{}, err
+				}
+				allowed, err := repository.IsAssetAccount(ctx, tx, space, validated.Account)
+				if err != nil {
+					return pgtype.UUID{}, err
+				}
+				if !allowed {
+					return pgtype.UUID{}, ValidationError("accountId")
+				}
+				return repository.RecordMovement(ctx, tx, space, validated)
+			}}, nil
+		})
+}
+
+func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, key string, id pgtype.UUID) (Movement, error) {
+	if !id.Valid {
+		return Movement{}, spaces.ErrSpaceNotFound
+	}
+	return s.write(ctx, space, key, "financial_transaction.reverse", audit.ActionFinancialTransactionReversed,
+		func(tx pgx.Tx, _, today string) (writeCommand, error) {
+			original, err := getMovement(ctx, tx, space, id)
+			if err != nil {
+				return writeCommand{}, err
+			}
+			day, err := time.Parse(time.DateOnly, today)
+			if err != nil {
+				return writeCommand{}, err
+			}
+			return writeCommand{canonical: id.String(), run: func() (pgtype.UUID, error) {
+				if !CategoryKind(original.Kind).Valid() {
+					return pgtype.UUID{}, ErrNotReversible
+				}
+				if original.ReversedByPublicID.Valid {
+					return pgtype.UUID{}, ErrAlreadyReversed
+				}
+				allowed, err := repository.IsAssetAccount(ctx, tx, space, original.PrimaryAccountID)
+				if err != nil {
+					return pgtype.UUID{}, err
+				}
+				if !allowed {
+					return pgtype.UUID{}, ValidationError("accountId")
+				}
+				return repository.ReverseMovement(ctx, tx, space, id, pgtype.Date{Time: day, Valid: true})
+			}}, nil
+		})
+}
+
+type writeCommand struct {
+	canonical any
+	run       func() (pgtype.UUID, error)
+}
+
+type prepareWrite func(pgx.Tx, string, string) (writeCommand, error)
+
+func (s *Movements) write(ctx context.Context, space spaces.AuthorizedSpace, key, operation string, action audit.Action, prepare prepareWrite) (Movement, error) {
+	if !space.IsPersonalOwner() {
+		return Movement{}, spaces.ErrSpaceNotFound
+	}
+	if !idempotency.ValidKey(key) {
+		return Movement{}, ValidationError("Idempotency-Key")
+	}
+	for {
+		result, err := s.writeOnce(ctx, space, key, operation, action, prepare)
+		if !errors.Is(err, idempotency.ErrPurged) {
+			return result, err
+		}
+		if err := ctx.Err(); err != nil {
+			return Movement{}, err
+		}
+	}
+}
+
+func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace, key, operation string, action audit.Action, prepare prepareWrite) (Movement, error) {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return Movement{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	currency, err := space.LockPersonalOwner(ctx, tx)
+	if err != nil {
+		return Movement{}, err
+	}
+	zone, err := identity.TimeZone(ctx, tx, space.ActorUserID())
+	if err != nil {
+		return Movement{}, err
+	}
+	today, err := profileDate(time.Now(), zone)
+	if err != nil {
+		return Movement{}, err
+	}
+	command, err := prepare(tx, currency, today)
+	if err != nil {
+		return Movement{}, err
+	}
+	payload, err := json.Marshal(struct {
+		Space   string
+		Request any
+	}{Space: space.SpaceID().String(), Request: command.canonical})
+	if err != nil {
+		return Movement{}, err
+	}
+	hash := sha256.Sum256(payload)
+	resource := audit.ResourceFinancialTransaction
+	reservation, id, err := idempotency.Reserve(ctx, tx, space.ActorUserID(), operation, string(resource), key, hash[:])
+	if err != nil {
+		return Movement{}, err
+	}
+	if !id.Valid {
+		id, err = command.run()
+		if err != nil {
+			return Movement{}, mapPostingError(err)
+		}
+		if err := audit.Record(ctx, tx, audit.Event{
+			ActorUserID: space.ActorUserID(), SpaceID: space.SpaceID(), ResourceID: id, Action: action, ResourceType: resource,
+		}); err != nil {
+			return Movement{}, err
+		}
+		if err := idempotency.Complete(ctx, tx, space.ActorUserID(), string(resource), reservation, id); err != nil {
+			return Movement{}, err
+		}
+	}
+	row, err := getMovement(ctx, tx, space, id)
+	if err != nil {
+		return Movement{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Movement{}, err
+	}
+	result := movement(row)
+	// A subsequent reversal must not change the original creation response.
+	result.ReversedBy = nil
+	return result, nil
+}
+
+func mapPostingError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "AM102", "AM109":
+			return ValidationError("amount")
+		case "AM104", "AM105", "AM106", "AM113":
+			return ValidationError("accountId")
+		case "AM107":
+			return spaces.ErrSpaceNotFound
+		case "AM108":
+			return ErrAlreadyReversed
+		case "AM114":
+			return ValidationError("categoryId")
+		}
+	}
+	return posting.MapError(err)
+}

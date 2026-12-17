@@ -116,3 +116,11 @@ Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional (Rese
 2. Evitar cambiar el stack aprobado (Go, React + Vite + TanStack, PG19, Docker), salvo argumento verificable y autorización.
 3. Si un modelo histórico contradice una invariante, priorizar la invariante y documentar la corrección.
 4. Si no hay conexión a Orbit, generar propuesta de tareas pero no afirmar que se crearon.
+
+## Movimientos personales
+
+AMU-026 permite ingresos, gastos y su corrección por reversión. Quedan pendientes
+los filtros de historial (AMU-029), las transferencias (AMU-028), las compras de
+tarjeta (AMU-030) y la edición auditada (AMU-113). Los cursores de historial se
+invalidan al reiniciar la instancia de API. El cliente puede reiniciar la
+paginación desde la primera página.

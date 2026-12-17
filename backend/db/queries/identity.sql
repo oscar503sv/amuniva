@@ -181,3 +181,6 @@ WHERE id = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL;
 -- name: ResetPasswordHash :execrows
 UPDATE amuniva.user_credentials SET password_hash = $2, updated_at = statement_timestamp()
 WHERE user_id = $1;
+
+-- name: GetUserTimeZone :one
+SELECT time_zone FROM amuniva.users WHERE id = $1;

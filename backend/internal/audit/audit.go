@@ -20,18 +20,21 @@ import (
 type Action string
 
 const (
-	ActionProfileDisplayNameChanged Action = "PROFILE_DISPLAY_NAME_CHANGED"
-	ActionProfileLocaleChanged      Action = "PROFILE_LOCALE_CHANGED"
-	ActionProfileTimeZoneChanged    Action = "PROFILE_TIME_ZONE_CHANGED"
-	ActionFinancialAccountCreated   Action = "FINANCIAL_ACCOUNT_CREATED"
+	ActionProfileDisplayNameChanged    Action = "PROFILE_DISPLAY_NAME_CHANGED"
+	ActionProfileLocaleChanged         Action = "PROFILE_LOCALE_CHANGED"
+	ActionProfileTimeZoneChanged       Action = "PROFILE_TIME_ZONE_CHANGED"
+	ActionFinancialAccountCreated      Action = "FINANCIAL_ACCOUNT_CREATED"
+	ActionFinancialTransactionRecorded Action = "FINANCIAL_TRANSACTION_RECORDED"
+	ActionFinancialTransactionReversed Action = "FINANCIAL_TRANSACTION_REVERSED"
 )
 
 // ResourceType identifica la entidad afectada.
 type ResourceType string
 
 const (
-	ResourceUser             ResourceType = "USER"
-	ResourceFinancialAccount ResourceType = "FINANCIAL_ACCOUNT"
+	ResourceUser                 ResourceType = "USER"
+	ResourceFinancialAccount     ResourceType = "FINANCIAL_ACCOUNT"
+	ResourceFinancialTransaction ResourceType = "FINANCIAL_TRANSACTION"
 )
 
 // Event describe un hecho auditado. ActorUserID inválido representa al actor de
@@ -56,12 +59,12 @@ type Querier interface {
 
 func (e Event) validate() error {
 	switch e.Action {
-	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged, ActionFinancialAccountCreated:
+	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged, ActionFinancialAccountCreated, ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed:
 	default:
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}
 	switch e.ResourceType {
-	case ResourceUser, ResourceFinancialAccount:
+	case ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction:
 	default:
 		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
 	}

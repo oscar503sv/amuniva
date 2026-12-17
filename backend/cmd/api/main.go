@@ -122,6 +122,7 @@ func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Ser
 	spaceService := spaces.New(pool)
 	spaceshttp.Register(mux, spaceService, sessions, logger)
 	transactionshttp.RegisterCategories(mux, transactions.NewCategories(pool), spaceService, sessions, logger)
+	transactionshttp.RegisterMovements(mux, transactions.NewMovements(pool), spaceService, sessions, logger, cfg.AllowedOrigin)
 	ledgerhttp.Register(mux, ledger.NewAccounts(pool), spaceService, sessions, logger, cfg.AllowedOrigin)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 	return &http.Server{
