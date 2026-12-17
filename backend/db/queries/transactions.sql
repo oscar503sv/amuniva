@@ -36,6 +36,15 @@ WHERE t.public_id = sqlc.arg(public_id)::uuid AND t.space_id = sqlc.arg(space_id
 -- financial_transactions_history_idx como condición de índice. El EXISTS con
 -- One-Time Filter devuelve cero filas si el cursor no existe en el espacio, en
 -- lugar de reiniciar el historial o filtrar datos ajenos.
+-- Los filtros son opcionales y se combinan con AND. Un identificador de cuenta,
+-- categoría o cursor de otro espacio no encuentra filas: la consulta filtra por
+-- space_id en todos los enlaces y no revela existencia ajena.
+-- account_id busca tanto la cuenta primaria como la contraparte; category_id
+-- resuelve la categoría dentro del mismo espacio en una subconsulta iniciada
+-- una sola vez, de modo que el filtro usa financial_transactions_history_category_idx
+-- sin obligar a ordenar el resultado. Una categoría ajena o inexistente produce
+-- NULL y deja la lista vacía. Las reversiones no tienen categoría y las
+-- transferencias/pagos tampoco.
 SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,
     t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
@@ -47,6 +56,21 @@ LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND ca
 LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
 WHERE t.space_id = sqlc.arg(space_id)::uuid
+  AND (sqlc.narg(account_id)::uuid IS NULL
+       OR t.primary_account_id = sqlc.narg(account_id)::uuid
+       OR t.other_account_id = sqlc.narg(account_id)::uuid)
+  AND (sqlc.narg(category_id)::uuid IS NULL
+       OR t.category_id = (
+           SELECT filtered_category.id FROM amuniva.transaction_categories AS filtered_category
+           WHERE filtered_category.public_id = sqlc.narg(category_id)::uuid
+             AND filtered_category.space_id = sqlc.arg(space_id)::uuid
+       ))
+  AND (sqlc.narg(types)::text[] IS NULL
+       OR t.kind = ANY(sqlc.narg(types)::text[]))
+  AND (sqlc.narg(from_date)::date IS NULL
+       OR t.effective_date >= sqlc.narg(from_date)::date)
+  AND (sqlc.narg(to_date)::date IS NULL
+       OR t.effective_date <= sqlc.narg(to_date)::date)
   AND (t.effective_date, t.id) < (
       COALESCE((SELECT c.effective_date FROM amuniva.financial_transactions AS c
                 WHERE c.public_id = sqlc.narg(cursor_public_id)::uuid

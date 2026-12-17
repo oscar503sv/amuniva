@@ -3,9 +3,9 @@
 --
 -- Elige solo los dos espacios con más movimientos (los pesados del generador)
 -- y mide exactamente las consultas de backend/db/queries (sqlc):
---   * historial paginado por cursor (effective_date, id) — patrón de paginación
---     del doc 03; la consulta aún no existe en db/queries y se documenta como
---     pendiente en el informe DB-10,
+--   * historial paginado por cursor y filtros (transactions.sql,
+--     ListFinancialTransactionsBySpace): sin filtros, type, categoryId,
+--     accountId y rango from/to, con los parámetros opcionales de sqlc,
 --   * GetLedgerAccountBalance, ListLedgerAccountsBySpace,
 --     ListFinancialAccountsBySpace (ledger.sql),
 --   * GetFinancialTransactionByPublicID (transactions.sql),
@@ -17,6 +17,12 @@
 
 \set ON_ERROR_STOP on
 
+-- Igual que el autovacuum en producción: sin estadísticas el planificador
+-- subestima las filas del espacio y puede preferir ordenar todo el subconjunto.
+ANALYZE amuniva.financial_transactions;
+ANALYZE amuniva.transaction_categories;
+ANALYZE amuniva.financial_accounts;
+
 SELECT space_id AS explain_space_1, movements
 FROM (
     SELECT space_id, count(*) AS movements
@@ -25,7 +31,10 @@ FROM (
     ORDER BY movements DESC
     LIMIT 1
 ) top_space \gset
-SELECT min(effective_date) AS explain_from_date FROM amuniva.financial_transactions WHERE space_id = :'explain_space_1' \gset
+SELECT max(effective_date) - 90 AS explain_range_from,
+       max(effective_date) AS explain_range_to
+FROM amuniva.financial_transactions
+WHERE space_id = :'explain_space_1' \gset
 SELECT public_id AS explain_movement_id
 FROM amuniva.financial_transactions
 WHERE space_id = :'explain_space_1'
@@ -34,16 +43,67 @@ LIMIT 1 \gset
 SELECT l.id AS explain_ledger_account
 FROM amuniva.ledger_accounts l
 WHERE l.space_id = :'explain_space_1' AND l.name = 'Banco sintético' \gset
+SELECT id AS explain_filter_account
+FROM amuniva.financial_accounts
+WHERE space_id = :'explain_space_1' AND kind = 'CASH'
+ORDER BY id LIMIT 1 \gset
+SELECT public_id AS explain_filter_category
+FROM amuniva.transaction_categories
+WHERE space_id = :'explain_space_1' AND kind = 'EXPENSE'
+ORDER BY id LIMIT 1 \gset
 
-\echo === 1. Historial paginado por cursor (patrón doc 03; índice financial_transactions_history_idx) ===
+\echo === 1. Historial paginado por cursor y filtros (transactions.sql, ListFinancialTransactionsBySpace) ===
+PREPARE explain_history(uuid, uuid, uuid, text[], date, date, uuid, integer) AS
+SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
+    t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,
+    t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
+    cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
+    reversal.public_id AS reversed_by_public_id
+FROM amuniva.financial_transactions AS t
+JOIN amuniva.currencies AS c ON c.code = t.currency_code
+LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
+LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
+LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
+WHERE t.space_id = $1::uuid
+  AND ($2::uuid IS NULL OR t.primary_account_id = $2::uuid OR t.other_account_id = $2::uuid)
+  AND ($3::uuid IS NULL OR t.category_id = (
+      SELECT filtered_category.id FROM amuniva.transaction_categories AS filtered_category
+      WHERE filtered_category.public_id = $3::uuid
+        AND filtered_category.space_id = $1::uuid))
+  AND ($4::text[] IS NULL OR t.kind = ANY($4::text[]))
+  AND ($5::date IS NULL OR t.effective_date >= $5::date)
+  AND ($6::date IS NULL OR t.effective_date <= $6::date)
+  AND (t.effective_date, t.id) < (
+      COALESCE((SELECT c.effective_date FROM amuniva.financial_transactions AS c
+                WHERE c.public_id = $7::uuid AND c.space_id = $1::uuid), 'infinity'::date),
+      COALESCE((SELECT c.id FROM amuniva.financial_transactions AS c
+                WHERE c.public_id = $7::uuid AND c.space_id = $1::uuid), 9223372036854775807::bigint))
+  AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM amuniva.financial_transactions AS c
+      WHERE c.public_id = $7::uuid AND c.space_id = $1::uuid))
+ORDER BY t.effective_date DESC, t.id DESC
+LIMIT $8::integer;
+
+\echo --- 1a. Sin filtros (primera página, cursor nulo) ---
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT id, public_id, kind, primary_account_id, other_account_id, category_id,
-       amount_minor, description, effective_date
-FROM amuniva.financial_transactions
-WHERE space_id = :'explain_space_1'
-  AND (effective_date, id) < ((:'explain_from_date')::date, 9223372036854775807)
-ORDER BY effective_date DESC, id DESC
-LIMIT 50;
+EXECUTE explain_history(:'explain_space_1'::uuid, NULL, NULL, NULL, NULL, NULL, NULL, 51);
+
+\echo --- 1b. Filtro type (REVERSAL: caso selectivo/vacío con history_kind_idx) ---
+EXPLAIN (ANALYZE, BUFFERS)
+EXECUTE explain_history(:'explain_space_1'::uuid, NULL, NULL, ARRAY['REVERSAL']::text[], NULL, NULL, NULL, 51);
+
+\echo --- 1c. Filtro categoryId ---
+EXPLAIN (ANALYZE, BUFFERS)
+EXECUTE explain_history(:'explain_space_1'::uuid, NULL, :'explain_filter_category'::uuid, NULL, NULL, NULL, NULL, 51);
+
+\echo --- 1d. Filtro accountId (CASH como contraparte) ---
+EXPLAIN (ANALYZE, BUFFERS)
+EXECUTE explain_history(:'explain_space_1'::uuid, :'explain_filter_account'::uuid, NULL, NULL, NULL, NULL, NULL, 51);
+
+\echo --- 1e. Rango de fechas from/to (últimos 90 días del espacio) ---
+EXPLAIN (ANALYZE, BUFFERS)
+EXECUTE explain_history(:'explain_space_1'::uuid, NULL, NULL, NULL, :'explain_range_from'::date, :'explain_range_to'::date, NULL, 51);
+
+DEALLOCATE explain_history;
 
 \echo === 2. GetLedgerAccountBalance (ledger.sql) ===
 EXPLAIN (ANALYZE, BUFFERS)

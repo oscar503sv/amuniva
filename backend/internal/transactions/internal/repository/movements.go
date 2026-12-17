@@ -14,10 +14,24 @@ func GetMovement(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pg
 	return dbgen.New(db).GetFinancialTransactionByPublicID(ctx, dbgen.GetFinancialTransactionByPublicIDParams{SpaceID: space.SpaceID(), PublicID: id})
 }
 
-func ListMovements(ctx context.Context, db DB, space spaces.AuthorizedSpace, cursor pgtype.UUID, limit int32) ([]dbgen.ListFinancialTransactionsBySpaceRow, error) {
-	return dbgen.New(db).ListFinancialTransactionsBySpace(ctx, dbgen.ListFinancialTransactionsBySpaceParams{
+type MovementFilter struct {
+	AccountID  pgtype.UUID
+	CategoryID pgtype.UUID
+	Types      []string
+	From       pgtype.Date
+	To         pgtype.Date
+}
+
+func ListMovements(ctx context.Context, db DB, space spaces.AuthorizedSpace, filter MovementFilter, cursor pgtype.UUID, limit int32) ([]dbgen.ListFinancialTransactionsBySpaceRow, error) {
+	params := dbgen.ListFinancialTransactionsBySpaceParams{
 		SpaceID: space.SpaceID(), CursorPublicID: cursor, PageSize: limit,
-	})
+		AccountID: filter.AccountID, CategoryID: filter.CategoryID,
+		Types: filter.Types, FromDate: filter.From, ToDate: filter.To,
+	}
+	if len(params.Types) == 0 {
+		params.Types = nil
+	}
+	return dbgen.New(db).ListFinancialTransactionsBySpace(ctx, params)
 }
 
 func CurrencyExponent(ctx context.Context, db DB, currency string) (int, error) {

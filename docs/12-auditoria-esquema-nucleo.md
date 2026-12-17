@@ -122,6 +122,14 @@ Volúmenes generados (resumen impreso por el propio script): 1.000 usuarios, 1.0
 3. **`ListLedgerBalanceMismatches` es el único punto que pesa a escala** (100 ms y 6,6 MB de spill temporal a 100k movimientos por espacio, con `work_mem=8MB`). Es deliberado (comprobación completa FIN-015) y hoy lo llama el test de consistencia por espacio. Recomendación para la historia de rendimiento (AMU-097): ejecutarla desde el worker fuera de hora pico, por espacio; si crece, pre-agregar partidas por `ledger_account_id` (subconsulta `GROUP BY` antes del join, que permite HashAggregate sin spill) en lugar del LEFT JOIN + GROUP BY actual, o subir `work_mem` solo en la sesión del worker. **No es un defecto ni bloquea la beta.**
 4. La estimación de filas del planificador en #1 (`rows=8`) es imprecisa pero irrelevante para un `LIMIT` sobre index scan.
 
+### Historial filtrado y riesgo de plan genérico (AMU-029)
+
+`ListFinancialTransactionsBySpace` ya está en `backend/db/queries/transactions.sql` (resuelve H-02) con paginación keyset por `(effective_date, id)` y filtros opcionales mediante `sqlc.narg` e `IS NULL OR`. `infrastructure/scripts/db-explain.sql` §1 ejecuta con `PREPARE/EXECUTE` la consulta real sin filtros y con `type`, `categoryId`, `accountId` y rango `from`/`to`. La migración `00017` añade `financial_transactions_history_kind_idx` y `financial_transactions_history_category_idx` para los filtros selectivos o vacíos; `accountId` y el rango de fechas se apoyan en `financial_transactions_history_idx` y los índices de cuenta existentes.
+
+**Riesgo de plan genérico con pgx:** el pool usa el modo por defecto de pgx (`QueryExecModeCacheStatement`), sin cambios. Tras varias ejecuciones de un statement preparado, PostgreSQL puede elegir un plan genérico. Con parámetros opcionales `($n IS NULL OR ...)`, un plan genérico no conoce qué filtro está ausente y puede ignorar `financial_transactions_history_kind_idx` o `financial_transactions_history_category_idx`, cayendo al índice de historial o a un filtro menos selectivo. Los EXPLAIN con `EXECUTE` (plan personalizado en las primeras ejecuciones) muestran los índices esperados; el riesgo aplica a conexiones reutilizadas con muchas ejecuciones del mismo statement.
+
+**Mitigación prevista si `pg_stat_statements` muestra degradación:** no se cambia el modo de pgx ahora; si las métricas de planes genéricos o tiempos del historial filtrado empeoran, usar `QueryExecModeExec` (plan personalizado por ejecución) para esta consulta o separar variantes SQL por combinación de filtros. Los EXPLAIN del historial filtrado en `db-explain.sql` son la referencia para vigilar el plan.
+
 ## 8. Hallazgos
 
 | ID | Severidad | Hallazgo | Evidencia | Recomendación |

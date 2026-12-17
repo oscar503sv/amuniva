@@ -152,24 +152,44 @@ LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND ca
 LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
 WHERE t.space_id = $1::uuid
+  AND ($2::uuid IS NULL
+       OR t.primary_account_id = $2::uuid
+       OR t.other_account_id = $2::uuid)
+  AND ($3::uuid IS NULL
+       OR t.category_id = (
+           SELECT filtered_category.id FROM amuniva.transaction_categories AS filtered_category
+           WHERE filtered_category.public_id = $3::uuid
+             AND filtered_category.space_id = $1::uuid
+       ))
+  AND ($4::text[] IS NULL
+       OR t.kind = ANY($4::text[]))
+  AND ($5::date IS NULL
+       OR t.effective_date >= $5::date)
+  AND ($6::date IS NULL
+       OR t.effective_date <= $6::date)
   AND (t.effective_date, t.id) < (
       COALESCE((SELECT c.effective_date FROM amuniva.financial_transactions AS c
-                WHERE c.public_id = $2::uuid
+                WHERE c.public_id = $7::uuid
                   AND c.space_id = $1::uuid), 'infinity'::date),
       COALESCE((SELECT c.id FROM amuniva.financial_transactions AS c
-                WHERE c.public_id = $2::uuid
+                WHERE c.public_id = $7::uuid
                   AND c.space_id = $1::uuid), 9223372036854775807::bigint)
   )
-  AND ($2::uuid IS NULL
+  AND ($7::uuid IS NULL
        OR EXISTS (SELECT 1 FROM amuniva.financial_transactions AS c
-                  WHERE c.public_id = $2::uuid
+                  WHERE c.public_id = $7::uuid
                     AND c.space_id = $1::uuid))
 ORDER BY t.effective_date DESC, t.id DESC
-LIMIT $3::integer
+LIMIT $8::integer
 `
 
 type ListFinancialTransactionsBySpaceParams struct {
 	SpaceID        pgtype.UUID
+	AccountID      pgtype.UUID
+	CategoryID     pgtype.UUID
+	Types          []string
+	FromDate       pgtype.Date
+	ToDate         pgtype.Date
 	CursorPublicID pgtype.UUID
 	PageSize       int32
 }
@@ -201,8 +221,26 @@ type ListFinancialTransactionsBySpaceRow struct {
 // financial_transactions_history_idx como condición de índice. El EXISTS con
 // One-Time Filter devuelve cero filas si el cursor no existe en el espacio, en
 // lugar de reiniciar el historial o filtrar datos ajenos.
+// Los filtros son opcionales y se combinan con AND. Un identificador de cuenta,
+// categoría o cursor de otro espacio no encuentra filas: la consulta filtra por
+// space_id en todos los enlaces y no revela existencia ajena.
+// account_id busca tanto la cuenta primaria como la contraparte; category_id
+// resuelve la categoría dentro del mismo espacio en una subconsulta iniciada
+// una sola vez, de modo que el filtro usa financial_transactions_history_category_idx
+// sin obligar a ordenar el resultado. Una categoría ajena o inexistente produce
+// NULL y deja la lista vacía. Las reversiones no tienen categoría y las
+// transferencias/pagos tampoco.
 func (q *Queries) ListFinancialTransactionsBySpace(ctx context.Context, arg ListFinancialTransactionsBySpaceParams) ([]ListFinancialTransactionsBySpaceRow, error) {
-	rows, err := q.db.Query(ctx, listFinancialTransactionsBySpace, arg.SpaceID, arg.CursorPublicID, arg.PageSize)
+	rows, err := q.db.Query(ctx, listFinancialTransactionsBySpace,
+		arg.SpaceID,
+		arg.AccountID,
+		arg.CategoryID,
+		arg.Types,
+		arg.FromDate,
+		arg.ToDate,
+		arg.CursorPublicID,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}

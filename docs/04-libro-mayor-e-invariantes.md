@@ -145,6 +145,12 @@ El asiento, el movimiento visible, la auditoría y la referencia idempotente con
 - No permitir reversión de reversión sin especificación explícita.
 - Corregir un gasto compartido con liquidaciones dependientes requiere flujo de ajuste y confirmaciones, nunca `UPDATE` silencioso.
 
+### Corrección mediante reversión en el historial (AMU-029)
+
+Corregir un movimiento confirmado no lo edita: se revierte mediante la reversión auditada y se registra un movimiento nuevo. `financial_transactions` permanece inmutable. El historial y el detalle exponen el enlace en ambos sentidos: la reversión muestra `reversalOf` y el original `reversedBy`, que apunta a la única reversión permitida. La reversión conserva cuenta primaria, cuenta contraparte e importe positivo, registra la fecha civil actual del perfil y no tiene categoría ni descripción; el original conserva su fecha, categoría histórica (aunque la categoría se archive) y descripción.
+
+Los filtros del historial operan sobre movimientos visibles: `accountId` coincide con la cuenta primaria o la contraparte e incluye transferencias, pagos de tarjeta y reversiones; `type=REVERSAL` lista solo reversiones; `categoryId` solo coincide con ingresos y gastos porque transferencias, pagos y reversiones carecen de categoría. La corrección no crea categorías ni partidas nuevas de consumo: la reversión solo invierte el asiento original y el movimiento nuevo se contabiliza aparte. La edición in-place de movimientos (por ejemplo categoría o descripción) sigue pendiente de AMU-113.
+
 ### Política contable de gastos compartidos
 
 Ejemplo $120 financiados por Ana: Ana paga 120, se asignan Ana 72 y Luis 48. Posición: `paid - allocated`; Ana +48, Luis -48. No derivar deuda exigible automáticamente cuando `settlement_policy = NO_REIMBURSEMENT`. Evitar mostrar el `source_account_id` de Ana en la API del hogar.
