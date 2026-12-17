@@ -25,3 +25,11 @@ WHERE s.id = $1 AND m.user_id = $2 AND m.status = 'ACTIVE';
 SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at, responded_at, updated_at
 FROM amuniva.household_invitations
 WHERE token_hash = $1 AND status = 'PENDING' AND expires_at > now();
+
+-- name: LockActivePersonalOwner :one
+SELECT s.currency_code
+FROM amuniva.space_memberships AS m
+JOIN amuniva.spaces AS s ON s.id = m.space_id AND s.kind = m.space_kind
+WHERE s.id = $1 AND s.kind = 'PERSONAL' AND s.personal_owner_user_id = $2
+  AND m.user_id = $2 AND m.role = 'OWNER' AND m.status = 'ACTIVE'
+FOR SHARE OF m;

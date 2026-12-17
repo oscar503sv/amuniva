@@ -1,5 +1,9 @@
 # Riesgos, pendientes y política de decisión
 
+## Alcance posterior al alta de cuentas
+
+AMU-020 y AMU-021 cubren el alta y la consulta, con los cruces de espacio de AMU-016 probados en estas rutas. AMU-109 conserva como pendiente la edición y el archivo de cuentas. AMU-112 conserva abierta la política de sobregiros y saldos negativos por tipo de cuenta después de la apertura.
+
 ## Decisiones de dominio que bloquean épicas
 
 Cada una debe cerrarse con un ADR **antes** de empezar la épica que bloquea. Las abiertas tienen historia propia en el backlog.

@@ -1,0 +1,313 @@
+package ledger
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/ledger/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+	"golang.org/x/text/unicode/norm"
+)
+
+var (
+	ErrAccountNotFound     = spaces.ErrSpaceNotFound
+	ErrIdempotencyConflict = repository.ErrConflict
+	idempotencyKey         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,179}$`)
+)
+
+type ValidationError string
+
+func (e ValidationError) Error() string { return "invalid account field: " + string(e) }
+
+type AccountType string
+
+func (t AccountType) class() AccountClass {
+	switch t {
+	case "CASH", "BANK", "OTHER_ASSET":
+		return ClassAsset
+	case "CREDIT_CARD", "OTHER_LIABILITY":
+		return ClassLiability
+	default:
+		return ""
+	}
+}
+
+type CreditCard struct {
+	Limit         *string `json:"limit"`
+	StatementDay  *int16  `json:"statementDay"`
+	PaymentDueDay *int16  `json:"paymentDueDay"`
+}
+
+type Account struct {
+	ID                string       `json:"id"`
+	Name              string       `json:"name"`
+	Type              AccountType  `json:"type"`
+	Class             AccountClass `json:"class"`
+	Status            string       `json:"status"`
+	IncludeInOverview bool         `json:"includeInOverview"`
+	Currency          string       `json:"currency"`
+	Balance           string       `json:"balance"`
+	CreditCard        *CreditCard  `json:"creditCard"`
+	CreatedAt         time.Time    `json:"createdAt"`
+}
+
+type CreateAccount struct {
+	Name              string      `json:"name"`
+	Type              AccountType `json:"type"`
+	OpeningBalance    string      `json:"openingBalance"`
+	IncludeInOverview *bool       `json:"includeInOverview"`
+	CreditCard        *CreditCard `json:"creditCard"`
+}
+
+type AccountDB interface {
+	repository.DB
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}
+
+type Accounts struct{ db AccountDB }
+
+func NewAccounts(db AccountDB) *Accounts { return &Accounts{db: db} }
+
+func CanAccessAccounts(space spaces.AuthorizedSpace) bool {
+	return space.Kind() == spaces.KindPersonal && space.Role() == spaces.RoleOwner &&
+		space.SpaceID().Valid && space.ActorUserID().Valid
+}
+
+func (s *Accounts) List(ctx context.Context, space spaces.AuthorizedSpace) ([]Account, error) {
+	if !CanAccessAccounts(space) {
+		return nil, ErrAccountNotFound
+	}
+	rows, err := repository.ListAccounts(ctx, s.db, space)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]Account, len(rows))
+	for i, row := range rows {
+		item, err := accountFromRow(row)
+		if err != nil {
+			return nil, err
+		}
+		items[i] = item
+	}
+	return items, nil
+}
+
+func (s *Accounts) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) (Account, error) {
+	if !CanAccessAccounts(space) || !id.Valid {
+		return Account{}, ErrAccountNotFound
+	}
+	return getAccount(ctx, s.db, space, id)
+}
+
+func getAccount(ctx context.Context, db repository.DB, space spaces.AuthorizedSpace, id pgtype.UUID) (Account, error) {
+	row, err := repository.GetAccount(ctx, db, space, id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return Account{}, ErrAccountNotFound
+	case err != nil:
+		return Account{}, err
+	default:
+		return accountFromRow(row)
+	}
+}
+
+func accountFromRow(row repository.AccountRow) (Account, error) {
+	// Both totals are nonnegative BIGINTs, so their difference always fits int64.
+	if row.DebitTotalMinor < 0 || row.CreditTotalMinor < 0 {
+		return Account{}, errors.New("invalid ledger account totals")
+	}
+	balance := row.DebitTotalMinor - row.CreditTotalMinor
+	if row.LedgerClass == string(ClassLiability) {
+		balance = -balance
+	}
+	exponent := int(row.MinorUnits)
+	account := Account{
+		ID: row.ID.String(), Name: row.Name, Type: AccountType(row.Kind), Class: AccountClass(row.LedgerClass),
+		Status: row.Status, Currency: row.CurrencyCode, IncludeInOverview: row.IncludeInOverview,
+		CreatedAt: row.CreatedAt.Time.UTC(), Balance: money.Format(balance, exponent),
+	}
+	if account.Type == "CREDIT_CARD" {
+		card := &CreditCard{}
+		if row.CreditLimitMinor.Valid {
+			limit := money.Format(row.CreditLimitMinor.Int64, exponent)
+			card.Limit = &limit
+		}
+		if row.StatementDay.Valid {
+			card.StatementDay = &row.StatementDay.Int16
+		}
+		if row.DueDay.Valid {
+			card.PaymentDueDay = &row.DueDay.Int16
+		}
+		account.CreditCard = card
+	}
+	return account, nil
+}
+
+func normalizeAccountName(name string) (string, bool) {
+	if !utf8.ValidString(name) {
+		return "", false
+	}
+	for _, r := range name {
+		if !unicode.IsGraphic(r) {
+			return "", false
+		}
+	}
+	name = strings.TrimSpace(norm.NFC.String(name))
+	return name, name != "" && utf8.RuneCountInString(name) <= 60
+}
+
+func validateAccount(input CreateAccount, currency string, exponent int) (repository.AccountInsert, error) {
+	name, valid := normalizeAccountName(input.Name)
+	if !valid {
+		return repository.AccountInsert{}, ValidationError("name")
+	}
+	class := input.Type.class()
+	if class == "" {
+		return repository.AccountInsert{}, ValidationError("type")
+	}
+	opening, err := money.Parse(input.OpeningBalance, exponent)
+	if err != nil {
+		return repository.AccountInsert{}, ValidationError("openingBalance")
+	}
+	account := repository.AccountInsert{
+		Currency: currency, Name: name, Kind: string(input.Type), Class: string(class), Opening: opening,
+		Overview: input.IncludeInOverview == nil || *input.IncludeInOverview,
+	}
+	if input.CreditCard == nil {
+		return account, nil
+	}
+	if input.Type != "CREDIT_CARD" {
+		return repository.AccountInsert{}, ValidationError("creditCard")
+	}
+	card := input.CreditCard
+	if !validCardDay(card.StatementDay) || !validCardDay(card.PaymentDueDay) {
+		return repository.AccountInsert{}, ValidationError("creditCard")
+	}
+	account.Statement, account.Due = card.StatementDay, card.PaymentDueDay
+	if card.Limit != nil {
+		limit, err := money.Parse(*card.Limit, exponent)
+		if err != nil {
+			return repository.AccountInsert{}, ValidationError("creditCard.limit")
+		}
+		account.Limit = &limit
+	}
+	return account, nil
+}
+
+func validCardDay(day *int16) bool { return day == nil || (*day >= 1 && *day <= 28) }
+
+func ValidIdempotencyKey(key string) bool { return idempotencyKey.MatchString(key) }
+
+func (s *Accounts) Create(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateAccount) (Account, error) {
+	if !CanAccessAccounts(space) {
+		return Account{}, ErrAccountNotFound
+	}
+	if !ValidIdempotencyKey(key) {
+		return Account{}, ValidationError("Idempotency-Key")
+	}
+	for {
+		account, err := s.create(ctx, space, key, input)
+		if !errors.Is(err, repository.ErrPurged) {
+			return account, err
+		}
+		if err := ctx.Err(); err != nil {
+			return Account{}, err
+		}
+	}
+}
+
+func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateAccount) (Account, error) {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return Account{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	currency, err := space.LockPersonalOwner(ctx, tx)
+	if err != nil {
+		return Account{}, err
+	}
+	exponent, err := repository.CurrencyExponent(ctx, tx, currency)
+	if err != nil {
+		return Account{}, err
+	}
+	validated, err := validateAccount(input, currency, exponent)
+	if err != nil {
+		return Account{}, err
+	}
+	var limit *string
+	if validated.Limit != nil {
+		formatted := money.Format(*validated.Limit, exponent)
+		limit = &formatted
+	}
+	canonical, err := json.Marshal(struct {
+		SpaceID        string
+		Name           string
+		Type           string
+		OpeningBalance string
+		Overview       bool
+		CreditCard
+	}{
+		SpaceID: space.SpaceID().String(), Name: validated.Name, Type: validated.Kind,
+		OpeningBalance: money.Format(validated.Opening, exponent), Overview: validated.Overview,
+		CreditCard: CreditCard{Limit: limit, StatementDay: validated.Statement, PaymentDueDay: validated.Due},
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	hash := sha256.Sum256(canonical)
+	reservation, id, err := repository.ReserveAccountCreation(ctx, tx, space, key, hash[:])
+	if err != nil {
+		return Account{}, err
+	}
+	replay := id.Valid
+	if !replay {
+		id, err = repository.InsertAccount(ctx, tx, space, validated)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "AM109" {
+				return Account{}, ValidationError("openingBalance")
+			}
+			return Account{}, err
+		}
+		if err := audit.Record(ctx, tx, audit.Event{
+			ActorUserID: space.ActorUserID(), SpaceID: space.SpaceID(), ResourceID: id,
+			Action: audit.ActionFinancialAccountCreated, ResourceType: audit.ResourceFinancialAccount,
+		}); err != nil {
+			return Account{}, err
+		}
+		if err := repository.CompleteAccountCreation(ctx, tx, space, reservation, id); err != nil {
+			return Account{}, err
+		}
+	}
+	account, err := getAccount(ctx, tx, space, id)
+	if err != nil {
+		return Account{}, err
+	}
+	if replay {
+		// The matching request supplies the original values. The scoped row
+		// supplies the creation timestamp and proves the resource still exists.
+		account.Name = validated.Name
+		account.Status = "ACTIVE"
+		account.IncludeInOverview = validated.Overview
+		account.Balance = money.Format(validated.Opening, exponent)
+		if account.Type == "CREDIT_CARD" {
+			account.CreditCard = &CreditCard{Limit: limit, StatementDay: validated.Statement, PaymentDueDay: validated.Due}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Account{}, err
+	}
+	return account, nil
+}

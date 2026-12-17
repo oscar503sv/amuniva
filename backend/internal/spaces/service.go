@@ -100,3 +100,15 @@ func visibleSpace(row repository.Membership) Space {
 		CurrencyCode: row.CurrencyCode, Role: Role(row.Role),
 	}
 }
+
+// LockPersonalOwner revalidates the authorization and keeps the membership stable until the transaction ends.
+func (s AuthorizedSpace) LockPersonalOwner(ctx context.Context, tx pgx.Tx) (string, error) {
+	if s.Kind() != KindPersonal || s.Role() != RoleOwner || !s.SpaceID().Valid || !s.ActorUserID().Valid {
+		return "", ErrSpaceNotFound
+	}
+	currency, err := repository.LockActivePersonalOwner(ctx, tx, s.SpaceID(), s.ActorUserID())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrSpaceNotFound
+	}
+	return currency, err
+}

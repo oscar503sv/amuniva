@@ -35,3 +35,9 @@ func ListActive(ctx context.Context, db DB, userID pgtype.UUID) ([]Membership, e
 	}
 	return memberships, nil
 }
+
+func LockActivePersonalOwner(ctx context.Context, db DB, spaceID, actorID pgtype.UUID) (string, error) {
+	return dbgen.New(db).LockActivePersonalOwner(ctx, dbgen.LockActivePersonalOwnerParams{
+		ID: spaceID, PersonalOwnerUserID: actorID,
+	})
+}
