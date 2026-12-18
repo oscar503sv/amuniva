@@ -749,7 +749,7 @@ export interface paths {
         put?: never;
         /**
          * Crear obligación
-         * @description Calcula vencimientos de la obligación activa para los próximos 90 días a partir de la fecha del perfil. Un reintento con la misma clave devuelve la obligación existente.
+         * @description Materializa la obligación activa entre la fecha de inicio y 366 días hacia atrás, lo que resulte más reciente, y hasta 90 días hacia adelante. Respeta la fecha final y no materializa obligaciones pausadas o archivadas. Un reintento con la misma clave devuelve la obligación existente.
          */
         post: operations["createObligation"];
         delete?: never;
@@ -785,7 +785,7 @@ export interface paths {
         head?: never;
         /**
          * Editar obligación
-         * @description Reemplaza la regla completa si se envía. Conserva vencimientos pasados, pagados y omitidos. Los campos opcionales de referencia, fecha final y antelación admiten null para borrarlos.
+         * @description Reemplaza la regla completa si se envía. Conserva vencimientos pasados, pagados y omitidos. Los campos opcionales de referencia, fecha final y antelación admiten null para borrarlos. Una obligación archivada devuelve 204 si los valores son iguales, incluido null donde ya era null, y 409 ante cualquier cambio efectivo.
          */
         patch: operations["updateObligation"];
         trace?: never;
@@ -802,7 +802,7 @@ export interface paths {
         };
         /**
          * Listar vencimientos
-         * @description Rango inclusivo de hasta 366 días. La consulta materializa el horizonte activo cuando hay intersección. Orden por fecha y UUID con hasta 100 vencimientos por página.
+         * @description Rango inclusivo de hasta 366 días. La consulta materializa obligaciones activas si el rango intersecta la ventana de 366 días atrás a 90 días adelante. Si todas ya están cubiertas, no bloquea obligaciones ni inserta vencimientos. Orden por fecha y UUID con hasta 100 vencimientos por página.
          */
         get: operations["listObligationOccurrences"];
         put?: never;
@@ -852,7 +852,7 @@ export interface paths {
         put?: never;
         /**
          * Vincular un movimiento
-         * @description Vincula un gasto o pago de tarjeta vigente del mismo espacio. Repetir la misma clave y solicitud devuelve 204 sin volver a vincular.
+         * @description Vincula un gasto o pago de tarjeta vigente del mismo espacio, incluso si su cuenta está archivada. La reversión exige reactivar las cuentas archivadas. Repetir la misma clave y solicitud devuelve 204 sin volver a vincular.
          */
         post: operations["linkObligationOccurrence"];
         /**

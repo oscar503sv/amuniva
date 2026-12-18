@@ -209,6 +209,6 @@ Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQ
 
 ## Obligaciones recurrentes (ADR-036)
 
-Los importes esperados y los vencimientos son datos de planificación. Generar, omitir o ajustar un vencimiento conserva intactos movimientos, asientos, partidas y saldos. Vincular un movimiento vigente reutiliza su importe real. Desvincular conserva el movimiento.
+Los importes esperados y los vencimientos son datos de planificación. Generar, omitir o ajustar un vencimiento conserva intactos movimientos, asientos, partidas y saldos. Vincular un movimiento vigente reutiliza su importe real y no exige que su cuenta esté activa. Desvincular conserva el movimiento; revertir un movimiento vinculado exige reactivar las cuentas archivadas (ADR-030).
 
 El pago directo registra un único gasto por la fachada normal del libro mayor y vincula su movimiento al vencimiento en la misma transacción. Los presupuestos atribuyen el gasto a su fecha efectiva y a su categoría vigente. Un fallo de contabilización revierte los cambios de planificación y la reserva de idempotencia.
