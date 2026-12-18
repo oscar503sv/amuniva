@@ -25,9 +25,9 @@ const smtpTimeout = 10 * time.Second
 
 var (
 	// ErrSMTPPermanent identifies an SMTP failure that retrying will not fix.
-	ErrSMTPPermanent = errors.New("permanent smtp email error")
+	ErrSMTPPermanent = fmt.Errorf("permanent smtp email error: %w", ErrPermanent)
 	// ErrSMTPRetryable identifies a temporary SMTP transport or server failure.
-	ErrSMTPRetryable = errors.New("retryable smtp email error")
+	ErrSMTPRetryable = fmt.Errorf("retryable smtp email error: %w", ErrRetryable)
 )
 
 // SMTPSender delivers email to the local Mailpit sandbox without TLS or auth.
@@ -84,11 +84,23 @@ func validLocalSMTPAddr(addr string) bool {
 	if err != nil || number == 0 {
 		return false
 	}
-	if strings.EqualFold(host, "mailpit") || strings.EqualFold(host, "localhost") {
-		return true
+	if isASCII(host) {
+		lowerHost := strings.ToLower(host)
+		if lowerHost == "mailpit" || lowerHost == "localhost" {
+			return true
+		}
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func isASCII(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 func validIdempotencyKey(key string) bool {

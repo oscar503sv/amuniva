@@ -25,7 +25,7 @@ func TestLoadEmailSMTP(t *testing.T) {
 
 	for _, addr := range []string{
 		"mailpit:1025", "MAILPIT:2525", "localhost:1025", "127.0.0.1:1025",
-		"127.0.0.2:1025", "[::1]:1025",
+		"127.0.0.2:1025", "[::1]:1025", "[::ffff:127.0.0.1]:1025",
 	} {
 		values := base()
 		values["SMTP_ADDR"] = addr
@@ -64,7 +64,7 @@ func TestLoadEmailSMTP(t *testing.T) {
 		"mailpit:private-input", "mailpit:1025\r\nX: private-input",
 		"smtp.example.com:1025", "10.0.0.1:1025", "192.168.1.5:1025",
 		"mailpit.evil.test:1025", "127.0.0.1.evil.test:1025", "0.0.0.0:1025",
-		"[::2]:1025", "private-input:1025",
+		"[::2]:1025", "private-input:1025", "localhoſt:1025",
 	} {
 		values := base()
 		values["SMTP_ADDR"] = addr

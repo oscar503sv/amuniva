@@ -79,13 +79,25 @@ func validateSMTPAddr(addr string) error {
 	if err != nil || number == 0 {
 		return invalid
 	}
-	if strings.EqualFold(host, "mailpit") || strings.EqualFold(host, "localhost") {
-		return nil
+	if isASCII(host) {
+		lowerHost := strings.ToLower(host)
+		if lowerHost == "mailpit" || lowerHost == "localhost" {
+			return nil
+		}
 	}
 	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
 		return nil
 	}
 	return invalid
+}
+
+func isASCII(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 func hasHeaderControl(value string) bool {

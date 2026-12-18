@@ -14,7 +14,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
-	"github.com/oscar503sv/amuniva/backend/internal/infra/email/resend"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
 )
 
@@ -102,12 +101,12 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 		return err
 	}
 	if err := h.sender.Send(ctx, message, eventID.String()); err != nil {
-		if errors.Is(err, resend.ErrPermanent) {
+		if email.IsPermanent(err) {
 			h.logger.WarnContext(ctx, "token email dropped", "event_type", event.Type, "event_id", eventID.String(), "reason", "send_permanent")
 			return nil
 		}
 		reason := "send_failed"
-		if errors.Is(err, resend.ErrRetryable) {
+		if email.IsRetryable(err) {
 			reason = "send_retryable"
 		}
 		h.logger.WarnContext(ctx, "token email failed", "event_type", event.Type, "event_id", eventID.String(), "reason", reason)

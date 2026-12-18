@@ -125,10 +125,10 @@ mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
 | `EMAIL_TOKEN_KEY_FILE` | `/run/secrets/email_token_key` | Obligatorio con cualquier driver. Debe contener 32 bytes codificados en hexadecimal. |
 | `WORKER_UID`, `WORKER_GID` | `65532`, `65532` | Identidad sin privilegios del worker. Los secretos montados tienen modo `0444` y son legibles por esa identidad. |
 | `WEB_BASE_URL` | Sin valor | Origen público de los enlaces, sin ruta, consulta ni fragmento. Usa HTTPS en producción. El .env de desarrollo nuevo usa `http://localhost:5173`, igual que `API_ALLOWED_ORIGIN`. |
-| `APP_ENV` | `production` si no está definido en Compose | `development` habilita el driver `smtp` local; cualquier otro valor o su ausencia lo bloquea (fail-closed). `.env.example` local usa `development`. |
+| `APP_ENV` | `production` si no está definido en Compose | `development` habilita el driver `smtp` local; cualquier otro valor o su ausencia lo bloquea (fail-closed). `.env.example` lo deja comentado: descoméntalo solo para el sandbox. |
 | `EMAIL_DRIVER` | `log` | Simula entregas. Usa `resend` para el proveedor real o `smtp` solo en el sandbox local con `APP_ENV=development`. |
 | `EMAIL_FROM` | vacío | Obligatorio para Resend y `smtp`. Usa `Amuniva <no-reply@mail.amuniva.com>` con el dominio verificado. |
-| `SMTP_ADDR` | vacío | `host:puerto` del sandbox SMTP local. Solo se acepta `mailpit` (red interna de Compose), `localhost` o loopback con puerto válido; sin AUTH ni TLS (ADR-031). |
+| `SMTP_ADDR` | vacío | `host:puerto` del sandbox SMTP local. Solo se acepta `mailpit` (red interna de Compose), `localhost` o loopback (incluida `[::ffff:127.0.0.1]`) con puerto válido; sin AUTH ni TLS (ADR-031). |
 | `RESEND_API_KEY_FILE` | `/run/secrets/resend_api_key` | Ruta al secreto de archivo. Con `resend` debe contener una clave y tener como máximo 4096 bytes. |
 
 El inicializador crea `.env.secrets/resend_api_key` vacío con permisos `0444`,
@@ -181,14 +181,15 @@ escribir tokens en los logs:
 task dev:mail:up
 ```
 
-En `.env` local (generado desde `.env.example`) cambia `EMAIL_DRIVER=log` por
-`EMAIL_DRIVER=smtp` y añade `SMTP_ADDR=mailpit:1025`; mantén
-`APP_ENV=development` (añádelo si tu `.env` anterior no lo tiene) y un
-`EMAIL_FROM` válido. Recrea el worker para aplicar
+En `.env` local (generado desde `.env.example`) descomenta
+`APP_ENV=development` y `SMTP_ADDR=mailpit:1025`, cambia `EMAIL_DRIVER=log`
+por `EMAIL_DRIVER=smtp` y usa un `EMAIL_FROM` válido. `.env.example` deja
+`APP_ENV=development` comentado porque su ausencia equivale a `production`;
+descomentarlo es un paso explícito del sandbox. Recrea el worker para aplicar
 los cambios (`docker compose up -d --no-deps --force-recreate worker`). La UI
 queda solo en `http://127.0.0.1:8025` y su API en
 `http://127.0.0.1:8025/api/v1/messages`. El puerto SMTP `1025` no se publica en
-el host: solo es alcanzable como `mailpit:1025` desde la red interna `amuniva`.
+el host: el worker lo alcanza como `mailpit:1025` en la red interna `amuniva`.
 
 El servicio `mailpit` pertenece al perfil `dev`, no arranca con el Compose por
 defecto (tampoco en producción) y no usa volumen de persistencia: al retirarlo
@@ -196,12 +197,23 @@ con `task dev:mail:down` se pierden los mensajes. La UI se publica únicamente e
 loopback; el contenedor corre sin privilegios, con raíz de solo lectura,
 `cap_drop: [ALL]`, `no-new-privileges` y límite de memoria.
 
+Para publicar la UI en loopback, `mailpit` se conecta también a `host_access`,
+igual que la API. En esta versión de Docker/Compose una red `internal` aislada
+no publica puertos en el host. El tradeoff aceptado solo en desarrollo es que
+`mailpit` puede salir a internet por esa red y que el puerto SMTP `1025` es
+alcanzable por IP desde otros contenedores de `host_access`, aunque no esté
+publicado en el host. Alternativas si se requiere aislamiento estricto: cortar
+la salida con un firewall en el host o ejecutar Mailpit fuera de Compose y
+apuntar `SMTP_ADDR=127.0.0.1:1025` (loopback).
+
 El driver `smtp` no usa AUTH ni TLS y el arranque del worker falla si
 `APP_ENV` no es exactamente `development` o si `SMTP_ADDR` no apunta a
-`mailpit`, `localhost` o una dirección de loopback. Compose pasa
-`APP_ENV=production` cuando la variable no está definida, de modo que un
-despliegue sin configuración explícita no puede habilitar el sandbox. El log
-del envío mantiene solo tipo de correo, idioma y clave de idempotencia.
+`mailpit`, `localhost` o una dirección de loopback; se acepta de forma
+intencional la forma IPv4-mapeada `[::ffff:127.0.0.1]:1025`. La comparación de
+host es ASCII estricta. Compose pasa `APP_ENV=production` cuando la variable no
+está definida, de modo que un despliegue sin configuración explícita no puede
+habilitar el sandbox. El log del envío mantiene solo tipo de correo, idioma y
+clave de idempotencia.
 
 ## Base de datos de desarrollo (DB-02)
 

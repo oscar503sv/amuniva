@@ -84,6 +84,12 @@ func TestSend(t *testing.T) {
 			}
 			if err != nil {
 				assertRedacted(t, err)
+				if errors.Is(tc.want, ErrPermanent) && (!email.IsPermanent(err) || email.IsRetryable(err)) {
+					t.Fatal("expected permanent shared classification")
+				}
+				if errors.Is(tc.want, ErrRetryable) && (!email.IsRetryable(err) || email.IsPermanent(err)) {
+					t.Fatal("expected retryable shared classification")
+				}
 				if err.Error() != fmt.Sprintf("%s (HTTP %d)", tc.want, tc.status) {
 					t.Fatal("unexpected Resend error text")
 				}

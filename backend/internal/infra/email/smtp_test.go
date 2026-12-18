@@ -172,10 +172,13 @@ func TestSMTPRejectsHeaderInjection(t *testing.T) {
 		})
 	}
 
-	for _, addr := range []string{"smtp.example.com:25", "10.0.0.2:1025", "mailpit:0", "mailpit", ""} {
+	for _, addr := range []string{"smtp.example.com:25", "10.0.0.2:1025", "mailpit:0", "mailpit", "", "localhoſt:1025"} {
 		if _, err := NewSMTPSender(addr, smtpFixtureFrom, slog.Default()); err == nil {
 			t.Fatalf("accepted non-local SMTP address %q", addr)
 		}
+	}
+	if _, err := NewSMTPSender("[::ffff:127.0.0.1]:1025", smtpFixtureFrom, slog.Default()); err != nil {
+		t.Fatalf("rejected IPv4-mapped loopback SMTP address: %v", err)
 	}
 }
 
@@ -386,6 +389,13 @@ func TestSMTPServerErrorsRedacted(t *testing.T) {
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("unexpected SMTP error class: %v", err)
 			}
+			if errors.Is(tc.wantErr, ErrSMTPPermanent) {
+				if !IsPermanent(err) || IsRetryable(err) {
+					t.Fatal("expected permanent SMTP error classification")
+				}
+			} else if !IsRetryable(err) || IsPermanent(err) {
+				t.Fatal("expected retryable SMTP error classification")
+			}
 			for _, private := range []string{recipient, smtpFixtureToken, smtpFixtureEvent} {
 				if strings.Contains(err.Error(), private) {
 					t.Fatal("SMTP error leaked private data")
@@ -411,5 +421,48 @@ func TestSMTPServerErrorsRedacted(t *testing.T) {
 	cancel()
 	if err := sender.Send(canceled, smtpFixtureMessage(t), smtpFixtureEvent); !errors.Is(err, context.Canceled) {
 		t.Fatal("expected canceled context error")
+	}
+	expired, cancelExpired := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	err = sender.Send(expired, smtpFixtureMessage(t), smtpFixtureEvent)
+	if !errors.Is(err, ErrSMTPRetryable) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected retryable deadline error, got %v", err)
+	}
+}
+
+func TestSMTPSendRespectsContextDeadline(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = io.Copy(io.Discard, conn)
+	}()
+	sender, err := NewSMTPSender(listener.Addr().String(), smtpFixtureFrom, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err = sender.Send(ctx, smtpFixtureMessage(t), smtpFixtureEvent)
+	if !errors.Is(err, ErrSMTPRetryable) {
+		t.Fatalf("expected retryable error when deadline expires, got %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("Send ignored the context deadline: took %s", elapsed)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow SMTP connection was not closed")
 	}
 }
