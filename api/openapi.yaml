@@ -2077,7 +2077,7 @@ paths:
       operationId: listReminders
       summary: Listar recordatorios activos
       description: >-
-        Devuelve los vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía y `count` en 0.
+        Devuelve hasta 50 vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. `count` informa del total real y `truncated` indica si la lista quedó limitada a 50 elementos. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía con `count` en 0 y `truncated` en `false`.
       security:
         - sessionCookie: []
       responses:
@@ -2113,7 +2113,7 @@ paths:
       operationId: dismissReminder
       summary: Descartar un recordatorio
       description: >-
-        Marca el recordatorio del vencimiento como descartado de forma idempotente. El vencimiento no vuelve a aparecer salvo que se regenere. No requiere clave de idempotencia.
+        Marca el recordatorio del vencimiento como descartado de forma idempotente. El descarte es terminal mientras la ocurrencia siga pendiente; una reversión que la reabre lo reinicia. Solo acepta una ocurrencia pendiente de una obligación activa con recordatorio habilitado y preferencia global activa; en caso contrario devuelve 404. No requiere clave de idempotencia.
       security:
         - sessionCookie: []
       parameters:
@@ -2137,8 +2137,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -2152,7 +2150,7 @@ paths:
       operationId: snoozeReminder
       summary: Posponer un recordatorio
       description: >-
-        Pospone el recordatorio hasta hoy más `days` días en la zona horaria del perfil. `days` admite de 1 a 7 y la fecha resultante no puede superar `dueDate`. Repetir la misma solicitud el mismo día deja el mismo estado. No requiere clave de idempotencia.
+        Pospone el recordatorio hasta hoy más `days` días en la zona horaria del perfil. `days` admite de 1 a 7 y la fecha resultante no puede superar `dueDate`. Repetir la misma solicitud el mismo día deja el mismo estado. Solo acepta una ocurrencia pendiente de una obligación activa con recordatorio habilitado y preferencia global activa; en caso contrario devuelve 404. No requiere clave de idempotencia.
       security:
         - sessionCookie: []
       parameters:
@@ -2182,8 +2180,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '500':
@@ -2820,15 +2816,20 @@ components:
     ReminderList:
       type: object
       additionalProperties: false
-      required: [reminders, count]
+      required: [reminders, count, truncated]
       properties:
         reminders:
           type: array
+          maxItems: 50
           items:
             $ref: '#/components/schemas/Reminder'
         count:
           type: integer
           minimum: 0
+          description: Total real de recordatorios activos, aunque la lista se limite a 50.
+        truncated:
+          type: boolean
+          description: Verdadero cuando `count` supera la cantidad de elementos devueltos.
     SnoozeReminderRequest:
       type: object
       additionalProperties: false

@@ -929,7 +929,7 @@ export interface paths {
         };
         /**
          * Listar recordatorios activos
-         * @description Devuelve los vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía y `count` en 0.
+         * @description Devuelve hasta 50 vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. `count` informa del total real y `truncated` indica si la lista quedó limitada a 50 elementos. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía con `count` en 0 y `truncated` en `false`.
          */
         get: operations["listReminders"];
         put?: never;
@@ -955,7 +955,7 @@ export interface paths {
         put?: never;
         /**
          * Descartar un recordatorio
-         * @description Marca el recordatorio del vencimiento como descartado de forma idempotente. El vencimiento no vuelve a aparecer salvo que se regenere. No requiere clave de idempotencia.
+         * @description Marca el recordatorio del vencimiento como descartado de forma idempotente. El descarte es terminal mientras la ocurrencia siga pendiente; una reversión que la reabre lo reinicia. Solo acepta una ocurrencia pendiente de una obligación activa con recordatorio habilitado y preferencia global activa; en caso contrario devuelve 404. No requiere clave de idempotencia.
          */
         post: operations["dismissReminder"];
         delete?: never;
@@ -979,7 +979,7 @@ export interface paths {
         put?: never;
         /**
          * Posponer un recordatorio
-         * @description Pospone el recordatorio hasta hoy más `days` días en la zona horaria del perfil. `days` admite de 1 a 7 y la fecha resultante no puede superar `dueDate`. Repetir la misma solicitud el mismo día deja el mismo estado. No requiere clave de idempotencia.
+         * @description Pospone el recordatorio hasta hoy más `days` días en la zona horaria del perfil. `days` admite de 1 a 7 y la fecha resultante no puede superar `dueDate`. Repetir la misma solicitud el mismo día deja el mismo estado. Solo acepta una ocurrencia pendiente de una obligación activa con recordatorio habilitado y preferencia global activa; en caso contrario devuelve 404. No requiere clave de idempotencia.
          */
         post: operations["snoozeReminder"];
         delete?: never;
@@ -1089,7 +1089,10 @@ export interface components {
         };
         ReminderList: {
             reminders: components["schemas"]["Reminder"][];
+            /** @description Total real de recordatorios activos, aunque la lista se limite a 50. */
             count: number;
+            /** @description Verdadero cuando `count` supera la cantidad de elementos devueltos. */
+            truncated: boolean;
         };
         SnoozeReminderRequest: {
             /** @description Días a partir de hoy; la fecha objetivo no puede superar `dueDate`. */
@@ -3890,7 +3893,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3935,7 +3937,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
