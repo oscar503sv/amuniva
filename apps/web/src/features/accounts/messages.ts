@@ -11,6 +11,16 @@ export const accountMessages = {
     accountName: "Nombre",
     accountType: "Tipo de cuenta",
     openingBalance: "Saldo inicial (USD)",
+    openingMovementsHelp:
+      "Esta cuenta tiene movimientos. Ya no puedes corregir su saldo inicial. La conciliación estará disponible más adelante.",
+    openingArchivedHelp:
+      "Reactiva la cuenta para corregir el saldo inicial si aún no tiene movimientos.",
+    openingCorrectionConflict:
+      "No se pudo corregir el saldo inicial. Comprueba si la cuenta tiene movimientos, está archivada o ya tiene ese saldo.",
+    accountRequestConflict:
+      "Este intento de guardado ya se usó con otros datos. Vuelve a guardar.",
+    openingCorrectionPartial:
+      "Se corrigió el saldo inicial. Los demás cambios siguen pendientes.",
     balance: "Saldo",
     creditLimit: "Límite (USD)",
     available: "Crédito disponible",
@@ -48,6 +58,16 @@ export const accountMessages = {
     accountName: "Name",
     accountType: "Account type",
     openingBalance: "Opening balance (USD)",
+    openingMovementsHelp:
+      "This account has movements. You can no longer correct its opening balance. Reconciliation will be available later.",
+    openingArchivedHelp:
+      "Reactivate the account to correct its opening balance if it still has no movements.",
+    openingCorrectionConflict:
+      "The opening balance could not be corrected. Check whether the account has movements, is archived, or already has that balance.",
+    accountRequestConflict:
+      "This save attempt was already used with different details. Save again.",
+    openingCorrectionPartial:
+      "The opening balance was corrected. The other changes still need to be saved.",
     balance: "Balance",
     creditLimit: "Limit (USD)",
     available: "Available credit",

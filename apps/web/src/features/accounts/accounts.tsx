@@ -219,6 +219,9 @@ function AccountDetail({
   const saving = useRef(false);
   const retryWait = useRetryWait();
   const editWait = useRetryWait();
+  const correctionAttempt = useRef<
+    { fingerprint: string; key: string } | undefined
+  >(undefined);
   const mutation = useMutation({
     mutationFn: async (archive: boolean) =>
       unwrap(
@@ -364,6 +367,7 @@ function AccountDetail({
             <AccountForm
               submittingRef={saving}
               retryWait={editWait}
+              attempt={correctionAttempt}
               account={account}
               spaceId={spaceId}
               onSaved={() => {

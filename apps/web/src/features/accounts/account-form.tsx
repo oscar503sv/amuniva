@@ -50,18 +50,54 @@ export function AccountForm({
     undefined,
   );
   const attempt = savedAttempt ?? localAttempt;
+  const [appliedOpening, setAppliedOpening] = useState<string>();
+  const openingEditable = account?.openingBalanceEditable === true;
   const mutation = useMutation({
     mutationFn: async (input: {
       create: ApiSchemas["CreateAccountRequest"];
       patch: ApiSchemas["PatchAccountRequest"];
+      correction?: string;
     }) => {
-      if (account)
-        return unwrap(
-          await apiClient.PATCH(accountPath, {
-            params: { path: { spaceId, accountId: account.id } },
-            body: input.patch,
-          }),
-        );
+      if (account) {
+        const path = { spaceId, accountId: account.id };
+        if (input.correction !== undefined) {
+          const fingerprint = JSON.stringify([
+            spaceId,
+            account.id,
+            usdMinor(input.correction).toString(),
+          ]);
+          if (attempt.current?.fingerprint !== fingerprint) {
+            attempt.current = { fingerprint, key: crypto.randomUUID() };
+          }
+          await unwrap(
+            await apiClient.POST(`${accountPath}/opening-balance-correction`, {
+              params: {
+                path,
+                header: { "Idempotency-Key": attempt.current.key },
+              },
+              body: { openingBalance: input.correction },
+            }),
+          );
+          setAppliedOpening(input.correction);
+          attempt.current = undefined;
+        }
+        if (Object.keys(input.patch).length) {
+          try {
+            await unwrap(
+              await apiClient.PATCH(accountPath, {
+                params: { path },
+                body: input.patch,
+              }),
+            );
+          } catch (error) {
+            if (input.correction !== undefined) {
+              void client.invalidateQueries({ queryKey: ["finance", spaceId] });
+            }
+            throw error;
+          }
+        }
+        return;
+      }
       const fingerprint = JSON.stringify(input.create);
       if (attempt.current?.fingerprint !== fingerprint) {
         attempt.current = { fingerprint, key: crypto.randomUUID() };
@@ -82,7 +118,11 @@ export function AccountForm({
     },
     onError: (error) => {
       retryWait.block(error);
-      if (error instanceof ApiError) setFields(error.details.fields ?? []);
+      if (error instanceof ApiError) {
+        setFields(error.details.fields ?? []);
+        if (error.code === "IDEMPOTENCY_KEY_REUSED")
+          attempt.current = undefined;
+      }
     },
   });
 
@@ -102,7 +142,7 @@ export function AccountForm({
     const invalid: string[] = [];
     if (!name || [...name].length > 60 || /[\p{C}\p{Zl}\p{Zp}]/u.test(name))
       invalid.push("name");
-    if (!account && !validAmount(openingBalance))
+    if ((!account || openingEditable) && !validAmount(openingBalance))
       invalid.push("openingBalance");
     if (limit && !validAmount(limit)) invalid.push("creditLimit");
     for (const [key, day] of [
@@ -118,6 +158,36 @@ export function AccountForm({
     }
     const includeInOverview = data.has("includeInOverview");
     const card = type === "CREDIT_CARD";
+    const patch: ApiSchemas["PatchAccountRequest"] = {};
+    if (account) {
+      if (name !== account.name) patch.name = name;
+      if (includeInOverview !== account.includeInOverview) {
+        patch.includeInOverview = includeInOverview;
+      }
+      if (card) {
+        const previousLimit = account.creditCard?.limit ?? null;
+        if (
+          limit
+            ? previousLimit === null ||
+              usdMinor(previousLimit) !== usdMinor(limit)
+            : previousLimit !== null
+        ) {
+          patch.creditLimit = limit || null;
+        }
+        if (statement !== String(account.creditCard?.statementDay ?? "")) {
+          patch.statementDay = statement ? Number(statement) : null;
+        }
+        if (due !== String(account.creditCard?.paymentDueDay ?? "")) {
+          patch.dueDay = due ? Number(due) : null;
+        }
+      }
+    }
+    const correction =
+      account &&
+      openingEditable &&
+      usdMinor(openingBalance) !== usdMinor(appliedOpening ?? account.balance)
+        ? openingBalance
+        : undefined;
     submittingRef.current = true;
     try {
       await mutation.mutateAsync(
@@ -135,15 +205,8 @@ export function AccountForm({
               },
             }),
           },
-          patch: {
-            name,
-            includeInOverview,
-            ...(card && {
-              creditLimit: limit || null,
-              statementDay: statement ? Number(statement) : null,
-              dueDay: due ? Number(due) : null,
-            }),
-          },
+          patch,
+          correction,
         },
         { onSuccess: onSaved },
       );
@@ -160,6 +223,17 @@ export function AccountForm({
       : undefined;
   }
 
+  function saveError() {
+    if (!mutation.isError || retryWait.wait) return undefined;
+    const code =
+      mutation.error instanceof ApiError ? mutation.error.code : undefined;
+    if (code === "OPENING_BALANCE_NOT_EDITABLE")
+      return t.openingCorrectionConflict;
+    if (code === "IDEMPOTENCY_KEY_REUSED") return t.accountRequestConflict;
+    if (appliedOpening !== undefined) return t.openingCorrectionPartial;
+    return fields.length ? t.invalidInput : t.genericError;
+  }
+
   return (
     <form
       className="finance-form"
@@ -174,35 +248,43 @@ export function AccountForm({
         error={fieldError("name")}
       />
       {!account && (
-        <>
-          <label>
-            {t.accountType}
-            <Select
-              name="type"
-              value={type}
-              aria-invalid={!!fieldError("type")}
-              onChange={(event) => {
-                const selected = accountTypes.find(
-                  (option) => option === event.target.value,
-                );
-                if (selected) setType(selected);
-              }}
-            >
-              {accountTypes.map((option) => (
-                <option value={option} key={option}>
-                  {t[option]}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <Field
-            name="openingBalance"
-            required
-            inputMode="decimal"
-            label={t.openingBalance}
-            error={fieldError("openingBalance")}
-          />
-        </>
+        <label>
+          {t.accountType}
+          <Select
+            name="type"
+            value={type}
+            aria-invalid={!!fieldError("type")}
+            onChange={(event) => {
+              const selected = accountTypes.find(
+                (option) => option === event.target.value,
+              );
+              if (selected) setType(selected);
+            }}
+          >
+            {accountTypes.map((option) => (
+              <option value={option} key={option}>
+                {t[option]}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
+      {(!account || openingEditable) && (
+        <Field
+          name="openingBalance"
+          required
+          inputMode="decimal"
+          label={t.openingBalance}
+          defaultValue={account?.balance}
+          error={fieldError("openingBalance")}
+        />
+      )}
+      {account && !openingEditable && (
+        <p>
+          {account.status === "ARCHIVED"
+            ? t.openingArchivedHelp
+            : t.openingMovementsHelp}
+        </p>
       )}
       {type === "CREDIT_CARD" && (
         <>
@@ -237,13 +319,7 @@ export function AccountForm({
         />
         {t.includeOverview}
       </label>
-      <Alert>
-        {mutation.isError && !retryWait.wait
-          ? fields.length
-            ? t.invalidInput
-            : t.genericError
-          : undefined}
-      </Alert>
+      <Alert>{saveError()}</Alert>
       <RetryWait wait={retryWait.wait} />
       <Button
         type="submit"
