@@ -46,6 +46,7 @@ type observedDB struct {
 	verifyEmail      string
 	verifyRecent     int32
 	verifyCooling    bool
+	verifyLockError  bool
 }
 
 var fixtureUser = pgtype.UUID{Bytes: [16]byte{1}, Valid: true}
@@ -116,8 +117,16 @@ func (db *observedDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 		case strings.Contains(sql, "INSERT INTO amuniva.auth_events"):
 			db.statements = append(db.statements, args[1].(string))
 		case strings.Contains(sql, "FROM amuniva.users") && strings.Contains(sql, "email_verified_at IS NULL"):
-			db.statements = append(db.statements, "lock-unverified")
-			db.verifyEmail = args[0].(string)
+			byEmail := strings.Contains(sql, "email = $1")
+			if byEmail {
+				db.statements = append(db.statements, "lock-unverified")
+				db.verifyEmail = args[0].(string)
+			} else {
+				db.statements = append(db.statements, "lock-unverified-id")
+			}
+			if db.verifyLockError {
+				return &pgconn.PgError{Code: "55P03"}
+			}
 			if !db.verifyAccount {
 				return pgx.ErrNoRows
 			}

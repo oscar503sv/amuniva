@@ -165,7 +165,12 @@ SELECT id FROM amuniva.users WHERE email = $1 AND status = 'ACTIVE';
 -- name: LockUnverifiedActiveAccountByEmail :one
 SELECT id FROM amuniva.users
 WHERE email = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
-FOR NO KEY UPDATE;
+FOR NO KEY UPDATE SKIP LOCKED;
+
+-- name: LockUnverifiedActiveAccountByID :one
+SELECT id FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
+FOR NO KEY UPDATE SKIP LOCKED;
 
 -- name: EmailVerificationRequestState :one
 SELECT count(*) FILTER (WHERE created_at > statement_timestamp() - interval '1 hour')::integer AS recent_count,

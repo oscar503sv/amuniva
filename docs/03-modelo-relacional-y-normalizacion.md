@@ -289,8 +289,7 @@ de 00010. Se retiran las funciones y los índices nuevos. Se conservan los
 tokens y sus metadatos para mantener la asociación con los eventos al
 reaplicar la migración. La reversión no recupera tokens purgados.
 
-`00020_email_verification_resend.sql` (nota: numerada 00020 porque otra rama en
-paralelo usa 00019; renumerar si esa rama aterriza antes) añade a `app_runtime`
+`00020_email_verification_resend.sql` añade a `app_runtime`
 solo `SELECT` sobre `(event_type, aggregate_type, aggregate_public_id,
 created_at)` de `outbox_events` para aplicar el enfriamiento por cuenta antes
 de encolar. El índice parcial `(aggregate_public_id, created_at)` donde

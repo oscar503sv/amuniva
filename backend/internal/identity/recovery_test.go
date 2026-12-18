@@ -13,12 +13,14 @@ func TestRequestVerificationByEmailModesAndFloor(t *testing.T) {
 	const work = 70 * time.Millisecond
 	start := time.Unix(2000, 0)
 	for _, tc := range []struct {
-		name     string
-		account  bool
-		recent   int32
-		cooling  bool
-		want     []string
-		emailArg string
+		name      string
+		account   bool
+		recent    int32
+		cooling   bool
+		lockError bool
+		rollback  bool
+		want      []string
+		emailArg  string
 	}{
 		{
 			name: "unknown or ineligible", emailArg: "user@example.test",
@@ -36,9 +38,13 @@ func TestRequestVerificationByEmailModesAndFloor(t *testing.T) {
 			name: "hourly cap skips enqueue", account: true, recent: 3, emailArg: "user@example.test",
 			want: []string{"begin", "lock-unverified", "verification-state"},
 		},
+		{
+			name: "lock unavailable is ineligible", lockError: true, emailArg: "user@example.test",
+			want: []string{"begin", "lock-unverified"}, rollback: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := &observedDB{t: t, verifyAccount: tc.account, verifyRecent: tc.recent, verifyCooling: tc.cooling}
+			db := &observedDB{t: t, verifyAccount: tc.account, verifyRecent: tc.recent, verifyCooling: tc.cooling, verifyLockError: tc.lockError}
 			service := New(db, floor)
 			now := start
 			calls := 0
@@ -57,7 +63,11 @@ func TestRequestVerificationByEmailModesAndFloor(t *testing.T) {
 			if err := service.RequestVerificationByEmail(t.Context(), " User@Example.TEST "); err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(db.statements, tc.want) || db.finalized != "commit" {
+			finalized := "commit"
+			if tc.rollback {
+				finalized = "rollback"
+			}
+			if !slices.Equal(db.statements, tc.want) || db.finalized != finalized {
 				t.Fatalf("statements: %v, finalized: %s", db.statements, db.finalized)
 			}
 			if db.verifyEmail != tc.emailArg {

@@ -1,8 +1,6 @@
 -- +goose Up
 -- AMU-116: reenvío público de verificación con enfriamiento por cuenta y un
--- único enlace activo. Nota de coordinación: esta rama usa 00020 porque otra
--- rama en paralelo reserva 00019; si esa rama aterriza antes, renumerar antes
--- de integrar para conservar el orden de goose.
+-- único enlace activo.
 SET lock_timeout = '5s';
 
 -- La API solo necesita metadatos del outbox para aplicar el enfriamiento por

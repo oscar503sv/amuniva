@@ -298,11 +298,13 @@ paths:
       description: |
         No requiere sesión. Devuelve 202 sin cuerpo para todo correo válido,
         exista o no una cuenta activa y verificada. Solo encola un correo si la
-        cuenta está activa y pendiente de verificación; la respuesta es idéntica
-        y respeta el tiempo mínimo configurado. Aplica un enfriamiento por
-        cuenta de 60 segundos y un máximo de tres solicitudes por hora (incluido
-        el registro); si se supera, responde 202 sin encolar. Cuota por IP y
-        cuota global por instancia (`API_EMAIL_VERIFICATION_GLOBAL_LIMIT`).
+        cuenta está activa, pendiente de verificación y se obtiene su bloqueo
+        con `SKIP LOCKED`; si otra operación mantiene la fila bloqueada se trata
+        como cuenta no elegible. La respuesta es idéntica y respeta el tiempo
+        mínimo configurado. Aplica un enfriamiento por cuenta de 60 segundos y
+        un máximo de tres solicitudes por hora (incluido el registro); si se
+        supera, responde 202 sin encolar. Cuota por IP y cuota global por
+        instancia (`API_EMAIL_VERIFICATION_GLOBAL_LIMIT`).
       security: []
       parameters:
         - $ref: '#/components/parameters/OriginHeader'

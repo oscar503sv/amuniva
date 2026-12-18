@@ -472,7 +472,7 @@ func (q *Queries) LockPasswordHashForLogin(ctx context.Context, userID pgtype.UU
 const lockUnverifiedActiveAccountByEmail = `-- name: LockUnverifiedActiveAccountByEmail :one
 SELECT id FROM amuniva.users
 WHERE email = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
-FOR NO KEY UPDATE
+FOR NO KEY UPDATE SKIP LOCKED
 `
 
 func (q *Queries) LockUnverifiedActiveAccountByEmail(ctx context.Context, email string) (pgtype.UUID, error) {
@@ -480,6 +480,19 @@ func (q *Queries) LockUnverifiedActiveAccountByEmail(ctx context.Context, email 
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockUnverifiedActiveAccountByID = `-- name: LockUnverifiedActiveAccountByID :one
+SELECT id FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
+FOR NO KEY UPDATE SKIP LOCKED
+`
+
+func (q *Queries) LockUnverifiedActiveAccountByID(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUnverifiedActiveAccountByID, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const lockUserForLogin = `-- name: LockUserForLogin :one

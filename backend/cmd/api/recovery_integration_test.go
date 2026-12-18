@@ -508,3 +508,71 @@ func requestEmailVerification(handler http.Handler, email string) *httptest.Resp
 	handler.ServeHTTP(w, r)
 	return w
 }
+
+func TestEmailVerificationSkipsLockedAccount(t *testing.T) {
+	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
+	owner := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
+	ctx := t.Context()
+	const origin = "https://amuniva.example.test"
+	handler := newServer(config.API{AllowedOrigin: origin, MaxBodyBytes: 1 << 20, RegisterMinDuration: 50 * time.Millisecond,
+		PasswordResetGlobalLimit: 100, EmailVerificationGlobalLimit: 100}, slog.New(slog.DiscardHandler), runtime).Handler
+	service := identity.New(runtime, 0)
+	var suffix [12]byte
+	rand.Read(suffix[:])
+	email := fmt.Sprintf("locked-verification-%x@example.test", suffix)
+	const password = "fixture-long-password"
+	if err := service.Register(ctx, email, password); err != nil {
+		t.Fatal(err)
+	}
+	session, err := service.Login(ctx, email, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userID string
+	if err := owner.QueryRow(ctx, `SELECT id::text FROM amuniva.users WHERE email=$1`, email).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	count := func(query string) int {
+		t.Helper()
+		var n int
+		if err := owner.QueryRow(ctx, query, userID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const outboxCount = `SELECT count(*) FROM amuniva.outbox_events
+		WHERE aggregate_type='user' AND aggregate_public_id=$1
+		  AND event_type='identity.email_verification.requested'`
+	const issuedCount = `SELECT count(*) FROM amuniva.user_tokens WHERE user_id=$1 AND purpose='EMAIL_VERIFY'`
+	const eventCount = `SELECT count(*) FROM amuniva.auth_events WHERE user_id=$1 AND event_type='EMAIL_VERIFICATION_REQUESTED'`
+	outboxBefore, issuedBefore, eventsBefore := count(outboxCount), count(issuedCount), count(eventCount)
+
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var locked string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM amuniva.users WHERE id=$1 FOR NO KEY UPDATE`, userID).Scan(&locked); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	w := requestEmailVerification(handler, email)
+	if elapsed := time.Since(start); w.Code != 202 || elapsed >= time.Second {
+		t.Fatalf("public request with locked account: status %d in %s", w.Code, elapsed)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-verification/resend", strings.NewReader("{}"))
+	r.Header.Set("Origin", origin)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Cookie", "__Host-amuniva_session="+session.Token)
+	w = httptest.NewRecorder()
+	start = time.Now()
+	handler.ServeHTTP(w, r)
+	if elapsed := time.Since(start); w.Code != 202 || elapsed >= time.Second {
+		t.Fatalf("authenticated resend with locked account: status %d in %s", w.Code, elapsed)
+	}
+	if count(outboxCount) != outboxBefore || count(issuedCount) != issuedBefore || count(eventCount) != eventsBefore {
+		t.Fatal("locked account enqueued verification or created tokens")
+	}
+}

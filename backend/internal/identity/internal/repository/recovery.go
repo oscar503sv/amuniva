@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
@@ -44,21 +45,35 @@ func (tx Tx) enqueueVerification(ctx context.Context, id pgtype.UUID) error {
 	return tx.Event(ctx, id, "EMAIL_VERIFICATION_REQUESTED")
 }
 
+func lockUnavailable(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "55P03"
+}
+
 func RequestVerification(ctx context.Context, db DB, id pgtype.UUID, session int64) error {
-	return InTx(ctx, db, func(tx Tx) error {
-		if err := tx.LockActiveSessionUser(ctx, session, id); err != nil {
+	err := InTx(ctx, db, func(tx Tx) error {
+		account, err := tx.queries.LockUnverifiedActiveAccountByID(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
-		verified, err := tx.queries.IsEmailVerified(ctx, id)
-		if err != nil || verified {
+		if _, err := tx.queries.LockCurrentUserSession(ctx, dbgen.LockCurrentUserSessionParams{
+			ID: session, UserID: account,
+		}); err != nil {
 			return err
 		}
-		return tx.enqueueVerification(ctx, id)
+		return tx.enqueueVerification(ctx, account)
 	})
+	if lockUnavailable(err) {
+		return nil
+	}
+	return err
 }
 
 func RequestVerificationByEmail(ctx context.Context, db DB, email string) error {
-	return InTx(ctx, db, func(tx Tx) error {
+	err := InTx(ctx, db, func(tx Tx) error {
 		id, err := tx.queries.LockUnverifiedActiveAccountByEmail(ctx, email)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -68,6 +83,10 @@ func RequestVerificationByEmail(ctx context.Context, db DB, email string) error 
 		}
 		return tx.enqueueVerification(ctx, id)
 	})
+	if lockUnavailable(err) {
+		return nil
+	}
+	return err
 }
 
 func RequestPasswordReset(ctx context.Context, db DB, email string) error {

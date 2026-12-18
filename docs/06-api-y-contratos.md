@@ -85,8 +85,8 @@ valores que no sean strings. Incluso los errores llevan `Cache-Control: no-store
 
 | Ruta bajo `/api/v1/auth` | Cuerpo | Respuesta |
 |---|---|---|
-| `/email-verification/request` | `{"email":"persona@example.test"}` | 202 sin cuerpo para todo correo válido, exista o no una cuenta activa y verificada, con tiempo mínimo constante. Solo encola si la cuenta está activa y sin verificar. |
-| `/email-verification/resend` | `{}` | 202 sin cuerpo con sesión válida. Si ya está verificado o dentro del enfriamiento por cuenta, no encola otro correo. |
+| `/email-verification/request` | `{"email":"persona@example.test"}` | 202 sin cuerpo para todo correo válido, exista o no una cuenta activa y verificada, con tiempo mínimo constante. Solo encola si la cuenta está activa, sin verificar y con el bloqueo de cuenta obtenido (`SKIP LOCKED`); una fila bloqueada se trata como no elegible. |
+| `/email-verification/resend` | `{}` | 202 sin cuerpo con sesión válida. Si ya está verificado, la cuenta está bloqueada por otra operación o está dentro del enfriamiento por cuenta, no encola otro correo. |
 | `/email-verification/confirm` | `{"token":"…"}` | 204 tras verificar el correo. |
 | `/password-reset/request` | `{"email":"persona@example.test"}` | 202 sin cuerpo para todo correo válido, exista o no una cuenta activa. |
 | `/password-reset/confirm` | `{"token":"…","newPassword":"…"}` | 204 tras cambiar la contraseña y revocar todas las sesiones. Borra la cookie de sesión si llegó una. |

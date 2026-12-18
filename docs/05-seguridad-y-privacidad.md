@@ -87,6 +87,15 @@ primera). Superar el enfriamiento responde igual sin encolar. La ruta autenticad
 `/email-verification/resend` comparte el mismo enfriamiento. Los eventos de
 verificación encolados registran `EMAIL_VERIFICATION_REQUESTED` en `auth_events`.
 
+El bloqueo de la cuenta usa `FOR NO KEY UPDATE SKIP LOCKED` tanto para la
+solicitud pública como para el reenvío autenticado. Si un login u otra operación
+mantiene la fila de `users` bloqueada, la solicitud no espera hasta el
+`lock_timeout`: se trata exactamente como una cuenta no elegible (202 sin
+encolar, mismo suelo de tiempo y sin logs distintivos). Cualquier error de
+bloqueo `55P03` en esta ruta también se absorbe como no-op; solo la transacción
+que obtiene el bloqueo puede encolar el evento y conservar el invariante del
+enfriamiento.
+
 La solicitud de recuperación comparte el tiempo mínimo configurado de registro
 y devuelve la misma respuesta vacía para cuentas activas, inactivas y desconocidas.
 Cada ruta aplica 20 solicitudes por IP en 15 minutos. El reenvío añade la misma

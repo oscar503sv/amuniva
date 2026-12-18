@@ -39,6 +39,7 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 	service := identity.New(pool, 250*time.Millisecond)
 	Register(mux, service, logger, Options{RegisterGlobalLimit: 100})
 	RegisterProfile(mux, service, logger, "")
+	RegisterRecovery(mux, service, logger, "", 100, 100, nil)
 	handler := httpx.Handler(mux, logger, 1<<20)
 
 	var random [8]byte
@@ -159,6 +160,22 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 			t.Fatal("personal data or request body material appeared in profile logs")
 		}
 	}
+	const verificationPath = "/api/v1/auth/email-verification/request"
+	const recoveryIP = "203.0.113.77"
+	verificationBody := fmt.Sprintf(`{"email":%q}`, email)
+	req := httptest.NewRequest(http.MethodPost, verificationPath, strings.NewReader(verificationBody))
+	req.RemoteAddr = recoveryIP + ":43210"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("X-Request-ID", "verification-log-marker")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusAccepted || w.Body.Len() != 0 {
+		t.Fatalf("verification request returned %d", w.Code)
+	}
+	if !strings.Contains(logs.String(), verificationPath) {
+		t.Fatal("expected verification access log")
+	}
 	w = sessionRequest(handler, http.MethodPost, "/api/v1/auth/logout", true, cookie)
 	if w.Code != 204 || w.Header().Get("Set-Cookie") != clearingCookie {
 		t.Fatalf("logout failed: %d", w.Code)
@@ -167,7 +184,7 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 	if w.Code != 401 || w.Header().Get("Set-Cookie") != clearingCookie {
 		t.Fatalf("logged-out cookie could be replayed: %d", w.Code)
 	}
-	for _, marker := range append(markers, email, password, wrong, "shortmark") {
+	for _, marker := range append(markers, email, password, wrong, "shortmark", recoveryIP, verificationBody) {
 		if marker == "" || strings.Contains(logs.String(), marker) {
 			t.Fatal("a credential marker was empty or appeared in an authentication log")
 		}
