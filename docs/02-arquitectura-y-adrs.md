@@ -180,7 +180,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 
 ## ADR-035 — Corrección del saldo inicial (AMUNI-135)
 
-**Estado:** Propuesto.
+**Estado:** Aprobado 2026-12-18.
 
 - El titular activo del espacio personal puede corregir el saldo inicial de una cuenta activa hasta que tenga un movimiento visible, incluso si ese movimiento se revierte. La búsqueda incluye ambos lados de transferencias y pagos de tarjeta.
 - La corrección usa un POST contable dedicado con idempotencia. El PATCH de cuenta conserva su función de editar metadatos. El replay devuelve la cuenta actual y no añade otro asiento ni evento. El hash incluye espacio, cuenta e importe normalizado.
@@ -226,6 +226,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 032 | Edición auditada de categoría y descripción de movimientos confirmados | Aprobado 2026-12-18 por el usuario |
 | 033 | Proxy Caddy con SPA y API en el mismo origen, CSP restrictiva, HSTS, IP de cliente desde proxies de confianza y despliegue con Coolify; staging aprobado 2026-12-18 | Aprobado 2026-12-18 para la parte local y staging; Propuesto para validación en Coolify real |
 | 034 | Presupuestos mensuales, asignaciones por categoría y gasto neto del mes del original | Aprobado 2026-12-18 por el usuario |
+| 035 | Corrección auditada del saldo inicial de cuentas activas sin movimientos | Aprobado 2026-12-18 |
 
 ## Herramientas Go (fijadas en DB-01)
 
