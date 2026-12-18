@@ -5,7 +5,15 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Field, PasswordField } from "@amuniva/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  Field,
+  PasswordField,
+  SegmentedControl,
+} from "@amuniva/ui";
+import type { SegmentedOption } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { hasSession, postAuth } from "./lib/api";
@@ -34,19 +42,18 @@ export function LanguageControl({
   disabled?: boolean;
 }) {
   const { locale, setLocale, t } = useI18n();
+  const options: readonly SegmentedOption<Locale>[] = [
+    { value: "es", label: t.spanishShort, ariaLabel: t.spanish },
+    { value: "en", label: t.englishShort, ariaLabel: t.english },
+  ];
   return (
-    <select
-      className="language"
-      aria-label={t.language}
+    <SegmentedControl
+      label={t.language}
       value={locale}
+      options={options}
       disabled={disabled}
-      onChange={(event) =>
-        (onChange ?? setLocale)(event.target.value as Locale)
-      }
-    >
-      <option value="es">{t.spanish}</option>
-      <option value="en">{t.english}</option>
-    </select>
+      onChange={(next) => (onChange ?? setLocale)(next)}
+    />
   );
 }
 
@@ -167,6 +174,7 @@ export function AuthPage({
   }, []);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState<string>();
   const [failure, setFailure] = useState<Message>();
   const [visibilityReset, setVisibilityReset] = useState(0);
   const retryWait = useRetryWait();
@@ -227,6 +235,7 @@ export function AuthPage({
       await postAuth(form.endpoint, payload);
       element.reset();
       clearToken?.();
+      if (mode === "register" && payload.email) setSubmittedEmail(payload.email);
       if (mode === "login" || mode === "reset") {
         await clearSessionCache(queryClient);
         router.clearCache();
@@ -244,7 +253,28 @@ export function AuthPage({
     }
   }
 
+  if (mode === "verify" && !getToken?.() && !failure && !done) {
+    return (
+      <>
+        <h1 ref={heading} tabIndex={-1}>
+          {t.verificationRequestTitle}
+        </h1>
+        <p className="page-description">{t.verificationRequestIntro}</p>
+        <VerificationRequestForm />
+        <div className="auth-links">
+          <Link to="/login">{t.backLogin}</Link>
+        </div>
+      </>
+    );
+  }
+
   const error = missingLink ? "invalidLink" : failure;
+  const successText =
+    done && "success" in form
+      ? mode === "register" && submittedEmail
+        ? t.registered.replace("{email}", submittedEmail)
+        : t[form.success]
+      : undefined;
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
@@ -253,9 +283,10 @@ export function AuthPage({
       <p className="page-description">{t[form.intro]}</p>
       <Alert>{error && !retryWait.wait ? t[error] : undefined}</Alert>
       <RetryWait wait={retryWait.wait} />
-      <Alert tone="success">
-        {done && "success" in form ? t[form.success] : undefined}
-      </Alert>
+      <Alert tone="success">{successText}</Alert>
+      {mode === "register" && done && submittedEmail && (
+        <RegisteredVerificationResend email={submittedEmail} />
+      )}
       {!done && !missingLink && (
         <form className="auth-form" noValidate onSubmit={submit}>
           {form.fields.map((name) => {
@@ -325,6 +356,7 @@ export function AuthPage({
       <div className="auth-links">
         {mode === "login" ? (
           <>
+            <Link to="/verify-email">{t.resendVerificationEmail}</Link>
             <Link to="/forgot-password">{t.forgot}</Link>
             <Link to="/register">{t.register}</Link>
           </>
@@ -338,6 +370,173 @@ export function AuthPage({
           <VerificationResend />
         )}
       </div>
+    </>
+  );
+}
+
+function useResendCountdown(durationMs: number) {
+  const [deadline, setDeadline] = useState(() => Date.now() + durationMs);
+  const [remaining, setRemaining] = useState(() =>
+    Math.ceil(durationMs / 1000),
+  );
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function tick(until: number) {
+      const milliseconds = Math.max(0, until - Date.now());
+      const next = Math.ceil(milliseconds / 1000);
+      setRemaining(next);
+      if (next > 0)
+        timer = setTimeout(
+          () => tick(until),
+          milliseconds - (next - 1) * 1000,
+        );
+    }
+    tick(deadline);
+    return () => clearTimeout(timer);
+  }, [deadline]);
+
+  function restart() {
+    setDeadline(Date.now() + durationMs);
+    setRemaining(Math.ceil(durationMs / 1000));
+  }
+  return { remaining, blocked: remaining > 0, restart };
+}
+
+function RegisteredVerificationResend({ email }: { email: string }) {
+  const { t } = useI18n();
+  const countdown = useResendCountdown(60_000);
+  const retryWait = useRetryWait();
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failure, setFailure] = useState<Message>();
+
+  async function resend() {
+    if (sending.current || retryWait.blocked || countdown.blocked) return;
+    retryWait.clear();
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      await postAuth("email-verification/request", { email });
+      setSent(true);
+      countdown.restart();
+    } catch (error) {
+      retryWait.block(error);
+      setFailure(errorMessage(error));
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="resend-verification">
+        <p>{t.resendPrompt}</p>
+        <Button
+          variant="secondary"
+          busy={busy}
+          disabled={countdown.blocked || retryWait.blocked}
+          onClick={() => void resend()}
+        >
+          {t.resendEmail}
+        </Button>
+        {countdown.blocked && (
+          <p className="resend-countdown" aria-hidden="true">
+            {t.resendCountdown.replace(
+              "{seconds}",
+              String(countdown.remaining),
+            )}
+          </p>
+        )}
+        <span
+          className="visually-hidden"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {countdown.blocked
+            ? t.resendCooldownAnnouncement
+            : t.resendReadyAnnouncement}
+        </span>
+      </div>
+      <Alert>
+        {!retryWait.wait && (failure ? t[failure] : undefined)}
+      </Alert>
+      <RetryWait wait={retryWait.wait} />
+      <Alert tone="success">
+        {sent ? t.verificationRequestSent : undefined}
+      </Alert>
+    </>
+  );
+}
+
+function VerificationRequestForm() {
+  const { t } = useI18n();
+  const submitting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failure, setFailure] = useState<Message>();
+  const [fieldError, setFieldError] = useState<Message>();
+  const retryWait = useRetryWait();
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current || retryWait.blocked) return;
+    retryWait.clear();
+    const element = event.currentTarget;
+    const input = element.elements.namedItem("email") as HTMLInputElement;
+    const error = validateField(input, "verify");
+    setFieldError(error);
+    setFailure(undefined);
+    if (error) {
+      input.focus();
+      return;
+    }
+    submitting.current = true;
+    setBusy(true);
+    try {
+      await postAuth("email-verification/request", {
+        email: input.value.trim(),
+      });
+      element.reset();
+      setSent(true);
+    } catch (error) {
+      retryWait.block(error);
+      setFailure(errorMessage(error));
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {!sent && (
+        <form className="auth-form" noValidate onSubmit={submit}>
+          <Field
+            name="email"
+            label={t.email}
+            required
+            type="text"
+            inputMode="email"
+            spellCheck={false}
+            autoCapitalize="none"
+            autoComplete="email"
+            error={fieldError ? t[fieldError] : undefined}
+          />
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+            {t.resendEmail}
+          </Button>
+        </form>
+      )}
+      <Alert>
+        {!retryWait.wait && (failure ? t[failure] : undefined)}
+      </Alert>
+      <RetryWait wait={retryWait.wait} />
+      <Alert tone="success">
+        {sent ? t.verificationRequestSent : undefined}
+      </Alert>
     </>
   );
 }
@@ -375,9 +574,24 @@ function VerificationResend() {
     }
   }
 
+  if (session.isLoading) return null;
+  if (session.isError)
+    return (
+      <>
+        <Button variant="secondary" onClick={() => void session.refetch()}>
+          {t.retry}
+        </Button>
+        <Alert>
+          {!retryWait.wait ? t[errorMessage(session.error)] : undefined}
+        </Alert>
+        <RetryWait wait={retryWait.wait} />
+      </>
+    );
+  if (!session.data) return <VerificationRequestForm />;
+
   return (
     <>
-      {session.data && !sent && (
+      {!sent && (
         <Button
           variant="secondary"
           busy={busy}
@@ -387,18 +601,8 @@ function VerificationResend() {
           {t.resendVerification}
         </Button>
       )}
-      {session.isError && (
-        <Button variant="secondary" onClick={() => void session.refetch()}>
-          {t.retry}
-        </Button>
-      )}
       <Alert>
-        {!retryWait.wait &&
-          (failure
-            ? t[failure]
-            : session.isError
-              ? t[errorMessage(session.error)]
-              : undefined)}
+        {!retryWait.wait && (failure ? t[failure] : undefined)}
       </Alert>
       <RetryWait wait={retryWait.wait} />
       <Alert tone="success">{sent ? t.verificationResent : undefined}</Alert>

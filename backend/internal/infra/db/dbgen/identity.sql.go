@@ -205,6 +205,27 @@ func (q *Queries) CreateUserToken(ctx context.Context, arg CreateUserTokenParams
 	return i, err
 }
 
+const emailVerificationRequestState = `-- name: EmailVerificationRequestState :one
+SELECT count(*) FILTER (WHERE created_at > statement_timestamp() - interval '1 hour')::integer AS recent_count,
+       coalesce(bool_or(created_at > statement_timestamp() - interval '60 seconds'), false)::boolean AS cooling_down
+FROM amuniva.outbox_events
+WHERE event_type = 'identity.email_verification.requested'
+  AND aggregate_type = 'user'
+  AND aggregate_public_id = $1
+`
+
+type EmailVerificationRequestStateRow struct {
+	RecentCount int32
+	CoolingDown bool
+}
+
+func (q *Queries) EmailVerificationRequestState(ctx context.Context, aggregatePublicID pgtype.UUID) (EmailVerificationRequestStateRow, error) {
+	row := q.db.QueryRow(ctx, emailVerificationRequestState, aggregatePublicID)
+	var i EmailVerificationRequestStateRow
+	err := row.Scan(&i.RecentCount, &i.CoolingDown)
+	return i, err
+}
+
 const findActiveResetAccount = `-- name: FindActiveResetAccount :one
 SELECT id FROM amuniva.users WHERE email = $1 AND status = 'ACTIVE'
 `
@@ -446,6 +467,32 @@ func (q *Queries) LockPasswordHashForLogin(ctx context.Context, userID pgtype.UU
 	var password_hash string
 	err := row.Scan(&password_hash)
 	return password_hash, err
+}
+
+const lockUnverifiedActiveAccountByEmail = `-- name: LockUnverifiedActiveAccountByEmail :one
+SELECT id FROM amuniva.users
+WHERE email = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
+FOR NO KEY UPDATE SKIP LOCKED
+`
+
+func (q *Queries) LockUnverifiedActiveAccountByEmail(ctx context.Context, email string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUnverifiedActiveAccountByEmail, email)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockUnverifiedActiveAccountByID = `-- name: LockUnverifiedActiveAccountByID :one
+SELECT id FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
+FOR NO KEY UPDATE SKIP LOCKED
+`
+
+func (q *Queries) LockUnverifiedActiveAccountByID(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUnverifiedActiveAccountByID, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const lockUserForLogin = `-- name: LockUserForLogin :one

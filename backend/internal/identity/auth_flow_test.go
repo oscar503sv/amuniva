@@ -42,6 +42,11 @@ type observedDB struct {
 	locale           string
 	status           string
 	lockedUntil      time.Time
+	verifyAccount    bool
+	verifyEmail      string
+	verifyRecent     int32
+	verifyCooling    bool
+	verifyLockError  bool
 }
 
 var fixtureUser = pgtype.UUID{Bytes: [16]byte{1}, Valid: true}
@@ -111,6 +116,25 @@ func (db *observedDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 			db.statements = append(db.statements, "owner")
 		case strings.Contains(sql, "INSERT INTO amuniva.auth_events"):
 			db.statements = append(db.statements, args[1].(string))
+		case strings.Contains(sql, "FROM amuniva.users") && strings.Contains(sql, "email_verified_at IS NULL"):
+			byEmail := strings.Contains(sql, "email = $1")
+			if byEmail {
+				db.statements = append(db.statements, "lock-unverified")
+				db.verifyEmail = args[0].(string)
+			} else {
+				db.statements = append(db.statements, "lock-unverified-id")
+			}
+			if db.verifyLockError {
+				return &pgconn.PgError{Code: "55P03"}
+			}
+			if !db.verifyAccount {
+				return pgx.ErrNoRows
+			}
+			*dest[0].(*pgtype.UUID) = fixtureUser
+		case strings.Contains(sql, "FROM amuniva.outbox_events"):
+			db.statements = append(db.statements, "verification-state")
+			*dest[0].(*int32) = db.verifyRecent
+			*dest[1].(*bool) = db.verifyCooling
 		case strings.Contains(sql, "FOR NO KEY UPDATE") && strings.Contains(sql, "FROM amuniva.users"):
 			db.statements = append(db.statements, "account")
 			if db.status == "" {

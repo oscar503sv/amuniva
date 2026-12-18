@@ -288,6 +288,19 @@ Para revertir, detén los binarios que usan las funciones y aplica goose Down
 de 00010. Se retiran las funciones y los índices nuevos. Se conservan los
 tokens y sus metadatos para mantener la asociación con los eventos al
 reaplicar la migración. La reversión no recupera tokens purgados.
+
+`00020_email_verification_resend.sql` añade a `app_runtime`
+solo `SELECT` sobre `(event_type, aggregate_type, aggregate_public_id,
+created_at)` de `outbox_events` para aplicar el enfriamiento por cuenta antes
+de encolar. El índice parcial `(aggregate_public_id, created_at)` donde
+`event_type = 'identity.email_verification.requested'` acota esa consulta y no
+expone `payload`. La misma migración reemplaza `issue_user_token` para marcar
+como consumidos los tokens anteriores no usados del mismo propósito al emitir
+uno nuevo y amplía el catálogo de `auth_events` con
+`EMAIL_VERIFICATION_REQUESTED`. El `Down` restaura la función anterior, retira
+el índice y los permisos y deja la constraint de `auth_events` como `NOT VALID`
+para conservar los eventos ya registrados; los tokens ya invalidados siguen
+consumidos porque `consumed_at` es definitivo (AM003).
 La emisión omite eventos de más de siete días para impedir que un reintento
 recree un token cuya fila ya se purgó.
 

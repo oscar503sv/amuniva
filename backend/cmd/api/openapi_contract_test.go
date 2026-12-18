@@ -30,19 +30,20 @@ func (r *recordingRouter) HandleFunc(pattern string, handler func(http.ResponseW
 
 func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
 	cfg := config.API{
-		Addr:                     "127.0.0.1:8080",
-		AllowedOrigin:            "https://app.amuniva.test",
-		ReadHeaderTimeout:        5 * time.Second,
-		ReadTimeout:              15 * time.Second,
-		WriteTimeout:             30 * time.Second,
-		IdleTimeout:              60 * time.Second,
-		ShutdownTimeout:          10 * time.Second,
-		DBConnectTimeout:         5 * time.Second,
-		ReadyTimeout:             time.Second,
-		RegisterMinDuration:      250 * time.Millisecond,
-		RegisterGlobalLimit:      100,
-		PasswordResetGlobalLimit: 100,
-		MaxBodyBytes:             1 << 20,
+		Addr:                         "127.0.0.1:8080",
+		AllowedOrigin:                "https://app.amuniva.test",
+		ReadHeaderTimeout:            5 * time.Second,
+		ReadTimeout:                  15 * time.Second,
+		WriteTimeout:                 30 * time.Second,
+		IdleTimeout:                  60 * time.Second,
+		ShutdownTimeout:              10 * time.Second,
+		DBConnectTimeout:             5 * time.Second,
+		ReadyTimeout:                 time.Second,
+		RegisterMinDuration:          250 * time.Millisecond,
+		RegisterGlobalLimit:          100,
+		PasswordResetGlobalLimit:     100,
+		EmailVerificationGlobalLimit: 100,
+		MaxBodyBytes:                 1 << 20,
 	}
 	mux := &recordingRouter{ServeMux: http.NewServeMux()}
 	registerRoutes(mux, cfg, slog.New(slog.DiscardHandler), &fakePool{}, time.Now)

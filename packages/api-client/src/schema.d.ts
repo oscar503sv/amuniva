@@ -175,6 +175,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/email-verification/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Solicitar un nuevo enlace de verificación por correo
+         * @description No requiere sesión. Devuelve 202 sin cuerpo para todo correo válido,
+         *     exista o no una cuenta activa y verificada. Solo encola un correo si la
+         *     cuenta está activa, pendiente de verificación y se obtiene su bloqueo
+         *     con `SKIP LOCKED`; si otra operación mantiene la fila bloqueada se trata
+         *     como cuenta no elegible. La respuesta es idéntica y respeta el tiempo
+         *     mínimo configurado. Aplica un enfriamiento por cuenta de 60 segundos y
+         *     un máximo de tres solicitudes por hora (incluido el registro); si se
+         *     supera, responde 202 sin encolar. Cuota por IP y cuota global por
+         *     instancia (`API_EMAIL_VERIFICATION_GLOBAL_LIMIT`).
+         */
+        post: operations["requestEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/email-verification/resend": {
         parameters: {
             query?: never;
@@ -187,8 +215,9 @@ export interface paths {
         /**
          * Reenviar el enlace de verificación
          * @description Requiere sesión válida, cuerpo JSON `{}` y control de origen. Devuelve
-         *     202 sin cuerpo. Si el correo ya está verificado no encola otro envío.
-         *     Cuota por IP y por sesión.
+         *     202 sin cuerpo. Si el correo ya está verificado no encola otro envío y
+         *     comparte el enfriamiento por cuenta de 60 segundos y el máximo de tres
+         *     solicitudes por hora con la ruta pública. Cuota por IP y por sesión.
          */
         post: operations["resendEmailVerification"];
         delete?: never;
@@ -1469,6 +1498,52 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    requestEmailVerification: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailRequest"];
+            };
+        };
+        responses: {
+            /** @description Solicitud aceptada sin cuerpo. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

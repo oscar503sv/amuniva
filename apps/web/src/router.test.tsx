@@ -69,6 +69,14 @@ it("keeps a service error on the protected route and retries", async () => {
   expect(router.state.location.pathname).toBe("/app");
 });
 
+it("moves focus to the auth heading on navigation", async () => {
+  const fetch = vi.fn();
+  show("/login", fetch);
+  expect(
+    await screen.findByRole("heading", { name: "Iniciar sesión" }),
+  ).toHaveFocus();
+});
+
 it("applies the profile locale even after a guest language choice", async () => {
   const fetch = vi.fn().mockResolvedValue(
     Response.json({
@@ -77,10 +85,12 @@ it("applies the profile locale even after a guest language choice", async () => 
     }),
   );
   const router = show("/login", fetch);
-  fireEvent.change(await screen.findByRole("combobox", { name: "Idioma" }), {
-    target: { value: "en" },
-  });
+  expect(
+    await screen.findByRole("radiogroup", { name: "Idioma" }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
   expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
   expect(fetch).not.toHaveBeenCalled();
   await act(() => router.navigate({ to: "/app" }));
   expect(
@@ -99,7 +109,8 @@ it.each(["fr-FR", null])(
     expect(
       await screen.findByRole("heading", { name: "Mi espacio personal" }),
     ).toBeVisible();
-    expect(screen.getByRole("combobox", { name: "Idioma" })).toHaveValue("es");
+    expect(screen.getByRole("radio", { name: "Español" })).toBeChecked();
+    expect(screen.getByRole("radiogroup", { name: "Idioma" })).toBeVisible();
     expect(document.documentElement).toHaveAttribute("lang", "es");
   },
 );
@@ -116,8 +127,9 @@ it("updates the language optimistically and saves it to the profile query", asyn
         }),
     );
   const router = show("/app", fetch);
-  const selector = await screen.findByRole("combobox", { name: "Language" });
-  fireEvent.change(selector, { target: { value: "es" } });
+  await screen.findByRole("heading", { name: "My personal space" });
+  const selector = screen.getByRole("radio", { name: "Español" });
+  fireEvent.click(selector);
   await waitFor(() => expect(selector).toBeDisabled());
   expect(
     screen.getByRole("heading", { name: "Mi espacio personal" }),
@@ -137,7 +149,8 @@ it("updates the language optimistically and saves it to the profile query", asyn
     complete(Response.json({ ...profile, preferredLocale: "es" })),
   );
   await waitFor(() => expect(selector).toBeEnabled());
-  expect(screen.getByRole("combobox", { name: "Idioma" })).toHaveValue("es");
+  expect(screen.getByRole("radio", { name: "Español" })).toBeChecked();
+  expect(screen.getByRole("radiogroup", { name: "Idioma" })).toBeVisible();
   expect(router.options.context.queryClient.getQueryData(profileKey)).toEqual({
     ...profile,
     preferredLocale: "es",
@@ -150,14 +163,15 @@ it("rolls the language back and announces a polite error if the profile update f
     .mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   const router = show("/app", fetch);
-  fireEvent.change(await screen.findByRole("combobox", { name: "Language" }), {
-    target: { value: "es" },
-  });
+  await screen.findByRole("heading", { name: "My personal space" });
+  fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   const feedback = await screen.findByText(
     "We couldn’t save your language. Try again.",
   );
   expect(feedback.closest('[role="status"]')).toBeVisible();
-  expect(screen.getByRole("combobox", { name: "Language" })).toHaveValue("en");
+  expect(screen.getByRole("radio", { name: "Español" })).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
+  expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
   expect(document.documentElement).toHaveAttribute("lang", "en");
   expect(router.options.context.queryClient.getQueryData(profileKey)).toEqual(
     profile,
@@ -172,9 +186,8 @@ it("lets the global mutation handler clear the session after a profile PATCH ret
   const router = show("/app", fetch);
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
-  fireEvent.change(await screen.findByRole("combobox", { name: "Language" }), {
-    target: { value: "es" },
-  });
+  await screen.findByRole("heading", { name: "My personal space" });
+  fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
   ).toBeVisible();
@@ -291,13 +304,54 @@ it("posts reset with the fragment token and the newPassword field", async () => 
   );
 });
 
-it("shows a localized missing-link error without sending a request", async () => {
-  const fetch = vi.fn();
-  show("/verify-email", fetch);
+it("asks for the email on /verify-email without a token and uses the public endpoint", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+  const router = show("/verify-email", fetch);
   expect(
-    await screen.findByText("Este enlace es inválido o ya venció."),
+    await screen.findByRole("heading", {
+      name: "Reenviar correo de verificación",
+    }),
   ).toBeVisible();
+  expect(screen.queryByText(/enlace es inválido/)).not.toBeInTheDocument();
   expect(fetch).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Reenviar correo" }));
+  expect(
+    await screen.findByText(
+      "Si la cuenta existe y aún no está verificada, te enviaremos un nuevo enlace.",
+    ),
+  ).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/auth/email-verification/request",
+    expect.objectContaining({
+      method: "POST",
+      body: '{"email":"user@example.test"}',
+    }),
+  );
+  expect(router.state.location.pathname).toBe("/verify-email");
+  expect(JSON.stringify(router.state.location)).not.toContain(
+    "user@example.test",
+  );
+  expect(localStorage.length).toBe(0);
+  expect(sessionStorage.length).toBe(0);
+});
+
+it("links to verification email resend from login", async () => {
+  const fetch = vi.fn();
+  const router = show("/login", fetch);
+  fireEvent.click(
+    await screen.findByRole("link", {
+      name: "Reenviar correo de verificación",
+    }),
+  );
+  expect(
+    await screen.findByRole("heading", {
+      name: "Reenviar correo de verificación",
+    }),
+  ).toBeVisible();
+  expect(router.state.location.pathname).toBe("/verify-email");
 });
 
 it.each([
@@ -445,11 +499,12 @@ it("offers verification resend after an invalid token when the session is valid"
   );
 });
 
-it("offers sign-in after an invalid verification token without a session", async () => {
+it("uses the public endpoint for an invalid verification token without a session", async () => {
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(invalidToken())
-    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(new Response(null, { status: 202 }));
   show("/verify-email", fetch, "expired");
   fireEvent.click(
     await screen.findByRole("button", { name: "Verificar correo" }),
@@ -461,6 +516,161 @@ it("offers sign-in after an invalid verification token without a session", async
   expect(
     screen.queryByRole("button", { name: "Reenviar enlace de verificación" }),
   ).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Reenviar correo" }));
+  expect(
+    await screen.findByText(
+      "Si la cuenta existe y aún no está verificada, te enviaremos un nuevo enlace.",
+    ),
+  ).toBeVisible();
+  expect(fetch).toHaveBeenNthCalledWith(
+    3,
+    "/api/v1/auth/email-verification/request",
+    expect.objectContaining({
+      method: "POST",
+      body: '{"email":"user@example.test"}',
+    }),
+  );
+});
+
+it("shows the registered email and enforces the resend countdown with fake timers", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+  const router = show("/register", fetch);
+  fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("Contraseña"), {
+    target: { value: "valid password" },
+  });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: "valid password" },
+  });
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(
+      screen.getByText(
+        "Si el registro está disponible para user@example.test, recibirás un enlace de verificación.",
+      ),
+    ).toBeVisible();
+    const resend = screen.getByRole("button", { name: "Reenviar correo" });
+    expect(resend).toBeDisabled();
+    const countdown = screen.getByText("Podrás reenviar en 60 s.");
+    expect(countdown).toBeVisible();
+    expect(countdown).toHaveAttribute("aria-hidden", "true");
+    const announcement = screen.getByText(
+      "Podrás reenviar el correo en 60 s.",
+    );
+    expect(announcement).toHaveAttribute("aria-live", "polite");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(router.state.location)).not.toContain(
+      "user@example.test",
+    );
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(screen.getByText("Podrás reenviar en 30 s.")).toBeVisible();
+    expect(resend).toBeDisabled();
+    // The live region does not re-announce every second.
+    expect(
+      screen.getByText("Podrás reenviar el correo en 60 s."),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(resend).toBeEnabled();
+    expect(screen.getByText("Ya puedes reenviar el correo.")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+    expect(screen.queryByText(/Podrás reenviar en/)).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(resend);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(
+      screen.getByText(
+        "Si la cuenta existe y aún no está verificada, te enviaremos un nuevo enlace.",
+      ),
+    ).toBeVisible();
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/auth/email-verification/request",
+      expect.objectContaining({
+        method: "POST",
+        body: '{"email":"user@example.test"}',
+      }),
+    );
+    expect(resend).toBeDisabled();
+    expect(screen.getByText("Podrás reenviar en 60 s.")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("respects Retry-After when the post-registration resend is rate limited", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 202 }))
+    .mockResolvedValueOnce(
+      Response.json(
+        { error: { code: "RATE_LIMITED", message: "Limited" } },
+        { status: 429, headers: { "Retry-After": "120" } },
+      ),
+    );
+  show("/register", fetch);
+  fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("Contraseña"), {
+    target: { value: "valid password" },
+  });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: "valid password" },
+  });
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    const resend = screen.getByRole("button", { name: "Reenviar correo" });
+    expect(resend).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(resend);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(resend).toBeDisabled();
+    expect(
+      screen.getByRole("group", {
+        name: "Demasiados intentos. Inténtalo de nuevo en 120 s.",
+      }),
+    ).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(119_000);
+    });
+    expect(resend).toBeDisabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(resend).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("shows friendly password guidance without byte jargon in both languages", async () => {
@@ -474,9 +684,7 @@ it("shows friendly password guidance without byte jargon in both languages", asy
   expect(
     screen.getAllByRole("button", { name: "Mostrar contraseña" }),
   ).toHaveLength(2);
-  fireEvent.change(screen.getByRole("combobox", { name: "Idioma" }), {
-    target: { value: "en" },
-  });
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
   expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(
     "Use at least 12 characters. An easy-to-remember phrase works well.",
   );

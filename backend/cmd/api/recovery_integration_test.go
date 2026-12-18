@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -24,7 +25,8 @@ func TestRecoveryRoutes(t *testing.T) {
 	worker := spaceTestPool(t, "DB_TEST_WORKER_URL")
 	ctx := t.Context()
 	const origin = "https://amuniva.example.test"
-	handler := newServer(config.API{AllowedOrigin: origin, MaxBodyBytes: 1 << 20, RegisterMinDuration: 50 * time.Millisecond, PasswordResetGlobalLimit: 100}, slog.New(slog.DiscardHandler), runtime).Handler
+	handler := newServer(config.API{AllowedOrigin: origin, MaxBodyBytes: 1 << 20, RegisterMinDuration: 50 * time.Millisecond,
+		PasswordResetGlobalLimit: 100, EmailVerificationGlobalLimit: 100}, slog.New(slog.DiscardHandler), runtime).Handler
 	request := func(method, path, body, cookie, source string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
 		r.Header.Set("Origin", source)
@@ -278,5 +280,299 @@ func TestRecoveryRoutes(t *testing.T) {
 	exec(`DELETE FROM amuniva.user_tokens WHERE user_id=$1 AND purpose='PASSWORD_RESET'`, user)
 	if issue(staleEvent, "PASSWORD_RESET", stale).send {
 		t.Fatal("stale event re-created a purged token")
+	}
+}
+
+func TestEmailVerificationRequest(t *testing.T) {
+	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
+	owner := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
+	worker := spaceTestPool(t, "DB_TEST_WORKER_URL")
+	ctx := t.Context()
+	const origin = "https://amuniva.example.test"
+	handler := newServer(config.API{AllowedOrigin: origin, MaxBodyBytes: 1 << 20, RegisterMinDuration: 50 * time.Millisecond,
+		PasswordResetGlobalLimit: 100, EmailVerificationGlobalLimit: 100}, slog.New(slog.DiscardHandler), runtime).Handler
+	service := identity.New(runtime, 0)
+	request := func(email string) *httptest.ResponseRecorder {
+		return requestEmailVerification(handler, email)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := owner.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newEmail := func(prefix string) string {
+		var suffix [10]byte
+		rand.Read(suffix[:])
+		return fmt.Sprintf("%s-%x@example.test", prefix, suffix)
+	}
+	register := func(prefix string) (string, string) {
+		t.Helper()
+		email := newEmail(prefix)
+		if err := service.Register(ctx, email, "fixture-long-password"); err != nil {
+			t.Fatal(err)
+		}
+		var id string
+		if err := owner.QueryRow(ctx, `SELECT id::text FROM amuniva.users WHERE email=$1`, email).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return email, id
+	}
+	eventCount := func(id string) int {
+		t.Helper()
+		var count int
+		if err := owner.QueryRow(ctx, `SELECT count(*) FROM amuniva.outbox_events
+			WHERE aggregate_type='user' AND aggregate_public_id=$1
+			  AND event_type='identity.email_verification.requested'`, id).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	normative := func(w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != 202 || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected response: %d body=%q cache=%q", w.Code, w.Body.String(), w.Header().Get("Cache-Control"))
+		}
+	}
+	uniform := request(newEmail("unknown"))
+	normative(uniform)
+	baseline := uniform.Body.String()
+
+	activeEmail, activeID := register("active")
+	verifiedEmail, verifiedID := register("verified")
+	exec(`UPDATE amuniva.users SET email_verified_at=now() WHERE id=$1`, verifiedID)
+	suspendedEmail, suspendedID := register("suspended")
+	exec(`UPDATE amuniva.users SET status='SUSPENDED' WHERE id=$1`, suspendedID)
+	for _, tc := range []struct {
+		name   string
+		email  string
+		id     string
+		events int
+	}{
+		{"verified", verifiedEmail, verifiedID, 1},
+		{"suspended", suspendedEmail, suspendedID, 1},
+		{"active within registration cooldown", activeEmail, activeID, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := request(tc.email)
+			normative(w)
+			if w.Body.String() != baseline {
+				t.Fatal("response body differed from unknown account")
+			}
+			if got := eventCount(tc.id); got != tc.events {
+				t.Fatalf("verification events = %d, want %d", got, tc.events)
+			}
+		})
+	}
+
+	// Age the registration event beyond the 60-second account cooldown.
+	exec(`DELETE FROM amuniva.outbox_events WHERE aggregate_type='user' AND aggregate_public_id=$1
+		AND event_type='identity.email_verification.requested'`, activeID)
+	exec(`INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,created_at)
+		VALUES('identity.email_verification.requested','user',$1,jsonb_build_object('user_id',$1::uuid::text),now()-interval '61 seconds')`, activeID)
+	normative(request(activeEmail))
+	if got := eventCount(activeID); got != 2 {
+		t.Fatalf("eligible request did not enqueue: %d events", got)
+	}
+	// A second immediate request is inside the account cooldown and does not enqueue.
+	normative(request(activeEmail))
+	if got := eventCount(activeID); got != 2 {
+		t.Fatalf("cooldown request enqueued: %d events", got)
+	}
+
+	// The hourly cap blocks requests even when the 60-second cooldown has elapsed.
+	exec(`DELETE FROM amuniva.outbox_events WHERE aggregate_type='user' AND aggregate_public_id=$1
+		AND event_type='identity.email_verification.requested'`, activeID)
+	for _, age := range []string{"50 minutes", "30 minutes", "10 minutes"} {
+		exec(`INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,created_at)
+			VALUES('identity.email_verification.requested','user',$1,jsonb_build_object('user_id',$1::uuid::text),now()-$2::interval)`, activeID, age)
+	}
+	normative(request(activeEmail))
+	if got := eventCount(activeID); got != 3 {
+		t.Fatalf("hourly cap allowed another event: %d", got)
+	}
+	exec(`DELETE FROM amuniva.outbox_events WHERE id = (
+		SELECT id FROM amuniva.outbox_events WHERE aggregate_type='user' AND aggregate_public_id=$1
+		  AND event_type='identity.email_verification.requested' ORDER BY created_at LIMIT 1)`, activeID)
+	normative(request(activeEmail))
+	if got := eventCount(activeID); got != 3 {
+		t.Fatalf("request after freeing hourly slot did not enqueue: %d", got)
+	}
+
+	// Authenticated resend shares the account cooldown.
+	session, err := service.Login(ctx, activeEmail, "fixture-long-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/api/v1/auth/email-verification/resend", strings.NewReader("{}"))
+	r.Header.Set("Origin", origin)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Cookie", "__Host-amuniva_session="+session.Token)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != 202 {
+		t.Fatalf("authenticated resend status %d", w.Code)
+	}
+	if got := eventCount(activeID); got != 3 {
+		t.Fatalf("authenticated resend ignored cooldown: %d", got)
+	}
+
+	// Issuing a new verification token invalidates earlier unused tokens.
+	var firstEvent, secondEvent string
+	rows, err := owner.Query(ctx, `SELECT event_id::text FROM amuniva.outbox_events
+		WHERE aggregate_type='user' AND aggregate_public_id=$1
+		  AND event_type='identity.email_verification.requested' ORDER BY created_at DESC LIMIT 2`, activeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		events = append(events, id)
+	}
+	rows.Close()
+	if len(events) != 2 {
+		t.Fatalf("expected two verification events, got %d", len(events))
+	}
+	firstEvent, secondEvent = events[1], events[0]
+	exec(`UPDATE amuniva.outbox_events SET claim_token=uuidv7(), claimed_until=now()+interval '5 minutes',
+		processed_at=NULL, dead_at=NULL WHERE event_id IN ($1, $2)`, firstEvent, secondEvent)
+	tokenFor := func() string {
+		var data [32]byte
+		rand.Read(data[:])
+		return base64.RawURLEncoding.EncodeToString(data[:])
+	}
+	issue := func(event, token string) bool {
+		hash := sha256.Sum256([]byte(token))
+		var send bool
+		if err := worker.QueryRow(ctx, `SELECT should_send FROM amuniva.issue_user_token($1,$2,'EMAIL_VERIFY',$3)`,
+			event, activeID, hash[:]).Scan(&send); err != nil {
+			t.Fatal(err)
+		}
+		return send
+	}
+	oldToken, newToken := tokenFor(), tokenFor()
+	if !issue(firstEvent, oldToken) || !issue(secondEvent, newToken) {
+		t.Fatal("token issuance was denied")
+	}
+	var oldConsumed, newConsumed bool
+	oldHash := sha256.Sum256([]byte(oldToken))
+	newHash := sha256.Sum256([]byte(newToken))
+	if err := owner.QueryRow(ctx, `SELECT
+		(SELECT consumed_at IS NOT NULL FROM amuniva.user_tokens WHERE token_hash=$1),
+		(SELECT consumed_at IS NULL FROM amuniva.user_tokens WHERE token_hash=$2)`, oldHash[:], newHash[:]).Scan(&oldConsumed, &newConsumed); err != nil {
+		t.Fatal(err)
+	}
+	if !oldConsumed || !newConsumed {
+		t.Fatalf("previous token not invalidated: oldConsumed=%t newConsumed=%t", oldConsumed, newConsumed)
+	}
+	confirm := func(token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/v1/auth/email-verification/confirm",
+			strings.NewReader(fmt.Sprintf(`{"token":%q}`, token)))
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := confirm(oldToken); w.Code != 400 || !strings.Contains(w.Body.String(), `"code":"INVALID_TOKEN"`) {
+		t.Fatalf("invalidated token response: %d %s", w.Code, w.Body.String())
+	}
+	if w := confirm(newToken); w.Code != 204 {
+		t.Fatalf("current token confirm status %d %s", w.Code, w.Body.String())
+	}
+
+	// Malformed and invalid emails keep the strict validation envelope.
+	for _, body := range []string{`{"email":"not-an-email"}`, `{}`, `{"email":42}`} {
+		req := httptest.NewRequest("POST", "/api/v1/auth/email-verification/request", strings.NewReader(body))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != 400 || !strings.Contains(w.Body.String(), `"code":"VALIDATION_FAILED"`) {
+			t.Fatalf("invalid request %s returned %d %s", body, w.Code, w.Body.String())
+		}
+	}
+}
+
+func requestEmailVerification(handler http.Handler, email string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("POST", "/api/v1/auth/email-verification/request",
+		strings.NewReader(fmt.Sprintf(`{"email":%q}`, email)))
+	r.Header.Set("Origin", "https://amuniva.example.test")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	return w
+}
+
+func TestEmailVerificationSkipsLockedAccount(t *testing.T) {
+	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
+	owner := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
+	ctx := t.Context()
+	const origin = "https://amuniva.example.test"
+	handler := newServer(config.API{AllowedOrigin: origin, MaxBodyBytes: 1 << 20, RegisterMinDuration: 50 * time.Millisecond,
+		PasswordResetGlobalLimit: 100, EmailVerificationGlobalLimit: 100}, slog.New(slog.DiscardHandler), runtime).Handler
+	service := identity.New(runtime, 0)
+	var suffix [12]byte
+	rand.Read(suffix[:])
+	email := fmt.Sprintf("locked-verification-%x@example.test", suffix)
+	const password = "fixture-long-password"
+	if err := service.Register(ctx, email, password); err != nil {
+		t.Fatal(err)
+	}
+	session, err := service.Login(ctx, email, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userID string
+	if err := owner.QueryRow(ctx, `SELECT id::text FROM amuniva.users WHERE email=$1`, email).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	count := func(query string) int {
+		t.Helper()
+		var n int
+		if err := owner.QueryRow(ctx, query, userID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const outboxCount = `SELECT count(*) FROM amuniva.outbox_events
+		WHERE aggregate_type='user' AND aggregate_public_id=$1
+		  AND event_type='identity.email_verification.requested'`
+	const issuedCount = `SELECT count(*) FROM amuniva.user_tokens WHERE user_id=$1 AND purpose='EMAIL_VERIFY'`
+	const eventCount = `SELECT count(*) FROM amuniva.auth_events WHERE user_id=$1 AND event_type='EMAIL_VERIFICATION_REQUESTED'`
+	outboxBefore, issuedBefore, eventsBefore := count(outboxCount), count(issuedCount), count(eventCount)
+
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var locked string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM amuniva.users WHERE id=$1 FOR NO KEY UPDATE`, userID).Scan(&locked); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	w := requestEmailVerification(handler, email)
+	if elapsed := time.Since(start); w.Code != 202 || elapsed >= time.Second {
+		t.Fatalf("public request with locked account: status %d in %s", w.Code, elapsed)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/email-verification/resend", strings.NewReader("{}"))
+	r.Header.Set("Origin", origin)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Cookie", "__Host-amuniva_session="+session.Token)
+	w = httptest.NewRecorder()
+	start = time.Now()
+	handler.ServeHTTP(w, r)
+	if elapsed := time.Since(start); w.Code != 202 || elapsed >= time.Second {
+		t.Fatalf("authenticated resend with locked account: status %d in %s", w.Code, elapsed)
+	}
+	if count(outboxCount) != outboxBefore || count(issuedCount) != issuedBefore || count(eventCount) != eventsBefore {
+		t.Fatal("locked account enqueued verification or created tokens")
 	}
 }
