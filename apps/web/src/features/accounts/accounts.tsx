@@ -1,0 +1,334 @@
+import { apiClient, unwrap } from "@amuniva/api-client";
+import type { ApiSchemas } from "@amuniva/api-client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Alert, Button, Card } from "@amuniva/ui";
+import { useState } from "react";
+import { formatMoney, usdMinor } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import { useAccount, useAccounts } from "../../lib/queries/accounts";
+import {
+  FinanceDialog,
+  FinanceHeading,
+  PersonalSpace,
+  QueryState,
+} from "../finance";
+import { History } from "../activity/activity";
+import { AccountForm } from "./account-form";
+
+type Account = ApiSchemas["Account"];
+
+export function accountTotal(
+  accounts: Account[],
+  classification: Account["class"],
+) {
+  return accounts.reduce(
+    (total, account) =>
+      account.class === classification
+        ? total + usdMinor(account.balance)
+        : total,
+    0n,
+  );
+}
+
+export function AccountsPage({
+  archived,
+  onStatus,
+}: {
+  archived: boolean;
+  onStatus: (archived: boolean) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <FinanceHeading>{t.accounts}</FinanceHeading>
+      <PersonalSpace>
+        {(spaceId, currency) => (
+          <AccountsList
+            spaceId={spaceId}
+            currency={currency}
+            archived={archived}
+            onStatus={onStatus}
+          />
+        )}
+      </PersonalSpace>
+    </>
+  );
+}
+
+function AccountsList({
+  spaceId,
+  currency,
+  archived,
+  onStatus,
+}: {
+  spaceId: string;
+  currency: string;
+  archived: boolean;
+  onStatus: (archived: boolean) => void;
+}) {
+  const { locale, t } = useI18n();
+  const result = useAccounts(spaceId, archived ? "ARCHIVED" : "ACTIVE");
+  const [creating, setCreating] = useState(false);
+  const [saved, setSaved] = useState(false);
+  return (
+    <>
+      <div className="finance-toolbar">
+        <label>
+          {t.accountStatus}
+          <select
+            value={archived ? "ARCHIVED" : "ACTIVE"}
+            onChange={(event) => onStatus(event.target.value === "ARCHIVED")}
+          >
+            <option value="ACTIVE">{t.active}</option>
+            <option value="ARCHIVED">{t.archived}</option>
+          </select>
+        </label>
+        <Button
+          onClick={() => {
+            setSaved(false);
+            setCreating(true);
+          }}
+        >
+          {t.createAccount}
+        </Button>
+      </div>
+      <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
+      <QueryState query={result} />
+      {result.data?.length === 0 && (
+        <Card>
+          <p>{archived ? t.noArchived : t.noAccounts}</p>
+        </Card>
+      )}
+      {!!result.data?.length && (
+        <div className="finance-grid">
+          {(["ASSET", "LIABILITY"] as const).map((classification) => {
+            const group = result.data.filter(
+              (account) => account.class === classification,
+            );
+            return (
+              <Card key={classification}>
+                <h2>{classification === "ASSET" ? t.assets : t.debts}</h2>
+                <p className="finance-total">
+                  {formatMoney(
+                    accountTotal(group, classification).toString(),
+                    locale,
+                    currency,
+                  )}
+                </p>
+                <ul className="finance-list">
+                  {group.map((account) => (
+                    <li key={account.id}>
+                      <Link
+                        className="finance-row"
+                        to="/app/accounts/$accountId"
+                        params={{ accountId: account.id }}
+                      >
+                        <span>
+                          <strong>{account.name}</strong>
+                          <small>{t[account.type]}</small>
+                        </span>
+                        <strong className="finance-money">
+                          {formatMoney(
+                            usdMinor(account.balance).toString(),
+                            locale,
+                            account.currency,
+                          )}
+                        </strong>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+      {creating && (
+        <FinanceDialog
+          title={t.createAccount}
+          onClose={() => setCreating(false)}
+        >
+          <AccountForm
+            spaceId={spaceId}
+            onSaved={() => {
+              if (archived) onStatus(false);
+              setCreating(false);
+              setSaved(true);
+            }}
+          />
+        </FinanceDialog>
+      )}
+    </>
+  );
+}
+
+export function AccountPage({
+  accountId,
+  timeZone,
+}: {
+  accountId: string;
+  timeZone: string;
+}) {
+  return (
+    <PersonalSpace>
+      {(spaceId) => (
+        <AccountDetail
+          key={accountId}
+          spaceId={spaceId}
+          accountId={accountId}
+          timeZone={timeZone}
+        />
+      )}
+    </PersonalSpace>
+  );
+}
+
+function AccountDetail({
+  spaceId,
+  accountId,
+  timeZone,
+}: {
+  spaceId: string;
+  accountId: string;
+  timeZone: string;
+}) {
+  const { locale, t } = useI18n();
+  const result = useAccount(spaceId, accountId);
+  const account = result.data;
+  const client = useQueryClient();
+  const [panel, setPanel] = useState<"edit" | "status">();
+  const [saved, setSaved] = useState(false);
+  const mutation = useMutation({
+    mutationFn: async (archive: boolean) =>
+      unwrap(
+        await apiClient.POST(
+          archive
+            ? "/api/v1/spaces/{spaceId}/accounts/{accountId}/archive"
+            : "/api/v1/spaces/{spaceId}/accounts/{accountId}/reactivate",
+          { params: { path: { spaceId, accountId } } },
+        ),
+      ),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["finance", spaceId] });
+      setPanel(undefined);
+      setSaved(true);
+    },
+  });
+  if (!account)
+    return (
+      <>
+        <FinanceHeading>{t.accounts}</FinanceHeading>
+        <QueryState query={result} />
+      </>
+    );
+  const money = (decimal: string) =>
+    formatMoney(usdMinor(decimal).toString(), locale, account.currency);
+  const card = account.creditCard;
+  const archive = account.status === "ACTIVE";
+  const statusAction = archive ? t.archive : t.reactivate;
+  return (
+    <>
+      <Link to="/app/accounts" search={{ status: undefined }}>
+        {t.accounts}
+      </Link>
+      <FinanceHeading>{account.name}</FinanceHeading>
+      <QueryState query={result} />
+      <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
+      <div className="finance-grid">
+        <Card>
+          <p>
+            {t[account.type]} · {archive ? t.active : t.archived}
+          </p>
+          <dl>
+            <dt>{t.balance}</dt>
+            <dd className="finance-total">{money(account.balance)}</dd>
+            {card && (
+              <>
+                <dt>{t.creditLimit}</dt>
+                <dd>{card.limit === null ? "—" : money(card.limit)}</dd>
+                {card.limit !== null && (
+                  <>
+                    <dt>{t.available}</dt>
+                    <dd>
+                      {formatMoney(
+                        (
+                          usdMinor(card.limit) - usdMinor(account.balance)
+                        ).toString(),
+                        locale,
+                        account.currency,
+                      )}
+                    </dd>
+                  </>
+                )}
+                <dt>{t.statementDay}</dt>
+                <dd>{card.statementDay ?? "—"}</dd>
+                <dt>{t.dueDay}</dt>
+                <dd>{card.paymentDueDay ?? "—"}</dd>
+              </>
+            )}
+          </dl>
+          <div className="finance-toolbar">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setSaved(false);
+                setPanel("edit");
+              }}
+            >
+              {t.editAccount}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                mutation.reset();
+                setSaved(false);
+                setPanel("status");
+              }}
+            >
+              {statusAction}
+            </Button>
+          </div>
+        </Card>
+        <Card>
+          <h2>{t.activity}</h2>
+          <History
+            spaceId={spaceId}
+            timeZone={timeZone}
+            accountId={accountId}
+          />
+        </Card>
+      </div>
+      {panel && (
+        <FinanceDialog
+          title={panel === "edit" ? t.editAccount : statusAction}
+          onClose={() => {
+            if (!mutation.isPending) setPanel(undefined);
+          }}
+        >
+          {panel === "edit" ? (
+            <AccountForm
+              account={account}
+              spaceId={spaceId}
+              onSaved={() => {
+                setPanel(undefined);
+                setSaved(true);
+              }}
+            />
+          ) : (
+            <>
+              <p>{account.name}</p>
+              <Alert>{mutation.isError ? t.genericError : undefined}</Alert>
+              <Button
+                busy={mutation.isPending}
+                onClick={() => mutation.mutate(archive)}
+              >
+                {t.confirm}
+              </Button>
+            </>
+          )}
+        </FinanceDialog>
+      )}
+    </>
+  );
+}
