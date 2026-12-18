@@ -40,15 +40,16 @@ func TestLoadAPI(t *testing.T) {
 func TestLoadAPITrustedProxyCIDRs(t *testing.T) {
 	cfg, err := LoadAPI(lookup(map[string]string{
 		"DB_RUNTIME_URL": sampleURL, "API_ALLOWED_ORIGIN": sampleOrigin,
-		"API_TRUSTED_PROXY_CIDRS": " 10.0.0.10/32, 2001:db8:ffff::/48 ",
+		"API_TRUSTED_PROXY_CIDRS": " 10.0.0.10/32, 2001:db8:ffff::/48, ::ffff:10.0.0.0/104 ",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.TrustedProxyCIDRs) != 2 ||
+	if len(cfg.TrustedProxyCIDRs) != 3 ||
 		!cfg.TrustedProxyCIDRs[0].Contains(netip.MustParseAddr("10.0.0.10")) ||
 		cfg.TrustedProxyCIDRs[0].Contains(netip.MustParseAddr("10.0.0.11")) ||
-		!cfg.TrustedProxyCIDRs[1].Contains(netip.MustParseAddr("2001:db8:ffff::1")) {
+		!cfg.TrustedProxyCIDRs[1].Contains(netip.MustParseAddr("2001:db8:ffff::1")) ||
+		cfg.TrustedProxyCIDRs[2] != netip.MustParsePrefix("10.0.0.0/8") {
 		t.Fatal("unexpected trusted proxy CIDRs")
 	}
 }
@@ -90,6 +91,10 @@ func TestLoadAPIInvalid(t *testing.T) {
 		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.10"},
 		{"API_TRUSTED_PROXY_CIDRS", "0.0.0.0/0"},
 		{"API_TRUSTED_PROXY_CIDRS", "::/0"},
+		{"API_TRUSTED_PROXY_CIDRS", "::ffff:0:0/96"},
+		{"API_TRUSTED_PROXY_CIDRS", "::ffff:0:0/97"},
+		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/7"},
+		{"API_TRUSTED_PROXY_CIDRS", "2001:db8::/31"},
 		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/8,"},
 		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/8,,10.0.0.0/24"},
 		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/33"},

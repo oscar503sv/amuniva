@@ -39,6 +39,18 @@ func TestClientIPResolver(t *testing.T) {
 			want:   netip.MustParseAddr("203.0.113.9"),
 		},
 		{
+			name:   "two hops client then traefik with caddy peer",
+			remote: "10.0.0.10:5000",
+			xff:    []string{"203.0.113.9, 10.0.0.11"},
+			want:   netip.MustParseAddr("203.0.113.9"),
+		},
+		{
+			name:   "two hop spoofed leftmost is ignored",
+			remote: "10.0.0.10:5000",
+			xff:    []string{"198.51.100.4, 203.0.113.9, 10.0.0.11"},
+			want:   netip.MustParseAddr("203.0.113.9"),
+		},
+		{
 			name:   "multiple xff header lines are combined",
 			remote: "10.0.0.10:5000",
 			xff:    []string{"198.51.100.4", "203.0.113.9, 10.0.0.11"},

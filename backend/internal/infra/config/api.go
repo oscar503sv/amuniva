@@ -137,15 +137,25 @@ func parseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
 		if err != nil {
 			return nil, invalid
 		}
-		if prefix.Bits() == 0 {
-			return nil, errors.New("API_TRUSTED_PROXY_CIDRS must not trust every address")
-		}
 		addr := prefix.Addr()
+		bits := prefix.Bits()
 		if addr.Is4In6() {
-			if prefix.Bits() < 96 {
+			if bits < 96 {
 				return nil, invalid
 			}
-			prefix = netip.PrefixFrom(addr.Unmap(), prefix.Bits()-96)
+			addr = addr.Unmap()
+			bits -= 96
+			prefix = netip.PrefixFrom(addr, bits)
+		}
+		if bits == 0 {
+			return nil, errors.New("API_TRUSTED_PROXY_CIDRS must not trust every address")
+		}
+		if addr.Is4() {
+			if bits < 8 {
+				return nil, errors.New("API_TRUSTED_PROXY_CIDRS IPv4 prefixes must be at least /8")
+			}
+		} else if bits < 32 {
+			return nil, errors.New("API_TRUSTED_PROXY_CIDRS IPv6 prefixes must be at least /32")
 		}
 		prefixes = append(prefixes, prefix.Masked())
 	}
