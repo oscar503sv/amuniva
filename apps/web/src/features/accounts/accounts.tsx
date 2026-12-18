@@ -3,7 +3,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, Card } from "@amuniva/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatMoney, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
@@ -71,6 +71,7 @@ function AccountsList({
   const result = useAccounts(spaceId, archived ? "ARCHIVED" : "ACTIVE");
   const [creating, setCreating] = useState(false);
   const [saved, setSaved] = useState(false);
+  const saving = useRef(false);
   return (
     <>
       <div className="finance-toolbar">
@@ -147,9 +148,12 @@ function AccountsList({
       {creating && (
         <FinanceDialog
           title={t.createAccount}
-          onClose={() => setCreating(false)}
+          onClose={() => {
+            if (!saving.current) setCreating(false);
+          }}
         >
           <AccountForm
+            submittingRef={saving}
             spaceId={spaceId}
             onSaved={() => {
               if (archived) onStatus(false);
@@ -199,6 +203,7 @@ function AccountDetail({
   const client = useQueryClient();
   const [panel, setPanel] = useState<"edit" | "status">();
   const [saved, setSaved] = useState(false);
+  const saving = useRef(false);
   const mutation = useMutation({
     mutationFn: async (archive: boolean) =>
       unwrap(
@@ -303,11 +308,12 @@ function AccountDetail({
         <FinanceDialog
           title={panel === "edit" ? t.editAccount : statusAction}
           onClose={() => {
-            if (!mutation.isPending) setPanel(undefined);
+            if (!saving.current && !mutation.isPending) setPanel(undefined);
           }}
         >
           {panel === "edit" ? (
             <AccountForm
+              submittingRef={saving}
               account={account}
               spaceId={spaceId}
               onSaved={() => {

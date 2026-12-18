@@ -3,7 +3,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Field } from "@amuniva/ui";
 import { useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { RefObject, FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import { usdMinor } from "../../lib/format";
 import { accountPath, accountsPath } from "../../lib/queries/accounts";
@@ -27,10 +27,12 @@ export function AccountForm({
   spaceId,
   account,
   onSaved,
+  submittingRef,
 }: {
   spaceId: string;
   account?: ApiSchemas["Account"];
   onSaved: () => void;
+  submittingRef: RefObject<boolean>;
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
@@ -41,7 +43,6 @@ export function AccountForm({
   const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
     undefined,
   );
-  const running = useRef(false);
   const mutation = useMutation({
     mutationFn: async (input: {
       create: ApiSchemas["CreateAccountRequest"];
@@ -78,7 +79,7 @@ export function AccountForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (running.current) return;
+    if (submittingRef.current) return;
     mutation.reset();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -107,7 +108,7 @@ export function AccountForm({
     }
     const includeInOverview = data.has("includeInOverview");
     const card = type === "CREDIT_CARD";
-    running.current = true;
+    submittingRef.current = true;
     try {
       await mutation.mutateAsync(
         {
@@ -139,7 +140,7 @@ export function AccountForm({
     } catch {
       // Error feedback is rendered from the mutation state.
     } finally {
-      running.current = false;
+      submittingRef.current = false;
     }
   }
 

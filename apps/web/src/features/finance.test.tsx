@@ -27,6 +27,7 @@ const get = apiClient.GET as unknown as ReturnType<
   >
 >;
 const post = vi.mocked(apiClient.POST);
+const patch = apiClient.PATCH as unknown as typeof post;
 const spaceId = "personal";
 const account = {
   id: "primary",
@@ -385,4 +386,175 @@ it("refreshes balances, history and movement detail after a successful reversal"
       get.mock.calls.filter(([path]) => path.endsWith(suffix)).length,
     ).toBe(2);
   }
+});
+
+it("redirects a component query's expired session to login and clears the cache", async () => {
+  get.mockResolvedValueOnce(failure(401, "UNAUTHENTICATED"));
+  const router = show("/app/accounts");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  await waitFor(() =>
+    expect(
+      router.options.context.queryClient.getQueryCache().getAll(),
+    ).toHaveLength(0),
+  );
+});
+
+it.each([
+  ["EXPENSE", "+$10.00", "finance-income"],
+  ["INCOME", "-$10.00", "finance-expense"],
+  ["TRANSFER", "$10.00", "finance-reversal"],
+  ["CARD_PAYMENT", "$10.00", "finance-reversal"],
+])(
+  "shows the reversal effect for %s and restores detail heading focus when following either link",
+  async (type, amount, color) => {
+    const original = { ...movement, type, reversedBy: "reversal" };
+    const reversal = {
+      ...movement,
+      id: "reversal",
+      type: "REVERSAL",
+      reversalOf: original.id,
+    };
+    get.mockImplementation(async (path, options) => {
+      if (path === "/api/v1/spaces")
+        return success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]);
+      if (path.endsWith("/transactions"))
+        return success({
+          transactions: [original, reversal],
+          nextCursor: null,
+        });
+      if (path.endsWith("/{transactionId}")) {
+        const params = options?.params as { path?: { transactionId?: string } };
+        return success(
+          params.path?.transactionId === reversal.id ? reversal : original,
+        );
+      }
+      return success({ accounts: [account], categories: [] });
+    });
+    show("/app/activity");
+    const row = await screen.findByRole("button", { name: /Reversal/ });
+    expect(within(row).getByText(amount)).toHaveClass(color);
+    fireEvent.click(row);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("button", {
+        name: "Original transaction",
+      }),
+    );
+    expect(
+      within(dialog).getByRole("heading", { name: "Transaction details" }),
+    ).toHaveFocus();
+    fireEvent.click(
+      await within(dialog).findByRole("button", { name: "View reversal" }),
+    );
+    expect(
+      within(dialog).getByRole("heading", { name: "Transaction details" }),
+    ).toHaveFocus();
+    expect(
+      await within(dialog).findByRole("heading", {
+        name: `Reversal · ${amount}`,
+      }),
+    ).toBeVisible();
+  },
+);
+
+it.each([
+  ["-5.00", "$105.00", "$15.00"],
+  ["120.00", "-$20.00", "$140.00"],
+])(
+  "shows available credit and combined debt for a card balance of %s",
+  async (balance, available, debt) => {
+    const card = {
+      ...account,
+      name: "Card",
+      type: "CREDIT_CARD",
+      class: "LIABILITY",
+      balance,
+      creditCard: { limit: "100.00", statementDay: 12, paymentDueDay: 24 },
+    };
+    get.mockImplementation(async (path) => {
+      if (path === "/api/v1/spaces")
+        return success([
+          { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
+        ]);
+      if (path.endsWith("/accounts"))
+        return success({
+          accounts: [
+            card,
+            {
+              ...card,
+              id: "loan",
+              name: "Loan",
+              type: "OTHER_LIABILITY",
+              balance: "20.00",
+            },
+          ],
+        });
+      return success({
+        ...card,
+        categories: [],
+        transactions: [],
+        nextCursor: null,
+        accounts: [card],
+      });
+    });
+    show("/app/accounts");
+    expect(await screen.findByText(debt)).toBeVisible();
+    fireEvent.click(screen.getByRole("link", { name: /^Card\s*Credit card/ }));
+    expect(await screen.findByText(available)).toBeVisible();
+  },
+);
+
+it.each([
+  ["/app/accounts", "Create account", "Create account", post],
+  ["/app/accounts/primary", "Edit account", "Save", patch],
+] as const)(
+  "keeps the account dialog open during a pending mutation on %s",
+  async (path, action, save, request) => {
+    let finish: (result: ReturnType<typeof success>) => void = () => {};
+    request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    show(path);
+    fireEvent.click(await screen.findByRole("button", { name: action }));
+    const dialog = screen.getByRole("dialog", { name: action });
+    if (action === "Create account") {
+      fireEvent.change(within(dialog).getByLabelText("Name"), {
+        target: { value: "New wallet" },
+      });
+      fireEvent.change(within(dialog).getByLabelText("Opening balance (USD)"), {
+        target: { value: "0" },
+      });
+    }
+    const submit = within(dialog).getByRole("button", { name: save });
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toHaveAttribute("aria-busy", "true"));
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(dialog).toBeVisible();
+    finish(success(account));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  },
+);
+
+it("redirects an expired mutation session and clears account data", async () => {
+  post.mockResolvedValueOnce(failure(401, "UNAUTHENTICATED"));
+  const router = show("/app/accounts/primary");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Archive account" }),
+  );
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }),
+  );
+  await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  await waitFor(() =>
+    expect(
+      router.options.context.queryClient.getQueryCache().getAll(),
+    ).toHaveLength(0),
+  );
+  expect(
+    router.options.context.queryClient.getMutationCache().getAll(),
+  ).toHaveLength(0);
 });

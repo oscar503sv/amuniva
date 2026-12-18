@@ -1,3 +1,4 @@
+import { ApiError as ClientError } from "@amuniva/api-client";
 import { AccountPage, AccountsPage } from "./features/accounts/accounts";
 import { ActivityPage } from "./features/activity/activity";
 import { Overview } from "./features/overview";
@@ -14,6 +15,8 @@ import {
 } from "@tanstack/react-router";
 import type { RouterHistory } from "@tanstack/react-router";
 import {
+  QueryCache,
+  MutationCache,
   QueryClient,
   QueryClientProvider,
   useQueryClient,
@@ -382,11 +385,37 @@ export function makeRouter(
   const clearToken = () => {
     token = undefined;
   };
+  let redirecting = false;
+  async function handleSessionError(error: unknown): Promise<void> {
+    if (
+      !(error instanceof ClientError) ||
+      (error.status !== 401 && error.code !== "UNAUTHENTICATED") ||
+      redirecting ||
+      !router.state.matches.some((match) => match.routeId === app.id)
+    )
+      return;
+    redirecting = true;
+    try {
+      await router.navigate({ to: "/login", replace: true });
+    } finally {
+      await clearSessionCache(queryClient);
+      router.clearCache();
+      redirecting = false;
+    }
+  }
+  const queryClient = new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error) => void handleSessionError(error),
+    }),
+    mutationCache: new MutationCache({
+      onError: (error) => void handleSessionError(error),
+    }),
+  });
   const router = createRouter({
     routeTree,
     history,
     context: {
-      queryClient: new QueryClient(),
+      queryClient,
       initialLocale,
       getToken: () => token,
       clearToken,

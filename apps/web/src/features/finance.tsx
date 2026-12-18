@@ -55,15 +55,18 @@ export function FinanceHeading({ children }: { children: ReactNode }) {
 
 export function FinanceDialog({
   title,
+  focusKey,
   onClose,
   children,
 }: {
   title: string;
+  focusKey?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const { t } = useI18n();
   useEffect(() => {
     const dialog = ref.current;
@@ -74,6 +77,9 @@ export function FinanceDialog({
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
+  useEffect(() => {
+    if (focusKey) heading.current?.focus({ preventScroll: true });
+  }, [focusKey]);
   return (
     <dialog
       className="finance-dialog"
@@ -84,7 +90,9 @@ export function FinanceDialog({
         onClose();
       }}
     >
-      <h2 id={titleId}>{title}</h2>
+      <h2 id={titleId} tabIndex={-1} ref={heading}>
+        {title}
+      </h2>
       {children}
       <Button variant="secondary" onClick={onClose}>
         {t.close}

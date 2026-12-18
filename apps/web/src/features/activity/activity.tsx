@@ -102,12 +102,35 @@ export function History({
     movement.categoryId
       ? (categoryNames.get(movement.categoryId) ?? t.unknownCategory)
       : undefined;
+  const client = useQueryClient();
+  const entryTypes = new Map(
+    result.data?.pages.flatMap((page) =>
+      page.transactions.map(({ id, type }) => [id, type] as const),
+    ),
+  );
+  const effect = (movement: Movement) => {
+    if (movement.type !== "REVERSAL" || !movement.reversalOf)
+      return movement.type;
+    const originalId = movement.reversalOf;
+    const original =
+      entryTypes.get(originalId) ??
+      client.getQueryData<Movement>([
+        "finance",
+        spaceId,
+        "transaction",
+        originalId,
+      ])?.type;
+    if (original === "EXPENSE") return "INCOME";
+    if (original === "INCOME") return "EXPENSE";
+    return "REVERSAL";
+  };
   const amount = (movement: Movement) => {
+    const direction = effect(movement);
     const units = usdMinor(movement.amount);
     return (
-      (movement.type === "INCOME" ? "+" : "") +
+      (direction === "INCOME" ? "+" : "") +
       formatMoney(
-        (movement.type === "EXPENSE" ? -units : units).toString(),
+        (direction === "EXPENSE" ? -units : units).toString(),
         locale,
         movement.currency,
       )
@@ -223,7 +246,7 @@ export function History({
                         </span>
                       </span>
                       <strong
-                        className={`finance-money finance-${movement.type.toLowerCase()}`}
+                        className={`finance-money finance-${effect(movement).toLowerCase()}`}
                       >
                         {amount(movement)}
                       </strong>
@@ -247,19 +270,23 @@ export function History({
       {selected && (
         <FinanceDialog
           title={t.movementDetail}
+          focusKey={selected}
           onClose={() => setSelected(undefined)}
         >
-          <MovementDetail
-            key={selected}
-            spaceId={spaceId}
-            id={selected}
-            timeZone={timeZone}
-            summary={summary}
-            category={category}
-            amount={amount}
-            onSelect={setSelected}
-            onReversed={() => setSuccess(true)}
-          />
+          <div aria-live="polite" aria-atomic="true">
+            <MovementDetail
+              key={selected}
+              spaceId={spaceId}
+              id={selected}
+              timeZone={timeZone}
+              summary={summary}
+              category={category}
+              amount={amount}
+              effect={effect}
+              onSelect={setSelected}
+              onReversed={() => setSuccess(true)}
+            />
+          </div>
         </FinanceDialog>
       )}
     </>
@@ -273,6 +300,7 @@ function MovementDetail({
   summary,
   category,
   amount,
+  effect,
   onSelect,
   onReversed,
 }: {
@@ -282,6 +310,7 @@ function MovementDetail({
   summary: (movement: Movement) => string;
   category: (movement: Movement) => string | undefined;
   amount: (movement: Movement) => string;
+  effect: (movement: Movement) => Movement["type"];
   onSelect: (id: string) => void;
   onReversed: () => void;
 }) {
@@ -337,14 +366,18 @@ function MovementDetail({
           : t.genericError;
   return (
     <>
+      <div>
+        {movement && (
+          <h3
+            className={`finance-money finance-${effect(movement).toLowerCase()}`}
+          >
+            {t[movement.type]} · {amount(movement)}
+          </h3>
+        )}
+      </div>
       <QueryState query={detail} />
       {movement && (
         <>
-          <p>
-            <strong>
-              {t[movement.type]} · {amount(movement)}
-            </strong>
-          </p>
           <p>
             {summary(movement)}
             {category(movement) ? ` · ${category(movement)}` : ""}
