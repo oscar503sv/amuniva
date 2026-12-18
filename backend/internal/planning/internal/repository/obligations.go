@@ -20,6 +20,9 @@ type (
 	ListOccurrencesRow                     = dbgen.ListOccurrencesRow
 	ListRemindersParams                    = dbgen.ListRemindersParams
 	ListRemindersRow                       = dbgen.ListRemindersRow
+	CountRemindersParams                   = dbgen.CountRemindersParams
+	LockReminderOccurrenceParams           = dbgen.LockReminderOccurrenceParams
+	LockReminderOccurrenceRow              = dbgen.LockReminderOccurrenceRow
 	DismissOccurrenceReminderParams        = dbgen.DismissOccurrenceReminderParams
 	SnoozeOccurrenceReminderParams         = dbgen.SnoozeOccurrenceReminderParams
 	LockActiveObligationSchedulesParams    = dbgen.LockActiveObligationSchedulesParams

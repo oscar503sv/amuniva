@@ -317,3 +317,174 @@ func (f obligationFixture) createReminderObligationFor(user budgetUser) string {
 	f.check(w, 201, "")
 	return decodeBudgetFixture[planning.Obligation](f.t, w).ID
 }
+
+func TestRemindersLimitCountAndOrder(t *testing.T) {
+	clock := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	f := obligationFixture{base, base.register()}
+	for i := range 3 {
+		f.createReminderObligation(fmt.Sprintf("overdue-%d", i), fmt.Sprintf("Overdue %d", i),
+			"2026-12-08", 8, 5, true, "2026-12-08", "2026-12-08")
+	}
+	for i := range 57 {
+		f.createReminderObligation(fmt.Sprintf("upcoming-%d", i), fmt.Sprintf("Upcoming %d", i),
+			"2026-12-12", 12, 2, true, "2026-12-12", "2026-12-12")
+	}
+	list := f.reminderList()
+	if list.Count != 60 || len(list.Reminders) != 50 || !list.Truncated {
+		t.Fatalf("unexpected limit result: count=%d len=%d truncated=%v", list.Count, len(list.Reminders), list.Truncated)
+	}
+	for i, item := range list.Reminders {
+		if i < 3 {
+			if !item.Overdue || item.DueDate != "2026-12-08" || item.DaysUntilDue != -2 {
+				t.Fatalf("overdue item %d out of order: %+v", i, item)
+			}
+			continue
+		}
+		if item.Overdue || item.DueDate != "2026-12-12" || item.DaysUntilDue != 2 {
+			t.Fatalf("upcoming item %d out of order: %+v", i, item)
+		}
+		if i > 3 && list.Reminders[i-1].DueDate > item.DueDate {
+			t.Fatalf("due dates not sorted at %d: %+v", i, list.Reminders[i-1])
+		}
+	}
+	seen := map[string]bool{}
+	for _, item := range list.Reminders {
+		if seen[item.OccurrenceID] {
+			t.Fatalf("duplicate reminder occurrence: %s", item.OccurrenceID)
+		}
+		seen[item.OccurrenceID] = true
+	}
+}
+
+func TestReminderMutationsRequireEligibleOccurrence(t *testing.T) {
+	clock := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	f := obligationFixture{base, base.register()}
+	disabled := f.createReminderObligation("disabled", "Disabled", "2026-12-12", 12, 3, false, "2026-12-12", "2026-12-12")
+	paused := f.createReminderObligation("paused", "Paused", "2026-12-12", 12, 3, true, "2026-12-12", "2026-12-12")
+	archived := f.createReminderObligation("archived", "Archived", "2026-12-09", 9, 3, true, "2026-12-09", "2026-12-09")
+	global := f.createReminderObligation("global", "Global", "2026-12-12", 12, 3, true, "2026-12-12", "2026-12-12")
+	skipped := f.createReminderObligation("skipped", "Skipped", "2026-12-12", 12, 3, true, "2026-12-12", "2026-12-12")
+	f.check(f.request("PATCH", "/obligations/"+paused.ID, "", `{"status":"PAUSED"}`), 204, "")
+	f.check(f.request("DELETE", "/obligations/"+archived.ID, "", ""), 204, "")
+	skippedOcc := f.occurrenceFor(skipped.ID, "2026-12-12")
+	f.check(f.request("POST", occurrenceRoute(skippedOcc.ID)+"/skip", "", ""), 204, "")
+	disabledOcc := f.occurrenceFor(disabled.ID, "2026-12-12")
+	pausedOcc := f.occurrenceFor(paused.ID, "2026-12-12")
+	archivedOcc := f.occurrenceFor(archived.ID, "2026-12-09")
+	globalOcc := f.occurrenceFor(global.ID, "2026-12-12")
+	f.check(f.send("PATCH", "/api/v1/me/profile", f.user.token, "", `{"remindersEnabled":false}`), 200, "")
+
+	unknownDismiss := f.request("POST", "/reminders/0193d88a-9e4b-7ade-9856-a9c7ba23e6ff/dismiss", "", "")
+	f.check(unknownDismiss, 404, "NOT_FOUND")
+	unknownSnooze := f.request("POST", "/reminders/0193d88a-9e4b-7ade-9856-a9c7ba23e6ff/snooze", "", `{"days":1}`)
+	f.check(unknownSnooze, 404, "NOT_FOUND")
+	var auditsBefore int
+	if err := f.runtime.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.audit_events
+		WHERE space_id = $1 AND action IN ('OCCURRENCE_REMINDER_DISMISSED', 'OCCURRENCE_REMINDER_SNOOZED')`,
+		f.user.space).Scan(&auditsBefore); err != nil {
+		t.Fatal(err)
+	}
+	if auditsBefore != 0 {
+		t.Fatalf("unexpected reminder audits before: %d", auditsBefore)
+	}
+	cases := []struct {
+		label string
+		occ   string
+	}{
+		{"disabled reminder", disabledOcc.ID},
+		{"paused obligation", pausedOcc.ID},
+		{"archived obligation", archivedOcc.ID},
+		{"global preference disabled", globalOcc.ID},
+		{"non-pending occurrence", skippedOcc.ID},
+	}
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			w := f.request("POST", "/reminders/"+tc.occ+"/dismiss", "", "")
+			f.check(w, 404, "NOT_FOUND")
+			if w.Body.String() != unknownDismiss.Body.String() {
+				t.Fatalf("dismiss 404 body differs from not found: %s vs %s", w.Body, unknownDismiss.Body)
+			}
+			w = f.request("POST", "/reminders/"+tc.occ+"/snooze", "", `{"days":1}`)
+			f.check(w, 404, "NOT_FOUND")
+			if w.Body.String() != unknownSnooze.Body.String() {
+				t.Fatalf("snooze 404 body differs from not found: %s vs %s", w.Body, unknownSnooze.Body)
+			}
+		})
+	}
+	// Ineligible occurrences return 404 before snooze body validation.
+	w := f.request("POST", "/reminders/"+disabledOcc.ID+"/snooze", "", `{"days":9}`)
+	f.check(w, 404, "NOT_FOUND")
+	var auditsAfter int
+	if err := f.runtime.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.audit_events
+		WHERE space_id = $1 AND action IN ('OCCURRENCE_REMINDER_DISMISSED', 'OCCURRENCE_REMINDER_SNOOZED')`,
+		f.user.space).Scan(&auditsAfter); err != nil {
+		t.Fatal(err)
+	}
+	if auditsAfter != auditsBefore {
+		t.Fatalf("ineligible reminder mutations wrote audits: %d -> %d", auditsBefore, auditsAfter)
+	}
+}
+
+func TestReminderReappearsAfterReversal(t *testing.T) {
+	clock := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	f := obligationFixture{base, base.register()}
+	bank := f.account(f.user, "BANK", "100")
+	dismissed := f.createReminderObligation("reversal-dismiss", "Dismissed", "2026-12-12", 12, 2, true, "2026-12-12", "2026-12-12")
+	snoozed := f.createReminderObligation("reversal-snooze", "Snoozed", "2026-12-14", 14, 5, true, "2026-12-14", "2026-12-14")
+	dismissOcc := f.occurrenceFor(dismissed.ID, "2026-12-12")
+	snoozeOcc := f.occurrenceFor(snoozed.ID, "2026-12-14")
+	f.check(f.request("POST", "/reminders/"+dismissOcc.ID+"/dismiss", "", ""), 204, "")
+	f.check(f.request("POST", "/reminders/"+snoozeOcc.ID+"/snooze", "", `{"days":1}`), 204, "")
+	if reminderByObligation(f.reminderList(), dismissed.ID) != nil ||
+		reminderByObligation(f.reminderList(), snoozed.ID) != nil {
+		t.Fatal("dismissed or snoozed reminder still listed before payment")
+	}
+	for i, tc := range []struct {
+		obligation, occurrence, dueDate, key string
+	}{
+		{dismissed.ID, dismissOcc.ID, "2026-12-12", "reversal-dismiss"},
+		{snoozed.ID, snoozeOcc.ID, "2026-12-14", "reversal-snooze"},
+	} {
+		payKey := fmt.Sprintf("pay-reminder-reversal-%d", i)
+		f.check(f.request("POST", occurrenceRoute(tc.occurrence)+"/pay", payKey,
+			fmt.Sprintf(`{"accountId":%q,"amount":"15","effectiveDate":"2026-12-10"}`, bank)), 204, "")
+		if reminderByObligation(f.reminderList(), tc.obligation) != nil {
+			t.Fatal("paid occurrence remained in reminders")
+		}
+		paid := f.occurrenceFor(tc.obligation, tc.dueDate)
+		if paid.TransactionID == nil {
+			t.Fatalf("paid occurrence missing transaction: %+v", paid)
+		}
+		w := f.request("POST", "/transactions/"+*paid.TransactionID+"/reversal", tc.key, "")
+		f.check(w, 201, "")
+		if reminderByObligation(f.reminderList(), tc.obligation) == nil {
+			t.Fatalf("reminder did not reappear after reversal for %s", tc.key)
+		}
+	}
+}
+
+func TestReminderDSTCivilDates(t *testing.T) {
+	// America/New_York springs forward on 2026-03-08 at 02:00 local.
+	clock := time.Date(2026, 3, 8, 4, 30, 0, 0, time.UTC) // 2026-03-07 23:30 EST
+	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	f := obligationFixture{base, base.register()}
+	f.check(f.send("PATCH", "/api/v1/me/profile", f.user.token, "", `{"timeZone":"America/New_York"}`), 200, "")
+	today := f.createReminderObligation("dst-today", "DST Today", "2026-03-07", 7, 0, true, "2026-03-07", "2026-03-07")
+	tomorrow := f.createReminderObligation("dst-tomorrow", "DST Tomorrow", "2026-03-08", 8, 1, true, "2026-03-08", "2026-03-08")
+	list := f.reminderList()
+	if list.Count != 2 || len(list.Reminders) != 2 ||
+		list.Reminders[0].ObligationID != today.ID || list.Reminders[0].DaysUntilDue != 0 || list.Reminders[0].Overdue ||
+		list.Reminders[1].ObligationID != tomorrow.ID || list.Reminders[1].DaysUntilDue != 1 || list.Reminders[1].Overdue {
+		t.Fatalf("unexpected reminders before DST transition: %+v", list)
+	}
+	clock = time.Date(2026, 3, 8, 7, 30, 0, 0, time.UTC) // 2026-03-08 03:30 EDT
+	list = f.reminderList()
+	if list.Count != 2 || len(list.Reminders) != 2 ||
+		list.Reminders[0].ObligationID != today.ID || list.Reminders[0].DaysUntilDue != -1 || !list.Reminders[0].Overdue ||
+		list.Reminders[1].ObligationID != tomorrow.ID || list.Reminders[1].DaysUntilDue != 0 || list.Reminders[1].Overdue {
+		t.Fatalf("unexpected reminders after DST transition: %+v", list)
+	}
+}

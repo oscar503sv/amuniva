@@ -14,6 +14,7 @@ import (
 
 const (
 	reminderHorizonDays = 30
+	reminderPageSize    = 50
 	maxReminderSnooze   = 7
 )
 
@@ -31,6 +32,7 @@ type Reminder struct {
 type ReminderList struct {
 	Reminders []Reminder `json:"reminders"`
 	Count     int        `json:"count"`
+	Truncated bool       `json:"truncated"`
 }
 
 // daysUntilDue compares civil dates stored as UTC midnights. Keeping the
@@ -66,8 +68,19 @@ func (s *Obligations) ListReminders(ctx context.Context, space spaces.Authorized
 			today.AddDate(0, 0, -backfillDays), today.AddDate(0, 0, reminderHorizonDays)); err != nil {
 			return err
 		}
+		todayParam := pgtype.Date{Time: today, Valid: true}
+		total, err := q.CountReminders(ctx, repository.CountRemindersParams{
+			SpaceID: space.SpaceID(), Today: todayParam,
+		})
+		if err != nil {
+			return err
+		}
+		result.Count = int(total)
+		if total == 0 {
+			return nil
+		}
 		rows, err := q.ListReminders(ctx, repository.ListRemindersParams{
-			SpaceID: space.SpaceID(), Today: pgtype.Date{Time: today, Valid: true},
+			SpaceID: space.SpaceID(), Today: todayParam, PageSize: reminderPageSize,
 		})
 		if err != nil {
 			return err
@@ -82,15 +95,25 @@ func (s *Obligations) ListReminders(ctx context.Context, space spaces.Authorized
 				Overdue: days < 0, DaysUntilDue: days,
 			})
 		}
-		result.Count = len(result.Reminders)
+		result.Truncated = result.Count > len(result.Reminders)
 		return nil
 	})
 	return result, err
 }
 
+func lockReminderOccurrence(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) (repository.LockReminderOccurrenceRow, error) {
+	row, err := repository.New(tx).LockReminderOccurrence(ctx, repository.LockReminderOccurrenceParams{
+		ActorID: space.ActorUserID(), SpaceID: space.SpaceID(), PublicID: id,
+	})
+	if err != nil {
+		return row, notFound(err)
+	}
+	return row, nil
+}
+
 func (s *Obligations) DismissReminder(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) error {
 	return withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
-		row, err := lockOccurrence(ctx, tx, space, id, "PENDING")
+		row, err := lockReminderOccurrence(ctx, tx, space, id)
 		if err != nil {
 			return err
 		}
@@ -105,13 +128,13 @@ func (s *Obligations) DismissReminder(ctx context.Context, space spaces.Authoriz
 }
 
 func (s *Obligations) SnoozeReminder(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, days int) error {
-	if days < 1 || days > maxReminderSnooze {
-		return ValidationError("days")
-	}
 	return withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
-		row, err := lockOccurrence(ctx, tx, space, id, "PENDING")
+		row, err := lockReminderOccurrence(ctx, tx, space, id)
 		if err != nil {
 			return err
+		}
+		if days < 1 || days > maxReminderSnooze {
+			return ValidationError("days")
 		}
 		today, err := s.today(ctx, tx, space)
 		if err != nil {
@@ -122,7 +145,8 @@ func (s *Obligations) SnoozeReminder(ctx context.Context, space spaces.Authorize
 		if until.After(due) {
 			return ValidationError("days")
 		}
-		// Dismissal is terminal for this occurrence; snoozing cannot bring it back.
+		// Dismissal is terminal while the occurrence remains pending; reversal
+		// reopens it with clean reminder state.
 		if row.ReminderDismissedAt.Valid {
 			return nil
 		}
