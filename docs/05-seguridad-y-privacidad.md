@@ -68,20 +68,34 @@ ni en el encabezado Referer. HTTP solo se admite para `localhost` y
 El evento solo incluye `user_id`. Una función `SECURITY DEFINER` comprueba
 el evento reclamado, el propósito y la cuenta activa antes de resolver
 el destinatario. El worker envía como máximo tres tokens por cuenta y propósito
-en una hora. Los reintentos conservan el token, el idioma, el vencimiento y la
+en una hora. Emitir un token nuevo invalida los anteriores no consumidos del
+mismo propósito; los reintentos del mismo evento no reemiten ni invalidan el
+token vigente. Los reintentos conservan el token, el idioma, el vencimiento y la
 clave de idempotencia del proveedor. El texto recalcula los minutos restantes
 en cada intento. La huella del destinatario impide usar o
 reenviar un token si cambió el correo. Mantén estable el origen web mientras
 haya reintentos pendientes.
 
+`POST /api/v1/auth/email-verification/request` permite pedir un enlace nuevo sin
+sesión con `{"email":"…"}`. Aplica el mismo tiempo mínimo configurado de registro
+y devuelve la misma respuesta vacía 202 para cuentas activas no verificadas,
+verificadas, inactivas y desconocidas. Solo encola si la cuenta está activa y no
+verificada; un bloqueo por cuenta serializa solicitudes concurrentes y consulta
+los eventos de verificación del outbox para aplicar un enfriamiento de 60
+segundos y un tope de tres solicitudes por hora (el registro cuenta como la
+primera). Superar el enfriamiento responde igual sin encolar. La ruta autenticada
+`/email-verification/resend` comparte el mismo enfriamiento. Los eventos de
+verificación encolados registran `EMAIL_VERIFICATION_REQUESTED` en `auth_events`.
+
 La solicitud de recuperación comparte el tiempo mínimo configurado de registro
 y devuelve la misma respuesta vacía para cuentas activas, inactivas y desconocidas.
 Cada ruta aplica 20 solicitudes por IP en 15 minutos. El reenvío añade la misma
-cuota por sesión y la solicitud de recuperación tiene además una cuota global
-por instancia. El consumo atómico coincide con el hash y el propósito y exige
-un token vigente, sin consumir y vinculado a una cuenta activa. La recuperación
-cambia el hash Argon2id, revoca todas las sesiones y restablece el contador de
-intentos en una transacción. Registra `PASSWORD_RESET_COMPLETED` y `SESSION_REVOKED`.
+cuota por sesión y las solicitudes de recuperación y verificación tienen además
+una cuota global por instancia. El consumo atómico coincide con el hash y el
+propósito y exige un token vigente, sin consumir y vinculado a una cuenta activa.
+La recuperación cambia el hash Argon2id, revoca todas las sesiones y restablece el
+contador de intentos en una transacción. Registra `PASSWORD_RESET_COMPLETED` y
+`SESSION_REVOKED`.
 
 Al rotar `email_token_key`, los enlaces que ya se enviaron siguen siendo válidos
 hasta su vencimiento o uso, porque la API valida el hash almacenado. Si un evento

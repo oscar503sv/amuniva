@@ -33,11 +33,22 @@ const es = {
   recoverySent:
     "Si el correo está asociado a una cuenta activa, recibirás un enlace para restablecer la contraseña.",
   registered:
-    "Si el registro está disponible para este correo, recibirás un enlace de verificación.",
+    "Si el registro está disponible para {email}, recibirás un enlace de verificación.",
   backLogin: "Volver a iniciar sesión",
   verify: "Verificar correo",
   verifyIntro: "Confirma tu correo electrónico para completar el registro.",
   verified: "Tu correo se verificó correctamente.",
+  resendPrompt: "¿No te llegó?",
+  resendEmail: "Reenviar correo",
+  resendVerificationEmail: "Reenviar correo de verificación",
+  verificationRequestTitle: "Reenviar correo de verificación",
+  verificationRequestIntro:
+    "Introduce tu correo y te enviaremos un enlace nuevo si la cuenta existe y aún no está verificada.",
+  verificationRequestSent:
+    "Si la cuenta existe y aún no está verificada, te enviaremos un nuevo enlace.",
+  resendCountdown: "Podrás reenviar en {seconds} s.",
+  resendCooldownAnnouncement: "Podrás reenviar el correo en 60 s.",
+  resendReadyAnnouncement: "Ya puedes reenviar el correo.",
   resendVerification: "Reenviar enlace de verificación",
   verificationResent:
     "Si tu correo sigue pendiente de verificación, recibirás un enlace nuevo.",
@@ -111,11 +122,22 @@ const en: Record<keyof typeof es, string> = {
   recoverySent:
     "If the email belongs to an active account, you’ll receive a password reset link.",
   registered:
-    "If this email is eligible for registration, you’ll receive a verification link.",
+    "If registration is available for {email}, you’ll receive a verification link.",
   backLogin: "Back to sign in",
   verify: "Verify email",
   verifyIntro: "Confirm your email address to complete registration.",
   verified: "Your email has been verified.",
+  resendPrompt: "Didn’t get it?",
+  resendEmail: "Resend email",
+  resendVerificationEmail: "Resend verification email",
+  verificationRequestTitle: "Resend verification email",
+  verificationRequestIntro:
+    "Enter your email and we’ll send you a new link if the account exists and isn’t verified yet.",
+  verificationRequestSent:
+    "If the account exists and isn’t verified yet, we’ll send you a new link.",
+  resendCountdown: "You can resend in {seconds} s.",
+  resendCooldownAnnouncement: "You can resend the email in 60 s.",
+  resendReadyAnnouncement: "You can resend the email now.",
   resendVerification: "Resend verification link",
   verificationResent:
     "If your email still needs verification, you’ll receive a new link.",

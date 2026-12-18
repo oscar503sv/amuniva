@@ -15,6 +15,7 @@ import (
 type recoveryService interface {
 	SessionValidator
 	ResendVerification(context.Context, identity.Principal) error
+	RequestVerificationByEmail(context.Context, string) error
 	ConfirmVerification(context.Context, string) error
 	RequestPasswordReset(context.Context, string) error
 	ConfirmPasswordReset(context.Context, string, string) error
@@ -24,7 +25,7 @@ type recoveryInput struct {
 	email, token, newPassword string
 }
 
-func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Logger, origin string, passwordResetGlobalLimit int, trustedProxies []netip.Prefix) {
+func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Logger, origin string, passwordResetGlobalLimit, verificationGlobalLimit int, trustedProxies []netip.Prefix) {
 	clientIPs := newClientIPResolver(trustedProxies)
 	bind := func(path string, status int, sessionRequired bool, global *globalLimiter,
 		fields func(*recoveryInput) map[string]*string,
@@ -81,6 +82,11 @@ func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Lo
 			checked.ServeHTTP(w, r)
 		})
 	}
+	bind("/email-verification/request", http.StatusAccepted, false, &globalLimiter{limit: verificationGlobalLimit},
+		func(i *recoveryInput) map[string]*string { return map[string]*string{"email": &i.email} },
+		func(_ http.ResponseWriter, r *http.Request, i recoveryInput) error {
+			return service.RequestVerificationByEmail(r.Context(), i.email)
+		})
 	bind("/email-verification/resend", http.StatusAccepted, true, nil,
 		func(*recoveryInput) map[string]*string { return nil },
 		func(_ http.ResponseWriter, r *http.Request, _ recoveryInput) error {

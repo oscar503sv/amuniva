@@ -514,7 +514,9 @@ de concurrencia y tasa queda para el proxy o la historia de rate limiting.
 
 `API_PASSWORD_RESET_GLOBAL_LIMIT` acota las solicitudes de recuperación a
 100 por cada ventana de 15 minutos por instancia de API de forma
-predeterminada. Configura un entero positivo para ajustar esa cuota.
+predeterminada. `API_EMAIL_VERIFICATION_GLOBAL_LIMIT` hace lo mismo con el
+reenvío público de verificación. Configura un entero positivo para ajustar
+esas cuotas.
 
 SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
 `API_SHUTDOWN_TIMEOUT` y cierran el pool.

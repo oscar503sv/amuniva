@@ -18,6 +18,7 @@ type API struct {
 	ShutdownTimeout, DBConnectTimeout, ReadyTimeout           time.Duration
 	RegisterMinDuration                                       time.Duration
 	RegisterGlobalLimit, PasswordResetGlobalLimit             int
+	EmailVerificationGlobalLimit                              int
 	MaxBodyBytes                                              int64
 	TrustedProxyCIDRs                                         []netip.Prefix
 	DatabaseURL                                               string
@@ -83,6 +84,7 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 	}{
 		{"API_REGISTER_GLOBAL_LIMIT", &cfg.RegisterGlobalLimit},
 		{"API_PASSWORD_RESET_GLOBAL_LIMIT", &cfg.PasswordResetGlobalLimit},
+		{"API_EMAIL_VERIFICATION_GLOBAL_LIMIT", &cfg.EmailVerificationGlobalLimit},
 	} {
 		limit, err := strconv.Atoi(value(setting.key, "100"))
 		if err != nil || limit < 1 {

@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	verifyRequested = "identity.email_verification.requested"
-	resetRequested  = "identity.password_reset.requested"
-	verifyPurpose   = "EMAIL_VERIFY"
-	resetPurpose    = "PASSWORD_RESET"
+	verifyRequested       = "identity.email_verification.requested"
+	resetRequested        = "identity.password_reset.requested"
+	verifyPurpose         = "EMAIL_VERIFY"
+	resetPurpose          = "PASSWORD_RESET"
+	verificationHourlyMax = 3
 )
 
 var ErrInvalidToken = errors.New("invalid user token")
@@ -29,6 +30,20 @@ func (tx Tx) enqueueEmail(ctx context.Context, id pgtype.UUID, event string) err
 	})
 }
 
+func (tx Tx) enqueueVerification(ctx context.Context, id pgtype.UUID) error {
+	state, err := tx.queries.EmailVerificationRequestState(ctx, id)
+	if err != nil {
+		return err
+	}
+	if state.CoolingDown || state.RecentCount >= verificationHourlyMax {
+		return nil
+	}
+	if err := tx.enqueueEmail(ctx, id, verifyRequested); err != nil {
+		return err
+	}
+	return tx.Event(ctx, id, "EMAIL_VERIFICATION_REQUESTED")
+}
+
 func RequestVerification(ctx context.Context, db DB, id pgtype.UUID, session int64) error {
 	return InTx(ctx, db, func(tx Tx) error {
 		if err := tx.LockActiveSessionUser(ctx, session, id); err != nil {
@@ -38,7 +53,20 @@ func RequestVerification(ctx context.Context, db DB, id pgtype.UUID, session int
 		if err != nil || verified {
 			return err
 		}
-		return tx.enqueueEmail(ctx, id, verifyRequested)
+		return tx.enqueueVerification(ctx, id)
+	})
+}
+
+func RequestVerificationByEmail(ctx context.Context, db DB, email string) error {
+	return InTx(ctx, db, func(tx Tx) error {
+		id, err := tx.queries.LockUnverifiedActiveAccountByEmail(ctx, email)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return tx.enqueueVerification(ctx, id)
 	})
 }
 

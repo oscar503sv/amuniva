@@ -162,6 +162,19 @@ RETURNING email, display_name, preferred_locale, time_zone, (email_verified_at I
 -- name: FindActiveResetAccount :one
 SELECT id FROM amuniva.users WHERE email = $1 AND status = 'ACTIVE';
 
+-- name: LockUnverifiedActiveAccountByEmail :one
+SELECT id FROM amuniva.users
+WHERE email = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
+FOR NO KEY UPDATE;
+
+-- name: EmailVerificationRequestState :one
+SELECT count(*) FILTER (WHERE created_at > statement_timestamp() - interval '1 hour')::integer AS recent_count,
+       coalesce(bool_or(created_at > statement_timestamp() - interval '60 seconds'), false)::boolean AS cooling_down
+FROM amuniva.outbox_events
+WHERE event_type = 'identity.email_verification.requested'
+  AND aggregate_type = 'user'
+  AND aggregate_public_id = $1;
+
 -- name: IsEmailVerified :one
 SELECT (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users WHERE id = $1;

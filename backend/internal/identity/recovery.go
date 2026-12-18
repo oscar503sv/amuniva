@@ -16,6 +16,19 @@ func (s *Service) ResendVerification(ctx context.Context, actor Principal) error
 	return sessionError(repository.RequestVerification(ctx, s.db, actor.userID, actor.sessionID))
 }
 
+func (s *Service) RequestVerificationByEmail(ctx context.Context, email string) error {
+	start := s.now()
+	email, valid := normalizeEmail(email)
+	if !valid {
+		return &ValidationError{Fields: []string{"email"}}
+	}
+	err := repository.RequestVerificationByEmail(ctx, s.db, email)
+	if waitErr := s.wait(ctx, start.Add(s.registerMinDuration).Sub(s.now())); waitErr != nil {
+		return waitErr
+	}
+	return err
+}
+
 func (s *Service) RequestPasswordReset(ctx context.Context, email string) error {
 	start := s.now()
 	email, valid := normalizeEmail(email)

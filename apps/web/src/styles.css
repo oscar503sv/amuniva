@@ -511,3 +511,16 @@ a {
     padding-block-end: calc(6.5rem + env(safe-area-inset-bottom));
   }
 }
+
+.resend-verification {
+  display: grid;
+  gap: var(--space-sm);
+  margin-block-start: var(--space-xl);
+}
+.resend-verification > p {
+  margin: 0;
+}
+.resend-countdown {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}

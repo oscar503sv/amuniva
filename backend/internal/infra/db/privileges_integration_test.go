@@ -55,6 +55,9 @@ func TestSchemaGrants(t *testing.T) {
 			want[grant{grantee: "app_runtime", table: table, column: column, privilege: "INSERT"}] = true
 		}
 	}
+	for _, column := range []string{"event_type", "aggregate_type", "aggregate_public_id", "created_at"} {
+		want[grant{grantee: "app_runtime", table: "outbox_events", column: column, privilege: "SELECT"}] = true
+	}
 	for table, columns := range map[string][]string{
 		"budgets":                {"total_limit", "updated_at"},
 		"budget_allocations":     {"amount"},

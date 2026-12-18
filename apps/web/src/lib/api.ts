@@ -76,6 +76,7 @@ type AuthPath =
   | "login"
   | "logout"
   | "email-verification/confirm"
+  | "email-verification/request"
   | "email-verification/resend"
   | "password-reset/request"
   | "password-reset/confirm";

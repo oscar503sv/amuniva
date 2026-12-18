@@ -13,7 +13,8 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | GET | `/auth/session` | Consultar sesión actual |
 | POST | `/auth/logout` | Cerrar sesión actual |
 | POST | `/auth/logout-all` | Cerrar todas las sesiones del usuario |
-| POST | `/auth/email-verification/resend` | Solicitar otro enlace de verificación |
+| POST | `/auth/email-verification/request` | Solicitar un enlace de verificación por correo sin sesión |
+| POST | `/auth/email-verification/resend` | Solicitar otro enlace de verificación con sesión |
 | POST | `/auth/email-verification/confirm` | Verificar la dirección de correo |
 | POST | `/auth/password-reset/request` | Solicitar un enlace de recuperación |
 | POST | `/auth/password-reset/confirm` | Cambiar la contraseña con un enlace de recuperación |
@@ -76,7 +77,7 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 
 ## Verificación y recuperación (AMU-011)
 
-Las cuatro rutas POST exigen el mismo origen, `Content-Type: application/json`
+Las cinco rutas POST exigen el mismo origen, `Content-Type: application/json`
 y un único objeto de hasta 8 KiB. Rechazan claves desconocidas o duplicadas y
 valores que no sean strings. Incluso los errores llevan `Cache-Control: no-store`.
 `/email-verification/resend` exige un cuerpo JSON `{}` con
@@ -84,7 +85,8 @@ valores que no sean strings. Incluso los errores llevan `Cache-Control: no-store
 
 | Ruta bajo `/api/v1/auth` | Cuerpo | Respuesta |
 |---|---|---|
-| `/email-verification/resend` | `{}` | 202 sin cuerpo con sesión válida. Si ya está verificado, no se encola otro correo. |
+| `/email-verification/request` | `{"email":"persona@example.test"}` | 202 sin cuerpo para todo correo válido, exista o no una cuenta activa y verificada, con tiempo mínimo constante. Solo encola si la cuenta está activa y sin verificar. |
+| `/email-verification/resend` | `{}` | 202 sin cuerpo con sesión válida. Si ya está verificado o dentro del enfriamiento por cuenta, no encola otro correo. |
 | `/email-verification/confirm` | `{"token":"…"}` | 204 tras verificar el correo. |
 | `/password-reset/request` | `{"email":"persona@example.test"}` | 202 sin cuerpo para todo correo válido, exista o no una cuenta activa. |
 | `/password-reset/confirm` | `{"token":"…","newPassword":"…"}` | 204 tras cambiar la contraseña y revocar todas las sesiones. Borra la cookie de sesión si llegó una. |
@@ -97,10 +99,19 @@ del registro. Una contraseña inválida devuelve 400 `VALIDATION_FAILED` sin
 consumir el token. La recuperación no inicia una sesión y el estado de
 verificación no impide iniciar sesión en una cuenta activa.
 
+Solicitar o reenviar un enlace de verificación comparte un enfriamiento por
+cuenta de 60 segundos y un máximo de tres solicitudes por hora (el registro
+cuenta como la primera). Si se supera, la API responde 202 sin encolar para no
+filtrar el estado de la cuenta. Emitir un token nuevo invalida los anteriores
+no consumidos del mismo propósito; los reintentos del mismo evento del outbox
+conservan el token y su clave de idempotencia.
+
 Cada ruta tiene su propia cuota por IP y el reenvío aplica también una cuota por
 sesión. La solicitud de recuperación tiene además una cuota global por
 instancia de `API_PASSWORD_RESET_GLOBAL_LIMIT` solicitudes por 15 minutos
-(100 por defecto). El 429 `RATE_LIMITED` incluye `Retry-After`. Una sesión inválida o ausente al reenviar
+(100 por defecto) y la de verificación usa
+`API_EMAIL_VERIFICATION_GLOBAL_LIMIT` con los mismos valores por defecto. El 429
+`RATE_LIMITED` incluye `Retry-After`. Una sesión inválida o ausente al reenviar
 devuelve 401 `UNAUTHENTICATED`.
 
 ## Perfil y preferencias regionales
