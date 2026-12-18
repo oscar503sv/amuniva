@@ -167,6 +167,17 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 - **Producción y verificación pendientes.** El despliegue en VPS con Coolify, DNS de `amuniva.com`, TLS/ACME real de Traefik, provisión de secretos, validación de CIDRs de Traefik/`proxy_api`, `testssl.sh` y su evidencia quedan pendientes de ejecución (runbook doc 07). `www.amuniva.com` no está configurado: si se decide publicar, añadir dominio/DNS y redirección en Coolify de forma explícita.
 - **Riesgos y pendientes conocidos.** (1) Validar en Coolify real la subred de `proxy_api`, la conectividad Traefik→Caddy y los CIDR que se configuren; si Cloudflare proxied se activa delante de Traefik, habrá que revisar la cadena de proxies y decidir sobre `CF-Connecting-IP`/IP real (hoy no se implementa). Las cuotas por IP siguen siendo en memoria y por instancia de API. (2) El Compose sigue publicando puertos en loopback para desarrollo; en producción hay que retirar explícitamente los `ports:` de `api` y `proxy` con un override/Compose de Coolify y verificar que el deployable no los publica (Coolify recomienda no publicar `ports:` salvo necesidad). (3) Los secretos de archivo `.env.secrets` no están en Git; falta definir su provisión en Coolify. (4) Traefik/coolify pueden tener IPv4 e IPv6; incluir las CIDR reales de la **red del recurso** (no la red compartida `coolify` si «Connect to predefined network» está activo) en `PROXY_TRUSTED_PROXY_CIDRS` y `API_TRUSTED_PROXY_CIDRS`. Verificar con `docker network inspect` que la red del recurso no es la compartida y revisar que el proxy de Coolify no tenga `forwardedHeaders.insecure`.
 
+## ADR-034 — Presupuestos mensuales por espacio (AMU-034/035/036)
+
+**Estado:** Aprobado (2026-12-18, por el usuario).
+
+- El titular administra el presupuesto de su espacio personal en `planning`. La clave de negocio es espacio y mes civil (`YYYY-MM`). En PostgreSQL se guarda el primer día como `date` para reutilizar los rangos de fechas efectivas y ordenar los meses sin conversiones de zona horaria. La zona IANA del perfil determina el mes actual al validar el alta. El modelo referencia tipo y moneda del espacio para una futura extensión a hogares.
+- Cada mes se crea explícitamente, hasta 60 meses atrás y 12 adelante del mes actual, inclusive. La copia toma las asignaciones de categorías activas y el tope del último presupuesto anterior, aunque haya meses intermedios sin presupuesto. Sin origen crea un presupuesto sin asignaciones. Un tope explícito prevalece sobre el copiado. Las asignaciones existentes sobreviven al archivo de su categoría y siguen siendo editables y eliminables. Copiar una asignación crearía una nueva, por lo que las archivadas se omiten.
+- El gasto se calcula con la categoría vigente de los movimientos `EXPENSE` del espacio, incluidas las compras con tarjeta. Una reversión completa anula el gasto del mes del original, independientemente de cuándo se registró. Ingresos, transferencias, pagos de tarjeta y aperturas quedan fuera. El gasto sin categoría o sin asignación integra el total y se muestra también como gasto sin presupuesto.
+- El tope total es opcional e independiente de las asignaciones. Cuando existe, el disponible total es el tope menos el gasto total. La suma de asignaciones puede superarlo y activa `allocationsExceedTotal`. Los disponibles pueden ser negativos. Los disponibles y gastos de un mes jamás se trasladan al siguiente.
+- La eliminación borra el presupuesto y sus asignaciones. Los cambios efectivos se auditan en la transacción con los identificadores del presupuesto, espacio, actor y solicitud. La creación reserva su clave idempotente en la misma transacción. Una repetición devuelve los metadatos vigentes del mismo presupuesto y, tras eliminarlo, devuelve 404 durante la vigencia de la clave.
+- La migración 00019 permite Down en bases vacías de desarrollo y CI. Si existe un presupuesto o quedan eventos de auditoría presupuestaria, el Down falla atómicamente. En un despliegue se revierte el código y se conserva el esquema. Cualquier corrección de esquema se aplica con una migración hacia adelante. Para recuperar datos se usa un respaldo verificado en una instancia aislada.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -204,6 +215,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 031 | Sandbox local de correo con Mailpit y driver SMTP fail-closed solo en desarrollo | Aprobado 2026-12-18 |
 | 032 | Edición auditada de categoría y descripción de movimientos confirmados | Aprobado 2026-12-18 por el usuario |
 | 033 | Proxy Caddy con SPA y API en el mismo origen, CSP restrictiva, HSTS, IP de cliente desde proxies de confianza y despliegue con Coolify; staging aprobado 2026-12-18 | Aprobado 2026-12-18 para la parte local y staging; Propuesto para validación en Coolify real |
+| 034 | Presupuestos mensuales, asignaciones por categoría y gasto neto del mes del original | Aprobado 2026-12-18 por el usuario |
 
 ## Herramientas Go (fijadas en DB-01)
 

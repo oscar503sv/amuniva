@@ -34,6 +34,25 @@ type AmunivaAuthLoginThrottle struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type AmunivaBudget struct {
+	ID           pgtype.UUID
+	SpaceID      pgtype.UUID
+	SpaceKind    string
+	CurrencyCode string
+	Period       pgtype.Date
+	TotalLimit   pgtype.Int8
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type AmunivaBudgetAllocation struct {
+	BudgetID     pgtype.UUID
+	SpaceID      pgtype.UUID
+	CategoryID   int64
+	CategoryKind string
+	Amount       int64
+}
+
 type AmunivaCreditCardDetail struct {
 	FinancialAccountID pgtype.UUID
 	AccountKind        string

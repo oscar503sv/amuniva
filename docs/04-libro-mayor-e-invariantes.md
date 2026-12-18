@@ -190,3 +190,9 @@ El hogar guarda solo `shared_expenses`, asignaciones, pagos y liquidaciones. Su 
 ### Archivo de cuentas financieras
 
 El archivo cambia el estado de la cuenta financiera y su cuenta contable en una sola transacción. Se conservan el saldo materializado y los asientos ya contabilizados. Las fachadas de alta y reversión comprueban que todas las cuentas financieras involucradas estén activas mientras las mantienen bloqueadas en orden de ID. Una cuenta archivada debe reactivarse antes de volver a usarla en un asiento. Las cuentas de sistema conservan su estado activo.
+
+## Gasto presupuestario mensual (ADR-034)
+
+El resumen es una lectura derivada de `financial_transactions` y las asignaciones. Toma los `EXPENSE` del espacio con fecha efectiva desde el primer día civil del mes hasta el primer día del mes siguiente, exclusivo. Una reversión completa excluye su gasto original en ese mismo mes. La categoría vigente atribuye el gasto incluso si se archivó después de asignarla. Compras con tarjeta cuentan en la fecha de compra. Aperturas, ingresos, transferencias y pagos de tarjeta quedan fuera.
+
+Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQL suma por categoría en `numeric` y verifica el rango al convertir a `bigint`. Go comprueba las sumas entre categorías en `int64`. El disponible del tope mensual incluye el gasto sin asignación. Este cálculo solo lee movimientos y deja la contabilización en las rutas del libro mayor.
