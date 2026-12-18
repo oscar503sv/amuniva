@@ -1,0 +1,152 @@
+import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
+import type { ApiSchemas } from "@amuniva/api-client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button } from "@amuniva/ui";
+import { useState } from "react";
+import { useI18n } from "../../lib/i18n";
+import { RetryWait } from "../../lib/retry-wait";
+import type { useRetryWait } from "../../lib/retry-wait";
+import { FinanceDialog } from "../finance";
+
+export const movementDetailPath =
+  "/api/v1/spaces/{spaceId}/transactions/{transactionId}";
+
+export function EditMovement({
+  spaceId,
+  movement,
+  categories,
+  wait,
+  onClose,
+  onReverse,
+}: {
+  spaceId: string;
+  movement: ApiSchemas["Movement"];
+  categories: ApiSchemas["Category"][] | undefined;
+  wait: ReturnType<typeof useRetryWait>;
+  onClose: () => void;
+  onReverse: () => void;
+}) {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const supportsCategory =
+    movement.type === "INCOME" || movement.type === "EXPENSE";
+  const [initialCategory] = useState(movement.categoryId ?? "");
+  const [initialDescription] = useState(movement.description ?? "");
+  const [category, setCategory] = useState(initialCategory);
+  const [description, setDescription] = useState(initialDescription);
+  const [invalidDescription, setInvalidDescription] = useState(false);
+  const edit = useMutation({
+    mutationFn: async (body: ApiSchemas["MovementPatch"]) =>
+      unwrap(
+        await apiClient.PATCH(movementDetailPath, {
+          params: { path: { spaceId, transactionId: movement.id } },
+          body,
+        }),
+      ),
+    onError: wait.block,
+    onSuccess: (updated) => {
+      client.setQueryData(
+        ["finance", spaceId, "transaction", movement.id],
+        updated,
+      );
+      void client.invalidateQueries({ queryKey: ["finance", spaceId] });
+      onClose();
+    },
+  });
+  const close = () => {
+    if (!edit.isPending) onClose();
+  };
+  const options = categories?.filter(
+    (item) => item.active && item.kind === movement.type,
+  );
+  const changed =
+    category !== initialCategory || description !== initialDescription;
+
+  return (
+    <FinanceDialog title={t.editMovement} onClose={close}>
+      <form
+        className="finance-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!changed || edit.isPending || wait.blocked) return;
+          const body: ApiSchemas["MovementPatch"] = {};
+          if (category !== initialCategory) body.categoryId = category || null;
+          if (description !== initialDescription) {
+            const normalized = description.normalize("NFC").trim();
+            if (
+              !normalized ||
+              [...normalized].length > 500 ||
+              /[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/u.test(description)
+            ) {
+              setInvalidDescription(true);
+              return;
+            }
+            body.description = normalized;
+          }
+          wait.clear();
+          edit.mutate(body);
+        }}
+      >
+        {supportsCategory && (
+          <label>
+            {t.filterCategory}
+            <select
+              value={category}
+              disabled={edit.isPending || !categories}
+              onChange={(event) => setCategory(event.target.value)}
+            >
+              <option value="">{t.categoryPlaceholder}</option>
+              {initialCategory &&
+                !options?.some((item) => item.id === initialCategory) && (
+                  <option value={initialCategory} disabled>
+                    {categories?.find((item) => item.id === initialCategory)
+                      ?.name ?? t.unknownCategory}
+                  </option>
+                )}
+              {options?.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          {t.editDescription}
+          <input
+            value={description}
+            disabled={edit.isPending}
+            aria-invalid={invalidDescription}
+            onChange={(event) => {
+              setInvalidDescription(false);
+              setDescription(event.target.value);
+            }}
+          />
+        </label>
+        <Alert>
+          {invalidDescription ? t.invalidEditDescription : undefined}
+        </Alert>
+        <Alert>
+          {edit.isError && !wait.wait
+            ? edit.error instanceof ApiError &&
+              edit.error.code === "MOVEMENT_NOT_EDITABLE"
+              ? t.movementNotEditable
+              : t.genericError
+            : undefined}
+        </Alert>
+        <RetryWait wait={wait.wait} />
+        <Button
+          type="submit"
+          busy={edit.isPending}
+          disabled={!changed || wait.blocked}
+        >
+          {t.save}
+        </Button>
+      </form>
+      <p>{t.reverseToCorrect}</p>
+      <Button variant="secondary" disabled={edit.isPending} onClick={onReverse}>
+        {t.reverse}
+      </Button>
+    </FinanceDialog>
+  );
+}

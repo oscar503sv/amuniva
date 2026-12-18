@@ -20,15 +20,18 @@ import (
 type Action string
 
 const (
-	ActionProfileDisplayNameChanged    Action = "PROFILE_DISPLAY_NAME_CHANGED"
-	ActionProfileLocaleChanged         Action = "PROFILE_LOCALE_CHANGED"
-	ActionProfileTimeZoneChanged       Action = "PROFILE_TIME_ZONE_CHANGED"
-	ActionFinancialAccountCreated      Action = "FINANCIAL_ACCOUNT_CREATED"
-	ActionFinancialAccountUpdated      Action = "FINANCIAL_ACCOUNT_UPDATED"
-	ActionFinancialAccountArchived     Action = "FINANCIAL_ACCOUNT_ARCHIVED"
-	ActionFinancialAccountReactivated  Action = "FINANCIAL_ACCOUNT_REACTIVATED"
-	ActionFinancialTransactionRecorded Action = "FINANCIAL_TRANSACTION_RECORDED"
-	ActionFinancialTransactionReversed Action = "FINANCIAL_TRANSACTION_REVERSED"
+	ActionProfileDisplayNameChanged                         Action = "PROFILE_DISPLAY_NAME_CHANGED"
+	ActionProfileLocaleChanged                              Action = "PROFILE_LOCALE_CHANGED"
+	ActionProfileTimeZoneChanged                            Action = "PROFILE_TIME_ZONE_CHANGED"
+	ActionFinancialAccountCreated                           Action = "FINANCIAL_ACCOUNT_CREATED"
+	ActionFinancialAccountUpdated                           Action = "FINANCIAL_ACCOUNT_UPDATED"
+	ActionFinancialAccountArchived                          Action = "FINANCIAL_ACCOUNT_ARCHIVED"
+	ActionFinancialAccountReactivated                       Action = "FINANCIAL_ACCOUNT_REACTIVATED"
+	ActionFinancialTransactionRecorded                      Action = "FINANCIAL_TRANSACTION_RECORDED"
+	ActionFinancialTransactionReversed                      Action = "FINANCIAL_TRANSACTION_REVERSED"
+	ActionFinancialTransactionCategoryUpdated               Action = "FINANCIAL_TRANSACTION_CATEGORY_UPDATED"
+	ActionFinancialTransactionDescriptionUpdated            Action = "FINANCIAL_TRANSACTION_DESCRIPTION_UPDATED"
+	ActionFinancialTransactionCategoryAndDescriptionUpdated Action = "FINANCIAL_TRANSACTION_CATEGORY_AND_DESCRIPTION_UPDATED"
 )
 
 // ResourceType identifica la entidad afectada.
@@ -64,7 +67,9 @@ func (e Event) validate() error {
 	switch e.Action {
 	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged, ActionFinancialAccountCreated,
 		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
-		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed:
+		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed,
+		ActionFinancialTransactionCategoryUpdated, ActionFinancialTransactionDescriptionUpdated,
+		ActionFinancialTransactionCategoryAndDescriptionUpdated:
 	default:
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}

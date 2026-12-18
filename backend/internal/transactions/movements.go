@@ -205,22 +205,25 @@ func validateCreate(input CreateMovement, exponent int) (repository.NewMovement,
 	}
 	result.Date = pgtype.Date{Time: day, Valid: true}
 	if input.Description != nil {
-		raw := *input.Description
-		if !utf8.ValidString(raw) {
-			return result, ValidationError("description")
-		}
-		for _, r := range raw {
-			if !unicode.IsGraphic(r) {
-				return result, ValidationError("description")
-			}
-		}
-		description := strings.TrimSpace(norm.NFC.String(raw))
-		if description == "" || utf8.RuneCountInString(description) > 500 {
-			return result, ValidationError("description")
-		}
-		result.Description = pgtype.Text{String: description, Valid: true}
+		result.Description, err = validateDescription(*input.Description)
 	}
-	return result, nil
+	return result, err
+}
+
+func validateDescription(raw string) (pgtype.Text, error) {
+	if !utf8.ValidString(raw) {
+		return pgtype.Text{}, ValidationError("description")
+	}
+	for _, r := range raw {
+		if !unicode.IsGraphic(r) {
+			return pgtype.Text{}, ValidationError("description")
+		}
+	}
+	description := strings.TrimSpace(norm.NFC.String(raw))
+	if description == "" || utf8.RuneCountInString(description) > 500 {
+		return pgtype.Text{}, ValidationError("description")
+	}
+	return pgtype.Text{String: description, Valid: true}, nil
 }
 
 func validateNotFuture(date, today string) error {
@@ -290,13 +293,14 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
 				}
+				// Add the paid-obligation and shared-expense guard here, inside
+				// the reversal transaction, when those links are introduced.
 				if kind.hasCounterAccount() {
 					return reversePairedMovement(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
 				}
 				// Reversal requires the original account to stay active and to
 				// match the original movement kind: assets for income, assets or
 				// liabilities for expenses (including credit card purchases).
-				// AMU-109 will decide whether archived accounts can be reversed.
 				allowed, err := repository.IsAccountAllowed(ctx, tx, space, original.PrimaryAccountID, original.Kind)
 				if err != nil {
 					return pgtype.UUID{}, err

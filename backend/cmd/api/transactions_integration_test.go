@@ -370,9 +370,12 @@ func TestFinancialTransactions(t *testing.T) {
 		uniform(send("GET", path(s), token, "", "", origin))
 		uniform(send("POST", path(s), token, "denied", cashIncomeBody, origin))
 		uniform(send("GET", path(s)+"/"+cashIncome.ID, token, "", "", origin))
+		uniform(send("PATCH", path(s)+"/"+cashIncome.ID, token, "", `{"description":"Denied"}`, origin))
 		uniform(send("POST", path(s)+"/"+cashIncome.ID+"/reversal", token, "denied", "", origin))
 	}
 	uniform(send("GET", path(otherSpace)+"/"+cashIncome.ID, otherToken, "", "", origin))
+	uniform(send("PATCH", path(otherSpace)+"/"+cashIncome.ID, otherToken, "", `{"description":"Denied"}`, origin))
+	uniform(send("PATCH", base+"/"+missingID, token, "", `{"description":"Denied"}`, origin))
 	uniform(send("POST", path(otherSpace)+"/"+cashIncome.ID+"/reversal", otherToken, "denied", "", origin))
 	for _, id := range []string{"malformed", strings.ToUpper(cashIncome.ID), strings.ReplaceAll(cashIncome.ID, "-", "")} {
 		uniform(detail(id))
@@ -638,6 +641,92 @@ WHERE space_id=$1 AND actor_user_id=$2 AND resource_type='FINANCIAL_TRANSACTION'
 		t.Fatal("cash payment reversal must restore the payer and card balances without changing expenses")
 	}
 
+	patch := func(id, payload string) *httptest.ResponseRecorder {
+		return send("PATCH", base+"/"+id, token, "", payload, origin)
+	}
+	check(send("PATCH", base+"/"+dated.ID, "", "", `{"description":"Denied"}`, origin), 401, "UNAUTHENTICATED")
+	check(send("PATCH", base+"/"+dated.ID, token, "", `{"description":"Denied"}`, "https://other.example.test"), 403, "FORBIDDEN_ORIGIN")
+	for _, invalid := range []string{
+		"", `{}`, `null`, `{"description":null}`, `{"description":""}`, `{"description":"line
+feed"}`,
+		`{"Description":"wrong case"}`, `{"description":"a","description":"b"}`,
+		`{"description":"a","amount":"10"}`, `{"effectiveDate":"2026-12-10"}`, `{"accountId":"x"}`, `{"type":"EXPENSE"}`,
+		fmt.Sprintf(`{"description":%q}`, strings.Repeat("é", 501)),
+		fmt.Sprintf(`{"categoryId":%q}`, archivedCategory),
+		fmt.Sprintf(`{"categoryId":%q}`, expenseCategory),
+		fmt.Sprintf(`{"categoryId":%q}`, foreignCategory),
+	} {
+		check(patch(dated.ID, invalid), 400, "VALIDATION_FAILED")
+	}
+	activeExpense := read(create("edit-expense", body("EXPENSE", bank, "1.01", day, expenseCategory)), 201, space)
+	check(patch(activeExpense.ID, fmt.Sprintf(`{"categoryId":%q}`, archivedCategory)), 400, "VALIDATION_FAILED")
+	check(patch(activeExpense.ID, fmt.Sprintf(`{"categoryId":%q}`, foreignCategory)), 400, "VALIDATION_FAILED")
+
+	ledgerSnapshot := func() string {
+		t.Helper()
+		var snapshot string
+		if err := runtime.QueryRow(t.Context(), `SELECT jsonb_agg(jsonb_build_array(j, p) ORDER BY j.id, p.id)::text
+FROM amuniva.journal_entries j JOIN amuniva.journal_postings p ON p.journal_entry_id=j.id
+WHERE j.space_id=$1`, space).Scan(&snapshot); err != nil {
+			t.Fatal(err)
+		}
+		return snapshot
+	}
+	beforeBalance, beforeLedger := balanceOf(bank), ledgerSnapshot()
+	metadataPayload := fmt.Sprintf(`{"categoryId":%q,"description":"  Cafe\u0301 corregido  "}`, incomeCategory)
+	edited := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { edited <- patch(dated.ID, metadataPayload) }()
+	}
+	for range 2 {
+		item := read(<-edited, 200, space)
+		if item.CategoryID == nil || *item.CategoryID != incomeCategory ||
+			item.Description == nil || *item.Description != "Café corregido" ||
+			item.Amount != dated.Amount || item.AccountID != dated.AccountID || item.EffectiveDate != dated.EffectiveDate ||
+			item.Type != dated.Type || !item.CreatedAt.Equal(dated.CreatedAt) {
+			t.Fatal("PATCH returned unexpected movement metadata or changed accounting fields")
+		}
+	}
+	if balanceOf(bank) != beforeBalance || ledgerSnapshot() != beforeLedger {
+		t.Fatal("metadata edit changed the ledger")
+	}
+	if w := detail(dated.ID); !strings.Contains(w.Body.String(), "Café corregido") {
+		t.Fatal("GET missed edited metadata")
+	}
+	if item := read(patch(dated.ID, `{"categoryId":null}`), 200, space); item.CategoryID != nil || item.Description == nil {
+		t.Fatal("clearing the category did not preserve the description")
+	}
+	var edits []string
+	if err := runtime.QueryRow(t.Context(), `SELECT array_agg(action ORDER BY action)
+FROM amuniva.audit_events WHERE resource_id=$1 AND actor_user_id=$2 AND space_id=$3
+AND action LIKE 'FINANCIAL_TRANSACTION_%_UPDATED'`, dated.ID, user, space).Scan(&edits); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(edits, []string{"FINANCIAL_TRANSACTION_CATEGORY_AND_DESCRIPTION_UPDATED", "FINANCIAL_TRANSACTION_CATEGORY_UPDATED"}) {
+		t.Fatalf("unexpected audit actions: %v", edits)
+	}
+	transferToEdit := read(create("edit-transfer", transfer(bank, otherAsset, "1")), 201, space)
+	check(patch(transferToEdit.ID, `{"categoryId":null}`), 400, "VALIDATION_FAILED")
+	check(patch(transferToEdit.ID, `{"description":"Internal transfer"}`), 200, "")
+	check(send("POST", "/api/v1/spaces/"+space+"/accounts/"+otherAsset+"/archive", token, "", "", origin), 200, "")
+	check(patch(transferToEdit.ID, `{"description":"Archived counterpart"}`), 409, "MOVEMENT_NOT_EDITABLE")
+	go func() { edited <- patch(dated.ID, `{"description":"Concurrent edit"}`) }()
+	reversedDate := read(reverse("reverse-after-edit", dated.ID), 201, space)
+	editResponse := <-edited
+	switch editResponse.Code {
+	case 200:
+		updated := read(detail(dated.ID), 200, space)
+		if updated.Description == nil || *updated.Description != "Concurrent edit" {
+			t.Fatal("reversal lost the committed edit")
+		}
+	case 409:
+		check(editResponse, 409, "MOVEMENT_NOT_EDITABLE")
+	default:
+		t.Fatalf("concurrent edit returned %d", editResponse.Code)
+	}
+	check(patch(dated.ID, `{"description":"Reverted original"}`), 409, "MOVEMENT_NOT_EDITABLE")
+	check(patch(reversedDate.ID, `{"description":"Reversal"}`), 409, "MOVEMENT_NOT_EDITABLE")
+
 	actor, err := sessions.ValidateSession(t.Context(), token)
 	if err != nil {
 		t.Fatal(err)
@@ -655,5 +744,10 @@ WHERE space_id=$1 AND actor_user_id=$2 AND resource_type='FINANCIAL_TRANSACTION'
 	_, err = svc.Reverse(t.Context(), stale, "revoked", transactions.ParseID(cashIncome.ID))
 	if !errors.Is(err, spaces.ErrSpaceNotFound) {
 		t.Fatalf("stale reversal: %v", err)
+	}
+	description := "Stale"
+	_, err = svc.Update(t.Context(), stale, transactions.ParseID(dated.ID), transactions.MovementPatch{Description: &description})
+	if !errors.Is(err, spaces.ErrSpaceNotFound) {
+		t.Fatalf("stale edit: %v", err)
 	}
 }

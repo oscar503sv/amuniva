@@ -509,8 +509,8 @@ export interface paths {
          *     exactamente una cabecera `Idempotency-Key`. `INCOME` exige cuenta activa
          *     de clase ASSET; `EXPENSE` admite ASSET o LIABILITY; `TRANSFER` y
          *     `CARD_PAYMENT` exigen `counterAccountId` distinto y omitir `categoryId`.
-         *     Un reintento con la misma clave y solicitud canónica reproduce el 201
-         *     original incluso si el movimiento se revirtió después.
+         *     Un reintento con la misma clave y solicitud canónica devuelve 201 con
+         *     el mismo ID y los metadatos vigentes, incluso después de una reversión.
          */
         post: operations["createTransaction"];
         delete?: never;
@@ -542,7 +542,15 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Editar los metadatos de un movimiento
+         * @description Aplica únicamente los campos presentes, sin requerir Idempotency-Key.
+         *     categoryId admite null para quitar la categoría de un ingreso o gasto.
+         *     La categoría asignada debe estar activa y coincidir con el espacio y el tipo.
+         *     Una reversión, un movimiento revertido o una cuenta archivada devuelve
+         *     409 MOVEMENT_NOT_EDITABLE.
+         */
+        patch: operations["updateTransaction"];
         trace?: never;
     };
     "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal": {
@@ -745,6 +753,11 @@ export interface components {
             statementDay?: number | null;
             dueDay?: number | null;
         };
+        MovementPatch: {
+            categoryId?: components["schemas"]["Uuid"] | null;
+            /** @description Caracteres gráficos, normalizados a NFC y sin espacios en los extremos. */
+            description?: string;
+        };
         Movement: {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
@@ -784,12 +797,12 @@ export interface components {
          *     `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
          *     `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
          *     405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`; 413 `PAYLOAD_TOO_LARGE`; 422
          *     `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -868,7 +881,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED` o `NOT_REVERSIBLE` según la operación. */
+        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE` o `MOVEMENT_NOT_EDITABLE` según la operación. */
         Conflict: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
@@ -2163,6 +2176,54 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateTransaction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID público canónico en minúsculas del movimiento. */
+                transactionId: components["parameters"]["TransactionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovementPatch"];
+            };
+        };
+        responses: {
+            /** @description Movimiento actualizado. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Movement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

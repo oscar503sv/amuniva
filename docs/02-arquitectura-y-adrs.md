@@ -138,6 +138,17 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 - **Riesgo aceptado de red (`host_access`):** para publicar la UI en loopback, `mailpit` también se conecta a `host_access` (mismo tradeoff que la API), porque Docker/Compose no publica puertos desde una red `internal` aislada. Eso da salida a internet vía `host_access` y hace que `1025` sea alcanzable por IP desde otros contenedores de esa red, aunque no exista publicación en el host. Se acepta solo para desarrollo; alternativas son bloquear la salida con firewall en el host o ejecutar Mailpit fuera de Compose con `SMTP_ADDR=127.0.0.1:1025`.
 - **Alternativas descartadas:** registrar tokens o enlaces en logs (prohibido); MailHog u otras herramientas menos mantenidas; servicios SMTP de terceros para desarrollo (introducen red externa y credenciales); usar Resend en local (no permite inspección sin correo real). Resend sigue siendo el driver de producción (ADR-029).
 
+## ADR-032 — Edición auditada de movimientos confirmados
+
+**Estado:** Aprobado (2026-12-18, por el usuario).
+
+- AMU-113 permite cambiar la categoría de ingresos y gastos y la descripción de ingresos, gastos, transferencias y pagos de tarjeta. Quitar una categoría usa `null`. La descripción, cuando se envía, cumple la validación del alta. ADR-023 permite editar estos metadatos sin modificar asientos, partidas ni saldos.
+- El importe, la fecha efectiva, las cuentas y el tipo se corrigen con una reversión completa y un movimiento nuevo. Se bloquea toda edición de una reversión o de un original revertido para conservar el contexto que tenía al revertirse. Se bloquea también si la cuenta primaria o la contraparte está archivada. La reactivación explícita restablece la edición si el movimiento sigue vigente, en línea con ADR-030.
+- La edición revalida al titular del espacio personal y bloquea el movimiento con `FOR NO KEY UPDATE`, al igual que la reversión al insertar el vínculo. El estado de cuentas y categoría se valida bajo `FOR SHARE`. El PATCH aplica asignaciones parciales sin clave de idempotencia, versión ni `If-Match`. Una repetición con los mismos valores normalizados no crea una segunda auditoría. Si dos solicitudes cambian el mismo campo, prevalece la última en obtener el bloqueo.
+- Cada cambio efectivo deja un evento en la misma transacción. La acción identifica si cambió la categoría, la descripción o ambas. El evento guarda identificadores de actor, espacio, recurso y solicitud, sin valores anteriores o nuevos.
+- Regla futura de obligaciones y gastos compartidos (EP-08 / AMU-114). Se debe impedir revertir un movimiento vinculado a una obligación pagada o a un gasto compartido hasta que su flujo de corrección gestione el vínculo. El punto de extensión está en el comando de reversión, antes de generar el asiento inverso y dentro de la misma transacción. Las entidades de vínculo se introducirán en sus respectivas épicas.
+- La migración 00018 concede al runtime únicamente `UPDATE` sobre categoría y descripción. El Down restaura los triggers y el catálogo de acciones previos. Si ya hay eventos de edición, falla de forma atómica para conservarlos. En ese caso se corrige hacia adelante con otra migración.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -173,6 +184,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 029 | Correo transaccional con Resend, idempotencia por evento y salida de red exclusiva del worker | Aprobado |
 | 030 | Ciclo de vida de cuentas financieras personales | Aprobado |
 | 031 | Sandbox local de correo con Mailpit y driver SMTP fail-closed solo en desarrollo | Aprobado 2026-12-18 |
+| 032 | Edición auditada de categoría y descripción de movimientos confirmados | Aprobado 2026-12-18 por el usuario |
 
 ## Herramientas Go (fijadas en DB-01)
 

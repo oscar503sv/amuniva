@@ -100,6 +100,7 @@ function show(path: string) {
 
 beforeEach(() => {
   post.mockReset();
+  patch.mockReset();
   get.mockReset().mockImplementation(async (path, options) => {
     switch (path) {
       case "/api/v1/spaces":
@@ -117,7 +118,13 @@ beforeEach(() => {
       case "/api/v1/spaces/{spaceId}/accounts/{accountId}":
         return success(account);
       case "/api/v1/spaces/{spaceId}/categories":
-        return success({ categories: [{ id: "food", name: "Food" }] });
+        return success({
+          categories: [
+            { id: "food", name: "Food", kind: "EXPENSE", active: true },
+            { id: "salary", name: "Salary", kind: "INCOME", active: true },
+            { id: "older", name: "Old income", kind: "INCOME", active: false },
+          ],
+        });
       case "/api/v1/spaces/{spaceId}/transactions/{transactionId}":
         return success(movement);
       case "/api/v1/spaces/{spaceId}/transactions": {
@@ -609,4 +616,83 @@ it("redirects an expired mutation session and clears account data", async () => 
   expect(
     router.options.context.queryClient.getMutationCache().getAll(),
   ).toHaveLength(0);
+});
+
+it("edits movement metadata and refetches finance data", async () => {
+  const updated = { ...movement, categoryId: "salary", description: "Payday" };
+  const readFixture = get.getMockImplementation()!;
+  let saved = false;
+  get.mockImplementation((path, options) =>
+    saved && path === "/api/v1/spaces/{spaceId}/transactions/{transactionId}"
+      ? Promise.resolve(success(updated))
+      : readFixture(path, options),
+  );
+  patch.mockImplementationOnce(async () => {
+    saved = true;
+    return success(updated) as Awaited<ReturnType<typeof patch>>;
+  });
+  show("/app/activity");
+  fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  const editor = within(screen.getByRole("dialog", { name: "Edit" }));
+  expect(editor.queryByRole("option", { name: "Food" })).toBeNull();
+  expect(editor.queryByRole("option", { name: "Old income" })).toBeNull();
+  fireEvent.change(editor.getByLabelText("Category"), {
+    target: { value: "salary" },
+  });
+  fireEvent.change(editor.getByLabelText("Description"), {
+    target: { value: "Payday" },
+  });
+  fireEvent.click(editor.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Edit" })).toBeNull(),
+  );
+  expect(patch).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/transactions/{transactionId}",
+    {
+      params: { path: { spaceId, transactionId: movement.id } },
+      body: { categoryId: "salary", description: "Payday" },
+    },
+  );
+  expect(await screen.findByText("Payday")).toBeVisible();
+  await waitFor(() =>
+    expect(
+      get.mock.calls.filter(
+        ([path]) => path === "/api/v1/spaces/{spaceId}/transactions",
+      ).length,
+    ).toBeGreaterThan(1),
+  );
+});
+
+it("keeps the edit retry wait and opens the existing reversal confirmation", async () => {
+  patch.mockResolvedValueOnce({
+    ...failure(429, "RATE_LIMITED"),
+    response: new Response(null, {
+      status: 429,
+      headers: { "Retry-After": "60" },
+    }),
+  });
+  show("/app/activity");
+  fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  let editor = within(screen.getByRole("dialog", { name: "Edit" }));
+  fireEvent.change(editor.getByLabelText("Description"), {
+    target: { value: "Payday" },
+  });
+  fireEvent.click(editor.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(editor.getByRole("button", { name: "Save" })).toBeDisabled(),
+  );
+  fireEvent.click(editor.getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  editor = within(screen.getByRole("dialog", { name: "Edit" }));
+  fireEvent.change(editor.getByLabelText("Description"), {
+    target: { value: "Try again" },
+  });
+  expect(editor.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(patch).toHaveBeenCalledTimes(1);
+  fireEvent.click(editor.getByRole("button", { name: "Reverse transaction" }));
+  expect(screen.queryByRole("dialog", { name: "Edit" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Confirm" })).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
 });

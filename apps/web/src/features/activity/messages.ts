@@ -26,6 +26,13 @@ export const activityMessages = {
     loadMore: "Cargar más",
     noMovements: "No hay movimientos para mostrar.",
     invalidRange: "La fecha final debe ser igual o posterior a la inicial.",
+    editMovement: "Editar",
+    editDescription: "Descripción",
+    invalidEditDescription:
+      "Escribe una descripción de 1 a 500 caracteres gráficos.",
+    movementNotEditable: "Este movimiento ya no se puede editar.",
+    reverseToCorrect:
+      "Para corregir el importe, la fecha o las cuentas, revierte el movimiento y registra uno nuevo.",
     movementDetail: "Detalle del movimiento",
     unknownAccount: "Cuenta",
     unknownCategory: "Categoría",
@@ -58,6 +65,13 @@ export const activityMessages = {
     loadMore: "Load more",
     noMovements: "There are no transactions to show.",
     invalidRange: "The end date must be on or after the start date.",
+    editMovement: "Edit",
+    editDescription: "Description",
+    invalidEditDescription:
+      "Enter a description of 1 to 500 graphic characters.",
+    movementNotEditable: "This transaction can no longer be edited.",
+    reverseToCorrect:
+      "To correct the amount, date, or accounts, reverse the transaction and record a new one.",
     movementDetail: "Transaction details",
     unknownAccount: "Account",
     unknownCategory: "Category",
