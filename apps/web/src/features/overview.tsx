@@ -1,4 +1,4 @@
-import { Card } from "@amuniva/ui";
+import { Icon } from "@amuniva/ui";
 import { useI18n } from "../lib/i18n";
 import { formatMoney } from "../lib/format";
 import { useAccounts } from "../lib/queries/accounts";
@@ -39,9 +39,12 @@ function OverviewContent({
     <>
       <QueryState query={result} />
       {accounts && (
-        <dl className="finance-grid">
+        <dl className="overview-totals">
           <div>
-            <dt>{t.overviewAssets}</dt>
+            <dt>
+              <Icon name="wallet" />
+              {t.overviewAssets}
+            </dt>
             <dd className="finance-total">
               {formatMoney(
                 accountTotal(accounts, "ASSET").toString(),
@@ -51,7 +54,10 @@ function OverviewContent({
             </dd>
           </div>
           <div>
-            <dt>{t.overviewDebts}</dt>
+            <dt>
+              <Icon name="card" />
+              {t.overviewDebts}
+            </dt>
             <dd className="finance-total">
               {formatMoney(
                 accountTotal(accounts, "LIABILITY").toString(),
@@ -63,10 +69,10 @@ function OverviewContent({
         </dl>
       )}
       <BudgetOverview spaceId={spaceId} timeZone={timeZone} />
-      <Card>
+      <section className="overview-history">
         <h2>{t.recent}</h2>
         <History spaceId={spaceId} timeZone={timeZone} limit={5} />
-      </Card>
+      </section>
     </>
   );
 }

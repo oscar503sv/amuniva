@@ -305,7 +305,7 @@ export function BudgetOverview({
   if (month.isError || (month.isSuccess && month.data && detail.isError))
     return null;
   return (
-    <Card className="budget-overview">
+    <section className="budget-overview">
       <h2>{t.budgetMonthStatus}</h2>
       {budget ? (
         <dl className="budget-metrics">
@@ -329,6 +329,6 @@ export function BudgetOverview({
       <Link className="budget-link" to="/app/budgets">
         {t.budgetView}
       </Link>
-    </Card>
+    </section>
   );
 }
