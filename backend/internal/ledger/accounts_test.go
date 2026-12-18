@@ -31,9 +31,27 @@ func TestAccountTypeClass(t *testing.T) {
 	}
 }
 
+func TestValidCardDay(t *testing.T) {
+	if !validCardDay(nil) {
+		t.Fatal("nil day should stay valid")
+	}
+	for _, day := range []int16{1, 28, 29, 30, 31} {
+		day := day
+		if !validCardDay(&day) {
+			t.Errorf("day %d should be valid", day)
+		}
+	}
+	for _, day := range []int16{-1, 0, 32} {
+		day := day
+		if validCardDay(&day) {
+			t.Errorf("day %d should be invalid", day)
+		}
+	}
+}
+
 func TestValidateAccount(t *testing.T) {
 	base := CreateAccount{Name: "Cuenta", Type: "CREDIT_CARD", OpeningBalance: "12"}
-	first, last, zero, tooHigh := int16(1), int16(28), int16(0), int16(29)
+	first, last, zero, negative, tooHigh := int16(1), int16(31), int16(0), int16(-1), int16(32)
 	badLimit := "-1.25"
 	for _, test := range []struct {
 		card  *CreditCard
@@ -43,8 +61,9 @@ func TestValidateAccount(t *testing.T) {
 		{nil, "BANK", ""},
 		{&CreditCard{}, "BANK", "creditCard"},
 		{&CreditCard{StatementDay: &first, PaymentDueDay: &last}, "CREDIT_CARD", ""},
-		{&CreditCard{StatementDay: &zero}, "CREDIT_CARD", "creditCard"},
-		{&CreditCard{PaymentDueDay: &tooHigh}, "CREDIT_CARD", "creditCard"},
+		{&CreditCard{StatementDay: &zero}, "CREDIT_CARD", "creditCard.statementDay"},
+		{&CreditCard{PaymentDueDay: &negative}, "CREDIT_CARD", "creditCard.paymentDueDay"},
+		{&CreditCard{PaymentDueDay: &tooHigh}, "CREDIT_CARD", "creditCard.paymentDueDay"},
 		{&CreditCard{Limit: &badLimit}, "CREDIT_CARD", "creditCard.limit"},
 	} {
 		input := base
