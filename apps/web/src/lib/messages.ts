@@ -1,5 +1,6 @@
 import { accountMessages } from "../features/accounts/messages";
 import { activityMessages } from "../features/activity/messages";
+import { movementFormMessages } from "../features/movement-form/messages";
 
 const es = {
   ...accountMessages.es,
@@ -68,6 +69,7 @@ const es = {
   retry: "Reintentar",
   notFound: "Página no encontrada",
   notFoundIntro: "Comprueba la dirección o vuelve al inicio.",
+  ...movementFormMessages.es,
 };
 
 const en: Record<keyof typeof es, string> = {
@@ -135,6 +137,7 @@ const en: Record<keyof typeof es, string> = {
   retry: "Try again",
   notFound: "Page not found",
   notFoundIntro: "Check the address or return home.",
+  ...movementFormMessages.en,
 };
 
 export const messages = { es, en };

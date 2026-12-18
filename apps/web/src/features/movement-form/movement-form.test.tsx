@@ -1,0 +1,728 @@
+import { setTestFetch } from "./test-request";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Profile } from "../../lib/api";
+import { makeRouter } from "../../router";
+import { todayInTimeZone } from "./date";
+
+const SPACE_ID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
+const ACC_WALLET = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
+const ACC_BANK = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2";
+const ACC_CARD = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a3";
+const ACC_LOAN = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a4";
+const ACC_ARCHIVED = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a5";
+const CAT_FOOD = "0193d88a-a633-739d-997a-f41a630af065";
+const CAT_ARCHIVED = "0193d88a-a633-739d-997a-f41a630af066";
+const CAT_SALARY = "0193d88a-a633-739d-997a-f41a630af067";
+
+const baseProfile: Profile = {
+  displayName: "Ada",
+  email: "user@example.test",
+  preferredLocale: "en",
+  timeZone: "America/El_Salvador",
+  emailVerified: true,
+};
+
+const space = {
+  id: SPACE_ID,
+  kind: "PERSONAL",
+  name: "Personal",
+  currencyCode: "USD",
+  role: "OWNER",
+};
+
+const account = (
+  id: string,
+  name: string,
+  type: "CASH" | "BANK" | "OTHER_ASSET" | "CREDIT_CARD" | "OTHER_LIABILITY",
+  balance: string,
+  status: "ACTIVE" | "ARCHIVED" = "ACTIVE",
+) => ({
+  id,
+  name,
+  type,
+  class:
+    type === "CREDIT_CARD" || type === "OTHER_LIABILITY"
+      ? "LIABILITY"
+      : "ASSET",
+  status,
+  includeInOverview: true,
+  currency: "USD",
+  balance,
+  creditCard:
+    type === "CREDIT_CARD"
+      ? { limit: "1000.00", statementDay: 10, paymentDueDay: 20 }
+      : null,
+  createdAt: "2026-01-01T00:00:00Z",
+});
+
+const accounts = [
+  account(ACC_WALLET, "Wallet", "CASH", "100.00"),
+  account(ACC_BANK, "Checking", "BANK", "250.50"),
+  account(ACC_CARD, "Visa", "CREDIT_CARD", "80.00"),
+  account(ACC_LOAN, "Loan", "OTHER_LIABILITY", "500.00"),
+  account(ACC_ARCHIVED, "Old savings", "BANK", "10.00", "ARCHIVED"),
+];
+
+const categories = [
+  { id: CAT_FOOD, kind: "EXPENSE", name: "Groceries", active: true },
+  { id: CAT_ARCHIVED, kind: "EXPENSE", name: "Old category", active: false },
+  { id: CAT_SALARY, kind: "INCOME", name: "Salary", active: true },
+];
+
+type RecordedCall = {
+  method: string;
+  path: string;
+  headers: Headers;
+  body: string;
+};
+
+type PostHandler = (
+  body: string,
+  headers: Headers,
+) => Response | Promise<Response>;
+
+function setupFetch(
+  options: { profile?: Partial<Profile>; post?: PostHandler } = {},
+) {
+  const profile = { ...baseProfile, ...options.profile };
+  const calls: RecordedCall[] = [];
+  const fetchMock = vi.fn(
+    async (
+      input: Request | string | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      let url: URL;
+      let method: string;
+      let headers: Headers;
+      let body: string;
+      if (typeof input === "string" || input instanceof URL) {
+        url = new URL(String(input), "http://localhost");
+        method = init?.method ?? "GET";
+        headers = new Headers(init?.headers);
+        body = typeof init?.body === "string" ? init.body : "";
+      } else {
+        url = new URL(input.url);
+        method = input.method;
+        headers = input.headers;
+        body = method === "GET" ? "" : await input.text();
+      }
+      calls.push({
+        method,
+        path: `${url.pathname}${url.search}`,
+        headers,
+        body,
+      });
+
+      if (method === "GET" && url.pathname === "/api/v1/me/profile") {
+        return Response.json(profile);
+      }
+      if (method === "GET" && url.pathname === "/api/v1/spaces") {
+        return Response.json([space]);
+      }
+      if (
+        method === "GET" &&
+        url.pathname === `/api/v1/spaces/${SPACE_ID}/accounts`
+      ) {
+        return Response.json({ accounts });
+      }
+      if (
+        method === "GET" &&
+        url.pathname === `/api/v1/spaces/${SPACE_ID}/categories`
+      ) {
+        const kind = url.searchParams.get("kind");
+        return Response.json({
+          categories: kind
+            ? categories.filter((category) => category.kind === kind)
+            : categories,
+        });
+      }
+      if (
+        method === "POST" &&
+        url.pathname === `/api/v1/spaces/${SPACE_ID}/transactions`
+      ) {
+        if (options.post) return options.post(body, headers);
+        return createdResponse(body);
+      }
+      return Response.json(
+        {
+          error: {
+            code: "NOT_FOUND",
+            message: "Not found",
+            requestId: "test",
+            details: {},
+          },
+        },
+        { status: 404 },
+      );
+    },
+  );
+  setTestFetch(fetchMock as unknown as typeof fetch);
+  return { calls, fetchMock };
+}
+
+function createdResponse(body: string, responseHeaders?: HeadersInit) {
+  const payload = JSON.parse(body) as Record<string, unknown>;
+  return Response.json(
+    {
+      id: "0193d88a-9e4b-7ade-9856-a9c7ba23e6b0",
+      ...payload,
+      counterAccountId: payload.counterAccountId ?? null,
+      categoryId: payload.categoryId ?? null,
+      description: payload.description ?? null,
+      currency: "USD",
+      reversalOf: null,
+      reversedBy: null,
+      createdAt: "2026-12-17T00:00:00Z",
+    },
+    { status: 201, headers: responseHeaders },
+  );
+}
+
+const postCalls = (calls: RecordedCall[]) =>
+  calls.filter((call) => call.method === "POST");
+
+function renderAt(
+  path: string,
+  options: { profile?: Partial<Profile>; post?: PostHandler } = {},
+) {
+  const { calls, fetchMock } = setupFetch(options);
+  const router = makeRouter(
+    "en",
+    createMemoryHistory({ initialEntries: [path] }),
+  );
+  render(<RouterProvider router={router} />);
+  return { router, calls, fetchMock };
+}
+
+async function waitForForm(accountLabel = "Account") {
+  await screen.findByRole("radiogroup", { name: "Movement type" });
+  const accountSelect = (await screen.findByLabelText(
+    accountLabel,
+  )) as HTMLSelectElement;
+  await waitFor(() =>
+    expect(within(accountSelect).getAllByRole("option").length).toBeGreaterThan(
+      1,
+    ),
+  );
+  return accountSelect;
+}
+
+async function fillAmountAndSubmit(amount: string) {
+  fireEvent.change(screen.getByLabelText("Amount"), {
+    target: { value: amount },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("movement payload construction", () => {
+  it("builds an EXPENSE payload with category, comma amount, and description", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+    );
+    const accountSelect = await waitForForm();
+    expect(accountSelect).toHaveValue(ACC_BANK);
+
+    const categorySelect = screen.getByLabelText("Category");
+    await waitFor(() => expect(categorySelect).toBeEnabled());
+    expect(
+      within(categorySelect).queryByRole("option", {
+        name: "Old category",
+      }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(categorySelect, { target: { value: CAT_FOOD } });
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: "  Supermercado  " },
+    });
+    const dateInput = screen.getByLabelText("Date") as HTMLInputElement;
+    expect(dateInput.value).toBe(todayInTimeZone(baseProfile.timeZone));
+    await fillAmountAndSubmit("45,5");
+
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.path).toBe(`/api/v1/spaces/${SPACE_ID}/transactions`);
+    expect(JSON.parse(posts[0]!.body)).toEqual({
+      type: "EXPENSE",
+      accountId: ACC_BANK,
+      categoryId: CAT_FOOD,
+      amount: "45.50",
+      effectiveDate: dateInput.value,
+      description: "Supermercado",
+    });
+    expect(JSON.parse(posts[0]!.body)).not.toHaveProperty("counterAccountId");
+    expect(posts[0]!.headers.get("Idempotency-Key")).toBeTruthy();
+  });
+
+  it("builds an INCOME payload and filters source accounts to assets", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=INCOME&accountId=${ACC_BANK}`,
+    );
+    const accountSelect = await waitForForm("Account");
+    expect(
+      within(accountSelect).queryByRole("option", { name: /Visa/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(accountSelect).queryByRole("option", { name: /Loan/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(accountSelect).getByRole("option", { name: /Wallet/ }),
+    ).toBeInTheDocument();
+
+    const categorySelect = screen.getByLabelText("Category");
+    await waitFor(() => expect(categorySelect).toBeEnabled());
+    fireEvent.change(categorySelect, { target: { value: CAT_SALARY } });
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: "  Pay  " },
+    });
+    const dateInput = screen.getByLabelText("Date") as HTMLInputElement;
+    await fillAmountAndSubmit("1200");
+
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(JSON.parse(posts[0]!.body)).toEqual({
+      type: "INCOME",
+      accountId: ACC_BANK,
+      categoryId: CAT_SALARY,
+      amount: "1200.00",
+      effectiveDate: dateInput.value,
+      description: "Pay",
+    });
+  });
+
+  it("builds a TRANSFER payload and excludes the source from destinations", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=TRANSFER&accountId=${ACC_WALLET}`,
+    );
+    const source = await waitForForm("From account");
+    expect(
+      within(source).queryByRole("option", { name: /Visa/ }),
+    ).not.toBeInTheDocument();
+
+    const destination = screen.getByLabelText("To account");
+    expect(
+      within(destination).queryByRole("option", { name: /Wallet/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(destination).queryByRole("option", { name: /Loan/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(destination).queryByRole("option", { name: /Checking/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Category")).not.toBeInTheDocument();
+    fireEvent.change(destination, { target: { value: ACC_BANK } });
+    const dateInput = screen.getByLabelText("Date") as HTMLInputElement;
+    await fillAmountAndSubmit("10.25");
+
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(JSON.parse(posts[0]!.body)).toEqual({
+      type: "TRANSFER",
+      accountId: ACC_WALLET,
+      counterAccountId: ACC_BANK,
+      amount: "10.25",
+      effectiveDate: dateInput.value,
+    });
+  });
+
+  it("builds a CARD_PAYMENT payload and only offers credit cards", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=CARD_PAYMENT&accountId=${ACC_BANK}`,
+    );
+    const source = await waitForForm("From account");
+    expect(
+      within(source).queryByRole("option", { name: /Loan/ }),
+    ).not.toBeInTheDocument();
+
+    const card = screen.getByLabelText("Card");
+    expect(
+      within(card).queryByRole("option", { name: /Wallet/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(card).queryByRole("option", { name: /Checking/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(card).queryByRole("option", { name: /Loan/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(card).getByRole("option", { name: /Visa/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Category")).not.toBeInTheDocument();
+    fireEvent.change(card, { target: { value: ACC_CARD } });
+    const dateInput = screen.getByLabelText("Date") as HTMLInputElement;
+    await fillAmountAndSubmit("50");
+
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(JSON.parse(posts[0]!.body)).toEqual({
+      type: "CARD_PAYMENT",
+      accountId: ACC_BANK,
+      counterAccountId: ACC_CARD,
+      amount: "50.00",
+      effectiveDate: dateInput.value,
+    });
+  });
+
+  it("offers active assets and liabilities for EXPENSE", async () => {
+    renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`);
+    const accountSelect = await waitForForm();
+    expect(
+      within(accountSelect).getByRole("option", { name: /Visa/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(accountSelect).getByRole("option", { name: /Loan/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(accountSelect).queryByRole("option", { name: /Old savings/ }),
+    ).not.toBeInTheDocument();
+    expect(accountSelect).toHaveTextContent("$250.50");
+  });
+});
+
+describe("idempotency and submission protection", () => {
+  it("sends one request for two rapid clicks", async () => {
+    let resolvePost: ((response: Response) => void) | undefined;
+    const pending = new Promise<Response>((resolve) => {
+      resolvePost = resolve;
+    });
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+      { post: () => pending },
+    );
+    await waitForForm();
+    fireEvent.change(screen.getByLabelText("Amount"), {
+      target: { value: "25" },
+    });
+    const button = screen.getByRole("button", { name: "Save movement" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(postCalls(calls)).toHaveLength(1));
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(postCalls(calls)).toHaveLength(1);
+
+    const posts = postCalls(calls);
+    resolvePost!(createdResponse(posts[0]!.body));
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    expect(postCalls(calls)).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "network failure",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      "We couldn't connect to the service. Check your connection and try again.",
+    ],
+    [
+      "server error",
+      () =>
+        Response.json(
+          {
+            error: {
+              code: "INTERNAL_ERROR",
+              message: "Error",
+              requestId: "req",
+              details: {},
+            },
+          },
+          { status: 500 },
+        ),
+      "We couldn't save the movement. Try again.",
+    ],
+  ] as const)(
+    "reuses the same Idempotency-Key on retry after %s",
+    async (_label, firstResponse, errorText) => {
+      let attempt = 0;
+      const { calls } = renderAt(
+        `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+        {
+          post: () => {
+            attempt += 1;
+            return attempt === 1 ? firstResponse() : createdResponse("{}");
+          },
+        },
+      );
+      await waitForForm();
+      await fillAmountAndSubmit("25");
+      expect(await screen.findByText(errorText)).toBeVisible();
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("Movement saved.")).toBeVisible();
+      const posts = postCalls(calls);
+      expect(posts).toHaveLength(2);
+      const firstKey = posts[0]!.headers.get("Idempotency-Key");
+      const secondKey = posts[1]!.headers.get("Idempotency-Key");
+      expect(firstKey).toBeTruthy();
+      expect(secondKey).toBe(firstKey);
+    },
+  );
+
+  it("uses a new Idempotency-Key after a 400 validation error and data change", async () => {
+    let attempt = 0;
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+      {
+        post: () => {
+          attempt += 1;
+          if (attempt === 1) {
+            return Response.json(
+              {
+                error: {
+                  code: "VALIDATION_FAILED",
+                  message: "Invalid",
+                  requestId: "req",
+                  details: { fields: ["amount"] },
+                },
+              },
+              { status: 400 },
+            );
+          }
+          return createdResponse("{}");
+        },
+      },
+    );
+    await waitForForm();
+    await fillAmountAndSubmit("25");
+    expect(
+      await screen.findByText("Enter a valid amount with up to 2 decimals."),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Check the highlighted fields and try again."),
+    ).toBeVisible();
+    const amountInput = screen.getByLabelText("Amount");
+    expect(amountInput).toHaveAttribute("aria-invalid", "true");
+    expect(amountInput).toHaveFocus();
+
+    fireEvent.change(amountInput, { target: { value: "30.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]!.headers.get("Idempotency-Key")).not.toBe(
+      posts[0]!.headers.get("Idempotency-Key"),
+    );
+  });
+});
+
+describe("error mapping", () => {
+  it("maps INSUFFICIENT_CASH (422) to the form and the account field", async () => {
+    renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_WALLET}`, {
+      post: () =>
+        Response.json(
+          {
+            error: {
+              code: "INSUFFICIENT_CASH",
+              message: "Insufficient cash",
+              requestId: "req",
+              details: {},
+            },
+          },
+          { status: 422 },
+        ),
+    });
+    const accountSelect = await waitForForm();
+    await fillAmountAndSubmit("500");
+    expect(
+      await screen.findByText(
+        "Cash can't go below zero. Adjust the amount or account.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText("This account doesn't have enough balance."),
+    ).toBeVisible();
+    expect(accountSelect).toHaveAttribute("aria-invalid", "true");
+    expect(accountSelect).toHaveFocus();
+  });
+
+  it("maps IDEMPOTENCY_KEY_REUSED (409) to a clear message", async () => {
+    renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`, {
+      post: () =>
+        Response.json(
+          {
+            error: {
+              code: "IDEMPOTENCY_KEY_REUSED",
+              message: "Reused",
+              requestId: "req",
+              details: {},
+            },
+          },
+          { status: 409 },
+        ),
+    });
+    await waitForForm();
+    await fillAmountAndSubmit("25");
+    expect(
+      await screen.findByText(
+        "You changed the data of a previous submission; try again.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("maps VALIDATION_FAILED fields and focuses the first invalid field", async () => {
+    renderAt(`/app/movements/new?type=TRANSFER&accountId=${ACC_WALLET}`, {
+      post: () =>
+        Response.json(
+          {
+            error: {
+              code: "VALIDATION_FAILED",
+              message: "Invalid",
+              requestId: "req",
+              details: { fields: ["counterAccountId", "description"] },
+            },
+          },
+          { status: 400 },
+        ),
+    });
+    await waitForForm("From account");
+    const destination = screen.getByLabelText("To account");
+    fireEvent.change(destination, { target: { value: ACC_BANK } });
+    await fillAmountAndSubmit("10");
+    expect(
+      await screen.findByText(
+        "The destination account isn't valid for this movement.",
+      ),
+    ).toBeVisible();
+    expect(destination).toHaveAttribute("aria-invalid", "true");
+    expect(destination).toHaveFocus();
+    expect(screen.getByLabelText("Description (optional)")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+});
+
+describe("client validation and accessibility", () => {
+  it("exposes labelled fields, a radiogroup, and focuses the first error", async () => {
+    const { calls } = renderAt("/app/movements/new");
+    const group = await screen.findByRole("radiogroup", {
+      name: "Movement type",
+    });
+    expect(within(group).getAllByRole("radio")).toHaveLength(4);
+    expect(screen.getByRole("radio", { name: "Expense" })).toBeChecked();
+    const accountSelect = await waitForForm();
+    expect(screen.getByLabelText("Amount")).toHaveAttribute(
+      "inputmode",
+      "decimal",
+    );
+    const dateInput = screen.getByLabelText("Date") as HTMLInputElement;
+    expect(dateInput).toHaveAttribute(
+      "max",
+      todayInTimeZone(baseProfile.timeZone),
+    );
+    expect(dateInput.value).toBe(todayInTimeZone(baseProfile.timeZone));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
+    const accountError = await screen.findByText("Select an account.");
+    expect(accountError).toBeVisible();
+    expect(accountError.parentElement).toHaveAttribute("aria-live", "polite");
+    expect(accountSelect).toHaveAttribute("aria-invalid", "true");
+    expect(accountSelect).toHaveFocus();
+    expect(screen.getByText("Fill in this field.")).toBeVisible();
+    expect(postCalls(calls)).toHaveLength(0);
+  });
+
+  it("rejects future dates and malformed amounts on the client", async () => {
+    let posted = false;
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+      {
+        post: () => {
+          posted = true;
+          return createdResponse("{}");
+        },
+      },
+    );
+    await waitForForm();
+    const dateInput = screen.getByLabelText("Date");
+    fireEvent.change(dateInput, { target: { value: "2999-01-01" } });
+    await fillAmountAndSubmit("-5");
+    expect(
+      await screen.findByText("The date can't be in the future."),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Enter a valid amount with up to 2 decimals."),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Amount")).toHaveFocus();
+    expect(postCalls(calls)).toHaveLength(0);
+    expect(posted).toBe(false);
+  });
+
+  it("switches types accessibly and resets incompatible selections", async () => {
+    renderAt(`/app/movements/new?type=TRANSFER&accountId=${ACC_BANK}`);
+    const source = await waitForForm("From account");
+    expect(screen.getByRole("radio", { name: "Transfer" })).toBeChecked();
+    expect(source).toHaveValue(ACC_BANK);
+    fireEvent.click(screen.getByRole("radio", { name: "Card payment" }));
+    expect(screen.getByRole("radio", { name: "Card payment" })).toBeChecked();
+    expect(source).toHaveValue(ACC_BANK);
+    expect(screen.getByLabelText("Card")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Income" }));
+    expect(screen.getByLabelText("Category")).toBeInTheDocument();
+  });
+
+  it("localizes the form in Spanish", async () => {
+    renderAt("/app/movements/new", {
+      profile: { preferredLocale: "es" },
+    });
+    await screen.findByRole("radiogroup", { name: "Tipo de movimiento" });
+    expect(screen.getByRole("radio", { name: "Gasto" })).toBeChecked();
+    expect(screen.getByLabelText("Importe")).toHaveAttribute(
+      "inputmode",
+      "decimal",
+    );
+    expect(
+      screen.getByRole("button", { name: "Guardar movimiento" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Nuevo movimiento" }),
+    ).toBeVisible();
+  });
+});
+
+describe("success flow", () => {
+  it("invalidates queries, keeps type and account, and uses a new key for another movement", async () => {
+    const { router, calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+    );
+    await waitForForm();
+    const queryClient = router.options.context.queryClient;
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await fillAmountAndSubmit("15");
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounts"] });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["transactions"],
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["categories"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Record another" }));
+    const accountSelect = (await screen.findByLabelText(
+      "Account",
+    )) as HTMLSelectElement;
+    await waitFor(() => expect(accountSelect).toHaveValue(ACC_BANK));
+    expect(screen.getByRole("radio", { name: "Expense" })).toBeChecked();
+    expect(screen.getByLabelText("Amount")).toHaveValue("");
+    expect(screen.getByLabelText("Amount")).toHaveFocus();
+    expect(screen.queryByText("Movement saved.")).not.toBeInTheDocument();
+
+    await fillAmountAndSubmit("20");
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]!.headers.get("Idempotency-Key")).not.toBe(
+      posts[0]!.headers.get("Idempotency-Key"),
+    );
+  });
+});
