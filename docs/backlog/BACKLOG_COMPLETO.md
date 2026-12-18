@@ -19,7 +19,7 @@
 - **Épica:** EP-01 · **Sprint sugerido:** 1 · **Prioridad:** P0 · **Estado inicial:** Backlog
 - **Dependencias sugeridas:** Ninguna (usa el módulo `backend/` creado en DB-01)
 - **Criterio de aceptación:**
-  - Árbol raíz documentado en `README.md`: `backend/`, `api/`, `infrastructure/`, `docs/`. `web/`, `console/` y el workspace pnpm se crean con AMU-002.
+  - Árbol raíz documentado en `README.md`: `backend/`, `api/`, `infrastructure/`, `docs/`. AMU-002 incorpora `apps/web/`, `packages/*` y el workspace pnpm. La consola administrativa se ubicará en `apps/console/`.
   - `go.mod` con versión de Go y directiva `toolchain` fijadas; `go build ./...` y `go vet ./...` limpios.
   - Taskfile (o Makefile) raíz; `task --list` muestra cada comando con descripción. Ningún comando sobrescribe archivos ni borra datos sin confirmación explícita.
   - `.gitignore` excluye `.env`, binarios y artefactos; `.editorconfig` presente (`.gitattributes` ya existe).
