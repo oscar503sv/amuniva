@@ -917,6 +917,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Listar recordatorios activos
+         * @description Devuelve los vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía y `count` en 0.
+         */
+        get: operations["listReminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                occurrenceId: components["parameters"]["OccurrenceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Descartar un recordatorio
+         * @description Marca el recordatorio del vencimiento como descartado de forma idempotente. El vencimiento no vuelve a aparecer salvo que se regenere. No requiere clave de idempotencia.
+         */
+        post: operations["dismissReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                occurrenceId: components["parameters"]["OccurrenceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Posponer un recordatorio
+         * @description Pospone el recordatorio hasta hoy más `days` días en la zona horaria del perfil. `days` admite de 1 a 7 y la fecha resultante no puede superar `dueDate`. Repetir la misma solicitud el mismo día deja el mismo estado. No requiere clave de idempotencia.
+         */
+        post: operations["snoozeReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1003,6 +1074,26 @@ export interface components {
         ObligationOccurrencePage: {
             occurrences: components["schemas"]["ObligationOccurrence"][];
             nextCursor: components["schemas"]["OccurrenceCursor"] | null;
+        };
+        Reminder: {
+            occurrenceId: components["schemas"]["Uuid"];
+            obligationId: components["schemas"]["Uuid"];
+            obligationName: string;
+            dueDate: components["schemas"]["DateOnly"];
+            expectedAmount: components["schemas"]["Money"];
+            currency: string;
+            /** @description Verdadero cuando `dueDate` es anterior a hoy en la zona horaria del perfil. */
+            overdue: boolean;
+            /** @description Días civiles desde hoy hasta `dueDate`; negativo si está atrasado. */
+            daysUntilDue: number;
+        };
+        ReminderList: {
+            reminders: components["schemas"]["Reminder"][];
+            count: number;
+        };
+        SnoozeReminderRequest: {
+            /** @description Días a partir de hoy; la fecha objetivo no puede superar `dueDate`. */
+            days: number;
         };
         LinkOccurrenceRequest: {
             transactionId: components["schemas"]["Uuid"];
@@ -1164,6 +1255,8 @@ export interface components {
             preferredLocale: "es" | "en";
             /** @description Nombre IANA ASCII resuelto por `time.LoadLocation`; excluye `Local`. */
             timeZone: string;
+            /** @description Preferencia global de recordatorios dentro de la app; por defecto `true`. */
+            remindersEnabled: boolean;
         };
         /** @description Al menos un campo; los omitidos conservan su valor. Se rechazan claves duplicadas o desconocidas. */
         ProfilePatch: {
@@ -1177,6 +1270,8 @@ export interface components {
             preferredLocale?: "es" | "en";
             /** @description Nombre IANA ASCII válido, distinto de `Local`. */
             timeZone?: string;
+            /** @description Activa o desactiva los recordatorios dentro de la app para el usuario. */
+            remindersEnabled?: boolean;
         };
         Space: {
             id: components["schemas"]["Uuid"];
@@ -3724,6 +3819,124 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    dismissReminder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                occurrenceId: components["parameters"]["OccurrenceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    snoozeReminder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                occurrenceId: components["parameters"]["OccurrenceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnoozeReminderRequest"];
+            };
+        };
+        responses: {
+            /** @description Operación completada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
