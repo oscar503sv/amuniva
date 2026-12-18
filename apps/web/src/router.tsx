@@ -1,3 +1,7 @@
+import { ApiError as ClientError } from "@amuniva/api-client";
+import { AccountPage, AccountsPage } from "./features/accounts/accounts";
+import { ActivityPage } from "./features/activity/activity";
+import { Overview } from "./features/overview";
 import {
   createRootRouteWithContext,
   createRoute,
@@ -11,6 +15,8 @@ import {
 } from "@tanstack/react-router";
 import type { RouterHistory } from "@tanstack/react-router";
 import {
+  QueryCache,
+  MutationCache,
   QueryClient,
   QueryClientProvider,
   useQueryClient,
@@ -122,7 +128,7 @@ const reset = createRoute({
   },
 });
 
-const app = createRoute({
+export const app = createRoute({
   getParentRoute: () => root,
   path: "/app",
   loader: async ({ context: { queryClient } }): Promise<Profile> => {
@@ -142,6 +148,54 @@ const app = createRoute({
   component: ProfilePage,
 });
 
+const overview = createRoute({
+  getParentRoute: () => app,
+  path: "/",
+  component: Dashboard,
+});
+
+const accounts = createRoute({
+  getParentRoute: () => app,
+  path: "accounts",
+  validateSearch: (search: Record<string, unknown>) => ({
+    status: (search.status === "ARCHIVED" ? "ARCHIVED" : undefined) as
+      "ARCHIVED" | undefined,
+  }),
+  component: function AccountsRoute() {
+    const { status } = accounts.useSearch();
+    const navigate = accounts.useNavigate();
+    return (
+      <AccountsPage
+        archived={status === "ARCHIVED"}
+        onStatus={(archived) =>
+          void navigate({
+            search: { status: archived ? "ARCHIVED" : undefined },
+          })
+        }
+      />
+    );
+  },
+});
+
+const account = createRoute({
+  getParentRoute: () => app,
+  path: "accounts/$accountId",
+  component: function AccountRoute() {
+    const { accountId } = account.useParams();
+    const { timeZone } = app.useLoaderData();
+    return <AccountPage accountId={accountId} timeZone={timeZone} />;
+  },
+});
+
+const activity = createRoute({
+  getParentRoute: () => app,
+  path: "activity",
+  component: function ActivityRoute() {
+    const { timeZone } = app.useLoaderData();
+    return <ActivityPage timeZone={timeZone} />;
+  },
+});
+
 function RouteTitle() {
   const { t } = useI18n();
   const pathname = useRouterState({
@@ -155,10 +209,14 @@ function RouteTitle() {
       "/verify-email": "verify",
       "/reset-password": "reset",
       "/app": "personal",
+      "/app/accounts": "accounts",
+      "/app/activity": "activity",
     };
-    const title = Object.hasOwn(titles, pathname)
-      ? titles[pathname]
-      : undefined;
+    const title = pathname.startsWith("/app/accounts/")
+      ? "accounts"
+      : Object.hasOwn(titles, pathname)
+        ? titles[pathname]
+        : undefined;
     document.title = title ? `${t[title]} · ${t.brand}` : t.brand;
   }, [pathname, t]);
   return null;
@@ -209,13 +267,8 @@ function ProfilePage() {
   const router = useRouter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const profile = app.useLoaderData();
   const { t } = useI18n();
   const sending = useRef(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-  }, []);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Message>();
 
@@ -226,8 +279,8 @@ function ProfilePage() {
     setFailure(undefined);
     try {
       await postAuth("logout");
-      await clearSessionCache(queryClient);
       await navigate({ to: "/login", replace: true });
+      await clearSessionCache(queryClient);
       router.clearCache();
     } catch (error) {
       setFailure(errorMessage(error));
@@ -243,10 +296,23 @@ function ProfilePage() {
       navigationLabel={t.navigation}
       skipLabel={t.skip}
       navigation={
-        <Link to="/app" className="home-link">
-          <span aria-hidden="true" className="home-icon" />
-          {t.home}
-        </Link>
+        <>
+          <Link to="/app" activeOptions={{ exact: true }} className="home-link">
+            <span aria-hidden="true" className="home-icon" />
+            {t.home}
+          </Link>
+          <Link
+            to="/app/accounts"
+            search={{ status: undefined }}
+            activeOptions={{ includeSearch: false }}
+            className="home-link"
+          >
+            {t.accounts}
+          </Link>
+          <Link to="/app/activity" className="home-link">
+            {t.activity}
+          </Link>
+        </>
       }
       actions={
         <div className="header-actions">
@@ -259,40 +325,54 @@ function ProfilePage() {
     >
       <div className="dashboard route-enter">
         <Alert>{failure ? t[failure] : undefined}</Alert>
-        <h1 ref={heading} tabIndex={-1}>
-          {t.personal}
-        </h1>
-        <div className="dashboard-grid">
-          <Card className="overview-card">
-            <h2>{t.overview}</h2>
-            <p>{t.overviewIntro}</p>
-          </Card>
-          <Card className="profile-card">
-            <h2>{t.profile}</h2>
-            {profile.displayName && (
-              <p>
-                <strong>{profile.displayName}</strong>
-              </p>
-            )}
-            <p>{profile.email}</p>
-            <p className="email-status">
-              {profile.emailVerified ? t.verifiedEmail : t.pendingEmail}
-            </p>
-            <dl>
-              <dt>{t.timeZone}</dt>
-              <dd>{profile.timeZone}</dd>
-            </dl>
-          </Card>
-        </div>
+        <Outlet />
       </div>
     </AppShell>
+  );
+}
+
+function Dashboard() {
+  const profile = app.useLoaderData();
+  const { t } = useI18n();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <>
+      <h1 ref={heading} tabIndex={-1}>
+        {t.personal}
+      </h1>
+      <div className="dashboard-grid">
+        <Card className="overview-card">
+          <h2>{t.overview}</h2>
+          <Overview timeZone={profile.timeZone} />
+        </Card>
+        <Card className="profile-card">
+          <h2>{t.profile}</h2>
+          {profile.displayName && (
+            <p>
+              <strong>{profile.displayName}</strong>
+            </p>
+          )}
+          <p>{profile.email}</p>
+          <p className="email-status">
+            {profile.emailVerified ? t.verifiedEmail : t.pendingEmail}
+          </p>
+          <dl>
+            <dt>{t.timeZone}</dt>
+            <dd>{profile.timeZone}</dd>
+          </dl>
+        </Card>
+      </div>
+    </>
   );
 }
 
 const routeTree = root.addChildren([
   index,
   publicRoutes.addChildren([login, register, forgot, verify, reset]),
-  app,
+  app.addChildren([overview, accounts, account, activity]),
 ]);
 
 export function makeRouter(
@@ -305,11 +385,37 @@ export function makeRouter(
   const clearToken = () => {
     token = undefined;
   };
+  let redirecting = false;
+  async function handleSessionError(error: unknown): Promise<void> {
+    if (
+      !(error instanceof ClientError) ||
+      (error.status !== 401 && error.code !== "UNAUTHENTICATED") ||
+      redirecting ||
+      !router.state.matches.some((match) => match.routeId === app.id)
+    )
+      return;
+    redirecting = true;
+    try {
+      await router.navigate({ to: "/login", replace: true });
+    } finally {
+      await clearSessionCache(queryClient);
+      router.clearCache();
+      redirecting = false;
+    }
+  }
+  const queryClient = new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error) => void handleSessionError(error),
+    }),
+    mutationCache: new MutationCache({
+      onError: (error) => void handleSessionError(error),
+    }),
+  });
   const router = createRouter({
     routeTree,
     history,
     context: {
-      queryClient: new QueryClient(),
+      queryClient,
       initialLocale,
       getToken: () => token,
       clearToken,

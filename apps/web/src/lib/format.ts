@@ -40,3 +40,9 @@ export function formatDate(
     timeZone,
   }).format(instant);
 }
+
+export function usdMinor(decimal: string): bigint {
+  const [whole = "0", fraction = ""] = decimal.replace(/^-/, "").split(".");
+  const minor = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
+  return decimal.startsWith("-") ? -minor : minor;
+}

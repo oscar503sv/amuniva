@@ -1,4 +1,9 @@
+import { accountMessages } from "../features/accounts/messages";
+import { activityMessages } from "../features/activity/messages";
+
 const es = {
+  ...accountMessages.es,
+  ...activityMessages.es,
   brand: "Amuniva",
   language: "Idioma",
   spanish: "Español",
@@ -66,6 +71,8 @@ const es = {
 };
 
 const en: Record<keyof typeof es, string> = {
+  ...accountMessages.en,
+  ...activityMessages.en,
   brand: "Amuniva",
   language: "Language",
   spanish: "Español",

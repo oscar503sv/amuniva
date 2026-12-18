@@ -1,0 +1,438 @@
+import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
+import type { ApiSchemas } from "@amuniva/api-client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card } from "@amuniva/ui";
+import { useRef, useState } from "react";
+import { formatDate, formatMoney, usdMinor } from "../../lib/format";
+import { useI18n } from "../../lib/i18n";
+import { useAccounts } from "../../lib/queries/accounts";
+import { useTransactions } from "../../lib/queries/transactions";
+import type { TransactionFilters } from "../../lib/queries/transactions";
+import {
+  FinanceDialog,
+  FinanceHeading,
+  PersonalSpace,
+  QueryState,
+} from "../finance";
+
+type Movement = ApiSchemas["Movement"];
+const symbols = {
+  INCOME: "↙",
+  EXPENSE: "↗",
+  TRANSFER: "⇄",
+  CARD_PAYMENT: "→",
+  REVERSAL: "↶",
+};
+const detailPath = "/api/v1/spaces/{spaceId}/transactions/{transactionId}";
+const movementsEnabled = false;
+
+export function ActivityPage({ timeZone }: { timeZone: string }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <FinanceHeading>{t.activity}</FinanceHeading>
+      {movementsEnabled && <a href="/app/movements/new">{t.newMovement}</a>}
+      <PersonalSpace>
+        {(spaceId) => (
+          <Card>
+            <History spaceId={spaceId} timeZone={timeZone} filterable />
+          </Card>
+        )}
+      </PersonalSpace>
+    </>
+  );
+}
+
+export function History({
+  spaceId,
+  timeZone,
+  accountId,
+  filterable = false,
+  limit,
+}: {
+  spaceId: string;
+  timeZone: string;
+  accountId?: string;
+  filterable?: boolean;
+  limit?: number;
+}) {
+  const { t, locale } = useI18n();
+  const accounts = useAccounts(spaceId, "ALL");
+  const categories = useQuery({
+    queryKey: ["finance", spaceId, "activity-categories"],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await apiClient.GET("/api/v1/spaces/{spaceId}/categories", {
+          signal,
+          params: { path: { spaceId } },
+        }),
+      ),
+    select: (data) => data.categories,
+    retry: false,
+  });
+  const [filters, setFilters] = useState<TransactionFilters>({});
+  const [selected, setSelected] = useState<string>();
+  const [success, setSuccess] = useState(false);
+  const invalidRange = !!(
+    filters.from &&
+    filters.to &&
+    filters.from > filters.to
+  );
+  const result = useTransactions(
+    spaceId,
+    { ...filters, accountId: accountId ?? filters.accountId, limit },
+    !invalidRange,
+  );
+  const accountNames = new Map(
+    accounts.data?.map(({ id, name }) => [id, name]),
+  );
+  const categoryNames = new Map(
+    categories.data?.map(({ id, name }) => [id, name]),
+  );
+  const summary = (movement: Movement) =>
+    [
+      accountNames.get(movement.accountId) ?? t.unknownAccount,
+      movement.counterAccountId
+        ? (accountNames.get(movement.counterAccountId) ?? t.unknownAccount)
+        : undefined,
+    ]
+      .filter(Boolean)
+      .join(" → ");
+  const category = (movement: Movement) =>
+    movement.categoryId
+      ? (categoryNames.get(movement.categoryId) ?? t.unknownCategory)
+      : undefined;
+  const client = useQueryClient();
+  const entryTypes = new Map(
+    result.data?.pages.flatMap((page) =>
+      page.transactions.map(({ id, type }) => [id, type] as const),
+    ),
+  );
+  const effect = (movement: Movement) => {
+    if (movement.type !== "REVERSAL" || !movement.reversalOf)
+      return movement.type;
+    const originalId = movement.reversalOf;
+    const original =
+      entryTypes.get(originalId) ??
+      client.getQueryData<Movement>([
+        "finance",
+        spaceId,
+        "transaction",
+        originalId,
+      ])?.type;
+    if (original === "EXPENSE") return "INCOME";
+    if (original === "INCOME") return "EXPENSE";
+    return "REVERSAL";
+  };
+  const amount = (movement: Movement) => {
+    const direction = effect(movement);
+    const units = usdMinor(movement.amount);
+    return (
+      (direction === "INCOME" ? "+" : "") +
+      formatMoney(
+        (direction === "EXPENSE" ? -units : units).toString(),
+        locale,
+        movement.currency,
+      )
+    );
+  };
+  // effectiveDate is already a civil date. Only actual instants use the profile zone.
+  const civilDate = (date: string) =>
+    formatDate(new Date(date + "T00:00:00Z"), locale, "UTC");
+  const groups = new Map<string, Movement[]>();
+  for (const page of result.data?.pages ?? []) {
+    for (const movement of page.transactions) {
+      const group = groups.get(movement.effectiveDate) ?? [];
+      group.push(movement);
+      groups.set(movement.effectiveDate, group);
+    }
+  }
+  function filter(key: keyof TransactionFilters, value: string) {
+    setFilters((previous) => ({ ...previous, [key]: value || undefined }));
+  }
+
+  return (
+    <>
+      {filterable && (
+        <div className="finance-filters">
+          {(
+            [
+              [
+                "type",
+                t.filterType,
+                Object.keys(symbols).map((key) => ({
+                  id: key,
+                  name: t[key as Movement["type"]],
+                })),
+              ],
+              ["accountId", t.filterAccount, accounts.data ?? []],
+              ["categoryId", t.filterCategory, categories.data ?? []],
+            ] as const
+          ).map(([key, label, options]) => (
+            <label key={key}>
+              {label}
+              <select
+                value={filters[key] ?? ""}
+                onChange={(event) => filter(key, event.target.value)}
+              >
+                <option value="">{t.all}</option>
+                {options.map(({ id, name }) => (
+                  <option value={id} key={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <label>
+            {t.from}
+            <input
+              type="date"
+              value={filters.from ?? ""}
+              onChange={(event) => filter("from", event.target.value)}
+            />
+          </label>
+          <label>
+            {t.to}
+            <input
+              type="date"
+              value={filters.to ?? ""}
+              onChange={(event) => filter("to", event.target.value)}
+            />
+          </label>
+        </div>
+      )}
+      {accounts.isError && <QueryState query={accounts} />}
+      {categories.isError && <QueryState query={categories} />}
+      <Alert tone="success">{success ? t.reversedSuccess : undefined}</Alert>
+      {invalidRange ? (
+        <Alert>{t.invalidRange}</Alert>
+      ) : (
+        <>
+          <QueryState query={result} />
+          <div aria-live="polite">
+            {result.isSuccess && groups.size === 0 && <p>{t.noMovements}</p>}
+          </div>
+          {[...groups].map(([date, movements]) => (
+            <section key={date}>
+              <h3 className="finance-date">
+                <time dateTime={date}>{civilDate(date)}</time>
+              </h3>
+              <ul className="finance-list">
+                {movements.map((movement) => (
+                  <li key={movement.id}>
+                    <button
+                      type="button"
+                      className="finance-row"
+                      onClick={() => {
+                        setSuccess(false);
+                        setSelected(movement.id);
+                      }}
+                    >
+                      <span className="finance-movement">
+                        <span className="finance-icon" aria-hidden="true">
+                          {symbols[movement.type]}
+                        </span>
+                        <span>
+                          <strong>
+                            {t[movement.type]}
+                            {movement.reversedBy ? ` · ${t.reversed}` : ""}
+                          </strong>
+                          <small>
+                            {[summary(movement), category(movement)]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </small>
+                        </span>
+                      </span>
+                      <strong
+                        className={`finance-money finance-${effect(movement).toLowerCase()}`}
+                      >
+                        {amount(movement)}
+                      </strong>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {!limit && result.hasNextPage && (
+            <Button
+              variant="secondary"
+              busy={result.isFetchingNextPage}
+              onClick={() => void result.fetchNextPage()}
+            >
+              {t.loadMore}
+            </Button>
+          )}
+        </>
+      )}
+      {selected && (
+        <FinanceDialog
+          title={t.movementDetail}
+          focusKey={selected}
+          onClose={() => setSelected(undefined)}
+        >
+          <div aria-live="polite" aria-atomic="true">
+            <MovementDetail
+              key={selected}
+              spaceId={spaceId}
+              id={selected}
+              timeZone={timeZone}
+              summary={summary}
+              category={category}
+              amount={amount}
+              effect={effect}
+              onSelect={setSelected}
+              onReversed={() => setSuccess(true)}
+            />
+          </div>
+        </FinanceDialog>
+      )}
+    </>
+  );
+}
+
+function MovementDetail({
+  spaceId,
+  id,
+  timeZone,
+  summary,
+  category,
+  amount,
+  effect,
+  onSelect,
+  onReversed,
+}: {
+  spaceId: string;
+  id: string;
+  timeZone: string;
+  summary: (movement: Movement) => string;
+  category: (movement: Movement) => string | undefined;
+  amount: (movement: Movement) => string;
+  effect: (movement: Movement) => Movement["type"];
+  onSelect: (id: string) => void;
+  onReversed: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const transactionId = id;
+  const client = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const [reversed, setReversed] = useState(false);
+  const key = useRef<string | undefined>(undefined);
+  const detail = useQuery({
+    queryKey: ["finance", spaceId, "transaction", id],
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await apiClient.GET(detailPath, {
+          signal,
+          params: { path: { spaceId, transactionId } },
+        }),
+      ),
+    retry: false,
+  });
+  const reversal = useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await apiClient.POST(
+          "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal",
+          {
+            params: {
+              path: { spaceId, transactionId },
+              header: {
+                "Idempotency-Key": (key.current ??= crypto.randomUUID()),
+              },
+            },
+          },
+        ),
+      ),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["finance", spaceId] });
+      setConfirming(false);
+      setReversed(true);
+      onReversed();
+    },
+  });
+  const movement = detail.data;
+  const code =
+    reversal.error instanceof ApiError ? reversal.error.code : undefined;
+  const error =
+    code === "ALREADY_REVERSED"
+      ? t.alreadyReversed
+      : code === "NOT_REVERSIBLE"
+        ? t.notReversible
+        : code === "INSUFFICIENT_CASH"
+          ? t.insufficientCash
+          : t.genericError;
+  return (
+    <>
+      <div>
+        {movement && (
+          <h3
+            className={`finance-money finance-${effect(movement).toLowerCase()}`}
+          >
+            {t[movement.type]} · {amount(movement)}
+          </h3>
+        )}
+      </div>
+      <QueryState query={detail} />
+      {movement && (
+        <>
+          <p>
+            {summary(movement)}
+            {category(movement) ? ` · ${category(movement)}` : ""}
+          </p>
+          <p>
+            <time dateTime={movement.createdAt}>
+              {formatDate(new Date(movement.createdAt), locale, timeZone)}
+            </time>
+          </p>
+          {movement.description && <p>{movement.description}</p>}
+          {movement.reversalOf && (
+            <Button
+              variant="secondary"
+              onClick={() => onSelect(movement.reversalOf!)}
+            >
+              {t.reversalOf}
+            </Button>
+          )}
+          {movement.reversedBy && (
+            <Button
+              variant="secondary"
+              onClick={() => onSelect(movement.reversedBy!)}
+            >
+              {t.reversedBy}
+            </Button>
+          )}
+          <Alert>{reversal.isError ? error : undefined}</Alert>
+          <Alert tone="success">
+            {reversed ? t.reversedSuccess : undefined}
+          </Alert>
+          {!movement.reversedBy &&
+            movement.type !== "REVERSAL" &&
+            !reversed &&
+            (confirming ? (
+              <div className="finance-form">
+                <p role="status">{t.confirmReverse}</p>
+                <Button
+                  busy={reversal.isPending}
+                  onClick={() => reversal.mutate()}
+                >
+                  {t.confirm}
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={reversal.isPending}
+                  onClick={() => setConfirming(false)}
+                >
+                  {t.cancel}
+                </Button>
+              </div>
+            ) : (
+              <Button onClick={() => setConfirming(true)}>{t.reverse}</Button>
+            ))}
+        </>
+      )}
+    </>
+  );
+}

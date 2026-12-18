@@ -1,0 +1,560 @@
+import { apiClient } from "@amuniva/api-client";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { makeRouter } from "../router";
+
+vi.mock("@amuniva/api-client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@amuniva/api-client")>();
+  return {
+    ...original,
+    apiClient: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() },
+  };
+});
+
+const get = apiClient.GET as unknown as ReturnType<
+  typeof vi.fn<
+    (
+      path: string,
+      options?: { params?: { query?: { cursor?: string } } },
+    ) => Promise<unknown>
+  >
+>;
+const post = vi.mocked(apiClient.POST);
+const patch = apiClient.PATCH as unknown as typeof post;
+const spaceId = "personal";
+const account = {
+  id: "primary",
+  name: "Wallet",
+  type: "CASH",
+  class: "ASSET",
+  status: "ACTIVE",
+  balance: "99999999999999.99",
+  currency: "USD",
+  includeInOverview: true,
+  creditCard: null,
+};
+const movement = {
+  id: "income",
+  accountId: account.id,
+  type: "INCOME",
+  amount: "10.00",
+  currency: "USD",
+  effectiveDate: "2026-12-17",
+  createdAt: "2026-12-17T03:00:00Z",
+  description: null,
+  categoryId: null,
+  counterAccountId: null,
+  reversalOf: null,
+  reversedBy: null,
+};
+const profile = {
+  preferredLocale: "en",
+  timeZone: "America/El_Salvador",
+  email: "test@example.test",
+};
+
+function success(data: unknown) {
+  return { data, response: new Response() };
+}
+
+function failure(status: number, code: string, fields?: string[]) {
+  return {
+    error: {
+      error: {
+        requestId: "test",
+        message: "error",
+        code,
+        details: fields ? { fields } : {},
+      },
+    },
+    response: new Response(null, { status }),
+  };
+}
+
+function show(path: string) {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockImplementation(async (url: string) =>
+        url.endsWith("/logout")
+          ? new Response(null, { status: 204 })
+          : Response.json(profile),
+      ),
+  );
+  const router = makeRouter(
+    "en",
+    createMemoryHistory({ initialEntries: [path] }),
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+beforeEach(() => {
+  post.mockReset();
+  get.mockReset().mockImplementation(async (path, options) => {
+    switch (path) {
+      case "/api/v1/spaces":
+        return success([
+          { id: "household", kind: "HOUSEHOLD", role: "OWNER" },
+          { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
+        ]);
+      case "/api/v1/spaces/{spaceId}/accounts":
+        return success({
+          accounts: [
+            account,
+            { ...account, id: "secondary", name: "Bank", balance: "0.02" },
+          ],
+        });
+      case "/api/v1/spaces/{spaceId}/accounts/{accountId}":
+        return success(account);
+      case "/api/v1/spaces/{spaceId}/categories":
+        return success({ categories: [{ id: "food", name: "Food" }] });
+      case "/api/v1/spaces/{spaceId}/transactions/{transactionId}":
+        return success(movement);
+      case "/api/v1/spaces/{spaceId}/transactions": {
+        const query = options?.params?.query as { cursor?: string };
+        return success(
+          query.cursor
+            ? {
+                transactions: [{ ...movement, id: "expense", type: "EXPENSE" }],
+                nextCursor: null,
+              }
+            : { transactions: [movement], nextCursor: "cursor" },
+        );
+      }
+      default:
+        throw new Error(`Unexpected path ${path}`);
+    }
+  });
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+        this.querySelector<HTMLElement>("input, button")?.focus();
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+});
+
+it("reads only from the personal space, sums precisely, switches status and clears finance data on logout", async () => {
+  const router = show("/app/accounts");
+  expect(await screen.findByText("$100,000,000,000,000.01")).toBeVisible();
+  expect(get).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/accounts",
+    expect.objectContaining({
+      params: { path: { spaceId }, query: { status: "ACTIVE" } },
+    }),
+  );
+  fireEvent.change(screen.getByLabelText("Account status"), {
+    target: { value: "ARCHIVED" },
+  });
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ status: "ARCHIVED" }),
+  );
+  expect(get).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/accounts",
+    expect.objectContaining({
+      params: { path: { spaceId }, query: { status: "ARCHIVED" } },
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() =>
+    expect(
+      router.options.context.queryClient.getQueryCache().getAll(),
+    ).toHaveLength(0),
+  );
+});
+
+it("maps field errors, keeps the creation key for retry and refreshes account lists", async () => {
+  post
+    .mockResolvedValueOnce(
+      failure(422, "VALIDATION_FAILED", ["openingBalance"]),
+    )
+    .mockResolvedValueOnce(success(account));
+  show("/app/accounts");
+  const trigger = await screen.findByRole("button", { name: "Create account" });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole("dialog", { name: "Create account" });
+  expect(within(dialog).getByLabelText("Name")).toHaveFocus();
+  fireEvent.change(within(dialog).getByLabelText("Name"), {
+    target: { value: "Pocket" },
+  });
+  const submit = within(dialog).getByRole("button", { name: "Create account" });
+  fireEvent.click(submit);
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.change(within(dialog).getByLabelText("Opening balance (USD)"), {
+    target: { value: "0" },
+  });
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(
+      within(dialog).getByLabelText("Opening balance (USD)"),
+    ).toHaveAttribute("aria-invalid", "true"),
+  );
+  fireEvent.click(submit);
+  expect(await screen.findByText("Account saved.")).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+  expect(trigger).toHaveFocus();
+  expect(
+    get.mock.calls.filter(([path]) => path.endsWith("/accounts")).length,
+  ).toBeGreaterThan(1);
+});
+
+it("filters activity with the contract parameters and loads the next cursor", async () => {
+  show("/app/activity");
+  await screen.findByRole("button", { name: /Income/ });
+  fireEvent.change(screen.getByLabelText("Type"), {
+    target: { value: "INCOME" },
+  });
+  fireEvent.change(screen.getByLabelText("Account"), {
+    target: { value: account.id },
+  });
+  fireEvent.change(screen.getByLabelText("Category"), {
+    target: { value: "food" },
+  });
+  fireEvent.change(screen.getByLabelText("From"), {
+    target: { value: "2026-12-01" },
+  });
+  fireEvent.change(screen.getByLabelText("To"), {
+    target: { value: "2026-12-31" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  expect(await screen.findByRole("button", { name: /Expense/ })).toBeVisible();
+  expect(get).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/transactions",
+    expect.objectContaining({
+      params: {
+        path: { spaceId },
+        query: {
+          accountId: account.id,
+          categoryId: "food",
+          type: "INCOME",
+          from: "2026-12-01",
+          to: "2026-12-31",
+          cursor: "cursor",
+          limit: undefined,
+        },
+      },
+    }),
+  );
+});
+
+it.each([
+  [409, "ALREADY_REVERSED", "This transaction has already been reversed."],
+  [409, "NOT_REVERSIBLE", "This transaction cannot be reversed."],
+  [
+    422,
+    "INSUFFICIENT_CASH",
+    "There is insufficient cash to reverse this transaction.",
+  ],
+])(
+  "shows a localized reversal error for %s %s",
+  async (status, code, message) => {
+    post.mockResolvedValueOnce(failure(status, code));
+    show("/app/activity");
+    fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reverse transaction" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText(message)).toBeVisible();
+  },
+);
+
+it.each([
+  ["ACTIVE", "Archive account", "archive"],
+  ["ARCHIVED", "Reactivate account", "reactivate"],
+])(
+  "confirms a status change from %s and refreshes the account",
+  async (status, label, action) => {
+    get
+      .mockImplementationOnce(async () =>
+        success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]),
+      )
+      .mockImplementationOnce(async () => success({ ...account, status }));
+    post.mockResolvedValueOnce(success(account));
+    show("/app/accounts/primary");
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    const dialog = screen.getByRole("dialog", { name: label });
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Account saved.")).toBeVisible();
+    expect(post).toHaveBeenCalledWith(
+      `/api/v1/spaces/{spaceId}/accounts/{accountId}/${action}`,
+      {
+        params: { path: { spaceId, accountId: account.id } },
+      },
+    );
+    expect(get).toHaveBeenCalledWith(
+      "/api/v1/spaces/{spaceId}/transactions",
+      expect.objectContaining({
+        params: expect.objectContaining({
+          query: expect.objectContaining({ accountId: account.id }),
+        }),
+      }),
+    );
+  },
+);
+
+it("shows loading, an empty list and recovery from a read error", async () => {
+  let finish: (result: unknown) => void = () => {};
+  get.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  show("/app/accounts");
+  expect(await screen.findByRole("status")).toHaveTextContent("Loading");
+  finish(failure(503, "AUTH_UNAVAILABLE"));
+  get
+    .mockResolvedValueOnce(
+      success([
+        { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
+      ]),
+    )
+    .mockResolvedValueOnce(success({ accounts: [] }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /retry|try again/i }),
+  );
+  expect(
+    await screen.findByText("You have no active accounts yet."),
+  ).toBeVisible();
+});
+
+it("does not request history for an account denied by the server", async () => {
+  get
+    .mockResolvedValueOnce(
+      success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]),
+    )
+    .mockResolvedValueOnce(failure(404, "NOT_FOUND"));
+  show("/app/accounts/foreign");
+  expect(
+    await screen.findByRole("button", { name: /retry|try again/i }),
+  ).toBeVisible();
+  expect(get.mock.calls.map(([path]) => path)).toEqual([
+    "/api/v1/spaces",
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}",
+  ]);
+});
+
+it("refreshes balances, history and movement detail after a successful reversal", async () => {
+  post.mockResolvedValueOnce(
+    success({
+      ...movement,
+      id: "reversal",
+      type: "REVERSAL",
+      reversalOf: movement.id,
+    }),
+  );
+  show("/app/activity");
+  fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reverse transaction" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  const dialog = screen.getByRole("dialog", { name: "Transaction details" });
+  expect(await within(dialog).findByText("Reversal recorded.")).toBeVisible();
+  expect(post).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal",
+    {
+      params: {
+        path: { spaceId, transactionId: movement.id },
+        header: { "Idempotency-Key": expect.stringMatching(/^[\da-f-]{36}$/) },
+      },
+    },
+  );
+  for (const suffix of ["/accounts", "/transactions", "/{transactionId}"]) {
+    expect(
+      get.mock.calls.filter(([path]) => path.endsWith(suffix)).length,
+    ).toBe(2);
+  }
+});
+
+it("redirects a component query's expired session to login and clears the cache", async () => {
+  get.mockResolvedValueOnce(failure(401, "UNAUTHENTICATED"));
+  const router = show("/app/accounts");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  await waitFor(() =>
+    expect(
+      router.options.context.queryClient.getQueryCache().getAll(),
+    ).toHaveLength(0),
+  );
+});
+
+it.each([
+  ["EXPENSE", "+$10.00", "finance-income"],
+  ["INCOME", "-$10.00", "finance-expense"],
+  ["TRANSFER", "$10.00", "finance-reversal"],
+  ["CARD_PAYMENT", "$10.00", "finance-reversal"],
+])(
+  "shows the reversal effect for %s and restores detail heading focus when following either link",
+  async (type, amount, color) => {
+    const original = { ...movement, type, reversedBy: "reversal" };
+    const reversal = {
+      ...movement,
+      id: "reversal",
+      type: "REVERSAL",
+      reversalOf: original.id,
+    };
+    get.mockImplementation(async (path, options) => {
+      if (path === "/api/v1/spaces")
+        return success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]);
+      if (path.endsWith("/transactions"))
+        return success({
+          transactions: [original, reversal],
+          nextCursor: null,
+        });
+      if (path.endsWith("/{transactionId}")) {
+        const params = options?.params as { path?: { transactionId?: string } };
+        return success(
+          params.path?.transactionId === reversal.id ? reversal : original,
+        );
+      }
+      return success({ accounts: [account], categories: [] });
+    });
+    show("/app/activity");
+    const row = await screen.findByRole("button", { name: /Reversal/ });
+    expect(within(row).getByText(amount)).toHaveClass(color);
+    fireEvent.click(row);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("button", {
+        name: "Original transaction",
+      }),
+    );
+    expect(
+      within(dialog).getByRole("heading", { name: "Transaction details" }),
+    ).toHaveFocus();
+    fireEvent.click(
+      await within(dialog).findByRole("button", { name: "View reversal" }),
+    );
+    expect(
+      within(dialog).getByRole("heading", { name: "Transaction details" }),
+    ).toHaveFocus();
+    expect(
+      await within(dialog).findByRole("heading", {
+        name: `Reversal · ${amount}`,
+      }),
+    ).toBeVisible();
+  },
+);
+
+it.each([
+  ["-5.00", "$105.00", "$15.00"],
+  ["120.00", "-$20.00", "$140.00"],
+])(
+  "shows available credit and combined debt for a card balance of %s",
+  async (balance, available, debt) => {
+    const card = {
+      ...account,
+      name: "Card",
+      type: "CREDIT_CARD",
+      class: "LIABILITY",
+      balance,
+      creditCard: { limit: "100.00", statementDay: 12, paymentDueDay: 24 },
+    };
+    get.mockImplementation(async (path) => {
+      if (path === "/api/v1/spaces")
+        return success([
+          { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
+        ]);
+      if (path.endsWith("/accounts"))
+        return success({
+          accounts: [
+            card,
+            {
+              ...card,
+              id: "loan",
+              name: "Loan",
+              type: "OTHER_LIABILITY",
+              balance: "20.00",
+            },
+          ],
+        });
+      return success({
+        ...card,
+        categories: [],
+        transactions: [],
+        nextCursor: null,
+        accounts: [card],
+      });
+    });
+    show("/app/accounts");
+    expect(await screen.findByText(debt)).toBeVisible();
+    fireEvent.click(screen.getByRole("link", { name: /^Card\s*Credit card/ }));
+    expect(await screen.findByText(available)).toBeVisible();
+  },
+);
+
+it.each([
+  ["/app/accounts", "Create account", "Create account", post],
+  ["/app/accounts/primary", "Edit account", "Save", patch],
+] as const)(
+  "keeps the account dialog open during a pending mutation on %s",
+  async (path, action, save, request) => {
+    let finish: (result: ReturnType<typeof success>) => void = () => {};
+    request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    show(path);
+    fireEvent.click(await screen.findByRole("button", { name: action }));
+    const dialog = screen.getByRole("dialog", { name: action });
+    if (action === "Create account") {
+      fireEvent.change(within(dialog).getByLabelText("Name"), {
+        target: { value: "New wallet" },
+      });
+      fireEvent.change(within(dialog).getByLabelText("Opening balance (USD)"), {
+        target: { value: "0" },
+      });
+    }
+    const submit = within(dialog).getByRole("button", { name: save });
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toHaveAttribute("aria-busy", "true"));
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(dialog).toBeVisible();
+    finish(success(account));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  },
+);
+
+it("redirects an expired mutation session and clears account data", async () => {
+  post.mockResolvedValueOnce(failure(401, "UNAUTHENTICATED"));
+  const router = show("/app/accounts/primary");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Archive account" }),
+  );
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }),
+  );
+  await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  await waitFor(() =>
+    expect(
+      router.options.context.queryClient.getQueryCache().getAll(),
+    ).toHaveLength(0),
+  );
+  expect(
+    router.options.context.queryClient.getMutationCache().getAll(),
+  ).toHaveLength(0);
+});
