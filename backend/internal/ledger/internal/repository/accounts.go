@@ -83,9 +83,15 @@ const (
 )
 
 func ReserveAccountCreation(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, key string, hash []byte) (int64, pgtype.UUID, error) {
-	return idempotency.Reserve(ctx, tx, space.ActorUserID(), accountCreateOperation, accountResource, key, hash)
+	return idempotency.Reserve(ctx, tx, space.ActorUserID(), accountCreateOperation, accountResource, key, hash, 201)
 }
 
 func CompleteAccountCreation(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, reservation int64, id pgtype.UUID) error {
-	return idempotency.Complete(ctx, tx, space.ActorUserID(), accountResource, reservation, id)
+	return idempotency.Complete(ctx, tx, space.ActorUserID(), accountResource, reservation, id, 201)
+}
+
+func CorrectOpeningBalance(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID, amount int64, requestID string) error {
+	return dbgen.New(tx).CorrectFinancialAccountOpening(ctx, dbgen.CorrectFinancialAccountOpeningParams{
+		SpaceID: space.SpaceID(), ActorUserID: space.ActorUserID(), AccountID: id, Amount: amount, RequestID: requestID,
+	})
 }

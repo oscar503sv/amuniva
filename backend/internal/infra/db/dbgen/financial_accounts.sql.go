@@ -11,6 +11,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const correctFinancialAccountOpening = `-- name: CorrectFinancialAccountOpening :exec
+SELECT amuniva.correct_financial_account_opening(
+    $1::uuid, $2::uuid, $3::uuid,
+    $4::bigint, $5::text
+)
+`
+
+type CorrectFinancialAccountOpeningParams struct {
+	SpaceID     pgtype.UUID
+	ActorUserID pgtype.UUID
+	AccountID   pgtype.UUID
+	Amount      int64
+	RequestID   string
+}
+
+func (q *Queries) CorrectFinancialAccountOpening(ctx context.Context, arg CorrectFinancialAccountOpeningParams) error {
+	_, err := q.db.Exec(ctx, correctFinancialAccountOpening,
+		arg.SpaceID,
+		arg.ActorUserID,
+		arg.AccountID,
+		arg.Amount,
+		arg.RequestID,
+	)
+	return err
+}
+
 const createCreditCardDetails = `-- name: CreateCreditCardDetails :exec
 INSERT INTO amuniva.credit_card_details (financial_account_id, credit_limit_minor, statement_day, due_day)
 VALUES ($1, $2, $3, $4)
@@ -101,7 +127,11 @@ func (q *Queries) GetCurrencyExponent(ctx context.Context, code string) (int16, 
 const getUserFinancialAccount = `-- name: GetUserFinancialAccount :one
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
-       d.credit_limit_minor, d.statement_day, d.due_day
+       d.credit_limit_minor, d.statement_day, d.due_day,
+       (f.status = 'ACTIVE' AND NOT EXISTS (
+           SELECT 1 FROM amuniva.financial_transactions AS t
+           WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
+       )) AS opening_balance_editable
 FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
@@ -115,20 +145,21 @@ type GetUserFinancialAccountParams struct {
 }
 
 type GetUserFinancialAccountRow struct {
-	ID                pgtype.UUID
-	Name              string
-	Kind              string
-	LedgerClass       string
-	Status            string
-	IncludeInOverview bool
-	CurrencyCode      string
-	CreatedAt         pgtype.Timestamptz
-	MinorUnits        int16
-	DebitTotalMinor   int64
-	CreditTotalMinor  int64
-	CreditLimitMinor  pgtype.Int8
-	StatementDay      pgtype.Int2
-	DueDay            pgtype.Int2
+	ID                     pgtype.UUID
+	Name                   string
+	Kind                   string
+	LedgerClass            string
+	Status                 string
+	IncludeInOverview      bool
+	CurrencyCode           string
+	CreatedAt              pgtype.Timestamptz
+	MinorUnits             int16
+	DebitTotalMinor        int64
+	CreditTotalMinor       int64
+	CreditLimitMinor       pgtype.Int8
+	StatementDay           pgtype.Int2
+	DueDay                 pgtype.Int2
+	OpeningBalanceEditable pgtype.Bool
 }
 
 func (q *Queries) GetUserFinancialAccount(ctx context.Context, arg GetUserFinancialAccountParams) (GetUserFinancialAccountRow, error) {
@@ -149,6 +180,7 @@ func (q *Queries) GetUserFinancialAccount(ctx context.Context, arg GetUserFinanc
 		&i.CreditLimitMinor,
 		&i.StatementDay,
 		&i.DueDay,
+		&i.OpeningBalanceEditable,
 	)
 	return i, err
 }
@@ -156,7 +188,11 @@ func (q *Queries) GetUserFinancialAccount(ctx context.Context, arg GetUserFinanc
 const listUserFinancialAccounts = `-- name: ListUserFinancialAccounts :many
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
-       d.credit_limit_minor, d.statement_day, d.due_day
+       d.credit_limit_minor, d.statement_day, d.due_day,
+       (f.status = 'ACTIVE' AND NOT EXISTS (
+           SELECT 1 FROM amuniva.financial_transactions AS t
+           WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
+       )) AS opening_balance_editable
 FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
@@ -171,20 +207,21 @@ type ListUserFinancialAccountsParams struct {
 }
 
 type ListUserFinancialAccountsRow struct {
-	ID                pgtype.UUID
-	Name              string
-	Kind              string
-	LedgerClass       string
-	Status            string
-	IncludeInOverview bool
-	CurrencyCode      string
-	CreatedAt         pgtype.Timestamptz
-	MinorUnits        int16
-	DebitTotalMinor   int64
-	CreditTotalMinor  int64
-	CreditLimitMinor  pgtype.Int8
-	StatementDay      pgtype.Int2
-	DueDay            pgtype.Int2
+	ID                     pgtype.UUID
+	Name                   string
+	Kind                   string
+	LedgerClass            string
+	Status                 string
+	IncludeInOverview      bool
+	CurrencyCode           string
+	CreatedAt              pgtype.Timestamptz
+	MinorUnits             int16
+	DebitTotalMinor        int64
+	CreditTotalMinor       int64
+	CreditLimitMinor       pgtype.Int8
+	StatementDay           pgtype.Int2
+	DueDay                 pgtype.Int2
+	OpeningBalanceEditable pgtype.Bool
 }
 
 func (q *Queries) ListUserFinancialAccounts(ctx context.Context, arg ListUserFinancialAccountsParams) ([]ListUserFinancialAccountsRow, error) {
@@ -211,6 +248,7 @@ func (q *Queries) ListUserFinancialAccounts(ctx context.Context, arg ListUserFin
 			&i.CreditLimitMinor,
 			&i.StatementDay,
 			&i.DueDay,
+			&i.OpeningBalanceEditable,
 		); err != nil {
 			return nil, err
 		}

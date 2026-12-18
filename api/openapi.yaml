@@ -879,6 +879,65 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [Cuentas]
+      operationId: correctAccountOpeningBalance
+      summary: Corregir el saldo inicial de una cuenta
+      description: |
+        Solo para cuentas activas sin movimientos visibles. La clave pertenece
+        al actor y a esta operación; el hash incluye espacio, cuenta e importe
+        normalizado. Repetir la misma solicitud devuelve la cuenta actual sin
+        otra corrección. Otra solicitud con la misma clave devuelve 409
+        `IDEMPOTENCY_KEY_REUSED`. Una cuenta archivada, con movimientos o un
+        importe igual al vigente devuelve 409 `OPENING_BALANCE_NOT_EDITABLE`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan valores `null` y claves desconocidas o duplicadas.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectOpeningBalanceRequest'
+      responses:
+        '200':
+          description: Cuenta actualizada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/spaces/{spaceId}/accounts/{accountId}/archive:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -1798,7 +1857,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE` o `BUDGET_PERIOD_EXISTS` según la operación.'
+      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE` o `BUDGET_PERIOD_EXISTS` según la operación.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -2254,6 +2313,7 @@ components:
         - includeInOverview
         - currency
         - balance
+        - openingBalanceEditable
         - creditCard
         - createdAt
       properties:
@@ -2279,6 +2339,9 @@ components:
           pattern: '^[A-Z]{3}$'
         balance:
           $ref: '#/components/schemas/Money'
+        openingBalanceEditable:
+          type: boolean
+          description: La cuenta está activa y no tiene movimientos visibles. En ese caso, balance es el saldo inicial vigente.
         creditCard:
           oneOf:
             - $ref: '#/components/schemas/CreditCard'
@@ -2315,6 +2378,13 @@ components:
           default: true
         creditCard:
           $ref: '#/components/schemas/CreditCardInput'
+    CorrectOpeningBalanceRequest:
+      type: object
+      additionalProperties: false
+      required: [openingBalance]
+      properties:
+        openingBalance:
+          $ref: '#/components/schemas/MoneyInputNonNegative'
     PatchAccountRequest:
       type: object
       additionalProperties: false
@@ -2467,6 +2537,7 @@ components:
         - ALREADY_REVERSED
         - NOT_REVERSIBLE
         - MOVEMENT_NOT_EDITABLE
+        - OPENING_BALANCE_NOT_EDITABLE
         - BUDGET_PERIOD_EXISTS
         - PAYLOAD_TOO_LARGE
         - INSUFFICIENT_CASH
@@ -2479,7 +2550,7 @@ components:
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`.
     ErrorDetails:

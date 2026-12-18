@@ -369,7 +369,7 @@ func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace,
 	}
 	hash := sha256.Sum256(payload)
 	resource := audit.ResourceFinancialTransaction
-	reservation, id, err := idempotency.Reserve(ctx, tx, space.ActorUserID(), operation, string(resource), key, hash[:])
+	reservation, id, err := idempotency.Reserve(ctx, tx, space.ActorUserID(), operation, string(resource), key, hash[:], 201)
 	if err != nil {
 		return Movement{}, err
 	}
@@ -383,7 +383,7 @@ func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace,
 		}); err != nil {
 			return Movement{}, err
 		}
-		if err := idempotency.Complete(ctx, tx, space.ActorUserID(), string(resource), reservation, id); err != nil {
+		if err := idempotency.Complete(ctx, tx, space.ActorUserID(), string(resource), reservation, id, 201); err != nil {
 			return Movement{}, err
 		}
 	}

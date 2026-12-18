@@ -37,6 +37,7 @@ const account = {
   class: "ASSET",
   status: "ACTIVE",
   balance: "99999999999999.99",
+  openingBalanceEditable: false,
   currency: "USD",
   includeInOverview: true,
   creditCard: null,
@@ -610,10 +611,10 @@ it.each([
     show(path);
     fireEvent.click(await screen.findByRole("button", { name: action }));
     const dialog = screen.getByRole("dialog", { name: action });
+    fireEvent.change(within(dialog).getByLabelText("Name"), {
+      target: { value: "New wallet" },
+    });
     if (action === "Create account") {
-      fireEvent.change(within(dialog).getByLabelText("Name"), {
-        target: { value: "New wallet" },
-      });
       fireEvent.change(within(dialog).getByLabelText("Opening balance (USD)"), {
         target: { value: "0" },
       });
@@ -628,6 +629,165 @@ it.each([
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   },
 );
+
+it("explains why an account with movements cannot correct its opening balance", async () => {
+  show("/app/accounts/primary");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
+  expect(editor.queryByLabelText("Opening balance (USD)")).toBeNull();
+  expect(
+    editor.getByText(/This account has movements.*Reconciliation/),
+  ).toBeVisible();
+});
+
+it("asks the user to reactivate an archived account before correcting its opening balance", async () => {
+  const read = get.getMockImplementation()!;
+  get.mockImplementation((path, options) =>
+    path === "/api/v1/spaces/{spaceId}/accounts/{accountId}"
+      ? Promise.resolve(success({ ...account, status: "ARCHIVED" }))
+      : read(path, options),
+  );
+  show("/app/accounts/primary");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
+  expect(editor.queryByLabelText("Opening balance (USD)")).toBeNull();
+  expect(
+    editor.getByText(
+      "Reactivate the account to correct its opening balance if it still has no movements.",
+    ),
+  ).toBeVisible();
+});
+
+function mockEditableOpening() {
+  const read = get.getMockImplementation()!;
+  get.mockImplementation((path, options) =>
+    path === "/api/v1/spaces/{spaceId}/accounts/{accountId}"
+      ? Promise.resolve(
+          success({
+            ...account,
+            balance: "12.00",
+            openingBalanceEditable: true,
+          }),
+        )
+      : read(path, options),
+  );
+}
+
+it("corrects a changed opening balance before updating account metadata", async () => {
+  mockEditableOpening();
+  post.mockResolvedValueOnce(
+    success(account) as Awaited<ReturnType<typeof post>>,
+  );
+  patch.mockResolvedValueOnce(
+    success(account) as Awaited<ReturnType<typeof patch>>,
+  );
+  show("/app/accounts/primary");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
+  const opening = editor.getByLabelText("Opening balance (USD)");
+  expect(opening).toHaveValue("12.00");
+  fireEvent.change(opening, { target: { value: "0" } });
+  fireEvent.change(editor.getByLabelText("Name"), {
+    target: { value: "Updated" },
+  });
+  fireEvent.click(editor.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction",
+    {
+      params: {
+        path: { spaceId, accountId: account.id },
+        header: { "Idempotency-Key": expect.any(String) },
+      },
+      body: { openingBalance: "0" },
+    },
+  );
+  expect(patch).toHaveBeenCalledExactlyOnceWith(
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}",
+    {
+      params: { path: { spaceId, accountId: account.id } },
+      body: { name: "Updated" },
+    },
+  );
+  expect(post.mock.invocationCallOrder[0]!).toBeLessThan(
+    patch.mock.invocationCallOrder[0]!,
+  );
+});
+
+it("shows a correction conflict and leaves metadata unsaved", async () => {
+  mockEditableOpening();
+  post.mockResolvedValueOnce(failure(409, "OPENING_BALANCE_NOT_EDITABLE"));
+  show("/app/accounts/primary");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
+  fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
+    target: { value: "13" },
+  });
+  fireEvent.change(editor.getByLabelText("Name"), {
+    target: { value: "Updated" },
+  });
+  fireEvent.click(editor.getByRole("button", { name: "Save" }));
+  expect(
+    await editor.findByText(/The opening balance could not be corrected/),
+  ).toBeVisible();
+  expect(patch).not.toHaveBeenCalled();
+});
+
+it("reuses the correction key when a response is lost and skips an unchanged metadata patch", async () => {
+  mockEditableOpening();
+  post.mockRejectedValueOnce(new Error("Network request interrupted"));
+  post.mockResolvedValueOnce(
+    success(account) as Awaited<ReturnType<typeof post>>,
+  );
+  show("/app/accounts/primary");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  const dialog = screen.getByRole("dialog", { name: "Edit account" });
+  const editor = within(dialog);
+  fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
+    target: { value: "13" },
+  });
+  const save = editor.getByRole("button", { name: "Save" });
+  fireEvent.click(save);
+  await editor.findByText(/We couldn’t complete the request/);
+  await waitFor(() => expect(save).not.toHaveAttribute("aria-busy", "true"));
+  fireEvent.click(save);
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+  expect(patch).not.toHaveBeenCalled();
+});
+
+it("retries metadata without repeating a confirmed correction when the patch fails", async () => {
+  mockEditableOpening();
+  post.mockResolvedValueOnce(
+    success(account) as Awaited<ReturnType<typeof post>>,
+  );
+  patch.mockResolvedValueOnce(failure(500, "INTERNAL_ERROR"));
+  patch.mockResolvedValueOnce(
+    success(account) as Awaited<ReturnType<typeof patch>>,
+  );
+  show("/app/accounts/primary");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  const dialog = screen.getByRole("dialog", { name: "Edit account" });
+  const editor = within(dialog);
+  fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
+    target: { value: "13" },
+  });
+  fireEvent.change(editor.getByLabelText("Name"), {
+    target: { value: "Updated" },
+  });
+  const save = editor.getByRole("button", { name: "Save" });
+  fireEvent.click(save);
+  expect(
+    await editor.findByText(/The opening balance was corrected/),
+  ).toBeVisible();
+  fireEvent.click(save);
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(patch).toHaveBeenCalledTimes(2);
+});
 
 it("redirects an expired mutation session and clears account data", async () => {
   post.mockResolvedValueOnce(failure(401, "UNAUTHENTICATED"));

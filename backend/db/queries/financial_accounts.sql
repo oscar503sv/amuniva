@@ -21,7 +21,11 @@ SELECT amuniva.post_financial_account_opening(
 -- name: ListUserFinancialAccounts :many
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
-       d.credit_limit_minor, d.statement_day, d.due_day
+       d.credit_limit_minor, d.statement_day, d.due_day,
+       (f.status = 'ACTIVE' AND NOT EXISTS (
+           SELECT 1 FROM amuniva.financial_transactions AS t
+           WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
+       )) AS opening_balance_editable
 FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
@@ -32,7 +36,11 @@ ORDER BY f.created_at, f.id;
 -- name: GetUserFinancialAccount :one
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
-       d.credit_limit_minor, d.statement_day, d.due_day
+       d.credit_limit_minor, d.statement_day, d.due_day,
+       (f.status = 'ACTIVE' AND NOT EXISTS (
+           SELECT 1 FROM amuniva.financial_transactions AS t
+           WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
+       )) AS opening_balance_editable
 FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
@@ -64,3 +72,9 @@ SET credit_limit_minor = CASE WHEN sqlc.arg(set_limit)::boolean THEN sqlc.narg(c
     statement_day = CASE WHEN sqlc.arg(set_statement)::boolean THEN sqlc.narg(statement_day) ELSE statement_day END,
     due_day = CASE WHEN sqlc.arg(set_due)::boolean THEN sqlc.narg(due_day) ELSE due_day END
 WHERE financial_account_id = $1;
+
+-- name: CorrectFinancialAccountOpening :exec
+SELECT amuniva.correct_financial_account_opening(
+    sqlc.arg(space_id)::uuid, sqlc.arg(actor_user_id)::uuid, sqlc.arg(account_id)::uuid,
+    sqlc.arg(amount)::bigint, sqlc.arg(request_id)::text
+);

@@ -83,7 +83,7 @@ func (s *Budgets) createOnce(ctx context.Context, space spaces.AuthorizedSpace, 
 			return err
 		}
 		hash := sha256.Sum256(payload)
-		reservation, id, err := idempotency.Reserve(ctx, tx, space.ActorUserID(), "budget.create", string(audit.ResourceBudget), key, hash[:])
+		reservation, id, err := idempotency.Reserve(ctx, tx, space.ActorUserID(), "budget.create", string(audit.ResourceBudget), key, hash[:], 201)
 		if err != nil {
 			return err
 		}
@@ -95,7 +95,7 @@ func (s *Budgets) createOnce(ctx context.Context, space spaces.AuthorizedSpace, 
 			if err := record(ctx, tx, space, id, audit.ActionBudgetCreated); err != nil {
 				return err
 			}
-			if err := idempotency.Complete(ctx, tx, space.ActorUserID(), string(audit.ResourceBudget), reservation, id); err != nil {
+			if err := idempotency.Complete(ctx, tx, space.ActorUserID(), string(audit.ResourceBudget), reservation, id, 201); err != nil {
 				return err
 			}
 		}

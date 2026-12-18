@@ -43,7 +43,7 @@ Al no usar un proveedor externo, estos controles son responsabilidad del código
 - En altas y replays, la transacción vuelve a verificar el titular y toma un bloqueo compartido sobre la membresía para serializar la revocación. El evento de alta registra actor, espacio y cuenta, sin nombre, saldo ni cuerpo de la solicitud.
 - SQL parametrizado; secretos fuera de Git e imágenes; roles PG separados para runtime y migraciones.
 - No exponer base de datos a internet; TLS HTTPS público; credenciales DB privadas.
-- `audit_events` registra cambios sensibles (perfil, cuentas y movimientos personales) con actor, recurso y acción, sin copiar descripciones, valores, saldos ni payloads sensibles.
+- `audit_events` registra cambios sensibles (perfil, cuentas y movimientos personales) con actor, recurso y acción, sin copiar descripciones ni payloads sensibles. Para una corrección de saldo inicial guarda ambos importes en unidades menores.
 - Exportación solo de información autorizada; eliminación con retención/ciclo de vida explícito.
 - Controles de sesión de soporte: elevación acotada, consentimiento cuando corresponda, duración limitada, auditoría y revocación.
 - No grabación de pantallas financieras en analítica y no volcar payloads sensibles en Sentry/logs.
@@ -139,7 +139,7 @@ El perfil se consulta y edita con el actor de la sesión. Las escrituras exigen 
 
 ### Auditoría de cambios sensibles (AMU-017)
 
-`audit_events` guarda **hechos**, no contenido: actor (`actor_user_id`, `NULL`
+`audit_events` guarda el hecho de la operación con actor (`actor_user_id`, `NULL`
 solo para un actor de sistema), acción tipada, tipo e ID del recurso, espacio
 opcional, instante del servidor y el `request_id` ya validado por el middleware.
 El `request_id` puede proceder de un `X-Request-ID` enviado por el cliente si
@@ -151,9 +151,11 @@ cambios no produce ninguno. El evento se escribe en la misma transacción que el
 `UPDATE`, por lo que no puede quedar un cambio sin auditoría ni una auditoría
 sin cambio.
 
-Nunca se almacenan en `audit_events`: valores anteriores o nuevos, nombres,
-emails, zonas horarias como dato, descripciones financieras, saldos, importes,
-tokens, cookies, cuerpos de solicitud o respuesta, direcciones IP ni user agent.
+La corrección de saldo inicial registra el valor anterior y el nuevo en columnas
+dedicadas de `audit_events`. Solo la fachada contable puede escribir esos importes
+y se excluyen de los logs. La tabla mantiene fuera los nombres, emails, zonas
+horarias como dato, descripciones financieras, tokens, cookies, cuerpos de
+solicitud o respuesta, direcciones IP y user agent.
 Las operaciones de autenticación permanecen en `auth_events` y las de membresía
 en `space_membership_events` para no duplicar historial. Los rechazos por
 `404`/`403` (incluidos intentos IDOR) **no** se guardan: registrar cada rechazo
