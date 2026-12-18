@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
+	"github.com/oscar503sv/amuniva/backend/internal/transactions"
 )
 
 type obligationFixture struct {
@@ -191,6 +193,148 @@ WHERE space_id=$1 AND resource_id=$2 AND action='OCCURRENCE_UNLINKED_BY_REVERSAL
 		if count != want {
 			t.Fatalf("audit %s returned %d, want %d", action, count, want)
 		}
+	}
+}
+
+func TestObligationPaymentDescriptionAndMovementLink(t *testing.T) {
+	base := newBudgetFixture(t)
+	f := obligationFixture{base, base.register()}
+	other := f.register()
+	bank, foreignBank := f.account(f.user, "BANK", "100"), f.account(other, "BANK", "100")
+	o := f.createWeekly("Servicios")
+	items := f.occurrences()
+	if len(items) < 2 {
+		t.Fatalf("need two occurrences, got %d", len(items))
+	}
+	first, second := occurrenceRoute(items[0].ID), occurrenceRoute(items[1].ID)
+	payBody := func(description string) string {
+		field := ""
+		if description != "" {
+			field = fmt.Sprintf(`,"description":%s`, description)
+		}
+		return fmt.Sprintf(`{"accountId":%q,"categoryId":null,"amount":"5","effectiveDate":"2026-11-30"%s}`, bank, field)
+	}
+	before := f.ledgerSnapshot()
+	for _, body := range []string{
+		payBody(`"   "`),
+		payBody(`"line\nbreak"`),
+		payBody(`"a\u200Db"`),
+		payBody(fmt.Sprintf("%q", strings.Repeat("ñ", 501))),
+	} {
+		w := f.request("POST", first+"/pay", "invalid-description", body)
+		f.check(w, 400, "VALIDATION_FAILED")
+		if !strings.Contains(w.Body.String(), `"fields":["description"]`) {
+			t.Fatalf("invalid description did not report the field: %s", w.Body)
+		}
+	}
+	if f.ledgerSnapshot() != before || f.occurrences()[0].Status != "PENDING" {
+		t.Fatal("invalid description changed planning or ledger state")
+	}
+
+	const paidDescription = `"  Cafe\u0301 privado  "`
+	f.check(f.request("POST", first+"/pay", "pay-description", payBody(paidDescription)), 204, "")
+	// The replay hashes the normalized description.
+	f.check(f.request("POST", first+"/pay", "pay-description", payBody(`"Café privado"`)), 204, "")
+	f.check(f.request("POST", first+"/pay", "pay-description", payBody(`"Otra descripción"`)), 409, "IDEMPOTENCY_KEY_REUSED")
+	f.check(f.request("POST", first+"/pay", "pay-description", payBody("")), 409, "IDEMPOTENCY_KEY_REUSED")
+
+	paid := f.occurrences()[0]
+	if paid.Status != "PAID" || paid.TransactionID == nil {
+		t.Fatalf("payment did not link the occurrence: %+v", paid)
+	}
+	detail := f.movementDetail(paid)
+	if detail.Description == nil || *detail.Description != "Café privado" {
+		t.Fatalf("payment description = %v", detail.Description)
+	}
+	assertObligationPayment(t, detail, paid.ID, o.ID, o.Name, paid.DueDate)
+	listed := f.listedMovements()
+	if !slices.ContainsFunc(listed, func(item transactions.Movement) bool {
+		return item.ID == *paid.TransactionID && item.ObligationPayment != nil &&
+			item.ObligationPayment.OccurrenceID == paid.ID && item.ObligationPayment.ObligationID == o.ID &&
+			item.ObligationPayment.ObligationName == o.Name && item.ObligationPayment.DueDate == paid.DueDate
+	}) {
+		t.Fatalf("history did not expose the obligation payment: %+v", listed)
+	}
+
+	// Another user cannot read the payment through its own space, and its own
+	// list never includes the foreign movement or link metadata.
+	f.check(f.send("GET", other.path()+"/transactions/"+*paid.TransactionID, other.token, "", ""), 404, "NOT_FOUND")
+	foreignMovement := f.movement(other, "foreign", "EXPENSE", foreignBank, "", "", "5", "2026-11-30")
+	if foreignMovement.ObligationPayment != nil {
+		t.Fatal("unrelated movement exposed obligation payment data")
+	}
+	for _, item := range f.listedMovementsFor(other) {
+		if item.ID == *paid.TransactionID || item.ObligationPayment != nil {
+			t.Fatalf("foreign listing leaked obligation payment data: %+v", item)
+		}
+	}
+
+	f.check(f.request("DELETE", first+"/link", "", ""), 204, "")
+	if after := f.movementDetail(paid); after.ObligationPayment != nil {
+		t.Fatalf("unlink kept obligation payment: %+v", after.ObligationPayment)
+	}
+	f.check(f.request("POST", first+"/link", "link-again", fmt.Sprintf(`{"transactionId":%q}`, *paid.TransactionID)), 204, "")
+	assertObligationPayment(t, f.movementDetail(paid), paid.ID, o.ID, o.Name, paid.DueDate)
+	f.check(f.request("DELETE", first+"/link", "", ""), 204, "")
+	if after := f.movementDetail(paid); after.ObligationPayment != nil {
+		t.Fatalf("second unlink kept obligation payment: %+v", after.ObligationPayment)
+	}
+
+	// Omitting the description defaults to the obligation name, and reversal
+	// removes the link from both the original and the reversal.
+	f.check(f.request("POST", second+"/pay", "pay-default", payBody("")), 204, "")
+	defaultPaid := f.occurrences()[1]
+	if defaultPaid.Status != "PAID" || defaultPaid.TransactionID == nil {
+		t.Fatalf("default payment did not link the occurrence: %+v", defaultPaid)
+	}
+	defaultDetail := f.movementDetail(defaultPaid)
+	if defaultDetail.Description == nil || *defaultDetail.Description != o.Name {
+		t.Fatalf("default description = %v, want %q", defaultDetail.Description, o.Name)
+	}
+	assertObligationPayment(t, defaultDetail, defaultPaid.ID, o.ID, o.Name, defaultPaid.DueDate)
+	reversalResponse := f.request("POST", "/transactions/"+*defaultPaid.TransactionID+"/reversal", "reverse-default", "")
+	f.check(reversalResponse, 201, "")
+	reversal := decodeBudgetFixture[transactions.Movement](t, reversalResponse)
+	if reversal.ObligationPayment != nil {
+		t.Fatalf("reversal exposed obligation payment: %+v", reversal.ObligationPayment)
+	}
+	original := f.movementDetail(defaultPaid)
+	if original.ObligationPayment != nil {
+		t.Fatalf("reversal kept obligation payment on the original: %+v", original.ObligationPayment)
+	}
+	reopened := f.occurrences()[1]
+	if reopened.Status != "PENDING" || reopened.TransactionID != nil {
+		t.Fatalf("reversal did not reopen the occurrence: %+v", reopened)
+	}
+}
+
+func (f obligationFixture) movementDetail(item planning.Occurrence) transactions.Movement {
+	f.t.Helper()
+	w := f.request("GET", "/transactions/"+*item.TransactionID, "", "")
+	f.check(w, 200, "")
+	return decodeBudgetFixture[transactions.Movement](f.t, w)
+}
+
+func (f obligationFixture) listedMovementsFor(user budgetUser) []transactions.Movement {
+	f.t.Helper()
+	w := f.send("GET", user.path()+"/transactions?limit=100", user.token, "", "")
+	f.check(w, 200, "")
+	return decodeBudgetFixture[struct {
+		Transactions []transactions.Movement `json:"transactions"`
+	}](f.t, w).Transactions
+}
+
+func (f obligationFixture) listedMovements() []transactions.Movement {
+	f.t.Helper()
+	return f.listedMovementsFor(f.user)
+}
+
+func assertObligationPayment(t *testing.T, item transactions.Movement, occurrenceID, obligationID, name, dueDate string) {
+	t.Helper()
+	link := item.ObligationPayment
+	if link == nil || link.OccurrenceID != occurrenceID || link.ObligationID != obligationID ||
+		link.ObligationName != name || link.DueDate != dueDate {
+		t.Fatalf("unexpected obligation payment link: %+v", link)
 	}
 }
 

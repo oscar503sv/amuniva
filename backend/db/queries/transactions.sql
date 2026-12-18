@@ -20,12 +20,20 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,
     t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
     cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
-    reversal.public_id AS reversed_by_public_id
+    reversal.public_id AS reversed_by_public_id,
+    linked_occurrence.public_id AS obligation_occurrence_public_id,
+    linked_obligation.public_id AS obligation_public_id,
+    linked_obligation.name AS obligation_name,
+    linked_occurrence.due_date AS obligation_due_date
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
+LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
+    ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
+LEFT JOIN amuniva.obligations AS linked_obligation
+    ON linked_obligation.id = linked_occurrence.obligation_id AND linked_obligation.space_id = linked_occurrence.space_id
 WHERE t.public_id = sqlc.arg(public_id)::uuid AND t.space_id = sqlc.arg(space_id)::uuid;
 
 -- name: ListFinancialTransactionsBySpace :many
@@ -49,12 +57,20 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,
     t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
     cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
-    reversal.public_id AS reversed_by_public_id
+    reversal.public_id AS reversed_by_public_id,
+    linked_occurrence.public_id AS obligation_occurrence_public_id,
+    linked_obligation.public_id AS obligation_public_id,
+    linked_obligation.name AS obligation_name,
+    linked_occurrence.due_date AS obligation_due_date
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
+LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
+    ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
+LEFT JOIN amuniva.obligations AS linked_obligation
+    ON linked_obligation.id = linked_occurrence.obligation_id AND linked_obligation.space_id = linked_occurrence.space_id
 WHERE t.space_id = sqlc.arg(space_id)::uuid
   AND (sqlc.narg(account_id)::uuid IS NULL
        OR t.primary_account_id = sqlc.narg(account_id)::uuid

@@ -51,12 +51,20 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,
     t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
     cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
-    reversal.public_id AS reversed_by_public_id
+    reversal.public_id AS reversed_by_public_id,
+    linked_occurrence.public_id AS obligation_occurrence_public_id,
+    linked_obligation.public_id AS obligation_public_id,
+    linked_obligation.name AS obligation_name,
+    linked_occurrence.due_date AS obligation_due_date
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
+LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
+    ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
+LEFT JOIN amuniva.obligations AS linked_obligation
+    ON linked_obligation.id = linked_occurrence.obligation_id AND linked_obligation.space_id = linked_occurrence.space_id
 WHERE t.public_id = $1::uuid AND t.space_id = $2::uuid
 `
 
@@ -66,23 +74,27 @@ type GetFinancialTransactionByPublicIDParams struct {
 }
 
 type GetFinancialTransactionByPublicIDRow struct {
-	PublicID                pgtype.UUID
-	SpaceID                 pgtype.UUID
-	CurrencyCode            string
-	JournalEntryID          int64
-	Kind                    string
-	PrimaryAccountID        pgtype.UUID
-	OtherAccountID          pgtype.UUID
-	CategoryID              pgtype.Int8
-	AmountMinor             int64
-	Description             pgtype.Text
-	EffectiveDate           pgtype.Date
-	ReversalOfTransactionID pgtype.Int8
-	CreatedAt               pgtype.Timestamptz
-	MinorUnits              int16
-	CategoryPublicID        pgtype.UUID
-	ReversalOfPublicID      pgtype.UUID
-	ReversedByPublicID      pgtype.UUID
+	PublicID                     pgtype.UUID
+	SpaceID                      pgtype.UUID
+	CurrencyCode                 string
+	JournalEntryID               int64
+	Kind                         string
+	PrimaryAccountID             pgtype.UUID
+	OtherAccountID               pgtype.UUID
+	CategoryID                   pgtype.Int8
+	AmountMinor                  int64
+	Description                  pgtype.Text
+	EffectiveDate                pgtype.Date
+	ReversalOfTransactionID      pgtype.Int8
+	CreatedAt                    pgtype.Timestamptz
+	MinorUnits                   int16
+	CategoryPublicID             pgtype.UUID
+	ReversalOfPublicID           pgtype.UUID
+	ReversedByPublicID           pgtype.UUID
+	ObligationOccurrencePublicID pgtype.UUID
+	ObligationPublicID           pgtype.UUID
+	ObligationName               pgtype.Text
+	ObligationDueDate            pgtype.Date
 }
 
 // Columnas explícitas: nunca se proyecta el id BIGINT interno; el recurso público
@@ -109,6 +121,10 @@ func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg Get
 		&i.CategoryPublicID,
 		&i.ReversalOfPublicID,
 		&i.ReversedByPublicID,
+		&i.ObligationOccurrencePublicID,
+		&i.ObligationPublicID,
+		&i.ObligationName,
+		&i.ObligationDueDate,
 	)
 	return i, err
 }
@@ -162,12 +178,20 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,
     t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
     cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
-    reversal.public_id AS reversed_by_public_id
+    reversal.public_id AS reversed_by_public_id,
+    linked_occurrence.public_id AS obligation_occurrence_public_id,
+    linked_obligation.public_id AS obligation_public_id,
+    linked_obligation.name AS obligation_name,
+    linked_occurrence.due_date AS obligation_due_date
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS reversal ON reversal.reversal_of_transaction_id = t.id AND reversal.space_id = t.space_id
+LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
+    ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
+LEFT JOIN amuniva.obligations AS linked_obligation
+    ON linked_obligation.id = linked_occurrence.obligation_id AND linked_obligation.space_id = linked_occurrence.space_id
 WHERE t.space_id = $1::uuid
   AND ($2::uuid IS NULL
        OR t.primary_account_id = $2::uuid
@@ -212,23 +236,27 @@ type ListFinancialTransactionsBySpaceParams struct {
 }
 
 type ListFinancialTransactionsBySpaceRow struct {
-	PublicID                pgtype.UUID
-	SpaceID                 pgtype.UUID
-	CurrencyCode            string
-	JournalEntryID          int64
-	Kind                    string
-	PrimaryAccountID        pgtype.UUID
-	OtherAccountID          pgtype.UUID
-	CategoryID              pgtype.Int8
-	AmountMinor             int64
-	Description             pgtype.Text
-	EffectiveDate           pgtype.Date
-	ReversalOfTransactionID pgtype.Int8
-	CreatedAt               pgtype.Timestamptz
-	MinorUnits              int16
-	CategoryPublicID        pgtype.UUID
-	ReversalOfPublicID      pgtype.UUID
-	ReversedByPublicID      pgtype.UUID
+	PublicID                     pgtype.UUID
+	SpaceID                      pgtype.UUID
+	CurrencyCode                 string
+	JournalEntryID               int64
+	Kind                         string
+	PrimaryAccountID             pgtype.UUID
+	OtherAccountID               pgtype.UUID
+	CategoryID                   pgtype.Int8
+	AmountMinor                  int64
+	Description                  pgtype.Text
+	EffectiveDate                pgtype.Date
+	ReversalOfTransactionID      pgtype.Int8
+	CreatedAt                    pgtype.Timestamptz
+	MinorUnits                   int16
+	CategoryPublicID             pgtype.UUID
+	ReversalOfPublicID           pgtype.UUID
+	ReversedByPublicID           pgtype.UUID
+	ObligationOccurrencePublicID pgtype.UUID
+	ObligationPublicID           pgtype.UUID
+	ObligationName               pgtype.Text
+	ObligationDueDate            pgtype.Date
 }
 
 // Historial paginado por cursor opaco construido con public_id. El id BIGINT
@@ -283,6 +311,10 @@ func (q *Queries) ListFinancialTransactionsBySpace(ctx context.Context, arg List
 			&i.CategoryPublicID,
 			&i.ReversalOfPublicID,
 			&i.ReversedByPublicID,
+			&i.ObligationOccurrencePublicID,
+			&i.ObligationPublicID,
+			&i.ObligationName,
+			&i.ObligationDueDate,
 		); err != nil {
 			return nil, err
 		}

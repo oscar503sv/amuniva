@@ -1954,7 +1954,7 @@ paths:
       operationId: payObligationOccurrence
       summary: Pagar un vencimiento
       description: >-
-        Crea un gasto normal y lo vincula en la misma transacción. Repetir la misma clave y solicitud devuelve 204 sin otro gasto.
+        Crea un gasto normal y lo vincula en la misma transacción. `description` es opcional; si se omite, usa el nombre de la obligación. Repetir la misma clave y solicitud normalizada devuelve 204 sin otro gasto.
       security:
         - sessionCookie: []
       parameters:
@@ -2694,6 +2694,11 @@ components:
           $ref: '#/components/schemas/MoneyInputPositive'
         effectiveDate:
           $ref: '#/components/schemas/DateOnly'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. Si se omite, el gasto usa el nombre de la obligación.
     AdjustOccurrenceRequest:
       type: object
       additionalProperties: false
@@ -3206,6 +3211,19 @@ components:
           minLength: 1
           maxLength: 500
           description: Caracteres gráficos, normalizados a NFC y sin espacios en los extremos.
+    ObligationPayment:
+      type: object
+      additionalProperties: false
+      required: [occurrenceId, obligationId, obligationName, dueDate]
+      properties:
+        occurrenceId:
+          $ref: '#/components/schemas/Uuid'
+        obligationId:
+          $ref: '#/components/schemas/Uuid'
+        obligationName:
+          type: string
+        dueDate:
+          $ref: '#/components/schemas/DateOnly'
     Movement:
       type: object
       additionalProperties: false
@@ -3221,6 +3239,7 @@ components:
         - description
         - reversalOf
         - reversedBy
+        - obligationPayment
         - createdAt
       properties:
         id:
@@ -3255,6 +3274,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
+        obligationPayment:
+          oneOf:
+            - $ref: '#/components/schemas/ObligationPayment'
+            - type: 'null'
+          description: Vencimiento vinculado cuando el movimiento paga una obligación recurrente del mismo espacio.
         createdAt:
           type: string
           format: date-time
@@ -3315,6 +3339,7 @@ components:
         - MOVEMENT_NOT_EDITABLE
         - OPENING_BALANCE_NOT_EDITABLE
         - BUDGET_PERIOD_EXISTS
+        - OBLIGATION_STATE_CONFLICT
         - PAYLOAD_TOO_LARGE
         - INSUFFICIENT_CASH
         - RATE_LIMITED
@@ -3326,7 +3351,7 @@ components:
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`.
     ErrorDetails:

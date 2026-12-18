@@ -880,7 +880,7 @@ export interface paths {
         put?: never;
         /**
          * Pagar un vencimiento
-         * @description Crea un gasto normal y lo vincula en la misma transacción. Repetir la misma clave y solicitud devuelve 204 sin otro gasto.
+         * @description Crea un gasto normal y lo vincula en la misma transacción. `description` es opcional; si se omite, usa el nombre de la obligación. Repetir la misma clave y solicitud normalizada devuelve 204 sin otro gasto.
          */
         post: operations["payObligationOccurrence"];
         delete?: never;
@@ -1012,6 +1012,8 @@ export interface components {
             categoryId?: components["schemas"]["Uuid"] | null;
             amount: components["schemas"]["MoneyInputPositive"];
             effectiveDate: components["schemas"]["DateOnly"];
+            /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. Si se omite, el gasto usa el nombre de la obligación. */
+            description?: string;
         };
         AdjustOccurrenceRequest: {
             expectedAmount: components["schemas"]["MoneyInputPositive"];
@@ -1257,6 +1259,12 @@ export interface components {
             /** @description Caracteres gráficos, normalizados a NFC y sin espacios en los extremos. */
             description?: string;
         };
+        ObligationPayment: {
+            occurrenceId: components["schemas"]["Uuid"];
+            obligationId: components["schemas"]["Uuid"];
+            obligationName: string;
+            dueDate: components["schemas"]["DateOnly"];
+        };
         Movement: {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
@@ -1270,6 +1278,8 @@ export interface components {
             description: string | null;
             reversalOf: components["schemas"]["Uuid"] | null;
             reversedBy: components["schemas"]["Uuid"] | null;
+            /** @description Vencimiento vinculado cuando el movimiento paga una obligación recurrente del mismo espacio. */
+            obligationPayment: components["schemas"]["ObligationPayment"] | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -1296,12 +1306,12 @@ export interface components {
          *     `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
          *     `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
          *     405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
          *     `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "BUDGET_PERIOD_EXISTS" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
