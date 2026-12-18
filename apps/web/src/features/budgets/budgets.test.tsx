@@ -155,7 +155,7 @@ function show(
         case base + "/transactions":
           return Response.json({ transactions: [], nextCursor: null });
         case base + "/reminders":
-          return Response.json({ reminders: [], count: 0 });
+          return Response.json({ reminders: [], count: 0, truncated: false });
       }
     }
     const override = options.write?.(call);

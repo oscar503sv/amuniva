@@ -219,8 +219,9 @@ function RemindersBellContent({
                 <p>{t.remindersEmptyHint}</p>
               </EmptyState>
             ) : (
-              <ul className="ui-list reminders-list">
-                {reminders.map((reminder) => {
+              <>
+                <ul className="ui-list reminders-list">
+                  {reminders.map((reminder) => {
                   const name =
                     reminder.obligationName || t.paymentsUnknownObligation;
                   const disabled = action.isPending || retryWait.blocked;
@@ -284,9 +285,30 @@ function RemindersBellContent({
                         </Button>
                       </div>
                     </li>
-                  );
-                })}
-              </ul>
+                    );
+                  })}
+                </ul>
+                {remindersQuery.data?.truncated && (
+                  <p className="reminders-truncated">
+                    {t.remindersTruncated
+                      .replace("{shown}", String(reminders.length))
+                      .replace("{total}", String(count))}{" "}
+                    <Link
+                      to="/app/payments"
+                      search={{
+                        tab: undefined,
+                        status: undefined,
+                        showClosed: undefined,
+                        from: undefined,
+                        to: undefined,
+                      }}
+                      onClick={() => setOpen(false)}
+                    >
+                      {t.paymentsViewAll}
+                    </Link>
+                  </p>
+                )}
+              </>
             )}
             <div className="reminders-footer">
               <Link

@@ -196,6 +196,7 @@ function show(
     obligations?: ApiSchemas["Obligation"][];
     occurrences?: ApiSchemas["ObligationOccurrence"][];
     transactions?: ApiSchemas["Movement"][];
+    remindersEnabled?: boolean;
     paginate?: boolean;
     read?: (call: Call) => Response | Promise<Response> | undefined;
     write?: (call: Call) => Response | Promise<Response> | undefined;
@@ -254,7 +255,7 @@ function show(
             displayName: null,
             preferredLocale: options.locale ?? "en",
             timeZone: "America/El_Salvador",
-            remindersEnabled: true,
+            remindersEnabled: options.remindersEnabled ?? true,
             emailVerified: true,
           });
         case "/api/v1/spaces":
@@ -315,7 +316,11 @@ function show(
         case base + "/budgets":
           return Response.json({ budgets: [] });
         case base + "/reminders":
-          return Response.json({ reminders: [], count: 0 });
+          return Response.json({
+            reminders: [],
+            count: 0,
+            truncated: false,
+          });
       }
     }
     const writeOverride = options.write?.(call);
@@ -951,6 +956,17 @@ it("shows a retryable error state and recovers", async () => {
         call.query.status === "PENDING",
     ).length,
   ).toBeGreaterThanOrEqual(2);
+});
+
+it("does not poll reminders on the overview when the global preference is disabled", async () => {
+  const { calls } = show({ path: "/app", remindersEnabled: false });
+  await screen.findByRole("link", { name: /View all payments/ });
+  expect(
+    calls.some((call) => call.path === base + "/reminders"),
+  ).toBe(false);
+  expect(
+    await screen.findByRole("button", { name: "Reminders disabled" }),
+  ).toBeVisible();
 });
 
 it("shows a compact upcoming payments card on the overview", async () => {

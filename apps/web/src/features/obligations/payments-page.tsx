@@ -774,10 +774,12 @@ export function UpcomingPaymentsOverview({
   spaceId,
   timeZone,
   currency,
+  remindersEnabled,
 }: {
   spaceId: string;
   timeZone: string;
   currency: string;
+  remindersEnabled: boolean;
 }): ReactNode {
   const { t, locale } = useI18n();
   const today = todayInTimeZone(timeZone);
@@ -787,7 +789,7 @@ export function UpcomingPaymentsOverview({
     status: "PENDING",
   });
   const obligations = useObligations(spaceId);
-  const reminders = useReminders(spaceId);
+  const reminders = useReminders(spaceId, remindersEnabled);
   if (occurrences.isError || obligations.isError) return null;
   if (occurrences.isPending || obligations.isPending) {
     return (

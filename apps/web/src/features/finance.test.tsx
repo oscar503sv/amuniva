@@ -121,7 +121,7 @@ beforeEach(() => {
       case "/api/v1/spaces/{spaceId}/accounts/{accountId}":
         return success(account);
       case "/api/v1/spaces/{spaceId}/reminders":
-        return success({ reminders: [], count: 0 });
+        return success({ reminders: [], count: 0, truncated: false });
       case "/api/v1/spaces/{spaceId}/categories":
         return success({
           categories: [

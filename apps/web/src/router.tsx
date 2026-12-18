@@ -569,7 +569,10 @@ function Dashboard() {
       <div className="dashboard-grid">
         <Card className="overview-card">
           <h2>{t.overview}</h2>
-          <Overview timeZone={profile.timeZone} />
+          <Overview
+            timeZone={profile.timeZone}
+            remindersEnabled={profile.remindersEnabled !== false}
+          />
         </Card>
         <Card className="profile-card">
           <h2>

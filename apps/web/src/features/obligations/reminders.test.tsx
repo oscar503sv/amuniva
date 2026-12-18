@@ -105,12 +105,16 @@ function show(
     reminders?: ApiSchemas["Reminder"][];
     remindersEnabled?: boolean;
     failReminders?: boolean;
+    truncated?: boolean;
+    total?: number;
   } = {},
 ) {
   const state = {
     reminders: options.reminders ?? reminders(),
     remindersEnabled: options.remindersEnabled ?? true,
     failReminders: options.failReminders ?? false,
+    truncated: options.truncated ?? false,
+    total: options.total,
   };
   const calls: Call[] = [];
   setTestFetch(async (input, init) => {
@@ -155,8 +159,14 @@ function show(
           if (state.failReminders) return failure(503, "AUTH_UNAVAILABLE");
           return Response.json(
             state.remindersEnabled
-              ? { reminders: state.reminders, count: state.reminders.length }
-              : { reminders: [], count: 0 },
+              ? {
+                  reminders: state.reminders,
+                  count: state.truncated
+                    ? (state.total ?? state.reminders.length)
+                    : state.reminders.length,
+                  truncated: state.truncated,
+                }
+              : { reminders: [], count: 0, truncated: false },
           );
         case base + "/obligations":
           return Response.json({ obligations, nextCursor: null });
@@ -407,4 +417,30 @@ it("toggles the global preference from the popover", async () => {
     await screen.findByRole("button", { name: "Reminders, 2 pending" }),
   ).toBeVisible();
   expect(await screen.findByText("Rent")).toBeVisible();
+});
+
+
+it("shows a truncation notice with a link to payments", async () => {
+  const many = Array.from({ length: 50 }, (_, index) => ({
+    occurrenceId: `0193d88a-9e4b-7ade-9856-a9c7ba23${String(7000 + index)}`,
+    obligationId: internetId,
+    obligationName: "Internet",
+    dueDate: "2026-12-19",
+    expectedAmount: "45.50",
+    currency: "USD",
+    overdue: false,
+    daysUntilDue: 1,
+  }));
+  show({ reminders: many, truncated: true, total: 60 });
+  const bell = await screen.findByRole("button", {
+    name: "Reminders, 60 pending",
+  });
+  fireEvent.click(bell);
+  const dialog = screen.getByRole("dialog", { name: "Reminders" });
+  expect(
+    await within(dialog).findByText(/Showing 50 of 60/),
+  ).toBeVisible();
+  expect(
+    within(dialog).getAllByRole("link", { name: "View all payments" })[0],
+  ).toHaveAttribute("href", "/app/payments");
 });
