@@ -640,6 +640,24 @@ it("explains why an account with movements cannot correct its opening balance", 
   ).toBeVisible();
 });
 
+it("asks the user to reactivate an archived account before correcting its opening balance", async () => {
+  const read = get.getMockImplementation()!;
+  get.mockImplementation((path, options) =>
+    path === "/api/v1/spaces/{spaceId}/accounts/{accountId}"
+      ? Promise.resolve(success({ ...account, status: "ARCHIVED" }))
+      : read(path, options),
+  );
+  show("/app/accounts/primary");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
+  expect(editor.queryByLabelText("Opening balance (USD)")).toBeNull();
+  expect(
+    editor.getByText(
+      "Reactivate the account to correct its opening balance if it still has no movements.",
+    ),
+  ).toBeVisible();
+});
+
 function mockEditableOpening() {
   const read = get.getMockImplementation()!;
   get.mockImplementation((path, options) =>
