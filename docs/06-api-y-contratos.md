@@ -293,6 +293,8 @@ negocio):
 
 Rutas bajo `/api/v1/spaces/{spaceId}/budgets`. Requieren sesión del titular del espacio personal. Las escrituras requieren mismo origen. El ID de un presupuesto o categoría ajena se trata como inexistente (404).
 
+La API Go no aplica limitación de frecuencia a estas rutas. Los limitadores de registro, inicio de sesión y recuperación se ejecutan en sus rutas de identidad. Los presupuestos validan la sesión existente y la titularidad del espacio, y omiten `429` y `Retry-After` de su contrato.
+
 | Método y sufijo | Resultado |
 |---|---|
 | `GET ?from=YYYY-MM&to=YYYY-MM` | 200 con `budgets` ordenados por mes. Ambos extremos son obligatorios e inclusivos, con un máximo de 24 meses. |
