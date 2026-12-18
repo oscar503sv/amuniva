@@ -1,14 +1,17 @@
-# Proxy de producción de Amuniva (AMU-110).
+# Proxy de producción de Amuniva (AMU-110) detrás de Coolify/Traefik.
 #
-# No se usa por defecto: el Compose local monta Caddyfile. En el VPS se selecciona
-# con PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod y se fijan
-# AMUNIVA_DOMAIN y ACME_EMAIL (ver docs/07, runbook pendiente de ejecución).
-# Caddy solicita y renueva el certificado por ACME (HTTP-01/TLS-ALPN-01) y
-# redirige automáticamente HTTP (80) a HTTPS (443).
+# En producción TLS y ACME los terminan Coolify/Traefik; este Caddy solo escucha
+# HTTP interno en 8080. Se selecciona con PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod
+# y requiere PROXY_TRUSTED_PROXY_CIDRS con el/los CIDR de Traefik/red de Coolify
+# (ver docs/07, runbook de Coolify pendiente de ejecución).
+# HSTS se emite aquí aunque el tramo Caddy-Traefik sea HTTP: el cliente lo recibe
+# por HTTPS a través de Traefik, que reenvía la cabecera.
 {
-	email {$ACME_EMAIL}
 	admin off
+	auto_https off
 	servers {
+		trusted_proxies static {$PROXY_TRUSTED_PROXY_CIDRS}
+		trusted_proxies_strict
 		timeouts {
 			read_header 5s
 			read_body 15s
@@ -19,7 +22,7 @@
 	}
 }
 
-{$AMUNIVA_DOMAIN} {
+http://:8080 {
 	request_body {
 		max_size {$PROXY_MAX_BODY_BYTES:1048576}
 	}
@@ -47,7 +50,7 @@
 	}
 
 	handle /api/* {
-		reverse_proxy api-internal:8080 {
+		reverse_proxy api-coolify:8080 {
 			header_down -Server
 			header_down -Via
 			transport http {

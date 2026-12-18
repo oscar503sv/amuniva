@@ -1,7 +1,8 @@
 # Proxy local de Amuniva (AMU-110).
 # Escucha solo HTTP dentro del contenedor; Compose publica el puerto en 127.0.0.1.
-# En producción se usa Caddyfile.prod (ACME y HTTPS); este archivo no activa TLS
-# ni HSTS a propósito para no emitir HSTS sobre HTTP local.
+# En producción se usa Caddyfile.prod detrás de Coolify/Traefik (TLS/ACME en
+# Coolify); este archivo no activa TLS ni HSTS a propósito para no emitir HSTS
+# sobre HTTP local.
 {
 	admin off
 	auto_https off

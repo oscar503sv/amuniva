@@ -215,11 +215,12 @@ está definida, de modo que un despliegue sin configuración explícita no puede
 habilitar el sandbox. El log del envío mantiene solo tipo de correo, idioma y
 clave de idempotencia.
 
-## Proxy local y runbook VPS pendiente (AMU-110, ADR-033)
+## Proxy local y despliegue con Coolify (AMU-110, ADR-033)
 
-**Estado:** implementada solo la parte local. El despliegue al VPS, el DNS de
-`amuniva.com`, ACME real, la verificación externa con `testssl.sh` y el entorno
-de staging quedan pendientes (ver más abajo).
+**Estado:** parte local implementada y aprobada; staging aprobado por el usuario
+el 2026-12-18. El despliegue en VPS con Coolify, DNS, TLS/ACME real de Traefik,
+provisión de secretos, validación de CIDR, `testssl.sh` y la ejecución del
+staging quedan pendientes. No se ha accedido a ningún VPS ni se ha modificado DNS.
 
 ### Proxy local con Caddy
 
@@ -246,33 +247,48 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   `WEB_BASE_URL=http://localhost:8448` y
   `API_ALLOWED_ORIGIN=http://localhost:8448` en `.env`; el navegador en el mismo
   origen pasa la comprobación CSRF por `Sec-Fetch-Site: same-origin`.
-- **IP del cliente (H-1):** la red interna `amuniva` usa `172.30.110.0/24`,
-  `proxy` tiene la IP estática `172.30.110.10` y Compose pasa a la API
-  `API_TRUSTED_PROXY_CIDRS=172.30.110.10/32` (solo esa /32, nunca toda la
-  subred que comparten worker, PostgreSQL y Mailpit). El proxy llama a la API
-  mediante el alias `api-internal`, registrado solo en `amuniva`, para que la
-  conexión salga desde `172.30.110.10` y no por `host_access`. La API solo usa
-  `X-Forwarded-For` si el peer directo está en una CIDR de confianza; recorre
-  la cabecera de derecha a izquierda descartando proxies confiables y toma la
-  primera IP no confiable. Si falta o está malformada, usa el peer. La variable
-  es una lista de CIDR separada por comas, vacía por defecto (ignora
-  `X-Forwarded-For`), y rechaza CIDR inválidas y `/0` al arrancar. No se
-  implementa `CF-Connecting-IP` (decisión futura si se activa Cloudflare
-  proxied).
-- **Red del proxy (`host_access`):** el `proxy` se conecta a `amuniva` y a
-  `host_access`. Esta última es necesaria para publicar el puerto en loopback
-  desde Compose y le da salida a internet, el mismo tradeoff aceptado para la
-  API y Mailpit (una red `internal` aislada no publica puertos en el host en
-  esta versión de Docker/Compose). Se acepta solo en local/desarrollo; en
-  producción se revisará firewall y red de ingreso dedicada.
+- **Red local y reserva de IP (L-B):** la red `amuniva` usa
+  `172.30.110.0/24` con `ip_range` `172.30.110.32/27` y `proxy` tiene la IP
+  estática `172.30.110.10` fuera de ese rango dinámico. Así Docker no puede
+  asignar la `.10` a otro contenedor; se verificó que `api`/`postgres` reciben
+  IPs del `ip_range` y `proxy` conserva `.10`. La API llama `api-internal`
+  (alias de `api` solo en `amuniva`) y confía en `172.30.110.10/32`.
+- **Cambio de red local (L-C):** al aplicar la rama, Compose crea la red con
+  subred/IPAM nuevos. Si existe una red local anterior del proyecto, `docker
+  compose up` recrea los contenedores al detectar el cambio; si la red no se
+  actualiza, ejecuta `task app:down` (conserva el volumen `pgdata`) y después
+  `task app:up` o `docker compose up -d --wait`. No uses `down -v` salvo que
+  quieras perder los datos. Si la subred choca con otra red del host,
+  cambia a la vez en `.env` (o en los defaults de `compose.yaml`):
+  `AMUNIVA_NETWORK_SUBNET`, `AMUNIVA_NETWORK_IP_RANGE`, `PROXY_INTERNAL_IP` y
+  `API_TRUSTED_PROXY_CIDRS`. La IP estática del proxy debe quedar fuera del
+  `ip_range` y `API_TRUSTED_PROXY_CIDRS` debe ser exactamente `<IP>/32`; valida
+  con `docker compose config` y `docker network inspect`. `proxy_api` tiene su
+  propia subred `PROXY_API_SUBNET` para producción.
+- **IP del cliente (H-1):** `API_TRUSTED_PROXY_CIDRS` es una lista separada por
+  comas, vacía por defecto (ignora `X-Forwarded-For`). Se rechazan CIDR
+  inválidas, `/0`, elementos vacíos y prefijos demasiado amplios: IPv4 < `/8`
+  o IPv6 < `/32`, revalidados después de `Unmap()` para que la notación 4-in-6
+  no salte el guard (`::ffff:0:0/96` y `::ffff:0:0/97` se rechazan). La API solo
+  usa `X-Forwarded-For` si el peer directo está en una CIDR de confianza;
+  recorre la cabecera de derecha a izquierda descartando proxies confiables y
+  toma la primera IP no confiable; si falta o está malformada, usa el peer.
+  Todos los limitadores usan el mismo helper.
+- **Red del proxy (`host_access`):** el `proxy` se conecta a `amuniva`,
+  `proxy_api` y `host_access`. Esta última es necesaria para publicar el puerto
+  en loopback desde Compose y le da salida a internet, el mismo tradeoff
+  aceptado para la API y Mailpit (una red `internal` aislada no publica puertos
+  en el host en esta versión de Docker/Compose). Se acepta solo en
+  local/desarrollo; en producción se revisará firewall y red de ingreso.
 - **Estáticos:** build multi-stage con `node:26.14.0-alpine` y `pnpm@12.26.0`,
   `pnpm install --frozen-lockfile` y `pnpm build`; `apps/web/dist` se sirve desde
   `/srv`. Vite usa `build.assetsInlineLimit: 0` para no incrustar fuentes `data:`
-  y mantener `font-src 'self'`. `/api/*` va a `api-internal:8080` (alias de
-  `api` solo en la red `amuniva`); cualquier otra ruta que no exista como
-  archivo devuelve `index.html` (fallback SPA). `/health/*` no se
-  reenvía a la API ni se publica en Internet. `index.html` y el fallback llevan
-  `Cache-Control: no-cache`; `/assets/*` (hash de Vite) lleva
+  y mantener `font-src 'self'`. `/api/*` va a `api-internal:8080` en local
+  (alias de `api` solo en `amuniva`); en producción `Caddyfile.prod` usa
+  `api-coolify:8080` (alias de `api` solo en `proxy_api`). Cualquier otra ruta
+  que no exista como archivo devuelve `index.html` (fallback SPA). `/health/*`
+  no se reenvía a la API ni se publica en Internet. `index.html` y el fallback
+  llevan `Cache-Control: no-cache`; `/assets/*` (hash de Vite) lleva
   `public, max-age=31536000, immutable`.
 - **Cabeceras:** CSP restrictiva sin `'unsafe-inline'` ni `'unsafe-eval'`
   (`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;
@@ -284,10 +300,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   mismo juego de cabeceras (y HSTS en producción) a los errores generados por
   Caddy, como 413, 404 y errores de handlers; 431 y 400 provienen del parser
   HTTP de Go antes del router de Caddy y no admiten `handle_errors` (verificado:
-  tampoco envían `Server`). `vite.config.ts` usa `build.assetsInlineLimit: 0`
-  para que Fontsource no quede como fuente `data:` y `font-src 'self'` no
-  necesite `'data:'`. HSTS no se emite en local porque no hay TLS; el
-  `Caddyfile.prod` lo añade solo con HTTPS real.
+  tampoco envían `Server`). HSTS no se emite en local porque no hay TLS.
 - **Límites:** `request_body max_size` toma `PROXY_MAX_BODY_BYTES` (1 MiB por
   defecto), alineado con `API_MAX_BODY_BYTES` que Compose pasa a la API y al
   proxy; un cuerpo mayor recibe 413 en el proxy. Timeouts de servidor: 5s
@@ -297,71 +310,118 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
 - **Contenedor:** `read_only`, `cap_drop: [ALL]` (sin `NET_BIND_SERVICE` en
   local), `no-new-privileges`, usuario `1000:1000`, `mem_limit: 128m`,
   `pids_limit: 128`, `/tmp` y `/config` en tmpfs, volumen `caddy_data` para
-  `/data` y healthcheck contra `/`. El `Caddyfile.prod` (ACME y HSTS) no se
-  activa por defecto: requiere `PROXY_CADDYFILE`, `AMUNIVA_DOMAIN` y
-  `ACME_EMAIL`; sin ellas la validación falla.
+  `/data` y healthcheck contra `/`.
+- **Producción detrás de Traefik/Coolify:** `Caddyfile.prod` escucha HTTP
+  interno en `:8080` (`auto_https off`), sin ACME ni dominio propio; TLS/ACME y
+  la redirección HTTP→HTTPS los hace Traefik/Coolify. Se activa con
+  `PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod`. Requiere
+  `PROXY_TRUSTED_PROXY_CIDRS` (CIDR(s) de Traefik/red de Coolify separados por
+  espacio, p. ej. `172.18.0.0/16` o IPv4+IPv6) y usa `trusted_proxies static`
+  con `trusted_proxies_strict`: conserva el `X-Forwarded-For` que añade Traefik
+  y añade la IP de Traefik; fuera de esa CIDR sustituye la cabecera por el peer
+  directo. En local no se configura `trusted_proxies`. Caddy emite
+  `Strict-Transport-Security: max-age=31536000` también en producción: el tramo
+  Traefik→Caddy es HTTP, pero el cliente lo recibe por HTTPS a través de Traefik,
+  que reenvía la cabecera.
+- **Red `proxy_api`:** red interna dedicada solo a `proxy` y `api` (subred
+  `PROXY_API_SUBNET`, por defecto `172.30.111.0/24`; alias `api-coolify`). En
+  producción la API confía en toda esa CIDR porque no hay más servicios en ella,
+  más la(s) CIDR de Traefik/Coolify; el proxy llega a la API por `api-coolify`.
+  En local el tráfico sigue por `api-internal` y la confianza es solo la /32
+  `.10`. Si producción y staging comparten VPS, cada uno necesita su propia
+  subred.
 
-### Runbook VPS (PENDIENTE DE EJECUCIÓN)
+### Runbook: desplegar con Coolify (PENDIENTE DE EJECUCIÓN)
 
-No se ha accedido a ningún VPS ni se ha modificado DNS. Ejecutar cuando el
-titular apruebe el despliegue y AMU-008 esté listo:
+No se ha accedido a ningún VPS ni se ha modificado DNS. Fuentes oficiales de
+Coolify consultadas en ADR-033: Docker Compose, Networking in Coolify,
+Destinations, Services networking, Traefik overview, Caddy overview, Domains,
+Environment Variables y Applications see the Docker gateway IP.
 
-1. **DNS en Cloudflare.** Crear el registro `A` de `amuniva.com` apuntando a
-   la IP del VPS. `Caddyfile.prod` solo sirve `{$AMUNIVA_DOMAIN}`: no hay sitio
-   ni registro para `www.amuniva.com` configurado; si se decide publicarlo más
-   adelante, añadir explícitamente el DNS y un sitio/redirección en Caddy. Para
-   el arranque se recomienda **DNS only** (nube gris): Caddy obtiene y renueva
-   el certificado por ACME con HTTP-01 (puerto 80) o TLS-ALPN-01 (443) y la IP
-   real llega al origen. Si se activa **proxied** (nube naranja), Cloudflare
-   termina TLS en el borde: el origen necesita un certificado válido y el modo
-   SSL/TLS debe ser **Full (strict)**; HTTP-01 puede interferir con
-   redirecciones/WAF de Cloudflare y el binario oficial de Caddy no incluye
-   DNS-01 de Cloudflare. En ese caso se deberá elegir entre mantener DNS only,
-   usar un certificado Origin CA de Cloudflare con rotación manual, o compilar
-   Caddy con el plugin DNS de Cloudflare y un token con permisos mínimos; no
-   usar Flexible. Cloudflare proxied además oculta la IP del cliente en el
-   origen: no se implementa `CF-Connecting-IP` y habrá que revisar los CIDRs de
-   confianza y decidir cómo obtener la IP real antes de activarlo (ver doc 10).
-2. **Firewall y puertos.** Permitir 80 y 443 entrantes para ACME y tráfico
-   público; no publicar PostgreSQL. Retirar la publicación de `api` en el host
-   en producción (solo `proxy` debe escuchar en 80/443); el `proxy` de
-   producción requiere un override de Compose (pendiente) que publique 80/443
-   del contenedor, añada `NET_BIND_SERVICE` si se ejecuta sin root y conserve
-   `/data` persistente para certificados.
-3. **ACME.** En el `.env` del VPS: `PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod`,
-   `AMUNIVA_DOMAIN=amuniva.com`, `ACME_EMAIL=<correo operativo>`,
-   `WEB_BASE_URL=https://amuniva.com` y
-   `API_ALLOWED_ORIGIN=https://amuniva.com`. Mantén
-   `API_TRUSTED_PROXY_CIDRS=172.30.110.10/32` (IP estática del proxy en la red
-   interna; si se cambia la topología, ajustar ambos). Arrancar el proxy y
-   comprobar que Caddy obtuvo el certificado y que HTTP redirige a HTTPS. El
-   puerto 80 debe seguir alcanzable para renovaciones; los certificados se
-   guardan en el volumen `caddy_data` (`/data`). Revisar los logs de Caddy sin
-   exponer secretos. HSTS solo debe quedar activo cuando HTTPS funcione.
-4. **Verificación externa y evidencia.** Desde una máquina externa:
+1. **DNS en Cloudflare.** Crear el registro `A` de `amuniva.com` apuntando a la
+   IP del VPS donde corre Coolify. No se configura `www.amuniva.com`; si se
+   decide publicar, añadir DNS y una redirección/dominio en Coolify. Para el
+   arranque se recomienda **DNS only** (nube gris): Traefik/Coolify obtiene el
+   certificado de Let's Encrypt por HTTP-01 y la IP real llega al origen. Si se
+   activa **proxied** (nube naranja), Cloudflare termina TLS en el borde: usar
+   SSL/TLS **Full (strict)**, revisar que HTTP-01/renovación siga funcionando (o
+   usar la alternativa de certificado/ACME que se decida) y no usar Flexible.
+   Cloudflare proxied oculta la IP del cliente y añade otro salto: hoy no se
+   implementa `CF-Connecting-IP`; si se activa, revisar la cadena de proxies y
+   decidir cómo obtener la IP real antes de confiar en XFF.
+2. **Crear el recurso en Coolify.** Añadir una aplicación Docker Compose desde el
+   repositorio Git: Build strategy **Compose**, Base Directory raíz del repo,
+   Docker Compose Location `compose.yaml`. Coolify crea una red por recurso y
+   añade etiquetas de proxy; no publicar `ports:` innecesarios (en producción,
+   revisar/retirar las publicaciones de loopback de `api` y `proxy` que sirven
+   al desarrollo local). Configurar en **Environment Variables** (Coolify crea
+   variables editables a partir de referencias `${VAR}` del Compose, admite
+   valores por defecto/requeridos, variables bloqueadas, compartidas y gestores
+   de secretos; añade su `.env` al final):
+   - `PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod`
+   - `PROXY_TRUSTED_PROXY_CIDRS=<CIDR(s) reales de Traefik/Coolify, separados por espacio>`
+   - `API_TRUSTED_PROXY_CIDRS=<PROXY_API_SUBNET>,<CIDR(s) reales de Traefik/Coolify>`
+   - `PROXY_API_SUBNET=<subred dedicada única, por defecto 172.30.111.0/24>`
+   - `API_ALLOWED_ORIGIN=https://amuniva.com` y `WEB_BASE_URL=https://amuniva.com`
+   - variables de base de datos, worker y correo. Los secretos actuales de
+     archivo `.env.secrets/` no están en Git: hay que provisionarlos en Coolify
+     (volumen/archivo con permisos del UID del contenedor, o adaptar el Compose
+     a secretos de Coolify) antes de desplegar; pendiente de validar.
+3. **Obtener los CIDR reales y ajustar la confianza.** Ejecutar en el servidor:
    ```bash
+   docker network inspect coolify --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}'
+   docker inspect coolify-proxy | grep -A 5 Networks
+   ```
+   y revisar el **Show Deployable Compose** y las redes del recurso (Coolify
+   añade su red de recurso y puede asignar IPv4 e IPv6). Poner en
+   `PROXY_TRUSTED_PROXY_CIDRS` las CIDR de la red desde la que Traefik alcanza a
+   `proxy` (por ejemplo la red `coolify` y/o la red del recurso; no hay subred
+   universal). Poner en `API_TRUSTED_PROXY_CIDRS` la subred de `proxy_api`
+   (`PROXY_API_SUBNET`) y las CIDR de Traefik/Coolify, acotadas y separadas por
+   comas; nunca `/0`, IPv4 mínimo `/8` e IPv6 mínimo `/32`. La API recorre el
+   XFF `cliente, traefik` de derecha a izquierda: confía en Caddy y Traefik y
+   devuelve el cliente. Verificar que la red `proxy_api` solo contiene `proxy` y
+   `api`. Coolify no documenta subred/IP fija para redes gestionadas ni para
+   Traefik; las redes personalizadas del Compose usan IPAM estándar y Coolify
+   añade además su red de recurso, así que hay que validar en el deployable real
+   que `proxy_api` conserva la subred esperada. Si no la conserva, fijar
+   `API_TRUSTED_PROXY_CIDRS` con la subred real observada o adaptar la red.
+4. **Dominio y TLS en Coolify.** En **Domains**, añadir `https://amuniva.com:8080`
+   al servicio `proxy` (el sufijo `:8080` indica el puerto interno del
+   contenedor; los visitantes usan 443). Coolify/Traefik gestionan el certificado
+   ACME/Let's Encrypt y la redirección HTTP→HTTPS; Caddy no hace ACME. Comprobar
+   que el dominio apunta al VPS y que 80/443 están abiertos en el firewall del
+   proveedor. HSTS sigue saliendo de Caddy y Traefik lo reenvía al cliente.
+5. **Verificación post-despliegue y evidencia.** Desde una máquina externa:
+   ```bash
+   curl -sSI https://amuniva.com/
+   curl -sS -o /dev/null -w '%{http_code}\n' https://amuniva.com/api/v1/ping
+   curl -sS https://amuniva.com/app/accounts | head
    testssl.sh --full https://amuniva.com > /tmp/testssl-amuniva.txt 2>&1
    ```
-   (o la imagen oficial de testssl.sh fijada por digest cuando se ejecute).
-   Revisar que no haya hallazgos HIGH/CRITICAL y guardar el resultado en
+   Revisar redirección HTTP→HTTPS, HSTS, CSP, `nosniff`, Referrer-Policy,
+   Permissions-Policy, ausencia de `Server`/`Via` en `/api`, deep links SPA,
+   cookies `__Host-` y rechazo de cuerpos >1 MiB. No debe haber hallazgos
+   HIGH/CRITICAL en `testssl.sh`; guardar la salida en
    `docs/evidence/amu-110/testssl-<AAAAMMDD>.txt` (crear el directorio al
-   ejecutar, incluir en la cabecera fecha y commit desplegado; revisar antes de
-   commitear que no contenga datos sensibles). Adjuntar también la salida de
-   `curl -sSI https://amuniva.com/`, `/api/v1/ping`, el deep link SPA, la
-   redirección HTTP→HTTPS, la ausencia de `Server` y las cabeceras de
-   seguridad. **Pendiente de ejecución:** aún no existe evidencia real.
-5. **Staging.** Recomendación pendiente de aprobación del usuario (ADR-033):
-   se recomienda `staging.amuniva.com` con proyecto Compose, base, secretos,
-   correo y ACME propios, datos sintéticos, `X-Robots-Tag: noindex` y acceso
-   restringido; nunca compartir base, secretos ni volumen con producción. No
-   desplegado.
+   ejecutar, incluir fecha y commit desplegado; revisar antes de commitear).
+   **Pendiente de ejecución:** aún no existe evidencia real.
+6. **Staging (aprobado por el usuario el 2026-12-18).** Crear otro proyecto o
+   entorno en Coolify para `staging.amuniva.com` con su propio recurso Compose,
+   base PostgreSQL, volúmenes, secretos, correo y dominio; nunca compartir base,
+   secretos ni volumen con producción. Usar datos sintéticos, activar
+   **Noindex** en el dominio de Coolify (`X-Robots-Tag: noindex, nofollow`) y
+   restringir el acceso con Basic Auth o allowlist (Coolify/Traefik o proxy).
+   Si comparte VPS con producción, usar otra `PROXY_API_SUBNET` y otros CIDR de
+   confianza para no chocar ni mezclar redes. No desplegado todavía.
 
-**Riesgo abierto:** la API confía en `X-Forwarded-For` solo cuando el peer
-directo está en `API_TRUSTED_PROXY_CIDRS` (por defecto `172.30.110.10/32`, la
-IP estática del proxy). Si se añade Cloudflare proxied u otro proxy, habrá que
-revisar esa lista y la obtención de la IP real (hoy no se implementa
-`CF-Connecting-IP`). El límite de cuerpo del proxy reduce el coste de cuerpos
-sobrantes antes de la API.
+**Riesgos abiertos:** la cadena de IPs de producción (Traefik/Coolify → Caddy →
+API) y la subred de `proxy_api` están pendientes de validar en un Coolify real;
+`PROXY_TRUSTED_PROXY_CIDRS` y `API_TRUSTED_PROXY_CIDRS` deben obtenerse de las
+redes reales y no hay subred universal de Coolify. Si se añade Cloudflare proxied
+u otro proxy, revisar la lista y decidir sobre `CF-Connecting-IP` (no
+implementado). Los secretos de archivo, el despliegue VPS, DNS, ACME/TLS real,
+`testssl.sh` y la ejecución de staging quedan pendientes.
 
 ## Base de datos de desarrollo (DB-02)
 

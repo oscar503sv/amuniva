@@ -40,7 +40,8 @@
 - **2026-12-02:** revisión de base de datos. Integridad declarativa con FKs compuestas y discriminadores (hogar sin ledger, tarjeta → LIABILITY), tablas de auth propias, roles y privilegios explícitos, política de migraciones solo hacia adelante en producción, idempotencia y outbox en la misma transacción, topes de importes, logs de PG sin parámetros y backups cifrados. Nuevos ADR propuestos: 023 (categorías como dimensión), 024 (ruta única de contabilización y saldos materializados) y 025 (sin RLS en el MVP). Nueva suite DBT-001..009 en doc 08. Backlog cargado en Orbit (`backlog/SYNC.md`).
 - **2026-12-03:** aprobados ADR-023 (categorías como dimensión), ADR-024 (ruta única de contabilización y saldos materializados) y ADR-025 (sin RLS en el MVP). DB-04 queda desbloqueada.
 - **2026-12-07:** el proyecto pasa de PostgreSQL 18 a **19** (ADR-027, lanzada 2026-11-19), antes de escribir migraciones. Evaluación y riesgos en `11-postgresql-19.md`. Las referencias históricas en `reference/` conservan la versión original.
-- **2026-12-17:** AMU-110 parte local: proxy Caddy con SPA y API en el mismo origen, cabeceras de seguridad, límites, healthcheck e IP de cliente confiada solo desde la /32 del proxy; ADR-033 propuesto (staging pendiente de aprobación). VPS, DNS/Cloudflare, ACME real y `testssl.sh` quedan pendientes (doc 07).
+- **2026-12-17:** AMU-110 parte local: proxy Caddy con SPA y API en el mismo origen, cabeceras de seguridad, límites, healthcheck e IP de cliente confiada solo desde la /32 del proxy; ADR-033 (local aprobado; despliegue VPS pendiente).
+- **2026-12-18:** AMU-110: aprobado staging ligero bajo demanda en `staging.amuniva.com` y adopción de Coolify/Traefik en producción (Caddy sin ACME, HTTP interno tras Traefik, cadena de confianza Caddy+Traefik); pendiente validar Coolify real, DNS, TLS y `testssl.sh` (ADR-033).
 
 ## Orden de trabajo sugerido
 
