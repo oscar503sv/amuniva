@@ -211,7 +211,7 @@ El importe, la fecha efectiva, las cuentas y el tipo se corrigen revirtiendo el 
 - El cuerpo debe contener al menos un campo. Se rechazan campos duplicados o desconocidos con 400 `VALIDATION_FAILED`.
 - `categoryId` solo se admite en ingresos y gastos. Acepta un UUID público de categoría activa del mismo espacio y tipo, o `null` para quitarla. Una categoría ajena, inexistente, archivada o incompatible devuelve 400.
 - `description` sigue la validación del alta. Debe ser un string de 1 a 500 caracteres gráficos después de normalizar a NFC y recortar espacios. Omitir un campo conserva su valor.
-- Una reversión, un movimiento revertido o cualquier cuenta archivada devuelve 409 `MOVEMENT_NOT_EDITABLE`.
+- Los tipos editables son `INCOME`, `EXPENSE`, `TRANSFER` y `CARD_PAYMENT`. Una reversión, un movimiento revertido, una cuenta vinculada archivada, `OPENING` o cualquier otro tipo fuera de ese catálogo devuelve 409 `MOVEMENT_NOT_EDITABLE`.
 - El PATCH aplica asignaciones parciales sin `Idempotency-Key` ni `If-Match`. La edición efectiva se audita con los campos cambiados y sus identificadores, sin guardar los valores. Repetir la edición con los mismos valores devuelve 200 sin agregar auditoría.
 - Cuando se incorporen los vínculos con obligaciones pagadas y gastos compartidos (EP-08 / AMU-114), la reversión deberá bloquearse hasta que su flujo de corrección pueda gestionar el vínculo.
 
@@ -221,7 +221,7 @@ Además de los errores comunes, la API responde con los siguientes códigos.
 |---|---|---|
 | 409 | `IDEMPOTENCY_KEY_REUSED` | Misma clave y operación con otra solicitud canónica |
 | 409 | `ALREADY_REVERSED` | El original ya tiene una reversión |
-| 409 | `MOVEMENT_NOT_EDITABLE` | Reversión, original revertido o cuenta archivada |
+| 409 | `MOVEMENT_NOT_EDITABLE` | Reversión, original revertido, cuenta vinculada archivada o tipo fuera del catálogo editable, incluido `OPENING` |
 | 409 | `NOT_REVERSIBLE` | Se intentó revertir una reversión u otro tipo fuera de este flujo |
 | 422 | `INSUFFICIENT_CASH` | El asiento de alta o reversión dejaría el efectivo por debajo de cero |
 

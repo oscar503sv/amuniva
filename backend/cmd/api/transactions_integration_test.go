@@ -652,6 +652,7 @@ feed"}`,
 		`{"Description":"wrong case"}`, `{"description":"a","description":"b"}`,
 		`{"description":"a","amount":"10"}`, `{"effectiveDate":"2026-12-10"}`, `{"accountId":"x"}`, `{"type":"EXPENSE"}`,
 		fmt.Sprintf(`{"description":%q}`, strings.Repeat("é", 501)),
+		`{"categoryId":"no-uuid"}`,
 		fmt.Sprintf(`{"categoryId":%q}`, archivedCategory),
 		fmt.Sprintf(`{"categoryId":%q}`, expenseCategory),
 		fmt.Sprintf(`{"categoryId":%q}`, foreignCategory),
@@ -726,6 +727,8 @@ AND action LIKE 'FINANCIAL_TRANSACTION_%_UPDATED'`, dated.ID, user, space).Scan(
 	}
 	check(patch(dated.ID, `{"description":"Reverted original"}`), 409, "MOVEMENT_NOT_EDITABLE")
 	check(patch(reversedDate.ID, `{"description":"Reversal"}`), 409, "MOVEMENT_NOT_EDITABLE")
+	check(send("POST", "/api/v1/spaces/"+space+"/accounts/"+activeExpense.AccountID+"/archive", token, "", "", origin), 200, "")
+	check(patch(activeExpense.ID, `{"description":"Archived primary account"}`), 409, "MOVEMENT_NOT_EDITABLE")
 
 	actor, err := sessions.ValidateSession(t.Context(), token)
 	if err != nil {
