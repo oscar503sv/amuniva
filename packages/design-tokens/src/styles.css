@@ -7,6 +7,9 @@
   --color-surface: #fffdf8;
   --color-muted: #52655a;
   --color-border: #738578;
+  --color-border-subtle: #233b321a;
+  --color-divider: #233b3226;
+  --color-skeleton-highlight: #fffdf8aa;
   --color-danger: #8b312b;
   --font-family: "Plus Jakarta Sans Variable", system-ui, sans-serif;
   --font-caption: 0.875rem;

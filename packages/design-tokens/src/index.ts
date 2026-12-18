@@ -7,6 +7,9 @@ export const colors = {
   surface: "#FFFDF8",
   muted: "#52655A",
   border: "#738578",
+  "border-subtle": "#233B321A",
+  divider: "#233B3226",
+  "skeleton-highlight": "#FFFDF8AA",
   danger: "#8B312B",
 } as const;
 
