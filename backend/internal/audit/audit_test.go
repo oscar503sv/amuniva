@@ -79,8 +79,8 @@ func TestRecordBuildsInsert(t *testing.T) {
 	if q.calls != 1 {
 		t.Fatalf("Exec calls = %d, want 1", q.calls)
 	}
-	if len(q.args) != 6 {
-		t.Fatalf("args = %d, want 6", len(q.args))
+	if len(q.args) != 7 {
+		t.Fatalf("args = %d, want 7", len(q.args))
 	}
 	if got := q.args[1]; got != string(ActionProfileDisplayNameChanged) {
 		t.Errorf("action = %v", got)

@@ -13,18 +13,19 @@ import (
 
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
 INSERT INTO amuniva.audit_events (
-    actor_user_id, action, resource_type, resource_id, space_id, request_id
+    actor_user_id, action, resource_type, resource_id, space_id, request_id, related_transaction_public_id
 )
-VALUES ($1, $2, $3, $4, $5, $6)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 type InsertAuditEventParams struct {
-	ActorUserID  pgtype.UUID
-	Action       string
-	ResourceType string
-	ResourceID   pgtype.UUID
-	SpaceID      pgtype.UUID
-	RequestID    pgtype.Text
+	ActorUserID                pgtype.UUID
+	Action                     string
+	ResourceType               string
+	ResourceID                 pgtype.UUID
+	SpaceID                    pgtype.UUID
+	RequestID                  pgtype.Text
+	RelatedTransactionPublicID pgtype.UUID
 }
 
 func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventParams) error {
@@ -35,6 +36,7 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 		arg.ResourceID,
 		arg.SpaceID,
 		arg.RequestID,
+		arg.RelatedTransactionPublicID,
 	)
 	return err
 }

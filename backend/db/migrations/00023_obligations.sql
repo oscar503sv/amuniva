@@ -82,7 +82,38 @@ GRANT SELECT (id, public_id, obligation_id, space_id, currency_code, due_date, e
     UPDATE (expected_minor, amount_adjusted, status, financial_transaction_id, paid_at), DELETE
     ON amuniva.obligation_occurrences TO app_runtime;
 
+ALTER TABLE amuniva.audit_events
+    DROP CONSTRAINT audit_events_action_check,
+    ADD CONSTRAINT audit_events_action_check CHECK (action IN (
+        'PROFILE_DISPLAY_NAME_CHANGED', 'PROFILE_LOCALE_CHANGED', 'PROFILE_TIME_ZONE_CHANGED',
+        'FINANCIAL_ACCOUNT_CREATED', 'FINANCIAL_ACCOUNT_UPDATED',
+        'FINANCIAL_ACCOUNT_ARCHIVED', 'FINANCIAL_ACCOUNT_REACTIVATED',
+        'FINANCIAL_TRANSACTION_RECORDED', 'FINANCIAL_TRANSACTION_REVERSED',
+        'FINANCIAL_TRANSACTION_CATEGORY_UPDATED', 'FINANCIAL_TRANSACTION_DESCRIPTION_UPDATED',
+        'FINANCIAL_TRANSACTION_CATEGORY_AND_DESCRIPTION_UPDATED',
+        'BUDGET_CREATED', 'BUDGET_LIMIT_UPDATED', 'BUDGET_DELETED',
+        'BUDGET_ALLOCATION_UPSERTED', 'BUDGET_ALLOCATION_DELETED',
+        'FINANCIAL_ACCOUNT_OPENING_BALANCE_CORRECTED',
+        'OBLIGATION_CREATED',
+        'OBLIGATION_UPDATED',
+        'OBLIGATION_ARCHIVED',
+        'OCCURRENCE_LINKED',
+        'OCCURRENCE_UNLINKED',
+        'OCCURRENCE_PAID',
+        'OCCURRENCE_SKIPPED',
+        'OCCURRENCE_UNSKIPPED',
+        'OCCURRENCE_AMOUNT_UPDATED',
+        'OCCURRENCE_UNLINKED_BY_REVERSAL'
+    ));
 
+ALTER TABLE amuniva.audit_events
+    ADD COLUMN related_transaction_public_id uuid,
+    ADD CONSTRAINT audit_events_occurrence_transaction_check CHECK (
+        (related_transaction_public_id IS NOT NULL) =
+        (action IN ('OCCURRENCE_LINKED', 'OCCURRENCE_UNLINKED', 'OCCURRENCE_PAID', 'OCCURRENCE_UNLINKED_BY_REVERSAL'))
+    );
+
+GRANT INSERT (related_transaction_public_id) ON amuniva.audit_events TO app_runtime;
 
 ALTER TABLE amuniva.audit_events
     DROP CONSTRAINT audit_events_resource_type_check,
@@ -103,7 +134,23 @@ END;
 $$;
 -- +goose StatementEnd
 
+ALTER TABLE amuniva.audit_events
+    DROP CONSTRAINT audit_events_action_check,
+    ADD CONSTRAINT audit_events_action_check CHECK (action IN (
+        'PROFILE_DISPLAY_NAME_CHANGED', 'PROFILE_LOCALE_CHANGED', 'PROFILE_TIME_ZONE_CHANGED',
+        'FINANCIAL_ACCOUNT_CREATED', 'FINANCIAL_ACCOUNT_UPDATED',
+        'FINANCIAL_ACCOUNT_ARCHIVED', 'FINANCIAL_ACCOUNT_REACTIVATED',
+        'FINANCIAL_TRANSACTION_RECORDED', 'FINANCIAL_TRANSACTION_REVERSED',
+        'FINANCIAL_TRANSACTION_CATEGORY_UPDATED', 'FINANCIAL_TRANSACTION_DESCRIPTION_UPDATED',
+        'FINANCIAL_TRANSACTION_CATEGORY_AND_DESCRIPTION_UPDATED',
+        'BUDGET_CREATED', 'BUDGET_LIMIT_UPDATED', 'BUDGET_DELETED',
+        'BUDGET_ALLOCATION_UPSERTED', 'BUDGET_ALLOCATION_DELETED',
+        'FINANCIAL_ACCOUNT_OPENING_BALANCE_CORRECTED'
+    ));
 
+ALTER TABLE amuniva.audit_events
+    DROP CONSTRAINT audit_events_occurrence_transaction_check,
+    DROP COLUMN related_transaction_public_id;
 
 ALTER TABLE amuniva.audit_events
     DROP CONSTRAINT audit_events_resource_type_check,

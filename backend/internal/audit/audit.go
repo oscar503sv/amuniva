@@ -20,6 +20,16 @@ import (
 type Action string
 
 const (
+	ActionObligationCreated                                 Action = "OBLIGATION_CREATED"
+	ActionObligationUpdated                                 Action = "OBLIGATION_UPDATED"
+	ActionObligationArchived                                Action = "OBLIGATION_ARCHIVED"
+	ActionOccurrenceLinked                                  Action = "OCCURRENCE_LINKED"
+	ActionOccurrenceUnlinked                                Action = "OCCURRENCE_UNLINKED"
+	ActionOccurrencePaid                                    Action = "OCCURRENCE_PAID"
+	ActionOccurrenceSkipped                                 Action = "OCCURRENCE_SKIPPED"
+	ActionOccurrenceUnskipped                               Action = "OCCURRENCE_UNSKIPPED"
+	ActionOccurrenceAmountUpdated                           Action = "OCCURRENCE_AMOUNT_UPDATED"
+	ActionOccurrenceUnlinkedByReversal                      Action = "OCCURRENCE_UNLINKED_BY_REVERSAL"
 	ActionBudgetCreated                                     Action = "BUDGET_CREATED"
 	ActionBudgetLimitUpdated                                Action = "BUDGET_LIMIT_UPDATED"
 	ActionBudgetDeleted                                     Action = "BUDGET_DELETED"
@@ -43,6 +53,8 @@ const (
 type ResourceType string
 
 const (
+	ResourceObligation           ResourceType = "OBLIGATION"
+	ResourceObligationOccurrence ResourceType = "OBLIGATION_OCCURRENCE"
 	ResourceBudget               ResourceType = "BUDGET"
 	ResourceUser                 ResourceType = "USER"
 	ResourceFinancialAccount     ResourceType = "FINANCIAL_ACCOUNT"
@@ -53,11 +65,12 @@ const (
 // sistema; SpaceID inválido significa que el evento no pertenece a un espacio.
 // No incluye valores anteriores/nuevos, payloads, IP ni user agent.
 type Event struct {
-	ActorUserID  pgtype.UUID
-	Action       Action
-	ResourceType ResourceType
-	ResourceID   pgtype.UUID
-	SpaceID      pgtype.UUID
+	ActorUserID          pgtype.UUID
+	Action               Action
+	ResourceType         ResourceType
+	ResourceID           pgtype.UUID
+	RelatedTransactionID pgtype.UUID
+	SpaceID              pgtype.UUID
 }
 
 // Querier es la transacción (o pool) del llamador. Record debe invocarse dentro
@@ -71,6 +84,10 @@ type Querier interface {
 
 func (e Event) validate() error {
 	switch e.Action {
+	case ActionObligationCreated, ActionObligationUpdated, ActionObligationArchived,
+		ActionOccurrenceLinked, ActionOccurrenceUnlinked, ActionOccurrencePaid,
+		ActionOccurrenceSkipped, ActionOccurrenceUnskipped, ActionOccurrenceAmountUpdated,
+		ActionOccurrenceUnlinkedByReversal:
 	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged, ActionFinancialAccountCreated,
 		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
 		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed,
@@ -81,7 +98,7 @@ func (e Event) validate() error {
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}
 	switch e.ResourceType {
-	case ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget:
+	case ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
 	default:
 		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
 	}
@@ -103,11 +120,12 @@ func Record(ctx context.Context, q Querier, event Event) error {
 		return errors.New("audit: request_id inválido en el contexto")
 	}
 	return auditrepository.Record(ctx, q, auditrepository.Event{
-		ActorUserID:  event.ActorUserID,
-		Action:       string(event.Action),
-		ResourceType: string(event.ResourceType),
-		ResourceID:   event.ResourceID,
-		SpaceID:      event.SpaceID,
-		RequestID:    requestID,
+		ActorUserID:          event.ActorUserID,
+		Action:               string(event.Action),
+		ResourceType:         string(event.ResourceType),
+		ResourceID:           event.ResourceID,
+		RelatedTransactionID: event.RelatedTransactionID,
+		SpaceID:              event.SpaceID,
+		RequestID:            requestID,
 	})
 }

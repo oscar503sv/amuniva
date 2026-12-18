@@ -19,6 +19,7 @@ type AmunivaAuditEvent struct {
 	RequestID                   pgtype.Text
 	PreviousOpeningBalanceMinor pgtype.Int8
 	NewOpeningBalanceMinor      pgtype.Int8
+	RelatedTransactionPublicID  pgtype.UUID
 }
 
 type AmunivaAuthEvent struct {
@@ -199,6 +200,45 @@ type AmunivaMfaTotpFactor struct {
 	LastUsedStep     pgtype.Int8
 	DisabledAt       pgtype.Timestamptz
 	CreatedAt        pgtype.Timestamptz
+}
+
+type AmunivaObligation struct {
+	ID                 int64
+	PublicID           pgtype.UUID
+	SpaceID            pgtype.UUID
+	SpaceKind          string
+	CurrencyCode       string
+	Name               string
+	CategoryID         pgtype.Int8
+	CategoryKind       string
+	SuggestedAccountID pgtype.UUID
+	ExpectedMinor      int64
+	Frequency          string
+	FrequencyInterval  int16
+	DayOfMonth         pgtype.Int2
+	DayOfWeek          pgtype.Int2
+	MonthOfYear        pgtype.Int2
+	StartDate          pgtype.Date
+	EndDate            pgtype.Date
+	Status             string
+	ReminderDays       pgtype.Int2
+	ReminderEnabled    bool
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
+type AmunivaObligationOccurrence struct {
+	ID                     int64
+	PublicID               pgtype.UUID
+	ObligationID           int64
+	SpaceID                pgtype.UUID
+	CurrencyCode           string
+	DueDate                pgtype.Date
+	ExpectedMinor          int64
+	AmountAdjusted         bool
+	Status                 string
+	FinancialTransactionID pgtype.Int8
+	PaidAt                 pgtype.Timestamptz
 }
 
 type AmunivaOutboxEvent struct {

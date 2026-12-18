@@ -1,0 +1,119 @@
+-- name: GetObligation :one
+SELECT o.public_id, o.name, o.currency_code, o.expected_minor, o.frequency, o.frequency_interval,
+       o.day_of_month, o.day_of_week, o.month_of_year, o.start_date, o.end_date, o.status,
+       o.reminder_days, o.reminder_enabled, o.created_at, o.updated_at, o.suggested_account_id,
+       c.public_id AS category_public_id
+FROM amuniva.obligations o
+LEFT JOIN amuniva.transaction_categories c ON c.id = o.category_id
+WHERE o.space_id = sqlc.arg(space_id) AND o.public_id = sqlc.arg(public_id);
+
+-- name: ListObligations :many
+SELECT o.public_id, o.name, o.currency_code, o.expected_minor, o.frequency, o.frequency_interval,
+       o.day_of_month, o.day_of_week, o.month_of_year, o.start_date, o.end_date, o.status,
+       o.reminder_days, o.reminder_enabled, o.created_at, o.updated_at, o.suggested_account_id,
+       c.public_id AS category_public_id
+FROM amuniva.obligations o
+LEFT JOIN amuniva.transaction_categories c ON c.id = o.category_id
+WHERE o.space_id = sqlc.arg(space_id)
+  AND (sqlc.narg(after_id)::uuid IS NULL OR o.public_id > sqlc.narg(after_id))
+ORDER BY o.public_id
+LIMIT sqlc.arg(page_size);
+
+-- name: LockObligation :one
+SELECT id, public_id, category_id, suggested_account_id, name, expected_minor, frequency, frequency_interval,
+       day_of_month, day_of_week, month_of_year, start_date, end_date, status, reminder_days, reminder_enabled
+FROM amuniva.obligations
+WHERE space_id = $1 AND public_id = $2
+FOR NO KEY UPDATE;
+
+-- name: LockActiveObligationSchedules :many
+SELECT id, expected_minor, frequency, frequency_interval, day_of_month, day_of_week, month_of_year, start_date, end_date
+FROM amuniva.obligations
+WHERE space_id = $1 AND status = 'ACTIVE' AND start_date <= sqlc.arg(horizon)::date
+  AND (end_date IS NULL OR end_date >= sqlc.arg(today)::date)
+ORDER BY public_id
+FOR NO KEY UPDATE;
+
+-- name: InsertObligation :one
+INSERT INTO amuniva.obligations (
+    space_id, currency_code, name, category_id, suggested_account_id, expected_minor,
+    frequency, frequency_interval, day_of_month, day_of_week, month_of_year,
+    start_date, end_date, status, reminder_days, reminder_enabled
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+RETURNING id, public_id;
+
+-- name: UpdateObligation :exec
+UPDATE amuniva.obligations
+SET name = $3, category_id = $4, suggested_account_id = $5, expected_minor = $6, frequency = $7,
+    frequency_interval = $8, day_of_month = $9, day_of_week = $10, month_of_year = $11,
+    start_date = $12, end_date = $13, status = $14, reminder_days = $15, reminder_enabled = $16, updated_at = now()
+WHERE id = $1 AND space_id = $2;
+
+-- name: FindObligationCategory :one
+SELECT id FROM amuniva.transaction_categories
+WHERE space_id = $1 AND public_id = $2 AND kind = 'EXPENSE' AND active;
+
+-- name: FindObligationAccount :one
+SELECT id FROM amuniva.financial_accounts
+WHERE space_id = $1 AND id = $2 AND currency_code = $3 AND status = 'ACTIVE';
+
+-- name: MaterializeOccurrences :exec
+INSERT INTO amuniva.obligation_occurrences (obligation_id, space_id, currency_code, due_date, expected_minor)
+SELECT sqlc.arg(obligation_id), sqlc.arg(space_id), sqlc.arg(currency_code), dates.due_date, sqlc.arg(expected_minor)
+FROM unnest(sqlc.arg(dates)::date[]) AS dates(due_date)
+WHERE NOT EXISTS (
+    SELECT 1 FROM amuniva.obligation_occurrences v
+    WHERE v.obligation_id = sqlc.arg(obligation_id) AND v.due_date = dates.due_date
+)
+ON CONFLICT (obligation_id, due_date) DO NOTHING;
+
+-- name: RemoveObsoleteOccurrences :exec
+DELETE FROM amuniva.obligation_occurrences
+WHERE obligation_id = $1 AND space_id = $2 AND due_date > sqlc.arg(today)::date AND status = 'PENDING'
+    AND NOT (due_date = ANY(sqlc.arg(dates)::date[]));
+
+-- name: RefreshOccurrenceEstimates :exec
+UPDATE amuniva.obligation_occurrences SET expected_minor = $3
+WHERE obligation_id = $1 AND space_id = $2 AND due_date > sqlc.arg(today)::date
+    AND status = 'PENDING' AND NOT amount_adjusted AND expected_minor <> $3;
+
+-- name: ListOccurrences :many
+SELECT v.public_id, o.public_id AS obligation_public_id, v.due_date, v.expected_minor, v.status,
+       v.currency_code, v.paid_at, m.public_id AS transaction_public_id, m.amount_minor AS paid_minor
+FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
+LEFT JOIN amuniva.financial_transactions m ON m.id = v.financial_transaction_id AND m.space_id = v.space_id
+WHERE v.space_id = sqlc.arg(space_id) AND v.due_date BETWEEN sqlc.arg(from_date)::date AND sqlc.arg(to_date)::date
+    AND (sqlc.narg(filter_status)::text IS NULL OR v.status = sqlc.narg(filter_status))
+    AND (sqlc.narg(after_date)::date IS NULL OR (v.due_date, v.public_id) > (sqlc.narg(after_date), sqlc.narg(after_id)::uuid))
+ORDER BY v.due_date, v.public_id
+LIMIT sqlc.arg(page_size);
+
+-- name: LockOccurrence :one
+SELECT id, status, financial_transaction_id
+FROM amuniva.obligation_occurrences
+WHERE space_id = $1 AND public_id = $2
+FOR NO KEY UPDATE;
+
+-- name: GetOccurrenceTransactionPublicID :one
+SELECT public_id FROM amuniva.financial_transactions WHERE space_id = $1 AND id = $2;
+
+-- name: ChangeOccurrenceStatus :exec
+UPDATE amuniva.obligation_occurrences SET status = $3, financial_transaction_id = NULL, paid_at = NULL
+WHERE id = $1 AND space_id = $2;
+
+-- name: AdjustOccurrenceAmount :exec
+UPDATE amuniva.obligation_occurrences SET expected_minor = $3, amount_adjusted = true
+WHERE id = $1 AND space_id = $2;
+
+-- name: PayOccurrence :exec
+UPDATE amuniva.obligation_occurrences SET status = 'PAID', financial_transaction_id = $3, paid_at = now()
+WHERE id = $1 AND space_id = $2;
+
+-- name: ReopenOccurrenceForReversal :one
+UPDATE amuniva.obligation_occurrences SET status = 'PENDING', financial_transaction_id = NULL, paid_at = NULL
+WHERE space_id = $1 AND financial_transaction_id = $2
+RETURNING public_id;
+
+-- name: OccurrenceExists :one
+SELECT EXISTS (SELECT 1 FROM amuniva.obligation_occurrences WHERE space_id = $1 AND public_id = $2);
