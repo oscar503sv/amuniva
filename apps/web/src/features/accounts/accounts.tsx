@@ -3,7 +3,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
+import { Alert, Button, Card, EmptyState, Icon, Select } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import { formatMoney, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -82,14 +82,13 @@ function AccountsList({
       <div className="finance-toolbar account-controls">
         <label>
           {t.accountStatus}
-          <select
-            className="ui-control"
+          <Select
             value={archived ? "ARCHIVED" : "ACTIVE"}
             onChange={(event) => onStatus(event.target.value === "ARCHIVED")}
           >
             <option value="ACTIVE">{t.active}</option>
             <option value="ARCHIVED">{t.archived}</option>
-          </select>
+          </Select>
         </label>
         <Button
           icon="plus"

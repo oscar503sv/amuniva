@@ -3,7 +3,15 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  DateInput,
+  EmptyState,
+  Icon,
+  Select,
+} from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { formatDate, formatMoney, usdMinor } from "../../lib/format";
@@ -197,8 +205,7 @@ export function History({
           ).map(([key, label, options]) => (
             <label key={key}>
               {label}
-              <select
-                className="ui-control"
+              <Select
                 data-active={!!filters[key]}
                 value={filters[key] ?? ""}
                 onChange={(event) => filter(key, event.target.value)}
@@ -209,14 +216,12 @@ export function History({
                     {name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ))}
           <label>
             {t.from}
-            <input
-              type="date"
-              className="ui-control"
+            <DateInput
               data-active={!!filters.from}
               aria-invalid={invalidRange || undefined}
               aria-describedby={invalidRange ? rangeErrorId : undefined}
@@ -226,9 +231,7 @@ export function History({
           </label>
           <label>
             {t.to}
-            <input
-              type="date"
-              className="ui-control"
+            <DateInput
               data-active={!!filters.to}
               aria-invalid={invalidRange || undefined}
               aria-describedby={invalidRange ? rangeErrorId : undefined}

@@ -1,4 +1,4 @@
-import { Alert, Button, Field } from "@amuniva/ui";
+import { Alert, Button, Field, Select } from "@amuniva/ui";
 import { useId, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
@@ -116,8 +116,7 @@ export function BudgetDialog({
             {selectCategory && (
               <label>
                 {t.category}
-                <select
-                  className="ui-control"
+                <Select
                   required
                   value={categoryId}
                   disabled={pending}
@@ -135,7 +134,7 @@ export function BudgetDialog({
                       {category.name}
                     </option>
                   ))}
-                </select>
+                </Select>
                 {categoryError && (
                   <span
                     className="ui-field__error"

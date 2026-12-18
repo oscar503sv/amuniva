@@ -222,6 +222,95 @@
   border-color: var(--color-danger);
   border-inline-start-width: 3px;
 }
+
+.ui-picker {
+  --picker-end: 2.75rem;
+  position: relative;
+  display: grid;
+  min-inline-size: 0;
+}
+.ui-picker .ui-control {
+  block-size: 2.875rem;
+  line-height: 1.5;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+.ui-picker .ui-icon {
+  display: none;
+  position: absolute;
+  inset-block: 0;
+  margin-block: auto;
+  inset-inline-end: calc(1px + var(--space-md));
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  color: var(--color-green);
+  pointer-events: none;
+}
+.ui-picker select {
+  cursor: pointer;
+}
+.ui-picker > :disabled,
+.ui-picker > :disabled + .ui-icon {
+  color: var(--color-muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+.ui-picker > :disabled {
+  background-color: var(--color-ivory);
+}
+@media (hover: hover) {
+  .ui-picker > :enabled:hover {
+    border-color: var(--color-green);
+  }
+}
+.ui-picker .ui-control:is([aria-invalid="true"], :user-invalid) {
+  border-color: var(--color-danger);
+  border-inline-start-width: 3px;
+  padding-inline-start: calc(var(--space-md) - 2px);
+}
+.ui-picker .ui-control:is([aria-invalid="true"], :user-invalid) + .ui-icon {
+  color: var(--color-danger);
+}
+/* Keep the system indicators in high contrast and on unsupported engines. */
+@media not (forced-colors: active) {
+  .ui-picker select.ui-control {
+    appearance: none;
+    padding-inline-end: var(--picker-end);
+  }
+  .ui-picker select + .ui-icon {
+    display: block;
+  }
+  @supports selector(input::-webkit-calendar-picker-indicator) {
+    .ui-picker input.ui-control {
+      position: relative;
+      padding-inline-end: var(--picker-end);
+    }
+    .ui-picker input + .ui-icon {
+      display: block;
+    }
+    .ui-picker input::-webkit-datetime-edit {
+      padding: 0;
+    }
+    .ui-picker input::-webkit-datetime-edit-fields-wrapper {
+      padding: 0;
+    }
+    /* The native picker remains the full click target behind the icon. */
+    .ui-picker input::-webkit-calendar-picker-indicator {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 0;
+      inline-size: var(--picker-end);
+      block-size: 100%;
+      margin: 0;
+      padding: 0;
+      opacity: 0;
+    }
+    .ui-picker input:enabled::-webkit-calendar-picker-indicator {
+      cursor: pointer;
+    }
+  }
+}
+
 .ui-field__hint,
 .ui-field__error {
   font-size: var(--font-caption);

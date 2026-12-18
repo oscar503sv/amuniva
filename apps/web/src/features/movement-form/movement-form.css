@@ -41,7 +41,7 @@
   background: var(--color-surface);
 }
 .movement-type-fields {
-  gap: var(--space-lg);
+  row-gap: var(--space-lg);
 }
 .movement-fieldset textarea {
   min-block-size: 5rem;
