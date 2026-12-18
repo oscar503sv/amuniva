@@ -1,0 +1,584 @@
+import { setTestFetch } from "../movement-form/test-request";
+import type { ApiSchemas } from "@amuniva/api-client";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { messages } from "../../lib/messages";
+import { budgetKeys } from "../../lib/queries/budgets";
+import { makeRouter } from "../../router";
+import { budgetMessages } from "./messages";
+import { periodDates } from "./period";
+
+const spaceId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
+const id = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
+const food = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2";
+const travel = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a3";
+const base = `/api/v1/spaces/${spaceId}`;
+const budgets = base + "/budgets";
+const detailPath = budgets + "/" + id;
+const period = "2028-02";
+const categories = [
+  { id: food, kind: "EXPENSE", name: "Groceries", active: true },
+  { id: travel, kind: "EXPENSE", name: "Travel", active: true },
+  { id: "archived", kind: "EXPENSE", name: "Archived", active: false },
+  { id: "salary", kind: "INCOME", name: "Salary", active: true },
+];
+
+function sample(): ApiSchemas["BudgetDetail"] {
+  return {
+    id,
+    period,
+    currency: "USD",
+    totalLimit: "60.00",
+    createdAt: "2028-02-01T00:00:00Z",
+    updatedAt: "2028-02-01T00:00:00Z",
+    totals: {
+      spent: "68.25",
+      allocated: "70.00",
+      available: "-8.25",
+      allocationsExceedTotal: true,
+    },
+    unbudgeted: { spent: "3.25" },
+    allocations: [
+      {
+        categoryId: food,
+        spent: "45.00",
+        allocated: "45.00",
+        available: "0.00",
+        overspent: false,
+      },
+      {
+        categoryId: travel,
+        spent: "20.00",
+        allocated: "25.00",
+        available: "5.00",
+        overspent: false,
+      },
+    ],
+  };
+}
+
+function failure(
+  status: number,
+  code: string,
+  fields: string[] = [],
+  headers?: HeadersInit,
+) {
+  return Response.json(
+    {
+      error: {
+        code,
+        details: { fields },
+        requestId: "test",
+        message: "PRIVATE RAW ERROR",
+      },
+    },
+    { status, headers },
+  );
+}
+
+type Call = {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  body: unknown;
+  key: string | null;
+};
+
+function show(
+  options: {
+    budget?: ApiSchemas["BudgetDetail"];
+    write?: (call: Call) => Response | undefined;
+    read?: (call: Call) => Response | undefined;
+    path?: string;
+    locale?: "es" | "en";
+  } = {},
+) {
+  let budget = options.budget;
+  const calls: Call[] = [];
+  setTestFetch(async (input, init) => {
+    const request =
+      input instanceof Request || typeof input !== "string"
+        ? (input as Request)
+        : new Request(input, init);
+    const url = new URL(request.url);
+    const call: Call = {
+      method: request.method,
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
+      body: request.body ? await request.json() : undefined,
+      key: request.headers.get("Idempotency-Key"),
+    };
+    calls.push(call);
+    if (call.method === "GET") {
+      const override = options.read?.(call);
+      if (override) return override;
+      switch (call.path) {
+        case "/api/v1/me/profile":
+          return Response.json({
+            email: "test@example.test",
+            displayName: null,
+            preferredLocale: options.locale ?? "en",
+            timeZone: "America/El_Salvador",
+            emailVerified: true,
+          });
+        case "/api/v1/spaces":
+          return Response.json([
+            { id: "household", kind: "HOUSEHOLD", role: "OWNER" },
+            {
+              id: spaceId,
+              kind: "PERSONAL",
+              role: "OWNER",
+              currencyCode: "USD",
+            },
+          ]);
+        case budgets:
+          return Response.json({
+            budgets:
+              budget && call.query.from === budget.period ? [budget] : [],
+          });
+        case detailPath:
+          if (budget) return Response.json(budget);
+          return failure(404, "NOT_FOUND");
+        case base + "/categories":
+          return Response.json({ categories });
+        case base + "/accounts":
+          return Response.json({ accounts: [] });
+        case base + "/transactions":
+          return Response.json({ transactions: [], nextCursor: null });
+      }
+    }
+    const override = options.write?.(call);
+    if (override) return override;
+    if (call.method === "POST" && call.path === budgets) {
+      const body = call.body as ApiSchemas["CreateBudgetRequest"];
+      budget = { ...sample(), period: body.period };
+      if (!body.copyFromPrevious) {
+        budget.totalLimit = null;
+        budget.allocations = [];
+        budget.totals = {
+          ...budget.totals,
+          allocated: "0.00",
+          available: null,
+          allocationsExceedTotal: false,
+        };
+      }
+      return Response.json(budget, { status: 201 });
+    }
+    if (budget && call.path === detailPath && call.method === "PATCH") {
+      budget.totalLimit = (
+        call.body as ApiSchemas["UpdateBudgetRequest"]
+      ).totalLimit;
+      budget.totals.available = budget.totalLimit === null ? null : "31.75";
+      budget.totals.allocationsExceedTotal = false;
+    } else if (call.path === detailPath && call.method === "DELETE") {
+      budget = undefined;
+    } else if (budget && call.path.startsWith(detailPath + "/allocations/")) {
+      const categoryId = call.path.split("/").at(-1)!;
+      budget.allocations = budget.allocations.filter(
+        (allocation) => allocation.categoryId !== categoryId,
+      );
+      if (call.method === "PUT") {
+        const { amount } =
+          call.body as ApiSchemas["PutBudgetAllocationRequest"];
+        budget.allocations.push({
+          categoryId,
+          allocated: amount,
+          spent: "0.00",
+          available: amount,
+          overspent: false,
+        });
+      }
+    } else {
+      throw new Error(`Unexpected request ${call.method} ${call.path}`);
+    }
+    return new Response(null, { status: 204 });
+  });
+  const router = makeRouter(
+    "en",
+    createMemoryHistory({ initialEntries: [options.path ?? "/app/budgets"] }),
+  );
+  render(<RouterProvider router={router} />);
+  return { calls, router };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  // Already March in UTC, still February in the profile zone.
+  vi.setSystemTime(new Date("2028-03-01T02:00:00Z"));
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+});
+
+afterEach(() => vi.useRealTimers());
+
+it("loads the profile month, uses only the personal space, and stops at both inclusive bounds", async () => {
+  const { calls } = show();
+  expect(await screen.findByText("February 2028")).toBeVisible();
+  expect(await screen.findByText("A plan for this month")).toBeVisible();
+  expect(calls.find((call) => call.path === budgets)?.query).toEqual({
+    from: period,
+    to: period,
+  });
+  const previous = screen.getByRole("button", { name: "Previous month" });
+  const next = screen.getByRole("button", { name: "Next month" });
+  for (let index = 0; index < 60; index++) fireEvent.click(previous);
+  expect(screen.getByText("February 2023")).toBeVisible();
+  expect(previous).toBeDisabled();
+  fireEvent.click(previous);
+  for (let index = 0; index < 72; index++) fireEvent.click(next);
+  expect(screen.getByText("February 2029")).toBeVisible();
+  expect(next).toBeDisabled();
+  fireEvent.click(next);
+  await waitFor(() =>
+    expect(calls.some((call) => call.query.from === "2029-02")).toBe(true),
+  );
+  expect(
+    calls.some((call) =>
+      ["2023-01", "2029-03"].includes(call.query.from ?? ""),
+    ),
+  ).toBe(false);
+});
+
+it.each([false, true])(
+  "creates with copyFromPrevious=%s and refreshes the list and detail",
+  async (copy) => {
+    const { calls, router } = show();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: copy ? "Copy from previous month" : "Create budget",
+      }),
+    );
+    expect(await screen.findByText("Budget updated.")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Monthly spending" }),
+    ).toBeVisible();
+    const write = calls.find((call) => call.method === "POST");
+    expect(write?.body).toEqual({ period, copyFromPrevious: copy });
+    expect(write?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(
+      calls.filter((call) => call.method === "GET" && call.path === budgets),
+    ).toHaveLength(2);
+    expect(
+      router.options.context.queryClient.getQueryData(
+        budgetKeys.detail(spaceId, id),
+      ),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("heading", { name: "February 2028" }),
+    ).toHaveFocus();
+    if (!copy)
+      expect(screen.getByRole("button", { name: "Set limit" })).toBeVisible();
+  },
+);
+
+it("presents totals, near-limit and overspent bars, warnings, and a working Activity link", async () => {
+  const budget = sample();
+  budget.allocations[0] = {
+    categoryId: food,
+    spent: "45.00",
+    allocated: "40.00",
+    available: "-5.00",
+    overspent: true,
+  };
+  budget.totals.allocated = "65.00";
+  const { calls, router } = show({ budget });
+  expect(
+    await screen.findByText(
+      "Your allocations add up to more than the monthly limit.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByText("$3.25")).toBeVisible();
+  expect(screen.getByText("-$8.25")).toBeVisible();
+  const total = screen.getByRole("progressbar", { name: "Monthly spending" });
+  expect(total).toHaveAttribute(
+    "aria-valuetext",
+    "$68.25 of $60.00. Over limit.",
+  );
+  expect(total).toHaveValue(100);
+  expect(
+    await screen.findByRole("progressbar", { name: "Groceries" }),
+  ).toHaveAttribute("aria-valuetext", "$45.00 of $40.00. Over limit.");
+  expect(screen.getByRole("progressbar", { name: "Travel" })).toHaveAttribute(
+    "aria-valuetext",
+    "$20.00 of $25.00. Near limit.",
+  );
+  fireEvent.click(
+    screen.getByRole("link", { name: "View activity · Groceries" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Activity" }),
+  ).toBeVisible();
+  const search = { categoryId: food, from: "2028-02-01", to: "2028-02-29" };
+  expect(router.state.location.search).toEqual(search);
+  await waitFor(() =>
+    expect(
+      calls.find((call) => call.path === base + "/transactions")?.query,
+    ).toEqual(search),
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("Category")).toHaveValue(food),
+  );
+  expect(screen.getByLabelText("From")).toHaveValue(search.from);
+  expect(screen.getByLabelText("To")).toHaveValue(search.to);
+});
+
+it("restricts new allocations, supports edits on archived categories, and confirms removal", async () => {
+  const budget = sample();
+  budget.allocations = [
+    {
+      categoryId: "archived",
+      spent: "0.00",
+      allocated: "25.00",
+      available: "25.00",
+      overspent: false,
+    },
+  ];
+  const { calls } = show({ budget });
+  const assign = await screen.findByRole("button", {
+    name: "Allocate to category",
+  });
+  await waitFor(() => expect(assign).toBeEnabled());
+  assign.focus();
+  fireEvent.click(assign);
+  let dialog = within(
+    screen.getByRole("dialog", { name: "Allocate to category" }),
+  );
+  expect(dialog.getByRole("heading")).toHaveFocus();
+  expect(
+    dialog.getAllByRole("option").map((option) => option.textContent),
+  ).toEqual(["Choose a category", "Groceries", "Travel"]);
+  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  expect(assign).toHaveFocus();
+  fireEvent.click(assign);
+  dialog = within(screen.getByRole("dialog", { name: "Allocate to category" }));
+  fireEvent.change(dialog.getByLabelText("Category"), {
+    target: { value: food },
+  });
+  fireEvent.change(dialog.getByLabelText("Amount (USD)"), {
+    target: { value: "12,34" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  expect(
+    await screen.findByRole("heading", { name: "Groceries" }),
+  ).toBeVisible();
+  expect(calls.find((call) => call.method === "PUT")).toMatchObject({
+    path: detailPath + "/allocations/" + food,
+    body: { amount: "12.34" },
+  });
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Edit allocation · Archived" }),
+  );
+  dialog = within(screen.getByRole("dialog", { name: "Edit allocation" }));
+  expect(dialog.getByLabelText("Amount (USD)")).toHaveValue("25.00");
+  fireEvent.change(dialog.getByLabelText("Amount (USD)"), {
+    target: { value: "30" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(screen.getByRole("progressbar", { name: "Archived" })).toHaveAttribute(
+    "aria-valuetext",
+    "$0.00 of $30.00. Within limit.",
+  );
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove allocation · Groceries" }),
+  );
+  dialog = within(screen.getByRole("dialog", { name: "Remove allocation" }));
+  expect(dialog.getByText(/Spending in this category will move/)).toBeVisible();
+  expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+  fireEvent.click(dialog.getByRole("button", { name: "Remove allocation" }));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("heading", { name: "Groceries" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(
+    calls.filter((call) => call.method === "GET" && call.path === detailPath),
+  ).toHaveLength(4);
+});
+
+it("validates amounts, maps API field errors, edits and clears the limit, then deletes the budget", async () => {
+  let rejected = false;
+  const { calls } = show({
+    budget: sample(),
+    write: (call) => {
+      if (call.method === "PATCH" && !rejected) {
+        rejected = true;
+        return failure(400, "VALIDATION_FAILED", ["totalLimit"]);
+      }
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Edit limit" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Edit limit" }));
+  const amount = dialog.getByLabelText("Amount (USD)");
+  const save = dialog.getByRole("button", { name: "Save" });
+  fireEvent.change(amount, { target: { value: "0" } });
+  fireEvent.click(save);
+  expect(amount).toHaveAttribute("aria-invalid", "true");
+  expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+  fireEvent.change(amount, { target: { value: "100" } });
+  fireEvent.click(save);
+  await waitFor(() => expect(amount).toHaveAttribute("aria-invalid", "true"));
+  expect(screen.queryByText("PRIVATE RAW ERROR")).not.toBeInTheDocument();
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(
+    screen.getByRole("progressbar", { name: "Monthly spending" }),
+  ).toHaveAttribute("aria-valuetext", "$68.25 of $100.00. Within limit.");
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit limit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove limit" }));
+  expect(
+    await screen.findByRole("button", { name: "Set limit" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("progressbar", { name: "Monthly spending" }),
+  ).not.toBeInTheDocument();
+  expect(
+    calls.filter((call) => call.method === "PATCH").map((call) => call.body),
+  ).toEqual([
+    { totalLimit: "100.00" },
+    { totalLimit: "100.00" },
+    { totalLimit: null },
+  ]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete budget" }));
+  const confirm = within(screen.getByRole("dialog", { name: "Delete budget" }));
+  expect(
+    confirm.getByText(/Your transactions and balances are kept/),
+  ).toBeVisible();
+  fireEvent.click(confirm.getByRole("button", { name: "Delete budget" }));
+  expect(await screen.findByText("A plan for this month")).toBeVisible();
+  expect(calls.find((call) => call.method === "DELETE")?.path).toBe(detailPath);
+});
+
+it("keeps a creation key across retries, waits on 429, and replaces rejected keys", async () => {
+  let attempt = 0;
+  const { calls } = show({
+    write: () => {
+      attempt++;
+      if (attempt === 1)
+        return failure(429, "RATE_LIMITED", [], { "Retry-After": "1" });
+      if (attempt === 2) return failure(409, "IDEMPOTENCY_KEY_REUSED");
+    },
+  });
+  const create = await screen.findByRole("button", { name: "Create budget" });
+  fireEvent.click(create);
+  expect(
+    await screen.findByRole("group", { name: /Too many attempts/ }),
+  ).toHaveFocus();
+  expect(create).toBeDisabled();
+  act(() => vi.setSystemTime(new Date("2028-03-01T02:00:01Z")));
+  await waitFor(() => expect(create).toBeEnabled(), { timeout: 2500 });
+  fireEvent.click(create);
+  expect(
+    await screen.findByText(
+      "The budget creation request conflicted. Try again.",
+    ),
+  ).toBeVisible();
+  fireEvent.click(create);
+  expect(await screen.findByText("Budget updated.")).toBeVisible();
+  const keys = calls
+    .filter((call) => call.method === "POST")
+    .map((call) => call.key);
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[0]).not.toBe(keys[2]);
+});
+
+it.each([
+  [404, "NOT_FOUND", "This budget or category is no longer available."],
+  [409, "BUDGET_PERIOD_EXISTS", "A budget already exists for this month."],
+] as const)("localizes creation failure %s", async (status, code, message) => {
+  show({ write: () => failure(status, code) });
+  fireEvent.click(await screen.findByRole("button", { name: "Create budget" }));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.queryByText("PRIVATE RAW ERROR")).not.toBeInTheDocument();
+});
+
+it("drops a stale detail after the month is refreshed", async () => {
+  let stale = true;
+  show({
+    budget: sample(),
+    read: (call) => {
+      if (call.path === detailPath) {
+        stale = false;
+        return failure(404, "NOT_FOUND");
+      }
+      if (call.path === budgets && !stale)
+        return Response.json({ budgets: [] });
+    },
+  });
+  expect(
+    await screen.findByText("This budget or category is no longer available."),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("A plan for this month")).toBeVisible();
+});
+
+it("uses the existing session handler when a budget read returns 401", async () => {
+  const { router } = show({
+    read: (call) =>
+      call.path === budgets ? failure(401, "UNAUTHENTICATED") : undefined,
+  });
+  await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  await waitFor(() =>
+    expect(
+      router.options.context.queryClient
+        .getQueryCache()
+        .findAll({ queryKey: budgetKeys.all(spaceId) }),
+    ).toHaveLength(0),
+  );
+});
+
+it("shows the current budget on the overview", async () => {
+  show({ budget: sample(), path: "/app" });
+  expect(
+    await screen.findByRole("link", { name: "View budget" }),
+  ).toHaveAttribute("href", "/app/budgets");
+  expect(await screen.findByText("$68.25")).toBeVisible();
+});
+
+it("renders Spanish and keeps both sets of budget translations", async () => {
+  show({ locale: "es" });
+  expect(
+    await screen.findByRole("button", { name: "Copiar del mes anterior" }),
+  ).toBeVisible();
+  expect(Object.keys(budgetMessages.es).sort()).toEqual(
+    Object.keys(budgetMessages.en).sort(),
+  );
+  for (const [key, value] of Object.entries(budgetMessages.es)) {
+    expect(messages.es[key as keyof typeof budgetMessages.es]).toBe(value);
+    expect(messages.en[key as keyof typeof budgetMessages.en]).toBe(
+      budgetMessages.en[key as keyof typeof budgetMessages.en],
+    );
+  }
+  expect(periodDates("2100-02")).toEqual({
+    from: "2100-02-01",
+    to: "2100-02-28",
+  });
+});

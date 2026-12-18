@@ -29,7 +29,13 @@ const symbols = {
   REVERSAL: "↶",
 };
 
-export function ActivityPage({ timeZone }: { timeZone: string }) {
+export function ActivityPage({
+  timeZone,
+  initialFilters,
+}: {
+  timeZone: string;
+  initialFilters: TransactionFilters;
+}) {
   const { t } = useI18n();
   return (
     <>
@@ -38,7 +44,12 @@ export function ActivityPage({ timeZone }: { timeZone: string }) {
       <PersonalSpace>
         {(spaceId) => (
           <Card>
-            <History spaceId={spaceId} timeZone={timeZone} filterable />
+            <History
+              spaceId={spaceId}
+              timeZone={timeZone}
+              filterable
+              initialFilters={initialFilters}
+            />
           </Card>
         )}
       </PersonalSpace>
@@ -51,12 +62,14 @@ export function History({
   timeZone,
   accountId,
   filterable = false,
+  initialFilters = {},
   limit,
 }: {
   spaceId: string;
   timeZone: string;
   accountId?: string;
   filterable?: boolean;
+  initialFilters?: TransactionFilters;
   limit?: number;
 }) {
   const { t, locale } = useI18n();
@@ -73,7 +86,7 @@ export function History({
     select: (data) => data.categories,
     retry: false,
   });
-  const [filters, setFilters] = useState<TransactionFilters>({});
+  const [filters, setFilters] = useState<TransactionFilters>(initialFilters);
   const [selected, setSelected] = useState<string>();
   const [success, setSuccess] = useState(false);
   const reversalWait = useRetryWait();

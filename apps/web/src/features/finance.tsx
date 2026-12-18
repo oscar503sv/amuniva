@@ -56,11 +56,13 @@ export function FinanceHeading({ children }: { children: ReactNode }) {
 export function FinanceDialog({
   title,
   focusKey,
+  closeDisabled = false,
   onClose,
   children,
 }: {
   title: string;
   focusKey?: string;
+  closeDisabled?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -87,14 +89,14 @@ export function FinanceDialog({
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (!closeDisabled) onClose();
       }}
     >
       <h2 id={titleId} tabIndex={-1} ref={heading}>
         {title}
       </h2>
       {children}
-      <Button variant="secondary" onClick={onClose}>
+      <Button variant="secondary" onClick={onClose} disabled={closeDisabled}>
         {t.close}
       </Button>
     </dialog>

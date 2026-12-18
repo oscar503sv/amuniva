@@ -1,6 +1,8 @@
 import { ApiError as ClientError } from "@amuniva/api-client";
 import { AccountPage, AccountsPage } from "./features/accounts/accounts";
 import { ActivityPage } from "./features/activity/activity";
+import { BudgetsPage } from "./features/budgets/budgets";
+import { validateEffectiveDate } from "./features/movement-form/date";
 import { Overview } from "./features/overview";
 import {
   createRootRouteWithContext,
@@ -195,9 +197,42 @@ const account = createRoute({
 const activity = createRoute({
   getParentRoute: () => app,
   path: "activity",
+  validateSearch: (search: Record<string, unknown>) => ({
+    categoryId:
+      typeof search.categoryId === "string" &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(search.categoryId)
+        ? search.categoryId
+        : undefined,
+    from:
+      typeof search.from === "string" &&
+      !validateEffectiveDate(search.from, "9999-12-31")
+        ? search.from
+        : undefined,
+    to:
+      typeof search.to === "string" &&
+      !validateEffectiveDate(search.to, "9999-12-31")
+        ? search.to
+        : undefined,
+  }),
   component: function ActivityRoute() {
     const { timeZone } = app.useLoaderData();
-    return <ActivityPage timeZone={timeZone} />;
+    const filters = activity.useSearch();
+    return (
+      <ActivityPage
+        key={JSON.stringify(filters)}
+        timeZone={timeZone}
+        initialFilters={filters}
+      />
+    );
+  },
+});
+
+const budgets = createRoute({
+  getParentRoute: () => app,
+  path: "budgets",
+  component: function BudgetsRoute() {
+    const { timeZone } = app.useLoaderData();
+    return <BudgetsPage timeZone={timeZone} />;
   },
 });
 
@@ -217,6 +252,7 @@ function RouteTitle() {
       "/app": "personal",
       "/app/accounts": "accounts",
       "/app/activity": "activity",
+      "/app/budgets": "budgets",
       "/app/movements/new": "movementTitle",
     };
     const title = pathname.startsWith("/app/accounts/")
@@ -359,8 +395,16 @@ function ProfilePage() {
             >
               {t.accounts}
             </Link>
-            <Link to="/app/activity" className="home-link">
+            <Link
+              to="/app/activity"
+              search={{ categoryId: undefined, from: undefined, to: undefined }}
+              activeOptions={{ includeSearch: false }}
+              className="home-link"
+            >
               {t.activity}
+            </Link>
+            <Link to="/app/budgets" className="home-link">
+              {t.budgets}
             </Link>
             <Link to="/app/movements/new" className="home-link">
               {t.newMovement}
@@ -467,7 +511,14 @@ function MovementNewPage() {
 const routeTree = root.addChildren([
   index,
   publicRoutes.addChildren([login, register, forgot, verify, reset]),
-  app.addChildren([overview, accounts, account, activity, movementNew]),
+  app.addChildren([
+    overview,
+    accounts,
+    account,
+    activity,
+    budgets,
+    movementNew,
+  ]),
 ]);
 
 export function makeRouter(

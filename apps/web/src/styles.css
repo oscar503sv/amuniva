@@ -497,3 +497,17 @@ a {
     padding-inline: var(--space-lg);
   }
 }
+
+@media (width < 52rem) {
+  html {
+    scroll-padding-block-end: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+
+  .ui-shell__nav {
+    flex-wrap: wrap;
+  }
+
+  .ui-shell__content {
+    padding-block-end: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+}
