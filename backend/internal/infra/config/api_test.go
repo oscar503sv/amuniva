@@ -94,7 +94,10 @@ func TestLoadAPIInvalid(t *testing.T) {
 		{"API_TRUSTED_PROXY_CIDRS", "::ffff:0:0/96"},
 		{"API_TRUSTED_PROXY_CIDRS", "::ffff:0:0/97"},
 		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/7"},
+		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.5/8"},
+		{"API_TRUSTED_PROXY_CIDRS", "::ffff:10.0.0.5/104"},
 		{"API_TRUSTED_PROXY_CIDRS", "2001:db8::/31"},
+		{"API_TRUSTED_PROXY_CIDRS", "2001:db8::1/48"},
 		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/8,"},
 		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/8,,10.0.0.0/24"},
 		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/33"},
@@ -120,6 +123,19 @@ func TestLoadAPIRequiresOrigin(t *testing.T) {
 	_, err := LoadAPI(lookup(map[string]string{"DB_RUNTIME_URL": sampleURL}))
 	if err == nil || !strings.Contains(err.Error(), "API_ALLOWED_ORIGIN is required") {
 		t.Fatal("expected a missing origin to fail startup")
+	}
+}
+
+func TestLoadAPIRejectsTrustedProxyHostBits(t *testing.T) {
+	for _, value := range []string{"10.0.0.5/8", "::ffff:10.0.0.5/104"} {
+		_, err := LoadAPI(lookup(map[string]string{
+			"DB_RUNTIME_URL": sampleURL, "API_ALLOWED_ORIGIN": sampleOrigin,
+			"API_TRUSTED_PROXY_CIDRS": value,
+		}))
+		if err == nil || !strings.Contains(err.Error(), "API_TRUSTED_PROXY_CIDRS") ||
+			!strings.Contains(err.Error(), "host bits") {
+			t.Fatalf("expected host-bits error for %q, got %v", value, err)
+		}
 	}
 }
 

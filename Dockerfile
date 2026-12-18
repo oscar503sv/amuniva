@@ -45,6 +45,7 @@ RUN pnpm install --frozen-lockfile && pnpm build
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS proxy
 COPY infrastructure/docker/proxy/Caddyfile /etc/caddy/Caddyfile
+COPY infrastructure/docker/proxy/Caddyfile.prod /etc/caddy/Caddyfile.prod
 COPY --from=web-build /src/apps/web/dist /srv
 RUN mkdir -p /config /data && chown -R 1000:1000 /config /data /srv
 USER 1000:1000

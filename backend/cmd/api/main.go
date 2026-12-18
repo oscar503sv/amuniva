@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -62,6 +63,7 @@ func start() error {
 		return err
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	warnIfUntrustedProxyCIDRsMissing(cfg, logger)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 
@@ -78,6 +80,28 @@ func start() error {
 	}
 	logger.Info("api stopped")
 	return nil
+}
+
+func warnIfUntrustedProxyCIDRsMissing(cfg config.API, logger *slog.Logger) {
+	if len(cfg.TrustedProxyCIDRs) > 0 || listenAddrIsLoopback(cfg.Addr) {
+		return
+	}
+	logger.Warn("api listening on a non-loopback address without API_TRUSTED_PROXY_CIDRS; client rate limits will share the direct peer address")
+}
+
+func listenAddrIsLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	return ip.WithZone("").Unmap().IsLoopback()
 }
 
 func run(ctx context.Context, cfg config.API, logger *slog.Logger, openPool func(context.Context) (databasePool, error)) error {

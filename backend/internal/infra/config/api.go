@@ -147,6 +147,9 @@ func parseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
 			bits -= 96
 			prefix = netip.PrefixFrom(addr, bits)
 		}
+		if prefix != prefix.Masked() {
+			return nil, errors.New("API_TRUSTED_PROXY_CIDRS must use network addresses without host bits")
+		}
 		if bits == 0 {
 			return nil, errors.New("API_TRUSTED_PROXY_CIDRS must not trust every address")
 		}

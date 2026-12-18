@@ -273,7 +273,14 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   usa `X-Forwarded-For` si el peer directo está en una CIDR de confianza;
   recorre la cabecera de derecha a izquierda descartando proxies confiables y
   toma la primera IP no confiable; si falta o está malformada, usa el peer.
-  Todos los limitadores usan el mismo helper.
+  También se rechazan CIDR con bits de host (`10.0.0.5/8`,
+  `::ffff:10.0.0.5/104`) con un error claro de red mal escrita, en lugar de
+  enmascararlas. Todos los limitadores usan el mismo helper.
+- **Cuota compartida en local (L4):** las conexiones del host llegan a Caddy a
+  través del gateway NAT de Docker; todos los clientes del host comparten esa IP
+  de gateway y por tanto la misma cuota por IP. Es lo esperado en desarrollo; la
+  separación por cliente real se prueba con clientes en redes distintas y en
+  producción con la cadena Traefik→Caddy.
 - **Red del proxy (`host_access`):** el `proxy` se conecta a `amuniva`,
   `proxy_api` y `host_access`. Esta última es necesaria para publicar el puerto
   en loopback desde Compose y le da salida a internet, el mismo tradeoff
@@ -313,12 +320,14 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   `/data` y healthcheck contra `/`.
 - **Producción detrás de Traefik/Coolify:** `Caddyfile.prod` escucha HTTP
   interno en `:8080` (`auto_https off`), sin ACME ni dominio propio; TLS/ACME y
-  la redirección HTTP→HTTPS los hace Traefik/Coolify. Se activa con
-  `PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod`. Requiere
-  `PROXY_TRUSTED_PROXY_CIDRS` (CIDR(s) de Traefik/red de Coolify separados por
-  espacio, p. ej. `172.18.0.0/16` o IPv4+IPv6) y usa `trusted_proxies static`
-  con `trusted_proxies_strict`: conserva el `X-Forwarded-For` que añade Traefik
-  y añade la IP de Traefik; fuera de esa CIDR sustituye la cabecera por el peer
+  la redirección HTTP→HTTPS los hace Traefik/Coolify. Ambos Caddyfiles se
+  hornean en la imagen del proxy y el de producción se selecciona con
+  `PROXY_CONFIG=/etc/caddy/Caddyfile.prod` (sin bind del repositorio en
+  Coolify). Requiere `PROXY_TRUSTED_PROXY_CIDRS` con la CIDR de la red del
+  recurso del stack (separadas por espacio si hay IPv4+IPv6; no la red
+  compartida `coolify`, ver runbook) y usa `trusted_proxies static` con
+  `trusted_proxies_strict`: conserva el `X-Forwarded-For` que añade Traefik y
+  añade la IP de Traefik; fuera de esa CIDR sustituye la cabecera por el peer
   directo. En local no se configura `trusted_proxies`. Caddy emite
   `Strict-Transport-Security: max-age=31536000` también en producción: el tramo
   Traefik→Caddy es HTTP, pero el cliente lo recibe por HTTPS a través de Traefik,
@@ -326,7 +335,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
 - **Red `proxy_api`:** red interna dedicada solo a `proxy` y `api` (subred
   `PROXY_API_SUBNET`, por defecto `172.30.111.0/24`; alias `api-coolify`). En
   producción la API confía en toda esa CIDR porque no hay más servicios en ella,
-  más la(s) CIDR de Traefik/Coolify; el proxy llega a la API por `api-coolify`.
+  más la CIDR de la red del recurso del stack (donde está Traefik); el proxy llega a la API por `api-coolify`.
   En local el tráfico sigue por `api-internal` y la confianza es solo la /32
   `.10`. Si producción y staging comparten VPS, cada uno necesita su propia
   subred.
@@ -352,47 +361,83 @@ Environment Variables y Applications see the Docker gateway IP.
 2. **Crear el recurso en Coolify.** Añadir una aplicación Docker Compose desde el
    repositorio Git: Build strategy **Compose**, Base Directory raíz del repo,
    Docker Compose Location `compose.yaml`. Coolify crea una red por recurso y
-   añade etiquetas de proxy; no publicar `ports:` innecesarios (en producción,
-   revisar/retirar las publicaciones de loopback de `api` y `proxy` que sirven
-   al desarrollo local). Configurar en **Environment Variables** (Coolify crea
-   variables editables a partir de referencias `${VAR}` del Compose, admite
+   añade etiquetas de proxy. Configurar en **Environment Variables** (Coolify
+   crea variables editables a partir de referencias `${VAR}` del Compose, admite
    valores por defecto/requeridos, variables bloqueadas, compartidas y gestores
    de secretos; añade su `.env` al final):
-   - `PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod`
-   - `PROXY_TRUSTED_PROXY_CIDRS=<CIDR(s) reales de Traefik/Coolify, separados por espacio>`
-   - `API_TRUSTED_PROXY_CIDRS=<PROXY_API_SUBNET>,<CIDR(s) reales de Traefik/Coolify>`
+   - `PROXY_CONFIG=/etc/caddy/Caddyfile.prod` (los dos Caddyfiles van horneados
+     en la imagen del proxy; ver L5 más abajo)
+   - `PROXY_TRUSTED_PROXY_CIDRS=<CIDR de la red del recurso del stack>`
+   - `API_TRUSTED_PROXY_CIDRS=<PROXY_API_SUBNET>,<CIDR de la red del recurso>`
    - `PROXY_API_SUBNET=<subred dedicada única, por defecto 172.30.111.0/24>`
    - `API_ALLOWED_ORIGIN=https://amuniva.com` y `WEB_BASE_URL=https://amuniva.com`
    - variables de base de datos, worker y correo. Los secretos actuales de
      archivo `.env.secrets/` no están en Git: hay que provisionarlos en Coolify
      (volumen/archivo con permisos del UID del contenedor, o adaptar el Compose
      a secretos de Coolify) antes de desplegar; pendiente de validar.
-3. **Obtener los CIDR reales y ajustar la confianza.** Ejecutar en el servidor:
+   - **L5 — Caddyfile en la imagen:** el bind de `Caddyfile.prod` en un Compose
+     desplegado por Coolify exigiría activar **Preserve repository during
+     deployment** (o usar `content:`/un archivo persistente) o el bind podría
+     apuntar a un archivo ausente. La opción más robusta ya está aplicada: ambos
+     Caddyfiles se hornean en la imagen del proxy (`/etc/caddy/Caddyfile` y
+     `/etc/caddy/Caddyfile.prod`) y se elige con `PROXY_CONFIG`; no hay bind del
+     repositorio que preservar. Si se vuelve a usar un bind, documentar y
+     activar Preserve repository o `content:`.
+3. **Retirar publicaciones loopback de `api` y `proxy` (L3).** El `compose.yaml`
+   publica `127.0.0.1:${API_HOST_PORT}` y `127.0.0.1:${PROXY_HOST_PORT}` para
+   desarrollo local; en Coolify no se necesitan porque Traefik accede por la red
+   Docker. Es un paso explícito del despliegue: usar un archivo Compose de
+   producción/override con `ports: !reset []` en `api` y `proxy` (Compose 2.24+;
+   Coolify puede cargar el Compose con `include` o un `compose.coolify.yaml`), o
+   una variante del Compose sin esas claves `ports:`. Verificar en **Show
+   Deployable Compose** que `api` y `proxy` no tienen `ports:` y que en el host
+   no escuchan esos puertos (`docker ps`, `ss -ltn`); solo `coolify-proxy` debe
+   publicar 80/443 y `api` debe quedar sin puerto de host.
+4. **Redes, CIDR reales y confianza de XFF (M1/L2).** Para la cadena
+   cliente→Traefik→Caddy→API, `PROXY_TRUSTED_PROXY_CIDRS` debe ser la CIDR de la
+   **red del recurso** del stack Compose (Traefik se une automáticamente a ella
+   para alcanzar `proxy`), no la red compartida `coolify`. Obtenerla:
    ```bash
-   docker network inspect coolify --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}'
-   docker inspect coolify-proxy | grep -A 5 Networks
+   docker inspect <contenedor-proxy-o-proxy-de-coolify> \
+     --format '{{range $k,$v := .NetworkSettings.Networks}}{{println $k $v.IPAddress}}{{end}}'
+   docker network inspect <red-del-recurso> \
+     --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}'
+   docker network inspect coolify \
+     --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}'
    ```
-   y revisar el **Show Deployable Compose** y las redes del recurso (Coolify
-   añade su red de recurso y puede asignar IPv4 e IPv6). Poner en
-   `PROXY_TRUSTED_PROXY_CIDRS` las CIDR de la red desde la que Traefik alcanza a
-   `proxy` (por ejemplo la red `coolify` y/o la red del recurso; no hay subred
-   universal). Poner en `API_TRUSTED_PROXY_CIDRS` la subred de `proxy_api`
-   (`PROXY_API_SUBNET`) y las CIDR de Traefik/Coolify, acotadas y separadas por
-   comas; nunca `/0`, IPv4 mínimo `/8` e IPv6 mínimo `/32`. La API recorre el
-   XFF `cliente, traefik` de derecha a izquierda: confía en Caddy y Traefik y
-   devuelve el cliente. Verificar que la red `proxy_api` solo contiene `proxy` y
-   `api`. Coolify no documenta subred/IP fija para redes gestionadas ni para
-   Traefik; las redes personalizadas del Compose usan IPAM estándar y Coolify
-   añade además su red de recurso, así que hay que validar en el deployable real
-   que `proxy_api` conserva la subred esperada. Si no la conserva, fijar
+   **Advertencia (M1):** si el stack activa **Connect to predefined network**
+   (u otra forma de unirse a `coolify`), NO se debe poner la subred de `coolify`
+   en `PROXY_TRUSTED_PROXY_CIDRS` (ni en la parte de Traefik de
+   `API_TRUSTED_PROXY_CIDRS`): cualquier otro recurso conectado a esa red
+   compartida podría falsificar `X-Forwarded-For` y elegir su propia IP de
+   cuota. Si se necesita esa conexión, acotar a la IP exacta de Traefik si es
+   estable o, preferentemente, no activar Connect to predefined network: Traefik
+   ya se une a la red del recurso automáticamente. La red del recurso incluye
+   también al `worker` y a `postgres` del propio stack; no contiene recursos
+   ajenos. Poner en `PROXY_TRUSTED_PROXY_CIDRS` la CIDR (IPv4/IPv6, separadas
+   por espacio) de la red del recurso; poner en `API_TRUSTED_PROXY_CIDRS` la
+   subred de `proxy_api` (`PROXY_API_SUBNET`) y la CIDR de esa red del recurso,
+   acotadas y nunca `/0` (IPv4 mínimo `/8`, IPv6 mínimo `/32`, sin bits de host).
+   Verificar que la red `proxy_api` solo contiene `proxy` y `api`.
+   **L2:** si se olvida `API_TRUSTED_PROXY_CIDRS` en producción, la API ignora
+   `X-Forwarded-For` y usa como IP de cliente el peer Caddy para todos: es
+   fail-closed (no se puede falsificar la IP), pero todas las cuotas caen en un
+   único bucket global y tras 20 intentos se bloquea login/registro a todos
+   (problema de disponibilidad). La API emite un warning de arranque, sin datos
+   sensibles, cuando escucha en una dirección no loopback sin CIDR de confianza;
+   revisarlo en los logs de arranque como señal de configuración incompleta.
+   Coolify no documenta subred/IP fija para redes gestionadas ni para Traefik;
+   las redes personalizadas del Compose usan IPAM estándar y Coolify añade
+   además su red de recurso, así que validar en el deployable real que
+   `proxy_api` conserva la subred esperada; si no, fijar
    `API_TRUSTED_PROXY_CIDRS` con la subred real observada o adaptar la red.
-4. **Dominio y TLS en Coolify.** En **Domains**, añadir `https://amuniva.com:8080`
+5. **Dominio y TLS en Coolify.** En **Domains**, añadir `https://amuniva.com:8080`
    al servicio `proxy` (el sufijo `:8080` indica el puerto interno del
    contenedor; los visitantes usan 443). Coolify/Traefik gestionan el certificado
    ACME/Let's Encrypt y la redirección HTTP→HTTPS; Caddy no hace ACME. Comprobar
    que el dominio apunta al VPS y que 80/443 están abiertos en el firewall del
    proveedor. HSTS sigue saliendo de Caddy y Traefik lo reenvía al cliente.
-5. **Verificación post-despliegue y evidencia.** Desde una máquina externa:
+6. **Verificación post-despliegue y evidencia.** Desde una máquina externa:
    ```bash
    curl -sSI https://amuniva.com/
    curl -sS -o /dev/null -w '%{http_code}\n' https://amuniva.com/api/v1/ping
@@ -401,25 +446,37 @@ Environment Variables y Applications see the Docker gateway IP.
    ```
    Revisar redirección HTTP→HTTPS, HSTS, CSP, `nosniff`, Referrer-Policy,
    Permissions-Policy, ausencia de `Server`/`Via` en `/api`, deep links SPA,
-   cookies `__Host-` y rechazo de cuerpos >1 MiB. No debe haber hallazgos
-   HIGH/CRITICAL en `testssl.sh`; guardar la salida en
+   cookies `__Host-` y rechazo de cuerpos >1 MiB. **L6:** verificar que el proxy
+   de Coolify/Traefik no tiene `forwardedHeaders.insecure` activado (debe estar
+   ausente o `false`, para que Traefik no confíe en un XFF entrante
+   falsificado); revisar `/data/coolify/proxy/` o la configuración del proxy en
+   Coolify:
+   ```bash
+   grep -R "forwardedHeaders" /data/coolify/proxy/ 2>/dev/null || true
+   ```
+   No debe aparecer `insecure: true` (si aparece, corregirlo en Coolify y
+   reiniciar el proxy antes de continuar). Revisar también los logs de arranque
+   de la API para descartar el warning de `API_TRUSTED_PROXY_CIDRS` ausente. No
+   debe haber hallazgos HIGH/CRITICAL en `testssl.sh`; guardar la salida en
    `docs/evidence/amu-110/testssl-<AAAAMMDD>.txt` (crear el directorio al
    ejecutar, incluir fecha y commit desplegado; revisar antes de commitear).
    **Pendiente de ejecución:** aún no existe evidencia real.
-6. **Staging (aprobado por el usuario el 2026-12-18).** Crear otro proyecto o
+7. **Staging (aprobado por el usuario el 2026-12-18).** Crear otro proyecto o
    entorno en Coolify para `staging.amuniva.com` con su propio recurso Compose,
    base PostgreSQL, volúmenes, secretos, correo y dominio; nunca compartir base,
    secretos ni volumen con producción. Usar datos sintéticos, activar
    **Noindex** en el dominio de Coolify (`X-Robots-Tag: noindex, nofollow`) y
    restringir el acceso con Basic Auth o allowlist (Coolify/Traefik o proxy).
    Si comparte VPS con producción, usar otra `PROXY_API_SUBNET` y otros CIDR de
-   confianza para no chocar ni mezclar redes. No desplegado todavía.
+   confianza (red del recurso de staging) para no chocar ni mezclar redes. No
+   desplegado todavía.
 
 **Riesgos abiertos:** la cadena de IPs de producción (Traefik/Coolify → Caddy →
 API) y la subred de `proxy_api` están pendientes de validar en un Coolify real;
-`PROXY_TRUSTED_PROXY_CIDRS` y `API_TRUSTED_PROXY_CIDRS` deben obtenerse de las
-redes reales y no hay subred universal de Coolify. Si se añade Cloudflare proxied
-u otro proxy, revisar la lista y decidir sobre `CF-Connecting-IP` (no
+`PROXY_TRUSTED_PROXY_CIDRS` y `API_TRUSTED_PROXY_CIDRS` deben obtenerse de la
+red del recurso real (nunca de la red compartida `coolify` si el stack está
+conectado a ella) y no hay subred universal de Coolify. Si se añade Cloudflare
+proxied u otro proxy, revisar la lista y decidir sobre `CF-Connecting-IP` (no
 implementado). Los secretos de archivo, el despliegue VPS, DNS, ACME/TLS real,
 `testssl.sh` y la ejecución de staging quedan pendientes.
 
