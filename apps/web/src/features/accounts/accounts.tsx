@@ -274,6 +274,24 @@ function AccountDetail({
             )}
           </dl>
           <div className="finance-toolbar">
+            {account.status === "ACTIVE" && (
+              <>
+                <Link
+                  to="/app/movements/new"
+                  search={{ accountId: account.id }}
+                >
+                  {t.newMovement}
+                </Link>
+                {account.type === "CREDIT_CARD" && (
+                  <Link
+                    to="/app/movements/new"
+                    search={{ type: "CARD_PAYMENT", accountId: account.id }}
+                  >
+                    {t.payCard}
+                  </Link>
+                )}
+              </>
+            )}
             <Button
               variant="secondary"
               onClick={() => {

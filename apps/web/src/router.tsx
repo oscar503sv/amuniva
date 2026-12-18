@@ -24,6 +24,7 @@ import {
 import { Alert, AppShell, Button, Card, Skeleton } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage, Brand, LanguageControl, PublicLayout } from "./auth";
+import { MovementFormPage } from "./features/movement-form/MovementFormPage";
 import { postAuth } from "./lib/api";
 import type { Profile } from "./lib/api";
 import { errorMessage } from "./lib/errors";
@@ -211,6 +212,7 @@ function RouteTitle() {
       "/app": "personal",
       "/app/accounts": "accounts",
       "/app/activity": "activity",
+      "/app/movements/new": "movementTitle",
     };
     const title = pathname.startsWith("/app/accounts/")
       ? "accounts"
@@ -312,6 +314,9 @@ function ProfilePage() {
           <Link to="/app/activity" className="home-link">
             {t.activity}
           </Link>
+          <Link to="/app/movements/new" className="home-link">
+            {t.newMovement}
+          </Link>
         </>
       }
       actions={
@@ -369,10 +374,34 @@ function Dashboard() {
   );
 }
 
+const movementNew = createRoute({
+  getParentRoute: () => app,
+  path: "movements/new",
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...(typeof search.type === "string" ? { type: search.type } : {}),
+    ...(typeof search.accountId === "string"
+      ? { accountId: search.accountId }
+      : {}),
+  }),
+  component: MovementNewPage,
+});
+
+function MovementNewPage() {
+  const profile = app.useLoaderData();
+  const search = movementNew.useSearch();
+  return (
+    <MovementFormPage
+      profile={profile}
+      initialType={search.type}
+      initialAccountId={search.accountId}
+    />
+  );
+}
+
 const routeTree = root.addChildren([
   index,
   publicRoutes.addChildren([login, register, forgot, verify, reset]),
-  app.addChildren([overview, accounts, account, activity]),
+  app.addChildren([overview, accounts, account, activity, movementNew]),
 ]);
 
 export function makeRouter(

@@ -1,6 +1,7 @@
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Alert, Button, Card } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import { formatDate, formatMoney, usdMinor } from "../../lib/format";
@@ -24,14 +25,13 @@ const symbols = {
   REVERSAL: "↶",
 };
 const detailPath = "/api/v1/spaces/{spaceId}/transactions/{transactionId}";
-const movementsEnabled = false;
 
 export function ActivityPage({ timeZone }: { timeZone: string }) {
   const { t } = useI18n();
   return (
     <>
       <FinanceHeading>{t.activity}</FinanceHeading>
-      {movementsEnabled && <a href="/app/movements/new">{t.newMovement}</a>}
+      <Link to="/app/movements/new">{t.newMovement}</Link>
       <PersonalSpace>
         {(spaceId) => (
           <Card>
