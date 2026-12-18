@@ -136,6 +136,13 @@ export function History({
     movement.categoryId
       ? (categoryNames.get(movement.categoryId) ?? t.unknownCategory)
       : undefined;
+  const obligationPayment = (movement: Movement) =>
+    movement.obligationPayment
+      ? t.obligationPayment.replace(
+          "{name}",
+          movement.obligationPayment.obligationName,
+        )
+      : undefined;
   const client = useQueryClient();
   const entryTypes = new Map(
     result.data?.pages.flatMap((page) =>
@@ -288,7 +295,11 @@ export function History({
                             {movement.reversedBy ? ` · ${t.reversed}` : ""}
                           </strong>
                           <small>
-                            {[summary(movement), category(movement)]
+                            {[
+                              obligationPayment(movement),
+                              summary(movement),
+                              category(movement),
+                            ]
                               .filter(Boolean)
                               .join(" · ")}
                           </small>
@@ -334,6 +345,7 @@ export function History({
               timeZone={timeZone}
               summary={summary}
               category={category}
+              obligationPayment={obligationPayment}
               categories={categories.data}
               isAccountActive={(id) =>
                 accounts.data?.some(
@@ -361,6 +373,7 @@ function MovementDetail({
   timeZone,
   summary,
   category,
+  obligationPayment,
   categories,
   isAccountActive,
   amount,
@@ -376,6 +389,7 @@ function MovementDetail({
   timeZone: string;
   summary: (movement: Movement) => string;
   category: (movement: Movement) => string | undefined;
+  obligationPayment: (movement: Movement) => string | undefined;
   categories: ApiSchemas["Category"][] | undefined;
   isAccountActive: (id: string) => boolean;
   amount: (movement: Movement) => string;
@@ -470,6 +484,7 @@ function MovementDetail({
             {summary(movement)}
             {category(movement) ? ` · ${category(movement)}` : ""}
           </p>
+          {movement.obligationPayment && <p>{obligationPayment(movement)}</p>}
           <p>
             <time dateTime={movement.createdAt}>
               {formatDate(new Date(movement.createdAt), locale, timeZone)}

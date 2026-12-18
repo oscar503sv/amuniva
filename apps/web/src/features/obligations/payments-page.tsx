@@ -1,3 +1,4 @@
+import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -36,7 +37,6 @@ import { moneyStringToMinor } from "../movement-form/amount";
 import { todayInTimeZone } from "../movement-form/date";
 import {
   invalidateObligationFinance,
-  isObligationStateConflict,
   obligationError,
   skipOccurrence,
   unskipOccurrence,
@@ -341,7 +341,11 @@ function UpcomingPaymentsView({
     } catch (error) {
       retryWait.block(error);
       setSkipFailure(obligationError(error));
-      if (isObligationStateConflict(error)) {
+      if (
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.code === "OBLIGATION_STATE_CONFLICT"
+      ) {
         void invalidateObligationFinance(queryClient, spaceId);
       }
     }

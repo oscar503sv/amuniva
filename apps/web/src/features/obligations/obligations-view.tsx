@@ -1,3 +1,4 @@
+import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
@@ -14,7 +15,6 @@ import { todayInTimeZone } from "../movement-form/date";
 import {
   archiveObligation,
   invalidateObligationFinance,
-  isObligationStateConflict,
   obligationError,
   updateObligation,
 } from "./commands";
@@ -41,7 +41,12 @@ type ListCommand =
   | { kind: "archive"; obligation: Obligation };
 
 function actionError(error: unknown): Message {
-  if (isObligationStateConflict(error)) return "obligationsStateConflict";
+  if (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    error.code === "OBLIGATION_STATE_CONFLICT"
+  )
+    return "obligationsStateConflict";
   return obligationError(error);
 }
 
@@ -107,7 +112,11 @@ export function ObligationsView({
     } catch (error) {
       retryWait.block(error);
       setActionFailure(actionError(error));
-      if (isObligationStateConflict(error)) {
+      if (
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.code === "OBLIGATION_STATE_CONFLICT"
+      ) {
         void invalidateObligationFinance(queryClient, spaceId);
       }
     }

@@ -18,7 +18,6 @@ import { todayInTimeZone } from "../movement-form/date";
 import {
   createObligation,
   invalidateObligationFinance,
-  isObligationStateConflict,
   updateObligation,
 } from "./commands";
 import type {
@@ -472,17 +471,17 @@ export function ObligationFormDialog({
           focusFirst(mapped);
         } else if (failure.status === 409) {
           idempotencyKey.current = null;
+          const conflict = failure.code === "OBLIGATION_STATE_CONFLICT";
           const message: Message =
             failure.code === "IDEMPOTENCY_KEY_REUSED"
               ? "obligationsKeyConflict"
-              : isObligationStateConflict(failure)
+              : conflict
                 ? "obligationsStateConflict"
                 : "obligationsFormError";
           setErrors({});
           setFormError(message);
           setRetryable(false);
-          if (isObligationStateConflict(failure))
-            void invalidateObligationFinance(queryClient, spaceId);
+          if (conflict) void invalidateObligationFinance(queryClient, spaceId);
         } else if (failure.status === 429) {
           retryWait.block(failure);
           setFormError("rateLimited");

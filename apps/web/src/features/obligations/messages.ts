@@ -67,6 +67,9 @@ const es = {
   paymentsKeyConflict: "La solicitud entró en conflicto. Inténtalo de nuevo.",
   paymentsPayTitle: "Pagar · {name}",
   paymentsPayAmount: "Importe",
+  paymentsDescription: "Descripción (opcional)",
+  paymentsDescriptionInvalid:
+    "Escribe una descripción de 1 a 500 caracteres gráficos.",
   paymentsAccount: "Cuenta",
   paymentsSelectAccount: "Selecciona una cuenta",
   paymentsCategory: "Categoría",
@@ -268,6 +271,9 @@ const en: Record<keyof typeof es, string> = {
   paymentsKeyConflict: "The request conflicted. Try again.",
   paymentsPayTitle: "Pay · {name}",
   paymentsPayAmount: "Amount",
+  paymentsDescription: "Description (optional)",
+  paymentsDescriptionInvalid:
+    "Enter a description of 1 to 500 graphic characters.",
   paymentsAccount: "Account",
   paymentsSelectAccount: "Select an account",
   paymentsCategory: "Category",

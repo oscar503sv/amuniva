@@ -156,6 +156,7 @@ function movement(
     description,
     reversalOf: null,
     reversedBy: null,
+    obligationPayment: null,
     createdAt: "2026-12-15T12:00:00Z",
     ...overrides,
   };
@@ -577,6 +578,40 @@ it("keeps a stable Idempotency-Key when paying retries after a server error", as
         call.method === "GET" && call.path === base + "/obligation-occurrences",
     ).length,
   ).toBeGreaterThan(4);
+});
+
+it("sends a normalized optional description when paying", async () => {
+  const { calls } = show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Pay · Internet" }),
+  );
+  const dialog = within(screen.getByRole("dialog", { name: "Pay · Internet" }));
+  const description = dialog.getByLabelText("Description (optional)");
+  expect(description).toHaveValue("");
+  fireEvent.change(description, {
+    target: { value: "  Cafe\u0301 pagado  " },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Pay" }));
+  expect(await screen.findByText("Payment recorded.")).toBeVisible();
+  expect(calls.find((call) => call.path.endsWith("/pay"))?.body).toMatchObject({
+    description: "Café pagado",
+  });
+});
+
+it("rejects an invalid payment description before sending", async () => {
+  const { calls } = show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Pay · Internet" }),
+  );
+  const dialog = within(screen.getByRole("dialog", { name: "Pay · Internet" }));
+  fireEvent.change(dialog.getByLabelText("Description (optional)"), {
+    target: { value: "a\u200Db" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Pay" }));
+  expect(
+    dialog.getByText("Enter a description of 1 to 500 graphic characters."),
+  ).toBeVisible();
+  expect(calls.some((call) => call.path.endsWith("/pay"))).toBe(false);
 });
 
 it("handles a 409 when paying and replaces the key on a new attempt", async () => {

@@ -32,7 +32,6 @@ import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
 import {
   adjustOccurrence,
   invalidateObligationFinance,
-  isObligationStateConflict,
   linkOccurrence,
   obligationError,
   payOccurrence,
@@ -43,6 +42,12 @@ import { FieldFrame } from "./field-frame";
 
 type Account = ApiSchemas["Account"];
 type Movement = ApiSchemas["Movement"];
+type PayField =
+  "accountId" | "categoryId" | "amount" | "effectiveDate" | "description";
+
+// Mirrors validateCreate in backend/internal/transactions/movements.go.
+const FORBIDDEN_DESCRIPTION_RE =
+  /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
 
 function amountErrorMessage(
   parsed: ReturnType<typeof parseAmountToMinor>,
@@ -87,11 +92,7 @@ export function PayOccurrenceDialog({
   const baseId = useId();
   const today = todayInTimeZone(timeZone);
   const { retryWait, error, setError } = useMutationError();
-  const [errors, setErrors] = useState<
-    Partial<
-      Record<"accountId" | "categoryId" | "amount" | "effectiveDate", Message>
-    >
-  >({});
+  const [errors, setErrors] = useState<Partial<Record<PayField, Message>>>({});
   const [values, setValues] = useState(() => {
     const suggested = obligation?.suggestedAccountId;
     const category = obligation?.categoryId;
@@ -106,6 +107,7 @@ export function PayOccurrenceDialog({
           : "",
       amount: occurrence.expectedAmount,
       effectiveDate: today,
+      description: "",
     };
   });
   const [busy, setBusy] = useState(false);
@@ -128,10 +130,7 @@ export function PayOccurrenceDialog({
     retry: false,
   });
 
-  function update(
-    field: "accountId" | "categoryId" | "amount" | "effectiveDate",
-    value: string,
-  ) {
+  function update(field: PayField, value: string) {
     if (inFlight.current || values[field] === value) return;
     idempotencyKey.current = null;
     setValues((previous) => ({ ...previous, [field]: value }));
@@ -145,9 +144,7 @@ export function PayOccurrenceDialog({
 
   function validate():
     { ok: true; body: ApiSchemas["PayOccurrenceRequest"] } | { ok: false } {
-    const next: Partial<
-      Record<"accountId" | "categoryId" | "amount" | "effectiveDate", Message>
-    > = {};
+    const next: Partial<Record<PayField, Message>> = {};
     if (!values.accountId) {
       next.accountId = "paymentsSelectAccountError";
     } else if (!accounts.some((account) => account.id === values.accountId)) {
@@ -173,10 +170,25 @@ export function PayOccurrenceDialog({
               ? "paymentsDateTooOld"
               : "paymentsDateInvalid";
     }
+    const rawDescription = values.description.trim();
+    const description = rawDescription.normalize("NFC");
+    if (
+      description &&
+      ([...description].length > 500 ||
+        FORBIDDEN_DESCRIPTION_RE.test(rawDescription))
+    ) {
+      next.description = "paymentsDescriptionInvalid";
+    }
     if (Object.keys(next).length > 0 || !parsed.ok) {
       setErrors(next);
       const first = (
-        ["accountId", "categoryId", "amount", "effectiveDate"] as const
+        [
+          "accountId",
+          "categoryId",
+          "amount",
+          "effectiveDate",
+          "description",
+        ] as const
       ).find((field) => next[field]);
       if (first) pendingFocus.current = `${baseId}-${first}`;
       return { ok: false };
@@ -188,6 +200,7 @@ export function PayOccurrenceDialog({
         categoryId: values.categoryId || null,
         amount: parsed.canonical,
         effectiveDate: values.effectiveDate,
+        ...(description ? { description } : {}),
       },
     };
   }
@@ -227,12 +240,20 @@ export function PayOccurrenceDialog({
               if (field === "amount") mapped.amount = "paymentsAmountInvalid";
               if (field === "effectiveDate")
                 mapped.effectiveDate = "paymentsDateInvalid";
+              if (field === "description")
+                mapped.description = "paymentsDescriptionInvalid";
             }
           }
           setErrors(mapped);
           setError({ message: "invalidInput", retryable: false });
           const first = (
-            ["accountId", "categoryId", "amount", "effectiveDate"] as const
+            [
+              "accountId",
+              "categoryId",
+              "amount",
+              "effectiveDate",
+              "description",
+            ] as const
           ).find((field) => mapped[field]);
           if (first) pendingFocus.current = `${baseId}-${first}`;
         } else if (
@@ -253,7 +274,7 @@ export function PayOccurrenceDialog({
                 : "paymentsStateConflict";
           setErrors({});
           setError({ message, retryable: false });
-          if (isObligationStateConflict(failure))
+          if (failure.code === "OBLIGATION_STATE_CONFLICT")
             void invalidateObligationFinance(queryClient, spaceId);
         } else if (failure.status === 429) {
           retryWait.block(failure);
@@ -379,6 +400,14 @@ export function PayOccurrenceDialog({
               />
             )}
           </FieldFrame>
+          <Field
+            id={`${baseId}-description`}
+            label={t.paymentsDescription}
+            autoComplete="off"
+            value={values.description}
+            error={errors.description ? t[errors.description] : undefined}
+            onChange={(event) => update("description", event.target.value)}
+          />
         </fieldset>
         <p className="payments-dialog-hint">
           {t.paymentsExpected}:{" "}
@@ -541,7 +570,7 @@ export function LinkOccurrenceDialog({
                 ? "paymentsAlreadyReversed"
                 : "paymentsStateConflict";
           setError({ message, retryable: false });
-          if (isObligationStateConflict(failure))
+          if (failure.code === "OBLIGATION_STATE_CONFLICT")
             void invalidateObligationFinance(queryClient, spaceId);
         } else if (failure.status === 429) {
           retryWait.block(failure);

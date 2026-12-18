@@ -154,22 +154,12 @@ export function invalidateObligationFinance(
   return queryClient.invalidateQueries({ queryKey: ["finance", spaceId] });
 }
 
-export function isObligationStateConflict(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    error.status === 409 &&
-    (error.code as string) === "OBLIGATION_STATE_CONFLICT"
-  );
-}
-
 export function obligationError(error: unknown): Message {
   if (!(error instanceof ApiError)) return "paymentsActionError";
   if (error.status === 404) return "paymentsNotFound";
   if (error.status === 409) {
     if (error.code === "IDEMPOTENCY_KEY_REUSED") return "paymentsKeyConflict";
     if (error.code === "ALREADY_REVERSED") return "paymentsAlreadyReversed";
-    if ((error.code as string) === "OBLIGATION_STATE_CONFLICT")
-      return "paymentsStateConflict";
     return "paymentsStateConflict";
   }
   if (error.status === 422 || error.code === "INSUFFICIENT_CASH")

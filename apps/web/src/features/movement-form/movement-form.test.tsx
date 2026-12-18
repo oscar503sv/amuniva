@@ -210,6 +210,7 @@ function createdResponse(body: string, responseHeaders?: HeadersInit) {
       currency: "USD",
       reversalOf: null,
       reversedBy: null,
+      obligationPayment: null,
       createdAt: "2026-12-17T00:00:00Z",
     },
     { status: 201, headers: responseHeaders },
