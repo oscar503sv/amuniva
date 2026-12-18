@@ -10,12 +10,14 @@ import {
   Button,
   Card,
   Field,
+  Icon,
   PasswordField,
   SegmentedControl,
 } from "@amuniva/ui";
 import type { SegmentedOption } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { Landscape } from "./landscape";
 import { hasSession, postAuth } from "./lib/api";
 import { errorMessage } from "./lib/errors";
 import { useI18n } from "./lib/i18n";
@@ -70,11 +72,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         <div className="public-intro">
           <p className="tagline">{t.tagline}</p>
           <p>{t.intro}</p>
-          <div className="brand-art" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </div>
+          <Landscape />
         </div>
         <Card key={pathname} className="public-card route-enter">
           {children}
@@ -235,7 +233,8 @@ export function AuthPage({
       await postAuth(form.endpoint, payload);
       element.reset();
       clearToken?.();
-      if (mode === "register" && payload.email) setSubmittedEmail(payload.email);
+      if (mode === "register" && payload.email)
+        setSubmittedEmail(payload.email);
       if (mode === "login" || mode === "reset") {
         await clearSessionCache(queryClient);
         router.clearCache();
@@ -262,7 +261,10 @@ export function AuthPage({
         <p className="page-description">{t.verificationRequestIntro}</p>
         <VerificationRequestForm />
         <div className="auth-links">
-          <Link to="/login">{t.backLogin}</Link>
+          <Link to="/login">
+            <Icon name="previous" />
+            {t.backLogin}
+          </Link>
         </div>
       </>
     );
@@ -300,6 +302,7 @@ export function AuthPage({
                   label={t.email}
                   required
                   type="text"
+                  enterKeyHint={mode === "forgot" ? "done" : "next"}
                   inputMode="email"
                   spellCheck={false}
                   autoCapitalize="none"
@@ -316,6 +319,7 @@ export function AuthPage({
                 required
                 spellCheck={false}
                 autoCapitalize="none"
+                enterKeyHint={confirmFor[mode] ? "next" : "done"}
                 autoComplete={
                   mode === "login" ? "current-password" : "new-password"
                 }
@@ -334,6 +338,7 @@ export function AuthPage({
               required
               spellCheck={false}
               autoCapitalize="none"
+              enterKeyHint="done"
               autoComplete="new-password"
               error={
                 fieldErrors.confirmPassword
@@ -356,12 +361,24 @@ export function AuthPage({
       <div className="auth-links">
         {mode === "login" ? (
           <>
-            <Link to="/verify-email">{t.resendVerificationEmail}</Link>
-            <Link to="/forgot-password">{t.forgot}</Link>
-            <Link to="/register">{t.register}</Link>
+            <Link to="/verify-email">
+              <Icon name="mail" />
+              {t.resendVerificationEmail}
+            </Link>
+            <Link to="/forgot-password">
+              <Icon name="lock" />
+              {t.forgot}
+            </Link>
+            <Link className="auth-register" to="/register">
+              {t.register}
+              <Icon name="arrow" />
+            </Link>
           </>
         ) : (
-          <Link to="/login">{t.backLogin}</Link>
+          <Link to="/login">
+            <Icon name="previous" />
+            {t.backLogin}
+          </Link>
         )}
         {mode === "reset" && missingLink && (
           <Link to="/forgot-password">{t.sendLink}</Link>
@@ -386,10 +403,7 @@ function useResendCountdown(durationMs: number) {
       const next = Math.ceil(milliseconds / 1000);
       setRemaining(next);
       if (next > 0)
-        timer = setTimeout(
-          () => tick(until),
-          milliseconds - (next - 1) * 1000,
-        );
+        timer = setTimeout(() => tick(until), milliseconds - (next - 1) * 1000);
     }
     tick(deadline);
     return () => clearTimeout(timer);
@@ -450,19 +464,13 @@ function RegisteredVerificationResend({ email }: { email: string }) {
             )}
           </p>
         )}
-        <span
-          className="visually-hidden"
-          aria-live="polite"
-          aria-atomic="true"
-        >
+        <span className="visually-hidden" aria-live="polite" aria-atomic="true">
           {countdown.blocked
             ? t.resendCooldownAnnouncement
             : t.resendReadyAnnouncement}
         </span>
       </div>
-      <Alert>
-        {!retryWait.wait && (failure ? t[failure] : undefined)}
-      </Alert>
+      <Alert>{!retryWait.wait && (failure ? t[failure] : undefined)}</Alert>
       <RetryWait wait={retryWait.wait} />
       <Alert tone="success">
         {sent ? t.verificationRequestSent : undefined}
@@ -530,9 +538,7 @@ function VerificationRequestForm() {
           </Button>
         </form>
       )}
-      <Alert>
-        {!retryWait.wait && (failure ? t[failure] : undefined)}
-      </Alert>
+      <Alert>{!retryWait.wait && (failure ? t[failure] : undefined)}</Alert>
       <RetryWait wait={retryWait.wait} />
       <Alert tone="success">
         {sent ? t.verificationRequestSent : undefined}
@@ -601,9 +607,7 @@ function VerificationResend() {
           {t.resendVerification}
         </Button>
       )}
-      <Alert>
-        {!retryWait.wait && (failure ? t[failure] : undefined)}
-      </Alert>
+      <Alert>{!retryWait.wait && (failure ? t[failure] : undefined)}</Alert>
       <RetryWait wait={retryWait.wait} />
       <Alert tone="success">{sent ? t.verificationResent : undefined}</Alert>
     </>
