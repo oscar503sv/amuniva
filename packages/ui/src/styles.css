@@ -368,9 +368,14 @@
 .ui-dialog {
   inline-size: min(32rem, calc(100% - 2rem));
   max-block-size: calc(100dvh - 2rem);
+  padding: 0;
   color: var(--color-ink);
   box-shadow: var(--elevation-raised);
-  overflow: auto;
+  overflow: hidden;
+}
+.ui-dialog[open] {
+  display: flex;
+  flex-direction: column;
 }
 .ui-dialog:modal,
 .ui-dialog::backdrop {
@@ -381,13 +386,25 @@
   background: var(--color-ink);
   opacity: 0.4;
 }
+.ui-dialog__scroll {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  max-block-size: inherit;
+  padding: clamp(var(--space-lg), 3vw, var(--space-section));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+  container-type: inline-size;
+}
 .ui-dialog__body {
   margin-block: var(--space-lg);
 }
 .ui-dialog__body > :not(:empty) + :not(:empty) {
   margin-block-start: var(--space-md);
 }
-.ui-dialog > .ui-button {
+.ui-dialog__scroll > .ui-button {
   inline-size: 100%;
 }
 .ui-alert {

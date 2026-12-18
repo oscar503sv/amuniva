@@ -346,13 +346,15 @@ export function Dialog({
         if (!closeDisabled) onClose();
       }}
     >
-      <h2 id={titleId} tabIndex={focusKey ? -1 : undefined} ref={heading}>
-        {title}
-      </h2>
-      <div className="ui-dialog__body">{children}</div>
-      <Button variant="secondary" onClick={onClose} disabled={closeDisabled}>
-        {closeLabel}
-      </Button>
+      <div className="ui-dialog__scroll">
+        <h2 id={titleId} tabIndex={focusKey ? -1 : undefined} ref={heading}>
+          {title}
+        </h2>
+        <div className="ui-dialog__body">{children}</div>
+        <Button variant="secondary" onClick={onClose} disabled={closeDisabled}>
+          {closeLabel}
+        </Button>
+      </div>
     </dialog>
   );
 }
