@@ -254,6 +254,7 @@ function show(
             displayName: null,
             preferredLocale: options.locale ?? "en",
             timeZone: "America/El_Salvador",
+            remindersEnabled: true,
             emailVerified: true,
           });
         case "/api/v1/spaces":
@@ -313,6 +314,8 @@ function show(
           });
         case base + "/budgets":
           return Response.json({ budgets: [] });
+        case base + "/reminders":
+          return Response.json({ reminders: [], count: 0 });
       }
     }
     const writeOverride = options.write?.(call);

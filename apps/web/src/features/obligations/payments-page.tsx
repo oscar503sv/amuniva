@@ -27,6 +27,7 @@ import {
   useOccurrenceSummary,
   useOccurrences,
 } from "../../lib/queries/obligations";
+import { useReminders } from "../../lib/queries/reminders";
 import type {
   ObligationOccurrence,
   OccurrenceStatus,
@@ -786,6 +787,7 @@ export function UpcomingPaymentsOverview({
     status: "PENDING",
   });
   const obligations = useObligations(spaceId);
+  const reminders = useReminders(spaceId);
   if (occurrences.isError || obligations.isError) return null;
   if (occurrences.isPending || obligations.isPending) {
     return (
@@ -804,6 +806,9 @@ export function UpcomingPaymentsOverview({
       (obligation) => [obligation.id, obligation.name],
     ),
   );
+  const reminderIds = new Set(
+    (reminders.data?.reminders ?? []).map((reminder) => reminder.occurrenceId),
+  );
   return (
     <section className="payments-overview">
       <h2>{t.paymentsUpcomingTab}</h2>
@@ -815,6 +820,12 @@ export function UpcomingPaymentsOverview({
                 {names.get(occurrence.obligationId) ??
                   t.paymentsUnknownObligation}
               </strong>
+              {reminderIds.has(occurrence.id) && (
+                <span className="reminders-active-tag">
+                  <Icon name="bell" />
+                  {t.remindersActive}
+                </span>
+              )}
               <small>
                 <time dateTime={occurrence.dueDate}>
                   {formatCivilDate(occurrence.dueDate, locale)}

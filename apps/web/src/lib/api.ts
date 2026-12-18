@@ -86,6 +86,7 @@ export type Profile = {
   displayName: string | null;
   preferredLocale: "es" | "en";
   timeZone: string;
+  remindersEnabled: boolean;
   emailVerified: boolean;
 };
 
@@ -101,6 +102,17 @@ export async function updatePreferredLocale(
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ preferredLocale }),
+  });
+  return response.json();
+}
+
+export async function updateRemindersEnabled(
+  remindersEnabled: boolean,
+): Promise<Profile> {
+  const response = await request("/me/profile", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ remindersEnabled }),
   });
   return response.json();
 }

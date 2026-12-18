@@ -8,6 +8,7 @@ import {
   validOccurrenceRange,
 } from "./features/obligations/dates";
 import { PaymentsPage } from "./features/obligations/payments-page";
+import { RemindersBell } from "./features/obligations/reminders-bell";
 import type {
   PaymentsFilters,
   PaymentsTab,
@@ -514,6 +515,10 @@ function ProfilePage() {
         }
         actions={
           <div className="header-actions">
+            <RemindersBell
+              timeZone={profile.timeZone}
+              remindersEnabled={profile.remindersEnabled !== false}
+            />
             <LanguageControl
               onChange={changeLocale}
               disabled={busy || localeUpdate.isPending || localeWait.blocked}
