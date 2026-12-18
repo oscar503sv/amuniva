@@ -6,6 +6,7 @@ import { accountTotal } from "./accounts/accounts";
 import { BudgetOverview } from "./budgets/budgets";
 import { History } from "./activity/activity";
 import { PersonalSpace, QueryState } from "./finance";
+import { UpcomingPaymentsOverview } from "./obligations/payments-page";
 
 export function Overview({ timeZone }: { timeZone: string }) {
   return (
@@ -69,6 +70,11 @@ function OverviewContent({
         </dl>
       )}
       <BudgetOverview spaceId={spaceId} timeZone={timeZone} />
+      <UpcomingPaymentsOverview
+        spaceId={spaceId}
+        timeZone={timeZone}
+        currency={currency}
+      />
       <section className="overview-history">
         <h2>{t.recent}</h2>
         <History spaceId={spaceId} timeZone={timeZone} limit={5} />
