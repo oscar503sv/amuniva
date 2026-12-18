@@ -240,6 +240,8 @@ type AmunivaObligationOccurrence struct {
 	Status                 string
 	FinancialTransactionID pgtype.Int8
 	PaidAt                 pgtype.Timestamptz
+	ReminderDismissedAt    pgtype.Timestamptz
+	ReminderSnoozedUntil   pgtype.Date
 }
 
 type AmunivaOutboxEvent struct {
@@ -304,15 +306,16 @@ type AmunivaTransactionCategory struct {
 }
 
 type AmunivaUser struct {
-	ID              pgtype.UUID
-	Email           string
-	EmailVerifiedAt pgtype.Timestamptz
-	PreferredLocale string
-	TimeZone        string
-	Status          string
-	CreatedAt       pgtype.Timestamptz
-	UpdatedAt       pgtype.Timestamptz
-	DisplayName     pgtype.Text
+	ID               pgtype.UUID
+	Email            string
+	EmailVerifiedAt  pgtype.Timestamptz
+	PreferredLocale  string
+	TimeZone         string
+	Status           string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	DisplayName      pgtype.Text
+	RemindersEnabled bool
 }
 
 type AmunivaUserCredential struct {

@@ -11,7 +11,7 @@ WHERE email = $1;
 -- name: CreateUser :one
 INSERT INTO amuniva.users (email)
 VALUES ($1)
-RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name;
+RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name, reminders_enabled;
 
 -- name: GetPasswordHashByUserID :one
 SELECT password_hash
@@ -140,12 +140,13 @@ SET failed_attempts = EXCLUDED.failed_attempts, lock_level = EXCLUDED.lock_level
     locked_until = EXCLUDED.locked_until, updated_at = clock_timestamp();
 
 -- name: GetUserProfile :one
-SELECT email, display_name, preferred_locale, time_zone, (email_verified_at IS NOT NULL)::boolean AS email_verified
+SELECT email, display_name, preferred_locale, time_zone, reminders_enabled,
+       (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE';
 
 -- name: LockUserProfile :one
-SELECT display_name, preferred_locale, time_zone
+SELECT display_name, preferred_locale, time_zone, reminders_enabled
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 FOR NO KEY UPDATE;
@@ -155,9 +156,16 @@ UPDATE amuniva.users
 SET display_name = CASE WHEN sqlc.arg(set_display_name)::boolean THEN sqlc.narg(display_name)::text ELSE display_name END,
     preferred_locale = coalesce(sqlc.narg(preferred_locale)::text, preferred_locale),
     time_zone = coalesce(sqlc.narg(time_zone)::text, time_zone),
+    reminders_enabled = coalesce(sqlc.narg(reminders_enabled)::boolean, reminders_enabled),
     updated_at = statement_timestamp()
 WHERE id = sqlc.arg(user_id) AND status = 'ACTIVE'
-RETURNING email, display_name, preferred_locale, time_zone, (email_verified_at IS NOT NULL)::boolean AS email_verified;
+RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled,
+          (email_verified_at IS NOT NULL)::boolean AS email_verified;
+
+-- name: GetRemindersEnabled :one
+SELECT reminders_enabled
+FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE';
 
 -- name: FindActiveResetAccount :one
 SELECT id FROM amuniva.users WHERE email = $1 AND status = 'ACTIVE';

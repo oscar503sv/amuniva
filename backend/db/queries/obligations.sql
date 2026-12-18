@@ -97,7 +97,7 @@ ORDER BY v.due_date, v.public_id
 LIMIT sqlc.arg(page_size);
 
 -- name: LockOccurrence :one
-SELECT id, status, financial_transaction_id
+SELECT id, status, financial_transaction_id, due_date, reminder_dismissed_at, reminder_snoozed_until
 FROM amuniva.obligation_occurrences
 WHERE space_id = $1 AND public_id = $2
 FOR NO KEY UPDATE;
@@ -130,3 +130,30 @@ WHERE v.space_id = sqlc.arg(space_id) AND v.public_id = sqlc.arg(public_id);
 
 -- name: OccurrenceExists :one
 SELECT EXISTS (SELECT 1 FROM amuniva.obligation_occurrences WHERE space_id = $1 AND public_id = $2);
+
+-- name: ListReminders :many
+SELECT v.public_id AS occurrence_id, o.public_id AS obligation_id, o.name AS obligation_name,
+       v.due_date, v.expected_minor, v.currency_code
+FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
+WHERE v.space_id = sqlc.arg(space_id)
+  AND v.status = 'PENDING'
+  AND o.status = 'ACTIVE'
+  AND o.reminder_enabled
+  AND o.reminder_days IS NOT NULL
+  AND v.due_date <= sqlc.arg(today)::date + o.reminder_days::integer
+  AND v.reminder_dismissed_at IS NULL
+  AND (v.reminder_snoozed_until IS NULL OR v.reminder_snoozed_until <= sqlc.arg(today)::date)
+ORDER BY (v.due_date < sqlc.arg(today)::date) DESC, v.due_date, v.public_id;
+
+-- name: DismissOccurrenceReminder :execrows
+UPDATE amuniva.obligation_occurrences
+SET reminder_dismissed_at = statement_timestamp(), reminder_snoozed_until = NULL
+WHERE id = $1 AND space_id = $2 AND status = 'PENDING' AND reminder_dismissed_at IS NULL;
+
+-- name: SnoozeOccurrenceReminder :execrows
+UPDATE amuniva.obligation_occurrences
+SET reminder_snoozed_until = sqlc.arg(snoozed_until)::date
+WHERE id = sqlc.arg(id) AND space_id = sqlc.arg(space_id) AND status = 'PENDING'
+  AND reminder_dismissed_at IS NULL
+  AND reminder_snoozed_until IS DISTINCT FROM sqlc.arg(snoozed_until)::date;
