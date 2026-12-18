@@ -5,7 +5,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Field } from "@amuniva/ui";
+import { Alert, Button, Card, Field, PasswordField } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { hasSession, postAuth } from "./lib/api";
@@ -120,7 +120,13 @@ const forms = {
 } as const;
 
 type Mode = keyof typeof forms;
-type FieldName = "email" | "password" | "newPassword";
+type FieldName = "email" | "password" | "newPassword" | "confirmPassword";
+type PasswordFieldName = "password" | "newPassword";
+
+const confirmFor: Partial<Record<Mode, PasswordFieldName>> = {
+  register: "password",
+  reset: "newPassword",
+};
 
 function validateField(
   input: HTMLInputElement,
@@ -135,13 +141,9 @@ function validateField(
     return;
   }
   const length = [...value].length;
-  if (
-    length < (mode === "login" ? 1 : 12) ||
-    length > 128 ||
-    new TextEncoder().encode(value).length > 512
-  ) {
-    return "invalidPassword";
-  }
+  if (mode !== "login" && length < 12) return "passwordTooShort";
+  if (length > 128 || new TextEncoder().encode(value).length > 512)
+    return "passwordTooLong";
 }
 
 export function AuthPage({
@@ -166,6 +168,7 @@ export function AuthPage({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [failure, setFailure] = useState<Message>();
+  const [visibilityReset, setVisibilityReset] = useState(0);
   const retryWait = useRetryWait();
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<FieldName, Message>>
@@ -179,6 +182,7 @@ export function AuthPage({
     if (submitting.current || retryWait.blocked || (linkRequired && !token))
       return;
     retryWait.clear();
+    setVisibilityReset((current) => current + 1);
     const element = event.currentTarget;
     const payload: Record<string, string> = {};
     const errors: Partial<Record<FieldName, Message>> = {};
@@ -191,6 +195,24 @@ export function AuthPage({
         firstInvalid ??= input;
       }
       payload[name] = name === "email" ? input.value.trim() : input.value;
+    }
+    const confirmTarget = confirmFor[mode];
+    if (confirmTarget) {
+      const confirmInput = element.elements.namedItem(
+        "confirmPassword",
+      ) as HTMLInputElement;
+      const passwordInput = element.elements.namedItem(
+        confirmTarget,
+      ) as HTMLInputElement;
+      const error = !confirmInput.value
+        ? "required"
+        : confirmInput.value !== passwordInput.value
+          ? "passwordsMismatch"
+          : undefined;
+      if (error) {
+        errors.confirmPassword = error;
+        firstInvalid ??= confirmInput;
+      }
     }
     setFieldErrors(errors);
     setFailure(undefined);
@@ -239,28 +261,59 @@ export function AuthPage({
           {form.fields.map((name) => {
             const invalid = fieldErrors[name];
             const email = name === "email";
+            if (email) {
+              return (
+                <Field
+                  key={name}
+                  name={name}
+                  label={t.email}
+                  required
+                  type="text"
+                  inputMode="email"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  error={invalid ? t[invalid] : undefined}
+                />
+              );
+            }
             return (
-              <Field
+              <PasswordField
                 key={name}
                 name={name}
                 label={t[name]}
                 required
-                type={email ? "text" : "password"}
-                inputMode={email ? "email" : undefined}
-                spellCheck={email ? false : undefined}
-                autoCapitalize={email ? "none" : undefined}
+                spellCheck={false}
+                autoCapitalize="none"
                 autoComplete={
-                  email
-                    ? "email"
-                    : mode === "login"
-                      ? "current-password"
-                      : "new-password"
+                  mode === "login" ? "current-password" : "new-password"
                 }
-                hint={!email && mode !== "login" ? t.passwordHint : undefined}
+                hint={mode !== "login" ? t.passwordHint : undefined}
                 error={invalid ? t[invalid] : undefined}
+                resetKey={visibilityReset}
+                showPasswordLabel={t.showPassword}
+                hidePasswordLabel={t.hidePassword}
               />
             );
           })}
+          {confirmFor[mode] && (
+            <PasswordField
+              name="confirmPassword"
+              label={t.confirmPassword}
+              required
+              spellCheck={false}
+              autoCapitalize="none"
+              autoComplete="new-password"
+              error={
+                fieldErrors.confirmPassword
+                  ? t[fieldErrors.confirmPassword]
+                  : undefined
+              }
+              resetKey={visibilityReset}
+              showPasswordLabel={t.showPassword}
+              hidePasswordLabel={t.hidePassword}
+            />
+          )}
           <Button type="submit" busy={busy} disabled={retryWait.blocked}>
             {t[form.submit]}
           </Button>

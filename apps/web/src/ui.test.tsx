@@ -1,4 +1,12 @@
-import { Alert, AppShell, Button, Card, Field, Skeleton } from "@amuniva/ui";
+import {
+  Alert,
+  AppShell,
+  Button,
+  Card,
+  Field,
+  PasswordField,
+  Skeleton,
+} from "@amuniva/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
@@ -18,6 +26,39 @@ it("associates a field with its label, hint, and live validation error", () => {
   expect(
     screen.getByText("Introduce un correo válido").parentElement,
   ).toHaveAttribute("aria-live", "polite");
+});
+
+it("toggles password visibility accessibly and resets when asked", () => {
+  const { rerender } = render(
+    <PasswordField
+      label="Contraseña"
+      showPasswordLabel="Mostrar contraseña"
+      hidePasswordLabel="Ocultar contraseña"
+      resetKey={0}
+    />,
+  );
+  const input = screen.getByLabelText("Contraseña");
+  expect(input).toHaveAttribute("type", "password");
+  const toggle = screen.getByRole("button", { name: "Mostrar contraseña" });
+  expect(toggle).toHaveAttribute("type", "button");
+  expect(toggle).toHaveAttribute("aria-controls", input.id);
+  fireEvent.click(toggle);
+  expect(input).toHaveAttribute("type", "text");
+  expect(
+    screen.getByRole("button", { name: "Ocultar contraseña" }),
+  ).toBeVisible();
+  rerender(
+    <PasswordField
+      label="Contraseña"
+      showPasswordLabel="Mostrar contraseña"
+      hidePasswordLabel="Ocultar contraseña"
+      resetKey={1}
+    />,
+  );
+  expect(input).toHaveAttribute("type", "password");
+  expect(
+    screen.getByRole("button", { name: "Mostrar contraseña" }),
+  ).toBeVisible();
 });
 
 it("retains an accessible name and blocks clicks while sending", () => {

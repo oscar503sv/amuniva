@@ -18,8 +18,11 @@ const es = {
   registerIntro: "Empieza a organizar tus finanzas en tu propio espacio.",
   email: "Correo electrónico",
   password: "Contraseña",
+  confirmPassword: "Confirmar contraseña",
   passwordHint:
-    "Usa entre 12 y 128 caracteres. Algunas letras y símbolos ocupan más de un byte.",
+    "Usa al menos 12 caracteres. Una frase fácil de recordar funciona bien.",
+  showPassword: "Mostrar contraseña",
+  hidePassword: "Ocultar contraseña",
   forgot: "Olvidé mi contraseña",
   forgotTitle: "Recuperar contraseña",
   forgotIntro:
@@ -44,8 +47,9 @@ const es = {
   invalidLink: "Este enlace es inválido o ya venció.",
   invalidCredentials: "Revisa el correo y la contraseña e inténtalo de nuevo.",
   invalidEmail: "Introduce un correo electrónico válido.",
-  invalidPassword:
-    "Revisa la longitud de la contraseña. Algunas letras y símbolos ocupan más espacio.",
+  passwordTooShort: "La contraseña es demasiado corta.",
+  passwordTooLong: "La contraseña es demasiado larga.",
+  passwordsMismatch: "Las contraseñas no coinciden.",
   required: "Completa este campo.",
   invalidInput: "Revisa los campos e inténtalo de nuevo.",
   retryWait: "Demasiados intentos. Inténtalo de nuevo en {seconds} s.",
@@ -91,8 +95,11 @@ const en: Record<keyof typeof es, string> = {
   registerIntro: "Start organizing your finances in a space of your own.",
   email: "Email address",
   password: "Password",
+  confirmPassword: "Confirm password",
   passwordHint:
-    "Use 12 to 128 characters. Some letters and symbols take up more than one byte.",
+    "Use at least 12 characters. An easy-to-remember phrase works well.",
+  showPassword: "Show password",
+  hidePassword: "Hide password",
   forgot: "Forgot my password",
   forgotTitle: "Recover password",
   forgotIntro:
@@ -117,8 +124,9 @@ const en: Record<keyof typeof es, string> = {
   invalidLink: "This link is invalid or has expired.",
   invalidCredentials: "Check your email and password and try again.",
   invalidEmail: "Enter a valid email address.",
-  invalidPassword:
-    "Check your password length. Some letters and symbols take up more space.",
+  passwordTooShort: "Your password is too short.",
+  passwordTooLong: "Your password is too long.",
+  passwordsMismatch: "Passwords do not match.",
   required: "Fill in this field.",
   invalidInput: "Check the fields and try again.",
   retryWait: "Too many attempts. Try again in {seconds} s.",
