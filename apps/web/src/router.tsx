@@ -3,6 +3,15 @@ import { AccountPage, AccountsPage } from "./features/accounts/accounts";
 import { ActivityPage } from "./features/activity/activity";
 import { BudgetsPage } from "./features/budgets/budgets";
 import { validateEffectiveDate } from "./features/movement-form/date";
+import {
+  isCivilDate,
+  validOccurrenceRange,
+} from "./features/obligations/dates";
+import { PaymentsPage } from "./features/obligations/payments-page";
+import type {
+  PaymentsFilters,
+  PaymentsTab,
+} from "./features/obligations/payments-page";
 import { Overview } from "./features/overview";
 import {
   createRootRouteWithContext,
@@ -236,6 +245,79 @@ const budgets = createRoute({
   },
 });
 
+const payments = createRoute({
+  getParentRoute: () => app,
+  path: "payments",
+  validateSearch: (search: Record<string, unknown>) => {
+    const tab: PaymentsTab | undefined =
+      search.tab === "upcoming" || search.tab === "obligations"
+        ? search.tab
+        : undefined;
+    const status: PaymentsFilters["status"] =
+      search.status === "PENDING" ||
+      search.status === "PAID" ||
+      search.status === "SKIPPED"
+        ? search.status
+        : undefined;
+    const from =
+      typeof search.from === "string" && isCivilDate(search.from)
+        ? search.from
+        : undefined;
+    const to =
+      typeof search.to === "string" && isCivilDate(search.to)
+        ? search.to
+        : undefined;
+    const rangeValid = from && to ? validOccurrenceRange(from, to) : true;
+    const showClosed: "1" | undefined =
+      search.showClosed === "1" ? "1" : undefined;
+    return {
+      tab,
+      status,
+      showClosed,
+      from: rangeValid ? from : undefined,
+      to: rangeValid ? to : undefined,
+    };
+  },
+  component: function PaymentsRoute() {
+    const { timeZone } = app.useLoaderData();
+    const search = payments.useSearch();
+    const navigate = payments.useNavigate();
+    return (
+      <PaymentsPage
+        timeZone={timeZone}
+        tab={search.tab ?? "upcoming"}
+        filters={{
+          status: search.status,
+          from: search.from,
+          to: search.to,
+          showClosed: search.showClosed === "1",
+        }}
+        onTabChange={(tab) =>
+          void navigate({
+            search: {
+              ...search,
+              tab: tab === "upcoming" ? undefined : tab,
+            },
+            replace: true,
+          })
+        }
+        onFiltersChange={(filters) =>
+          void navigate({
+            search: {
+              ...search,
+              status: filters.status,
+              from: filters.from,
+              to: filters.to,
+              showClosed: filters.showClosed ? "1" : undefined,
+            },
+            replace: true,
+          })
+        }
+      />
+    );
+  },
+});
+
 function RouteTitle() {
   const { locale, t } = useI18n();
   const pathname = useRouterState({
@@ -253,6 +335,7 @@ function RouteTitle() {
       "/app/accounts": "accounts",
       "/app/activity": "activity",
       "/app/budgets": "budgets",
+      "/app/payments": "payments",
       "/app/movements/new": "movementTitle",
     };
     const title = pathname.startsWith("/app/accounts/")
@@ -406,6 +489,21 @@ function ProfilePage() {
               {t.budgets}
             </Link>
             <Link
+              to="/app/payments"
+              search={{
+                tab: undefined,
+                status: undefined,
+                showClosed: undefined,
+                from: undefined,
+                to: undefined,
+              }}
+              activeOptions={{ includeSearch: false }}
+              className="home-link"
+            >
+              <Icon name="payments" />
+              {t.payments}
+            </Link>
+            <Link
               to="/app/movements/new"
               className="home-link new-movement-link"
             >
@@ -526,6 +624,7 @@ const routeTree = root.addChildren([
     account,
     activity,
     budgets,
+    payments,
     movementNew,
   ]),
 ]);
