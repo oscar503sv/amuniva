@@ -1,25 +1,48 @@
-import { useId, useState } from "react";
+import { Icon } from "./icon";
+import type { IconName } from "./icon";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
   ReactNode,
 } from "react";
 
+export { Icon, type IconName } from "./icon";
+
 export function Spinner() {
   return <span className="ui-spinner" aria-hidden="true" />;
 }
 
 export function Skeleton() {
-  return <div className="ui-skeleton" aria-hidden="true" />;
+  return (
+    <div className="ui-skeleton" aria-hidden="true" aria-busy="true" inert />
+  );
+}
+
+export function LoadingState({ label }: { label: string }) {
+  const status = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // Mount the live region before announcing pending work.
+    if (status.current) status.current.textContent = label;
+  }, [label]);
+  return (
+    <div className="ui-loading">
+      <p role="status" ref={status} />
+      <Skeleton />
+      <Skeleton />
+    </div>
+  );
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   busy?: boolean;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "danger" | "quiet";
+  icon?: IconName;
 };
 
 export function Button({
   busy = false,
+  icon,
   variant = "primary",
   children,
   type = "button",
@@ -37,9 +60,11 @@ export function Button({
       onClick={busy ? (event) => event.preventDefault() : props.onClick}
       className={`ui-button ui-button--${variant} ${className}`}
     >
-      <span className="ui-button__indicator">{busy && <Spinner />}</span>
-      {children}
-      <span />
+      {busy && <Spinner />}
+      <span className="ui-button__label">
+        {icon && <Icon name={icon} />}
+        {children}
+      </span>
     </button>
   );
 }
@@ -52,44 +77,50 @@ export type SegmentedOption<T extends string> = {
 
 export function SegmentedControl<T extends string>({
   label,
+  name,
+  errorId,
   value,
   options,
   onChange,
   disabled = false,
 }: {
   label: string;
+  name?: string;
+  errorId?: string;
   value: T;
   options: readonly SegmentedOption<T>[];
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
-  const name = useId();
+  const generatedName = useId();
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
   );
   return (
     <div
-      className={`ui-segmented${disabled ? " ui-segmented--disabled" : ""}`}
+      className="ui-segmented"
       role="radiogroup"
       aria-label={label}
       aria-disabled={disabled || undefined}
+      aria-invalid={errorId ? true : undefined}
+      aria-describedby={errorId}
       data-count={options.length}
       data-selected={selectedIndex}
     >
-      <span className="ui-segmented__thumb" aria-hidden="true" />
       {options.map((option) => (
         <label key={option.value} className="ui-segmented__option">
           <input
             className="ui-segmented__input"
             type="radio"
-            name={name}
+            name={name ?? generatedName}
             value={option.value}
             checked={option.value === value}
             disabled={disabled}
             aria-label={option.ariaLabel ?? option.label}
             onChange={() => onChange(option.value)}
           />
+          <span className="ui-segmented__thumb" aria-hidden="true" />
           <span className="ui-segmented__text" aria-hidden="true">
             {option.label}
           </span>
@@ -126,7 +157,7 @@ export function Field({
         <input
           {...input}
           id={inputId}
-          aria-invalid={error ? true : input["aria-invalid"]}
+          aria-invalid={error ? true : (input["aria-invalid"] ?? false)}
           aria-describedby={
             [describedBy, hint && hintId, error && errorId]
               .filter(Boolean)
@@ -190,33 +221,10 @@ export function PasswordField({
           className="ui-password-toggle"
           aria-label={visible ? hidePasswordLabel : showPasswordLabel}
           aria-controls={inputId}
+          disabled={input.disabled}
           onClick={() => setVisible((current) => !current)}
         >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            width="20"
-            height="20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            {visible ? (
-              <>
-                <path d="M3 3l18 18" />
-                <path d="M10.6 10.6a2 2 0 002.8 2.8" />
-                <path d="M9.9 5.2A10.4 10.4 0 0112 5c5 0 8.5 4.2 9.5 7-.4 1.1-1.4 2.7-3.1 4.1" />
-                <path d="M6.2 6.6C4.3 8 3 10 2.5 12c1 2.8 4.5 7 9.5 7 1.4 0 2.7-.3 3.8-.8" />
-              </>
-            ) : (
-              <>
-                <path d="M2.5 12C3.5 9.2 7 5 12 5s8.5 4.2 9.5 7c-1 2.8-4.5 7-9.5 7S3.5 14.8 2.5 12z" />
-                <circle cx="12" cy="12" r="3" />
-              </>
-            )}
-          </svg>
+          <Icon name={visible ? "eyeOff" : "eye"} />
         </button>
       }
     />
@@ -242,13 +250,85 @@ export function Alert({
 }) {
   return (
     <div
+      className="ui-notice"
       aria-live={tone === "error" ? "assertive" : "polite"}
       aria-atomic="true"
     >
       {children && (
-        <div className={`ui-alert ui-alert--${tone}`}>{children}</div>
+        <div className={`ui-alert ui-alert--${tone}`}>
+          <Icon name={tone === "error" ? "alert" : "check"} />
+          {children}
+        </div>
       )}
     </div>
+  );
+}
+
+export function EmptyState({
+  icon,
+  children,
+}: {
+  icon: IconName;
+  children: ReactNode;
+}) {
+  return (
+    <div className="ui-empty">
+      <Icon name={icon} />
+      {children}
+    </div>
+  );
+}
+
+export function Dialog({
+  title,
+  closeLabel,
+  focusKey,
+  closeDisabled = false,
+  onClose,
+  children,
+}: {
+  title: string;
+  closeLabel: string;
+  focusKey?: string;
+  closeDisabled?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+  useEffect(() => {
+    if (focusKey) heading.current?.focus({ preventScroll: true });
+  }, [focusKey]);
+  return (
+    <dialog
+      className="ui-dialog"
+      ref={ref}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        // React propagates cancel through nested dialogs, unlike the native event.
+        event.stopPropagation();
+        event.preventDefault();
+        if (!closeDisabled) onClose();
+      }}
+    >
+      <h2 id={titleId} tabIndex={focusKey ? -1 : undefined} ref={heading}>
+        {title}
+      </h2>
+      <div className="ui-dialog__body">{children}</div>
+      <Button variant="secondary" onClick={onClose} disabled={closeDisabled}>
+        {closeLabel}
+      </Button>
+    </dialog>
   );
 }
 

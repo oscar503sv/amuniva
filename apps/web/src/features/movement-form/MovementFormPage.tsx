@@ -2,10 +2,17 @@ import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Skeleton } from "@amuniva/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  SegmentedControl,
+  LoadingState,
+} from "@amuniva/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { formatMoney } from "../../lib/format";
+import { FinanceHeading } from "../finance";
 import { useI18n } from "../../lib/i18n";
 import type { Locale, Message } from "../../lib/messages";
 import type { Profile } from "../../lib/api";
@@ -107,20 +114,20 @@ function FieldFrame({
   const hintId = hint ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
   return (
-    <div className="movement-field">
+    <div className="ui-field">
       <label htmlFor={id}>{label}</label>
       {children({
         describedBy: [hintId, errorId].filter(Boolean).join(" ") || undefined,
         invalid: Boolean(error),
       })}
       {hint && (
-        <span id={hintId} className="movement-field__hint">
+        <span id={hintId} className="ui-field__hint">
           {hint}
         </span>
       )}
-      <div className="movement-field__error-slot" aria-live="polite">
+      <div aria-live="polite">
         {error && (
-          <span id={errorId} className="movement-field__error">
+          <span id={errorId} className="ui-field__error">
             {error}
           </span>
         )}
@@ -165,7 +172,7 @@ function MovementPageFrame({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="movement-page">
-      <h1>{t.movementTitle}</h1>
+      <FinanceHeading>{t.movementTitle}</FinanceHeading>
       <p className="page-description">{t.movementIntro}</p>
       {children}
     </div>
@@ -187,11 +194,7 @@ export function MovementFormPage({
   if (spaceQuery.isPending) {
     return (
       <MovementPageFrame>
-        <div role="status" className="loading-card">
-          <p>{t.loading}</p>
-          <Skeleton />
-          <Skeleton />
-        </div>
+        <LoadingState label={t.loading} />
       </MovementPageFrame>
     );
   }
@@ -239,12 +242,7 @@ function MovementFormLoader({
   const accountsQuery = useAccounts(space.id, "ACTIVE");
 
   if (accountsQuery.isPending) {
-    return (
-      <div role="status" className="movement-loading">
-        <p>{t.loadingMovementData}</p>
-        <Skeleton />
-      </div>
-    );
+    return <LoadingState label={t.loadingMovementData} />;
   }
 
   if (accountsQuery.isError) {
@@ -737,35 +735,22 @@ function MovementFormContent({
         )}
 
         <fieldset disabled={busy} className="movement-fieldset">
+          <legend className="visually-hidden">{t.movementTitle}</legend>
           <div className="movement-type">
-            <div
-              className="movement-segmented"
-              role="radiogroup"
-              aria-label={t.movementType}
-              aria-invalid={errors.type ? true : undefined}
-              aria-describedby={
-                errors.type ? `${baseId}-type-error` : undefined
-              }
-            >
-              {MOVEMENT_TYPES.map((type) => (
-                <label key={type} className="movement-segmented__option">
-                  <input
-                    type="radio"
-                    name="movement-type"
-                    value={type}
-                    checked={values.type === type}
-                    onChange={() => changeType(type)}
-                  />
-                  <span>{t[TYPE_MESSAGES[type]]}</span>
-                </label>
-              ))}
-            </div>
-            <div className="movement-field__error-slot" aria-live="polite">
+            <SegmentedControl
+              name="movement-type"
+              label={t.movementType}
+              value={values.type}
+              options={MOVEMENT_TYPES.map((type) => ({
+                value: type,
+                label: t[TYPE_MESSAGES[type]],
+              }))}
+              errorId={errors.type ? `${baseId}-type-error` : undefined}
+              onChange={changeType}
+            />
+            <div aria-live="polite">
               {errors.type && (
-                <span
-                  id={`${baseId}-type-error`}
-                  className="movement-field__error"
-                >
+                <span id={`${baseId}-type-error`} className="ui-field__error">
                   {t[errors.type]}
                 </span>
               )}

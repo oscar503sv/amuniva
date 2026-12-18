@@ -1,5 +1,5 @@
 import type { ApiSchemas } from "@amuniva/api-client";
-import { Button, Card } from "@amuniva/ui";
+import { Button, Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -13,7 +13,7 @@ export function budgetMoney(amount: string, locale: Locale, currency: string) {
   return formatMoney(moneyStringToMinor(amount, currency), locale, currency);
 }
 
-function BudgetProgress({
+export function BudgetProgress({
   label,
   spent,
   limit,
@@ -75,10 +75,12 @@ export function BudgetSummary({
   const editLimit = () =>
     onEdit({ kind: "limit", budgetId, amount: totalLimit });
   return (
-    <div className="budget-results">
-      <Card className="budget-hero">
-        <h3>{t.budgetSpent}</h3>
-        <p className="budget-hero__amount">{money(totals.spent)}</p>
+    <Card className="budget-results">
+      <section className="budget-hero">
+        <div>
+          <h3>{t.budgetSpent}</h3>
+          <p className="budget-hero__amount">{money(totals.spent)}</p>
+        </div>
         {totalLimit !== null && totals.available !== null ? (
           <>
             <dl className="budget-metrics">
@@ -107,11 +109,12 @@ export function BudgetSummary({
         <Button variant="secondary" onClick={editLimit} disabled={disabled}>
           {totalLimit === null ? t.budgetSetLimit : t.budgetEditLimit}
         </Button>
-      </Card>
+      </section>
       <section className="budget-categories">
         <div className="budget-section-heading">
           <h3>{t.budgetAllocations}</h3>
           <Button
+            icon="plus"
             onClick={() => onEdit({ kind: "assign", budgetId })}
             disabled={disabled || !canAssign}
           >
@@ -119,89 +122,93 @@ export function BudgetSummary({
           </Button>
         </div>
         {!canAssign && <p>{t.budgetNoCategories}</p>}
-        {budget.allocations.length === 0 && <p>{t.budgetNoAllocations}</p>}
-        <ul className="budget-list">
+        {budget.allocations.length === 0 && (
+          <EmptyState icon="budget">
+            <p>{t.budgetNoAllocations}</p>
+          </EmptyState>
+        )}
+        <ul className="ui-list">
           {budget.allocations.map(
             ({ categoryId, allocated, spent, available }) => {
               const name = names.get(categoryId) ?? t.unknownCategory;
               return (
-                <li key={categoryId}>
-                  <Card className="budget-category">
-                    <h4>{name}</h4>
-                    <dl className="budget-metrics">
-                      <div>
-                        <dt>{t.budgetAssigned}</dt>
-                        <dd>{money(allocated)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t.budgetSpent}</dt>
-                        <dd>{money(spent)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t.budgetAvailable}</dt>
-                        <dd>{money(available)}</dd>
-                      </div>
-                    </dl>
-                    <BudgetProgress
-                      label={name}
-                      spent={spent}
-                      limit={allocated}
-                      currency={currency}
-                    />
-                    <div className="budget-actions">
-                      <Link
-                        className="budget-link"
-                        to="/app/activity"
-                        search={{ categoryId, ...range }}
-                        aria-label={`${t.budgetViewActivity} · ${name}`}
-                      >
-                        {t.budgetViewActivity}
-                      </Link>
-                      <Button
-                        variant="secondary"
-                        disabled={disabled}
-                        aria-label={`${t.budgetEditAllocation} · ${name}`}
-                        onClick={() =>
-                          onEdit({
-                            kind: "assign",
-                            budgetId,
-                            categoryId,
-                            amount: allocated,
-                          })
-                        }
-                      >
-                        {t.budgetEditAllocation}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        disabled={disabled}
-                        aria-label={`${t.budgetRemoveAllocation} · ${name}`}
-                        onClick={() =>
-                          onEdit({ kind: "remove", budgetId, categoryId })
-                        }
-                      >
-                        {t.budgetRemoveAllocation}
-                      </Button>
+                <li key={categoryId} className="budget-category">
+                  <h4>{name}</h4>
+                  <dl className="budget-metrics">
+                    <div>
+                      <dt>{t.budgetAssigned}</dt>
+                      <dd>{money(allocated)}</dd>
                     </div>
-                  </Card>
+                    <div>
+                      <dt>{t.budgetSpent}</dt>
+                      <dd>{money(spent)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t.budgetAvailable}</dt>
+                      <dd>{money(available)}</dd>
+                    </div>
+                  </dl>
+                  <BudgetProgress
+                    label={name}
+                    spent={spent}
+                    limit={allocated}
+                    currency={currency}
+                  />
+                  <div className="budget-actions">
+                    <Link
+                      className="budget-link"
+                      to="/app/activity"
+                      search={{ categoryId, ...range }}
+                      aria-label={`${t.budgetViewActivity} · ${name}`}
+                    >
+                      {t.budgetViewActivity}
+                    </Link>
+                    <Button
+                      variant="secondary"
+                      disabled={disabled}
+                      aria-label={`${t.budgetEditAllocation} · ${name}`}
+                      onClick={() =>
+                        onEdit({
+                          kind: "assign",
+                          budgetId,
+                          categoryId,
+                          amount: allocated,
+                        })
+                      }
+                    >
+                      {t.budgetEditAllocation}
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      className="budget-remove"
+                      disabled={disabled}
+                      aria-label={`${t.budgetRemoveAllocation} · ${name}`}
+                      onClick={() =>
+                        onEdit({ kind: "remove", budgetId, categoryId })
+                      }
+                    >
+                      {t.budgetRemoveAllocation}
+                    </Button>
+                  </div>
                 </li>
               );
             },
           )}
         </ul>
       </section>
-      <Card className="budget-unbudgeted">
+      <section className="budget-unbudgeted">
         <h3>{t.budgetUnbudgeted}</h3>
         <p className="finance-total">{money(budget.unbudgeted.spent)}</p>
         <p>{t.budgetUnbudgetedHint}</p>
-      </Card>
+      </section>
       <Button
-        variant="secondary"
+        variant="quiet"
+        className="budget-remove"
         onClick={() => onEdit({ kind: "delete", budgetId })}
         disabled={disabled}
       >
         {t.budgetDelete}
       </Button>
-    </div>
+    </Card>
   );
 }

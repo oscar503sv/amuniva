@@ -1,7 +1,7 @@
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button } from "@amuniva/ui";
+import { Alert, Button, Field } from "@amuniva/ui";
 import { useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { RetryWait } from "../../lib/retry-wait";
@@ -63,7 +63,11 @@ export function EditMovement({
     category !== initialCategory || description !== initialDescription;
 
   return (
-    <FinanceDialog title={t.editMovement} onClose={close}>
+    <FinanceDialog
+      title={t.editMovement}
+      closeDisabled={edit.isPending}
+      onClose={close}
+    >
       <form
         className="finance-form"
         onSubmit={(event) => {
@@ -91,6 +95,7 @@ export function EditMovement({
           <label>
             {t.filterCategory}
             <select
+              className="ui-control"
               value={category}
               disabled={edit.isPending || !categories}
               onChange={(event) => setCategory(event.target.value)}
@@ -111,21 +116,16 @@ export function EditMovement({
             </select>
           </label>
         )}
-        <label>
-          {t.editDescription}
-          <input
-            value={description}
-            disabled={edit.isPending}
-            aria-invalid={invalidDescription}
-            onChange={(event) => {
-              setInvalidDescription(false);
-              setDescription(event.target.value);
-            }}
-          />
-        </label>
-        <Alert>
-          {invalidDescription ? t.invalidEditDescription : undefined}
-        </Alert>
+        <Field
+          label={t.editDescription}
+          value={description}
+          disabled={edit.isPending}
+          error={invalidDescription ? t.invalidEditDescription : undefined}
+          onChange={(event) => {
+            setInvalidDescription(false);
+            setDescription(event.target.value);
+          }}
+        />
         <Alert>
           {edit.isError && !wait.wait
             ? edit.error instanceof ApiError &&
@@ -144,7 +144,12 @@ export function EditMovement({
         </Button>
       </form>
       <p>{t.reverseToCorrect}</p>
-      <Button variant="secondary" disabled={edit.isPending} onClick={onReverse}>
+      <Button
+        variant="secondary"
+        icon="reverse"
+        disabled={edit.isPending}
+        onClick={onReverse}
+      >
         {t.reverse}
       </Button>
     </FinanceDialog>

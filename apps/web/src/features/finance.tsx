@@ -1,6 +1,6 @@
-import { Alert, Button, Skeleton } from "@amuniva/ui";
-import { useEffect, useId, useRef } from "react";
-import type { ReactNode } from "react";
+import { Alert, Button, Dialog, LoadingState } from "@amuniva/ui";
+import { useEffect, useRef } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
 import { usePersonalSpace } from "../lib/queries/spaces";
 
@@ -22,14 +22,7 @@ export function QueryState({
   query: { isPending: boolean; isError: boolean; refetch: () => unknown };
 }) {
   const { t } = useI18n();
-  if (query.isPending)
-    return (
-      <div role="status">
-        {t.loading}
-        <Skeleton />
-        <Skeleton />
-      </div>
-    );
+  if (query.isPending) return <LoadingState label={t.loading} />;
   if (!query.isError) return null;
   return (
     <>
@@ -53,52 +46,9 @@ export function FinanceHeading({ children }: { children: ReactNode }) {
   );
 }
 
-export function FinanceDialog({
-  title,
-  focusKey,
-  closeDisabled = false,
-  onClose,
-  children,
-}: {
-  title: string;
-  focusKey?: string;
-  closeDisabled?: boolean;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
+export function FinanceDialog(
+  props: Omit<ComponentProps<typeof Dialog>, "closeLabel">,
+) {
   const { t } = useI18n();
-  useEffect(() => {
-    const dialog = ref.current;
-    const opener = document.activeElement;
-    dialog?.showModal();
-    return () => {
-      dialog?.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
-  useEffect(() => {
-    if (focusKey) heading.current?.focus({ preventScroll: true });
-  }, [focusKey]);
-  return (
-    <dialog
-      className="finance-dialog"
-      ref={ref}
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!closeDisabled) onClose();
-      }}
-    >
-      <h2 id={titleId} tabIndex={-1} ref={heading}>
-        {title}
-      </h2>
-      {children}
-      <Button variant="secondary" onClick={onClose} disabled={closeDisabled}>
-        {t.close}
-      </Button>
-    </dialog>
-  );
+  return <Dialog {...props} closeLabel={t.close} />;
 }

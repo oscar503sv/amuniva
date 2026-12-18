@@ -117,6 +117,7 @@ export function BudgetDialog({
               <label>
                 {t.category}
                 <select
+                  className="ui-control"
                   required
                   value={categoryId}
                   disabled={pending}
@@ -136,7 +137,11 @@ export function BudgetDialog({
                   ))}
                 </select>
                 {categoryError && (
-                  <span id={categoryErrorId} role="alert">
+                  <span
+                    className="ui-field__error"
+                    id={categoryErrorId}
+                    role="alert"
+                  >
                     {t.budgetInvalidCategory}
                   </span>
                 )}
@@ -168,7 +173,12 @@ export function BudgetDialog({
         </Alert>
         {retryNotice}
         <div className="budget-actions">
-          <Button type="submit" busy={pending} disabled={blocked}>
+          <Button
+            type="submit"
+            variant={confirm ? "danger" : "primary"}
+            busy={pending}
+            disabled={blocked}
+          >
             {confirm ? t[title] : t.save}
           </Button>
           {edit.kind === "limit" && edit.amount !== null && (

@@ -616,6 +616,9 @@ it("shows the current budget on the overview", async () => {
     await screen.findByRole("link", { name: "View budget" }),
   ).toHaveAttribute("href", "/app/budgets");
   expect(await screen.findByText("$68.25")).toBeVisible();
+  expect(
+    screen.getByRole("progressbar", { name: "Monthly spending" }),
+  ).toHaveAttribute("value", "100");
 });
 
 it("uses the overview's own empty-budget text", async () => {

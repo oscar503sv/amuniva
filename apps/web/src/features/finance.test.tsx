@@ -696,3 +696,18 @@ it("keeps the edit retry wait and opens the existing reversal confirmation", asy
   expect(screen.getByRole("button", { name: "Confirm" })).toBeVisible();
   expect(post).not.toHaveBeenCalled();
 });
+
+it("dismisses only the movement editor on Escape and returns to its opener", async () => {
+  show("/app/activity");
+  fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
+  const edit = await screen.findByRole("button", { name: "Edit" });
+  edit.focus();
+  fireEvent.click(edit);
+  const editor = screen.getByRole("dialog", { name: "Edit" });
+  fireEvent(editor, new Event("cancel", { cancelable: true }));
+  expect(editor).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("dialog", { name: "Transaction details" }),
+  ).toBeVisible();
+  expect(edit).toHaveFocus();
+});

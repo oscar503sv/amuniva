@@ -25,7 +25,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Alert, AppShell, Button, Card, Skeleton } from "@amuniva/ui";
+import { Alert, AppShell, Button, Card, Icon, LoadingState } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage, Brand, LanguageControl, PublicLayout } from "./auth";
 import { MovementFormPage } from "./features/movement-form/MovementFormPage";
@@ -280,11 +280,7 @@ function ProfilePending() {
   const { t } = useI18n();
   return (
     <PublicLayout>
-      <div role="status" className="loading-card">
-        <p>{t.loading}</p>
-        <Skeleton />
-        <Skeleton />
-      </div>
+      <LoadingState label={t.loading} />
     </PublicLayout>
   );
 }
@@ -384,7 +380,7 @@ function ProfilePage() {
               activeOptions={{ exact: true }}
               className="home-link"
             >
-              <span aria-hidden="true" className="home-icon" />
+              <Icon name="home" />
               {t.home}
             </Link>
             <Link
@@ -393,6 +389,7 @@ function ProfilePage() {
               activeOptions={{ includeSearch: false }}
               className="home-link"
             >
+              <Icon name="wallet" />
               {t.accounts}
             </Link>
             <Link
@@ -401,12 +398,18 @@ function ProfilePage() {
               activeOptions={{ includeSearch: false }}
               className="home-link"
             >
+              <Icon name="activity" />
               {t.activity}
             </Link>
             <Link to="/app/budgets" className="home-link">
+              <Icon name="budget" />
               {t.budgets}
             </Link>
-            <Link to="/app/movements/new" className="home-link">
+            <Link
+              to="/app/movements/new"
+              className="home-link new-movement-link"
+            >
+              <Icon name="plus" />
               {t.newMovement}
             </Link>
           </>
@@ -418,12 +421,14 @@ function ProfilePage() {
               disabled={busy || localeUpdate.isPending || localeWait.blocked}
             />
             <Button
-              variant="secondary"
+              variant="quiet"
+              icon="logout"
+              aria-label={t.logout}
               busy={busy}
               disabled={localeUpdate.isPending || logoutWait.blocked}
               onClick={() => void logout()}
             >
-              {t.logout}
+              <span className="logout-label">{t.logout}</span>
             </Button>
           </div>
         }
@@ -464,14 +469,18 @@ function Dashboard() {
           <Overview timeZone={profile.timeZone} />
         </Card>
         <Card className="profile-card">
-          <h2>{t.profile}</h2>
+          <h2>
+            <Icon name="profile" />
+            {t.profile}
+          </h2>
           {profile.displayName && (
             <p>
               <strong>{profile.displayName}</strong>
             </p>
           )}
           <p>{profile.email}</p>
-          <p className="email-status">
+          <p className="email-status" data-verified={profile.emailVerified}>
+            <Icon name={profile.emailVerified ? "check" : "mail"} />
             {profile.emailVerified ? t.verifiedEmail : t.pendingEmail}
           </p>
           <dl>

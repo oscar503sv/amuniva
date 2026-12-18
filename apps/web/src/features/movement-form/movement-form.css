@@ -1,156 +1,72 @@
 .movement-page {
-  max-inline-size: 40rem;
+  max-inline-size: 48rem;
   margin-inline: auto;
 }
 .movement-page > h1 {
-  margin-block: var(--space-lg) var(--space-md);
+  margin-block-end: var(--space-sm);
 }
-.movement-card {
+.movement-form,
+.movement-fieldset,
+.movement-type-fields {
   display: grid;
+  align-items: start;
   gap: var(--space-xl);
-  margin-block-start: var(--space-lg);
-  box-shadow: var(--elevation-raised);
-}
-.movement-form {
-  display: grid;
-  gap: var(--space-lg);
   min-inline-size: 0;
 }
 .movement-fieldset {
-  display: grid;
-  gap: var(--space-xl);
-  min-inline-size: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
-.movement-type {
-  display: grid;
-  gap: var(--space-sm);
+.movement-type,
+.movement-type-fields,
+.movement-fieldset > .ui-field:last-child {
+  grid-column: 1 / -1;
 }
-.movement-segmented {
+.movement-type .ui-segmented {
   display: grid;
+  grid-auto-flow: row;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-xs);
-  padding: var(--space-xs);
   border-radius: var(--radius-control);
-  background: var(--color-sage);
+  background: var(--color-ivory);
 }
-.movement-segmented__option {
-  position: relative;
-  display: block;
-  min-block-size: 2.75rem;
-  cursor: pointer;
-}
-.movement-segmented__option input {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  margin: 0;
-  opacity: 0;
-}
-.movement-segmented__option span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  block-size: 100%;
+.movement-type .ui-segmented__option {
   min-block-size: 2.75rem;
   padding: var(--space-sm);
-  border-radius: calc(var(--radius-control) - 0.25rem);
-  color: var(--color-ink);
-  font-size: var(--font-caption);
-  font-weight: 750;
-  line-height: 1.2;
-  text-align: center;
+  border-radius: var(--space-sm);
 }
-.movement-segmented__option input:checked + span {
+.movement-type
+  .ui-segmented__input:enabled:hover:not(:checked)
+  + .ui-segmented__thumb {
   background: var(--color-surface);
-  box-shadow: var(--elevation-low);
-}
-.movement-segmented__option input:focus-visible + span {
-  outline: 2px solid var(--color-green);
-  outline-offset: 2px;
-  animation: movement-focus-in var(--motion-fast) var(--motion-enter);
-}
-.movement-segmented__option input:disabled + span {
-  opacity: 0.65;
 }
 .movement-type-fields {
-  display: grid;
-  gap: var(--space-xl);
-  animation: movement-fields-in var(--motion-normal) var(--motion-enter);
+  gap: var(--space-lg);
 }
-.movement-field {
-  display: grid;
-  gap: var(--space-sm);
-  min-inline-size: 0;
-}
-.movement-field label {
-  font-size: var(--font-caption);
-  font-weight: 700;
-}
-.movement-field select,
-.movement-field input,
-.movement-field textarea {
-  inline-size: 100%;
-  min-block-size: 3rem;
-  padding: var(--space-sm) var(--space-md);
-  color: var(--color-ink);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-}
-.movement-field textarea {
+.movement-fieldset textarea {
   min-block-size: 5rem;
   resize: vertical;
 }
-.movement-field select:focus-visible,
-.movement-field input:focus-visible,
-.movement-field textarea:focus-visible {
-  outline: 2px solid var(--color-green);
-  outline-offset: 2px;
-}
-.movement-field [aria-invalid="true"] {
-  border-color: var(--color-danger);
-}
-.movement-field__hint {
-  font-size: var(--font-caption);
-  color: var(--color-muted);
-}
-.movement-field__error-slot {
-  min-block-size: 0;
-}
-.movement-field__error {
-  display: inline-block;
-  font-size: var(--font-caption);
-  color: var(--color-danger);
-  animation: movement-error-in var(--motion-normal) var(--motion-enter);
+.movement-fieldset input[inputmode="decimal"] {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .movement-amount-preview {
   justify-self: start;
   padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: var(--color-sage);
   color: var(--color-ink);
   font-size: var(--font-caption);
   font-weight: 700;
-  animation: movement-error-in var(--motion-normal) var(--motion-enter);
+}
+.movement-error-summary:not(:has(.ui-alert)) {
+  position: absolute;
 }
 .movement-actions {
-  position: sticky;
-  z-index: 1;
-  inset-block-end: calc(4.25rem + env(safe-area-inset-bottom));
   display: grid;
-  gap: var(--space-sm);
-  padding-block: var(--space-sm);
-  background: var(--color-surface);
-}
-.movement-submit {
-  inline-size: 100%;
-  min-inline-size: 12rem;
-}
-.movement-success {
-  gap: var(--space-xl);
+  border-block-start: 1px solid var(--color-divider);
+  padding-block-start: var(--space-lg);
 }
 .movement-success-actions,
 .movement-data-actions {
@@ -159,64 +75,21 @@
   gap: var(--space-sm);
   margin-block-start: var(--space-lg);
 }
-.movement-success-actions .ui-button,
-.movement-data-actions .ui-button {
-  flex: 1 1 10rem;
-}
-.movement-loading {
-  display: grid;
-  gap: var(--space-lg);
-  margin-block-start: var(--space-xl);
-}
-
-@media (min-width: 30rem) {
-  .movement-segmented {
+@container (min-width: 34rem) {
+  .movement-fieldset,
+  .movement-type-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .movement-type .ui-segmented {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-}
-
-@media (min-width: 52rem) {
-  .movement-page {
-    margin-block-start: var(--space-xl);
-  }
-  .movement-actions {
-    position: static;
-    display: flex;
-    justify-content: flex-end;
-    padding-block: 0;
-  }
   .movement-submit {
-    inline-size: auto;
-  }
-  .movement-success-actions .ui-button,
-  .movement-data-actions .ui-button {
-    flex: 0 0 auto;
+    justify-self: end;
   }
 }
-
-@keyframes movement-fields-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--motion-distance));
-  }
-}
-@keyframes movement-error-in {
-  from {
-    opacity: 0;
-    transform: translateY(-0.125rem);
-  }
-}
-@keyframes movement-focus-in {
-  from {
-    opacity: 0.85;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: no-preference) {
   .movement-type-fields,
-  .movement-field__error,
-  .movement-amount-preview,
-  .movement-segmented__option input:focus-visible + span {
-    animation: none;
+  .movement-amount-preview {
+    animation: ui-enter var(--motion-normal) var(--motion-enter);
   }
 }

@@ -3,7 +3,10 @@ import {
   AppShell,
   Button,
   Card,
+  Dialog,
+  EmptyState,
   Field,
+  LoadingState,
   PasswordField,
   SegmentedControl,
   Skeleton,
@@ -147,4 +150,117 @@ it("renders a segmented radiogroup with native radio semantics", () => {
   );
   expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
   expect(screen.getByRole("radio", { name: "Español" })).toBeDisabled();
+});
+
+it("keeps segmented choices named, described and selectable without inline styles", () => {
+  const onChange = vi.fn();
+  const { container } = render(
+    <>
+      <SegmentedControl
+        name="kind"
+        label="Tipo"
+        value="a"
+        errorId="kind-error"
+        options={["a", "b", "c", "d"].map((value) => ({ value, label: value }))}
+        onChange={onChange}
+      />
+      <p id="kind-error">Elige un tipo</p>
+    </>,
+  );
+  expect(screen.getByRole("radiogroup")).toHaveAccessibleDescription(
+    "Elige un tipo",
+  );
+  const choice = screen.getByRole("radio", { name: "d" });
+  expect(choice).toHaveAttribute("name", "kind");
+  fireEvent.click(choice);
+  expect(onChange).toHaveBeenCalledWith("d");
+  expect(container.querySelector("style, [style]")).toBeNull();
+});
+
+it("keeps icons decorative and the password toggle disabled with its field", () => {
+  const { container } = render(
+    <>
+      <PasswordField
+        label="Clave"
+        disabled
+        showPasswordLabel="Mostrar"
+        hidePasswordLabel="Ocultar"
+      />
+      <EmptyState icon="wallet">
+        <p>Sin cuentas</p>
+      </EmptyState>
+      <Button icon="plus">Crear cuenta</Button>
+      <Alert tone="success">Guardada</Alert>
+    </>,
+  );
+  expect(screen.getByRole("button", { name: "Mostrar" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Crear cuenta" })).toBeEnabled();
+  expect(screen.getByText("Sin cuentas")).toBeVisible();
+  expect(screen.getByText("Guardada").parentElement).toHaveAttribute(
+    "aria-live",
+    "polite",
+  );
+  expect(container.querySelector("svg:not([aria-hidden=true])")).toBeNull();
+});
+
+it("names modal dialogs and respects pending close guards for both close paths", () => {
+  // JSDOM lacks the native modal methods. Keep focus and cancel events real.
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+  const close = vi.fn();
+  const modal = (pending: boolean) => (
+    <Dialog
+      title="Asignar"
+      closeLabel="Cerrar"
+      onClose={close}
+      closeDisabled={pending}
+      focusKey="assign"
+    >
+      <p>Detalle</p>
+    </Dialog>
+  );
+  const { rerender } = render(modal(true));
+  const dialog = screen.getByRole("dialog", { name: "Asignar" });
+  expect(screen.getByRole("heading")).toHaveFocus();
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(screen.getByRole("button", { name: "Cerrar" })).toBeDisabled();
+  expect(close).not.toHaveBeenCalled();
+  rerender(modal(false));
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(close).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+  expect(close).toHaveBeenCalledTimes(2);
+});
+
+it("announces loading outside the inert skeletons", () => {
+  const { container } = render(<LoadingState label="Cargando…" />);
+  const status = screen.getByRole("status");
+  expect(status).toHaveTextContent("Cargando…");
+  expect(status.closest("[aria-busy=true], [inert]")).toBeNull();
+  expect(
+    container.querySelectorAll("[aria-busy=true][aria-hidden=true][inert]"),
+  ).toHaveLength(2);
+});
+
+it("describes errors only while they apply", () => {
+  const { rerender } = render(
+    <Field label="Nombre" required error="Completa este campo" />,
+  );
+  const input = screen.getByLabelText("Nombre");
+  expect(input).toHaveAccessibleDescription("Completa este campo");
+  rerender(<Field label="Nombre" required />);
+  expect(input).toHaveAttribute("aria-invalid", "false");
+  expect(input).not.toHaveAttribute("aria-describedby");
 });

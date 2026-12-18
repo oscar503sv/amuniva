@@ -1,0 +1,46 @@
+// Decorative line icons. The containing control or adjacent text supplies the name.
+const paths = {
+  home: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
+  wallet:
+    "M20 9V7H5a2 2 0 0 1-.5-4H17v4M3 5v13a2 2 0 0 0 2 2h15v-5m1-5h-5a2.5 2.5 0 0 0 0 5h5zM16 12.5h.1",
+  card: "M5 5h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M7 15h3",
+  activity: "M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12",
+  budget: "M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8Z",
+  plus: "M5 12h14M12 5v14",
+  profile: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0",
+  logout: "M10 4H5q-2 0-2 2v12q0 2 2 2h5M9 12h12m-5-5 5 5-5 5",
+  next: "m9 5 7 7-7 7",
+  previous: "m15 5-7 7 7 7",
+  arrow: "M4 12h16m-6-6 6 6-6 6",
+  income: "M18 6 6 18m0-10v10h10",
+  expense: "M6 18 18 6M8 6h10v10",
+  transfer: "M3 8h18l-5-5M21 16H3l5 5",
+  reverse: "M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3",
+  check: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM7 12l3 3 7-7",
+  alert: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 7v6m0 4v-.3",
+  mail: "M5 5h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM4 7l8 6 8-6",
+  lock: "M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",
+  eye: "M2 12Q12-2 22 12 12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
+  eyeOff: "M3 3l18 18M10 5q7-1 12 7l-3 4M6 7l-4 5q6 9 14 6m-7-8a3 3 0 0 0 4 5",
+} as const;
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name }: { name: IconName }) {
+  return (
+    <svg
+      className="ui-icon"
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
