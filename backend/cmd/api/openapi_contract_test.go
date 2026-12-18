@@ -29,8 +29,27 @@ func (r *recordingRouter) HandleFunc(pattern string, handler func(http.ResponseW
 }
 
 func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
+	cfg := config.API{
+		Addr:                     "127.0.0.1:8080",
+		AllowedOrigin:            "https://app.amuniva.test",
+		ReadHeaderTimeout:        5 * time.Second,
+		ReadTimeout:              15 * time.Second,
+		WriteTimeout:             30 * time.Second,
+		IdleTimeout:              60 * time.Second,
+		ShutdownTimeout:          10 * time.Second,
+		DBConnectTimeout:         5 * time.Second,
+		ReadyTimeout:             time.Second,
+		RegisterMinDuration:      250 * time.Millisecond,
+		RegisterGlobalLimit:      100,
+		PasswordResetGlobalLimit: 100,
+		MaxBodyBytes:             1 << 20,
+	}
 	mux := &recordingRouter{ServeMux: http.NewServeMux()}
-	registerRoutes(mux, config.API{}, slog.New(slog.DiscardHandler), &fakePool{}, time.Now)
+	registerRoutes(mux, cfg, slog.New(slog.DiscardHandler), &fakePool{}, time.Now)
+
+	for _, pattern := range mux.patterns {
+		requireNoTailWildcard(t, "registered route", pattern)
+	}
 
 	specRoutes := readOpenAPIRoutes(t)
 	actual := slices.Clone(mux.patterns)
@@ -50,6 +69,49 @@ func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
 			}
 		}
 		t.Fatalf("api/openapi.yaml is out of sync with registered routes\nregistered but missing in spec: %v\ndocumented but not registered: %v", missing, extra)
+	}
+}
+
+// requireNoTailWildcard keeps the contract limited to named single-segment
+// wildcards ({spaceId}, {accountId}, ...). Catch-all patterns ({x...}) and
+// end-of-path anchors ({$}) cannot be expressed portably in OpenAPI path items.
+func requireNoTailWildcard(t *testing.T, source, pattern string) {
+	t.Helper()
+	if segment, found := tailWildcard(pattern); found {
+		t.Fatalf("%s %q uses a tail wildcard (%s); only named single-segment wildcards like {id} are allowed", source, pattern, segment)
+	}
+}
+
+func tailWildcard(pattern string) (string, bool) {
+	for _, segment := range strings.Split(pattern, "/") {
+		if !strings.HasPrefix(segment, "{") || !strings.HasSuffix(segment, "}") {
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(segment, "{"), "}")
+		if name == "$" || strings.HasSuffix(name, "...") {
+			return segment, true
+		}
+	}
+	return "", false
+}
+
+func TestTailWildcardRejectsCatchAllAndAnchor(t *testing.T) {
+	for _, pattern := range []string{
+		"GET /api/v1/files/{path...}",
+		"GET /api/v1/files/{$}",
+		"/api/v1/files/{path...}",
+		"/api/v1/files/{$}",
+	} {
+		if segment, found := tailWildcard(pattern); !found {
+			t.Errorf("pattern %q was not rejected", pattern)
+		} else if segment == "" {
+			t.Errorf("pattern %q produced an empty wildcard segment", pattern)
+		}
+	}
+	for _, pattern := range []string{"GET /api/v1/spaces/{spaceId}", "/api/v1/spaces/{spaceId}/accounts/{accountId}"} {
+		if _, found := tailWildcard(pattern); found {
+			t.Errorf("valid pattern %q was rejected", pattern)
+		}
 	}
 }
 
@@ -75,6 +137,7 @@ func readOpenAPIRoutes(t *testing.T) []string {
 	operationIds := map[string]string{}
 	var routes []string
 	for path, node := range document.Paths {
+		requireNoTailWildcard(t, "OpenAPI path", path)
 		if !strings.HasPrefix(path, "/") || node.Kind != yaml.MappingNode {
 			t.Fatalf("invalid path item %q", path)
 		}

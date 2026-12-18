@@ -125,6 +125,10 @@ func newServerWithMovementClock(cfg config.API, logger *slog.Logger, pool databa
 	}
 }
 
+// registerRoutes is the single place where HTTP routes are mounted. Every route
+// must be registered through the httpx.Router received here (no type assertion
+// to *http.ServeMux and no route conditioned on config), so contract tests see
+// the exact same patterns as the running server.
 func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool databasePool, now func() time.Time) {
 	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)

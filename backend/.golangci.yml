@@ -76,6 +76,15 @@ linters:
           deny:
             - pkg: github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen
               desc: "dbgen solo se importa desde internal/infra/db/** o internal/<modulo>/internal/** (ADR-028)"
+        # yaml.v3 solo se usa para parsear el contrato OpenAPI en pruebas.
+        yaml-only-in-tests:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/*_test.go"
+          deny:
+            - pkg: gopkg.in/yaml.v3
+              desc: "gopkg.in/yaml.v3 solo se importa desde archivos *_test.go para la prueba de contrato (AMU-107)"
 formatters:
   enable:
     - gofmt
