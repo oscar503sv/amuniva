@@ -27,24 +27,7 @@ type handlers struct {
 
 func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
 	h := handlers{service: service, logger: logger}
-	wrap := func(fn func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace) error, write bool) http.Handler {
-		var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
-			if !ok || !space.IsPersonalOwner() {
-				h.writeError(w, r, spaces.ErrSpaceNotFound)
-				return
-			}
-			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			defer cancel()
-			if err := fn(w, r.WithContext(ctx), space); err != nil {
-				h.writeError(w, r, err)
-			}
-		})
-		if write {
-			handler = httpx.RequireSameOrigin(origin, handler)
-		}
-		return identityhttp.RequireSession(sessions, logger, spaceshttp.RequireSpace(authorizer, logger)(handler))
-	}
+	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError)
 	item := path + "/{budgetId}"
 	allocation := item + "/allocations/{categoryId}"
 	mux.Handle("GET "+path, wrap(h.list, false))
@@ -55,6 +38,30 @@ func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp
 	mux.Handle("PUT "+allocation, wrap(h.putAllocation, true))
 	mux.Handle("DELETE "+allocation, wrap(h.deleteAllocation, true))
 }
+
+func ownerHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string,
+	writeError func(http.ResponseWriter, *http.Request, error)) func(ownerHandler, bool) http.Handler {
+	return func(fn ownerHandler, write bool) http.Handler {
+		var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
+			if !ok || !space.IsPersonalOwner() {
+				writeError(w, r, spaces.ErrSpaceNotFound)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			if err := fn(w, r.WithContext(ctx), space); err != nil {
+				writeError(w, r, err)
+			}
+		})
+		if write {
+			handler = httpx.RequireSameOrigin(origin, handler)
+		}
+		return identityhttp.RequireSession(sessions, logger, spaceshttp.RequireSpace(authorizer, logger)(handler))
+	}
+}
+
+type ownerHandler func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace) error
 
 func (h handlers) list(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
 	query, err := url.ParseQuery(r.URL.RawQuery)
