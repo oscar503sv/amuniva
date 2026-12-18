@@ -100,6 +100,7 @@ La reversión bloquea el asiento original, construye sus partidas invertidas en 
 | AM115 | Descripción superior a 500 caracteres |
 | AM116 | La cuenta financiera o contable se creó en otra transacción, o la cuenta contable ya tiene partidas |
 | AM117 | El asiento dejaría una cuenta CASH con saldo negativo |
+| AM118 | La cuenta tiene movimientos, está archivada o el saldo inicial coincide con el solicitado |
 | AM002 | Mutación de una fila inmutable, truncado o inserción tardía |
 | AM003 | Finalización parcial o modificación de una referencia idempotente ya completada |
 
@@ -112,6 +113,12 @@ El titular declara el saldo al crear la cuenta. Un importe no negativo represent
 Se bloquea la membresía de titular activa y se confirma en una sola transacción la reserva, las cuentas, el detalle opcional, la apertura y el hecho auditado. El alta no produce un evento de outbox. En un replay, la referencia se consulta en el espacio autorizado y se reconstruye el 201 con los valores de creación confirmados por el hash y la fecha de la cuenta.
 
 Los triggers de inserción registran en ambas cuentas el identificador `xid8` de la transacción principal. La apertura exige que ambas marcas correspondan a la transacción actual. Los savepoints comparten esa marca y las ediciones posteriores la conservan. Las cuentas anteriores a la migración carecen de marca y quedan fuera de esta ruta de apertura.
+
+### Corrección del saldo inicial (AMUNI-135)
+
+`correct_financial_account_opening` revalida la membresía de titular activa y toma `FOR NO KEY UPDATE` sobre la cuenta financiera bajo `READ COMMITTED`. Las fachadas de alta y reversión de movimientos toman `FOR SHARE` en esa misma fila antes de contabilizar. Tras obtener el bloqueo, la fachada consulta el historial visible en ambos roles de la cuenta. Rechaza con `AM118` las cuentas archivadas, con cualquier movimiento o cuyo importe vigente coincide con el solicitado.
+
+La apertura vigente es la partida de la cuenta en un asiento `OPENING` sin una reversión que lo referencie. Su contraasiento invierte débitos y créditos y mantiene la fecha efectiva de la apertura. La apertura de reemplazo mantiene esa fecha cuando hay una apertura vigente y usa la fecha actual de PostgreSQL cuando se parte de cero. Se aplican los controles existentes de saldo materializado y efectivo. Las correcciones de apertura no aparecen en el historial visible ni afectan al consumo.
 
 ### Ingresos y gastos personales (AMU-026, AMU-030)
 

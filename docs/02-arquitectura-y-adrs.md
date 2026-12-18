@@ -178,6 +178,16 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 - La eliminación borra el presupuesto y sus asignaciones. Los cambios efectivos se auditan en la transacción con los identificadores del presupuesto, espacio, actor y solicitud. La creación reserva su clave idempotente en la misma transacción. Una repetición devuelve los metadatos vigentes del mismo presupuesto y, tras eliminarlo, devuelve 404 durante la vigencia de la clave.
 - La migración 00019 permite Down en bases vacías de desarrollo y CI. Si existe un presupuesto o quedan eventos de auditoría presupuestaria, el Down falla atómicamente. En un despliegue se revierte el código y se conserva el esquema. Cualquier corrección de esquema se aplica con una migración hacia adelante. Para recuperar datos se usa un respaldo verificado en una instancia aislada.
 
+## ADR-035 — Corrección del saldo inicial (AMUNI-135)
+
+**Estado:** Propuesto.
+
+- El titular activo del espacio personal puede corregir el saldo inicial de una cuenta activa hasta que tenga un movimiento visible, incluso si ese movimiento se revierte. La búsqueda incluye ambos lados de transferencias y pagos de tarjeta.
+- La corrección usa un POST contable dedicado con idempotencia. El PATCH de cuenta conserva su función de editar metadatos. El replay devuelve la cuenta actual y no añade otro asiento ni evento. El hash incluye espacio, cuenta e importe normalizado.
+- Una fachada SQL bloquea la cuenta financiera, comprueba su historial y revierte la apertura vigente con una referencia al asiento original. Para un valor positivo contabiliza una apertura frente a `OPENING_EQUITY`; al corregir a cero solo escribe la reversión. Una apertura desde cero crea directamente el nuevo asiento.
+- Se descartaron mutar el asiento original y archivar o recrear la cuenta porque perderían la trazabilidad del saldo o la continuidad del recurso. Se eligió una reversión enlazada en lugar de un ajuste por diferencia para identificar la apertura vigente y conservar la historia completa.
+- La reversión, la nueva apertura si corresponde, la auditoría con ambos importes y la referencia idempotente confirman juntas. Los importes se guardan en columnas restringidas a esa acción de auditoría y se excluyen de logs. El Down de 00021 se detiene de forma atómica si existen correcciones auditadas.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |

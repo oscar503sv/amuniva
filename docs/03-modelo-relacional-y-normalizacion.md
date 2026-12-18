@@ -30,7 +30,7 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `mfa_totp_factors` | bigint | secreto **cifrado** en aplicación (AES-GCM, `key_id` para rotación), `last_used_step` contra reutilización; códigos de recuperación en tabla aparte, hasheados y de un solo uso |
 | `mfa_recovery_codes` | bigint | `code_hash bytea UNIQUE` de 32 bytes, `used_at` para registrar el consumo |
 | `auth_events` | bigint | append-only: login, fallo, cambio de contraseña, revocación, MFA; sin contraseñas ni tokens |
-| `audit_events` | bigint | append-only: actor, acción tipada (`PROFILE_*`), recurso `USER` y `request_id`; sin valores anteriores/nuevos, payloads, IP ni user agent; `space_id` opcional |
+| `audit_events` | bigint | append-only: actor, acción tipada, recurso, `request_id` y `space_id` opcional. La corrección de apertura incluye dos importes en unidades menores |
 | `spaces` | uuidv7 | `kind` PERSONAL/HOUSEHOLD, `currency_code` FK; `UNIQUE (id, kind, currency_code)` para FKs con discriminador; `kind` y `currency_code` inmutables |
 | `households` | space_id | `space_kind = 'HOUSEHOLD'` + FK `(space_id, space_kind) → spaces(id, kind)` (sin trigger) |
 | `space_memberships` | bigint | `UNIQUE(space_id,user_id)`; estados ACTIVE/LEFT/REMOVED (sin INVITED: eso vive en invitaciones); CHECK de coherencia entre estado y `left_at`; al volver a un hogar se reactiva la fila y el historial queda en `space_membership_events` |
@@ -335,3 +335,9 @@ Detener y drenar el registro de la versión anterior antes de aplicar 00014. Rea
 `FINANCIAL_TRANSACTION`. Se conservan los permisos y las fachadas de contabilización.
 El `Down` restaura los CHECK previos y falla atómicamente si ya existen eventos nuevos.
 Para una base con esos eventos, aplicar una migración correctiva hacia adelante.
+
+## Migración 00021 — Corrección del saldo inicial (AMUNI-135)
+
+`00021_opening_balance_correction.sql` añade la acción `FINANCIAL_ACCOUNT_OPENING_BALANCE_CORRECTED` a `audit_events` y dos columnas `bigint` para el importe anterior y el nuevo en unidades menores. El CHECK exige ambos importes distintos y dentro del rango para esa acción y exige `NULL` en las dos columnas para el resto. La fachada `correct_financial_account_opening` es `SECURITY DEFINER`, fija `search_path` y concede `EXECUTE` a `app_runtime`. El runtime escribe los importes auditados únicamente a través de la fachada.
+
+En desarrollo y CI, el Down restaura el catálogo y elimina la función y las columnas. Si existen correcciones, el CHECK anterior falla y revierte el Down completo. En un entorno con correcciones se aplica una migración hacia adelante para preservar las partidas y su auditoría.
