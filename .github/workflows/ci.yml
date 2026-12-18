@@ -98,4 +98,29 @@ jobs:
       - name: Logs de postgres_test sin contraseñas
         run: task db:check-logs-test
 
-  # El typecheck, lint y tests del frontend se añaden a este workflow con AMU-002.
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configurar Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Instalar pnpm
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck, lint, pruebas y compilación
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+          pnpm build

@@ -1,0 +1,47 @@
+:root {
+  --color-green: #275e4c;
+  --color-sage: #a7ccb1;
+  --color-ivory: #f6f3ea;
+  --color-peach: #e8b6a0;
+  --color-ink: #233b32;
+  --color-surface: #fffdf8;
+  --color-muted: #52655a;
+  --color-border: #738578;
+  --color-border-subtle: #233b321a;
+  --color-divider: #233b3226;
+  --color-skeleton-highlight: #fffdf8aa;
+  --color-danger: #8b312b;
+  --font-family: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --font-caption: 0.875rem;
+  --font-body: 1rem;
+  --font-subtitle: 1.25rem;
+  --font-title: clamp(1.95rem, 4vw, 3rem);
+  --font-display: clamp(2.5rem, 6vw, 4.25rem);
+  --space-xs: 0.25rem;
+  --space-sm: 0.5rem;
+  --space-md: 0.75rem;
+  --space-lg: 1rem;
+  --space-xl: 1.5rem;
+  --space-section: 2rem;
+  --space-panel: clamp(1.5rem, 5vw, 3rem);
+  --radius-control: 0.75rem;
+  --radius-card: 1.5rem;
+  --radius-pill: 999px;
+  --elevation-low: 0 2px 5px #233b3210;
+  --elevation-raised: 0 12px 36px #233b3214;
+  --motion-fast: 120ms;
+  --motion-normal: 200ms;
+  --motion-slow: 320ms;
+  --motion-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-state: ease-in-out;
+  --motion-distance: 0.375rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-normal: 0ms;
+    --motion-slow: 0ms;
+    --motion-distance: 0rem;
+  }
+}

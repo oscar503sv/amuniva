@@ -52,10 +52,11 @@ backend/                          módulo Go único (go.mod)
   sqlc.yaml
 api/openapi.yaml                  contrato HTTP fuente de verdad
 apps/web                          React + Vite + TanStack Router/Query, TypeScript
-apps/console                      React + Vite + TanStack Router/Query, TypeScript
-packages/api-client               cliente TS generado desde api/openapi.yaml
+apps/console                      consola React + Vite + TanStack (pendiente)
+packages/api-client               cliente TS generado desde api/openapi.yaml (AMU-107)
 packages/ui                       sistema visual Amuniva
-packages/design-tokens            tokens visuales
+packages/design-tokens            tokens Soft Organic en CSS y TypeScript
+pnpm-workspace.yaml               incluye apps/* y packages/*
 infrastructure/docker             dockerfiles, compose, backup, runbooks
 ```
 

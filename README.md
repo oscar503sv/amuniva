@@ -1,12 +1,13 @@
 # Amuniva
 
-Amuniva es una aplicación de finanzas personales para uso individual y hogares compartidos. La privacidad es una propiedad del dominio: pertenecer a un hogar no da acceso a las cuentas personales de sus miembros. Este repositorio es un monorepositorio con backend Go y, más adelante, frontend React.
+Amuniva es una aplicación de finanzas personales para uso individual y hogares compartidos. La privacidad es una propiedad del dominio: pertenecer a un hogar no da acceso a las cuentas personales de sus miembros. Este repositorio es un monorepositorio con backend Go y frontend React.
 
 La especificación completa, las decisiones y el backlog están en [docs/README.md](docs/README.md).
 
 ## Requisitos
 
 - **Go 1.27.5** (`go version`), la misma versión fijada en `backend/go.mod`.
+- **Node.js 26.14.0** (fijado en `.nvmrc`) y **pnpm 12.26.0** (fijado en `package.json`).
 - **Docker** y **Docker Compose** para la API y PostgreSQL 19.
 - **Task 3.55.0** (`task --version`). Instalación:
   ```bash
@@ -43,27 +44,49 @@ task db:test-migrations   # up → down a 0 → up sobre postgres_test
 task test:db              # pruebas de integración con detector de carreras
 ```
 
+## Desarrollo web
+
+```bash
+task web:install
+task web:dev       # http://localhost:5173
+task web:check     # typecheck, lint y pruebas
+task web:build     # genera apps/web/dist/
+```
+
+Con la API de desarrollo escuchando en el puerto 8080, Vite reenvía
+`/api` a `http://127.0.0.1:8080` bajo el mismo origen. Abre
+`http://localhost:5173`, el origen de desarrollo esperado por la API.
+La SPA usa la cookie de sesión HttpOnly emitida por Go. Al cambiar de sesión,
+se cancelan las consultas en curso y se vacía toda la caché de TanStack Query
+para que no quede ningún dato del usuario anterior. Consulta los
+[tokens Soft Organic](packages/design-tokens/README.md) para la paleta y el movimiento.
+
+Las rutas de verificación y recuperación usan los enlaces con fragmento que
+emite la API. El servicio de correo y su worker deben estar operativos para
+recibirlos. Servir la SPA y sus rutas directas bajo el origen de producción
+queda pendiente de AMU-110.
+
 ## Árbol del repositorio
 
 ```text
-backend/                 módulo Go único (hoy: API, infraestructura DB, migraciones goose y consultas sqlc; worker pendiente)
+backend/                 módulo Go con API, worker, infraestructura DB, migraciones goose y consultas sqlc
 api/                     contrato HTTP; api/openapi.yaml aún no existe (ADR-019 propuesto)
 infrastructure/          Docker de PostgreSQL y scripts de entorno y migraciones
 docs/                    especificación, ADRs, backlog y operación
-apps/web/                pendiente (AMU-002): SPA React + Vite + TanStack
-apps/console/            pendiente (AMU-002): consola administrativa
-packages/api-client/     pendiente (AMU-002): cliente TypeScript generado desde api/openapi.yaml
-packages/ui/             pendiente (AMU-002): sistema visual
-packages/design-tokens/  pendiente (AMU-002): tokens visuales
-pnpm-workspace.yaml      pendiente (AMU-002): workspace pnpm del frontend
+apps/web/                SPA React + Vite + TanStack (AMU-002)
+apps/console/            consola administrativa pendiente
+packages/api-client/     pendiente (AMU-107): cliente TypeScript generado desde api/openapi.yaml
+packages/ui/             componentes accesibles del sistema visual
+packages/design-tokens/  tokens visuales en CSS y TypeScript
+pnpm-workspace.yaml      workspace pnpm para apps/* y packages/*
 Taskfile.yml             comandos del proyecto (task --list)
 Dockerfile               imágenes de API y migraciones
 compose.yaml             API, PostgreSQL 19 y perfiles de migración y pruebas
 compose.dev.yaml         publicación opcional de PostgreSQL en loopback
-.github/workflows/ci.yml CI: backend (gofmt, check, sqlc, govulncheck) y base de datos (DBT-001, integración)
+.github/workflows/ci.yml CI: backend, base de datos y frontend
 ```
 
-El frontend (`apps/web`, `apps/console`) y el workspace pnpm se crean con AMU-002. `api/openapi.yaml` también está pendiente; ninguna de esas rutas forma parte todavía del árbol.
+El workspace pnpm incluye `apps/*` y `packages/*`. AMU-107 incorpora `api/openapi.yaml` y su cliente generado.
 
 ## Flujo de trabajo
 

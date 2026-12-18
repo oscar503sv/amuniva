@@ -224,3 +224,25 @@ tasks:
         msg: "DB_MIGRATE_URL no apunta a loopback; las migraciones remotas se ejecutan como job explícito, no con task."
     cmds:
       - "{{.GO_TOOL}} goose -dir {{.MIGRATIONS_DIR}} down"
+
+  web:install:
+    desc: Instala las dependencias del workspace web según el lockfile
+    cmds:
+      - pnpm install --frozen-lockfile
+
+  web:dev:
+    desc: Inicia la SPA en localhost:5173 con proxy hacia la API local
+    cmds:
+      - pnpm dev
+
+  web:build:
+    desc: Compila la SPA para distribución
+    cmds:
+      - pnpm build
+
+  web:check:
+    desc: Ejecuta typecheck, lint y pruebas del frontend
+    cmds:
+      - pnpm typecheck
+      - pnpm lint
+      - pnpm test

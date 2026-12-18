@@ -1,0 +1,139 @@
+const es = {
+  brand: "Amuniva",
+  language: "Idioma",
+  spanish: "Español",
+  english: "English",
+  tagline: "Tu dinero, tu camino.",
+  intro:
+    "Organiza tus finanzas personales y toma decisiones con claridad, a tu ritmo.",
+  login: "Iniciar sesión",
+  loginIntro: "Accede a tu espacio personal.",
+  register: "Crear cuenta",
+  registerIntro: "Empieza a organizar tus finanzas en tu propio espacio.",
+  email: "Correo electrónico",
+  password: "Contraseña",
+  passwordHint:
+    "Usa entre 12 y 128 caracteres. Algunas letras y símbolos ocupan más de un byte.",
+  forgot: "Olvidé mi contraseña",
+  forgotTitle: "Recuperar contraseña",
+  forgotIntro:
+    "Te enviaremos un enlace para elegir una contraseña nueva si existe una cuenta asociada.",
+  sendLink: "Enviar enlace",
+  recoverySent:
+    "Si el correo está asociado a una cuenta activa, recibirás un enlace para restablecer la contraseña.",
+  registered:
+    "Si el registro está disponible para este correo, recibirás un enlace de verificación.",
+  backLogin: "Volver a iniciar sesión",
+  verify: "Verificar correo",
+  verifyIntro: "Confirma tu correo electrónico para completar el registro.",
+  verified: "Tu correo se verificó correctamente.",
+  resendVerification: "Reenviar enlace de verificación",
+  verificationResent:
+    "Si tu correo sigue pendiente de verificación, recibirás un enlace nuevo.",
+  reset: "Cambiar contraseña",
+  resetIntro: "Elige una contraseña nueva para volver a acceder a tu cuenta.",
+  newPassword: "Nueva contraseña",
+  resetDone:
+    "Tu contraseña se actualizó. Puedes iniciar sesión con la nueva contraseña.",
+  invalidLink: "Este enlace es inválido o ya venció.",
+  invalidCredentials: "Revisa el correo y la contraseña e inténtalo de nuevo.",
+  invalidEmail: "Introduce un correo electrónico válido.",
+  invalidPassword:
+    "Revisa la longitud de la contraseña. Algunas letras y símbolos ocupan más espacio.",
+  required: "Completa este campo.",
+  invalidInput: "Revisa los campos e inténtalo de nuevo.",
+  genericError: "No pudimos completar la solicitud. Inténtalo de nuevo.",
+  rateLimited:
+    "Hay demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
+  unavailable:
+    "El servicio no está disponible en este momento. Inténtalo de nuevo.",
+  logout: "Cerrar sesión",
+  home: "Inicio",
+  navigation: "Navegación principal",
+  skip: "Ir al contenido",
+  personal: "Mi espacio personal",
+  overview: "Resumen",
+  overviewIntro: "Tu actividad financiera aparecerá aquí.",
+  profile: "Tu perfil",
+  verifiedEmail: "Correo verificado",
+  pendingEmail: "Correo pendiente de verificación",
+  timeZone: "Zona horaria",
+  loading: "Cargando…",
+  sending: "Enviando…",
+  retry: "Reintentar",
+  notFound: "Página no encontrada",
+  notFoundIntro: "Comprueba la dirección o vuelve al inicio.",
+};
+
+const en: Record<keyof typeof es, string> = {
+  brand: "Amuniva",
+  language: "Language",
+  spanish: "Español",
+  english: "English",
+  tagline: "Your money, your way.",
+  intro:
+    "Organize your personal finances and make decisions with clarity, at your own pace.",
+  login: "Sign in",
+  loginIntro: "Access your personal space.",
+  register: "Create account",
+  registerIntro: "Start organizing your finances in a space of your own.",
+  email: "Email address",
+  password: "Password",
+  passwordHint:
+    "Use 12 to 128 characters. Some letters and symbols take up more than one byte.",
+  forgot: "Forgot my password",
+  forgotTitle: "Recover password",
+  forgotIntro:
+    "We’ll send you a link to choose a new password if there’s an account associated with your email.",
+  sendLink: "Send link",
+  recoverySent:
+    "If the email belongs to an active account, you’ll receive a password reset link.",
+  registered:
+    "If this email is eligible for registration, you’ll receive a verification link.",
+  backLogin: "Back to sign in",
+  verify: "Verify email",
+  verifyIntro: "Confirm your email address to complete registration.",
+  verified: "Your email has been verified.",
+  resendVerification: "Resend verification link",
+  verificationResent:
+    "If your email still needs verification, you’ll receive a new link.",
+  reset: "Change password",
+  resetIntro: "Choose a new password to regain access to your account.",
+  newPassword: "New password",
+  resetDone:
+    "Your password has been updated. You can sign in with your new password.",
+  invalidLink: "This link is invalid or has expired.",
+  invalidCredentials: "Check your email and password and try again.",
+  invalidEmail: "Enter a valid email address.",
+  invalidPassword:
+    "Check your password length. Some letters and symbols take up more space.",
+  required: "Fill in this field.",
+  invalidInput: "Check the fields and try again.",
+  genericError: "We couldn’t complete the request. Try again.",
+  rateLimited: "There are too many requests. Wait a moment and try again.",
+  unavailable: "The service is currently unavailable. Try again.",
+  logout: "Sign out",
+  home: "Home",
+  navigation: "Main navigation",
+  skip: "Skip to content",
+  personal: "My personal space",
+  overview: "Overview",
+  overviewIntro: "Your financial activity will appear here.",
+  profile: "Your profile",
+  verifiedEmail: "Email verified",
+  pendingEmail: "Email verification pending",
+  timeZone: "Time zone",
+  loading: "Loading…",
+  sending: "Sending…",
+  retry: "Try again",
+  notFound: "Page not found",
+  notFoundIntro: "Check the address or return home.",
+};
+
+export const messages = { es, en };
+export type Locale = keyof typeof messages;
+export type Message = keyof typeof es;
+
+export function browserLocale(language: string): Locale {
+  return language.toLowerCase().split("-")[0] === "en" ? "en" : "es";
+}

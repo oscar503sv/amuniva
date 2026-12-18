@@ -1,0 +1,6 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+permissions:
+  "@tanstack/react-router":
+    skills: false
