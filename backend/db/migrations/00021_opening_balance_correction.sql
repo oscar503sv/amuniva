@@ -76,7 +76,8 @@ BEGIN
         RAISE EXCEPTION 'El saldo inicial no admite corrección' USING ERRCODE = 'AM118';
     END IF;
 
-    SELECT e.public_id, e.effective_date, greatest(p.debit_minor, p.credit_minor) AS amount
+    SELECT e.public_id, e.effective_date, greatest(p.debit_minor, p.credit_minor) AS amount,
+           count(*) OVER () AS opening_count
     INTO opening
     FROM amuniva.journal_postings AS p
     JOIN amuniva.journal_entries AS e ON e.id = p.journal_entry_id
@@ -84,7 +85,7 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM amuniva.journal_entries AS r WHERE r.reversal_of_id = e.id);
 
     previous_amount := coalesce(opening.amount, 0);
-    IF p_amount = previous_amount THEN
+    IF opening.opening_count > 1 OR p_amount = previous_amount THEN
         RAISE EXCEPTION 'El saldo inicial no admite corrección' USING ERRCODE = 'AM118';
     END IF;
 

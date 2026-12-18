@@ -8,16 +8,63 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
 
-func TestOpeningBalanceCorrectionSerializesWithPosting(t *testing.T) {
+func openingCorrectionFixture(t *testing.T, runtime *pgx.Conn) movementFixture {
+	t.Helper()
+	f := createMovementFixture(t, runtime)
+	if _, err := dbgen.New(runtime).CreateMembership(t.Context(), dbgen.CreateMembershipParams{
+		SpaceID: f.params.SpaceID, SpaceKind: "PERSONAL", UserID: f.params.ActorUserID, Role: "OWNER",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestOpeningBalanceCorrectionRejectsMultipleCurrentOpenings(t *testing.T) {
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	owner := dbgen.New(connect(t, "DB_TEST_MIGRATE_URL"))
+	f := openingCorrectionFixture(t, runtime)
+
+	// Run the privileged journal routine directly to create a second opening
+	// without a visible movement. The runtime account creation path forbids this.
+	for _, amount := range []int64{100, 200} {
+		if _, err := owner.PostJournalEntry(t.Context(), dbgen.PostJournalEntryParams{
+			SpaceID: f.params.SpaceID, ActorUserID: f.params.ActorUserID, CurrencyCode: "USD",
+			Kind: "OPENING", EffectiveDate: f.params.EffectiveDate,
+			LedgerAccountIds: []int64{f.bankLedger, f.openingLedger},
+			DebitMinor:       []int64{amount, 0}, CreditMinor: []int64{0, amount},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q := dbgen.New(runtime)
+	err := q.CorrectFinancialAccountOpening(t.Context(), dbgen.CorrectFinancialAccountOpeningParams{
+		SpaceID: f.params.SpaceID, ActorUserID: f.params.ActorUserID,
+		AccountID: f.params.PrimaryAccountID, Amount: 123,
+	})
+	requireJournalState(t, err, "AM118")
+	assertJournalCounts(t, runtime, f.params.SpaceID, 2, 4)
+	assertJournalBalance(t, q, f.params.SpaceID, f.bankLedger, 300, 0)
+	assertJournalBalance(t, q, f.params.SpaceID, f.openingLedger, 0, 300)
+	assertJournalConsistency(t, q, f.params.SpaceID)
+	if events := scalar[int](t, runtime, "SELECT count(*) FROM amuniva.audit_events WHERE space_id = $1", f.params.SpaceID); events != 0 {
+		t.Fatalf("ambiguous opening correction wrote %d audit events", events)
+	}
+}
+
+func TestOpeningBalanceCorrectionSerializesWithAccountOperations(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		first string
 		next  string
 	}{
 		{"movement wins", "movement", "correction"},
+		{"archive wins", "archive", "correction"},
 		{"correction wins", "correction", "movement"},
 		{"two corrections", "correction", "correction"},
 	} {
@@ -27,13 +74,8 @@ func TestOpeningBalanceCorrectionSerializesWithPosting(t *testing.T) {
 			first := connect(t, "DB_TEST_RUNTIME_URL")
 			second := connect(t, "DB_TEST_RUNTIME_URL")
 			observer := connect(t, "DB_TEST_RUNTIME_URL")
-			f := createMovementFixture(t, first)
+			f := openingCorrectionFixture(t, first)
 			f.params.Kind = "INCOME"
-			if _, err := dbgen.New(first).CreateMembership(ctx, dbgen.CreateMembershipParams{
-				SpaceID: f.params.SpaceID, SpaceKind: "PERSONAL", UserID: f.params.ActorUserID, Role: "OWNER",
-			}); err != nil {
-				t.Fatal(err)
-			}
 			if _, err := second.Exec(ctx, "SET lock_timeout = '6s'"); err != nil {
 				t.Fatal(err)
 			}
@@ -50,11 +92,24 @@ func TestOpeningBalanceCorrectionSerializesWithPosting(t *testing.T) {
 			assertJournalBalance(t, observation, f.params.SpaceID, f.bankLedger, 100, 0)
 			assertJournalConsistency(t, observation, f.params.SpaceID)
 			run := func(q *dbgen.Queries, operation string, amount int64) error {
-				if operation == "correction" {
+				switch operation {
+				case "correction":
 					return correct(q, amount)
+				case "archive":
+					archived := pgtype.Text{String: "ARCHIVED", Valid: true}
+					if err := q.UpdateUserFinancialAccount(ctx, dbgen.UpdateUserFinancialAccountParams{
+						SpaceID: f.params.SpaceID, ID: f.params.PrimaryAccountID, Status: archived,
+					}); err != nil {
+						return err
+					}
+					_, err := q.UpdateUserLedgerAccount(ctx, dbgen.UpdateUserLedgerAccountParams{
+						SpaceID: f.params.SpaceID, ID: f.bankLedger, Status: archived,
+					})
+					return err
+				default:
+					_, err := q.RecordFinancialTransaction(ctx, f.params)
+					return err
 				}
-				_, err := q.RecordFinancialTransaction(ctx, f.params)
-				return err
 			}
 
 			tx, err := first.Begin(ctx)
@@ -76,7 +131,17 @@ func TestOpeningBalanceCorrectionSerializesWithPosting(t *testing.T) {
 			if err := tx.Commit(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if err := <-result; tc.first == "movement" {
+			if err := <-result; tc.first == "archive" {
+				requireJournalState(t, err, "AM118")
+				account, err := observation.GetUserFinancialAccount(t.Context(), dbgen.GetUserFinancialAccountParams{
+					SpaceID: f.params.SpaceID, ID: f.params.PrimaryAccountID,
+				})
+				if err != nil || account.Status != "ARCHIVED" || account.OpeningBalanceEditable.Bool {
+					t.Fatalf("expected archived account with correction disabled, got status %q (%v)", account.Status, err)
+				}
+				assertJournalBalance(t, observation, f.params.SpaceID, f.bankLedger, 100, 0)
+				assertJournalCounts(t, observer, f.params.SpaceID, 1, 2)
+			} else if tc.first == "movement" {
 				requireJournalState(t, err, "AM118")
 				assertJournalBalance(t, observation, f.params.SpaceID, f.bankLedger, 110, 0)
 				assertJournalCounts(t, observer, f.params.SpaceID, 2, 4)
