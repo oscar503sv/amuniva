@@ -464,112 +464,148 @@ a {
   }
 }
 .finance-toolbar,
-.finance-filters {
+.activity-heading,
+.account-back,
+.activity-heading a,
+.account-group h2,
+.account-kind {
   display: flex;
-  align-items: end;
+  align-items: center;
+  gap: var(--space-sm);
   flex-wrap: wrap;
-  gap: var(--space-md);
-  margin-block: var(--space-lg);
 }
-
+.activity-heading,
+.account-controls {
+  justify-content: space-between;
+  margin-block-end: var(--space-lg);
+}
+.activity-heading h1 {
+  margin: 0;
+}
+.account-controls {
+  align-items: end;
+}
+.account-back,
+.activity-heading a,
+.finance-toolbar a {
+  min-block-size: 2.75rem;
+  font-size: var(--font-caption);
+}
+.account-back {
+  inline-size: fit-content;
+  margin-block-end: var(--space-sm);
+}
 .finance-form,
-.finance-grid {
+.finance-grid,
+.finance-filters {
   display: grid;
   gap: var(--space-lg);
 }
-
-.finance-grid > * {
-  min-width: 0;
+.finance-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  align-items: start;
 }
-
-@media (min-width: 52rem) {
-  .finance-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.finance-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: var(--space-md);
+  padding-block-end: var(--space-xl);
+  border-block-end: 1px solid var(--color-divider);
+  margin-block-end: var(--space-lg);
 }
-
+.finance-filters [data-active="true"]:not([aria-invalid="true"]) {
+  border-color: var(--color-green);
+  box-shadow: inset 0 -2px var(--color-green);
+}
 .finance-toolbar label,
 .finance-filters label,
-.finance-form label:not(.finance-checkbox) {
+.finance-form > label:not(.finance-checkbox) {
   display: grid;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
+  min-inline-size: 0;
+  font-size: var(--font-caption);
+  font-weight: 700;
 }
-
-.finance-filters select,
-.finance-filters input,
-.finance-form select,
-.finance-toolbar select {
-  min-height: 44px;
-  padding: var(--space-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  color: var(--color-ink);
-  background: var(--color-surface);
-  font: inherit;
-}
-
 .finance-checkbox {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  min-height: 44px;
-}
-.finance-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.finance-list li + li {
-  border-top: 1px solid var(--color-divider);
-}
-.finance-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  width: 100%;
-  min-height: 44px;
-  padding: var(--space-md) var(--space-xs);
-  border: 0;
-  color: var(--color-ink);
-  background: transparent;
-  text-align: start;
-  font: inherit;
+  min-block-size: 2.75rem;
   cursor: pointer;
-  overflow-wrap: anywhere;
 }
-.finance-row:hover {
-  background: var(--color-ivory);
+.finance-checkbox input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-green);
 }
-.finance-row small {
-  display: block;
+@supports not (accent-color: auto) {
+  .finance-checkbox input:checked {
+    outline: 2px solid var(--color-green);
+    outline-offset: 1px;
+  }
+}
+.account-group h2 .ui-icon,
+.account-kind .ui-icon {
+  color: var(--color-green);
+}
+.account-group > .finance-total {
+  margin-block: var(--space-md) var(--space-lg);
+  font-size: clamp(1.5rem, 2vw, 1.875rem);
+}
+.account-group .ui-list {
+  border-block-start: 1px solid var(--color-divider);
+}
+.account-detail dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin-block: var(--space-lg);
+  border-block-end: 1px solid var(--color-divider);
+  padding-block-end: var(--space-lg);
+}
+.account-detail dt,
+.account-kind {
+  font-size: var(--font-caption);
   color: var(--color-muted);
+}
+.account-detail dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 .finance-movement {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-md);
 }
 .finance-icon {
   display: grid;
   place-items: center;
-  flex: 0 0 2rem;
-  min-height: 2rem;
-  border-radius: var(--radius-pill);
+  flex: 0 0 2.25rem;
+  min-block-size: 2.25rem;
+  border-radius: var(--radius-control);
+  background: var(--color-ivory);
+}
+.finance-icon[data-type="INCOME"] {
   background: var(--color-sage);
+}
+.finance-icon[data-type="EXPENSE"] {
+  background: var(--color-peach);
 }
 .finance-total,
 .finance-money {
   font-variant-numeric: tabular-nums;
-}
-.finance-total {
-  margin-inline-start: 0;
-  font-size: var(--font-subtitle);
-  font-weight: 700;
   overflow-wrap: anywhere;
 }
-.finance-money {
+.finance-total {
+  font-size: var(--font-subtitle);
+  font-weight: 750;
+}
+.ui-row .finance-money {
   text-align: end;
+  flex-shrink: 0;
+  max-inline-size: 50%;
 }
 .finance-income {
   color: var(--color-green);
@@ -577,7 +613,55 @@ a {
 .finance-expense {
   color: var(--color-danger);
 }
-.finance-date {
+.dashboard .finance-date {
+  letter-spacing: normal;
   font-size: var(--font-caption);
   color: var(--color-muted);
+  margin-block: var(--space-lg) var(--space-xs);
+}
+.movement-detail .finance-money {
+  font-size: var(--font-subtitle);
+  margin-block: 0 var(--space-sm);
+}
+.movement-detail time {
+  font-size: var(--font-caption);
+  color: var(--color-muted);
+}
+.movement-detail > .ui-button {
+  margin-block-start: var(--space-lg);
+  margin-inline-end: var(--space-sm);
+}
+.reversal-confirmation,
+.movement-detail > .ui-notice:not(:empty) {
+  margin-block-start: var(--space-lg);
+}
+.reversal-confirmation {
+  padding-block-start: var(--space-lg);
+  border-block-start: 1px solid var(--color-divider);
+}
+@container (max-width: 23rem) {
+  .ui-row {
+    padding-inline: 0;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+  }
+  .ui-row .finance-money {
+    max-inline-size: 100%;
+    margin-inline-start: auto;
+  }
+  .account-detail dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .account-detail dd {
+    text-align: start;
+  }
+}
+
+@media (max-width: 24rem) {
+  .account-controls,
+  .account-detail .finance-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+  }
 }

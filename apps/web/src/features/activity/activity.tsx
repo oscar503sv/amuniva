@@ -3,8 +3,8 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Alert, Button, Card } from "@amuniva/ui";
-import { useRef, useState } from "react";
+import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
+import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { formatDate, formatMoney, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -22,12 +22,12 @@ import { EditMovement, movementDetailPath } from "./edit-movement";
 
 type Movement = ApiSchemas["Movement"];
 const symbols = {
-  INCOME: "↙",
-  EXPENSE: "↗",
-  TRANSFER: "⇄",
-  CARD_PAYMENT: "→",
-  REVERSAL: "↶",
-};
+  INCOME: "income",
+  EXPENSE: "expense",
+  TRANSFER: "transfer",
+  CARD_PAYMENT: "card",
+  REVERSAL: "reverse",
+} as const;
 
 export function ActivityPage({
   timeZone,
@@ -39,8 +39,13 @@ export function ActivityPage({
   const { t } = useI18n();
   return (
     <>
-      <FinanceHeading>{t.activity}</FinanceHeading>
-      <Link to="/app/movements/new">{t.newMovement}</Link>
+      <div className="activity-heading">
+        <FinanceHeading>{t.activity}</FinanceHeading>
+        <Link to="/app/movements/new">
+          <Icon name="plus" />
+          {t.newMovement}
+        </Link>
+      </div>
       <PersonalSpace>
         {(spaceId) => (
           <Card>
@@ -92,6 +97,8 @@ export function History({
   const reversalWait = useRetryWait();
   const editWait = useRetryWait();
   const reversalKeys = useRef(new Map<string, string>());
+  const rangeErrorId = useId();
+  const DateHeading = filterable ? "h2" : "h3";
   const invalidRange = !!(
     filters.from &&
     filters.to &&
@@ -173,7 +180,7 @@ export function History({
   return (
     <>
       {filterable && (
-        <div className="finance-filters">
+        <search className="finance-filters" aria-label={t.activity}>
           {(
             [
               [
@@ -191,6 +198,8 @@ export function History({
             <label key={key}>
               {label}
               <select
+                className="ui-control"
+                data-active={!!filters[key]}
                 value={filters[key] ?? ""}
                 onChange={(event) => filter(key, event.target.value)}
               >
@@ -207,6 +216,10 @@ export function History({
             {t.from}
             <input
               type="date"
+              className="ui-control"
+              data-active={!!filters.from}
+              aria-invalid={invalidRange || undefined}
+              aria-describedby={invalidRange ? rangeErrorId : undefined}
               value={filters.from ?? ""}
               onChange={(event) => filter("from", event.target.value)}
             />
@@ -215,42 +228,56 @@ export function History({
             {t.to}
             <input
               type="date"
+              className="ui-control"
+              data-active={!!filters.to}
+              aria-invalid={invalidRange || undefined}
+              aria-describedby={invalidRange ? rangeErrorId : undefined}
               value={filters.to ?? ""}
               onChange={(event) => filter("to", event.target.value)}
             />
           </label>
-        </div>
+        </search>
       )}
       {accounts.isError && <QueryState query={accounts} />}
       {categories.isError && <QueryState query={categories} />}
       <Alert tone="success">{success ? t.reversedSuccess : undefined}</Alert>
       {invalidRange ? (
-        <Alert>{t.invalidRange}</Alert>
+        <Alert>
+          <span id={rangeErrorId}>{t.invalidRange}</span>
+        </Alert>
       ) : (
         <>
           <QueryState query={result} />
           <div aria-live="polite">
-            {result.isSuccess && groups.size === 0 && <p>{t.noMovements}</p>}
+            {result.isSuccess && groups.size === 0 && (
+              <EmptyState icon="activity">
+                <p>{t.noMovements}</p>
+              </EmptyState>
+            )}
           </div>
           {[...groups].map(([date, movements]) => (
             <section key={date}>
-              <h3 className="finance-date">
+              <DateHeading className="finance-date">
                 <time dateTime={date}>{civilDate(date)}</time>
-              </h3>
-              <ul className="finance-list">
+              </DateHeading>
+              <ul className="ui-list">
                 {movements.map((movement) => (
                   <li key={movement.id}>
                     <button
                       type="button"
-                      className="finance-row"
+                      className="ui-row"
                       onClick={() => {
                         setSuccess(false);
                         setSelected(movement.id);
                       }}
                     >
                       <span className="finance-movement">
-                        <span className="finance-icon" aria-hidden="true">
-                          {symbols[movement.type]}
+                        <span
+                          className="finance-icon"
+                          data-type={movement.type}
+                          aria-hidden="true"
+                        >
+                          <Icon name={symbols[movement.type]} />
                         </span>
                         <span>
                           <strong>
@@ -292,7 +319,11 @@ export function History({
           focusKey={selected}
           onClose={() => setSelected(undefined)}
         >
-          <div aria-live="polite" aria-atomic="true">
+          <div
+            className="movement-detail"
+            aria-live="polite"
+            aria-atomic="true"
+          >
             <MovementDetail
               key={selected}
               spaceId={spaceId}
@@ -357,6 +388,10 @@ function MovementDetail({
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (confirming) confirmation.current?.focus();
+  }, [confirming]);
   const [reversed, setReversed] = useState(false);
   const detail = useQuery({
     queryKey: ["finance", spaceId, "transaction", id],
@@ -483,9 +518,12 @@ function MovementDetail({
             movement.type !== "REVERSAL" &&
             !reversed &&
             (confirming ? (
-              <div className="finance-form">
-                <p role="status">{t.confirmReverse}</p>
+              <div className="finance-form reversal-confirmation">
+                <p role="status" tabIndex={-1} ref={confirmation}>
+                  {t.confirmReverse}
+                </p>
                 <Button
+                  variant="danger"
                   busy={reversal.isPending}
                   disabled={retryWait.blocked}
                   onClick={() => {
@@ -505,7 +543,13 @@ function MovementDetail({
                 </Button>
               </div>
             ) : (
-              <Button onClick={() => setConfirming(true)}>{t.reverse}</Button>
+              <Button
+                variant="secondary"
+                icon="reverse"
+                onClick={() => setConfirming(true)}
+              >
+                {t.reverse}
+              </Button>
             ))}
         </>
       )}

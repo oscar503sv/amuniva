@@ -3,7 +3,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Alert, Button, Card } from "@amuniva/ui";
+import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import { formatMoney, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -79,10 +79,11 @@ function AccountsList({
   );
   return (
     <>
-      <div className="finance-toolbar">
+      <div className="finance-toolbar account-controls">
         <label>
           {t.accountStatus}
           <select
+            className="ui-control"
             value={archived ? "ARCHIVED" : "ACTIVE"}
             onChange={(event) => onStatus(event.target.value === "ARCHIVED")}
           >
@@ -91,6 +92,7 @@ function AccountsList({
           </select>
         </label>
         <Button
+          icon="plus"
           onClick={() => {
             setSaved(false);
             setCreating(true);
@@ -103,7 +105,9 @@ function AccountsList({
       <QueryState query={result} />
       {result.data?.length === 0 && (
         <Card>
-          <p>{archived ? t.noArchived : t.noAccounts}</p>
+          <EmptyState icon="wallet">
+            <p>{archived ? t.noArchived : t.noAccounts}</p>
+          </EmptyState>
         </Card>
       )}
       {!!result.data?.length && (
@@ -113,8 +117,11 @@ function AccountsList({
               (account) => account.class === classification,
             );
             return (
-              <Card key={classification}>
-                <h2>{classification === "ASSET" ? t.assets : t.debts}</h2>
+              <Card key={classification} className="account-group">
+                <h2>
+                  <Icon name={classification === "ASSET" ? "wallet" : "card"} />
+                  {classification === "ASSET" ? t.assets : t.debts}
+                </h2>
                 <p className="finance-total">
                   {formatMoney(
                     accountTotal(group, classification).toString(),
@@ -122,11 +129,11 @@ function AccountsList({
                     currency,
                   )}
                 </p>
-                <ul className="finance-list">
+                <ul className="ui-list">
                   {group.map((account) => (
                     <li key={account.id}>
                       <Link
-                        className="finance-row"
+                        className="ui-row"
                         to="/app/accounts/$accountId"
                         params={{ accountId: account.id }}
                       >
@@ -244,15 +251,21 @@ function AccountDetail({
   const statusAction = archive ? t.archive : t.reactivate;
   return (
     <>
-      <Link to="/app/accounts" search={{ status: undefined }}>
+      <Link
+        className="account-back"
+        to="/app/accounts"
+        search={{ status: undefined }}
+      >
+        <Icon name="previous" />
         {t.accounts}
       </Link>
       <FinanceHeading>{account.name}</FinanceHeading>
       <QueryState query={result} />
       <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
       <div className="finance-grid">
-        <Card>
-          <p>
+        <Card className="account-detail">
+          <p className="account-kind">
+            <Icon name={account.class === "ASSET" ? "wallet" : "card"} />
             {t[account.type]} · {archive ? t.active : t.archived}
           </p>
           <dl>
@@ -287,6 +300,7 @@ function AccountDetail({
             {account.status === "ACTIVE" && (
               <>
                 <Link
+                  className="ui-button ui-button--primary"
                   to="/app/movements/new"
                   search={{ accountId: account.id }}
                 >
@@ -335,6 +349,7 @@ function AccountDetail({
       {panel && (
         <FinanceDialog
           title={panel === "edit" ? t.editAccount : statusAction}
+          focusKey={panel === "status" ? panel : undefined}
           onClose={() => {
             if (!saving.current && !mutation.isPending) setPanel(undefined);
           }}
@@ -360,6 +375,7 @@ function AccountDetail({
               </Alert>
               <RetryWait wait={retryWait.wait} />
               <Button
+                variant={archive ? "danger" : "primary"}
                 busy={mutation.isPending}
                 disabled={retryWait.blocked}
                 onClick={() => {

@@ -178,6 +178,7 @@ export function AccountForm({
           <label>
             {t.accountType}
             <select
+              className="ui-control"
               name="type"
               value={type}
               aria-invalid={!!fieldError("type")}
