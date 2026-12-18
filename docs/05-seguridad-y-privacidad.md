@@ -135,7 +135,11 @@ No eliminar cascada contable; separar identidad visible actual de historial acto
 
 ### Privacidad del perfil
 
-El perfil se consulta y edita con el actor de la sesión. Las escrituras exigen el mismo origen. El nombre visible es texto controlado por el usuario. Los clientes deben renderizarlo como texto escapado en HTML. Los nombres, emails, zonas horarias y cuerpos de solicitud quedan fuera de los logs. `auth_events` registra operaciones de autenticación. Las ediciones del perfil se guardan con `users.updated_at`.
+El perfil se consulta y edita con el actor de la sesión. Las escrituras exigen el mismo origen. El nombre visible es texto controlado por el usuario. Los clientes deben renderizarlo como texto escapado en HTML. Los nombres, emails, zonas horarias y cuerpos de solicitud quedan fuera de los logs. `auth_events` registra operaciones de autenticación. Las ediciones del perfil se guardan con `users.updated_at`. La preferencia global `remindersEnabled` forma parte del perfil, por defecto `true`, y su cambio efectivo se audita; no expone datos financieros.
+
+### Recordatorios de obligaciones (AMU-041)
+
+Los recordatorios se derivan de vencimientos del espacio personal y solo los consulta su titular activo. Un espacio del hogar, un titular ajeno, un UUID malformado o un vencimiento de otro espacio devuelven el mismo 404 `NOT_FOUND`. Descartar y posponer escriben únicamente las columnas de recordatorio del vencimiento; no crean movimientos ni asientos y no aceptan importes ni datos libres. Posponer valida días enteros de 1 a 7 y que la fecha objetivo no supere el vencimiento. Los logs de la API no incluyen nombres de obligaciones, importes esperados, fechas ni cuerpos de estas rutas. Los cambios efectivos de estado se auditan sin payloads y los reintentos idempotentes no duplican eventos. Desactivar la preferencia global hace que la API devuelva una lista vacía y que el frontend conserve la campana en estado desactivado sin exponer recordatorios.
 
 ### Auditoría de cambios sensibles (AMU-017)
 
@@ -145,11 +149,13 @@ opcional, instante del servidor y el `request_id` ya validado por el middleware.
 El `request_id` puede proceder de un `X-Request-ID` enviado por el cliente si
 cumple la forma admitida: es metadatos de correlación con los logs, **no** una
 prueba de origen ni de autenticidad de la solicitud.
-Hoy audita los cambios reales de `display_name`, `preferred_locale` y
-`time_zone` del perfil; cada campo modificado produce un evento y un `PATCH` sin
-cambios no produce ninguno. El evento se escribe en la misma transacción que el
-`UPDATE`, por lo que no puede quedar un cambio sin auditoría ni una auditoría
-sin cambio.
+Hoy audita los cambios reales de `display_name`, `preferred_locale`,
+`time_zone` y `reminders_enabled` del perfil; cada campo modificado produce un
+evento y un `PATCH` sin cambios no produce ninguno. El evento se escribe en la
+misma transacción que el `UPDATE`, por lo que no puede quedar un cambio sin
+auditoría ni una auditoría sin cambio. También se auditan los cambios efectivos
+al descartar o posponer un recordatorio (`OCCURRENCE_REMINDER_DISMISSED` y
+`OCCURRENCE_REMINDER_SNOOZED`) sin guardar fechas ni importes.
 
 La corrección de saldo inicial registra el valor anterior y el nuevo en columnas
 dedicadas de `audit_events`. Solo la fachada contable puede escribir esos importes

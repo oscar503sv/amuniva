@@ -116,13 +116,14 @@ devuelve 401 `UNAUTHENTICATED`.
 
 ## Perfil y preferencias regionales
 
-`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale` y `timeZone`. Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías.
+`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale`, `timeZone` y `remindersEnabled` (booleano, `true` por defecto). Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías.
 
 El PATCH exige el mismo origen y un único objeto `application/json` de hasta 8 KiB, con al menos uno de los campos siguientes. Los campos omitidos conservan su valor.
 
 - `displayName` admite `null` para borrar el nombre. Los strings se normalizan a NFC y se recortan los espacios de los extremos. El nombre resultante admite de 1 a 60 caracteres Unicode y hasta 240 bytes. Se rechazan las categorías Cc, Cf, Cn, Co, Cs, Zl y Zp, incluso en los extremos. Un nombre compuesto solo por espacios es inválido.
 - `preferredLocale` admite exactamente `es` o `en`.
 - `timeZone` admite nombres IANA ASCII de hasta 64 bytes que `time.LoadLocation` pueda resolver. Se excluye `Local`. La API incorpora `time/tzdata` para resolver zonas en la imagen distroless.
+- `remindersEnabled` es booleano; desactiva o activa los recordatorios in-app del usuario. No admite `null`.
 
 Una sesión ausente, vencida o revocada devuelve 401 `UNAUTHENTICATED`. Un origen rechazado en un PATCH autenticado devuelve 403 `FORBIDDEN_ORIGIN`. Campos desconocidos o duplicados, tipos incorrectos, un objeto vacío o valores inválidos devuelven 400 `VALIDATION_FAILED` con `error.details.fields`.
 
@@ -358,3 +359,15 @@ La misma clave y comando devuelven la respuesta de éxito correspondiente durant
 El pago directo admite `description` opcional con la validación de la descripción de movimientos: caracteres gráficos, NFC, extremos recortados y de 1 a 500 caracteres; si falta, el gasto usa el nombre de la obligación. La descripción normalizada forma parte del hash de idempotencia: la misma clave con otra descripción devuelve 409 `IDEMPOTENCY_KEY_REUSED`. La descripción nunca se escribe en logs. Al pagar o vincular, el movimiento expone `obligationPayment` en el listado y el detalle de actividad; al desvincular o revertir, el campo vuelve a `null`. El vínculo y el objeto solo son visibles para el titular del espacio al que pertenecen.
 
 Se puede vincular un movimiento vigente aunque su cuenta esté archivada. El vínculo conserva intacto el libro mayor. Para revertir el movimiento hay que reactivar sus cuentas archivadas según ADR-030. Una reversión rechazada conserva el vínculo.
+
+## Recordatorios de obligaciones (AMU-041)
+
+Las rutas cuelgan de `/api/v1/spaces/{spaceId}`. Requieren sesión y titularidad activa del espacio personal; un hogar, espacio ajeno, vencimiento ajeno o UUID malformado devuelven 404. Las escrituras exigen mismo origen y no requieren `Idempotency-Key`.
+
+| Método y sufijo | Resultado |
+|---|---|
+| `GET /reminders` | 200 con `reminders` y `count`. Lista los vencimientos `PENDING` de obligaciones `ACTIVE` con recordatorio habilitado cuando hoy (zona IANA del perfil) es igual o posterior a `dueDate - reminderDays`. Ordena atrasados primero y luego por fecha. Cada elemento contiene `occurrenceId`, `obligationId`, `obligationName`, `dueDate`, `expectedAmount`, `currency`, `overdue` y `daysUntilDue`. Si `remindersEnabled` está desactivado devuelve la lista vacía y `count: 0`. |
+| `POST /reminders/{occurrenceId}/dismiss` | 204. Marca el recordatorio como descartado de forma idempotente y terminal para ese vencimiento. |
+| `POST /reminders/{occurrenceId}/snooze` | 204 con `{"days":1..7}`. Pospone hasta hoy más días en la zona del perfil; la fecha objetivo no puede superar `dueDate` (400 `VALIDATION_FAILED` en `days`). Repetir con los mismos días deja el mismo estado. Posponer un descartado no lo revive. |
+
+Un vencimiento produce como máximo un recordatorio. La lectura materializa perezosamente los vencimientos activos (piso de 366 días, horizonte de 30 días) y no escribe en el libro mayor. Pagar u omitir el vencimiento lo saca de la lista; deshacer la omisión lo devuelve si sigue en ventana. Editar la regla que regenera el vencimiento elimina el estado de recordatorio anterior. Descartar y posponer sobre un vencimiento no pendiente devuelven 409 `OBLIGATION_STATE_CONFLICT`.
