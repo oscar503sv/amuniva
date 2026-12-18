@@ -28,6 +28,7 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | POST | `/spaces/{spaceId}/accounts/{accountId}/reactivate` | Reactivar cuenta |
 | GET,POST | `/spaces/{spaceId}/transactions` | Historial con cursor / alta unificada de movimientos |
 | GET | `/spaces/{spaceId}/transactions/{transactionId}` | Consultar un movimiento |
+| PATCH | `/spaces/{spaceId}/transactions/{transactionId}` | Editar metadatos de un movimiento |
 | POST | `/spaces/{spaceId}/transactions/{transactionId}/reversal` | Revertir un movimiento |
 | GET | `/health/live` | Sonda de vida (fuera de `/api/v1`) |
 | GET | `/health/ready` | Sonda de disponibilidad (fuera de `/api/v1`) |
@@ -164,6 +165,7 @@ Todas las rutas requieren sesión válida y membresía activa como titular del e
 | POST | `/transactions` | 201 con el movimiento y `Location` al detalle |
 | GET | `/transactions` | 200 con `{"transactions":[...],"nextCursor":null}` o un cursor en lugar de `null` |
 | GET | `/transactions/{transactionId}` | 200 con el movimiento |
+| PATCH | `/transactions/{transactionId}` | 200 con el movimiento actualizado |
 | POST | `/transactions/{transactionId}/reversal` | 201 con la reversión y `Location` al detalle de la reversión |
 
 El alta acepta un objeto JSON de hasta 8 KiB con esta forma.
@@ -185,8 +187,8 @@ El alta acepta un objeto JSON de hasta 8 KiB con esta forma.
 - `effectiveDate` es una fecha civil válida `YYYY-MM-DD`, desde 1970-01-01 hasta el día actual inclusive según `users.time_zone`. La reversión toma la fecha actual en esa misma zona horaria.
 - `categoryId` es opcional y admite el UUID público de una categoría activa del mismo espacio y tipo. Para ingresos y gastos, los IDs de cuenta o categoría ajenos e inexistentes devuelven el mismo 400 `VALIDATION_FAILED` para el campo correspondiente. También se rechazan cuentas no admitidas y categorías archivadas o de tipo incompatible. En transferencias y pagos de tarjeta, se rechazan identificadores iguales con 400 `VALIDATION_FAILED` antes de consultar las cuentas. Con identificadores distintos, un origen o destino ajeno o inexistente devuelve 404 `NOT_FOUND`. Una cuenta archivada, una clase no admitida o monedas incompatibles devuelven 400 `VALIDATION_FAILED`.
 - `description` es opcional. Se normaliza a NFC y se recortan espacios externos. Si se envía, debe contener de 1 a 500 caracteres después de normalizar. Se rechazan caracteres de control, de formato, sin asignar y otros caracteres no gráficos.
-- Se exige `Content-Type: application/json` para los cuerpos JSON. Se rechazan claves desconocidas, duplicadas o valores `null`. La reversión acepta un cuerpo vacío o `{}`.
-- Un reintento con la misma clave y solicitud canónica reproduce el 201 original, incluso si el movimiento se revirtió después. La clave se vincula al actor y a la operación. Alta y reversión tienen claves independientes.
+- Se exige `Content-Type: application/json` para los cuerpos JSON. El alta rechaza claves desconocidas, duplicadas o valores `null`. La reversión acepta un cuerpo vacío o `{}`.
+- Un reintento con la misma clave y solicitud canónica devuelve 201 con el mismo ID. Si hubo una edición posterior, la respuesta refleja los metadatos vigentes. El alta mantiene `reversedBy: null` en su respuesta, incluso después de una reversión. La clave se vincula al actor y a la operación. Alta y reversión tienen claves independientes.
 
 El movimiento contiene `id`, `type`, `accountId`, `counterAccountId`, `categoryId`, `amount`, `currency`, `effectiveDate`, `description`, `reversalOf`, `reversedBy` y `createdAt` (ISO 8601 UTC). Los identificadores de recursos son UUID públicos. `categoryId`, `description`, `reversalOf` y `reversedBy` pueden ser `null`. `counterAccountId` contiene el destino en las transferencias, los pagos de tarjeta y sus reversiones, y es `null` en ingresos, gastos y sus reversiones. En un detalle leído tras revertir, `reversedBy` apunta al movimiento de tipo `REVERSAL`, que enlaza el original en `reversalOf`. La reversión tiene importe positivo y conserva moneda y referencias de cuenta, con categoría y descripción nulas. Para revertir una transferencia o un pago de tarjeta ambas cuentas deben seguir activas. El asiento inverso debita el origen y acredita el destino. En ingresos y gastos, la reversión exige que la cuenta original siga activa y sea compatible con el tipo original: activo para `INCOME`, activo o pasivo para `EXPENSE` (incluidas compras con tarjeta). Las cuentas archivadas deben reactivarse antes de registrar nuevos movimientos o reversiones que las involucren. Un intento devuelve 400 `VALIDATION_FAILED`.
 
@@ -202,7 +204,16 @@ Cualquier parámetro desconocido, con encoding inválido o repetido indebidament
 
 Para seguir, se envía el `nextCursor` anterior en `cursor`. El cursor es opaco y versionado, usa base64url sin relleno y referencia un movimiento del espacio autorizado. La versión 2 incluye una huella de 16 bytes (SHA-256 truncado) de los filtros normalizados (`accountId`, `categoryId`, `type`, `from`, `to`): reutilizar un cursor con filtros distintos devuelve 400 `VALIDATION_FAILED`. Los cursores de la versión 1 anterior a AMU-029 se aceptan solo sin filtros; si se combinan con algún filtro devuelven 400. Un formato inválido, una versión desconocida o una referencia inexistente o ajena devuelve 400 `VALIDATION_FAILED`.
 
-Corregir un movimiento confirmado es revertirlo y registrar uno nuevo, nunca editarlo in-place. La reversión aparece en el historial con `type=REVERSAL`, `reversalOf` apuntando al original, la misma cuenta primaria y contraparte, importe positivo y sin categoría ni descripción; el original conserva fecha, categoría y descripción y muestra `reversedBy`. `type=REVERSAL` lista solo las reversiones y `accountId` incluye tanto originales como reversiones. La edición in-place queda fuera de alcance (AMU-113).
+El importe, la fecha efectiva, las cuentas y el tipo se corrigen revirtiendo el movimiento confirmado y registrando uno nuevo. La reversión aparece en el historial con `type=REVERSAL` y `reversalOf` apuntando al original. El original muestra `reversedBy`.
+
+`PATCH /api/v1/spaces/{spaceId}/transactions/{transactionId}` edita los metadatos según ADR-032 y devuelve 200 con el mismo objeto del GET. Requiere sesión del titular del espacio personal, mismo origen y el tipo de contenido `application/json`. Un espacio o movimiento ajeno, inexistente o malformado devuelve 404 uniforme.
+
+- El cuerpo debe contener al menos un campo. Se rechazan campos duplicados o desconocidos con 400 `VALIDATION_FAILED`.
+- `categoryId` solo se admite en ingresos y gastos. Acepta un UUID público de categoría activa del mismo espacio y tipo, o `null` para quitarla. Una categoría ajena, inexistente, archivada o incompatible devuelve 400.
+- `description` sigue la validación del alta. Debe ser un string de 1 a 500 caracteres gráficos después de normalizar a NFC y recortar espacios. Omitir un campo conserva su valor.
+- Los tipos editables son `INCOME`, `EXPENSE`, `TRANSFER` y `CARD_PAYMENT`. Una reversión, un movimiento revertido, una cuenta vinculada archivada, `OPENING` o cualquier otro tipo fuera de ese catálogo devuelve 409 `MOVEMENT_NOT_EDITABLE`.
+- El PATCH aplica asignaciones parciales sin `Idempotency-Key` ni `If-Match`. La edición efectiva se audita con los campos cambiados y sus identificadores, sin guardar los valores. Repetir la edición con los mismos valores devuelve 200 sin agregar auditoría.
+- Cuando se incorporen los vínculos con obligaciones pagadas y gastos compartidos (EP-08 / AMU-114), la reversión deberá bloquearse hasta que su flujo de corrección pueda gestionar el vínculo.
 
 Además de los errores comunes, la API responde con los siguientes códigos.
 
@@ -210,6 +221,7 @@ Además de los errores comunes, la API responde con los siguientes códigos.
 |---|---|---|
 | 409 | `IDEMPOTENCY_KEY_REUSED` | Misma clave y operación con otra solicitud canónica |
 | 409 | `ALREADY_REVERSED` | El original ya tiene una reversión |
+| 409 | `MOVEMENT_NOT_EDITABLE` | Reversión, original revertido, cuenta vinculada archivada o tipo fuera del catálogo editable, incluido `OPENING` |
 | 409 | `NOT_REVERSIBLE` | Se intentó revertir una reversión u otro tipo fuera de este flujo |
 | 422 | `INSUFFICIENT_CASH` | El asiento de alta o reversión dejaría el efectivo por debajo de cero |
 

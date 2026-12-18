@@ -26,6 +26,7 @@ type movementService interface {
 	List(context.Context, spaces.AuthorizedSpace, transactions.ListFilter, pgtype.UUID, int32) ([]transactions.Movement, error)
 	Get(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (transactions.Movement, error)
 	Create(context.Context, spaces.AuthorizedSpace, string, transactions.CreateMovement) (transactions.Movement, error)
+	Update(context.Context, spaces.AuthorizedSpace, pgtype.UUID, transactions.MovementPatch) (transactions.Movement, error)
 	Reverse(context.Context, spaces.AuthorizedSpace, string, pgtype.UUID) (transactions.Movement, error)
 }
 
@@ -52,6 +53,7 @@ func RegisterMovements(mux httpx.Router, service movementService, authorizer spa
 	}
 	mux.Handle("GET "+movementsPath, wrap(handlers.list, false))
 	mux.Handle("GET "+movementsPath+"/{transactionId}", wrap(handlers.get, false))
+	mux.Handle("PATCH "+movementsPath+"/{transactionId}", wrap(handlers.patch, true))
 	mux.Handle("POST "+movementsPath, wrap(handlers.create, true))
 	mux.Handle("POST "+movementsPath+"/{transactionId}/reversal", wrap(handlers.reverse, true))
 }
@@ -275,6 +277,8 @@ func (h movementHandlers) writeError(w http.ResponseWriter, r *http.Request, err
 		httpx.WriteError(w, http.StatusConflict, "ALREADY_REVERSED", "El movimiento ya fue revertido.", nil)
 	case errors.Is(err, transactions.ErrNotReversible):
 		httpx.WriteError(w, http.StatusConflict, "NOT_REVERSIBLE", "El movimiento no admite reversión.", nil)
+	case errors.Is(err, transactions.ErrNotEditable):
+		httpx.WriteError(w, http.StatusConflict, "MOVEMENT_NOT_EDITABLE", "El movimiento no admite edición.", nil)
 	case errors.Is(err, posting.ErrInsufficientCash):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
 	case errors.As(err, &tooLarge):

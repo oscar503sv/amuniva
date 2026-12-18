@@ -18,6 +18,8 @@ import {
   QueryState,
 } from "../finance";
 
+import { EditMovement, movementDetailPath } from "./edit-movement";
+
 type Movement = ApiSchemas["Movement"];
 const symbols = {
   INCOME: "↙",
@@ -26,7 +28,6 @@ const symbols = {
   CARD_PAYMENT: "→",
   REVERSAL: "↶",
 };
-const detailPath = "/api/v1/spaces/{spaceId}/transactions/{transactionId}";
 
 export function ActivityPage({ timeZone }: { timeZone: string }) {
   const { t } = useI18n();
@@ -76,6 +77,7 @@ export function History({
   const [selected, setSelected] = useState<string>();
   const [success, setSuccess] = useState(false);
   const reversalWait = useRetryWait();
+  const editWait = useRetryWait();
   const reversalKeys = useRef(new Map<string, string>());
   const invalidRange = !!(
     filters.from &&
@@ -285,10 +287,17 @@ export function History({
               timeZone={timeZone}
               summary={summary}
               category={category}
+              categories={categories.data}
+              isAccountActive={(id) =>
+                accounts.data?.some(
+                  (account) => account.id === id && account.status === "ACTIVE",
+                ) ?? false
+              }
               amount={amount}
               effect={effect}
               onSelect={setSelected}
               retryWait={reversalWait}
+              editWait={editWait}
               reversalKeys={reversalKeys}
               onReversed={() => setSuccess(true)}
             />
@@ -305,11 +314,14 @@ function MovementDetail({
   timeZone,
   summary,
   category,
+  categories,
+  isAccountActive,
   amount,
   effect,
   onSelect,
   onReversed,
   retryWait,
+  editWait,
   reversalKeys,
 }: {
   spaceId: string;
@@ -317,23 +329,27 @@ function MovementDetail({
   timeZone: string;
   summary: (movement: Movement) => string;
   category: (movement: Movement) => string | undefined;
+  categories: ApiSchemas["Category"][] | undefined;
+  isAccountActive: (id: string) => boolean;
   amount: (movement: Movement) => string;
   effect: (movement: Movement) => Movement["type"];
   onSelect: (id: string) => void;
   onReversed: () => void;
   retryWait: ReturnType<typeof useRetryWait>;
+  editWait: ReturnType<typeof useRetryWait>;
   reversalKeys: RefObject<Map<string, string>>;
 }) {
   const { t, locale } = useI18n();
   const transactionId = id;
   const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [reversed, setReversed] = useState(false);
   const detail = useQuery({
     queryKey: ["finance", spaceId, "transaction", id],
     queryFn: async ({ signal }) =>
       unwrap(
-        await apiClient.GET(detailPath, {
+        await apiClient.GET(movementDetailPath, {
           signal,
           params: { path: { spaceId, transactionId } },
         }),
@@ -368,6 +384,13 @@ function MovementDetail({
     },
   });
   const movement = detail.data;
+  const editable =
+    movement &&
+    !movement.reversedBy &&
+    movement.type !== "REVERSAL" &&
+    !reversed &&
+    isAccountActive(movement.accountId) &&
+    (!movement.counterAccountId || isAccountActive(movement.counterAccountId));
   const code =
     reversal.error instanceof ApiError ? reversal.error.code : undefined;
   const error =
@@ -425,6 +448,24 @@ function MovementDetail({
           <Alert tone="success">
             {reversed ? t.reversedSuccess : undefined}
           </Alert>
+          {editable && !confirming && (
+            <Button variant="secondary" onClick={() => setEditing(true)}>
+              {t.editMovement}
+            </Button>
+          )}
+          {editing && (
+            <EditMovement
+              spaceId={spaceId}
+              movement={movement}
+              categories={categories}
+              wait={editWait}
+              onClose={() => setEditing(false)}
+              onReverse={() => {
+                setEditing(false);
+                setConfirming(true);
+              }}
+            />
+          )}
           {!movement.reversedBy &&
             movement.type !== "REVERSAL" &&
             !reversed &&

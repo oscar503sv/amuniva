@@ -289,7 +289,7 @@ func TestImmutableColumnTriggersCoverAllColumns(t *testing.T) {
 	for table, mutable := range map[string][]string{
 		"amuniva.journal_entries":        nil,
 		"amuniva.journal_postings":       nil,
-		"amuniva.financial_transactions": nil,
+		"amuniva.financial_transactions": {"category_id", "description"},
 		"amuniva.transaction_categories": {"name", "active"},
 		"amuniva.idempotency_records":    {"resource_type", "resource_public_id", "response_code"},
 		"amuniva.outbox_events":          {"available_at", "attempts", "last_error", "claimed_until", "claim_token", "processed_at", "dead_at"},

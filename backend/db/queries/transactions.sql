@@ -120,3 +120,20 @@ WHERE space_id = sqlc.arg(space_id)::uuid
   AND id IN (sqlc.arg(source_id)::uuid, sqlc.arg(destination_id)::uuid)
 ORDER BY id
 FOR SHARE;
+
+-- name: LockFinancialTransaction :one
+SELECT public_id FROM amuniva.financial_transactions
+WHERE space_id = sqlc.arg(space_id)::uuid AND public_id = sqlc.arg(public_id)::uuid
+FOR NO KEY UPDATE;
+
+-- name: LockActiveMovementCategory :one
+SELECT id FROM amuniva.transaction_categories
+WHERE space_id = sqlc.arg(space_id)::uuid AND public_id = sqlc.arg(public_id)::uuid
+  AND kind = sqlc.arg(kind)::text AND active
+FOR SHARE;
+
+-- name: UpdateMovementMetadata :exec
+UPDATE amuniva.financial_transactions
+SET category_id = CASE WHEN sqlc.arg(set_category)::boolean THEN sqlc.narg(category_id)::bigint ELSE category_id END,
+    description = COALESCE(sqlc.narg(description)::text, description)
+WHERE space_id = sqlc.arg(space_id)::uuid AND public_id = sqlc.arg(public_id)::uuid;

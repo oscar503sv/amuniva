@@ -14,7 +14,7 @@ Cada una debe cerrarse con un ADR **antes** de empezar la épica que bloquea. La
 | Qué contiene el espacio HOUSEHOLD | 021 | — | EP-07, EP-08 | **Resuelto 2026-12-02:** sin libro mayor en el MVP (doc 04) |
 | Catálogo de monedas al lanzar | 018 | — | — | **Resuelto 2026-12-02:** MVP solo USD |
 | Saldos negativos y sobregiro por tipo de cuenta | 016 | AMU-112 | EP-04 | **Resuelto:** saldo final no negativo para CASH; sobregiros de otros activos y sobrepagos de pasivos permitidos |
-| Edición de campos no monetarios y efectos de reversiones | nuevo | AMU-113 | EP-04 | Abierto (S3) |
+| Edición auditada de campos no monetarios | nuevo | AMU-113 | EP-04 | Aprobado 2026-12-18 (ADR-032) |
 | Retención, anonimización y borrado de cuenta | nuevo | AMU-115 | Beta individual | Abierto (S5) |
 | Corrección de gasto compartido liquidado | 017 | AMU-114 | EP-08 | Abierto (S7) |
 | Moneda del hogar vs. moneda personal de cada miembro | 022 | — | Expansión regional | No aplica en MVP (todo USD) |
@@ -119,6 +119,4 @@ Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional (Rese
 
 ## Movimientos personales
 
-AMU-026 permite ingresos, gastos y su corrección por reversión. Quedan pendientes
-los filtros de historial (AMU-029), las transferencias (AMU-028), las compras de
-tarjeta (AMU-030) y la edición auditada (AMU-113).
+AMU-113 permite editar categoría y descripción con auditoría. Los cambios contables se corrigen con reversión y un movimiento nuevo. Cuando las épicas de obligaciones y gastos compartidos introduzcan sus vínculos, el flujo deberá bloquear las reversiones de pagos de obligaciones o gastos compartidos hasta gestionar su corrección (EP-08 / AMU-114).

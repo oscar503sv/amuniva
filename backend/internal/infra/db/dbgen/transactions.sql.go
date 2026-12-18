@@ -371,6 +371,44 @@ func (q *Queries) LockAccountPair(ctx context.Context, arg LockAccountPairParams
 	return items, nil
 }
 
+const lockActiveMovementCategory = `-- name: LockActiveMovementCategory :one
+SELECT id FROM amuniva.transaction_categories
+WHERE space_id = $1::uuid AND public_id = $2::uuid
+  AND kind = $3::text AND active
+FOR SHARE
+`
+
+type LockActiveMovementCategoryParams struct {
+	SpaceID  pgtype.UUID
+	PublicID pgtype.UUID
+	Kind     string
+}
+
+func (q *Queries) LockActiveMovementCategory(ctx context.Context, arg LockActiveMovementCategoryParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockActiveMovementCategory, arg.SpaceID, arg.PublicID, arg.Kind)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockFinancialTransaction = `-- name: LockFinancialTransaction :one
+SELECT public_id FROM amuniva.financial_transactions
+WHERE space_id = $1::uuid AND public_id = $2::uuid
+FOR NO KEY UPDATE
+`
+
+type LockFinancialTransactionParams struct {
+	SpaceID  pgtype.UUID
+	PublicID pgtype.UUID
+}
+
+func (q *Queries) LockFinancialTransaction(ctx context.Context, arg LockFinancialTransactionParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockFinancialTransaction, arg.SpaceID, arg.PublicID)
+	var public_id pgtype.UUID
+	err := row.Scan(&public_id)
+	return public_id, err
+}
+
 const recordFinancialTransaction = `-- name: RecordFinancialTransaction :one
 SELECT transaction_public_id::uuid, journal_entry_public_id::uuid
 FROM amuniva.record_financial_transaction(
@@ -443,4 +481,30 @@ func (q *Queries) ReverseFinancialTransaction(ctx context.Context, arg ReverseFi
 	var i ReverseFinancialTransactionRow
 	err := row.Scan(&i.TransactionPublicID, &i.JournalEntryPublicID)
 	return i, err
+}
+
+const updateMovementMetadata = `-- name: UpdateMovementMetadata :exec
+UPDATE amuniva.financial_transactions
+SET category_id = CASE WHEN $1::boolean THEN $2::bigint ELSE category_id END,
+    description = COALESCE($3::text, description)
+WHERE space_id = $4::uuid AND public_id = $5::uuid
+`
+
+type UpdateMovementMetadataParams struct {
+	SetCategory bool
+	CategoryID  pgtype.Int8
+	Description pgtype.Text
+	SpaceID     pgtype.UUID
+	PublicID    pgtype.UUID
+}
+
+func (q *Queries) UpdateMovementMetadata(ctx context.Context, arg UpdateMovementMetadataParams) error {
+	_, err := q.db.Exec(ctx, updateMovementMetadata,
+		arg.SetCategory,
+		arg.CategoryID,
+		arg.Description,
+		arg.SpaceID,
+		arg.PublicID,
+	)
+	return err
 }

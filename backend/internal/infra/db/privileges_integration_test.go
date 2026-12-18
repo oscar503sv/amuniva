@@ -69,6 +69,7 @@ func TestSchemaGrants(t *testing.T) {
 		"ledger_accounts":        {"name", "status"},
 		"financial_accounts":     {"name", "status", "include_in_overview", "updated_at"},
 		"credit_card_details":    {"credit_limit_minor", "statement_day", "due_day"},
+		"financial_transactions": {"category_id", "description"},
 	} {
 		for _, column := range columns {
 			want[grant{grantee: "app_runtime", table: table, column: column, privilege: "UPDATE"}] = true
@@ -139,7 +140,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
 		"ack_outbox_event", "assert_journal_balance", "claim_outbox_events", "initialize_ledger_account_balance", "issue_user_token",
-		"mark_account_creation_transaction", "mark_open_journal_entry",
+		"lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events",

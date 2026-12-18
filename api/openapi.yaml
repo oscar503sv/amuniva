@@ -995,8 +995,8 @@ paths:
         exactamente una cabecera `Idempotency-Key`. `INCOME` exige cuenta activa
         de clase ASSET; `EXPENSE` admite ASSET o LIABILITY; `TRANSFER` y
         `CARD_PAYMENT` exigen `counterAccountId` distinto y omitir `categoryId`.
-        Un reintento con la misma clave y solicitud canónica reproduce el 201
-        original incluso si el movimiento se revirtió después.
+        Un reintento con la misma clave y solicitud canónica devuelve 201 con
+        el mismo ID y los metadatos vigentes, incluso después de una reversión.
       security:
         - sessionCookie: []
       parameters:
@@ -1078,6 +1078,58 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Movimientos]
+      operationId: updateTransaction
+      summary: Editar los metadatos de un movimiento
+      description: |
+        Aplica únicamente los campos presentes, sin requerir Idempotency-Key.
+        categoryId admite null para quitar la categoría de un ingreso o gasto.
+        La categoría asignada debe estar activa y coincidir con el espacio y el tipo.
+        Una reversión, un movimiento revertido o una cuenta archivada devuelve
+        409 MOVEMENT_NOT_EDITABLE.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MovementPatch'
+      responses:
+        '200':
+          description: Movimiento actualizado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -1407,7 +1459,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED` o `NOT_REVERSIBLE` según la operación.'
+      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE` o `MOVEMENT_NOT_EDITABLE` según la operación.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -1818,6 +1870,20 @@ components:
               minimum: 1
               maximum: 28
             - type: 'null'
+    MovementPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Caracteres gráficos, normalizados a NFC y sin espacios en los extremos.
     Movement:
       type: object
       additionalProperties: false
@@ -1924,6 +1990,7 @@ components:
         - IDEMPOTENCY_KEY_REUSED
         - ALREADY_REVERSED
         - NOT_REVERSIBLE
+        - MOVEMENT_NOT_EDITABLE
         - PAYLOAD_TOO_LARGE
         - INSUFFICIENT_CASH
         - RATE_LIMITED
@@ -1935,7 +2002,7 @@ components:
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`.
     ErrorDetails:
