@@ -125,6 +125,17 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 - Tras revalidar la titularidad, la edición y el cambio de estado bloquean la cuenta financiera con `FOR NO KEY UPDATE`. Las fachadas de alta y reversión validan el estado bajo `FOR SHARE` y ordenan por ID de cuenta financiera antes de contabilizar. Las cuentas archivadas rechazan nuevas altas y reversiones con `AM106`.
 - El Down de 00016 restaura la fachada previa y el catálogo anterior de auditoría. Si existen eventos nuevos, el Down falla de forma atómica para preservar su integridad. En una base con eventos de gestión, corregir hacia adelante mediante otra migración.
 
+## ADR-031 — Sandbox local de correo con Mailpit
+
+**Estado:** Propuesto (2026-12-17).
+
+- **Problema:** inspeccionar los correos transaccionales en desarrollo (verificación de email, restablecimiento de contraseña) sin escribir tokens en los logs, prohibido por `AGENTS.md`.
+- **Driver SMTP de sandbox:** `EMAIL_DRIVER=smtp` en el worker, implementado solo con la librería estándar (`net/smtp`, `mime`, `mime/multipart`, `mime/quotedprintable`), sin dependencias nuevas y sin AUTH ni TLS. Envía `multipart/alternative` (texto y HTML) con las plantillas existentes, `EMAIL_FROM`, `Message-ID` y respeta la interfaz `email.Sender` y la clave de idempotencia del outbox.
+- **Bloqueo fail-closed:** el arranque falla si el entorno no es de desarrollo (`APP_ENV=development`; ausencia o cualquier otro valor se considera no desarrollo) o si `SMTP_ADDR` no apunta a `mailpit` en la red interna de Compose o a loopback (`localhost`, `127.0.0.0/8`, `::1`) con un puerto TCP válido. Compose asume `production` cuando `APP_ENV` no está definido.
+- **Privacidad:** destinatario, `From` y asunto se validan contra inyección CRLF y caracteres de control. El log del envío solo registra `email_kind`, `locale` e `idempotency_key`, igual que el driver `log`, y nunca incluye destinatario, asunto, cuerpo ni tokens. Los errores del servidor SMTP no reenvían direcciones ni contenido.
+- **Mailpit local:** servicio `mailpit` de Compose bajo el perfil `dev` (no arranca por defecto), imagen fijada por tag y digest, UI publicada solo en `127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}`, SMTP `1025` solo en la red interna `amuniva`, sin persistencia (memoria), `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, usuario sin privilegios y límite de memoria. Se gestiona con `task dev:mail:up` y `task dev:mail:down`. No se usa en producción ni en entornos compartidos.
+- **Alternativas descartadas:** registrar tokens o enlaces en logs (prohibido); MailHog u otras herramientas menos mantenidas; servicios SMTP de terceros para desarrollo (introducen red externa y credenciales); usar Resend en local (no permite inspección sin correo real). Resend sigue siendo el driver de producción (ADR-029).
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -159,6 +170,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 028 | Autorización tipada (`AuthorizedSpace`) y límites de módulos impuestos por el compilador como refuerzo de ADR-025 (sin RLS); `depguard` cubre lo que el compilador no puede y checkpoint de RLS antes de la beta pública | Aprobado 2026-12-08 |
 | 029 | Correo transaccional con Resend, idempotencia por evento y salida de red exclusiva del worker | Aprobado |
 | 030 | Ciclo de vida de cuentas financieras personales | Aprobado |
+| 031 | Sandbox local de correo con Mailpit y driver SMTP fail-closed solo en desarrollo | Propuesto 2026-12-17 |
 
 ## Herramientas Go (fijadas en DB-01)
 

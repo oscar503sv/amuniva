@@ -63,8 +63,12 @@ para que no quede ningún dato del usuario anterior. Consulta los
 
 Las rutas de verificación y recuperación usan los enlaces con fragmento que
 emite la API. El servicio de correo y su worker deben estar operativos para
-recibirlos. Servir la SPA y sus rutas directas bajo el origen de producción
-queda pendiente de AMU-110.
+recibirlos. Para verlos en local sin exponer tokens en logs:
+`task dev:mail:up` y configura `EMAIL_DRIVER=smtp`, `SMTP_ADDR=mailpit:1025`
+y `APP_ENV=development` en `.env`; la UI de Mailpit escucha en
+`http://127.0.0.1:8025`. Consulta la
+[guía de operación](docs/07-docker-despliegue-y-operaciones.md). Servir la SPA
+y sus rutas directas bajo el origen de producción queda pendiente de AMU-110.
 
 ## Árbol del repositorio
 
