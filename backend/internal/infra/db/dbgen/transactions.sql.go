@@ -113,6 +113,23 @@ func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg Get
 	return i, err
 }
 
+const isMovementReversed = `-- name: IsMovementReversed :one
+SELECT EXISTS (SELECT 1 FROM amuniva.financial_transactions
+    WHERE space_id = $1 AND reversal_of_transaction_id = $2)
+`
+
+type IsMovementReversedParams struct {
+	SpaceID                 pgtype.UUID
+	ReversalOfTransactionID pgtype.Int8
+}
+
+func (q *Queries) IsMovementReversed(ctx context.Context, arg IsMovementReversedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isMovementReversed, arg.SpaceID, arg.ReversalOfTransactionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const isTransactionAccountAllowed = `-- name: IsTransactionAccountAllowed :one
 SELECT EXISTS (
     SELECT 1 FROM amuniva.financial_accounts
@@ -407,6 +424,29 @@ func (q *Queries) LockFinancialTransaction(ctx context.Context, arg LockFinancia
 	var public_id pgtype.UUID
 	err := row.Scan(&public_id)
 	return public_id, err
+}
+
+const lockMovementForObligation = `-- name: LockMovementForObligation :one
+SELECT id, kind FROM amuniva.financial_transactions
+WHERE space_id = $1 AND public_id = $2
+FOR NO KEY UPDATE
+`
+
+type LockMovementForObligationParams struct {
+	SpaceID  pgtype.UUID
+	PublicID pgtype.UUID
+}
+
+type LockMovementForObligationRow struct {
+	ID   int64
+	Kind string
+}
+
+func (q *Queries) LockMovementForObligation(ctx context.Context, arg LockMovementForObligationParams) (LockMovementForObligationRow, error) {
+	row := q.db.QueryRow(ctx, lockMovementForObligation, arg.SpaceID, arg.PublicID)
+	var i LockMovementForObligationRow
+	err := row.Scan(&i.ID, &i.Kind)
+	return i, err
 }
 
 const recordFinancialTransaction = `-- name: RecordFinancialTransaction :one
