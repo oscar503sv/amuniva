@@ -175,6 +175,7 @@
 
 .ui-field {
   display: grid;
+  align-content: start;
   gap: var(--space-sm);
   min-inline-size: 0;
   text-align: start;
