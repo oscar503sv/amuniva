@@ -22,6 +22,7 @@ CREATE TABLE amuniva.obligations (
     status text NOT NULL CHECK (status IN ('ACTIVE', 'PAUSED', 'ARCHIVED')),
     reminder_days smallint CHECK (reminder_days BETWEEN 0 AND 30),
     reminder_enabled boolean NOT NULL CHECK (NOT reminder_enabled OR reminder_days IS NOT NULL),
+    materialized_through date,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK (end_date >= start_date),
@@ -71,12 +72,12 @@ CREATE INDEX obligation_occurrences_space_due_idx
 
 GRANT SELECT (id, public_id, space_id, currency_code, name, category_id, suggested_account_id, expected_minor,
     frequency, frequency_interval, day_of_month, day_of_week, month_of_year, start_date, end_date,
-    status, reminder_days, reminder_enabled, created_at, updated_at),
+    status, reminder_days, reminder_enabled, materialized_through, created_at, updated_at),
     INSERT (space_id, currency_code, name, category_id, suggested_account_id, expected_minor,
     frequency, frequency_interval, day_of_month, day_of_week, month_of_year, start_date, end_date,
     status, reminder_days, reminder_enabled),
     UPDATE (name, category_id, suggested_account_id, expected_minor, frequency, frequency_interval,
-    day_of_month, day_of_week, month_of_year, start_date, end_date, status, reminder_days, reminder_enabled, updated_at)
+    day_of_month, day_of_week, month_of_year, start_date, end_date, status, reminder_days, reminder_enabled, materialized_through, updated_at)
     ON amuniva.obligations TO app_runtime;
 
 GRANT SELECT (id, public_id, obligation_id, space_id, currency_code, due_date, expected_minor, amount_adjusted, status,

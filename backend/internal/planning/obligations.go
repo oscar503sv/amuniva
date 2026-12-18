@@ -22,8 +22,9 @@ import (
 )
 
 const (
-	horizonDays = 90
-	pageSize    = 100
+	horizonDays  = 90
+	backfillDays = 366
+	pageSize     = 100
 )
 
 var ErrObligationState = errors.New("operation conflicts with obligation or occurrence state")
@@ -366,7 +367,7 @@ func (s *Obligations) insert(ctx context.Context, tx pgx.Tx, space spaces.Author
 		if err != nil {
 			return pgtype.UUID{}, err
 		}
-		if err := materialize(ctx, tx, row.ID, values, upcomingDates(values, today)); err != nil {
+		if err := extendMaterialization(ctx, tx, row.ID, values, pgtype.Date{}, today.AddDate(0, 0, -backfillDays), today.AddDate(0, 0, horizonDays)); err != nil {
 			return pgtype.UUID{}, err
 		}
 	}
@@ -395,7 +396,15 @@ func (s *Obligations) Update(ctx context.Context, space spaces.AuthorizedSpace, 
 			return err
 		}
 		if before.Status == "ARCHIVED" {
-			if values.Status == "ARCHIVED" && values == before && !fields.CategoryID.Present && !fields.SuggestedAccountID.Present {
+			if values != before {
+				return ErrObligationState
+			}
+			item, err := readObligation(ctx, tx, space, id, exponent)
+			if err != nil {
+				return err
+			}
+			if unchangedReference(fields.CategoryID, item.CategoryID) &&
+				unchangedReference(fields.SuggestedAccountID, item.SuggestedAccountID) {
 				return nil
 			}
 			return ErrObligationState
@@ -403,11 +412,11 @@ func (s *Obligations) Update(ctx context.Context, space spaces.AuthorizedSpace, 
 		if err := fields.resolveReferences(ctx, tx, &values); err != nil {
 			return err
 		}
-		return s.update(ctx, tx, space, id, row.ID, before, values)
+		return s.update(ctx, tx, space, id, row.ID, row.MaterializedThrough, before, values)
 	})
 }
 
-func (s *Obligations) update(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID, internalID int64, before, values repository.InsertObligationParams) error {
+func (s *Obligations) update(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID, internalID int64, through pgtype.Date, before, values repository.InsertObligationParams) error {
 	q := repository.New(tx)
 	if before != values {
 		err := q.UpdateObligation(ctx, repository.UpdateObligationParams{
@@ -428,23 +437,51 @@ func (s *Obligations) update(ctx context.Context, tx pgx.Tx, space spaces.Author
 			return err
 		}
 	}
-	return s.refresh(ctx, tx, space, internalID, before, values)
+	return s.refresh(ctx, tx, space, internalID, through, before, values)
 }
 
-func (s *Obligations) refresh(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id int64, before, values repository.InsertObligationParams) error {
+func (s *Obligations) refresh(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id int64, through pgtype.Date, before, values repository.InsertObligationParams) error {
 	today, err := s.today(ctx, tx, space)
 	if err != nil {
 		return err
 	}
-	dates := upcomingDates(values, today)
+	floor, horizon := today.AddDate(0, 0, -backfillDays), today.AddDate(0, 0, horizonDays)
 	asOf := pgtype.Date{Time: today, Valid: true}
+	beforeToday := pgtype.Date{Time: today.AddDate(0, 0, -1), Valid: true}
 	q := repository.New(tx)
-	if scheduleChanged(before, values) || values.Status == "ARCHIVED" {
-		toKeep := dates
-		if values.Status == "ARCHIVED" {
-			toKeep = []pgtype.Date{}
+	changedRule := scheduleChanged(before, values)
+	if changedRule || values.Status == "ARCHIVED" {
+		var keep []pgtype.Date
+		if changedRule && values.Status == "ACTIVE" && before.Status == "ACTIVE" {
+			// Catch up under the old rule before replacing the future projection.
+			if err := extendMaterialization(ctx, tx, id, before, through, floor, today); err != nil {
+				return err
+			}
 		}
-		if err := q.RemoveObsoleteOccurrences(ctx, repository.RemoveObsoleteOccurrencesParams{ObligationID: id, SpaceID: values.SpaceID, Today: asOf, Dates: toKeep}); err != nil {
+		if values.Status == "ARCHIVED" {
+			keep = []pgtype.Date{}
+		} else {
+			keep = occurrenceDates(values, today.AddDate(0, 0, 1), horizon)
+		}
+		if err := q.RemoveObsoleteOccurrences(ctx, repository.RemoveObsoleteOccurrencesParams{
+			ObligationID: id, SpaceID: values.SpaceID, Today: asOf, Dates: keep,
+		}); err != nil {
+			return err
+		}
+		if changedRule && values.Status != "ARCHIVED" {
+			// Past dates are historical. Today is evaluated under the new rule,
+			// preserving an existing occurrence through the unique constraint.
+			through = beforeToday
+			if err := setMaterializedThrough(ctx, tx, id, values.SpaceID, through); err != nil {
+				return err
+			}
+		}
+	}
+	if values.Status == "ACTIVE" && before.Status != "ACTIVE" && !changedRule {
+		// Resuming a paused obligation starts its projection today instead of
+		// backfilling dates that elapsed while generation was suspended.
+		through = beforeToday
+		if err := setMaterializedThrough(ctx, tx, id, values.SpaceID, through); err != nil {
 			return err
 		}
 	}
@@ -456,7 +493,7 @@ func (s *Obligations) refresh(ctx context.Context, tx pgx.Tx, space spaces.Autho
 		}
 	}
 	if values.Status == "ACTIVE" {
-		return materialize(ctx, tx, id, values, dates)
+		return extendMaterialization(ctx, tx, id, values, through, floor, horizon)
 	}
 	return nil
 }
@@ -471,13 +508,46 @@ func scheduleFor(v repository.InsertObligationParams) schedule {
 	return schedule{rule(v.Frequency, v.FrequencyInterval, v.DayOfMonth, v.DayOfWeek, v.MonthOfYear), v.StartDate.Time, v.EndDate.Time}
 }
 
-func upcomingDates(values repository.InsertObligationParams, today time.Time) []pgtype.Date {
-	dates := scheduleFor(values).dates(today, today.AddDate(0, 0, horizonDays))
+func occurrenceDates(values repository.InsertObligationParams, from, to time.Time) []pgtype.Date {
+	dates := scheduleFor(values).dates(from, to)
 	result := make([]pgtype.Date, len(dates))
 	for i, date := range dates {
 		result[i] = pgtype.Date{Time: date, Valid: true}
 	}
 	return result
+}
+
+func extendMaterialization(ctx context.Context, tx pgx.Tx, id int64, values repository.InsertObligationParams, through pgtype.Date, from, to time.Time) error {
+	from = latestDate(from, values.StartDate.Time)
+	if through.Valid {
+		from = latestDate(from, through.Time.AddDate(0, 0, 1))
+	}
+	if values.EndDate.Valid && values.EndDate.Time.Before(to) {
+		to = values.EndDate.Time
+	}
+	if to.Before(from) {
+		return nil
+	}
+	if err := materialize(ctx, tx, id, values, occurrenceDates(values, from, to)); err != nil {
+		return err
+	}
+	return setMaterializedThrough(ctx, tx, id, values.SpaceID, pgtype.Date{Time: to, Valid: true})
+}
+
+func setMaterializedThrough(ctx context.Context, tx pgx.Tx, id int64, spaceID pgtype.UUID, through pgtype.Date) error {
+	return repository.New(tx).SetObligationMaterializedThrough(ctx, repository.SetObligationMaterializedThroughParams{
+		ID: id, SpaceID: spaceID, MaterializedThrough: through,
+	})
+}
+
+func unchangedReference(field Field[string], current *string) bool {
+	if !field.Present {
+		return true
+	}
+	if current == nil || field.Value == nil {
+		return current == nil && field.Value == nil
+	}
+	return *current == *field.Value
 }
 
 func materialize(ctx context.Context, tx pgx.Tx, id int64, values repository.InsertObligationParams, dates []pgtype.Date) error {

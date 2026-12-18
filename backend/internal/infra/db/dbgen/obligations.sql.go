@@ -366,34 +366,38 @@ func (q *Queries) ListOccurrences(ctx context.Context, arg ListOccurrencesParams
 }
 
 const lockActiveObligationSchedules = `-- name: LockActiveObligationSchedules :many
-SELECT id, expected_minor, frequency, frequency_interval, day_of_month, day_of_week, month_of_year, start_date, end_date
+SELECT id, expected_minor, frequency, frequency_interval, day_of_month, day_of_week,
+       month_of_year, start_date, end_date, materialized_through
 FROM amuniva.obligations
 WHERE space_id = $1 AND status = 'ACTIVE' AND start_date <= $2::date
   AND (end_date IS NULL OR end_date >= $3::date)
+  AND (materialized_through IS NULL OR (materialized_through < $2::date
+      AND (end_date IS NULL OR materialized_through < end_date)))
 ORDER BY public_id
 FOR NO KEY UPDATE
 `
 
 type LockActiveObligationSchedulesParams struct {
-	SpaceID pgtype.UUID
-	Horizon pgtype.Date
-	Today   pgtype.Date
+	SpaceID       pgtype.UUID
+	Horizon       pgtype.Date
+	BackfillFloor pgtype.Date
 }
 
 type LockActiveObligationSchedulesRow struct {
-	ID                int64
-	ExpectedMinor     int64
-	Frequency         string
-	FrequencyInterval int16
-	DayOfMonth        pgtype.Int2
-	DayOfWeek         pgtype.Int2
-	MonthOfYear       pgtype.Int2
-	StartDate         pgtype.Date
-	EndDate           pgtype.Date
+	ID                  int64
+	ExpectedMinor       int64
+	Frequency           string
+	FrequencyInterval   int16
+	DayOfMonth          pgtype.Int2
+	DayOfWeek           pgtype.Int2
+	MonthOfYear         pgtype.Int2
+	StartDate           pgtype.Date
+	EndDate             pgtype.Date
+	MaterializedThrough pgtype.Date
 }
 
 func (q *Queries) LockActiveObligationSchedules(ctx context.Context, arg LockActiveObligationSchedulesParams) ([]LockActiveObligationSchedulesRow, error) {
-	rows, err := q.db.Query(ctx, lockActiveObligationSchedules, arg.SpaceID, arg.Horizon, arg.Today)
+	rows, err := q.db.Query(ctx, lockActiveObligationSchedules, arg.SpaceID, arg.Horizon, arg.BackfillFloor)
 	if err != nil {
 		return nil, err
 	}
@@ -411,6 +415,7 @@ func (q *Queries) LockActiveObligationSchedules(ctx context.Context, arg LockAct
 			&i.MonthOfYear,
 			&i.StartDate,
 			&i.EndDate,
+			&i.MaterializedThrough,
 		); err != nil {
 			return nil, err
 		}
@@ -424,7 +429,7 @@ func (q *Queries) LockActiveObligationSchedules(ctx context.Context, arg LockAct
 
 const lockObligation = `-- name: LockObligation :one
 SELECT id, public_id, category_id, suggested_account_id, name, expected_minor, frequency, frequency_interval,
-       day_of_month, day_of_week, month_of_year, start_date, end_date, status, reminder_days, reminder_enabled
+       day_of_month, day_of_week, month_of_year, start_date, end_date, status, reminder_days, reminder_enabled, materialized_through
 FROM amuniva.obligations
 WHERE space_id = $1 AND public_id = $2
 FOR NO KEY UPDATE
@@ -436,22 +441,23 @@ type LockObligationParams struct {
 }
 
 type LockObligationRow struct {
-	ID                 int64
-	PublicID           pgtype.UUID
-	CategoryID         pgtype.Int8
-	SuggestedAccountID pgtype.UUID
-	Name               string
-	ExpectedMinor      int64
-	Frequency          string
-	FrequencyInterval  int16
-	DayOfMonth         pgtype.Int2
-	DayOfWeek          pgtype.Int2
-	MonthOfYear        pgtype.Int2
-	StartDate          pgtype.Date
-	EndDate            pgtype.Date
-	Status             string
-	ReminderDays       pgtype.Int2
-	ReminderEnabled    bool
+	ID                  int64
+	PublicID            pgtype.UUID
+	CategoryID          pgtype.Int8
+	SuggestedAccountID  pgtype.UUID
+	Name                string
+	ExpectedMinor       int64
+	Frequency           string
+	FrequencyInterval   int16
+	DayOfMonth          pgtype.Int2
+	DayOfWeek           pgtype.Int2
+	MonthOfYear         pgtype.Int2
+	StartDate           pgtype.Date
+	EndDate             pgtype.Date
+	Status              string
+	ReminderDays        pgtype.Int2
+	ReminderEnabled     bool
+	MaterializedThrough pgtype.Date
 }
 
 func (q *Queries) LockObligation(ctx context.Context, arg LockObligationParams) (LockObligationRow, error) {
@@ -474,6 +480,7 @@ func (q *Queries) LockObligation(ctx context.Context, arg LockObligationParams) 
 		&i.Status,
 		&i.ReminderDays,
 		&i.ReminderEnabled,
+		&i.MaterializedThrough,
 	)
 	return i, err
 }
@@ -627,6 +634,22 @@ func (q *Queries) ReopenOccurrenceForReversal(ctx context.Context, arg ReopenOcc
 	var public_id pgtype.UUID
 	err := row.Scan(&public_id)
 	return public_id, err
+}
+
+const setObligationMaterializedThrough = `-- name: SetObligationMaterializedThrough :exec
+UPDATE amuniva.obligations SET materialized_through = $3
+WHERE id = $1 AND space_id = $2
+`
+
+type SetObligationMaterializedThroughParams struct {
+	ID                  int64
+	SpaceID             pgtype.UUID
+	MaterializedThrough pgtype.Date
+}
+
+func (q *Queries) SetObligationMaterializedThrough(ctx context.Context, arg SetObligationMaterializedThroughParams) error {
+	_, err := q.db.Exec(ctx, setObligationMaterializedThrough, arg.ID, arg.SpaceID, arg.MaterializedThrough)
+	return err
 }
 
 const updateObligation = `-- name: UpdateObligation :exec

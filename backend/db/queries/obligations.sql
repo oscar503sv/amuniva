@@ -21,16 +21,19 @@ LIMIT sqlc.arg(page_size);
 
 -- name: LockObligation :one
 SELECT id, public_id, category_id, suggested_account_id, name, expected_minor, frequency, frequency_interval,
-       day_of_month, day_of_week, month_of_year, start_date, end_date, status, reminder_days, reminder_enabled
+       day_of_month, day_of_week, month_of_year, start_date, end_date, status, reminder_days, reminder_enabled, materialized_through
 FROM amuniva.obligations
 WHERE space_id = $1 AND public_id = $2
 FOR NO KEY UPDATE;
 
 -- name: LockActiveObligationSchedules :many
-SELECT id, expected_minor, frequency, frequency_interval, day_of_month, day_of_week, month_of_year, start_date, end_date
+SELECT id, expected_minor, frequency, frequency_interval, day_of_month, day_of_week,
+       month_of_year, start_date, end_date, materialized_through
 FROM amuniva.obligations
 WHERE space_id = $1 AND status = 'ACTIVE' AND start_date <= sqlc.arg(horizon)::date
-  AND (end_date IS NULL OR end_date >= sqlc.arg(today)::date)
+  AND (end_date IS NULL OR end_date >= sqlc.arg(backfill_floor)::date)
+  AND (materialized_through IS NULL OR (materialized_through < sqlc.arg(horizon)::date
+      AND (end_date IS NULL OR materialized_through < end_date)))
 ORDER BY public_id
 FOR NO KEY UPDATE;
 
@@ -47,6 +50,10 @@ UPDATE amuniva.obligations
 SET name = $3, category_id = $4, suggested_account_id = $5, expected_minor = $6, frequency = $7,
     frequency_interval = $8, day_of_month = $9, day_of_week = $10, month_of_year = $11,
     start_date = $12, end_date = $13, status = $14, reminder_days = $15, reminder_enabled = $16, updated_at = now()
+WHERE id = $1 AND space_id = $2;
+
+-- name: SetObligationMaterializedThrough :exec
+UPDATE amuniva.obligations SET materialized_through = $3
 WHERE id = $1 AND space_id = $2;
 
 -- name: FindObligationCategory :one

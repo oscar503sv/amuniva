@@ -63,7 +63,7 @@ func TestSchemaGrants(t *testing.T) {
 	for table, columns := range map[string][]string{
 		"budgets":                {"total_limit", "updated_at"},
 		"obligation_occurrences": {"expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at"},
-		"obligations":            {"name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "updated_at"},
+		"obligations":            {"name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "updated_at"},
 		"budget_allocations":     {"amount"},
 		"auth_login_throttles":   {"failed_attempts", "lock_level", "locked_until", "updated_at"},
 		"transaction_categories": {"name", "active"},
@@ -89,7 +89,7 @@ func TestSchemaGrants(t *testing.T) {
 
 	for table, columns := range map[string][]string{
 		"obligation_occurrences": {"id", "public_id", "obligation_id", "space_id", "currency_code", "due_date", "expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at"},
-		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "created_at", "updated_at"},
+		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
 	} {

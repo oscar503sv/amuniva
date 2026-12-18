@@ -93,9 +93,9 @@ func (s *Obligations) ListOccurrences(ctx context.Context, space spaces.Authoriz
 		if err != nil {
 			return err
 		}
-		horizon := today.AddDate(0, 0, horizonDays)
-		if !filter.ToDate.Time.Before(today) && !filter.FromDate.Time.After(horizon) {
-			if err := materializeActive(ctx, tx, space, currency, today, horizon); err != nil {
+		floor, horizon := today.AddDate(0, 0, -backfillDays), today.AddDate(0, 0, horizonDays)
+		if !filter.ToDate.Time.Before(floor) && !filter.FromDate.Time.After(horizon) {
+			if err := materializeActive(ctx, tx, space, currency, floor, horizon); err != nil {
 				return err
 			}
 		}
@@ -116,9 +116,9 @@ func (s *Obligations) ListOccurrences(ctx context.Context, space spaces.Authoriz
 	return result, err
 }
 
-func materializeActive(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, currency string, today, horizon time.Time) error {
+func materializeActive(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, currency string, floor, horizon time.Time) error {
 	rows, err := repository.New(tx).LockActiveObligationSchedules(ctx, repository.LockActiveObligationSchedulesParams{
-		SpaceID: space.SpaceID(), Today: pgtype.Date{Time: today, Valid: true}, Horizon: pgtype.Date{Time: horizon, Valid: true},
+		SpaceID: space.SpaceID(), BackfillFloor: pgtype.Date{Time: floor, Valid: true}, Horizon: pgtype.Date{Time: horizon, Valid: true},
 	})
 	if err != nil {
 		return err
@@ -129,7 +129,7 @@ func materializeActive(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSp
 			Frequency: row.Frequency, FrequencyInterval: row.FrequencyInterval, DayOfMonth: row.DayOfMonth,
 			DayOfWeek: row.DayOfWeek, MonthOfYear: row.MonthOfYear, StartDate: row.StartDate, EndDate: row.EndDate,
 		}
-		if err := materialize(ctx, tx, row.ID, values, upcomingDates(values, today)); err != nil {
+		if err := extendMaterialization(ctx, tx, row.ID, values, row.MaterializedThrough, floor, horizon); err != nil {
 			return err
 		}
 	}
