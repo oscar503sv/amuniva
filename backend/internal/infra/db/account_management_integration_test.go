@@ -148,7 +148,7 @@ func waitForAccountBlock(ctx context.Context, observer *pgx.Conn, waitingPID, bl
 		}
 		select {
 		case <-deadline.Done():
-			return errors.New("expected a database lock between posting and archive")
+			return errors.New("expected a database lock between the account operations")
 		case <-tick.C:
 		}
 	}

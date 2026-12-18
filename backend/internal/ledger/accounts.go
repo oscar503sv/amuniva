@@ -52,16 +52,17 @@ type CreditCard struct {
 }
 
 type Account struct {
-	ID                string       `json:"id"`
-	Name              string       `json:"name"`
-	Type              AccountType  `json:"type"`
-	Class             AccountClass `json:"class"`
-	Status            string       `json:"status"`
-	IncludeInOverview bool         `json:"includeInOverview"`
-	Currency          string       `json:"currency"`
-	Balance           string       `json:"balance"`
-	CreditCard        *CreditCard  `json:"creditCard"`
-	CreatedAt         time.Time    `json:"createdAt"`
+	ID                     string       `json:"id"`
+	Name                   string       `json:"name"`
+	Type                   AccountType  `json:"type"`
+	Class                  AccountClass `json:"class"`
+	Status                 string       `json:"status"`
+	IncludeInOverview      bool         `json:"includeInOverview"`
+	Currency               string       `json:"currency"`
+	Balance                string       `json:"balance"`
+	OpeningBalanceEditable bool         `json:"openingBalanceEditable"`
+	CreditCard             *CreditCard  `json:"creditCard"`
+	CreatedAt              time.Time    `json:"createdAt"`
 }
 
 type CreateAccount struct {
@@ -142,6 +143,7 @@ func accountFromRow(row repository.AccountRow) (Account, error) {
 		ID: row.ID.String(), Name: row.Name, Type: AccountType(row.Kind), Class: AccountClass(row.LedgerClass),
 		Status: row.Status, Currency: row.CurrencyCode, IncludeInOverview: row.IncludeInOverview,
 		CreatedAt: row.CreatedAt.Time.UTC(), Balance: money.Format(balance, exponent),
+		OpeningBalanceEditable: row.OpeningBalanceEditable.Bool,
 	}
 	if account.Type == "CREDIT_CARD" {
 		card := &CreditCard{}
@@ -305,6 +307,7 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		// supplies the creation timestamp and proves the resource still exists.
 		account.Name = validated.Name
 		account.Status = "ACTIVE"
+		account.OpeningBalanceEditable = true
 		account.IncludeInOverview = validated.Overview
 		account.Balance = money.Format(validated.Opening, exponent)
 		if account.Type == "CREDIT_CARD" {

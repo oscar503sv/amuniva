@@ -9,14 +9,16 @@ import (
 )
 
 type AmunivaAuditEvent struct {
-	ID           int64
-	OccurredAt   pgtype.Timestamptz
-	ActorUserID  pgtype.UUID
-	Action       string
-	ResourceType string
-	ResourceID   pgtype.UUID
-	SpaceID      pgtype.UUID
-	RequestID    pgtype.Text
+	ID                          int64
+	OccurredAt                  pgtype.Timestamptz
+	ActorUserID                 pgtype.UUID
+	Action                      string
+	ResourceType                string
+	ResourceID                  pgtype.UUID
+	SpaceID                     pgtype.UUID
+	RequestID                   pgtype.Text
+	PreviousOpeningBalanceMinor pgtype.Int8
+	NewOpeningBalanceMinor      pgtype.Int8
 }
 
 type AmunivaAuthEvent struct {

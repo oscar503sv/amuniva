@@ -22,6 +22,7 @@ type accountService interface {
 	Get(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (ledger.Account, error)
 	Create(context.Context, spaces.AuthorizedSpace, string, ledger.CreateAccount) (ledger.Account, error)
 	Update(context.Context, spaces.AuthorizedSpace, pgtype.UUID, ledger.AccountPatch) (ledger.Account, error)
+	CorrectOpeningBalance(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, string) (ledger.Account, error)
 	SetArchived(context.Context, spaces.AuthorizedSpace, pgtype.UUID, bool) (ledger.Account, error)
 }
 
@@ -106,6 +107,19 @@ func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Au
 			return service.SetArchived(r.Context(), space, id, archived)
 		})
 	}
+	mux.Handle("POST "+accountPath+"/opening-balance-correction", wrap(accountHandler(func(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) (ledger.Account, error) {
+		keys := r.Header.Values("Idempotency-Key")
+		if len(keys) != 1 || !ledger.ValidIdempotencyKey(keys[0]) {
+			return ledger.Account{}, ledger.ValidationError("Idempotency-Key")
+		}
+		var input struct {
+			OpeningBalance string `json:"openingBalance"`
+		}
+		if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+			return ledger.Account{}, accountJSONError(err)
+		}
+		return service.CorrectOpeningBalance(r.Context(), space, id, keys[0], input.OpeningBalance)
+	}), true))
 	mux.Handle("POST "+accountPath+"/archive", wrap(statusHandler(true), true))
 	mux.Handle("POST "+accountPath+"/reactivate", wrap(statusHandler(false), true))
 
@@ -154,6 +168,8 @@ func writeError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter,
 	switch {
 	case errors.Is(err, ledger.ErrAccountNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
+	case errors.Is(err, ledger.ErrOpeningBalanceNotEditable):
+		httpx.WriteError(w, http.StatusConflict, "OPENING_BALANCE_NOT_EDITABLE", "El saldo inicial no admite esta corrección.", nil)
 	case errors.Is(err, ledger.ErrIdempotencyConflict):
 		httpx.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "La clave ya se usó con otra solicitud.", nil)
 	case errors.Is(err, ledger.ErrInsufficientCash):

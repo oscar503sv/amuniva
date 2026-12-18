@@ -422,6 +422,92 @@ func TestFinancialAccounts(t *testing.T) {
 		}
 	})
 
+	t.Run("opening balance correction", func(t *testing.T) {
+		const suffix = "/opening-balance-correction"
+		newAccount := func(kind, amount string) string {
+			t.Helper()
+			body := fmt.Sprintf(`{"type":%q,"name":"Opening fixture","openingBalance":%q}`, kind, amount)
+			return decode(send("POST", path(spaceA), tokenA, "fixture-"+kind, body, origin), spaceA).ID
+		}
+		card := newAccount("CREDIT_CARD", "12.34")
+		cash := newAccount("CASH", "0")
+		bank := newAccount("BANK", "10")
+		cardPath := path(spaceA) + "/" + card
+		correct := func(id, key, amount string) *httptest.ResponseRecorder {
+			return send("POST", path(spaceA)+"/"+id+suffix, tokenA, key, fmt.Sprintf(`{"openingBalance":%q}`, amount), origin)
+		}
+		assertAccount := func(w *httptest.ResponseRecorder, balance string, editable bool) {
+			t.Helper()
+			check(w, 200, "")
+			var got ledger.Account
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Balance != balance || got.OpeningBalanceEditable != editable {
+				t.Fatalf("expected balance %s and editable %t, got %s (%v)", balance, editable, w.Body, err)
+			}
+		}
+		const notEditable = "OPENING_BALANCE_NOT_EDITABLE"
+		check(correct(card, "unchanged", "012.34"), 409, notEditable)
+		for _, invalid := range []string{"9223372036854775808", "1000000000000.01", "-1", "+1", "1.001", "1e2", " 1"} {
+			check(correct(card, "invalid", invalid), 400, "VALIDATION_FAILED")
+		}
+		for _, body := range []string{`{}`, `{"openingBalance":1}`, `{"openingBalance":null}`, `{"openingBalance":"1","openingBalance":"2"}`} {
+			check(send("POST", cardPath+suffix, tokenA, "invalid", body, origin), 400, "VALIDATION_FAILED")
+		}
+		check(correct(card, "", "1"), 400, "VALIDATION_FAILED")
+		const payload = `{"openingBalance":"1"}`
+		check(send("POST", cardPath+suffix, tokenB, "denied", payload, origin), 404, "NOT_FOUND")
+		check(send("POST", path(spaceB)+"/"+card+suffix, tokenB, "denied", payload, origin), 404, "NOT_FOUND")
+		check(send("POST", path(household)+"/"+card+suffix, tokenA, "denied", payload, origin), 404, "NOT_FOUND")
+		check(send("POST", cardPath+suffix, tokenA, "denied", payload, "https://other.example.test"), 403, "FORBIDDEN_ORIGIN")
+		check(send("POST", cardPath+suffix, "", "denied", payload, origin), 401, "UNAUTHENTICATED")
+
+		assertAccount(correct(card, "opening-1", "42"), "42.00", true)
+		assertAccount(correct(card, "opening-1", "042.0"), "42.00", true)
+		check(correct(card, "opening-1", "43"), 409, "IDEMPOTENCY_KEY_REUSED")
+		check(correct(cash, "opening-1", "42"), 409, "IDEMPOTENCY_KEY_REUSED")
+		assertAccount(correct(card, "opening-2", "1.01"), "1.01", true)
+		assertAccount(correct(card, "opening-1", "42"), "1.01", true)
+		assertAccount(correct(card, "opening-3", "0"), "0.00", true)
+		check(correct(card, "opening-unchanged-zero", "0"), 409, notEditable)
+		assertAccount(correct(cash, "opening-cash", "2"), "2.00", true)
+		assertAccount(correct(cash, "opening-cash-zero", "0"), "0.00", true)
+
+		var previous, next []int64
+		var scopedAudit bool
+		if err := runtime.QueryRow(t.Context(), `
+			SELECT array_agg(previous_opening_balance_minor ORDER BY id),
+			       array_agg(new_opening_balance_minor ORDER BY id),
+			       bool_and(space_id = $2 AND actor_user_id = $3 AND request_id = 'account-fixture'
+			           AND resource_type = 'FINANCIAL_ACCOUNT')
+			FROM amuniva.audit_events
+			WHERE resource_id = $1 AND action = 'FINANCIAL_ACCOUNT_OPENING_BALANCE_CORRECTED'
+		`, card, spaceA, userA).Scan(&previous, &next, &scopedAudit); err != nil {
+			t.Fatal(err)
+		}
+		if !scopedAudit || !slices.Equal(previous, []int64{1234, 4200, 101}) || !slices.Equal(next, []int64{4200, 101, 0}) {
+			t.Fatalf("correction audit = %v → %v, scope valid %v", previous, next, scopedAudit)
+		}
+
+		assertAccount(send("POST", cardPath+"/archive", tokenA, "", "", origin), "0.00", false)
+		check(correct(card, "opening-archived", "1"), 409, notEditable)
+		assertAccount(send("POST", cardPath+"/reactivate", tokenA, "", "", origin), "0.00", true)
+		movementPath := "/api/v1/spaces/" + spaceA + "/transactions"
+		movement := func(key, kind, other string) *httptest.ResponseRecorder {
+			body := fmt.Sprintf(`{"type":%q,"accountId":%q,"counterAccountId":%q,"amount":"1","effectiveDate":"2025-01-01"}`, kind, bank, other)
+			return send("POST", movementPath, tokenA, key, body, origin)
+		}
+		transfer := movement("opening-transfer", "TRANSFER", cash)
+		check(transfer, 201, "")
+		assertAccount(send("GET", path(spaceA)+"/"+cash, tokenA, "", "", origin), "1.00", false)
+		check(correct(cash, "opening-moved", "4"), 409, notEditable)
+		check(correct(bank, "opening-moved", "4"), 409, notEditable)
+		check(send("POST", transfer.Header().Get("Location")+"/reversal", tokenA, "opening-transfer-reversed", "", origin), 201, "")
+		assertAccount(send("GET", path(spaceA)+"/"+cash, tokenA, "", "", origin), "0.00", false)
+		check(correct(cash, "opening-reversed", "4"), 409, notEditable)
+		check(movement("opening-card-payment", "CARD_PAYMENT", card), 201, "")
+		assertAccount(send("GET", cardPath, tokenA, "", "", origin), "-1.00", false)
+		check(correct(card, "opening-paid", "4"), 409, notEditable)
+	})
+
 	t.Run("categories", func(t *testing.T) {
 		categoryPath := func(space string) string { return "/api/v1/spaces/" + space + "/categories" }
 		list := func(target, token string) *httptest.ResponseRecorder {
@@ -517,6 +603,9 @@ func TestFinancialAccounts(t *testing.T) {
 		accounts := ledger.NewAccounts(runtime)
 		if _, err := accounts.Update(t.Context(), stale, accountID, ledger.AccountPatch{Name: &name}); !errors.Is(err, ledger.ErrAccountNotFound) {
 			t.Fatalf("stale authorization allowed a patch: %v", err)
+		}
+		if _, err := accounts.CorrectOpeningBalance(t.Context(), stale, accountID, "revoked", "1"); !errors.Is(err, ledger.ErrAccountNotFound) {
+			t.Fatalf("stale authorization allowed an opening balance correction: %v", err)
 		}
 		for _, archived := range []bool{true, false} {
 			if _, err := accounts.SetArchived(t.Context(), stale, accountID, archived); !errors.Is(err, ledger.ErrAccountNotFound) {
