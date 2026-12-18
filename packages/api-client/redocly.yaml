@@ -1,0 +1,7 @@
+extends:
+  - recommended
+rules:
+  # El proyecto no publica el contrato bajo una licencia SPDX todavía.
+  info-license: off
+  # Las sondas /health/* y /api/v1/ping no devuelven 4XX; el resto de rutas sí.
+  operation-4xx-response: off

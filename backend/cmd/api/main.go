@@ -114,6 +114,18 @@ func newServer(cfg config.API, logger *slog.Logger, pool databasePool) *http.Ser
 
 func newServerWithMovementClock(cfg config.API, logger *slog.Logger, pool databasePool, now func() time.Time) *http.Server {
 	mux := http.NewServeMux()
+	registerRoutes(mux, cfg, logger, pool, now)
+	return &http.Server{
+		Addr: cfg.Addr, Handler: httpx.Handler(mux, logger, cfg.MaxBodyBytes),
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout, ReadTimeout: cfg.ReadTimeout,
+		WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout,
+		MaxHeaderBytes: 32 << 10,
+		// net/http errors may contain request data or raw panic values.
+		ErrorLog: log.New(io.Discard, "", 0),
+	}
+}
+
+func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool databasePool, now func() time.Time) {
 	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -129,14 +141,6 @@ func newServerWithMovementClock(cfg config.API, logger *slog.Logger, pool databa
 	transactionshttp.RegisterMovements(mux, transactions.NewMovements(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin)
 	ledgerhttp.Register(mux, ledger.NewAccounts(pool), spaceService, sessions, logger, cfg.AllowedOrigin)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
-	return &http.Server{
-		Addr: cfg.Addr, Handler: httpx.Handler(mux, logger, cfg.MaxBodyBytes),
-		ReadHeaderTimeout: cfg.ReadHeaderTimeout, ReadTimeout: cfg.ReadTimeout,
-		WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout,
-		MaxHeaderBytes: 32 << 10,
-		// net/http errors may contain request data or raw panic values.
-		ErrorLog: log.New(io.Discard, "", 0),
-	}
 }
 
 func serve(ctx context.Context, server *http.Server, listener net.Listener, timeout time.Duration) error {

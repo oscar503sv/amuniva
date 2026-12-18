@@ -41,7 +41,7 @@ type Options struct {
 	RegisterGlobalLimit int
 }
 
-func Register(mux *http.ServeMux, service Service, logger *slog.Logger, opts Options) {
+func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Options) {
 	bind := func(pattern string, global *globalLimiter, action func(context.Context, http.ResponseWriter, *http.Request, credentials) error) {
 		limiter := newIPLimiter()
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

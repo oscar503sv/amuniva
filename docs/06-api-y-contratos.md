@@ -2,6 +2,8 @@
 
 Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. El contrato de registro e inicio de sesión corresponde a AMU-010. El contrato de sesión y cierre de sesión corresponde a AMU-014. Las tres rutas de cuentas descritas abajo están implementadas. Las demás rutas financieras de la tabla son propuestas.
 
+> **Contrato vigente (AMU-107):** `api/openapi.yaml` describe exactamente lo implementado; las rutas financieras propuestas de la tabla (ingreso/gasto/transferencia/pago separados, dashboard, gastos compartidos y liquidaciones) aún no existen y el alta real es `POST /api/v1/spaces/{spaceId}/transactions`. Las discrepancias con este documento quedan anotadas en `api/README.md`.
+
 ## Rutas MVP
 
 | Método | Ruta | Operación |
