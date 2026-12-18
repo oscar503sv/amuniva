@@ -1,5 +1,7 @@
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
+import { RetryWait } from "../../lib/retry-wait";
+import type { useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Field } from "@amuniva/ui";
 import { useRef, useState } from "react";
@@ -28,11 +30,15 @@ export function AccountForm({
   account,
   onSaved,
   submittingRef,
+  retryWait,
+  attempt: savedAttempt,
 }: {
   spaceId: string;
   account?: ApiSchemas["Account"];
   onSaved: () => void;
   submittingRef: RefObject<boolean>;
+  retryWait: ReturnType<typeof useRetryWait>;
+  attempt?: RefObject<{ fingerprint: string; key: string } | undefined>;
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
@@ -40,9 +46,10 @@ export function AccountForm({
     account?.type ?? "CASH",
   );
   const [fields, setFields] = useState<string[]>([]);
-  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
+  const localAttempt = useRef<{ fingerprint: string; key: string } | undefined>(
     undefined,
   );
+  const attempt = savedAttempt ?? localAttempt;
   const mutation = useMutation({
     mutationFn: async (input: {
       create: ApiSchemas["CreateAccountRequest"];
@@ -70,16 +77,19 @@ export function AccountForm({
       );
     },
     onSuccess: async () => {
+      attempt.current = undefined;
       await client.invalidateQueries({ queryKey: ["finance", spaceId] });
     },
     onError: (error) => {
+      retryWait.block(error);
       if (error instanceof ApiError) setFields(error.details.fields ?? []);
     },
   });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || retryWait.blocked) return;
+    retryWait.clear();
     mutation.reset();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -228,13 +238,18 @@ export function AccountForm({
         {t.includeOverview}
       </label>
       <Alert>
-        {mutation.isError
+        {mutation.isError && !retryWait.wait
           ? fields.length
             ? t.invalidInput
             : t.genericError
           : undefined}
       </Alert>
-      <Button type="submit" busy={mutation.isPending}>
+      <RetryWait wait={retryWait.wait} />
+      <Button
+        type="submit"
+        busy={mutation.isPending}
+        disabled={retryWait.blocked}
+      >
         {account ? t.save : t.createAccount}
       </Button>
     </form>

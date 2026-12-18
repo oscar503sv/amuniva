@@ -16,7 +16,8 @@ export const movementFormMessages = {
     category: "Categoría",
     categoryPlaceholder: "Sin categoría",
     amount: "Importe",
-    amountHint: "Puedes usar coma o punto para los centavos.",
+    amountHint:
+      "Usa un punto o una coma para los centavos. Si separas los miles, usa el otro signo en grupos de tres (1,234.56 o 1.234,56).",
     amountPreview: "Importe formateado:",
     effectiveDate: "Fecha",
     description: "Descripción (opcional)",
@@ -81,7 +82,8 @@ export const movementFormMessages = {
     category: "Category",
     categoryPlaceholder: "No category",
     amount: "Amount",
-    amountHint: "You can use a comma or a period for cents.",
+    amountHint:
+      "Use a period or comma for cents. If you group thousands, use the other mark in groups of three (1,234.56 or 1.234,56).",
     amountPreview: "Formatted amount:",
     effectiveDate: "Date",
     description: "Description (optional)",

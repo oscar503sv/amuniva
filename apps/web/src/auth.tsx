@@ -12,6 +12,7 @@ import { hasSession, postAuth } from "./lib/api";
 import { errorMessage } from "./lib/errors";
 import { useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
+import { RetryWait, useRetryWait } from "./lib/retry-wait";
 import { isUnauthenticated } from "./lib/profile";
 import { clearSessionCache } from "./lib/session-cache";
 
@@ -25,14 +26,23 @@ export function Brand() {
   );
 }
 
-export function LanguageControl() {
+export function LanguageControl({
+  onChange,
+  disabled,
+}: {
+  onChange?: (locale: Locale) => void;
+  disabled?: boolean;
+}) {
   const { locale, setLocale, t } = useI18n();
   return (
     <select
       className="language"
       aria-label={t.language}
       value={locale}
-      onChange={(event) => setLocale(event.target.value as Locale)}
+      disabled={disabled}
+      onChange={(event) =>
+        (onChange ?? setLocale)(event.target.value as Locale)
+      }
     >
       <option value="es">{t.spanish}</option>
       <option value="en">{t.english}</option>
@@ -156,6 +166,7 @@ export function AuthPage({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [failure, setFailure] = useState<Message>();
+  const retryWait = useRetryWait();
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<FieldName, Message>>
   >({});
@@ -165,7 +176,9 @@ export function AuthPage({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const token = getToken?.();
-    if (submitting.current || (linkRequired && !token)) return;
+    if (submitting.current || retryWait.blocked || (linkRequired && !token))
+      return;
+    retryWait.clear();
     const element = event.currentTarget;
     const payload: Record<string, string> = {};
     const errors: Partial<Record<FieldName, Message>> = {};
@@ -199,6 +212,7 @@ export function AuthPage({
       if (mode === "login") await navigate({ to: "/app", replace: true });
       else setDone(true);
     } catch (error) {
+      retryWait.block(error);
       const message = errorMessage(error);
       if (message === "invalidLink") clearToken?.();
       setFailure(message);
@@ -215,7 +229,8 @@ export function AuthPage({
         {t[form.title]}
       </h1>
       <p className="page-description">{t[form.intro]}</p>
-      <Alert>{error ? t[error] : undefined}</Alert>
+      <Alert>{error && !retryWait.wait ? t[error] : undefined}</Alert>
+      <RetryWait wait={retryWait.wait} />
       <Alert tone="success">
         {done && "success" in form ? t[form.success] : undefined}
       </Alert>
@@ -246,7 +261,7 @@ export function AuthPage({
               />
             );
           })}
-          <Button type="submit" busy={busy}>
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
             {t[form.submit]}
           </Button>
           <span className="visually-hidden" role="status">
@@ -286,9 +301,11 @@ function VerificationResend() {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [failure, setFailure] = useState<Message>();
+  const retryWait = useRetryWait();
 
   async function resend() {
-    if (sending.current) return;
+    if (sending.current || retryWait.blocked) return;
+    retryWait.clear();
     sending.current = true;
     setBusy(true);
     setFailure(undefined);
@@ -296,6 +313,7 @@ function VerificationResend() {
       await postAuth("email-verification/resend", {});
       setSent(true);
     } catch (error) {
+      retryWait.block(error);
       setFailure(errorMessage(error));
       if (isUnauthenticated(error)) await session.refetch();
     } finally {
@@ -307,7 +325,12 @@ function VerificationResend() {
   return (
     <>
       {session.data && !sent && (
-        <Button variant="secondary" busy={busy} onClick={() => void resend()}>
+        <Button
+          variant="secondary"
+          busy={busy}
+          disabled={retryWait.blocked}
+          onClick={() => void resend()}
+        >
           {t.resendVerification}
         </Button>
       )}
@@ -317,12 +340,14 @@ function VerificationResend() {
         </Button>
       )}
       <Alert>
-        {failure
-          ? t[failure]
-          : session.isError
-            ? t[errorMessage(session.error)]
-            : undefined}
+        {!retryWait.wait &&
+          (failure
+            ? t[failure]
+            : session.isError
+              ? t[errorMessage(session.error)]
+              : undefined)}
       </Alert>
+      <RetryWait wait={retryWait.wait} />
       <Alert tone="success">{sent ? t.verificationResent : undefined}</Alert>
     </>
   );

@@ -1,6 +1,7 @@
 import { setTestFetch } from "./test-request";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -276,7 +277,14 @@ describe("movement payload construction", () => {
     });
     const dateInput = screen.getByLabelText("Date") as HTMLInputElement;
     expect(dateInput.value).toBe(todayInTimeZone(baseProfile.timeZone));
-    await fillAmountAndSubmit("45,5");
+    fireEvent.change(screen.getByLabelText("Amount"), {
+      target: { value: "1.234,56" },
+    });
+    expect(screen.getByText("Formatted amount: $1,234.56")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
 
     expect(await screen.findByText("Movement saved.")).toBeVisible();
     const posts = postCalls(calls);
@@ -286,7 +294,7 @@ describe("movement payload construction", () => {
       type: "EXPENSE",
       accountId: ACC_BANK,
       categoryId: CAT_FOOD,
-      amount: "45.50",
+      amount: "1234.56",
       effectiveDate: dateInput.value,
       description: "Supermercado",
     });
@@ -448,7 +456,72 @@ describe("idempotency and submission protection", () => {
     expect(postCalls(calls)).toHaveLength(1);
   });
 
+  it("blocks all retries during Retry-After and reuses the key after expiry", async () => {
+    let attempt = 0;
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+      {
+        post: () =>
+          ++attempt === 1
+            ? new Response(null, {
+                status: 429,
+                headers: { "Retry-After": "3" },
+              })
+            : createdResponse("{}"),
+      },
+    );
+    await waitForForm();
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        await fillAmountAndSubmit("25");
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      const retry = screen.getByRole("button", { name: "Try again" });
+      const save = screen.getByRole("button", { name: "Save movement" });
+      expect(retry).toBeDisabled();
+      expect(save).toBeDisabled();
+      fireEvent.submit(save.closest("form")!);
+      expect(postCalls(calls)).toHaveLength(1);
+      const announcement = screen
+        .getAllByText("Too many attempts. Try again in 3 s.")
+        .find((node) => node.getAttribute("aria-live") === "polite");
+      expect(announcement).toBeDefined();
+
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(
+        screen.getByText("Too many attempts. Try again in 2 s."),
+      ).toHaveAttribute("aria-hidden", "true");
+      expect(announcement).toHaveTextContent(
+        "Too many attempts. Try again in 3 s.",
+      );
+      expect(retry).toBeDisabled();
+
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(announcement).toHaveTextContent("You can try again now.");
+      expect(retry).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(retry);
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(screen.getByText("Movement saved.")).toBeVisible();
+      const posts = postCalls(calls);
+      expect(posts).toHaveLength(2);
+      expect(posts[0]!.headers.get("Idempotency-Key")).toBeTruthy();
+      expect(posts[1]!.headers.get("Idempotency-Key")).toBe(
+        posts[0]!.headers.get("Idempotency-Key"),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
+    [
+      "rate limit without Retry-After",
+      () => new Response(null, { status: 429 }),
+      "There are too many requests. Wait a moment and try again.",
+    ],
     [
       "network failure",
       () => Promise.reject(new TypeError("Failed to fetch")),

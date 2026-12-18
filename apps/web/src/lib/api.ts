@@ -9,6 +9,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly envelope?: ErrorEnvelope,
+    public readonly retryAfterSeconds: number | null = null,
   ) {
     super(envelope?.message ?? String(status));
     this.name = "ApiError";
@@ -47,7 +48,12 @@ async function request(path: string, options: RequestInit): Promise<Response> {
   });
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => undefined);
-    throw new ApiError(response.status, errorEnvelope(body));
+    const retryAfter = response.headers.get("Retry-After");
+    const seconds =
+      retryAfter !== null && /^\d+$/.test(retryAfter)
+        ? Number(retryAfter)
+        : null;
+    throw new ApiError(response.status, errorEnvelope(body), seconds);
   }
   return response;
 }
@@ -84,6 +90,17 @@ export type Profile = {
 
 export async function getProfile(signal: AbortSignal): Promise<Profile> {
   const response = await request("/me/profile", { method: "GET", signal });
+  return response.json();
+}
+
+export async function updatePreferredLocale(
+  preferredLocale: Profile["preferredLocale"],
+): Promise<Profile> {
+  const response = await request("/me/profile", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ preferredLocale }),
+  });
   return response.json();
 }
 
