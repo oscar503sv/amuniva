@@ -70,6 +70,42 @@
   box-shadow: var(--elevation-low);
   transition: inset-inline-start var(--motion-normal) var(--motion-enter);
 }
+.ui-segmented[data-count="2"] .ui-segmented__thumb {
+  inline-size: calc(50% - 0.5rem);
+}
+.ui-segmented[data-count="2"][data-selected="0"] .ui-segmented__thumb {
+  inset-inline-start: 0.25rem;
+}
+.ui-segmented[data-count="2"][data-selected="1"] .ui-segmented__thumb {
+  inset-inline-start: calc(50% + 0.25rem);
+}
+.ui-segmented[data-count="3"] .ui-segmented__thumb {
+  inline-size: calc(100% / 3 - 0.5rem);
+}
+.ui-segmented[data-count="3"][data-selected="0"] .ui-segmented__thumb {
+  inset-inline-start: 0.25rem;
+}
+.ui-segmented[data-count="3"][data-selected="1"] .ui-segmented__thumb {
+  inset-inline-start: calc(100% / 3 + 0.25rem);
+}
+.ui-segmented[data-count="3"][data-selected="2"] .ui-segmented__thumb {
+  inset-inline-start: calc(200% / 3 + 0.25rem);
+}
+.ui-segmented[data-count="4"] .ui-segmented__thumb {
+  inline-size: calc(25% - 0.5rem);
+}
+.ui-segmented[data-count="4"][data-selected="0"] .ui-segmented__thumb {
+  inset-inline-start: 0.25rem;
+}
+.ui-segmented[data-count="4"][data-selected="1"] .ui-segmented__thumb {
+  inset-inline-start: calc(25% + 0.25rem);
+}
+.ui-segmented[data-count="4"][data-selected="2"] .ui-segmented__thumb {
+  inset-inline-start: calc(50% + 0.25rem);
+}
+.ui-segmented[data-count="4"][data-selected="3"] .ui-segmented__thumb {
+  inset-inline-start: calc(75% + 0.25rem);
+}
 .ui-segmented__option {
   position: relative;
   z-index: 1;

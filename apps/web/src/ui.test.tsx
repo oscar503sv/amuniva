@@ -124,6 +124,11 @@ it("renders a segmented radiogroup with native radio semantics", () => {
   );
   const group = screen.getByRole("radiogroup", { name: "Idioma" });
   expect(group).toBeVisible();
+  expect(group).toHaveAttribute("data-count", "2");
+  expect(group).toHaveAttribute("data-selected", "0");
+  expect(group.querySelector(".ui-segmented__thumb")).not.toHaveAttribute(
+    "style",
+  );
   const spanish = screen.getByRole("radio", { name: "Español" });
   const english = screen.getByRole("radio", { name: "English" });
   expect(spanish).toBeChecked();

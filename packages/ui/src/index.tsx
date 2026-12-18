@@ -68,22 +68,16 @@ export function SegmentedControl<T extends string>({
     0,
     options.findIndex((option) => option.value === value),
   );
-  const segmentSize = 100 / options.length;
   return (
     <div
       className={`ui-segmented${disabled ? " ui-segmented--disabled" : ""}`}
       role="radiogroup"
       aria-label={label}
       aria-disabled={disabled || undefined}
+      data-count={options.length}
+      data-selected={selectedIndex}
     >
-      <span
-        className="ui-segmented__thumb"
-        aria-hidden="true"
-        style={{
-          inlineSize: `calc(${segmentSize}% - 0.5rem)`,
-          insetInlineStart: `calc(${selectedIndex * segmentSize}% + 0.25rem)`,
-        }}
-      />
+      <span className="ui-segmented__thumb" aria-hidden="true" />
       {options.map((option) => (
         <label key={option.value} className="ui-segmented__option">
           <input
