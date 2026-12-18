@@ -1,5 +1,5 @@
 import { ApiError } from "@amuniva/api-client";
-import { Alert, Button, Card } from "@amuniva/ui";
+import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -10,7 +10,7 @@ import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceHeading, PersonalSpace, QueryState } from "../finance";
 import { BudgetDialog } from "./budget-dialog";
 import type { BudgetEdit } from "./budget-dialog";
-import { budgetMoney, BudgetSummary } from "./budget-summary";
+import { budgetMoney, BudgetProgress, BudgetSummary } from "./budget-summary";
 import { budgetError, writeBudget } from "./commands";
 import type { BudgetCommand } from "./commands";
 import { currentPeriod, shiftPeriod } from "./period";
@@ -162,7 +162,7 @@ function BudgetMonth({
           disabled={period <= earliest || mutation.isPending}
           onClick={() => step(-1)}
         >
-          <span aria-hidden="true">←</span>
+          <Icon name="previous" />
         </Button>
         <h2 ref={monthHeading} tabIndex={-1} aria-live="polite">
           <time dateTime={period}>{label}</time>
@@ -173,7 +173,7 @@ function BudgetMonth({
           disabled={period >= latest || mutation.isPending}
           onClick={() => step(1)}
         >
-          <span aria-hidden="true">→</span>
+          <Icon name="next" />
         </Button>
       </div>
       {!edit && (
@@ -186,24 +186,26 @@ function BudgetMonth({
       <BudgetQueryState query={month} />
       {month.isSuccess && month.data === null && (
         <Card className="budget-empty">
-          <h3>{t.budgetEmpty}</h3>
-          <p>{t.budgetEmptyHint}</p>
-          <div className="budget-actions">
-            <Button
-              onClick={() => create(false)}
-              disabled={retry.blocked || mutation.isPending}
-            >
-              {t.budgetCreate}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => create(true)}
-              disabled={retry.blocked || mutation.isPending}
-            >
-              {t.budgetCopy}
-            </Button>
-          </div>
-          {mutation.isPending && <p role="status">{t.sending}</p>}
+          <EmptyState icon="budget">
+            <h3>{t.budgetEmpty}</h3>
+            <p>{t.budgetEmptyHint}</p>
+            <div className="budget-actions">
+              <Button
+                onClick={() => create(false)}
+                disabled={retry.blocked || mutation.isPending}
+              >
+                {t.budgetCreate}
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => create(true)}
+                disabled={retry.blocked || mutation.isPending}
+              >
+                {t.budgetCopy}
+              </Button>
+            </div>
+            {mutation.isPending && <p role="status">{t.sending}</p>}
+          </EmptyState>
         </Card>
       )}
       {month.isSuccess && month.data && (
@@ -325,9 +327,20 @@ export function BudgetOverview({
       ) : (
         <p>{month.data === null ? t.budgetOverviewEmpty : t.loading}</p>
       )}
-      {budget && budget.totalLimit === null && <p>{t.budgetNoLimit}</p>}
+      {budget &&
+        (budget.totalLimit === null ? (
+          <p>{t.budgetNoLimit}</p>
+        ) : (
+          <BudgetProgress
+            label={t.budgetSpent}
+            spent={budget.totals.spent}
+            limit={budget.totalLimit}
+            currency={budget.currency}
+          />
+        ))}
       <Link className="budget-link" to="/app/budgets">
         {t.budgetView}
+        <Icon name="arrow" />
       </Link>
     </section>
   );
