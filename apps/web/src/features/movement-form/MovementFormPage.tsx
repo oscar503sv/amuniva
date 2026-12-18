@@ -13,6 +13,7 @@ import { useAccounts } from "../../lib/queries/accounts";
 import { useCategories } from "../../lib/queries/categories";
 import type { Category } from "../../lib/queries/categories";
 import { usePersonalSpace } from "../../lib/queries/spaces";
+import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { moneyStringToMinor, parseAmountToMinor } from "./amount";
 import { createMovement } from "./api";
 import { todayInTimeZone, validateEffectiveDate } from "./date";
@@ -321,6 +322,7 @@ function MovementFormContent({
 
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<Message | undefined>();
+  const retryWait = useRetryWait();
   const [retryable, setRetryable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"form" | "success">("form");
@@ -599,6 +601,7 @@ function MovementFormContent({
         return;
       }
       if (error.status === 429) {
+        retryWait.block(error);
         setFormError("rateLimited");
         setRetryable(true);
         return;
@@ -631,7 +634,8 @@ function MovementFormContent({
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || retryWait.blocked) return;
+    retryWait.clear();
     const result = validate();
     if (!result.ok) {
       setErrors(result.errors);
@@ -716,10 +720,18 @@ function MovementFormContent({
         onSubmit={(event) => void submit(event)}
       >
         <div className="movement-error-summary">
-          <Alert>{formError ? t[formError] : undefined}</Alert>
+          <Alert>
+            {formError && !retryWait.wait ? t[formError] : undefined}
+          </Alert>
+          <RetryWait wait={retryWait.wait} />
         </div>
         {formError && retryable && (
-          <Button variant="secondary" busy={busy} onClick={() => void submit()}>
+          <Button
+            variant="secondary"
+            busy={busy}
+            disabled={retryWait.blocked}
+            onClick={() => void submit()}
+          >
             {t.retry}
           </Button>
         )}
@@ -968,7 +980,7 @@ function MovementFormContent({
             type="submit"
             className="movement-submit"
             busy={busy}
-            disabled={activeAccounts.length === 0}
+            disabled={activeAccounts.length === 0 || retryWait.blocked}
           >
             {busy ? t.savingMovement : t.saveMovement}
           </Button>

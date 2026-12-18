@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
 import { messages } from "./messages";
 import type { Locale } from "./messages";
@@ -17,9 +17,6 @@ export function I18n({
 }) {
   const [chosen, setLocale] = useState<Locale>();
   const locale = chosen ?? initial;
-  useEffect(() => {
-    document.documentElement.lang = locale;
-  }, [locale]);
   return (
     <LocaleContext.Provider value={{ locale, setLocale }}>
       {children}

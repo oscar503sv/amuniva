@@ -1,6 +1,7 @@
 import { apiClient } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -215,6 +216,57 @@ it("maps field errors, keeps the creation key for retry and refreshes account li
   expect(
     get.mock.calls.filter(([path]) => path.endsWith("/accounts")).length,
   ).toBeGreaterThan(1);
+});
+
+it("retains the reversal wait and idempotency key when reopening a movement", async () => {
+  post
+    .mockResolvedValueOnce({
+      ...failure(429, "RATE_LIMITED"),
+      response: new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "2" },
+      }),
+    })
+    .mockResolvedValueOnce(success({ ...movement, type: "REVERSAL" }));
+  show("/app/activity");
+  const row = await screen.findByRole("button", { name: /Income/ });
+  fireEvent.click(row);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reverse transaction" }),
+  );
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await act(async () => {
+      fireEvent.click(row);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reverse transaction" }),
+    );
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm).toBeDisabled();
+    expect(post).toHaveBeenCalledTimes(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(confirm).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(confirm);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      params: { header: { "Idempotency-Key": expect.any(String) } },
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("filters activity with the contract parameters and loads the next cursor", async () => {

@@ -62,6 +62,10 @@ infrastructure/docker             dockerfiles, compose, backup, runbooks
 
 Los nombres exactos se fijan en DB-01; lo importante son los límites: el dominio no importa paquetes HTTP, `financialrules` no hace I/O y ningún módulo lee tablas de otro módulo sin pasar por su servicio. Cada módulo expone su API de servicio en el paquete raíz `internal/<módulo>`; sus paquetes privados (repositorio, internals del dominio) viven bajo `internal/<módulo>/internal/...`, de modo que la regla `internal` de Go impide que otro módulo los importe. Los handlers HTTP viven en `internal/<módulo>/httpapi`.
 
+### Preferencia de idioma en la web
+
+Sin sesión, la SPA parte del idioma del navegador y conserva la selección manual en memoria durante la visita. Al abrir el espacio personal, usa `preferredLocale` del perfil. Un cambio con sesión se aplica de inmediato en la interfaz y se confirma con `PATCH /api/v1/me/profile`. Si el guardado falla, la interfaz recupera el último idioma confirmado. La preferencia no se escribe en el almacenamiento del navegador.
+
 ## Reglas de capas
 
 `handler (net/http) -> application service -> domain -> repository (sqlc/pgx)`. Validación y autorización en servidor; ningún endpoint permite construir partidas arbitrarias. `transactions` coordina con `ledger` para registrar asientos dentro de la misma transacción `pgx.Tx`. `sharedexpenses` no lee sin autorización cuentas personales. El manejo de transacciones DB vive en la capa de aplicación, no en los handlers.

@@ -6,21 +6,33 @@ export type AmountParseResult =
   | { ok: true; minor: bigint; canonical: string }
   | { ok: false; reason: AmountParseError };
 
-const DECIMAL_RE = /^(?:[0-9]+(?:[.,][0-9]{1,2})?|[.,][0-9]{1,2})$/;
+const WHOLE_RE = /^[0-9]+$/;
+const GROUPED_RE = /^[1-9][0-9]{0,2}([.,])[0-9]{3}(?:\1[0-9]{3})*$/;
+const FRACTION_RE = /^[0-9]{1,2}$/;
 
-// Parses user input without ever converting it to a JS number. Accepts a single
-// comma or period as the decimal separator and at most two fractional digits.
+// The last punctuation mark is decimal only when followed by one or two digits.
 export function parseAmountToMinor(input: string): AmountParseResult {
   if (input === "") return { ok: false, reason: "empty" };
-  if (!DECIMAL_RE.test(input)) return { ok: false, reason: "format" };
+  if (/[^0-9.,]/.test(input)) return { ok: false, reason: "format" };
 
-  const separatorIndex = input.search(/[.,]/);
-  const wholePart =
-    separatorIndex === -1 ? input : input.slice(0, separatorIndex) || "0";
-  const fractionPart =
-    separatorIndex === -1 ? "" : input.slice(separatorIndex + 1);
+  const lastSeparator = Math.max(
+    input.lastIndexOf("."),
+    input.lastIndexOf(","),
+  );
+  const hasDecimal =
+    lastSeparator >= 0 && FRACTION_RE.test(input.slice(lastSeparator + 1));
+  const wholePart = hasDecimal ? input.slice(0, lastSeparator) || "0" : input;
+  const fractionPart = hasDecimal ? input.slice(lastSeparator + 1) : "";
+  const grouped = GROUPED_RE.exec(wholePart);
 
-  const whole = BigInt(wholePart);
+  if (
+    !WHOLE_RE.test(wholePart) &&
+    (!grouped || (hasDecimal && grouped[1] === input[lastSeparator]))
+  ) {
+    return { ok: false, reason: "format" };
+  }
+
+  const whole = BigInt(wholePart.replace(/[.,]/g, ""));
   const fraction = BigInt(fractionPart.padEnd(2, "0"));
   const minor = whole * 100n + fraction;
 

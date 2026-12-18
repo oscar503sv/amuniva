@@ -10,6 +10,20 @@ import { buildMovementPayload } from "./payload";
 describe("parseAmountToMinor", () => {
   it.each([
     ["45", "45.00", 4500n],
+    ["45,123", "45123.00", 4512300n],
+    ["123.456", "123456.00", 12345600n],
+    ["0.5", "0.50", 50n],
+    ["0,50", "0.50", 50n],
+    ["1234.56", "1234.56", 123456n],
+    ["1234,56", "1234.56", 123456n],
+    ["1.234,56", "1234.56", 123456n],
+    ["1,234.56", "1234.56", 123456n],
+    ["1.234", "1234.00", 123400n],
+    ["1,234", "1234.00", 123400n],
+    ["1,5", "1.50", 150n],
+    ["12.345.678,90", "12345678.90", 1234567890n],
+    ["12,345,678.9", "12345678.90", 1234567890n],
+    ["1.000.000.000.000,00", "1000000000000.00", MAX_MINOR_UNITS],
     ["45,5", "45.50", 4550n],
     ["45.56", "45.56", 4556n],
     [".5", "0.50", 50n],
@@ -26,11 +40,26 @@ describe("parseAmountToMinor", () => {
     ["0", "zero"],
     ["0,00", "zero"],
     ["0.000", "format"],
+    ["0.001", "format"],
+    ["0.010", "format"],
+    ["0,001", "format"],
+    ["00.001", "format"],
+    ["01,234.56", "format"],
     ["+45", "format"],
     ["-45", "format"],
     ["1e3", "format"],
-    ["45,123", "format"],
-    ["1,234.56", "format"],
+    ["1.23.4", "format"],
+    ["1,23,456.7", "format"],
+    ["1.234.5", "format"],
+    ["12,34,567", "format"],
+    ["1.234.567,8.9", "format"],
+    ["1.234,567", "format"],
+    ["1234.567", "format"],
+    ["1.2345", "format"],
+    ["1,2345", "format"],
+    ["1 234,56", "format"],
+    ["1\u00a0234,56", "format"],
+    ["45\n", "format"],
     ["45.", "format"],
     [",", "format"],
     [" 45", "format"],
@@ -40,8 +69,16 @@ describe("parseAmountToMinor", () => {
     ["45.00.01", "format"],
     ["1000000000000.01", "tooLarge"],
     ["999999999999999999999", "tooLarge"],
+    ["9,223,372,036,854,775,808.01", "tooLarge"],
   ])("rejects %j as %s", (input, reason) => {
     expect(parseAmountToMinor(input)).toEqual({ ok: false, reason });
+  });
+  it("round-trips the canonical amount at the limit", () => {
+    const parsed = parseAmountToMinor("1.000.000.000.000,00");
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.minor).toBe(MAX_MINOR_UNITS);
+    expect(parseAmountToMinor(parsed.canonical)).toEqual(parsed);
   });
 });
 

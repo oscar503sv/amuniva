@@ -1,9 +1,11 @@
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
+import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, Card } from "@amuniva/ui";
 import { useRef, useState } from "react";
+import type { RefObject } from "react";
 import { formatDate, formatMoney, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccounts } from "../../lib/queries/accounts";
@@ -73,6 +75,8 @@ export function History({
   const [filters, setFilters] = useState<TransactionFilters>({});
   const [selected, setSelected] = useState<string>();
   const [success, setSuccess] = useState(false);
+  const reversalWait = useRetryWait();
+  const reversalKeys = useRef(new Map<string, string>());
   const invalidRange = !!(
     filters.from &&
     filters.to &&
@@ -284,6 +288,8 @@ export function History({
               amount={amount}
               effect={effect}
               onSelect={setSelected}
+              retryWait={reversalWait}
+              reversalKeys={reversalKeys}
               onReversed={() => setSuccess(true)}
             />
           </div>
@@ -303,6 +309,8 @@ function MovementDetail({
   effect,
   onSelect,
   onReversed,
+  retryWait,
+  reversalKeys,
 }: {
   spaceId: string;
   id: string;
@@ -313,13 +321,14 @@ function MovementDetail({
   effect: (movement: Movement) => Movement["type"];
   onSelect: (id: string) => void;
   onReversed: () => void;
+  retryWait: ReturnType<typeof useRetryWait>;
+  reversalKeys: RefObject<Map<string, string>>;
 }) {
   const { t, locale } = useI18n();
   const transactionId = id;
   const client = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [reversed, setReversed] = useState(false);
-  const key = useRef<string | undefined>(undefined);
   const detail = useQuery({
     queryKey: ["finance", spaceId, "transaction", id],
     queryFn: async ({ signal }) =>
@@ -332,21 +341,26 @@ function MovementDetail({
     retry: false,
   });
   const reversal = useMutation({
-    mutationFn: async () =>
-      unwrap(
+    mutationFn: async () => {
+      const key = reversalKeys.current.get(id) ?? crypto.randomUUID();
+      reversalKeys.current.set(id, key);
+      return unwrap(
         await apiClient.POST(
           "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal",
           {
             params: {
               path: { spaceId, transactionId },
               header: {
-                "Idempotency-Key": (key.current ??= crypto.randomUUID()),
+                "Idempotency-Key": key,
               },
             },
           },
         ),
-      ),
+      );
+    },
+    onError: retryWait.block,
     onSuccess: async () => {
+      reversalKeys.current.delete(id);
       await client.invalidateQueries({ queryKey: ["finance", spaceId] });
       setConfirming(false);
       setReversed(true);
@@ -404,7 +418,10 @@ function MovementDetail({
               {t.reversedBy}
             </Button>
           )}
-          <Alert>{reversal.isError ? error : undefined}</Alert>
+          <Alert>
+            {reversal.isError && !retryWait.wait ? error : undefined}
+          </Alert>
+          <RetryWait wait={retryWait.wait} />
           <Alert tone="success">
             {reversed ? t.reversedSuccess : undefined}
           </Alert>
@@ -416,7 +433,12 @@ function MovementDetail({
                 <p role="status">{t.confirmReverse}</p>
                 <Button
                   busy={reversal.isPending}
-                  onClick={() => reversal.mutate()}
+                  disabled={retryWait.blocked}
+                  onClick={() => {
+                    if (retryWait.blocked || reversal.isPending) return;
+                    retryWait.clear();
+                    reversal.mutate();
+                  }}
                 >
                   {t.confirm}
                 </Button>

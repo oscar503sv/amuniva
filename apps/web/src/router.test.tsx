@@ -1,6 +1,13 @@
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { profileKey } from "./lib/profile";
 import { makeRouter } from "./router";
 
 const privateQueryKey = ["accounts"] as const;
@@ -62,21 +69,161 @@ it("keeps a service error on the protected route and retries", async () => {
   expect(router.state.location.pathname).toBe("/app");
 });
 
-it("localizes the shell from the profile and lets the user switch language", async () => {
-  const fetch = vi.fn().mockResolvedValue(Response.json(profile));
-  show("/app", fetch);
+it("applies the profile locale even after a guest language choice", async () => {
+  const fetch = vi.fn().mockResolvedValue(
+    Response.json({
+      ...profile,
+      preferredLocale: "es",
+    }),
+  );
+  const router = show("/login", fetch);
+  fireEvent.change(await screen.findByRole("combobox", { name: "Idioma" }), {
+    target: { value: "en" },
+  });
+  expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(fetch).not.toHaveBeenCalled();
+  await act(() => router.navigate({ to: "/app" }));
   expect(
-    await screen.findByRole("heading", { name: "My personal space" }),
+    await screen.findByRole("heading", { name: "Mi espacio personal" }),
   ).toBeVisible();
-  const selector = screen.getByRole("combobox", { name: "Language" });
+  expect(document.documentElement).toHaveAttribute("lang", "es");
+});
+
+it.each(["fr-FR", null])(
+  "falls back to Spanish for a profile locale of %s",
+  async (preferredLocale) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ ...profile, preferredLocale }));
+    show("/app", fetch);
+    expect(
+      await screen.findByRole("heading", { name: "Mi espacio personal" }),
+    ).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Idioma" })).toHaveValue("es");
+    expect(document.documentElement).toHaveAttribute("lang", "es");
+  },
+);
+
+it("updates the language optimistically and saves it to the profile query", async () => {
+  let complete: (response: Response) => void = () => {};
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    );
+  const router = show("/app", fetch);
+  const selector = await screen.findByRole("combobox", { name: "Language" });
   fireEvent.change(selector, { target: { value: "es" } });
+  await waitFor(() => expect(selector).toBeDisabled());
   expect(
     screen.getByRole("heading", { name: "Mi espacio personal" }),
   ).toBeVisible();
   expect(document.documentElement).toHaveAttribute("lang", "es");
+  expect(fetch).toHaveBeenNthCalledWith(
+    2,
+    "/api/v1/me/profile",
+    expect.objectContaining({
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: '{"preferredLocale":"es"}',
+    }),
+  );
+  await act(async () =>
+    complete(Response.json({ ...profile, preferredLocale: "es" })),
+  );
+  await waitFor(() => expect(selector).toBeEnabled());
+  expect(screen.getByRole("combobox", { name: "Idioma" })).toHaveValue("es");
+  expect(router.options.context.queryClient.getQueryData(profileKey)).toEqual({
+    ...profile,
+    preferredLocale: "es",
+  });
+});
+
+it("rolls the language back and announces a polite error if the profile update fails", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const router = show("/app", fetch);
+  fireEvent.change(await screen.findByRole("combobox", { name: "Language" }), {
+    target: { value: "es" },
+  });
+  const feedback = await screen.findByText(
+    "We couldn’t save your language. Try again.",
+  );
+  expect(feedback.closest('[role="status"]')).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "Language" })).toHaveValue("en");
+  expect(document.documentElement).toHaveAttribute("lang", "en");
+  expect(router.options.context.queryClient.getQueryData(profileKey)).toEqual(
+    profile,
+  );
+});
+
+it("lets the global mutation handler clear the session after a profile PATCH returns 401", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  const router = show("/app", fetch);
+  const { queryClient } = router.options.context;
+  queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
+  fireEvent.change(await screen.findByRole("combobox", { name: "Language" }), {
+    target: { value: "es" },
+  });
   expect(
-    screen.getByRole("navigation", { name: "Navegación principal" }),
+    await screen.findByRole("heading", { name: "Iniciar sesión" }),
   ).toBeVisible();
+  expect(router.state.location.pathname).toBe("/login");
+  expect(queryClient.getQueryData(profileKey)).toBeUndefined();
+  expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
+  expect(screen.queryByText(/guardar el idioma/)).not.toBeInTheDocument();
+});
+
+it("caps an oversized login Retry-After at 900 seconds", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json(
+        { error: { code: "RATE_LIMITED", message: "Limited" } },
+        { status: 429, headers: { "Retry-After": "1000000000" } },
+      ),
+    );
+  show("/login", fetch);
+  fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("Contraseña"), {
+    target: { value: "valid password" },
+  });
+  const submit = screen.getByRole("button", { name: "Iniciar sesión" });
+  submit.focus();
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      fireEvent.click(submit);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const status = screen.getByRole("group", {
+      name: "Demasiados intentos. Inténtalo de nuevo en 900 s.",
+    });
+    expect(status).toHaveFocus();
+    await act(() => vi.advanceTimersByTimeAsync(899000));
+    expect(submit).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(submit).toBeEnabled();
+    expect(status).toHaveAccessibleName("Ya puedes reintentar.");
+    expect(status).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("logs in with the documented request, then loads and clears the profile on logout", async () => {

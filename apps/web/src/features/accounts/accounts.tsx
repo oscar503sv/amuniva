@@ -1,5 +1,6 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
+import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, Card } from "@amuniva/ui";
@@ -72,6 +73,10 @@ function AccountsList({
   const [creating, setCreating] = useState(false);
   const [saved, setSaved] = useState(false);
   const saving = useRef(false);
+  const retryWait = useRetryWait();
+  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
+    undefined,
+  );
   return (
     <>
       <div className="finance-toolbar">
@@ -154,6 +159,8 @@ function AccountsList({
         >
           <AccountForm
             submittingRef={saving}
+            retryWait={retryWait}
+            attempt={attempt}
             spaceId={spaceId}
             onSaved={() => {
               if (archived) onStatus(false);
@@ -204,6 +211,8 @@ function AccountDetail({
   const [panel, setPanel] = useState<"edit" | "status">();
   const [saved, setSaved] = useState(false);
   const saving = useRef(false);
+  const retryWait = useRetryWait();
+  const editWait = useRetryWait();
   const mutation = useMutation({
     mutationFn: async (archive: boolean) =>
       unwrap(
@@ -214,6 +223,7 @@ function AccountDetail({
           { params: { path: { spaceId, accountId } } },
         ),
       ),
+    onError: retryWait.block,
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["finance", spaceId] });
       setPanel(undefined);
@@ -332,6 +342,7 @@ function AccountDetail({
           {panel === "edit" ? (
             <AccountForm
               submittingRef={saving}
+              retryWait={editWait}
               account={account}
               spaceId={spaceId}
               onSaved={() => {
@@ -342,10 +353,20 @@ function AccountDetail({
           ) : (
             <>
               <p>{account.name}</p>
-              <Alert>{mutation.isError ? t.genericError : undefined}</Alert>
+              <Alert>
+                {mutation.isError && !retryWait.wait
+                  ? t.genericError
+                  : undefined}
+              </Alert>
+              <RetryWait wait={retryWait.wait} />
               <Button
                 busy={mutation.isPending}
-                onClick={() => mutation.mutate(archive)}
+                disabled={retryWait.blocked}
+                onClick={() => {
+                  if (retryWait.blocked || mutation.isPending) return;
+                  retryWait.clear();
+                  mutation.mutate(archive);
+                }}
               >
                 {t.confirm}
               </Button>

@@ -48,6 +48,9 @@ const es = {
     "Revisa la longitud de la contraseña. Algunas letras y símbolos ocupan más espacio.",
   required: "Completa este campo.",
   invalidInput: "Revisa los campos e inténtalo de nuevo.",
+  retryWait: "Demasiados intentos. Inténtalo de nuevo en {seconds} s.",
+  retryReady: "Ya puedes reintentar.",
+  localeSaveFailed: "No pudimos guardar el idioma. Inténtalo de nuevo.",
   genericError: "No pudimos completar la solicitud. Inténtalo de nuevo.",
   rateLimited:
     "Hay demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
@@ -118,6 +121,9 @@ const en: Record<keyof typeof es, string> = {
     "Check your password length. Some letters and symbols take up more space.",
   required: "Fill in this field.",
   invalidInput: "Check the fields and try again.",
+  retryWait: "Too many attempts. Try again in {seconds} s.",
+  retryReady: "You can try again now.",
+  localeSaveFailed: "We couldn’t save your language. Try again.",
   genericError: "We couldn’t complete the request. Try again.",
   rateLimited: "There are too many requests. Wait a moment and try again.",
   unavailable: "The service is currently unavailable. Try again.",
@@ -144,6 +150,9 @@ export const messages = { es, en };
 export type Locale = keyof typeof messages;
 export type Message = keyof typeof es;
 
-export function browserLocale(language: string): Locale {
-  return language.toLowerCase().split("-")[0] === "en" ? "en" : "es";
+export function browserLocale(language: unknown): Locale {
+  return typeof language === "string" &&
+    language.toLowerCase().split("-")[0] === "en"
+    ? "en"
+    : "es";
 }

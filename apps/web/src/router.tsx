@@ -19,18 +19,22 @@ import {
   MutationCache,
   QueryClient,
   QueryClientProvider,
+  useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Alert, AppShell, Button, Card, Skeleton } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage, Brand, LanguageControl, PublicLayout } from "./auth";
 import { MovementFormPage } from "./features/movement-form/MovementFormPage";
-import { postAuth } from "./lib/api";
+import { postAuth, updatePreferredLocale } from "./lib/api";
 import type { Profile } from "./lib/api";
 import { errorMessage } from "./lib/errors";
 import { I18n, useI18n } from "./lib/i18n";
+import { browserLocale, messages } from "./lib/messages";
 import type { Locale, Message } from "./lib/messages";
-import { isUnauthenticated, profileQuery } from "./lib/profile";
+import { RetryWait, useRetryWait } from "./lib/retry-wait";
+import { isUnauthenticated, profileKey, profileQuery } from "./lib/profile";
 import { clearSessionCache } from "./lib/session-cache";
 
 type Context = {
@@ -47,14 +51,14 @@ const root = createRootRouteWithContext<Context>()({
 
 function Root() {
   const { queryClient, initialLocale } = root.useRouteContext();
-  const activeLocale = app.useMatch({
+  const hasProfile = app.useMatch({
     shouldThrow: false,
-    select: (match) => match.loaderData?.preferredLocale,
+    select: (match) => Boolean(match.loaderData),
   });
   return (
     <QueryClientProvider client={queryClient}>
-      <I18n initial={activeLocale ?? initialLocale}>
-        <RouteTitle />
+      <I18n initial={initialLocale}>
+        {!hasProfile && <RouteTitle />}
         <Outlet />
       </I18n>
     </QueryClientProvider>
@@ -198,11 +202,12 @@ const activity = createRoute({
 });
 
 function RouteTitle() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
   useEffect(() => {
+    document.documentElement.lang = locale;
     const titles: Record<string, Message> = {
       "/login": "login",
       "/register": "register",
@@ -220,7 +225,7 @@ function RouteTitle() {
         ? titles[pathname]
         : undefined;
     document.title = title ? `${t[title]} · ${t.brand}` : t.brand;
-  }, [pathname, t]);
+  }, [locale, pathname, t]);
   return null;
 }
 
@@ -269,13 +274,49 @@ function ProfilePage() {
   const router = useRouter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { t } = useI18n();
+  const loaderProfile = app.useLoaderData();
+  const { data: profile } = useQuery({
+    ...profileQuery,
+    initialData: loaderProfile,
+    staleTime: Infinity,
+  });
+  const localeWait = useRetryWait();
+  const logoutWait = useRetryWait();
+  const localeUpdate = useMutation({
+    mutationFn: updatePreferredLocale,
+    onError: localeWait.block,
+  });
+  const locale = localeUpdate.isPending
+    ? localeUpdate.variables
+    : browserLocale(profile.preferredLocale);
+  const t = messages[locale];
+
+  function changeLocale(next: Locale) {
+    if (
+      next === locale ||
+      sending.current ||
+      localeUpdate.isPending ||
+      localeWait.blocked
+    )
+      return;
+    localeWait.clear();
+    localeUpdate.mutate(next, {
+      onSuccess(updated) {
+        void queryClient.cancelQueries({ queryKey: profileKey, exact: true });
+        queryClient.setQueryData<Profile>(profileKey, (current) =>
+          current ? updated : undefined,
+        );
+      },
+    });
+  }
+
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Message>();
 
   async function logout() {
-    if (sending.current) return;
+    if (sending.current || logoutWait.blocked || localeUpdate.isPending) return;
+    logoutWait.clear();
     sending.current = true;
     setBusy(true);
     setFailure(undefined);
@@ -285,6 +326,7 @@ function ProfilePage() {
       await clearSessionCache(queryClient);
       router.clearCache();
     } catch (error) {
+      logoutWait.block(error);
       setFailure(errorMessage(error));
     } finally {
       sending.current = false;
@@ -293,46 +335,70 @@ function ProfilePage() {
   }
 
   return (
-    <AppShell
-      brand={<Brand />}
-      navigationLabel={t.navigation}
-      skipLabel={t.skip}
-      navigation={
-        <>
-          <Link to="/app" activeOptions={{ exact: true }} className="home-link">
-            <span aria-hidden="true" className="home-icon" />
-            {t.home}
-          </Link>
-          <Link
-            to="/app/accounts"
-            search={{ status: undefined }}
-            activeOptions={{ includeSearch: false }}
-            className="home-link"
-          >
-            {t.accounts}
-          </Link>
-          <Link to="/app/activity" className="home-link">
-            {t.activity}
-          </Link>
-          <Link to="/app/movements/new" className="home-link">
-            {t.newMovement}
-          </Link>
-        </>
-      }
-      actions={
-        <div className="header-actions">
-          <LanguageControl />
-          <Button variant="secondary" busy={busy} onClick={() => void logout()}>
-            {t.logout}
-          </Button>
+    <I18n initial={locale}>
+      <RouteTitle />
+      <AppShell
+        brand={<Brand />}
+        navigationLabel={t.navigation}
+        skipLabel={t.skip}
+        navigation={
+          <>
+            <Link
+              to="/app"
+              activeOptions={{ exact: true }}
+              className="home-link"
+            >
+              <span aria-hidden="true" className="home-icon" />
+              {t.home}
+            </Link>
+            <Link
+              to="/app/accounts"
+              search={{ status: undefined }}
+              activeOptions={{ includeSearch: false }}
+              className="home-link"
+            >
+              {t.accounts}
+            </Link>
+            <Link to="/app/activity" className="home-link">
+              {t.activity}
+            </Link>
+            <Link to="/app/movements/new" className="home-link">
+              {t.newMovement}
+            </Link>
+          </>
+        }
+        actions={
+          <div className="header-actions">
+            <LanguageControl
+              onChange={changeLocale}
+              disabled={busy || localeUpdate.isPending || localeWait.blocked}
+            />
+            <Button
+              variant="secondary"
+              busy={busy}
+              disabled={localeUpdate.isPending || logoutWait.blocked}
+              onClick={() => void logout()}
+            >
+              {t.logout}
+            </Button>
+          </div>
+        }
+      >
+        <div className="dashboard route-enter">
+          <Alert>{failure && !logoutWait.wait ? t[failure] : undefined}</Alert>
+          <RetryWait wait={logoutWait.wait} />
+          <div role="status">
+            {localeUpdate.isError &&
+              !isUnauthenticated(localeUpdate.error) &&
+              !localeWait.wait && (
+                <p className="page-description">{t.localeSaveFailed}</p>
+              )}
+          </div>
+          <RetryWait wait={localeWait.wait} />
+          <Outlet />
         </div>
-      }
-    >
-      <div className="dashboard route-enter">
-        <Alert>{failure ? t[failure] : undefined}</Alert>
-        <Outlet />
-      </div>
-    </AppShell>
+      </AppShell>
+    </I18n>
   );
 }
 
@@ -417,8 +483,11 @@ export function makeRouter(
   let redirecting = false;
   async function handleSessionError(error: unknown): Promise<void> {
     if (
-      !(error instanceof ClientError) ||
-      (error.status !== 401 && error.code !== "UNAUTHENTICATED") ||
+      !(
+        isUnauthenticated(error) ||
+        (error instanceof ClientError &&
+          (error.status === 401 || error.code === "UNAUTHENTICATED"))
+      ) ||
       redirecting ||
       !router.state.matches.some((match) => match.routeId === app.id)
     )
