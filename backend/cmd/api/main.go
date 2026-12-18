@@ -136,9 +136,10 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	sessions := identity.New(pool, cfg.RegisterMinDuration)
 	httpapi.Register(mux, sessions, logger, httpapi.Options{
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
+		TrustedProxies: cfg.TrustedProxyCIDRs,
 	})
 	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin)
-	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin, cfg.PasswordResetGlobalLimit)
+	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin, cfg.PasswordResetGlobalLimit, cfg.TrustedProxyCIDRs)
 	spaceService := spaces.New(pool)
 	spaceshttp.Register(mux, spaceService, sessions, logger)
 	transactionshttp.RegisterCategories(mux, transactions.NewCategories(pool), spaceService, sessions, logger)

@@ -55,6 +55,8 @@ services:
       API_REGISTER_GLOBAL_LIMIT: "${API_REGISTER_GLOBAL_LIMIT:-100}"
       API_PASSWORD_RESET_GLOBAL_LIMIT: "${API_PASSWORD_RESET_GLOBAL_LIMIT:-100}"
       API_MAX_BODY_BYTES: "${API_MAX_BODY_BYTES:-1048576}"
+      # Solo la IP estática del servicio proxy en la red amuniva; nunca la subred completa.
+      API_TRUSTED_PROXY_CIDRS: "${API_TRUSTED_PROXY_CIDRS:-172.30.110.10/32}"
       API_SHUTDOWN_TIMEOUT: 10s
       DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
       DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password
@@ -63,8 +65,10 @@ services:
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
     networks:
-      - amuniva
-      - host_access
+      amuniva:
+        aliases:
+          - api-internal
+      host_access: {}
     healthcheck:
       test: ["CMD", "/api", "healthcheck"]
       interval: 5s
@@ -74,7 +78,10 @@ services:
 
   # Proxy HTTP/TLS local (AMU-110): sirve la SPA compilada y /api/* al mismo origen.
   # En local publica solo HTTP en loopback; el Caddyfile de producción (ACME/HSTS)
-  # no se activa por defecto (ver docs/02, ADR-032, y docs/07).
+  # no se activa por defecto (ver docs/02, ADR-033, y docs/07).
+  # IP estática en la red interna para que la API solo confíe en este proxy para X-Forwarded-For.
+  # El proxy usa el alias api-internal (solo en la red amuniva) para que la conexión salga
+  # con la IP 172.30.110.10 y no por host_access.
   proxy:
     build:
       context: .
@@ -103,8 +110,9 @@ services:
     ports:
       - "127.0.0.1:${PROXY_HOST_PORT:-8448}:8080"
     networks:
-      - amuniva
-      - host_access
+      amuniva:
+        ipv4_address: 172.30.110.10
+      host_access: {}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 5s
@@ -234,6 +242,9 @@ volumes:
 networks:
   amuniva:
     internal: true
+    ipam:
+      config:
+        - subnet: 172.30.110.0/24
   egress:
   host_access:
   test_access:

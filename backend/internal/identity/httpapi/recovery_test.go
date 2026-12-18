@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -23,7 +24,7 @@ func TestRecoveryTransportRejectsBeforeCallingService(t *testing.T) {
 	const origin = "https://amuniva.example.test"
 	mux := http.NewServeMux()
 	service := &recoveryServiceStub{}
-	RegisterRecovery(mux, service, slog.New(slog.DiscardHandler), origin, 100)
+	RegisterRecovery(mux, service, slog.New(slog.DiscardHandler), origin, 100, nil)
 	post := func(path, body, requestOrigin string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth"+path, strings.NewReader(body))
 		r.Header.Set("Origin", requestOrigin)
@@ -61,11 +62,41 @@ func TestRecoveryTransportRejectsBeforeCallingService(t *testing.T) {
 	}
 }
 
+func TestRecoveryUsesTrustedProxyClientIP(t *testing.T) {
+	const origin = "https://amuniva.example.test"
+	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.10/32")}
+	mux := http.NewServeMux()
+	service := &recoveryServiceStub{}
+	RegisterRecovery(mux, service, slog.New(slog.DiscardHandler), origin, 100, trusted)
+	post := func(xff string) int {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/password-reset/request",
+			strings.NewReader(`{"email":"person@example.test"}`))
+		r.RemoteAddr = "10.0.0.10:4444"
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Forwarded-For", xff)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code
+	}
+	for attempt := range ipLimit {
+		if got := post("203.0.113.20"); got != http.StatusAccepted {
+			t.Fatalf("trusted proxy client A rejected at attempt %d: %d", attempt+1, got)
+		}
+	}
+	if got := post("203.0.113.20"); got != http.StatusTooManyRequests {
+		t.Fatalf("trusted proxy client A was not rate limited: %d", got)
+	}
+	if got := post("203.0.113.21"); got != http.StatusAccepted {
+		t.Fatalf("trusted proxy client B shared client A's quota: %d", got)
+	}
+}
+
 func TestPasswordResetGlobalLimitAcrossIPs(t *testing.T) {
 	const origin = "https://amuniva.example.test"
 	mux := http.NewServeMux()
 	service := &recoveryServiceStub{}
-	RegisterRecovery(mux, service, slog.New(slog.DiscardHandler), origin, 2)
+	RegisterRecovery(mux, service, slog.New(slog.DiscardHandler), origin, 2, nil)
 	for _, tc := range []struct {
 		ip   string
 		want int

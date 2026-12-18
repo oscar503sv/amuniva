@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
@@ -23,7 +24,8 @@ type recoveryInput struct {
 	email, token, newPassword string
 }
 
-func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Logger, origin string, passwordResetGlobalLimit int) {
+func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Logger, origin string, passwordResetGlobalLimit int, trustedProxies []netip.Prefix) {
+	clientIPs := newClientIPResolver(trustedProxies)
 	bind := func(path string, status int, sessionRequired bool, global *globalLimiter,
 		fields func(*recoveryInput) map[string]*string,
 		action func(http.ResponseWriter, *http.Request, recoveryInput) error,
@@ -64,7 +66,7 @@ func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Lo
 		}
 		checked := httpx.RequireSameOrigin(origin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			now := time.Now()
-			retry := ipLimit.attempt(r.RemoteAddr, now)
+			retry := ipLimit.attempt(clientIPs.resolve(r), now)
 			if retry == 0 && global != nil {
 				retry = global.attempt(now)
 			}

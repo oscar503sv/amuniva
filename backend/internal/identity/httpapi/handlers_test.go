@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,64 @@ func TestLoginResponses(t *testing.T) {
 	}
 }
 
+func TestTrustedProxyUsesForwardedClientIP(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.10/32")}
+	mux := http.NewServeMux()
+	Register(mux, &fakeService{}, slog.New(slog.DiscardHandler), Options{
+		RegisterGlobalLimit: 100, TrustedProxies: trusted,
+	})
+	post := func(xff string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(input))
+		req.RemoteAddr = "10.0.0.10:4444"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w.Code
+	}
+	for i := range ipLimit {
+		if got := post("203.0.113.10"); got != http.StatusNoContent {
+			t.Fatalf("trusted proxy client A rejected at attempt %d: %d", i+1, got)
+		}
+	}
+	if got := post("203.0.113.10"); got != http.StatusTooManyRequests {
+		t.Fatalf("trusted proxy client A was not rate limited: %d", got)
+	}
+	if got := post("203.0.113.11"); got != http.StatusNoContent {
+		t.Fatalf("trusted proxy client B shared client A's quota: %d", got)
+	}
+}
+
+func TestUntrustedPeerCannotForgeForwardedClientIP(t *testing.T) {
+	mux := http.NewServeMux()
+	Register(mux, &fakeService{}, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 100})
+	for i := range ipLimit {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(input))
+		req.RemoteAddr = "192.0.2.50:4444"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("X-Forwarded-For", fmt.Sprintf("203.0.113.%d", i+1))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("untrusted peer rejected at attempt %d: %d", i+1, w.Code)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(input))
+	req.RemoteAddr = "192.0.2.50:4444"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("X-Forwarded-For", "203.0.113.250")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("forged X-Forwarded-For bypassed the peer's limit: %d", w.Code)
+	}
+}
+
 func TestStrictBodyAndRateLimit(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, &fakeService{}, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 100})
@@ -129,23 +188,23 @@ func TestIPLimiterCapacityAndEviction(t *testing.T) {
 	l := newIPLimiter()
 	now := time.Now()
 	for i := range ipCapacity {
-		if delay := l.attempt(fmt.Sprintf("[2001:db8:%x::1]:1234", i), now); delay != 0 {
+		if delay := l.attempt(netip.MustParseAddr(fmt.Sprintf("2001:db8:%x::1", i)), now); delay != 0 {
 			t.Fatal("limiter rejected before reaching capacity")
 		}
 	}
-	if delay := l.attempt("192.0.2.1:1234", now.Add(time.Minute)); delay != 14*time.Minute || len(l.buckets) != ipCapacity {
+	if delay := l.attempt(netip.MustParseAddr("192.0.2.1"), now.Add(time.Minute)); delay != 14*time.Minute || len(l.buckets) != ipCapacity {
 		t.Fatal("limiter did not enforce capacity")
 	}
 	expiry := now.Add(ipWindow)
-	for i := range ipLimit {
-		if delay := l.attempt(fmt.Sprintf("192.0.2.1:%d", 4000+i), expiry); delay != 0 {
+	for range ipLimit {
+		if delay := l.attempt(netip.MustParseAddr("192.0.2.1"), expiry); delay != 0 {
 			t.Fatal("expired buckets blocked a new attempt")
 		}
 	}
 	if len(l.buckets) != 1 || l.expirations.Len() != 1 {
 		t.Fatal("expired buckets were retained")
 	}
-	if delay := l.attempt("[::ffff:192.0.2.1]:6000", expiry); delay != ipWindow {
+	if delay := l.attempt(netip.MustParseAddr("::ffff:192.0.2.1"), expiry); delay != ipWindow {
 		t.Fatal("mapped IPv4 address had a different bucket")
 	}
 }
@@ -170,14 +229,14 @@ func TestIPv6SubnetQuota(t *testing.T) {
 	l := newIPLimiter()
 	now := time.Now()
 	for i := range ipLimit {
-		if delay := l.attempt(fmt.Sprintf("[2001:db8:1:2::%x]:1234", i+1), now); delay != 0 {
+		if delay := l.attempt(netip.MustParseAddr(fmt.Sprintf("2001:db8:1:2::%x", i+1)), now); delay != 0 {
 			t.Fatalf("throttled subnet early at attempt %d", i+1)
 		}
 	}
-	if l.attempt("[2001:db8:1:2::abcd]:5678", now) != ipWindow {
+	if l.attempt(netip.MustParseAddr("2001:db8:1:2::abcd"), now) != ipWindow {
 		t.Fatal("addresses in the same /64 must share the quota")
 	}
-	if l.attempt("[2001:db8:1:3::abcd]:5678", now) != 0 {
+	if l.attempt(netip.MustParseAddr("2001:db8:1:3::abcd"), now) != 0 {
 		t.Fatal("different /64 prefixes must have independent quotas")
 	}
 }

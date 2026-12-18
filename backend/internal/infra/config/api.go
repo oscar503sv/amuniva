@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -18,6 +19,7 @@ type API struct {
 	RegisterMinDuration                                       time.Duration
 	RegisterGlobalLimit, PasswordResetGlobalLimit             int
 	MaxBodyBytes                                              int64
+	TrustedProxyCIDRs                                         []netip.Prefix
 	DatabaseURL                                               string
 	LogLevel                                                  slog.Level
 }
@@ -94,6 +96,11 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		return API{}, errors.New("API_MAX_BODY_BYTES must be between 1 and 8388608")
 	}
 
+	cfg.TrustedProxyCIDRs, err = parseTrustedProxyCIDRs(value("API_TRUSTED_PROXY_CIDRS", ""))
+	if err != nil {
+		return API{}, err
+	}
+
 	switch value("API_LOG_LEVEL", "info") {
 	case "debug":
 		cfg.LogLevel = slog.LevelDebug
@@ -112,6 +119,37 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		return API{}, err
 	}
 	return cfg, nil
+}
+
+func parseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
+	invalid := errors.New("API_TRUSTED_PROXY_CIDRS must be a comma-separated list of CIDRs")
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(value, ",")
+	prefixes := make([]netip.Prefix, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return nil, invalid
+		}
+		prefix, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, invalid
+		}
+		if prefix.Bits() == 0 {
+			return nil, errors.New("API_TRUSTED_PROXY_CIDRS must not trust every address")
+		}
+		addr := prefix.Addr()
+		if addr.Is4In6() {
+			if prefix.Bits() < 96 {
+				return nil, invalid
+			}
+			prefix = netip.PrefixFrom(addr.Unmap(), prefix.Bits()-96)
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
 }
 
 // APIListenAddr loads just the address so the healthcheck needs no database credentials.

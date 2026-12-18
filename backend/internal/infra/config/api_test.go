@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,8 +31,25 @@ func TestLoadAPI(t *testing.T) {
 	if cfg.DatabaseURL != sampleURL || cfg.Addr != "127.0.0.1:8080" ||
 		cfg.MaxBodyBytes != 1<<20 || cfg.LogLevel != slog.LevelWarn || cfg.ShutdownTimeout != 2*time.Second ||
 		cfg.ReadyTimeout != time.Second || cfg.AllowedOrigin != sampleOrigin ||
-		cfg.RegisterMinDuration != 250*time.Millisecond || cfg.RegisterGlobalLimit != 100 || cfg.PasswordResetGlobalLimit != 100 {
+		cfg.RegisterMinDuration != 250*time.Millisecond || cfg.RegisterGlobalLimit != 100 || cfg.PasswordResetGlobalLimit != 100 ||
+		len(cfg.TrustedProxyCIDRs) != 0 {
 		t.Fatal("unexpected API configuration")
+	}
+}
+
+func TestLoadAPITrustedProxyCIDRs(t *testing.T) {
+	cfg, err := LoadAPI(lookup(map[string]string{
+		"DB_RUNTIME_URL": sampleURL, "API_ALLOWED_ORIGIN": sampleOrigin,
+		"API_TRUSTED_PROXY_CIDRS": " 10.0.0.10/32, 2001:db8:ffff::/48 ",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.TrustedProxyCIDRs) != 2 ||
+		!cfg.TrustedProxyCIDRs[0].Contains(netip.MustParseAddr("10.0.0.10")) ||
+		cfg.TrustedProxyCIDRs[0].Contains(netip.MustParseAddr("10.0.0.11")) ||
+		!cfg.TrustedProxyCIDRs[1].Contains(netip.MustParseAddr("2001:db8:ffff::1")) {
+		t.Fatal("unexpected trusted proxy CIDRs")
 	}
 }
 
@@ -68,6 +86,13 @@ func TestLoadAPIInvalid(t *testing.T) {
 		{"API_READY_TIMEOUT", "2.5s"},
 		{"API_READY_TIMEOUT", "31s"},
 		{"API_MAX_BODY_BYTES", "8388609"},
+		{"API_TRUSTED_PROXY_CIDRS", "not-a-cidr"},
+		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.10"},
+		{"API_TRUSTED_PROXY_CIDRS", "0.0.0.0/0"},
+		{"API_TRUSTED_PROXY_CIDRS", "::/0"},
+		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/8,"},
+		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/8,,10.0.0.0/24"},
+		{"API_TRUSTED_PROXY_CIDRS", "10.0.0.0/33"},
 		{"API_LOG_LEVEL", "private-input"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
