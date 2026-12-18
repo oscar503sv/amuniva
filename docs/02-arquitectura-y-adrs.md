@@ -66,15 +66,6 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 
 `handler (net/http) -> application service -> domain -> repository (sqlc/pgx)`. Validación y autorización en servidor; ningún endpoint permite construir partidas arbitrarias. `transactions` coordina con `ledger` para registrar asientos dentro de la misma transacción `pgx.Tx`. `sharedexpenses` no lee sin autorización cuentas personales. El manejo de transacciones DB vive en la capa de aplicación, no en los handlers.
 
-## ADR-019 — Contrato OpenAPI y cliente TypeScript generado
-
-**Estado:** Aprobado 2026-12-18.
-
-- `api/openapi.yaml` (OpenAPI 3.1) es la fuente de verdad del contrato HTTP y documenta exactamente las rutas registradas por el backend.
-- `packages/api-client` (`@amuniva/api-client`) genera `src/schema.d.ts` con `openapi-typescript` (versión fijada) y expone un cliente fino con `openapi-fetch` (`credentials: 'same-origin'`) y helper del sobre de error; se consume con TanStack Query.
-- La prueba Go `TestOpenAPIContractMatchesRegisteredRoutes` compara los patrones `(método, ruta)` registrados en el mux real con el contrato. CI ejecuta esa prueba y el check de regeneración/lint del cliente, y falla ante divergencia.
-- La generación de tipos Go con `oapi-codegen` sigue siendo opcional y no se adoptó en AMU-107.
-
 ## ADR-016 — Saldos negativos por tipo de cuenta
 
 **Estado:** Aprobado.
@@ -88,6 +79,15 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 | OTHER_LIABILITY | Sí, un sobrepago deja un crédito a favor. |
 
 PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas las transferencias y reversiones, bajo el bloqueo de la fila de saldo. Revertir un ingreso ya gastado puede exigir revertir primero los gastos posteriores. El saldo se interpreta como débitos menos créditos para activos y créditos menos débitos para pasivos.
+
+## ADR-019 — Contrato OpenAPI y cliente TypeScript generado
+
+**Estado:** Aprobado 2026-12-18.
+
+- `api/openapi.yaml` (OpenAPI 3.1) es la fuente de verdad del contrato HTTP y documenta exactamente las rutas registradas por el backend.
+- `packages/api-client` (`@amuniva/api-client`) genera `src/schema.d.ts` con `openapi-typescript` (versión fijada) y expone un cliente fino con `openapi-fetch` (`credentials: 'same-origin'`) y helper del sobre de error; se consume con TanStack Query.
+- La prueba Go `TestOpenAPIContractMatchesRegisteredRoutes` compara los patrones `(método, ruta)` registrados en el mux real con el contrato. CI ejecuta esa prueba y el check de regeneración/lint del cliente, y falla ante divergencia.
+- La generación de tipos Go con `oapi-codegen` sigue siendo opcional y no se adoptó en AMU-107.
 
 ## ADR-028: autorización tipada y límites de módulos
 

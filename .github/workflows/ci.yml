@@ -129,6 +129,8 @@ jobs:
     name: contract
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -144,17 +146,15 @@ jobs:
         working-directory: backend
         run: go test ./cmd/api -run '^TestOpenAPIContractMatchesRegisteredRoutes$' -count=1
       - name: Configurar Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: '26.14.0'
+          node-version-file: .nvmrc
+          package-manager-cache: false
       - name: Instalar pnpm
-        run: npm install --global pnpm@12.26.0
-      - name: Instalar @amuniva/api-client
-        working-directory: packages/api-client
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
       - name: Lint y regeneración del cliente TS
-        working-directory: packages/api-client
-        run: pnpm run check
+        run: pnpm --filter @amuniva/api-client check
       - name: Typecheck del cliente TS
-        working-directory: packages/api-client
-        run: pnpm run typecheck
+        run: pnpm --filter @amuniva/api-client typecheck
