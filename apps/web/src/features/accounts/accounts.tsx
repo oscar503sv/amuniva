@@ -295,9 +295,9 @@ function AccountDetail({
               </>
             )}
           </dl>
-          <div className="finance-toolbar">
-            {account.status === "ACTIVE" && (
-              <>
+          <div className="account-actions">
+            {archive && (
+              <div className="account-action-row">
                 <Link
                   className="ui-button ui-button--primary"
                   to="/app/movements/new"
@@ -307,33 +307,40 @@ function AccountDetail({
                 </Link>
                 {account.type === "CREDIT_CARD" && (
                   <Link
+                    className="ui-button ui-button--secondary"
                     to="/app/movements/new"
                     search={{ type: "CARD_PAYMENT", accountId: account.id }}
                   >
-                    {t.payCard}
+                    <span className="ui-button__label">
+                      <Icon name="card" />
+                      {t.payCard}
+                    </span>
                   </Link>
                 )}
-              </>
+              </div>
             )}
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setSaved(false);
-                setPanel("edit");
-              }}
-            >
-              {t.editAccount}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                mutation.reset();
-                setSaved(false);
-                setPanel("status");
-              }}
-            >
-              {statusAction}
-            </Button>
+            <div className="account-action-row account-management">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSaved(false);
+                  setPanel("edit");
+                }}
+              >
+                {t.editAccount}
+              </Button>
+              <Button
+                variant={archive ? "quiet" : "secondary"}
+                className={archive ? "account-archive" : undefined}
+                onClick={() => {
+                  mutation.reset();
+                  setSaved(false);
+                  setPanel("status");
+                }}
+              >
+                {statusAction}
+              </Button>
+            </div>
           </div>
         </Card>
         <Card>

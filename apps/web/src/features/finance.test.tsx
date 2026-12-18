@@ -338,6 +338,37 @@ it.each([
 );
 
 it.each([
+  ["CREDIT_CARD", "ACTIVE", true],
+  ["BANK", "ACTIVE", false],
+  ["CREDIT_CARD", "ARCHIVED", false],
+])(
+  "offers card payment navigation only on active cards (%s, %s)",
+  async (type, status, canPay) => {
+    const defaultGet = get.getMockImplementation();
+    get.mockImplementation(async (path, options) =>
+      path === "/api/v1/spaces/{spaceId}/accounts/{accountId}"
+        ? success({ ...account, type, status })
+        : defaultGet?.(path, options),
+    );
+
+    show("/app/accounts/primary");
+    await screen.findByRole("button", { name: "Edit account" });
+    const payment = screen.queryByRole("link", { name: "Pay card" });
+    if (canPay) {
+      const href = new URL(
+        payment?.getAttribute("href") ?? "",
+        "http://localhost",
+      );
+      expect(href.pathname).toBe("/app/movements/new");
+      expect(href.searchParams.get("type")).toBe("CARD_PAYMENT");
+      expect(href.searchParams.get("accountId")).toBe(account.id);
+    } else {
+      expect(payment).not.toBeInTheDocument();
+    }
+  },
+);
+
+it.each([
   ["ACTIVE", "Archive account", "archive"],
   ["ARCHIVED", "Reactivate account", "reactivate"],
 ])(
