@@ -11,6 +11,9 @@ const paths = {
   logout: "M10 4H5q-2 0-2 2v12q0 2 2 2h5M9 12h12m-5-5 5 5-5 5",
   next: "m9 5 7 7-7 7",
   previous: "m15 5-7 7 7 7",
+  chevronDown: "m5 9 7 7 7-7",
+  calendar:
+    "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M3 10h18",
   arrow: "M4 12h16m-6-6 6 6-6 6",
   income: "M18 6 6 18m0-10v10h10",
   expense: "M6 18 18 6M8 6h10v10",

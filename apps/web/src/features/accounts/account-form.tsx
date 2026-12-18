@@ -3,7 +3,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait } from "../../lib/retry-wait";
 import type { useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Field } from "@amuniva/ui";
+import { Alert, Button, Field, Select } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import type { RefObject, FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -177,8 +177,7 @@ export function AccountForm({
         <>
           <label>
             {t.accountType}
-            <select
-              className="ui-control"
+            <Select
               name="type"
               value={type}
               aria-invalid={!!fieldError("type")}
@@ -194,7 +193,7 @@ export function AccountForm({
                   {t[option]}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <Field
             name="openingBalance"

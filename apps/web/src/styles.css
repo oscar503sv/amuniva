@@ -497,15 +497,45 @@ a {
   align-items: start;
 }
 .finance-filters {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
   padding-block-end: var(--space-xl);
   border-block-end: 1px solid var(--color-divider);
   margin-block-end: var(--space-lg);
 }
+/* Keep the date range together, with room for the localized date segments. */
+@container (23rem <= width < 35rem) {
+  .finance-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .finance-filters label:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@container (35rem <= width < 58rem) {
+  .finance-filters {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .finance-filters label {
+    grid-column: span 2;
+  }
+  .finance-filters label:has(input[type="date"]) {
+    grid-column: span 3;
+  }
+}
+@container (min-width: 58rem) {
+  .finance-filters {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
 .finance-filters [data-active="true"]:not([aria-invalid="true"]) {
   border-color: var(--color-green);
   box-shadow: inset 0 -2px var(--color-green);
+}
+@media (forced-colors: active) {
+  .finance-filters [data-active="true"]:not([aria-invalid="true"]) {
+    border-block-end: 3px double Highlight;
+  }
 }
 .finance-toolbar label,
 .finance-filters label,

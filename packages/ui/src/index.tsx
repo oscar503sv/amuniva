@@ -3,6 +3,7 @@ import type { IconName } from "./icon";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   ButtonHTMLAttributes,
+  ComponentPropsWithRef,
   InputHTMLAttributes,
   ReactNode,
 } from "react";
@@ -66,6 +67,30 @@ export function Button({
         {children}
       </span>
     </button>
+  );
+}
+
+export function Select({
+  className = "",
+  ...props
+}: Omit<ComponentPropsWithRef<"select">, "multiple" | "size">) {
+  return (
+    <span className="ui-picker">
+      <select {...props} className={`ui-control ${className}`} />
+      <Icon name="chevronDown" />
+    </span>
+  );
+}
+
+export function DateInput({
+  className = "",
+  ...props
+}: Omit<ComponentPropsWithRef<"input">, "type" | "children">) {
+  return (
+    <span className="ui-picker">
+      <input {...props} type="date" className={`ui-control ${className}`} />
+      <Icon name="calendar" />
+    </span>
   );
 }
 

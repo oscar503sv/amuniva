@@ -1,7 +1,7 @@
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Field } from "@amuniva/ui";
+import { Alert, Button, Field, Select } from "@amuniva/ui";
 import { useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { RetryWait } from "../../lib/retry-wait";
@@ -94,8 +94,7 @@ export function EditMovement({
         {supportsCategory && (
           <label>
             {t.filterCategory}
-            <select
-              className="ui-control"
+            <Select
               value={category}
               disabled={edit.isPending || !categories}
               onChange={(event) => setCategory(event.target.value)}
@@ -113,7 +112,7 @@ export function EditMovement({
                   {name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         <Field

@@ -6,6 +6,8 @@ import {
   Alert,
   Button,
   Card,
+  DateInput,
+  Select,
   SegmentedControl,
   LoadingState,
 } from "@amuniva/ui";
@@ -766,7 +768,7 @@ function MovementFormContent({
               error={errors.accountId ? t[errors.accountId] : undefined}
             >
               {({ describedBy, invalid }) => (
-                <select
+                <Select
                   id={accountFieldId}
                   ref={accountRef}
                   value={values.accountId}
@@ -782,7 +784,7 @@ function MovementFormContent({
                       {accountLabel(account, locale, t)}
                     </option>
                   ))}
-                </select>
+                </Select>
               )}
             </FieldFrame>
 
@@ -797,7 +799,7 @@ function MovementFormContent({
                 }
               >
                 {({ describedBy, invalid }) => (
-                  <select
+                  <Select
                     id={counterFieldId}
                     ref={counterAccountRef}
                     value={values.counterAccountId}
@@ -813,7 +815,7 @@ function MovementFormContent({
                         {accountLabel(account, locale, t)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 )}
               </FieldFrame>
             )}
@@ -829,7 +831,7 @@ function MovementFormContent({
                 }
               >
                 {({ describedBy, invalid }) => (
-                  <select
+                  <Select
                     id={counterFieldId}
                     ref={counterAccountRef}
                     value={values.counterAccountId}
@@ -845,7 +847,7 @@ function MovementFormContent({
                         {accountLabel(account, locale, t)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 )}
               </FieldFrame>
             )}
@@ -860,7 +862,7 @@ function MovementFormContent({
                 error={errors.categoryId ? t[errors.categoryId] : undefined}
               >
                 {({ describedBy, invalid }) => (
-                  <select
+                  <Select
                     id={categoryFieldId}
                     ref={categoryRef}
                     value={values.categoryId}
@@ -877,7 +879,7 @@ function MovementFormContent({
                         {category.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 )}
               </FieldFrame>
             )}
@@ -923,10 +925,9 @@ function MovementFormContent({
             error={errors.effectiveDate ? t[errors.effectiveDate] : undefined}
           >
             {({ describedBy, invalid }) => (
-              <input
+              <DateInput
                 id={dateFieldId}
                 ref={dateRef}
-                type="date"
                 min="1970-01-01"
                 max={today}
                 value={values.effectiveDate}

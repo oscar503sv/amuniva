@@ -3,15 +3,18 @@ import {
   AppShell,
   Button,
   Card,
+  DateInput,
   Dialog,
   EmptyState,
   Field,
   LoadingState,
   PasswordField,
   SegmentedControl,
+  Select,
   Skeleton,
 } from "@amuniva/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { expect, it, vi } from "vitest";
 
 it("associates a field with its label, hint, and live validation error", () => {
@@ -30,6 +33,58 @@ it("associates a field with its label, hint, and live validation error", () => {
   expect(
     screen.getByText("Introduce un correo válido").parentElement,
   ).toHaveAttribute("aria-live", "polite");
+});
+
+it("keeps picker labels, refs and submitted values on the native controls", () => {
+  const account = createRef<HTMLSelectElement>();
+  const date = createRef<HTMLInputElement>();
+  const { container } = render(
+    <form aria-label="Filtros">
+      <label htmlFor="account">
+        Cuenta
+        <Select id="account" ref={account} name="account">
+          <option value="">Todos</option>
+          <option value="cash">Efectivo</option>
+        </Select>
+      </label>
+      <label htmlFor="since">Desde</label>
+      <DateInput ref={date} id="since" name="since" min="1970-01-01" />
+    </form>,
+  );
+  const select = screen.getByRole("combobox", { name: "Cuenta" });
+  const input = screen.getByLabelText("Desde");
+  expect(account.current).toBe(select);
+  expect(date.current).toBe(input);
+  expect(input).toHaveAttribute("type", "date");
+  expect(input).toHaveAttribute("min", "1970-01-01");
+  fireEvent.change(select, { target: { value: "cash" } });
+  fireEvent.change(input, { target: { value: "2026-12-01" } });
+  const form = screen.getByRole<HTMLFormElement>("form");
+  expect(Object.fromEntries(new FormData(form))).toEqual({
+    account: "cash",
+    since: "2026-12-01",
+  });
+  expect(container.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2);
+  expect(container.querySelector("style, [style]")).toBeNull();
+});
+
+it("forwards picker validation and disabled states without extra tab stops", () => {
+  render(
+    <>
+      <Select aria-label="Cuenta" disabled />
+      <DateInput
+        aria-label="Hasta"
+        aria-invalid="true"
+        aria-describedby="range"
+      />
+      <span id="range">Rango inválido</span>
+    </>,
+  );
+  expect(screen.getByRole("combobox")).toBeDisabled();
+  const date = screen.getByLabelText("Hasta");
+  expect(date).toBeInvalid();
+  expect(date).toHaveAccessibleDescription("Rango inválido");
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("toggles password visibility accessibly and resets when asked", () => {
