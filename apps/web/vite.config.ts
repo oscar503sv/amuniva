@@ -3,6 +3,11 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react()],
+  // Evita data: URIs inline (por ejemplo fuentes de Fontsource) para que la CSP
+  // pueda mantener font-src 'self' sin 'data:'.
+  build: {
+    assetsInlineLimit: 0,
+  },
   // Vite does not need to load environment files for the same-origin proxy.
   envDir: false,
   server: {

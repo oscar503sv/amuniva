@@ -1,0 +1,59 @@
+# Proxy de producción de Amuniva (AMU-110).
+#
+# No se usa por defecto: el Compose local monta Caddyfile. En el VPS se selecciona
+# con PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod y se fijan
+# AMUNIVA_DOMAIN y ACME_EMAIL (ver docs/07, runbook pendiente de ejecución).
+# Caddy solicita y renueva el certificado por ACME (HTTP-01/TLS-ALPN-01) y
+# redirige automáticamente HTTP (80) a HTTPS (443).
+{
+	email {$ACME_EMAIL}
+	admin off
+	servers {
+		timeouts {
+			read_header 5s
+			read_body 15s
+			write 30s
+			idle 60s
+		}
+		max_header_size 32KiB
+	}
+}
+
+{$AMUNIVA_DOMAIN} {
+	request_body {
+		max_size {$PROXY_MAX_BODY_BYTES:1048576}
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	}
+
+	handle /api/* {
+		reverse_proxy api:8080 {
+			header_down -Server
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+				expect_continue_timeout 5s
+			}
+		}
+	}
+
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		header Cache-Control "no-cache"
+		file_server
+	}
+}

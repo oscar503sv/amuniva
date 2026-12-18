@@ -54,6 +54,7 @@ services:
       API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
       API_REGISTER_GLOBAL_LIMIT: "${API_REGISTER_GLOBAL_LIMIT:-100}"
       API_PASSWORD_RESET_GLOBAL_LIMIT: "${API_PASSWORD_RESET_GLOBAL_LIMIT:-100}"
+      API_MAX_BODY_BYTES: "${API_MAX_BODY_BYTES:-1048576}"
       API_SHUTDOWN_TIMEOUT: 10s
       DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
       DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password
@@ -66,6 +67,46 @@ services:
       - host_access
     healthcheck:
       test: ["CMD", "/api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  # Proxy HTTP/TLS local (AMU-110): sirve la SPA compilada y /api/* al mismo origen.
+  # En local publica solo HTTP en loopback; el Caddyfile de producción (ACME/HSTS)
+  # no se activa por defecto (ver docs/02, ADR-032, y docs/07).
+  proxy:
+    build:
+      context: .
+      target: proxy
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 128
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      PROXY_MAX_BODY_BYTES: "${API_MAX_BODY_BYTES:-1048576}"
+      AMUNIVA_DOMAIN: "${AMUNIVA_DOMAIN:-}"
+      ACME_EMAIL: "${ACME_EMAIL:-}"
+    volumes:
+      - ${PROXY_CADDYFILE:-./infrastructure/docker/proxy/Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    tmpfs:
+      - /tmp:mode=1777
+      - /config:mode=1777
+    ports:
+      - "127.0.0.1:${PROXY_HOST_PORT:-8448}:8080"
+    networks:
+      - amuniva
+      - host_access
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -186,6 +227,7 @@ secrets:
     file: ./.env.secrets/email_token_key
 
 volumes:
+  caddy_data:
   pgdata:
   pgdata_test:
 

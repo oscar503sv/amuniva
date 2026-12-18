@@ -9,6 +9,7 @@ vars:
   GO_TOOL: go tool -modfile=tools/go.mod
   MIGRATIONS_DIR: db/migrations
   DEV_COMPOSE: docker compose -f compose.yaml -f compose.dev.yaml
+  CADDY_IMAGE: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
 # goose lee la conexión del entorno: la contraseña no aparece en argv ni en `ps`.
 env:
@@ -96,14 +97,30 @@ tasks:
       - docker compose --profile dev rm -sf mailpit
 
   app:build:
-    desc: Compila las imágenes de la API, el worker y el job de migración
+    desc: Compila las imágenes del proxy, la API, el worker y el job de migración
     cmds:
-      - docker compose --profile migrate build api worker migrate
+      - docker compose --profile migrate build proxy api worker migrate
 
   app:up:
-    desc: Levanta PostgreSQL, la API y el worker y espera a que estén healthy
+    desc: Levanta PostgreSQL, la API, el proxy y el worker y espera a que estén healthy
     cmds:
       - docker compose up -d --wait --wait-timeout 90
+
+  proxy:build:
+    desc: Compila la imagen del proxy (SPA + Caddy)
+    cmds:
+      - docker compose build proxy
+
+  proxy:up:
+    desc: Levanta PostgreSQL, la API y el proxy y espera a que estén healthy
+    cmds:
+      - docker compose up -d --wait --wait-timeout 90 proxy
+
+  proxy:validate:
+    desc: Valida los Caddyfile local y de producción con la imagen fijada
+    cmds:
+      - docker run --rm -v "$PWD/infrastructure/docker/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" {{.CADDY_IMAGE}} caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - docker run --rm -e AMUNIVA_DOMAIN=example.test -e ACME_EMAIL=ops@example.test -v "$PWD/infrastructure/docker/proxy/Caddyfile.prod:/etc/caddy/Caddyfile:ro" {{.CADDY_IMAGE}} caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
   app:migrate:
     desc: Aplica las migraciones con app_migrator en un contenedor desechable
