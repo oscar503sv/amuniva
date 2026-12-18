@@ -140,6 +140,25 @@ func (q *Queries) GetObligation(ctx context.Context, arg GetObligationParams) (G
 	return i, err
 }
 
+const getOccurrenceObligationName = `-- name: GetOccurrenceObligationName :one
+SELECT o.name
+FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
+WHERE v.space_id = $1 AND v.public_id = $2
+`
+
+type GetOccurrenceObligationNameParams struct {
+	SpaceID  pgtype.UUID
+	PublicID pgtype.UUID
+}
+
+func (q *Queries) GetOccurrenceObligationName(ctx context.Context, arg GetOccurrenceObligationNameParams) (string, error) {
+	row := q.db.QueryRow(ctx, getOccurrenceObligationName, arg.SpaceID, arg.PublicID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const getOccurrenceTransactionPublicID = `-- name: GetOccurrenceTransactionPublicID :one
 SELECT public_id FROM amuniva.financial_transactions WHERE space_id = $1 AND id = $2
 `

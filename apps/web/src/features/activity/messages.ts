@@ -34,6 +34,7 @@ export const activityMessages = {
     reverseToCorrect:
       "Para corregir el importe, la fecha o las cuentas, revierte el movimiento y registra uno nuevo.",
     movementDetail: "Detalle del movimiento",
+    obligationPayment: "Pago de {name}",
     unknownAccount: "Cuenta",
     unknownCategory: "Categoría",
     newMovement: "Nuevo movimiento",
@@ -73,6 +74,7 @@ export const activityMessages = {
     reverseToCorrect:
       "To correct the amount, date, or accounts, reverse the transaction and record a new one.",
     movementDetail: "Transaction details",
+    obligationPayment: "Payment of {name}",
     unknownAccount: "Account",
     unknownCategory: "Category",
     newMovement: "New transaction",

@@ -55,6 +55,7 @@ const movement = {
   counterAccountId: null,
   reversalOf: null,
   reversedBy: null,
+  obligationPayment: null,
 };
 const profile = {
   preferredLocale: "en",
@@ -807,6 +808,36 @@ it("redirects an expired mutation session and clears account data", async () => 
   expect(
     router.options.context.queryClient.getMutationCache().getAll(),
   ).toHaveLength(0);
+});
+
+it("shows the linked obligation payment in activity rows and details", async () => {
+  const linked = {
+    ...movement,
+    obligationPayment: {
+      occurrenceId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6c1",
+      obligationId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6b1",
+      obligationName: "Internet",
+      dueDate: "2026-12-17",
+    },
+  };
+  const baseGet = get.getMockImplementation()!;
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces/{spaceId}/transactions")
+      return success({ transactions: [linked], nextCursor: null });
+    if (path === "/api/v1/spaces/{spaceId}/transactions/{transactionId}")
+      return success(linked);
+    return baseGet(path, options);
+  });
+  show("/app/activity");
+  const row = await screen.findByRole("button", {
+    name: /Payment of Internet/,
+  });
+  expect(row).toBeVisible();
+  fireEvent.click(row);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Transaction details",
+  });
+  expect(await within(dialog).findByText("Payment of Internet")).toBeVisible();
 });
 
 it("edits movement metadata and refetches finance data", async () => {

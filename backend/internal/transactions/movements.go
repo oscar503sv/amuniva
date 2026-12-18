@@ -33,18 +33,26 @@ type ValidationError string
 func (e ValidationError) Error() string { return "invalid transaction field: " + string(e) }
 
 type Movement struct {
-	ID               string    `json:"id"`
-	Type             string    `json:"type"`
-	AccountID        string    `json:"accountId"`
-	CounterAccountID *string   `json:"counterAccountId"`
-	CategoryID       *string   `json:"categoryId"`
-	Amount           string    `json:"amount"`
-	Currency         string    `json:"currency"`
-	EffectiveDate    string    `json:"effectiveDate"`
-	Description      *string   `json:"description"`
-	ReversalOf       *string   `json:"reversalOf"`
-	ReversedBy       *string   `json:"reversedBy"`
-	CreatedAt        time.Time `json:"createdAt"`
+	ID                string             `json:"id"`
+	Type              string             `json:"type"`
+	AccountID         string             `json:"accountId"`
+	CounterAccountID  *string            `json:"counterAccountId"`
+	CategoryID        *string            `json:"categoryId"`
+	Amount            string             `json:"amount"`
+	Currency          string             `json:"currency"`
+	EffectiveDate     string             `json:"effectiveDate"`
+	Description       *string            `json:"description"`
+	ReversalOf        *string            `json:"reversalOf"`
+	ReversedBy        *string            `json:"reversedBy"`
+	ObligationPayment *ObligationPayment `json:"obligationPayment"`
+	CreatedAt         time.Time          `json:"createdAt"`
+}
+
+type ObligationPayment struct {
+	OccurrenceID   string `json:"occurrenceId"`
+	ObligationID   string `json:"obligationId"`
+	ObligationName string `json:"obligationName"`
+	DueDate        string `json:"dueDate"`
 }
 
 type MovementKind string
@@ -114,12 +122,20 @@ func movement(row repository.MovementRow) Movement {
 	if row.Description.Valid {
 		description = &row.Description.String
 	}
+	var obligationPayment *ObligationPayment
+	if row.ObligationOccurrencePublicID.Valid && row.ObligationPublicID.Valid && row.ObligationName.Valid && row.ObligationDueDate.Valid {
+		obligationPayment = &ObligationPayment{
+			OccurrenceID: row.ObligationOccurrencePublicID.String(), ObligationID: row.ObligationPublicID.String(),
+			ObligationName: row.ObligationName.String, DueDate: row.ObligationDueDate.Time.Format(time.DateOnly),
+		}
+	}
 	return Movement{
 		ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
 		CounterAccountID: optionalID(row.OtherAccountID), CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
 		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
 		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
-		ReversedBy: optionalID(row.ReversedByPublicID), CreatedAt: row.CreatedAt.Time.UTC(),
+		ReversedBy: optionalID(row.ReversedByPublicID), ObligationPayment: obligationPayment,
+		CreatedAt: row.CreatedAt.Time.UTC(),
 	}
 }
 
@@ -211,19 +227,29 @@ func validateCreate(input CreateMovement, exponent int) (repository.NewMovement,
 }
 
 func validateDescription(raw string) (pgtype.Text, error) {
+	description, err := NormalizeDescription(raw)
+	if err != nil {
+		return pgtype.Text{}, err
+	}
+	return pgtype.Text{String: description, Valid: true}, nil
+}
+
+// NormalizeDescription applies the movement description rules: valid UTF-8,
+// only graphic runes, NFC normalization, trimmed edges, and 1 to 500 runes.
+func NormalizeDescription(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
-		return pgtype.Text{}, ValidationError("description")
+		return "", ValidationError("description")
 	}
 	for _, r := range raw {
 		if !unicode.IsGraphic(r) {
-			return pgtype.Text{}, ValidationError("description")
+			return "", ValidationError("description")
 		}
 	}
 	description := strings.TrimSpace(norm.NFC.String(raw))
 	if description == "" || utf8.RuneCountInString(description) > 500 {
-		return pgtype.Text{}, ValidationError("description")
+		return "", ValidationError("description")
 	}
-	return pgtype.Text{String: description, Valid: true}, nil
+	return description, nil
 }
 
 func validateNotFuture(date, today string) error {

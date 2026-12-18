@@ -169,6 +169,7 @@ type ExpensePayment struct {
 	CategoryID    *string `json:"categoryId"`
 	Amount        string  `json:"amount"`
 	EffectiveDate string  `json:"effectiveDate"`
+	Description   *string `json:"description"`
 }
 
 func (s *Obligations) Pay(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, key string, input ExpensePayment) error {
@@ -183,6 +184,13 @@ func (s *Obligations) Pay(ctx context.Context, space spaces.AuthorizedSpace, id 
 				return obligationCommand{}, err
 			}
 			input.Amount = money.Format(amount, int(exponent))
+			if input.Description != nil {
+				normalized, err := transactions.NormalizeDescription(*input.Description)
+				if err != nil {
+					return obligationCommand{}, err
+				}
+				input.Description = &normalized
+			}
 			return obligationCommand{
 				request: struct {
 					ID string
@@ -197,9 +205,25 @@ func (s *Obligations) Pay(ctx context.Context, space spaces.AuthorizedSpace, id 
 					if err != nil {
 						return id, err
 					}
+					description := input.Description
+					if description == nil {
+						name, err := repository.New(tx).GetOccurrenceObligationName(ctx, repository.GetOccurrenceObligationNameParams{
+							SpaceID: space.SpaceID(), PublicID: id,
+						})
+						if err != nil {
+							return id, notFound(err)
+						}
+						// Obligation names reject control runes but may contain
+						// non-graphic format runes that descriptions reject; in
+						// that case keep the movement description empty.
+						if normalized, err := transactions.NormalizeDescription(name); err == nil {
+							description = &normalized
+						}
+					}
 					// This creates a new movement, so its row is never locked by a concurrent link or reversal.
 					movement, movementID, err := transactions.RecordObligationExpense(ctx, tx, space, int(exponent), today.Format(time.DateOnly), transactions.CreateMovement{
 						AccountID: input.AccountID, CategoryID: input.CategoryID, Amount: input.Amount, EffectiveDate: input.EffectiveDate,
+						Description: description,
 					})
 					if err != nil {
 						return id, err
