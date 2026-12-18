@@ -63,7 +63,7 @@ func (s *Budgets) Create(ctx context.Context, space spaces.AuthorizedSpace, key 
 
 func (s *Budgets) createOnce(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateBudget, period pgtype.Date) (Budget, error) {
 	var result Budget
-	err := s.withOwner(ctx, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
+	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
 		q := repository.New(tx)
 		exponent, err := q.GetCurrencyExponent(ctx, currency)
 		if err != nil {
@@ -225,7 +225,7 @@ func (s *Budgets) mutate(ctx context.Context, space spaces.AuthorizedSpace, id p
 	if !id.Valid {
 		return spaces.ErrSpaceNotFound
 	}
-	return s.withOwner(ctx, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
+	return withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
 		// Serialize all writes to the same budget, including cascading deletes and copies.
 		if _, err := repository.New(tx).LockBudget(ctx, repository.LockBudget{SpaceID: space.SpaceID(), ID: id}); err != nil {
 			return notFound(err)

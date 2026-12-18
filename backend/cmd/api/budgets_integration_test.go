@@ -39,10 +39,13 @@ type budgetFixture struct {
 }
 
 func newBudgetFixture(t *testing.T) budgetFixture {
+	return newBudgetFixtureWithClock(t, func() time.Time { return time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC) })
+}
+
+func newBudgetFixtureWithClock(t *testing.T, now func() time.Time) budgetFixture {
 	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
 	owner := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
 	cfg := config.API{MaxBodyBytes: 1 << 20, AllowedOrigin: budgetOrigin}
-	now := func() time.Time { return time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC) }
 	return budgetFixture{t: t, owner: owner, runtime: runtime,
 		handler: newServerWithMovementClock(cfg, slog.New(slog.DiscardHandler), runtime, now).Handler}
 }

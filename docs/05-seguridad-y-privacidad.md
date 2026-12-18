@@ -165,3 +165,7 @@ canales laterales. La política de retención, anonimización y borrado de
 AMU-090.
 
 Las descripciones de ingresos y gastos se conservan en el movimiento privado. Solo el titular del espacio personal puede leerlas en el detalle o historial. La auditoría de alta y reversión contiene acción, actor, espacio, movimiento e ID de solicitud. Los logs y la auditoría excluyen la descripción y el importe.
+
+## Obligaciones personales (ADR-036)
+
+La API revalida al titular activo dentro de la transacción antes de consultar o materializar vencimientos, cambiar su estado o contabilizar un pago. Las referencias a cuentas, categorías y movimientos están acotadas al espacio personal. Los vínculos validan la vigencia del movimiento bajo bloqueo y las FK compuestas impiden cruces de espacio o moneda. La auditoría de obligaciones guarda identificadores y acciones. Los nombres, importes y cuerpos HTTP se excluyen de los logs.

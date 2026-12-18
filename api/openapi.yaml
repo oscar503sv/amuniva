@@ -38,6 +38,8 @@ tags:
     description: Ingresos, gastos, transferencias, pagos de tarjeta y reversiones.
   - name: Presupuestos
     description: Planificación mensual de gastos en el espacio personal.
+  - name: Obligaciones
+    description: Planificación de vencimientos en el espacio personal.
 paths:
   /health/live:
     get:
@@ -1257,7 +1259,8 @@ paths:
         alta). Acepta cuerpo vacío o `{}`. Devuelve 201 con el movimiento de
         tipo `REVERSAL` y `Location` a su detalle. Un original ya revertido
         devuelve 409 `ALREADY_REVERSED`; una reversión u otro tipo no
-        reversible devuelve 409 `NOT_REVERSIBLE`.
+        reversible devuelve 409 `NOT_REVERSIBLE`. Si el original pagó un
+        vencimiento personal, este vuelve a PENDING en la misma transacción.
       security:
         - sessionCookie: []
       parameters:
@@ -1571,6 +1574,501 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligations:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Obligaciones]
+      operationId: listObligations
+      summary: Listar obligaciones
+      description: >-
+        Incluye obligaciones archivadas. Cada página devuelve hasta 100 elementos.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ObligationCursor'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Obligaciones]
+      operationId: createObligation
+      summary: Crear obligación
+      description: >-
+        Materializa la obligación activa entre la fecha de inicio y 366 días hacia atrás, lo que resulte más reciente, y hasta 90 días hacia adelante. Respeta la fecha final y no materializa obligaciones pausadas o archivadas. Un reintento con la misma clave devuelve la obligación existente.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateObligationRequest'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Location:
+              description: Ruta de la obligación creada.
+              schema:
+                type: string
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Obligation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligations/{obligationId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/ObligationId'
+    get:
+      tags: [Obligaciones]
+      operationId: getObligation
+      summary: Consultar obligación
+      description: >-
+        Consulta una obligación del espacio personal del titular.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Obligation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [Obligaciones]
+      operationId: updateObligation
+      summary: Editar obligación
+      description: >-
+        Reemplaza la regla completa si se envía. Conserva vencimientos pasados, pagados y omitidos. Los campos opcionales de referencia, fecha final y antelación admiten null para borrarlos. Una obligación archivada devuelve 204 si los valores son iguales, incluido null donde ya era null, y 409 ante cualquier cambio efectivo.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateObligationRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Obligaciones]
+      operationId: archiveObligation
+      summary: Archivar obligación
+      description: >-
+        Archiva de forma idempotente y retira los vencimientos pendientes posteriores a hoy.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligation-occurrences:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Obligaciones]
+      operationId: listObligationOccurrences
+      summary: Listar vencimientos
+      description: >-
+        Rango inclusivo de hasta 366 días. La consulta materializa obligaciones activas si el rango intersecta la ventana de 366 días atrás a 90 días adelante. Si todas ya están cubiertas, no bloquea obligaciones ni inserta vencimientos. Orden por fecha y UUID con hasta 100 vencimientos por página.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OccurrenceFrom'
+        - $ref: '#/components/parameters/OccurrenceTo'
+        - $ref: '#/components/parameters/OccurrenceStatus'
+        - $ref: '#/components/parameters/OccurrenceCursor'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationOccurrencePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/OccurrenceId'
+    patch:
+      tags: [Obligaciones]
+      operationId: adjustObligationOccurrence
+      summary: Ajustar el importe esperado
+      description: >-
+        Permite ajustar el importe de un vencimiento pendiente.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdjustOccurrenceRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/link:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [Obligaciones]
+      operationId: linkObligationOccurrence
+      summary: Vincular un movimiento
+      description: >-
+        Vincula un gasto o pago de tarjeta vigente del mismo espacio, incluso si su cuenta está archivada. La reversión exige reactivar las cuentas archivadas. Repetir la misma clave y solicitud devuelve 204 sin volver a vincular.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkOccurrenceRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Obligaciones]
+      operationId: unlinkObligationOccurrence
+      summary: Desvincular un movimiento
+      description: >-
+        Devuelve un vencimiento pagado a pendiente y conserva el movimiento.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/pay:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [Obligaciones]
+      operationId: payObligationOccurrence
+      summary: Pagar un vencimiento
+      description: >-
+        Crea un gasto normal y lo vincula en la misma transacción. Repetir la misma clave y solicitud devuelve 204 sin otro gasto.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayOccurrenceRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [Obligaciones]
+      operationId: skipObligationOccurrence
+      summary: Omitir un vencimiento
+      description: >-
+        Cambia un vencimiento pendiente a omitido.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Obligaciones]
+      operationId: unskipObligationOccurrence
+      summary: Deshacer la omisión
+      description: >-
+        Cambia un vencimiento omitido a pendiente.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     sessionCookie:
@@ -1581,6 +2079,48 @@ components:
         Sesión opaca USER emitida por `POST /api/v1/auth/login` como cookie
         `HttpOnly`, `Secure`, `SameSite=Lax` y `Path=/`.
   parameters:
+    ObligationId:
+      name: obligationId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    OccurrenceId:
+      name: occurrenceId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    ObligationCursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    OccurrenceFrom:
+      name: from
+      in: query
+      required: true
+      schema:
+        $ref: '#/components/schemas/DateOnly'
+    OccurrenceTo:
+      name: to
+      in: query
+      required: true
+      schema:
+        $ref: '#/components/schemas/DateOnly'
+    OccurrenceStatus:
+      name: status
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/OccurrenceStatus'
+    OccurrenceCursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/OccurrenceCursor'
     BudgetId:
       name: budgetId
       in: path
@@ -1925,6 +2465,242 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    OccurrenceStatus:
+      type: string
+      enum: [PENDING, PAID, SKIPPED]
+    OccurrenceCursor:
+      type: string
+      description: Cursor opaco devuelto por el listado de vencimientos.
+    ObligationRecurrence:
+      type: object
+      additionalProperties: false
+      required: [frequency, interval]
+      properties:
+        frequency:
+          type: string
+          enum: [WEEKLY, MONTHLY, YEARLY]
+        interval:
+          type: integer
+          minimum: 1
+          maximum: 12
+        dayOfMonth:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 31
+          description: Requerido para MONTHLY y YEARLY. En YEARLY debe existir en el mes indicado de un año bisiesto.
+        dayOfWeek:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 7
+          description: Requerido para WEEKLY. Lunes es 1 y domingo es 7.
+        monthOfYear:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 12
+          description: Requerido para YEARLY.
+    CreateObligationRequest:
+      type: object
+      additionalProperties: false
+      required: [name, expectedAmount, recurrence, startDate]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        expectedAmount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        suggestedAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        recurrence:
+          $ref: '#/components/schemas/ObligationRecurrence'
+        startDate:
+          $ref: '#/components/schemas/DateOnly'
+        endDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        status:
+          type: string
+          enum: [ACTIVE, PAUSED]
+          default: ACTIVE
+        reminderDays:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 30
+        reminderEnabled:
+          type: boolean
+    UpdateObligationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        expectedAmount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        suggestedAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        recurrence:
+          $ref: '#/components/schemas/ObligationRecurrence'
+        startDate:
+          $ref: '#/components/schemas/DateOnly'
+        endDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        status:
+          type: string
+          enum: [ACTIVE, PAUSED, ARCHIVED]
+        reminderDays:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 30
+        reminderEnabled:
+          type: boolean
+    Obligation:
+      type: object
+      additionalProperties: false
+      required: [name, expectedAmount, categoryId, suggestedAccountId, recurrence, startDate, endDate, status, reminderDays, reminderEnabled, id, currency, createdAt, updatedAt]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        expectedAmount:
+          $ref: '#/components/schemas/Money'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        suggestedAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        recurrence:
+          $ref: '#/components/schemas/ObligationRecurrence'
+        startDate:
+          $ref: '#/components/schemas/DateOnly'
+        endDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        status:
+          type: string
+          enum: [ACTIVE, PAUSED, ARCHIVED]
+        reminderDays:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 30
+        reminderEnabled:
+          type: boolean
+        id:
+          $ref: '#/components/schemas/Uuid'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ObligationPage:
+      type: object
+      additionalProperties: false
+      required: [obligations, nextCursor]
+      properties:
+        obligations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Obligation'
+        nextCursor:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+    ObligationOccurrence:
+      type: object
+      additionalProperties: false
+      required: [id, obligationId, dueDate, expectedAmount, currency, status, transactionId, paidAmount, paidAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        obligationId:
+          $ref: '#/components/schemas/Uuid'
+        dueDate:
+          $ref: '#/components/schemas/DateOnly'
+        expectedAmount:
+          $ref: '#/components/schemas/Money'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        status:
+          $ref: '#/components/schemas/OccurrenceStatus'
+        transactionId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        paidAmount:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        paidAt:
+          type: [string, 'null']
+          format: date-time
+    ObligationOccurrencePage:
+      type: object
+      additionalProperties: false
+      required: [occurrences, nextCursor]
+      properties:
+        occurrences:
+          type: array
+          items:
+            $ref: '#/components/schemas/ObligationOccurrence'
+        nextCursor:
+          oneOf:
+            - $ref: '#/components/schemas/OccurrenceCursor'
+            - type: 'null'
+    LinkOccurrenceRequest:
+      type: object
+      additionalProperties: false
+      required: [transactionId]
+      properties:
+        transactionId:
+          $ref: '#/components/schemas/Uuid'
+    PayOccurrenceRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, amount, effectiveDate]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        amount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        effectiveDate:
+          $ref: '#/components/schemas/DateOnly'
+    AdjustOccurrenceRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedAmount]
+      properties:
+        expectedAmount:
+          $ref: '#/components/schemas/MoneyInputPositive'
     Uuid:
       type: string
       format: uuid

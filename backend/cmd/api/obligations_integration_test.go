@@ -1,0 +1,526 @@
+//go:build integration
+
+package main
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/oscar503sv/amuniva/backend/internal/planning"
+)
+
+type obligationFixture struct {
+	budgetFixture
+	user budgetUser
+}
+
+func (f obligationFixture) request(method, route, key, body string) *httptest.ResponseRecorder {
+	return f.send(method, f.user.path()+route, f.user.token, key, body)
+}
+
+func (f obligationFixture) createWeekly(key string) planning.Obligation {
+	f.t.Helper()
+	const body = `{"name":"Servicios","expectedAmount":"15","recurrence":{"frequency":"WEEKLY","interval":1,"dayOfWeek":1},"startDate":"2026-11-30","reminderDays":3,"reminderEnabled":true}`
+	w := f.request("POST", "/obligations", key, body)
+	f.check(w, 201, "")
+	row := decodeBudgetFixture[planning.Obligation](f.t, w)
+	if row.ExpectedAmount != "15.00" || row.Status != "ACTIVE" || row.ID[14] != '7' || row.ReminderDays == nil || *row.ReminderDays != 3 || !row.ReminderEnabled ||
+		w.Header().Get("Location") != f.user.path()+"/obligations/"+row.ID {
+		f.t.Fatalf("unexpected obligation: %+v", row)
+	}
+	return row
+}
+
+const occurrenceRange = "/obligation-occurrences?from=2026-11-30&to=2026-12-31"
+
+func occurrenceRoute(id string) string { return "/obligation-occurrences/" + id }
+
+func (f obligationFixture) occurrences() []planning.Occurrence {
+	f.t.Helper()
+	w := f.request("GET", occurrenceRange, "", "")
+	f.check(w, 200, "")
+	return decodeBudgetFixture[planning.OccurrencePage](f.t, w).Occurrences
+}
+
+func obligationRace(a, b func() *httptest.ResponseRecorder) [2]*httptest.ResponseRecorder {
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	var result [2]*httptest.ResponseRecorder
+	for i, send := range []func() *httptest.ResponseRecorder{a, b} {
+		wg.Go(func() { <-start; result[i] = send() })
+	}
+	close(start)
+	wg.Wait()
+	return result
+}
+
+func (f obligationFixture) ledgerSnapshot() [5]int64 {
+	f.t.Helper()
+	var result [5]int64
+	err := f.runtime.QueryRow(f.t.Context(), `
+SELECT (SELECT count(*) FROM amuniva.financial_transactions WHERE space_id=$1),
+       (SELECT count(*) FROM amuniva.journal_entries WHERE space_id=$1),
+       (SELECT count(*) FROM amuniva.journal_postings p JOIN amuniva.journal_entries j ON j.id=p.journal_entry_id WHERE j.space_id=$1),
+       (SELECT count(*) FROM amuniva.ledger_account_balances b JOIN amuniva.ledger_accounts a ON a.id=b.ledger_account_id WHERE a.space_id=$1),
+       (SELECT COALESCE(sum(abs(b.debit_total_minor-b.credit_total_minor)),0)::bigint FROM amuniva.ledger_account_balances b
+           JOIN amuniva.ledger_accounts a ON a.id=b.ledger_account_id WHERE a.space_id=$1)`, f.user.space).
+		Scan(&result[0], &result[1], &result[2], &result[3], &result[4])
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return result
+}
+
+func TestObligationsGenerationAndPayment(t *testing.T) {
+	base := newBudgetFixture(t)
+	f := obligationFixture{base, base.register()}
+	bank := f.account(f.user, "BANK", "100")
+	category := f.category(f.user, "EXPENSE", 0)
+	initialLedger := f.ledgerSnapshot()
+	o := f.createWeekly("utilities")
+	if again := f.createWeekly("utilities"); again.ID != o.ID {
+		t.Fatal("create replay changed obligation")
+	}
+	if after := f.ledgerSnapshot(); after != initialLedger {
+		t.Fatalf("creating an obligation touched ledger: %v -> %v", initialLedger, after)
+	}
+	// Remove the initial projection to exercise actual concurrent insertion on lazy listing.
+	f.exec("DELETE FROM amuniva.obligation_occurrences WHERE space_id=$1", f.user.space)
+	f.exec("UPDATE amuniva.obligations SET materialized_through=NULL WHERE space_id=$1", f.user.space)
+	list := func() *httptest.ResponseRecorder { return f.request("GET", occurrenceRange, "", "") }
+	pages := obligationRace(list, list)
+	for _, w := range pages {
+		f.check(w, 200, "")
+	}
+	if pages[0].Body.String() != pages[1].Body.String() {
+		t.Fatal("concurrent lists returned different occurrence IDs")
+	}
+	items := f.occurrences()
+	if len(items) != 5 || items[0].DueDate != "2026-11-30" || items[4].DueDate != "2026-12-28" {
+		t.Fatalf("unexpected projection: %+v", items)
+	}
+	if after := f.ledgerSnapshot(); after != initialLedger {
+		t.Fatalf("generating occurrences touched ledger: %v -> %v", initialLedger, after)
+	}
+	first, second, third := occurrenceRoute(items[0].ID), occurrenceRoute(items[1].ID), occurrenceRoute(items[2].ID)
+	f.check(f.request("PATCH", first, "", `{"expectedAmount":"16.22"}`), 204, "")
+	body := fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"amount":"17.20","effectiveDate":"2026-11-30"}`, bank, category)
+	f.check(f.request("POST", first+"/pay", "pay-one", body), 204, "")
+	f.check(f.request("POST", first+"/pay", "pay-one", body), 204, "")
+	f.check(f.request("POST", first+"/pay", "pay-one", fmt.Sprintf(`{"accountId":%q,"amount":"18","effectiveDate":"2026-11-30"}`, bank)), 409, "IDEMPOTENCY_KEY_REUSED")
+	paid := f.occurrences()[0]
+	if paid.Status != "PAID" || paid.ExpectedAmount != "16.22" || paid.PaidAmount == nil || *paid.PaidAmount != "17.20" || paid.PaidAt == nil || paid.TransactionID == nil {
+		t.Fatalf("unexpected payment: %+v", paid)
+	}
+	if after := f.ledgerSnapshot(); after[0] != initialLedger[0]+1 || after[1] != initialLedger[1]+1 || after[2] != initialLedger[2]+2 {
+		t.Fatalf("unexpected ledger after payment/replay: %v -> %v", initialLedger, after)
+	}
+
+	f.check(f.request("POST", second+"/skip", "", ""), 204, "")
+	pay := func(key string) func() *httptest.ResponseRecorder {
+		return func() *httptest.ResponseRecorder { return f.request("POST", third+"/pay", key, body) }
+	}
+	parallel := obligationRace(pay("race-pay-1"), pay("race-pay-2"))
+	checkObligationRace(t, parallel)
+	if after := f.ledgerSnapshot(); after[0] != initialLedger[0]+2 || after[1] != initialLedger[1]+2 || after[2] != initialLedger[2]+4 {
+		t.Fatalf("unexpected ledger after concurrent payment: %v -> %v", initialLedger, after)
+	}
+
+	f.check(f.request("PATCH", "/obligations/"+o.ID, "", `{"recurrence":{"frequency":"WEEKLY","interval":1,"dayOfWeek":2}}`), 204, "")
+	projected := f.occurrences()
+	for _, i := range []int{0, 1, 2} {
+		want := "PAID"
+		if i == 1 {
+			want = "SKIPPED"
+		}
+		if !slices.ContainsFunc(projected, func(row planning.Occurrence) bool { return row.ID == items[i].ID && row.Status == want }) {
+			t.Fatalf("rule edit removed a %s occurrence", want)
+		}
+	}
+	if slices.ContainsFunc(projected, func(row planning.Occurrence) bool { return row.ID == items[3].ID }) ||
+		!slices.ContainsFunc(projected, func(row planning.Occurrence) bool { return row.DueDate == "2026-12-01" && row.Status == "PENDING" }) {
+		t.Fatal("rule edit did not replace future pending dates")
+	}
+
+	f.check(f.request("POST", "/transactions/"+*paid.TransactionID+"/reversal", "reverse-payment", ""), 201, "")
+	reopened := f.occurrences()[0]
+	if reopened.ID != paid.ID || reopened.Status != "PENDING" || reopened.PaidAmount != nil || reopened.PaidAt != nil || reopened.TransactionID != nil {
+		t.Fatalf("reversal failed to reopen paid occurrence: %+v", reopened)
+	}
+	// The original payment key continues to replay after a reversal.
+	f.check(f.request("POST", first+"/pay", "pay-one", body), 204, "")
+	after := f.ledgerSnapshot()
+	if after[0] != initialLedger[0]+3 || after[1] != initialLedger[1]+3 || after[2] != initialLedger[2]+6 || after[4] != initialLedger[4] {
+		t.Fatalf("payment and reversal did not preserve expected ledger totals: %v -> %v", initialLedger, after)
+	}
+	var invalidEntries int
+	if err := f.runtime.QueryRow(t.Context(), `
+SELECT count(*) FROM (
+    SELECT j.id FROM amuniva.journal_entries j
+    JOIN amuniva.journal_postings p ON p.journal_entry_id=j.id
+    WHERE j.space_id=$1 GROUP BY j.id
+    HAVING sum(p.debit_minor-p.credit_minor) <> 0
+) bad`, f.user.space).Scan(&invalidEntries); err != nil || invalidEntries != 0 {
+		t.Fatalf("unbalanced journal entries: %d, %v", invalidEntries, err)
+	}
+	var auditedMovement string
+	if err := f.runtime.QueryRow(t.Context(), `
+SELECT related_transaction_public_id::text FROM amuniva.audit_events
+WHERE space_id=$1 AND resource_id=$2 AND action='OCCURRENCE_UNLINKED_BY_REVERSAL'`,
+		f.user.space, paid.ID).Scan(&auditedMovement); err != nil || auditedMovement != *paid.TransactionID {
+		t.Fatalf("reversal audit did not identify the original movement: %s, %v", auditedMovement, err)
+	}
+
+	f.check(f.request("DELETE", second+"/skip", "", ""), 204, "")
+	f.check(f.request("DELETE", "/obligations/"+o.ID, "", ""), 204, "")
+	f.check(f.request("DELETE", "/obligations/"+o.ID, "", ""), 204, "")
+	for _, action := range []string{"OBLIGATION_CREATED", "OBLIGATION_UPDATED", "OBLIGATION_ARCHIVED",
+		"OCCURRENCE_PAID", "OCCURRENCE_SKIPPED", "OCCURRENCE_UNSKIPPED", "OCCURRENCE_AMOUNT_UPDATED", "OCCURRENCE_UNLINKED_BY_REVERSAL"} {
+		var count int
+		if err := f.runtime.QueryRow(t.Context(), "SELECT count(*) FROM amuniva.audit_events WHERE space_id=$1 AND action=$2", f.user.space, action).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if action == "OCCURRENCE_PAID" {
+			want = 2
+		}
+		if count != want {
+			t.Fatalf("audit %s returned %d, want %d", action, count, want)
+		}
+	}
+}
+
+func checkObligationRace(t *testing.T, results [2]*httptest.ResponseRecorder) {
+	t.Helper()
+	codes := []int{results[0].Code, results[1].Code}
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{204, 409}) {
+		t.Fatalf("expected 204 and 409; got %d %s / %d %s", results[0].Code, results[0].Body, results[1].Code, results[1].Body)
+	}
+}
+
+func TestObligationsLinkAndAuthorization(t *testing.T) {
+	base := newBudgetFixture(t)
+	f := obligationFixture{base, base.register()}
+	other := f.register()
+	bank, foreignBank := f.account(f.user, "BANK", "100"), f.account(other, "BANK", "100")
+	const day = "2026-11-30"
+	o := f.createWeekly("new")
+	rows := f.occurrences()
+	if len(rows) < 2 {
+		t.Fatalf("need two occurrences, got %d", len(rows))
+	}
+	first, second := occurrenceRoute(rows[0].ID), occurrenceRoute(rows[1].ID)
+	valid := f.movement(f.user, "expense", "EXPENSE", bank, "", "", "10", day)
+	foreign := f.movement(other, "expense", "EXPENSE", foreignBank, "", "", "10", day)
+	income := f.movement(f.user, "income", "INCOME", bank, "", "", "10", day)
+	reversed := f.movement(f.user, "expense-reversed", "EXPENSE", bank, "", "", "10", day)
+	f.check(f.request("POST", "/transactions/"+reversed.ID+"/reversal", "reverse", ""), 201, "")
+	linkBody := func(id string) string { return fmt.Sprintf(`{"transactionId":%q}`, id) }
+	link := func(path, key, id string) *httptest.ResponseRecorder {
+		return f.request("POST", path+"/link", key, linkBody(id))
+	}
+	f.check(link(first, "foreign", foreign.ID), 404, "NOT_FOUND")
+	f.check(link(first, "income", income.ID), 400, "VALIDATION_FAILED")
+	f.check(link(first, "reversed", reversed.ID), 409, "ALREADY_REVERSED")
+
+	before := f.ledgerSnapshot()
+	race := obligationRace(func() *httptest.ResponseRecorder { return link(first, "first", valid.ID) },
+		func() *httptest.ResponseRecorder { return link(second, "second", valid.ID) })
+	checkObligationRace(t, race)
+	winner, loser, key := first, second, "first"
+	if race[1].Code == 204 {
+		winner, loser, key = second, first, "second"
+	}
+	f.check(link(winner, key, valid.ID), 204, "")
+	f.check(link(loser, key, valid.ID), 409, "IDEMPOTENCY_KEY_REUSED")
+	f.check(link(loser, "already-linked", valid.ID), 409, "OBLIGATION_STATE_CONFLICT")
+	f.check(f.request("DELETE", winner+"/link", "", ""), 204, "")
+	f.check(link(winner, key, valid.ID), 204, "")
+	f.check(link(loser, "link-again", valid.ID), 204, "")
+	if after := f.ledgerSnapshot(); after != before {
+		t.Fatalf("link and unlink touched ledger: %v -> %v", before, after)
+	}
+
+	card := f.account(f.user, "CREDIT_CARD", "0")
+	purchase := f.movement(f.user, "purchase", "EXPENSE", card, "", "", "20", day)
+	cardPayment := f.movement(f.user, "card-pay", "CARD_PAYMENT", bank, card, "", "20", day)
+	f.check(link(winner, "credit-card-purchase", purchase.ID), 204, "")
+	f.check(f.request("DELETE", winner+"/link", "", ""), 204, "")
+	f.check(link(winner, "card-payment", cardPayment.ID), 204, "")
+	f.check(f.request("POST", "/transactions/"+cardPayment.ID+"/reversal", "reverse-card", ""), 201, "")
+	if !slices.ContainsFunc(f.occurrences(), func(item planning.Occurrence) bool {
+		return occurrenceRoute(item.ID) == winner && item.Status == "PENDING" && item.TransactionID == nil
+	}) {
+		t.Fatal("card payment reversal did not reopen occurrence")
+	}
+
+	contested := f.movement(f.user, "contested", "EXPENSE", bank, "", "", "3", day)
+	parallel := obligationRace(func() *httptest.ResponseRecorder { return link(winner, "contested-link", contested.ID) },
+		func() *httptest.ResponseRecorder {
+			return f.request("POST", "/transactions/"+contested.ID+"/reversal", "contested-reverse", "")
+		})
+	f.check(parallel[1], 201, "")
+	if parallel[0].Code != 204 {
+		f.check(parallel[0], 409, "ALREADY_REVERSED")
+	}
+	for _, occurrence := range f.occurrences() {
+		if occurrence.TransactionID != nil && *occurrence.TransactionID == contested.ID {
+			t.Fatal("concurrent link persisted a reversed movement")
+		}
+	}
+
+	cash := f.account(f.user, "CASH", "0")
+	before = f.ledgerSnapshot()
+	cashPayment := fmt.Sprintf(`{"accountId":%q,"amount":"1","effectiveDate":%q}`, cash, day)
+	f.check(f.request("POST", winner+"/pay", "cash-failure", cashPayment), 422, "INSUFFICIENT_CASH")
+	if after := f.ledgerSnapshot(); after != before {
+		t.Fatalf("failed payment changed ledger: %v -> %v", before, after)
+	}
+	for _, row := range f.occurrences() {
+		if occurrenceRoute(row.ID) == winner && row.Status != "PENDING" {
+			t.Fatal("failed payment changed occurrence status")
+		}
+	}
+
+	var household string
+	if err := f.owner.QueryRow(t.Context(), `INSERT INTO amuniva.spaces (kind,currency_code,name)
+		VALUES ('HOUSEHOLD','USD','Hogar') RETURNING id::text`).Scan(&household); err != nil {
+		t.Fatal(err)
+	}
+	f.exec("INSERT INTO amuniva.space_memberships (space_id,space_kind,user_id,role) VALUES ($1,'HOUSEHOLD',$2,'ADMIN')", household, f.user.user)
+	root := "/obligations"
+	item := root + "/" + o.ID
+	for _, tc := range []struct{ method, path, body string }{
+		{"GET", root, ""}, {"POST", root, "{}"}, {"GET", item, ""}, {"PATCH", item, "{}"}, {"DELETE", item, ""},
+		{"GET", occurrenceRange, ""}, {"PATCH", first, `{"expectedAmount":"2"}`},
+		{"POST", first + "/link", linkBody(valid.ID)}, {"DELETE", first + "/link", ""},
+		{"POST", first + "/pay", fmt.Sprintf(`{"accountId":%q,"amount":"1","effectiveDate":%q}`, bank, day)},
+		{"POST", first + "/skip", ""}, {"DELETE", first + "/skip", ""},
+	} {
+		f.check(f.send(tc.method, f.user.path()+tc.path, other.token, "cross", tc.body), 404, "NOT_FOUND")
+		f.check(f.send(tc.method, "/api/v1/spaces/"+household+tc.path, f.user.token, "house", tc.body), 404, "NOT_FOUND")
+		if tc.path != root && tc.path != occurrenceRange {
+			f.check(f.send(tc.method, other.path()+tc.path, other.token, "foreign-id", tc.body), 404, "NOT_FOUND")
+		}
+	}
+}
+
+func TestObligationBackfillAndCoveredList(t *testing.T) {
+	clock := time.Date(2025, 11, 30, 12, 0, 0, 0, time.UTC)
+	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	f := obligationFixture{base, base.register()}
+	create := func(key, start, end, status string) planning.Obligation {
+		w := f.request("POST", "/obligations", key, fmt.Sprintf(
+			`{"name":"Plan","expectedAmount":"5","recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":1},"startDate":%q,"endDate":%s,"status":%q}`,
+			start, end, status))
+		f.check(w, 201, "")
+		return decodeBudgetFixture[planning.Obligation](t, w)
+	}
+	list := func(from, to string) *httptest.ResponseRecorder {
+		return f.request("GET", "/obligation-occurrences?from="+from+"&to="+to, "", "")
+	}
+	rows := func(from, to string) []planning.Occurrence {
+		w := list(from, to)
+		f.check(w, 200, "")
+		return decodeBudgetFixture[planning.OccurrencePage](t, w).Occurrences
+	}
+	active := create("active", "2025-12-01", `"2026-08-01"`, "ACTIVE")
+	paused := create("paused", "2025-12-01", "null", "PAUSED")
+	archived := create("archive", "2025-12-01", "null", "ACTIVE")
+	f.check(f.request("DELETE", "/obligations/"+archived.ID, "", ""), 204, "")
+	initial := rows("2025-12-01", "2026-02-28")
+	if len(initial) != 3 {
+		t.Fatalf("unexpected initial projection: %+v", initial)
+	}
+	bank := f.account(f.user, "BANK", "100")
+	payment := fmt.Sprintf(`{"accountId":%q,"amount":"5","effectiveDate":"2025-11-30"}`, bank)
+	f.check(f.request("POST", occurrenceRoute(initial[0].ID)+"/pay", "paid", payment), 204, "")
+	f.check(f.request("POST", occurrenceRoute(initial[1].ID)+"/skip", "", ""), 204, "")
+
+	// More than 90 days have elapsed and the requested range is entirely past.
+	clock = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	backfill := func() *httptest.ResponseRecorder { return list("2026-03-01", "2026-10-31") }
+	replies := obligationRace(backfill, backfill)
+	for _, w := range replies {
+		f.check(w, 200, "")
+		page := decodeBudgetFixture[planning.OccurrencePage](t, w)
+		if len(page.Occurrences) != 6 || page.Occurrences[0].DueDate != "2026-03-01" || page.Occurrences[5].DueDate != "2026-08-01" {
+			t.Fatalf("unexpected catch-up: %+v", page)
+		}
+		for _, occurrence := range page.Occurrences {
+			if occurrence.ObligationID != active.ID || occurrence.Status != "PENDING" {
+				t.Fatalf("unexpected catch-up state: %+v", occurrence)
+			}
+		}
+	}
+	if replies[0].Body.String() != replies[1].Body.String() || backfill().Body.String() != replies[0].Body.String() {
+		t.Fatal("backfill was not idempotent under sequential and concurrent requests")
+	}
+	after := rows("2025-12-01", "2026-02-28")
+	if len(after) != len(initial) || after[0].ID != initial[0].ID || after[0].Status != "PAID" ||
+		after[1].ID != initial[1].ID || after[1].Status != "SKIPPED" {
+		t.Fatalf("backfill replaced paid or skipped occurrences: %+v", after)
+	}
+
+	// A covered listing must complete even with an exclusive row lock held
+	// by an independent database connection.
+	lock, err := f.owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback(t.Context()) }()
+	if _, err := lock.Exec(t.Context(), "SELECT id FROM amuniva.obligations WHERE public_id=$1 FOR UPDATE", active.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.check(backfill(), 200, "")
+	if err := lock.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	old := create("old", "2022-01-01", "null", "ACTIVE")
+	recent := create("recent", "2026-10-01", "null", "ACTIVE")
+	for _, tc := range []struct{ id, first string }{
+		{old.ID, "2025-12-01"}, {recent.ID, "2026-10-01"},
+	} {
+		var first string
+		if err := f.runtime.QueryRow(t.Context(), `
+SELECT min(v.due_date)::text FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id=v.obligation_id WHERE v.space_id=$1 AND o.public_id=$2`,
+			f.user.space, tc.id).Scan(&first); err != nil || first != tc.first {
+			t.Fatalf("first occurrence = %q, want %q, error %v", first, tc.first, err)
+		}
+	}
+	if slices.ContainsFunc(rows("2026-01-01", "2026-11-30"), func(o planning.Occurrence) bool {
+		return o.ObligationID == paused.ID || o.ObligationID == archived.ID
+	}) {
+		t.Fatal("inactive obligation generated occurrences")
+	}
+	f.check(f.request("PATCH", "/obligations/"+paused.ID, "", `{"status":"ACTIVE"}`), 204, "")
+	if slices.ContainsFunc(rows("2025-12-01", "2026-11-30"), func(o planning.Occurrence) bool {
+		return o.ObligationID == paused.ID
+	}) {
+		t.Fatal("resuming a paused obligation backfilled suspended dates")
+	}
+
+	// An existing schedule also respects the cap after an extended absence.
+	// Today is 2028-11-30, so 366 days back is exactly 2027-11-30.
+	clock = time.Date(2028, 11, 30, 12, 0, 0, 0, time.UTC)
+	w := f.request("POST", "/obligations", "capped", `{"name":"Tope","expectedAmount":"5","recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":30},"startDate":"2020-01-30","status":"ACTIVE"}`)
+	f.check(w, 201, "")
+	capped := decodeBudgetFixture[planning.Obligation](t, w)
+	got := rows("2027-06-01", "2028-05-31")
+	if !slices.ContainsFunc(got, func(o planning.Occurrence) bool { return o.ObligationID == capped.ID && o.DueDate == "2027-11-30" }) {
+		t.Fatalf("past-start obligation missed the cap boundary: %+v", got)
+	}
+	if slices.ContainsFunc(got, func(o planning.Occurrence) bool { return o.DueDate < "2027-11-30" }) {
+		t.Fatalf("backfill exceeded the 366-day cap: %+v", got)
+	}
+	for _, id := range []string{old.ID, recent.ID} {
+		if !slices.ContainsFunc(got, func(o planning.Occurrence) bool { return o.ObligationID == id && o.DueDate == "2027-12-01" }) {
+			t.Fatalf("existing schedule %s did not catch up within cap: %+v", id, got)
+		}
+	}
+	var first string
+	if err := f.runtime.QueryRow(t.Context(), `
+SELECT min(v.due_date)::text FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id=v.obligation_id WHERE v.space_id=$1 AND o.public_id=$2`,
+		f.user.space, capped.ID).Scan(&first); err != nil || first != "2027-11-30" {
+		t.Fatalf("first capped occurrence = %q, error %v", first, err)
+	}
+}
+
+func TestArchivedObligationAndArchivedPaymentAccount(t *testing.T) {
+	base := newBudgetFixture(t)
+	f := obligationFixture{base, base.register()}
+	bank := f.account(f.user, "BANK", "100")
+	category := f.category(f.user, "EXPENSE", 0)
+	body := fmt.Sprintf(`{"name":"Renta","expectedAmount":"15","recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":30},"startDate":"2026-11-30","categoryId":%q,"suggestedAccountId":%q,"endDate":null,"reminderDays":null,"reminderEnabled":false}`, category, bank)
+	w := f.request("POST", "/obligations", "archive-fields", body)
+	f.check(w, 201, "")
+	row := decodeBudgetFixture[planning.Obligation](t, w)
+	path := "/obligations/" + row.ID
+	expense := f.movement(f.user, "archive-expense", "EXPENSE", bank, "", "", "10", "2026-11-30")
+	f.check(f.request("POST", "/accounts/"+bank+"/archive", "", ""), 200, "")
+	f.check(f.request("DELETE", path, "", ""), 204, "")
+	before := f.request("GET", path, "", "")
+	f.check(before, 200, "")
+	for _, patch := range []string{"{}", body, `{"status":"ARCHIVED","expectedAmount":"15.00"}`} {
+		f.check(f.request("PATCH", path, "", patch), 204, "")
+	}
+	after := f.request("GET", path, "", "")
+	f.check(after, 200, "")
+	if after.Body.String() != before.Body.String() {
+		t.Fatal("archived no-op changed representation")
+	}
+	for _, patch := range []string{`{"status":"ACTIVE"}`, `{"name":"Otro"}`, `{"categoryId":null}`, `{"suggestedAccountId":null}`, `{"endDate":"2026-12-31"}`, `{"recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":31}}`, `{"reminderDays":2}`} {
+		f.check(f.request("PATCH", path, "", patch), 409, "OBLIGATION_STATE_CONFLICT")
+	}
+
+	items := f.occurrences()
+	if len(items) != 1 {
+		t.Fatalf("unexpected archived projection: %+v", items)
+	}
+	ledger := f.ledgerSnapshot()
+	paymentPath := occurrenceRoute(items[0].ID) + "/link"
+	f.check(f.request("POST", paymentPath, "archived-account", fmt.Sprintf(`{"transactionId":%q}`, expense.ID)), 204, "")
+	if f.ledgerSnapshot() != ledger {
+		t.Fatal("linking an archived account wrote to ledger")
+	}
+	reversal := "/transactions/" + expense.ID + "/reversal"
+	f.check(f.request("POST", reversal, "reverse-archived", ""), 400, "VALIDATION_FAILED")
+	if linked := f.occurrences()[0]; linked.Status != "PAID" || linked.TransactionID == nil || *linked.TransactionID != expense.ID {
+		t.Fatalf("failed reversal removed the link: %+v", linked)
+	}
+	f.check(f.request("POST", "/accounts/"+bank+"/reactivate", "", ""), 200, "")
+	f.check(f.request("POST", reversal, "reverse-archived", ""), 201, "")
+	if f.occurrences()[0].Status != "PENDING" {
+		t.Fatal("reversal did not reopen the occurrence")
+	}
+}
+
+func TestObligationPayCompetingWithSkipAndScheduleEdit(t *testing.T) {
+	base := newBudgetFixture(t)
+	f := obligationFixture{base, base.register()}
+	bank := f.account(f.user, "BANK", "100")
+	o := f.createWeekly("compete")
+	items := f.occurrences()
+	pay := func(item planning.Occurrence, key string) func() *httptest.ResponseRecorder {
+		return func() *httptest.ResponseRecorder {
+			return f.request("POST", occurrenceRoute(item.ID)+"/pay", key, fmt.Sprintf(`{"accountId":%q,"amount":"5","effectiveDate":"2026-11-30"}`, bank))
+		}
+	}
+	before := f.ledgerSnapshot()
+	race := obligationRace(pay(items[0], "pay-skip"), func() *httptest.ResponseRecorder {
+		return f.request("POST", occurrenceRoute(items[0].ID)+"/skip", "", "")
+	})
+	checkObligationRace(t, race)
+	want := "SKIPPED"
+	delta := int64(0)
+	if race[0].Code == 204 {
+		want, delta = "PAID", 1
+	}
+	if f.occurrences()[0].Status != want || f.ledgerSnapshot()[0] != before[0]+delta {
+		t.Fatal("pay vs skip did not produce one consistent result")
+	}
+	before = f.ledgerSnapshot()
+	race = obligationRace(pay(items[1], "pay-edit"), func() *httptest.ResponseRecorder {
+		return f.request("PATCH", "/obligations/"+o.ID, "", `{"recurrence":{"frequency":"WEEKLY","interval":1,"dayOfWeek":2}}`)
+	})
+	f.check(race[1], 204, "")
+	found := slices.ContainsFunc(f.occurrences(), func(row planning.Occurrence) bool { return row.ID == items[1].ID && row.Status == "PAID" })
+	if race[0].Code == 204 {
+		if !found || f.ledgerSnapshot()[0] != before[0]+1 {
+			t.Fatal("edit removed the paid occurrence")
+		}
+	} else {
+		f.check(race[0], 404, "NOT_FOUND")
+		if found || f.ledgerSnapshot() != before {
+			t.Fatal("payment posted after the schedule removed the occurrence")
+		}
+	}
+}

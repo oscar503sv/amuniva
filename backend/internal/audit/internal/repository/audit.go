@@ -22,12 +22,13 @@ type Querier interface {
 
 // Event contiene solo hechos: nunca valores, payloads ni datos del cliente.
 type Event struct {
-	ActorUserID  pgtype.UUID
-	Action       string
-	ResourceType string
-	ResourceID   pgtype.UUID
-	SpaceID      pgtype.UUID
-	RequestID    string
+	ActorUserID          pgtype.UUID
+	Action               string
+	ResourceType         string
+	ResourceID           pgtype.UUID
+	RelatedTransactionID pgtype.UUID
+	SpaceID              pgtype.UUID
+	RequestID            string
 }
 
 func Record(ctx context.Context, q Querier, event Event) error {
@@ -36,11 +37,12 @@ func Record(ctx context.Context, q Querier, event Event) error {
 		requestID = pgtype.Text{String: event.RequestID, Valid: true}
 	}
 	return dbgen.New(q).InsertAuditEvent(ctx, dbgen.InsertAuditEventParams{
-		ActorUserID:  event.ActorUserID,
-		Action:       event.Action,
-		ResourceType: event.ResourceType,
-		ResourceID:   event.ResourceID,
-		SpaceID:      event.SpaceID,
-		RequestID:    requestID,
+		ActorUserID:                event.ActorUserID,
+		Action:                     event.Action,
+		ResourceType:               event.ResourceType,
+		ResourceID:                 event.ResourceID,
+		RelatedTransactionPublicID: event.RelatedTransactionID,
+		SpaceID:                    event.SpaceID,
+		RequestID:                  requestID,
 	})
 }

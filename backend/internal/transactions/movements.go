@@ -253,22 +253,26 @@ func (s *Movements) Create(ctx context.Context, space spaces.AuthorizedSpace, ke
 				return writeCommand{}, err
 			}
 			return writeCommand{canonical: validated, run: func() (pgtype.UUID, error) {
-				if err := validateNotFuture(input.EffectiveDate, today); err != nil {
-					return pgtype.UUID{}, err
-				}
-				if input.Type.hasCounterAccount() {
-					return recordPairedMovement(ctx, tx, space, validated)
-				}
-				allowed, err := repository.IsAccountAllowed(ctx, tx, space, validated.Account, validated.Kind)
-				if err != nil {
-					return pgtype.UUID{}, err
-				}
-				if !allowed {
-					return pgtype.UUID{}, ValidationError("accountId")
-				}
-				return repository.RecordMovement(ctx, tx, space, validated)
+				return runCreate(ctx, tx, space, validated, input.EffectiveDate, today)
 			}}, nil
 		})
+}
+
+func runCreate(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, validated repository.NewMovement, date, today string) (pgtype.UUID, error) {
+	if err := validateNotFuture(date, today); err != nil {
+		return pgtype.UUID{}, err
+	}
+	if MovementKind(validated.Kind).hasCounterAccount() {
+		return recordPairedMovement(ctx, tx, space, validated)
+	}
+	allowed, err := repository.IsAccountAllowed(ctx, tx, space, validated.Account, validated.Kind)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	if !allowed {
+		return pgtype.UUID{}, ValidationError("accountId")
+	}
+	return repository.RecordMovement(ctx, tx, space, validated)
 }
 
 func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, key string, id pgtype.UUID) (Movement, error) {
@@ -293,8 +297,16 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
 				}
-				// Add the paid-obligation and shared-expense guard here, inside
-				// the reversal transaction, when those links are introduced.
+				if kind == MovementExpense || kind == MovementCardPayment {
+					// Metadata and posting acquire accounts before locking the movement.
+					if _, err := repository.LockAccountPair(ctx, tx, space, original.PrimaryAccountID, original.OtherAccountID); err != nil {
+						return pgtype.UUID{}, err
+					}
+					if err := reopenPaidOccurrence(ctx, tx, space, id); err != nil {
+						return pgtype.UUID{}, err
+					}
+				}
+				// The future shared-expense guard belongs here, before posting.
 				if kind.hasCounterAccount() {
 					return reversePairedMovement(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
 				}

@@ -1,0 +1,32 @@
+package repository
+
+import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
+
+type (
+	SetObligationMaterializedThroughParams = dbgen.SetObligationMaterializedThroughParams
+	GetOccurrenceTransactionPublicIDParams = dbgen.GetOccurrenceTransactionPublicIDParams
+	AdjustOccurrenceAmountParams           = dbgen.AdjustOccurrenceAmountParams
+	ChangeOccurrenceStatusParams           = dbgen.ChangeOccurrenceStatusParams
+	FindObligationAccountParams            = dbgen.FindObligationAccountParams
+	FindObligationCategoryParams           = dbgen.FindObligationCategoryParams
+	GetObligationParams                    = dbgen.GetObligationParams
+	GetObligationRow                       = dbgen.GetObligationRow
+	InsertObligationParams                 = dbgen.InsertObligationParams
+	InsertObligationRow                    = dbgen.InsertObligationRow
+	ListObligationsParams                  = dbgen.ListObligationsParams
+	ListObligationsRow                     = dbgen.ListObligationsRow
+	ListOccurrencesParams                  = dbgen.ListOccurrencesParams
+	ListOccurrencesRow                     = dbgen.ListOccurrencesRow
+	LockActiveObligationSchedulesParams    = dbgen.LockActiveObligationSchedulesParams
+	LockActiveObligationSchedulesRow       = dbgen.LockActiveObligationSchedulesRow
+	LockObligationParams                   = dbgen.LockObligationParams
+	LockObligationRow                      = dbgen.LockObligationRow
+	LockOccurrenceParams                   = dbgen.LockOccurrenceParams
+	OccurrenceExistsParams                 = dbgen.OccurrenceExistsParams
+	LockOccurrenceRow                      = dbgen.LockOccurrenceRow
+	MaterializeOccurrencesParams           = dbgen.MaterializeOccurrencesParams
+	PayOccurrenceParams                    = dbgen.PayOccurrenceParams
+	RefreshOccurrenceEstimatesParams       = dbgen.RefreshOccurrenceEstimatesParams
+	RemoveObsoleteOccurrencesParams        = dbgen.RemoveObsoleteOccurrencesParams
+	UpdateObligationParams                 = dbgen.UpdateObligationParams
+)

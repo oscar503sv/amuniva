@@ -39,17 +39,19 @@ func TestSchemaGrants(t *testing.T) {
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
 		want[grant{grantee: "app_readonly", table: table, privilege: "SELECT"}] = true
 	}
-	for _, table := range []string{"user_sessions", "user_tokens", "mfa_recovery_codes", "budgets", "budget_allocations"} {
+	for _, table := range []string{"user_sessions", "user_tokens", "mfa_recovery_codes", "budgets", "budget_allocations", "obligation_occurrences"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "DELETE"}] = true
 	}
 	for table, columns := range map[string][]string{
 		"budgets":                {"space_id", "currency_code", "period", "total_limit"},
+		"obligation_occurrences": {"obligation_id", "space_id", "currency_code", "due_date", "expected_minor"},
+		"obligations":            {"space_id", "currency_code", "name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
 		"auth_login_throttles":   {"user_id", "failed_attempts", "lock_level", "locked_until"},
 		"transaction_categories": {"space_id", "kind", "name"},
 		"outbox_events":          {"event_type", "aggregate_type", "aggregate_public_id", "payload"},
 		"idempotency_records":    {"actor_user_id", "operation", "idempotency_key", "request_hash"},
-		"audit_events":           {"actor_user_id", "action", "resource_type", "resource_id", "space_id", "request_id"},
+		"audit_events":           {"actor_user_id", "action", "resource_type", "resource_id", "space_id", "request_id", "related_transaction_public_id"},
 	} {
 		for _, column := range columns {
 			want[grant{grantee: "app_runtime", table: table, column: column, privilege: "INSERT"}] = true
@@ -60,6 +62,8 @@ func TestSchemaGrants(t *testing.T) {
 	}
 	for table, columns := range map[string][]string{
 		"budgets":                {"total_limit", "updated_at"},
+		"obligation_occurrences": {"expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at"},
+		"obligations":            {"name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "updated_at"},
 		"budget_allocations":     {"amount"},
 		"auth_login_throttles":   {"failed_attempts", "lock_level", "locked_until", "updated_at"},
 		"transaction_categories": {"name", "active"},
@@ -84,8 +88,10 @@ func TestSchemaGrants(t *testing.T) {
 	}
 
 	for table, columns := range map[string][]string{
-		"budgets":            {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
-		"budget_allocations": {"budget_id", "space_id", "category_id", "amount"},
+		"obligation_occurrences": {"id", "public_id", "obligation_id", "space_id", "currency_code", "due_date", "expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at"},
+		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
+		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
+		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
 	} {
 		for _, column := range columns {
 			want[grant{grantee: "app_runtime", table: table, column: column, privilege: "SELECT"}] = true
@@ -140,7 +146,7 @@ func TestSchemaGrants(t *testing.T) {
 		"mfa_recovery_codes", "auth_events", "audit_events", "household_invitations", "auth_login_throttles",
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
-		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations",
+		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "obligations", "obligation_occurrences",
 	} {
 		if scalar[bool](t, readonly, "SELECT has_any_column_privilege(current_user, $1, 'SELECT')", "amuniva."+table) {
 			t.Errorf("app_readonly tiene SELECT en %s", table)

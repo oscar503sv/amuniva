@@ -232,7 +232,7 @@ El importe, la fecha efectiva, las cuentas y el tipo se corrigen revirtiendo el 
 - `description` sigue la validación del alta. Debe ser un string de 1 a 500 caracteres gráficos después de normalizar a NFC y recortar espacios. Omitir un campo conserva su valor.
 - Los tipos editables son `INCOME`, `EXPENSE`, `TRANSFER` y `CARD_PAYMENT`. Una reversión, un movimiento revertido, una cuenta vinculada archivada, `OPENING` o cualquier otro tipo fuera de ese catálogo devuelve 409 `MOVEMENT_NOT_EDITABLE`.
 - El PATCH aplica asignaciones parciales sin `Idempotency-Key` ni `If-Match`. La edición efectiva se audita con los campos cambiados y sus identificadores, sin guardar los valores. Repetir la edición con los mismos valores devuelve 200 sin agregar auditoría.
-- Cuando se incorporen los vínculos con obligaciones pagadas y gastos compartidos (EP-08 / AMU-114), la reversión deberá bloquearse hasta que su flujo de corrección pueda gestionar el vínculo.
+- Al revertir un movimiento que pagó una obligación personal, el vencimiento vuelve a `PENDING` en la misma transacción (ADR-036). Para gastos compartidos (EP-08 / AMU-114) sigue vigente la futura restricción de ADR-032.
 
 Además de los errores comunes, la API responde con los siguientes códigos.
 
@@ -329,3 +329,30 @@ El cuerpo de creación contiene `period` y opcionalmente `totalLimit` y `copyFro
 Copiar toma el tope y las asignaciones activas del último presupuesto anterior. Sin antecedente se crea sin asignaciones. Si el cuerpo incluye un tope, este prevalece. Las categorías de ingreso y las categorías archivadas sin asignación existente devuelven 400 `VALIDATION_FAILED` al intentar asignarlas. Una asignación que ya existe puede permanecer, editarse o eliminarse después del archivo.
 
 Los importes de entrada son cadenas decimales positivas de hasta 10¹⁴ unidades menores. Todas las salidas monetarias son cadenas de escala fija con `currency` común al presupuesto. `allocations` devuelve por categoría `allocated`, `spent`, `available` y `overspent`. `totals.spent` incluye `unbudgeted.spent`. El disponible total es `totalLimit - totals.spent`, o `null` si falta el tope. `totals.allocationsExceedTotal` señala que la suma asignada supera el tope.
+
+## Obligaciones recurrentes (AMU-037/038/039)
+
+Las rutas cuelgan de `/api/v1/spaces/{spaceId}`. Requieren sesión y titularidad activa del espacio personal. Las escrituras exigen mismo origen. Un espacio del hogar o recurso ajeno devuelve 404.
+
+| Método y sufijo | Resultado |
+|---|---|
+| `GET /obligations?cursor=…` | 200 con `obligations` y `nextCursor`. Incluye los tres estados. |
+| `POST /obligations` | 201 con el objeto creado y `Location`. Requiere `Idempotency-Key`. |
+| `GET /obligations/{obligationId}` | 200 con metadatos de la obligación. |
+| `PATCH /obligations/{obligationId}` | 204. Actualiza campos enviados. Si llega `recurrence`, reemplaza la regla completa. En una obligación archivada, devuelve 204 si todos los campos conservan su valor (incluido `null` donde ya era `null`) y 409 ante cualquier cambio efectivo. |
+| `DELETE /obligations/{obligationId}` | 204. Archiva de forma idempotente. |
+| `GET /obligation-occurrences?from=…&to=…&status=…&cursor=…` | 200 con `occurrences` y `nextCursor`. |
+| `PATCH /obligation-occurrences/{occurrenceId}` | 204. Ajusta `expectedAmount` de un pendiente. |
+| `POST /obligation-occurrences/{occurrenceId}/link` | 204. Vincula `transactionId` mediante `Idempotency-Key`. |
+| `DELETE /obligation-occurrences/{occurrenceId}/link` | 204. Desvincula un vencimiento pagado y lo devuelve a pendiente. |
+| `POST /obligation-occurrences/{occurrenceId}/pay` | 204. Crea y vincula un gasto con `accountId`, `categoryId` opcional, `amount` y `effectiveDate`. Requiere `Idempotency-Key`. |
+| `POST /obligation-occurrences/{occurrenceId}/skip` | 204. Omite un vencimiento pendiente. |
+| `DELETE /obligation-occurrences/{occurrenceId}/skip` | 204. Devuelve un vencimiento omitido a pendiente. |
+
+Al crear se exigen `name`, `expectedAmount`, `recurrence` y `startDate`. La regla admite `WEEKLY` con `dayOfWeek` ISO (lunes = 1), `MONTHLY` con `dayOfMonth` y `YEARLY` con `monthOfYear` y `dayOfMonth`. Las frecuencias usan `interval` de 1 a 12. El estado inicial por defecto es `ACTIVE`. En PATCH, `null` borra `categoryId`, `suggestedAccountId`, `endDate` o `reminderDays`. Se requiere antelación de 0 a 30 días cuando `reminderEnabled` es verdadero.
+
+El listado de vencimientos exige `from` y `to` inclusivos, con un máximo de 366 días, y acepta un estado opcional. Las páginas de hasta 100 elementos se ordenan por fecha y UUID. Usar el `nextCursor` con los mismos filtros. Para las obligaciones activas se completa la proyección desde la fecha de inicio o el día siguiente a la cobertura ya materializada, con un máximo de 366 días hacia atrás. Termina 90 días después de hoy o en la fecha de fin si llega antes, en la zona del perfil. Las consultas de rangos pasados también activan la recuperación si intersectan esa ventana. Si en la ventana todas las obligaciones activas ya están cubiertas, la lectura no bloquea obligaciones ni inserta vencimientos. Las obligaciones pausadas o archivadas no recuperan fechas. Un pendiente anterior a hoy se muestra como atrasado. Los pagados y omitidos se conservan, al igual que todos los vencimientos ya materializados fuera de la ventana. Cada vencimiento indica `expectedAmount`, `paidAmount`, `paidAt` y `transactionId`, con los tres últimos en `null` cuando falta pago.
+
+La misma clave y comando devuelven la respuesta de éxito correspondiente durante la ventana de idempotencia existente. La creación devuelve los metadatos vigentes de la obligación. El replay de pago o vínculo devuelve 204 incluso si luego se desvinculó. Un hash distinto devuelve 409 `IDEMPOTENCY_KEY_REUSED`. Un estado incompatible o un movimiento ya vinculado devuelve 409 `OBLIGATION_STATE_CONFLICT`. Un movimiento revertido devuelve 409 `ALREADY_REVERSED`, un tipo no admitido devuelve 400 y un pago con efectivo insuficiente devuelve 422. Los importes son cadenas decimales con tope de 10¹⁴ unidades menores.
+
+Se puede vincular un movimiento vigente aunque su cuenta esté archivada. El vínculo conserva intacto el libro mayor. Para revertir el movimiento hay que reactivar sus cuentas archivadas según ADR-030. Una reversión rechazada conserva el vínculo.
