@@ -1,0 +1,304 @@
+package planning
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/planning/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+	"github.com/oscar503sv/amuniva/backend/internal/transactions"
+)
+
+type Occurrence struct {
+	ID             string     `json:"id"`
+	ObligationID   string     `json:"obligationId"`
+	DueDate        string     `json:"dueDate"`
+	ExpectedAmount string     `json:"expectedAmount"`
+	Currency       string     `json:"currency"`
+	Status         string     `json:"status"`
+	TransactionID  *string    `json:"transactionId"`
+	PaidAmount     *string    `json:"paidAmount"`
+	PaidAt         *time.Time `json:"paidAt"`
+}
+
+type OccurrencePage struct {
+	Occurrences []Occurrence `json:"occurrences"`
+	NextCursor  *string      `json:"nextCursor"`
+}
+
+func occurrence(row repository.ListOccurrencesRow, exponent int16) Occurrence {
+	item := Occurrence{
+		ID: row.PublicID.String(), ObligationID: row.ObligationPublicID.String(), DueDate: row.DueDate.Time.Format(time.DateOnly),
+		ExpectedAmount: money.Format(row.ExpectedMinor, int(exponent)), Currency: row.CurrencyCode, Status: row.Status,
+		TransactionID: idPointer(row.TransactionPublicID),
+	}
+	if row.PaidMinor.Valid {
+		amount := money.Format(row.PaidMinor.Int64, int(exponent))
+		paidAt := row.PaidAt.Time.UTC()
+		item.PaidAmount, item.PaidAt = &amount, &paidAt
+	}
+	return item
+}
+
+func occurrenceFilter(space spaces.AuthorizedSpace, from, to, status, cursor string) (repository.ListOccurrencesParams, error) {
+	filter := repository.ListOccurrencesParams{SpaceID: space.SpaceID(), PageSize: pageSize + 1}
+	var err error
+	if filter.FromDate, err = parseDate(from, "from"); err != nil {
+		return filter, err
+	}
+	if filter.ToDate, err = parseDate(to, "to"); err != nil {
+		return filter, err
+	}
+	if filter.ToDate.Time.Before(filter.FromDate.Time) || filter.ToDate.Time.After(filter.FromDate.Time.AddDate(0, 0, 365)) {
+		return filter, ValidationError("to")
+	}
+	switch status {
+	case "":
+	case "PENDING", "PAID", "SKIPPED":
+		filter.FilterStatus = pgtype.Text{String: status, Valid: true}
+	default:
+		return filter, ValidationError("status")
+	}
+	if cursor != "" {
+		date, id, _ := strings.Cut(cursor, "_")
+		filter.AfterDate, err = parseDate(date, "cursor")
+		filter.AfterID = ParseID(id)
+		if err != nil || !filter.AfterID.Valid || date < from || date > to {
+			return filter, ValidationError("cursor")
+		}
+	}
+	return filter, nil
+}
+
+func (s *Obligations) ListOccurrences(ctx context.Context, space spaces.AuthorizedSpace, from, to, status, cursor string) (OccurrencePage, error) {
+	filter, err := occurrenceFilter(space, from, to, status, cursor)
+	if err != nil {
+		return OccurrencePage{}, err
+	}
+	result := OccurrencePage{Occurrences: []Occurrence{}}
+	err = withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
+		q := repository.New(tx)
+		exponent, err := q.GetCurrencyExponent(ctx, currency)
+		if err != nil {
+			return err
+		}
+		today, err := s.today(ctx, tx, space)
+		if err != nil {
+			return err
+		}
+		horizon := today.AddDate(0, 0, horizonDays)
+		if !filter.ToDate.Time.Before(today) && !filter.FromDate.Time.After(horizon) {
+			if err := materializeActive(ctx, tx, space, currency, today, horizon); err != nil {
+				return err
+			}
+		}
+		rows, err := q.ListOccurrences(ctx, filter)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows[:min(len(rows), pageSize)] {
+			result.Occurrences = append(result.Occurrences, occurrence(row, exponent))
+		}
+		if len(rows) > pageSize {
+			last := result.Occurrences[pageSize-1]
+			next := last.DueDate + "_" + last.ID
+			result.NextCursor = &next
+		}
+		return nil
+	})
+	return result, err
+}
+
+func materializeActive(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, currency string, today, horizon time.Time) error {
+	rows, err := repository.New(tx).LockActiveObligationSchedules(ctx, repository.LockActiveObligationSchedulesParams{
+		SpaceID: space.SpaceID(), Today: pgtype.Date{Time: today, Valid: true}, Horizon: pgtype.Date{Time: horizon, Valid: true},
+	})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		values := repository.InsertObligationParams{
+			SpaceID: space.SpaceID(), CurrencyCode: currency, ExpectedMinor: row.ExpectedMinor,
+			Frequency: row.Frequency, FrequencyInterval: row.FrequencyInterval, DayOfMonth: row.DayOfMonth,
+			DayOfWeek: row.DayOfWeek, MonthOfYear: row.MonthOfYear, StartDate: row.StartDate, EndDate: row.EndDate,
+		}
+		if err := materialize(ctx, tx, row.ID, values, upcomingDates(values, today)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Obligations) Link(ctx context.Context, space spaces.AuthorizedSpace, id, movementID pgtype.UUID, key string) error {
+	return s.idempotent(ctx, space, key, "obligation_occurrence.link", audit.ResourceObligationOccurrence, 204,
+		func(tx pgx.Tx, _ string) (obligationCommand, error) {
+			return obligationCommand{
+				request: [2]string{id.String(), movementID.String()},
+				run: func() (pgtype.UUID, error) {
+					found, err := repository.New(tx).OccurrenceExists(ctx, repository.OccurrenceExistsParams{SpaceID: space.SpaceID(), PublicID: id})
+					if err != nil {
+						return id, err
+					}
+					if !found {
+						return id, spaces.ErrSpaceNotFound
+					}
+					// Reversal follows this same order: movement before occurrence.
+					movement, err := transactions.LockObligationPayment(ctx, tx, space, movementID)
+					if err != nil {
+						return id, err
+					}
+					row, err := lockOccurrence(ctx, tx, space, id, "PENDING")
+					if err != nil {
+						return id, err
+					}
+					return id, payOccurrence(ctx, tx, space, id, row.ID, movement, movementID, audit.ActionOccurrenceLinked)
+				},
+			}, nil
+		})
+}
+
+type ExpensePayment struct {
+	AccountID     string  `json:"accountId"`
+	CategoryID    *string `json:"categoryId"`
+	Amount        string  `json:"amount"`
+	EffectiveDate string  `json:"effectiveDate"`
+}
+
+func (s *Obligations) Pay(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, key string, input ExpensePayment) error {
+	return s.idempotent(ctx, space, key, "obligation_occurrence.pay", audit.ResourceObligationOccurrence, 204,
+		func(tx pgx.Tx, currency string) (obligationCommand, error) {
+			exponent, err := repository.New(tx).GetCurrencyExponent(ctx, currency)
+			if err != nil {
+				return obligationCommand{}, err
+			}
+			amount, err := positiveAmount(input.Amount, exponent, "amount")
+			if err != nil {
+				return obligationCommand{}, err
+			}
+			input.Amount = money.Format(amount, int(exponent))
+			return obligationCommand{
+				request: struct {
+					ID string
+					ExpensePayment
+				}{id.String(), input},
+				run: func() (pgtype.UUID, error) {
+					row, err := lockOccurrence(ctx, tx, space, id, "PENDING")
+					if err != nil {
+						return id, err
+					}
+					today, err := s.today(ctx, tx, space)
+					if err != nil {
+						return id, err
+					}
+					// This creates a new movement, so its row is never locked by a concurrent link or reversal.
+					movement, movementID, err := transactions.RecordObligationExpense(ctx, tx, space, int(exponent), today.Format(time.DateOnly), transactions.CreateMovement{
+						AccountID: input.AccountID, CategoryID: input.CategoryID, Amount: input.Amount, EffectiveDate: input.EffectiveDate,
+					})
+					if err != nil {
+						return id, err
+					}
+					return id, payOccurrence(ctx, tx, space, id, row.ID, movement, movementID, audit.ActionOccurrencePaid)
+				},
+			}, nil
+		})
+}
+
+func lockOccurrence(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID, want string) (repository.LockOccurrenceRow, error) {
+	row, err := repository.New(tx).LockOccurrence(ctx, repository.LockOccurrenceParams{SpaceID: space.SpaceID(), PublicID: id})
+	if err != nil {
+		return row, notFound(err)
+	}
+	if row.Status != want {
+		return row, ErrObligationState
+	}
+	return row, nil
+}
+
+func payOccurrence(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID, row, movement int64, movementID pgtype.UUID, action audit.Action) error {
+	err := repository.New(tx).PayOccurrence(ctx, repository.PayOccurrenceParams{
+		ID: row, SpaceID: space.SpaceID(), FinancialTransactionID: pgtype.Int8{Int64: movement, Valid: true},
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "obligation_occurrences_financial_transaction_id_key" {
+		return ErrObligationState
+	}
+	if err != nil {
+		return err
+	}
+	return recordOccurrence(ctx, tx, space, id, movementID, action)
+}
+
+func (s *Obligations) Unlink(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) error {
+	return s.transition(ctx, space, id, "PAID", "PENDING", audit.ActionOccurrenceUnlinked)
+}
+
+func (s *Obligations) Skip(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) error {
+	return s.transition(ctx, space, id, "PENDING", "SKIPPED", audit.ActionOccurrenceSkipped)
+}
+
+func (s *Obligations) Unskip(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) error {
+	return s.transition(ctx, space, id, "SKIPPED", "PENDING", audit.ActionOccurrenceUnskipped)
+}
+
+func (s *Obligations) transition(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, from, to string, action audit.Action) error {
+	return withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+		row, err := lockOccurrence(ctx, tx, space, id, from)
+		if err != nil {
+			return err
+		}
+		q := repository.New(tx)
+		var movementID pgtype.UUID
+		if row.FinancialTransactionID.Valid {
+			movementID, err = q.GetOccurrenceTransactionPublicID(ctx, repository.GetOccurrenceTransactionPublicIDParams{
+				SpaceID: space.SpaceID(), ID: row.FinancialTransactionID.Int64,
+			})
+			if err != nil {
+				return err
+			}
+		}
+		if err := q.ChangeOccurrenceStatus(ctx, repository.ChangeOccurrenceStatusParams{
+			ID: row.ID, SpaceID: space.SpaceID(), Status: to,
+		}); err != nil {
+			return err
+		}
+		return recordOccurrence(ctx, tx, space, id, movementID, action)
+	})
+}
+
+func (s *Obligations) AdjustEstimate(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, amount string) error {
+	return withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
+		row, err := lockOccurrence(ctx, tx, space, id, "PENDING")
+		if err != nil {
+			return err
+		}
+		q := repository.New(tx)
+		exponent, err := q.GetCurrencyExponent(ctx, currency)
+		if err != nil {
+			return err
+		}
+		minor, err := positiveAmount(amount, exponent, "expectedAmount")
+		if err != nil {
+			return err
+		}
+		if err := q.AdjustOccurrenceAmount(ctx, repository.AdjustOccurrenceAmountParams{
+			ID: row.ID, SpaceID: space.SpaceID(), ExpectedMinor: minor,
+		}); err != nil {
+			return err
+		}
+		return recordOccurrence(ctx, tx, space, id, pgtype.UUID{}, audit.ActionOccurrenceAmountUpdated)
+	})
+}
+
+func recordOccurrence(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id, movementID pgtype.UUID, action audit.Action) error {
+	return audit.Record(ctx, tx, audit.Event{
+		ActorUserID: space.ActorUserID(), SpaceID: space.SpaceID(), ResourceType: audit.ResourceObligationOccurrence,
+		ResourceID: id, RelatedTransactionID: movementID, Action: action,
+	})
+}

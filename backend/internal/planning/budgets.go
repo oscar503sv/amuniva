@@ -100,11 +100,11 @@ func budget(row repository.Budget) Budget {
 }
 
 // withOwner revalidates the membership in the transaction for every operation.
-func (s *Budgets) withOwner(ctx context.Context, space spaces.AuthorizedSpace, isolation pgx.TxIsoLevel, run func(pgx.Tx, string) error) error {
+func withOwner(ctx context.Context, db DB, space spaces.AuthorizedSpace, isolation pgx.TxIsoLevel, run func(pgx.Tx, string) error) error {
 	if !space.IsPersonalOwner() {
 		return spaces.ErrSpaceNotFound
 	}
-	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: isolation})
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: isolation})
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func (s *Budgets) List(ctx context.Context, space spaces.AuthorizedSpace, rawFro
 		return nil, ValidationError("to")
 	}
 	var result []Budget
-	err = s.withOwner(ctx, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+	err = withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
 		rows, err := repository.New(tx).ListBudgets(ctx, repository.ListBudgets{SpaceID: space.SpaceID(), FromPeriod: from, ToPeriod: to})
 		if err != nil {
 			return err
@@ -151,7 +151,7 @@ func (s *Budgets) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgty
 		return Detail{}, spaces.ErrSpaceNotFound
 	}
 	var detail Detail
-	err := s.withOwner(ctx, space, pgx.RepeatableRead, func(tx pgx.Tx, _ string) error {
+	err := withOwner(ctx, s.db, space, pgx.RepeatableRead, func(tx pgx.Tx, _ string) error {
 		q := repository.New(tx)
 		row, err := q.GetBudget(ctx, repository.GetBudget{SpaceID: space.SpaceID(), ID: id})
 		if err != nil {
