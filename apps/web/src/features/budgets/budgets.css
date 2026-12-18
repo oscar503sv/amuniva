@@ -129,7 +129,7 @@
 }
 
 .budget-progress[data-status="near"] {
-  --budget-fill: #704808;
+  --budget-fill: var(--color-warning);
 }
 
 .budget-progress[data-status="over"] {

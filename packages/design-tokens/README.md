@@ -24,6 +24,7 @@ y el indicador de foco requieren 3:1 frente a las superficies adyacentes.
 | Verde ↔ Superficie         | Superficie ↔ Verde           |                   7.40:1 |
 | Texto secundario `#52655A` | Marfil / Superficie          |          5.62:1 / 6.13:1 |
 | Error `#8B312B`            | Durazno / Superficie         |          4.52:1 / 8.03:1 |
+| Advertencia `#704808`      | Marfil / Superficie / Salvia | 7.23:1 / 7.89:1 / 4.55:1 |
 | Borde `#738578`            | Marfil / Superficie          |          3.53:1 / 3.86:1 |
 | Foco verde                 | Marfil / Superficie / Salvia | 6.78:1 / 7.40:1 / 4.27:1 |
 

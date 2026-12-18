@@ -62,7 +62,7 @@ export function BudgetSummary({
   onEdit,
 }: {
   budget: ApiSchemas["BudgetDetail"];
-  categories: Category[] | undefined;
+  categories: Category[];
   canAssign: boolean;
   disabled: boolean;
   onEdit: (edit: BudgetEdit) => void;
@@ -70,7 +70,7 @@ export function BudgetSummary({
   const { t, locale } = useI18n();
   const { totals, totalLimit, currency, id: budgetId, period } = budget;
   const money = (amount: string) => budgetMoney(amount, locale, currency);
-  const names = new Map(categories?.map(({ id, name }) => [id, name]));
+  const names = new Map(categories.map(({ id, name }) => [id, name]));
   const range = periodDates(period);
   const editLimit = () =>
     onEdit({ kind: "limit", budgetId, amount: totalLimit });
@@ -118,7 +118,7 @@ export function BudgetSummary({
             {t.budgetAssign}
           </Button>
         </div>
-        {categories && !canAssign && <p>{t.budgetNoCategories}</p>}
+        {!canAssign && <p>{t.budgetNoCategories}</p>}
         {budget.allocations.length === 0 && <p>{t.budgetNoAllocations}</p>}
         <ul className="budget-list">
           {budget.allocations.map(

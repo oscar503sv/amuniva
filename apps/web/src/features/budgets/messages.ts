@@ -43,6 +43,7 @@ const es = {
   budgetInvalidCategory: "Elige una categoría de gasto disponible.",
   budgetInvalidAmount: "Introduce un importe válido mayor que cero.",
   budgetMonthStatus: "Presupuesto del mes",
+  budgetOverviewEmpty: "Todavía no tienes un presupuesto este mes.",
   budgetView: "Ver presupuesto",
   budgetSaved: "Presupuesto actualizado.",
 };
@@ -93,6 +94,7 @@ const en: Record<keyof typeof es, string> = {
   budgetInvalidCategory: "Choose an available expense category.",
   budgetInvalidAmount: "Enter a valid amount greater than zero.",
   budgetMonthStatus: "This month's budget",
+  budgetOverviewEmpty: "You don't have a budget for this month yet.",
   budgetView: "View budget",
   budgetSaved: "Budget updated.",
 };

@@ -218,17 +218,19 @@ function BudgetMonth({
       {budget && (
         <>
           <BudgetQueryState query={categories} />
-          <BudgetSummary
-            budget={budget}
-            categories={categories.data}
-            canAssign={unassigned.length > 0}
-            disabled={mutation.isPending || retry.blocked}
-            onEdit={(next) => {
-              mutation.reset();
-              retry.clear();
-              setEdit(next);
-            }}
-          />
+          {categories.data && (
+            <BudgetSummary
+              budget={budget}
+              categories={categories.data}
+              canAssign={unassigned.length > 0}
+              disabled={mutation.isPending || retry.blocked}
+              onEdit={(next) => {
+                mutation.reset();
+                retry.clear();
+                setEdit(next);
+              }}
+            />
+          )}
         </>
       )}
       {edit && (
@@ -321,7 +323,7 @@ export function BudgetOverview({
           )}
         </dl>
       ) : (
-        <p>{month.data === null ? t.budgetEmpty : t.loading}</p>
+        <p>{month.data === null ? t.budgetOverviewEmpty : t.loading}</p>
       )}
       {budget && budget.totalLimit === null && <p>{t.budgetNoLimit}</p>}
       <Link className="budget-link" to="/app/budgets">

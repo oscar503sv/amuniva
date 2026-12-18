@@ -96,7 +96,7 @@ function show(
   options: {
     budget?: ApiSchemas["BudgetDetail"];
     write?: (call: Call) => Response | undefined;
-    read?: (call: Call) => Response | undefined;
+    read?: (call: Call) => Response | Promise<Response> | undefined;
     path?: string;
     locale?: "es" | "en";
   } = {},
@@ -290,6 +290,61 @@ it.each([false, true])(
       expect(screen.getByRole("button", { name: "Set limit" })).toBeVisible();
   },
 );
+
+it("keeps the summary in its loading state until categories arrive", async () => {
+  let resolveCategories!: (response: Response) => void;
+  const pendingCategories = new Promise<Response>((resolve) => {
+    resolveCategories = resolve;
+  });
+  const { router } = show({
+    budget: sample(),
+    read: (call) =>
+      call.path === base + "/categories" ? pendingCategories : undefined,
+  });
+
+  await waitFor(() =>
+    expect(
+      router.options.context.queryClient.getQueryData(
+        budgetKeys.detail(spaceId, id),
+      ),
+    ).toBeDefined(),
+  );
+  expect(screen.getByText("Loading…")).toHaveAttribute("role", "status");
+  expect(
+    screen.queryByRole("heading", { name: "Category" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Allocate to category" }),
+  ).not.toBeInTheDocument();
+
+  resolveCategories(Response.json({ categories }));
+  expect(
+    await screen.findByRole("heading", { name: "Groceries" }),
+  ).toBeVisible();
+});
+
+it("drops malformed Activity URL filters before sending the request", async () => {
+  const hostile = new URLSearchParams({
+    categoryId: "<script>",
+    from: "2028-13-99",
+    to: "2028-02-30",
+  });
+  const { calls, router } = show({ path: "/app/activity?" + hostile });
+
+  expect(
+    await screen.findByRole("heading", { name: "Activity" }),
+  ).toBeVisible();
+  expect(router.state.location.search).toEqual({
+    categoryId: undefined,
+    from: undefined,
+    to: undefined,
+  });
+  await waitFor(() =>
+    expect(
+      calls.find((call) => call.path === base + "/transactions")?.query,
+    ).toEqual({}),
+  );
+});
 
 it("presents totals, near-limit and overspent bars, warnings, and a working Activity link", async () => {
   const budget = sample();
@@ -561,6 +616,13 @@ it("shows the current budget on the overview", async () => {
     await screen.findByRole("link", { name: "View budget" }),
   ).toHaveAttribute("href", "/app/budgets");
   expect(await screen.findByText("$68.25")).toBeVisible();
+});
+
+it("uses the overview's own empty-budget text", async () => {
+  show({ path: "/app" });
+  expect(
+    await screen.findByText("You don't have a budget for this month yet."),
+  ).toBeVisible();
 });
 
 it("renders Spanish and keeps both sets of budget translations", async () => {
