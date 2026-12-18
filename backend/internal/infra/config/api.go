@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -18,6 +19,7 @@ type API struct {
 	RegisterMinDuration                                       time.Duration
 	RegisterGlobalLimit, PasswordResetGlobalLimit             int
 	MaxBodyBytes                                              int64
+	TrustedProxyCIDRs                                         []netip.Prefix
 	DatabaseURL                                               string
 	LogLevel                                                  slog.Level
 }
@@ -94,6 +96,11 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		return API{}, errors.New("API_MAX_BODY_BYTES must be between 1 and 8388608")
 	}
 
+	cfg.TrustedProxyCIDRs, err = parseTrustedProxyCIDRs(value("API_TRUSTED_PROXY_CIDRS", ""))
+	if err != nil {
+		return API{}, err
+	}
+
 	switch value("API_LOG_LEVEL", "info") {
 	case "debug":
 		cfg.LogLevel = slog.LevelDebug
@@ -112,6 +119,50 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		return API{}, err
 	}
 	return cfg, nil
+}
+
+func parseTrustedProxyCIDRs(value string) ([]netip.Prefix, error) {
+	invalid := errors.New("API_TRUSTED_PROXY_CIDRS must be a comma-separated list of CIDRs")
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(value, ",")
+	prefixes := make([]netip.Prefix, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return nil, invalid
+		}
+		prefix, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, invalid
+		}
+		addr := prefix.Addr()
+		bits := prefix.Bits()
+		if addr.Is4In6() {
+			if bits < 96 {
+				return nil, invalid
+			}
+			addr = addr.Unmap()
+			bits -= 96
+			prefix = netip.PrefixFrom(addr, bits)
+		}
+		if prefix != prefix.Masked() {
+			return nil, errors.New("API_TRUSTED_PROXY_CIDRS must use network addresses without host bits")
+		}
+		if bits == 0 {
+			return nil, errors.New("API_TRUSTED_PROXY_CIDRS must not trust every address")
+		}
+		if addr.Is4() {
+			if bits < 8 {
+				return nil, errors.New("API_TRUSTED_PROXY_CIDRS IPv4 prefixes must be at least /8")
+			}
+		} else if bits < 32 {
+			return nil, errors.New("API_TRUSTED_PROXY_CIDRS IPv6 prefixes must be at least /32")
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	return prefixes, nil
 }
 
 // APIListenAddr loads just the address so the healthcheck needs no database credentials.

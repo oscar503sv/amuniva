@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,33 @@ func TestRunDatabaseFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "DB_RUNTIME_URL") ||
 		strings.Contains(err.Error(), "private-database-secret") || !pool.closed {
 		t.Fatal("startup did not safely report the failure and close the pool")
+	}
+}
+
+func TestTrustedProxyStartupWarning(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("172.30.110.10/32")}
+	for _, tc := range []struct {
+		name        string
+		addr        string
+		trusted     []netip.Prefix
+		wantWarning bool
+	}{
+		{name: "loopback IPv4", addr: "127.0.0.1:8080"},
+		{name: "loopback IPv6", addr: "[::1]:8080"},
+		{name: "localhost", addr: "localhost:8080"},
+		{name: "non-loopback without CIDRs", addr: "0.0.0.0:8080", wantWarning: true},
+		{name: "empty host without CIDRs", addr: ":8080", wantWarning: true},
+		{name: "non-loopback with CIDRs", addr: "0.0.0.0:8080", trusted: trusted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			warnIfUntrustedProxyCIDRsMissing(config.API{Addr: tc.addr, TrustedProxyCIDRs: tc.trusted}, logger)
+			got := strings.Contains(logs.String(), "API_TRUSTED_PROXY_CIDRS")
+			if got != tc.wantWarning {
+				t.Fatalf("warning=%t, want %t; logs=%s", got, tc.wantWarning, logs.String())
+			}
+		})
 	}
 }
 

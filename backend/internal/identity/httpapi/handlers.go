@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -39,14 +40,16 @@ type credentials struct {
 type Options struct {
 	AllowedOrigin       string
 	RegisterGlobalLimit int
+	TrustedProxies      []netip.Prefix
 }
 
 func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Options) {
+	clientIPs := newClientIPResolver(opts.TrustedProxies)
 	bind := func(pattern string, global *globalLimiter, action func(context.Context, http.ResponseWriter, *http.Request, credentials) error) {
 		limiter := newIPLimiter()
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			now := time.Now()
-			retry := limiter.attempt(r.RemoteAddr, now)
+			retry := limiter.attempt(clientIPs.resolve(r), now)
 			if retry == 0 && global != nil {
 				retry = global.attempt(now)
 			}

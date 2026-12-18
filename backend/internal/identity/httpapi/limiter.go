@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"container/list"
-	"net"
 	"net/netip"
 	"sync"
 	"time"
@@ -38,9 +37,7 @@ func newIPLimiter() *ipLimiter {
 	return &ipLimiter{newKeyedLimiter[netip.Addr]()}
 }
 
-func (l *ipLimiter) attempt(remote string, now time.Time) time.Duration {
-	host, _, _ := net.SplitHostPort(remote)
-	ip, _ := netip.ParseAddr(host)
+func (l *ipLimiter) attempt(ip netip.Addr, now time.Time) time.Duration {
 	ip = ip.WithZone("").Unmap()
 	if ip.Is6() {
 		ip = netip.PrefixFrom(ip, 64).Masked().Addr()

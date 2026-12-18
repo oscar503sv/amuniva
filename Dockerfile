@@ -33,3 +33,23 @@ ENTRYPOINT ["/api"]
 FROM runtime AS worker
 COPY --from=build-worker /out/worker /worker
 ENTRYPOINT ["/worker"]
+
+# AMU-110: SPA estática servida por Caddy. El build usa el lockfile del workspace.
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-build
+WORKDIR /src
+RUN npm install --global pnpm@12.26.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/web ./apps/web
+COPY packages ./packages
+RUN pnpm install --frozen-lockfile && pnpm build
+
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS proxy
+COPY infrastructure/docker/proxy/Caddyfile /etc/caddy/Caddyfile
+COPY infrastructure/docker/proxy/Caddyfile.prod /etc/caddy/Caddyfile.prod
+COPY --from=web-build /src/apps/web/dist /srv
+RUN mkdir -p /config /data && chown -R 1000:1000 /config /data /srv
+USER 1000:1000
+ENV HOME=/tmp
+EXPOSE 8080
+ENTRYPOINT ["caddy"]
+CMD ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

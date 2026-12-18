@@ -54,6 +54,9 @@ services:
       API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
       API_REGISTER_GLOBAL_LIMIT: "${API_REGISTER_GLOBAL_LIMIT:-100}"
       API_PASSWORD_RESET_GLOBAL_LIMIT: "${API_PASSWORD_RESET_GLOBAL_LIMIT:-100}"
+      API_MAX_BODY_BYTES: "${API_MAX_BODY_BYTES:-1048576}"
+      # Solo la IP estática del servicio proxy en la red amuniva; nunca la subred completa.
+      API_TRUSTED_PROXY_CIDRS: "${API_TRUSTED_PROXY_CIDRS:-172.30.110.10/32}"
       API_SHUTDOWN_TIMEOUT: 10s
       DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
       DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password
@@ -62,10 +65,59 @@ services:
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
     networks:
-      - amuniva
-      - host_access
+      amuniva:
+        aliases:
+          - api-internal
+      proxy_api:
+        aliases:
+          - api-coolify
+      host_access: {}
     healthcheck:
       test: ["CMD", "/api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  # Proxy HTTP local e interno tras Traefik/Coolify (AMU-110): sirve la SPA compilada y
+  # /api/* al mismo origen. En local publica solo HTTP en loopback; en producción
+  # Caddyfile.prod escucha HTTP detrás de Traefik (acme/TLS los gestiona Coolify).
+  # La IP estática en amuniva (rango dinámico ip_range excluye .10) se usa en local;
+  # en producción el proxy habla con la API por la red dedicada proxy_api.
+  proxy:
+    build:
+      context: .
+      target: proxy
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 128
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      PROXY_MAX_BODY_BYTES: "${API_MAX_BODY_BYTES:-1048576}"
+      # Solo lo usa Caddyfile.prod: CIDR(s) de la red del recurso (Traefik), separados por espacio.
+      PROXY_TRUSTED_PROXY_CIDRS: "${PROXY_TRUSTED_PROXY_CIDRS:-}"
+    command: ["run", "--config", "${PROXY_CONFIG:-/etc/caddy/Caddyfile}", "--adapter", "caddyfile"]
+    volumes:
+      - caddy_data:/data
+    tmpfs:
+      - /tmp:mode=1777
+      - /config:mode=1777
+    ports:
+      - "127.0.0.1:${PROXY_HOST_PORT:-8448}:8080"
+    networks:
+      amuniva:
+        ipv4_address: "${PROXY_INTERNAL_IP:-172.30.110.10}"
+      proxy_api: {}
+      host_access: {}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -186,12 +238,25 @@ secrets:
     file: ./.env.secrets/email_token_key
 
 volumes:
+  caddy_data:
   pgdata:
   pgdata_test:
 
 networks:
   amuniva:
     internal: true
+    ipam:
+      config:
+        - subnet: "${AMUNIVA_NETWORK_SUBNET:-172.30.110.0/24}"
+          # Rango dinámico separado de la IP estática .10 del proxy.
+          ip_range: "${AMUNIVA_NETWORK_IP_RANGE:-172.30.110.32/27}"
+  # Red dedicada solo entre proxy y api para producción/Coolify: se confía en toda
+  # su CIDR porque no hay más servicios en ella (en local el peer sigue siendo .10).
+  proxy_api:
+    internal: true
+    ipam:
+      config:
+        - subnet: "${PROXY_API_SUBNET:-172.30.111.0/24}"
   egress:
   host_access:
   test_access:
