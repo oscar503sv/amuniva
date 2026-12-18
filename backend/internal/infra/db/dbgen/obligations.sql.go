@@ -43,6 +43,32 @@ func (q *Queries) ChangeOccurrenceStatus(ctx context.Context, arg ChangeOccurren
 	return err
 }
 
+const countReminders = `-- name: CountReminders :one
+SELECT count(*)
+FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
+WHERE v.space_id = $1
+  AND v.status = 'PENDING'
+  AND o.status = 'ACTIVE'
+  AND o.reminder_enabled
+  AND o.reminder_days IS NOT NULL
+  AND v.due_date <= $2::date + o.reminder_days::integer
+  AND v.reminder_dismissed_at IS NULL
+  AND (v.reminder_snoozed_until IS NULL OR v.reminder_snoozed_until <= $2::date)
+`
+
+type CountRemindersParams struct {
+	SpaceID pgtype.UUID
+	Today   pgtype.Date
+}
+
+func (q *Queries) CountReminders(ctx context.Context, arg CountRemindersParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countReminders, arg.SpaceID, arg.Today)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const dismissOccurrenceReminder = `-- name: DismissOccurrenceReminder :execrows
 UPDATE amuniva.obligation_occurrences
 SET reminder_dismissed_at = statement_timestamp(), reminder_snoozed_until = NULL
@@ -417,11 +443,13 @@ WHERE v.space_id = $1
   AND v.reminder_dismissed_at IS NULL
   AND (v.reminder_snoozed_until IS NULL OR v.reminder_snoozed_until <= $2::date)
 ORDER BY (v.due_date < $2::date) DESC, v.due_date, v.public_id
+LIMIT $3
 `
 
 type ListRemindersParams struct {
-	SpaceID pgtype.UUID
-	Today   pgtype.Date
+	SpaceID  pgtype.UUID
+	Today    pgtype.Date
+	PageSize int32
 }
 
 type ListRemindersRow struct {
@@ -434,7 +462,7 @@ type ListRemindersRow struct {
 }
 
 func (q *Queries) ListReminders(ctx context.Context, arg ListRemindersParams) ([]ListRemindersRow, error) {
-	rows, err := q.db.Query(ctx, listReminders, arg.SpaceID, arg.Today)
+	rows, err := q.db.Query(ctx, listReminders, arg.SpaceID, arg.Today, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -615,6 +643,45 @@ func (q *Queries) LockOccurrence(ctx context.Context, arg LockOccurrenceParams) 
 	return i, err
 }
 
+const lockReminderOccurrence = `-- name: LockReminderOccurrence :one
+SELECT v.id, v.due_date, v.reminder_dismissed_at, v.reminder_snoozed_until
+FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
+JOIN amuniva.users u ON u.id = $1
+WHERE v.space_id = $2 AND v.public_id = $3
+  AND v.status = 'PENDING'
+  AND o.status = 'ACTIVE'
+  AND o.reminder_enabled
+  AND u.status = 'ACTIVE'
+  AND u.reminders_enabled
+FOR NO KEY UPDATE OF v
+`
+
+type LockReminderOccurrenceParams struct {
+	ActorID  pgtype.UUID
+	SpaceID  pgtype.UUID
+	PublicID pgtype.UUID
+}
+
+type LockReminderOccurrenceRow struct {
+	ID                   int64
+	DueDate              pgtype.Date
+	ReminderDismissedAt  pgtype.Timestamptz
+	ReminderSnoozedUntil pgtype.Date
+}
+
+func (q *Queries) LockReminderOccurrence(ctx context.Context, arg LockReminderOccurrenceParams) (LockReminderOccurrenceRow, error) {
+	row := q.db.QueryRow(ctx, lockReminderOccurrence, arg.ActorID, arg.SpaceID, arg.PublicID)
+	var i LockReminderOccurrenceRow
+	err := row.Scan(
+		&i.ID,
+		&i.DueDate,
+		&i.ReminderDismissedAt,
+		&i.ReminderSnoozedUntil,
+	)
+	return i, err
+}
+
 const materializeOccurrences = `-- name: MaterializeOccurrences :exec
 INSERT INTO amuniva.obligation_occurrences (obligation_id, space_id, currency_code, due_date, expected_minor)
 SELECT $1, $2, $3, dates.due_date, $4
@@ -724,7 +791,9 @@ func (q *Queries) RemoveObsoleteOccurrences(ctx context.Context, arg RemoveObsol
 }
 
 const reopenOccurrenceForReversal = `-- name: ReopenOccurrenceForReversal :one
-UPDATE amuniva.obligation_occurrences SET status = 'PENDING', financial_transaction_id = NULL, paid_at = NULL
+UPDATE amuniva.obligation_occurrences
+SET status = 'PENDING', financial_transaction_id = NULL, paid_at = NULL,
+    reminder_dismissed_at = NULL, reminder_snoozed_until = NULL
 WHERE space_id = $1 AND financial_transaction_id = $2
 RETURNING public_id
 `

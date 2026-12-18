@@ -102,6 +102,19 @@ FROM amuniva.obligation_occurrences
 WHERE space_id = $1 AND public_id = $2
 FOR NO KEY UPDATE;
 
+-- name: LockReminderOccurrence :one
+SELECT v.id, v.due_date, v.reminder_dismissed_at, v.reminder_snoozed_until
+FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
+JOIN amuniva.users u ON u.id = sqlc.arg(actor_id)
+WHERE v.space_id = sqlc.arg(space_id) AND v.public_id = sqlc.arg(public_id)
+  AND v.status = 'PENDING'
+  AND o.status = 'ACTIVE'
+  AND o.reminder_enabled
+  AND u.status = 'ACTIVE'
+  AND u.reminders_enabled
+FOR NO KEY UPDATE OF v;
+
 -- name: GetOccurrenceTransactionPublicID :one
 SELECT public_id FROM amuniva.financial_transactions WHERE space_id = $1 AND id = $2;
 
@@ -118,7 +131,9 @@ UPDATE amuniva.obligation_occurrences SET status = 'PAID', financial_transaction
 WHERE id = $1 AND space_id = $2;
 
 -- name: ReopenOccurrenceForReversal :one
-UPDATE amuniva.obligation_occurrences SET status = 'PENDING', financial_transaction_id = NULL, paid_at = NULL
+UPDATE amuniva.obligation_occurrences
+SET status = 'PENDING', financial_transaction_id = NULL, paid_at = NULL,
+    reminder_dismissed_at = NULL, reminder_snoozed_until = NULL
 WHERE space_id = $1 AND financial_transaction_id = $2
 RETURNING public_id;
 
@@ -144,7 +159,21 @@ WHERE v.space_id = sqlc.arg(space_id)
   AND v.due_date <= sqlc.arg(today)::date + o.reminder_days::integer
   AND v.reminder_dismissed_at IS NULL
   AND (v.reminder_snoozed_until IS NULL OR v.reminder_snoozed_until <= sqlc.arg(today)::date)
-ORDER BY (v.due_date < sqlc.arg(today)::date) DESC, v.due_date, v.public_id;
+ORDER BY (v.due_date < sqlc.arg(today)::date) DESC, v.due_date, v.public_id
+LIMIT sqlc.arg(page_size);
+
+-- name: CountReminders :one
+SELECT count(*)
+FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
+WHERE v.space_id = sqlc.arg(space_id)
+  AND v.status = 'PENDING'
+  AND o.status = 'ACTIVE'
+  AND o.reminder_enabled
+  AND o.reminder_days IS NOT NULL
+  AND v.due_date <= sqlc.arg(today)::date + o.reminder_days::integer
+  AND v.reminder_dismissed_at IS NULL
+  AND (v.reminder_snoozed_until IS NULL OR v.reminder_snoozed_until <= sqlc.arg(today)::date);
 
 -- name: DismissOccurrenceReminder :execrows
 UPDATE amuniva.obligation_occurrences
