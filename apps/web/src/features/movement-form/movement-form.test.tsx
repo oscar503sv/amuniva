@@ -497,6 +497,44 @@ describe("idempotency and submission protection", () => {
     },
   );
 
+  it("keeps the same Idempotency-Key when a change event resends the same value after a network error", async () => {
+    let attempt = 0;
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+      {
+        post: () => {
+          attempt += 1;
+          return attempt === 1
+            ? Promise.reject(new TypeError("Failed to fetch"))
+            : createdResponse("{}");
+        },
+      },
+    );
+    await waitForForm();
+    await fillAmountAndSubmit("25");
+    expect(
+      await screen.findByText(
+        "We couldn't connect to the service. Check your connection and try again.",
+      ),
+    ).toBeVisible();
+    const amount = screen.getByLabelText("Amount") as HTMLInputElement;
+    // Force React's value tracker to dispatch onChange even though the DOM value
+    // already matches the form state (e.g. re-pasting the same amount).
+    (
+      amount as unknown as {
+        _valueTracker?: { setValue: (value: string) => void };
+      }
+    )._valueTracker?.setValue("24");
+    fireEvent.change(amount, { target: { value: "25" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]!.headers.get("Idempotency-Key")).toBe(
+      posts[0]!.headers.get("Idempotency-Key"),
+    );
+  });
+
   it("uses a new Idempotency-Key after a 400 validation error and data change", async () => {
     let attempt = 0;
     const { calls } = renderAt(
@@ -841,5 +879,108 @@ describe("contextual entry points", () => {
     );
     expect(screen.getByLabelText("From account")).toHaveValue("");
     expect(screen.getByRole("radio", { name: "Card payment" })).toBeChecked();
+  });
+});
+
+describe("security review regressions", () => {
+  it("ignores an unknown accountId preset and shows the placeholder", async () => {
+    renderAt("/app/movements/new?accountId=foreign-account");
+    const accountSelect = await waitForForm();
+    expect(accountSelect).toHaveValue("");
+    expect(
+      within(accountSelect).getByRole("option", { name: "Select an account" }),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to EXPENSE for an invalid type query parameter", async () => {
+    renderAt(`/app/movements/new?type=OPENING&accountId=${ACC_BANK}`);
+    const accountSelect = await waitForForm();
+    expect(accountSelect).toHaveValue(ACC_BANK);
+    expect(screen.getByRole("radio", { name: "Expense" })).toBeChecked();
+  });
+
+  it("shows a generic message for unhandled statuses such as 403", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+      {
+        post: () =>
+          Response.json(
+            {
+              error: {
+                code: "FORBIDDEN_ORIGIN",
+                message: "Forbidden",
+                requestId: "req",
+                details: {},
+              },
+            },
+            { status: 403 },
+          ),
+      },
+    );
+    await waitForForm();
+    await fillAmountAndSubmit("15");
+    expect(
+      await screen.findByText("The movement couldn't be saved. Try again."),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Check the highlighted fields and try again."),
+    ).not.toBeInTheDocument();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.headers.get("Idempotency-Key")).toBeTruthy();
+  });
+
+  it("counts descriptions in code points and rejects 501 code points", async () => {
+    let posted = false;
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+      {
+        post: () => {
+          posted = true;
+          return createdResponse("{}");
+        },
+      },
+    );
+    await waitForForm();
+    const emoji = "😀";
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: emoji.repeat(500) },
+    });
+    await fillAmountAndSubmit("10");
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const firstPost = postCalls(calls)[0]!;
+    const sent = JSON.parse(firstPost.body) as { description: string };
+    expect([...sent.description]).toHaveLength(500);
+    expect(posted).toBe(true);
+
+    const second = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+    );
+    await waitForForm();
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: emoji.repeat(501) },
+    });
+    await fillAmountAndSubmit("10");
+    expect(
+      await screen.findByText("Description can be up to 500 characters."),
+    ).toBeVisible();
+    expect(postCalls(second.calls)).toHaveLength(0);
+  });
+
+  it("rejects format characters such as ZWJ in descriptions", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+    );
+    await waitForForm();
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: "a\u200Db" },
+    });
+    await fillAmountAndSubmit("10");
+    expect(
+      await screen.findByText(
+        "Description contains characters that aren't allowed.",
+      ),
+    ).toBeVisible();
+    expect(postCalls(calls)).toHaveLength(0);
   });
 });

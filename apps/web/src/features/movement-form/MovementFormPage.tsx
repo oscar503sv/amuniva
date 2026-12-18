@@ -52,6 +52,9 @@ const FIELD_ORDER: readonly FieldName[] = [
   "description",
 ];
 
+// Mirrors validateCreate in backend/internal/transactions/movements.go: the
+// backend requires unicode.IsGraphic (letters, marks, numbers, punctuation,
+// symbols, and Zs), so controls and format runes such as Cf/ZWJ are rejected.
 const FORBIDDEN_DESCRIPTION_RE =
   /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
 
@@ -291,17 +294,20 @@ function MovementFormContent({
   const [values, setValues] = useState<MovementValues>(() => {
     const type = isMovementType(initialType) ? initialType : "EXPENSE";
     const preset = initialAccountId ?? "";
-    const presetAccount = accounts.find((account) => account.id === preset);
+    const presetAccount = accounts.find(
+      (account) => account.id === preset && account.status === "ACTIVE",
+    );
+    const validPreset = presetAccount ? preset : "";
     // Contextual links from a credit card pass the card as `accountId` with
     // type CARD_PAYMENT; the contract expects it as the destination. If the
     // preset is an asset instead, it stays as the source account.
     const cardDestination =
       type === "CARD_PAYMENT" && presetAccount?.type === "CREDIT_CARD"
-        ? preset
+        ? validPreset
         : "";
     return {
       type,
-      accountId: cardDestination ? "" : preset,
+      accountId: cardDestination ? "" : validPreset,
       counterAccountId: cardDestination,
       categoryId: "",
       amount: "",
@@ -439,7 +445,7 @@ function MovementFormContent({
       | "description",
     value: string,
   ) {
-    if (inFlight.current) return;
+    if (inFlight.current || values[field] === value) return;
     releaseKeyOnChange();
     setValues((previous) => {
       const next = { ...previous, [field]: value };
@@ -536,10 +542,11 @@ function MovementFormContent({
               : "dateInvalid";
     }
 
-    const description = values.description.trim();
-    if (description.length > 500) {
+    const rawDescription = values.description.trim();
+    const description = rawDescription.normalize("NFC");
+    if ([...description].length > 500) {
       next.description = "descriptionTooLong";
-    } else if (FORBIDDEN_DESCRIPTION_RE.test(description)) {
+    } else if (FORBIDDEN_DESCRIPTION_RE.test(rawDescription)) {
       next.description = "descriptionInvalid";
     }
 
@@ -611,7 +618,7 @@ function MovementFormContent({
       if (error.status === 404) {
         setFormError("notFoundError");
       } else {
-        setFormError("validationFailed");
+        setFormError("movementSaveFailed");
       }
       setRetryable(false);
       return;
