@@ -19,7 +19,7 @@ type profileService interface {
 	UpdateProfile(context.Context, identity.Principal, identity.ProfilePatch) (identity.Profile, error)
 }
 
-func RegisterProfile(mux *http.ServeMux, service profileService, logger *slog.Logger, origin string) {
+func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logger, origin string) {
 	mux.Handle("GET /api/v1/me/profile", RequireSession(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()

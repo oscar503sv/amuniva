@@ -23,7 +23,7 @@ type recoveryInput struct {
 	email, token, newPassword string
 }
 
-func RegisterRecovery(mux *http.ServeMux, service recoveryService, logger *slog.Logger, origin string, passwordResetGlobalLimit int) {
+func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Logger, origin string, passwordResetGlobalLimit int) {
 	bind := func(path string, status int, sessionRequired bool, global *globalLimiter,
 		fields func(*recoveryInput) map[string]*string,
 		action func(http.ResponseWriter, *http.Request, recoveryInput) error,

@@ -1,8 +1,10 @@
-# API Go y contratos propuestos
+# API Go y contrato HTTP
 
-Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019) del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. El contrato de registro e inicio de sesión corresponde a AMU-010. El contrato de sesión y cierre de sesión corresponde a AMU-014. Las tres rutas de cuentas descritas abajo están implementadas. Las demás rutas financieras de la tabla son propuestas.
+Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones de ruta con método y comodines, Go 1.22+); contrato en `api/openapi.yaml` (ADR-019), que es la **fuente de verdad** del contrato HTTP y del que se genera el cliente TypeScript del frontend; respuestas JSON y errores estables. Este documento resume el comportamiento; ante cualquier diferencia manda `api/openapi.yaml` y el código. El contrato de registro e inicio de sesión corresponde a AMU-010. El contrato de sesión y cierre de sesión corresponde a AMU-014. Las seis rutas de cuentas descritas abajo (listar, crear, consultar, editar, archivar y reactivar) están implementadas.
 
-## Rutas MVP
+## Rutas implementadas
+
+Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su ruta completa):
 
 | Método | Ruta | Operación |
 |---|---|---|
@@ -19,18 +21,34 @@ Base `/api/v1`; servidor Go con `net/http` de la librería estándar (patrones d
 | PATCH | `/me/profile` | Editar las preferencias propias |
 | GET | `/spaces` | Listar espacios con membresía activa |
 | GET | `/spaces/{spaceId}` | Detalle de un espacio con membresía activa |
+| GET | `/spaces/{spaceId}/categories` | Listar categorías personales |
 | GET,POST | `/spaces/{spaceId}/accounts` | Listar/crear cuentas |
-| GET | `/spaces/{spaceId}/accounts/{accountId}` | Consultar cuenta y saldo registrado |
+| GET,PATCH | `/spaces/{spaceId}/accounts/{accountId}` | Consultar/editar cuenta y saldo registrado |
+| POST | `/spaces/{spaceId}/accounts/{accountId}/archive` | Archivar cuenta |
+| POST | `/spaces/{spaceId}/accounts/{accountId}/reactivate` | Reactivar cuenta |
+| GET,POST | `/spaces/{spaceId}/transactions` | Historial con cursor / alta unificada de movimientos |
+| GET | `/spaces/{spaceId}/transactions/{transactionId}` | Consultar un movimiento |
+| POST | `/spaces/{spaceId}/transactions/{transactionId}/reversal` | Revertir un movimiento |
+| GET | `/health/live` | Sonda de vida (fuera de `/api/v1`) |
+| GET | `/health/ready` | Sonda de disponibilidad (fuera de `/api/v1`) |
+| GET | `/api/v1/ping` | Ping operativo |
+
+### Rutas propuestas/futuras (no implementadas)
+
+No existen todavía en el backend ni en `api/openapi.yaml`; se listan solo como planificación:
+
+| Método | Ruta | Operación |
+|---|---|---|
 | POST | `/spaces/{spaceId}/transactions/income` | Ingreso |
 | POST | `/spaces/{spaceId}/transactions/expense` | Gasto |
 | POST | `/spaces/{spaceId}/transactions/transfer` | Transferencia |
 | POST | `/spaces/{spaceId}/transactions/card-payment` | Pago TC |
-| GET | `/spaces/{spaceId}/transactions` | Historial con cursor |
-| POST | `/spaces/{spaceId}/transactions/{publicId}/reversal` | Revertir |
 | GET | `/spaces/{spaceId}/dashboard` | Resumen seguro |
 | POST | `/households/{householdId}/shared-expenses` | Gasto compartido |
 | GET | `/households/{householdId}/shared-expenses` | Listado compartido |
 | POST | `/households/{householdId}/settlements` | Acuerdo de reembolso |
+
+El alta actual de ingresos, gastos, transferencias y pagos de tarjeta es un único `POST /api/v1/spaces/{spaceId}/transactions` con el campo `type`.
 
 ## Registro e inicio de sesión
 
@@ -60,6 +78,8 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 Las cuatro rutas POST exigen el mismo origen, `Content-Type: application/json`
 y un único objeto de hasta 8 KiB. Rechazan claves desconocidas o duplicadas y
 valores que no sean strings. Incluso los errores llevan `Cache-Control: no-store`.
+`/email-verification/resend` exige un cuerpo JSON `{}` con
+`Content-Type: application/json` (no acepta cuerpo vacío).
 
 | Ruta bajo `/api/v1/auth` | Cuerpo | Respuesta |
 |---|---|---|

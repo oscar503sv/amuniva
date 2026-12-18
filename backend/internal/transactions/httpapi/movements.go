@@ -31,7 +31,7 @@ type movementService interface {
 
 const movementsPath = "/api/v1/spaces/{spaceId}/transactions"
 
-func RegisterMovements(mux *http.ServeMux, service movementService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
+func RegisterMovements(mux httpx.Router, service movementService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
 	handlers := movementHandlers{service: service, logger: logger}
 	wrap := func(fn func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace), write bool) http.Handler {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

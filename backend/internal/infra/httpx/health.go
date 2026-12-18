@@ -28,7 +28,7 @@ const defaultHealthInterval = time.Second
 // RegisterHealth mounts GET /health/live and GET /health/ready on mux.
 // They live outside /api because they are operational endpoints, not part of
 // the public contract.
-func RegisterHealth(mux *http.ServeMux, logger *slog.Logger, checker PingChecker, opts HealthOptions) {
+func RegisterHealth(mux Router, logger *slog.Logger, checker PingChecker, opts HealthOptions) {
 	if opts.Timeout <= 0 {
 		opts.Timeout = defaultHealthInterval
 	}
@@ -43,7 +43,7 @@ func RegisterHealth(mux *http.ServeMux, logger *slog.Logger, checker PingChecker
 	})
 }
 
-func registerHealth(mux *http.ServeMux, logger *slog.Logger, ready *readiness) {
+func registerHealth(mux Router, logger *slog.Logger, ready *readiness) {
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) {
 		writeHealth(w, http.StatusOK)
 	})

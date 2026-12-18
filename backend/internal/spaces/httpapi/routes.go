@@ -8,10 +8,11 @@ import (
 	"time"
 
 	identityhttp "github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
-func Register(mux *http.ServeMux, service *spaces.Service, sessions identityhttp.SessionValidator, logger *slog.Logger) {
+func Register(mux httpx.Router, service *spaces.Service, sessions identityhttp.SessionValidator, logger *slog.Logger) {
 	list := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := identityhttp.PrincipalFromContext(r.Context())
 		if !ok {

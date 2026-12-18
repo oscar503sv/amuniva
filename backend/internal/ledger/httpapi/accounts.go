@@ -27,7 +27,7 @@ type accountService interface {
 
 const accountsPath = "/api/v1/spaces/{spaceId}/accounts"
 
-func Register(mux *http.ServeMux, service accountService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
+func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
 	wrap := func(handler http.Handler, write bool) http.Handler {
 		if write {
 			handler = httpx.RequireSameOrigin(origin, handler)

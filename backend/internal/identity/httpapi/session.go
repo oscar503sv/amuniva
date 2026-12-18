@@ -96,7 +96,7 @@ func writeSessionUnavailable(ctx context.Context, logger *slog.Logger, w http.Re
 	httpx.WriteError(w, http.StatusServiceUnavailable, "AUTH_UNAVAILABLE", "Autenticación no disponible.", nil)
 }
 
-func registerSessionRoutes(mux *http.ServeMux, service Service, logger *slog.Logger, origin string) {
+func registerSessionRoutes(mux httpx.Router, service Service, logger *slog.Logger, origin string) {
 	mux.Handle("GET /api/v1/auth/session", RequireSession(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		actor, _ := PrincipalFromContext(r.Context())
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

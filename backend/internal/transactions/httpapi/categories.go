@@ -18,7 +18,7 @@ type categoryService interface {
 	List(context.Context, spaces.AuthorizedSpace, transactions.CategoryKind) ([]transactions.Category, error)
 }
 
-func RegisterCategories(mux *http.ServeMux, service categoryService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger) {
+func RegisterCategories(mux httpx.Router, service categoryService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger) {
 	list := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
 		if !ok || !space.IsPersonalOwner() {

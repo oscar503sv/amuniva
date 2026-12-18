@@ -124,3 +124,37 @@ jobs:
           pnpm lint
           pnpm test
           pnpm build
+
+  contract:
+    name: contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configurar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: backend/go.sum
+      - name: Rutas registradas vs api/openapi.yaml
+        working-directory: backend
+        run: go test ./cmd/api -run '^TestOpenAPIContractMatchesRegisteredRoutes$' -count=1
+      - name: Configurar Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Instalar pnpm
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+      - name: Lint y regeneración del cliente TS
+        run: pnpm --filter @amuniva/api-client check
+      - name: Typecheck del cliente TS
+        run: pnpm --filter @amuniva/api-client typecheck
