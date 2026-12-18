@@ -7,7 +7,7 @@ export type AmountParseResult =
   | { ok: false; reason: AmountParseError };
 
 const WHOLE_RE = /^[0-9]+$/;
-const GROUPED_RE = /^[0-9]{1,3}([.,])[0-9]{3}(?:\1[0-9]{3})*$/;
+const GROUPED_RE = /^[1-9][0-9]{0,2}([.,])[0-9]{3}(?:\1[0-9]{3})*$/;
 const FRACTION_RE = /^[0-9]{1,2}$/;
 
 // The last punctuation mark is decimal only when followed by one or two digits.

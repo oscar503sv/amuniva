@@ -471,6 +471,8 @@ describe("idempotency and submission protection", () => {
       },
     );
     await waitForForm();
+    const save = screen.getByRole("button", { name: "Save movement" });
+    save.focus();
     vi.useFakeTimers();
     try {
       await act(async () => {
@@ -478,7 +480,10 @@ describe("idempotency and submission protection", () => {
         await vi.advanceTimersByTimeAsync(10);
       });
       const retry = screen.getByRole("button", { name: "Try again" });
-      const save = screen.getByRole("button", { name: "Save movement" });
+      const status = screen.getByRole("group", {
+        name: "Too many attempts. Try again in 3 s.",
+      });
+      expect(status).toHaveFocus();
       expect(retry).toBeDisabled();
       expect(save).toBeDisabled();
       fireEvent.submit(save.closest("form")!);
@@ -496,6 +501,7 @@ describe("idempotency and submission protection", () => {
         "Too many attempts. Try again in 3 s.",
       );
       expect(retry).toBeDisabled();
+      expect(status).toHaveFocus();
 
       await act(() => vi.advanceTimersByTimeAsync(2000));
       expect(announcement).toHaveTextContent("You can try again now.");

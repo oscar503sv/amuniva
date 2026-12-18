@@ -150,6 +150,9 @@ export const messages = { es, en };
 export type Locale = keyof typeof messages;
 export type Message = keyof typeof es;
 
-export function browserLocale(language: string): Locale {
-  return language.toLowerCase().split("-")[0] === "en" ? "en" : "es";
+export function browserLocale(language: unknown): Locale {
+  return typeof language === "string" &&
+    language.toLowerCase().split("-")[0] === "en"
+    ? "en"
+    : "es";
 }

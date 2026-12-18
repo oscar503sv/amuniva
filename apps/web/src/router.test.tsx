@@ -89,6 +89,21 @@ it("applies the profile locale even after a guest language choice", async () => 
   expect(document.documentElement).toHaveAttribute("lang", "es");
 });
 
+it.each(["fr-FR", null])(
+  "falls back to Spanish for a profile locale of %s",
+  async (preferredLocale) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ ...profile, preferredLocale }));
+    show("/app", fetch);
+    expect(
+      await screen.findByRole("heading", { name: "Mi espacio personal" }),
+    ).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Idioma" })).toHaveValue("es");
+    expect(document.documentElement).toHaveAttribute("lang", "es");
+  },
+);
+
 it("updates the language optimistically and saves it to the profile query", async () => {
   let complete: (response: Response) => void = () => {};
   const fetch = vi
@@ -169,13 +184,13 @@ it("lets the global mutation handler clear the session after a profile PATCH ret
   expect(screen.queryByText(/guardar el idioma/)).not.toBeInTheDocument();
 });
 
-it("honors a login Retry-After and enables submit when it expires", async () => {
+it("caps an oversized login Retry-After at 900 seconds", async () => {
   const fetch = vi
     .fn()
     .mockResolvedValue(
       Response.json(
         { error: { code: "RATE_LIMITED", message: "Limited" } },
-        { status: 429, headers: { "Retry-After": "2" } },
+        { status: 429, headers: { "Retry-After": "1000000000" } },
       ),
     );
   show("/login", fetch);
@@ -186,6 +201,7 @@ it("honors a login Retry-After and enables submit when it expires", async () => 
     target: { value: "valid password" },
   });
   const submit = screen.getByRole("button", { name: "Iniciar sesión" });
+  submit.focus();
   vi.useFakeTimers();
   try {
     await act(async () => {
@@ -195,11 +211,16 @@ it("honors a login Retry-After and enables submit when it expires", async () => 
     expect(submit).toBeDisabled();
     fireEvent.submit(submit.closest("form")!);
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(
-      screen.getAllByText("Demasiados intentos. Inténtalo de nuevo en 2 s."),
-    ).toHaveLength(2);
-    await act(() => vi.advanceTimersByTimeAsync(2000));
+    const status = screen.getByRole("group", {
+      name: "Demasiados intentos. Inténtalo de nuevo en 900 s.",
+    });
+    expect(status).toHaveFocus();
+    await act(() => vi.advanceTimersByTimeAsync(899000));
+    expect(submit).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(submit).toBeEnabled();
+    expect(status).toHaveAccessibleName("Ya puedes reintentar.");
+    expect(status).toHaveFocus();
   } finally {
     vi.useRealTimers();
   }

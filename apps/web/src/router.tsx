@@ -31,7 +31,7 @@ import { postAuth, updatePreferredLocale } from "./lib/api";
 import type { Profile } from "./lib/api";
 import { errorMessage } from "./lib/errors";
 import { I18n, useI18n } from "./lib/i18n";
-import { messages } from "./lib/messages";
+import { browserLocale, messages } from "./lib/messages";
 import type { Locale, Message } from "./lib/messages";
 import { RetryWait, useRetryWait } from "./lib/retry-wait";
 import { isUnauthenticated, profileKey, profileQuery } from "./lib/profile";
@@ -288,7 +288,7 @@ function ProfilePage() {
   });
   const locale = localeUpdate.isPending
     ? localeUpdate.variables
-    : profile.preferredLocale;
+    : browserLocale(profile.preferredLocale);
   const t = messages[locale];
 
   function changeLocale(next: Locale) {
