@@ -27,6 +27,9 @@ const es = {
   verify: "Verificar correo",
   verifyIntro: "Confirma tu correo electrónico para completar el registro.",
   verified: "Tu correo se verificó correctamente.",
+  resendVerification: "Reenviar enlace de verificación",
+  verificationResent:
+    "Si tu correo sigue pendiente de verificación, recibirás un enlace nuevo.",
   reset: "Cambiar contraseña",
   resetIntro: "Elige una contraseña nueva para volver a acceder a tu cuenta.",
   newPassword: "Nueva contraseña",
@@ -91,6 +94,9 @@ const en: Record<keyof typeof es, string> = {
   verify: "Verify email",
   verifyIntro: "Confirm your email address to complete registration.",
   verified: "Your email has been verified.",
+  resendVerification: "Resend verification link",
+  verificationResent:
+    "If your email still needs verification, you’ll receive a new link.",
   reset: "Change password",
   resetIntro: "Choose a new password to regain access to your account.",
   newPassword: "New password",

@@ -70,6 +70,7 @@ type AuthPath =
   | "login"
   | "logout"
   | "email-verification/confirm"
+  | "email-verification/resend"
   | "password-reset/request"
   | "password-reset/confirm";
 
@@ -84,4 +85,14 @@ export type Profile = {
 export async function getProfile(signal: AbortSignal): Promise<Profile> {
   const response = await request("/me/profile", { method: "GET", signal });
   return response.json();
+}
+
+export async function hasSession(signal: AbortSignal): Promise<boolean> {
+  try {
+    await request("/auth/session", { method: "GET", signal });
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return false;
+    throw error;
+  }
 }

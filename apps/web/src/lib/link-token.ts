@@ -2,17 +2,22 @@ export function takeLinkToken(
   location: Location,
   history: History,
 ): string | undefined {
-  if (!(
-    location.pathname === "/verify-email" ||
-    location.pathname === "/reset-password"
-  ))
-    return;
-  const tokens = new URLSearchParams(location.hash.slice(1)).getAll("token");
-  if (location.hash)
-    history.replaceState(
-      history.state,
-      "",
-      location.pathname + location.search,
-    );
-  if (tokens.length === 1) return tokens[0] || undefined;
+  const url = new URL(location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const tokens = fragment.getAll("token");
+  const hasQueryToken = url.searchParams.has("token");
+  if (hasQueryToken) url.searchParams.delete("token");
+  if (tokens.length) {
+    fragment.delete("token");
+    url.hash = fragment.toString();
+  }
+  if (hasQueryToken || tokens.length)
+    history.replaceState(history.state, "", url);
+
+  if (
+    tokens.length === 1 &&
+    (url.pathname === "/verify-email" || url.pathname === "/reset-password")
+  ) {
+    return tokens[0] || undefined;
+  }
 }

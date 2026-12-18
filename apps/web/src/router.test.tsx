@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { makeRouter } from "./router";
 
+const privateQueryKey = ["accounts"] as const;
+
 const profile = {
   displayName: "Ada",
   email: "user@example.test",
@@ -85,6 +87,8 @@ it("logs in with the documented request, then loads and clears the profile on lo
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(new Response(null, { status: 401 }));
   const router = show("/login", fetch);
+  const { queryClient } = router.options.context;
+  queryClient.setQueryData(privateQueryKey, ["previous user"]);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "user@example.test" },
   });
@@ -93,6 +97,8 @@ it("logs in with the documented request, then loads and clears the profile on lo
   });
   fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
   expect(await screen.findByText("user@example.test")).toBeVisible();
+  expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
+  queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
   expect(fetch).toHaveBeenNthCalledWith(
     1,
     "/api/v1/auth/login",
@@ -111,18 +117,22 @@ it("logs in with the documented request, then loads and clears the profile on lo
     expect.objectContaining({ method: "POST" }),
   );
   expect(screen.queryByText("user@example.test")).not.toBeInTheDocument();
+  expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
   await router.navigate({ to: "/app" });
   await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
 });
 
 it("posts reset with the fragment token and the newPassword field", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-  show("/reset-password", fetch, "test-token");
+  const router = show("/reset-password", fetch, "test-token");
+  const { queryClient } = router.options.context;
+  queryClient.setQueryData(privateQueryKey, ["previous user"]);
   fireEvent.change(await screen.findByLabelText("Nueva contraseña"), {
     target: { value: "new password test" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
   expect(await screen.findByText(/Tu contraseña se actualizó/)).toBeVisible();
+  expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
   expect(fetch).toHaveBeenCalledWith(
     "/api/v1/auth/password-reset/confirm",
     expect.objectContaining({
@@ -222,4 +232,76 @@ it("allows a Unicode email local part supported by the API", async () => {
       body: '{"email":"é@example.test"}',
     }),
   );
+});
+
+function invalidToken() {
+  return Response.json(
+    { error: { code: "INVALID_TOKEN", message: "Token no válido." } },
+    { status: 400 },
+  );
+}
+
+it("discards an invalid reset token and offers a new recovery link", async () => {
+  const fetch = vi.fn().mockResolvedValue(invalidToken());
+  const router = show("/reset-password", fetch, "expired");
+  fireEvent.change(await screen.findByLabelText("Nueva contraseña"), {
+    target: { value: "new password test" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+  expect(
+    await screen.findByRole("link", { name: "Enviar enlace" }),
+  ).toHaveAttribute("href", "/forgot-password");
+  expect(router.options.context.getToken()).toBeUndefined();
+  expect(
+    screen.queryByRole("button", { name: "Cambiar contraseña" }),
+  ).not.toBeInTheDocument();
+});
+
+it("offers verification resend after an invalid token when the session is valid", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(invalidToken())
+    .mockResolvedValueOnce(
+      Response.json({ userId: "test", expiresAt: "2026-12-18T00:00:00Z" }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 202 }));
+  const router = show("/verify-email", fetch, "expired");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Verificar correo" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Reenviar enlace de verificación",
+    }),
+  );
+  expect(await screen.findByText(/recibirás un enlace nuevo/)).toBeVisible();
+  expect(router.options.context.getToken()).toBeUndefined();
+  expect(fetch).toHaveBeenNthCalledWith(
+    2,
+    "/api/v1/auth/session",
+    expect.objectContaining({ method: "GET" }),
+  );
+  expect(fetch).toHaveBeenNthCalledWith(
+    3,
+    "/api/v1/auth/email-verification/resend",
+    expect.objectContaining({ method: "POST", body: "{}" }),
+  );
+});
+
+it("offers sign-in after an invalid verification token without a session", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(invalidToken())
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  show("/verify-email", fetch, "expired");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Verificar correo" }),
+  );
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(
+    screen.getByRole("link", { name: "Volver a iniciar sesión" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Reenviar enlace de verificación" }),
+  ).not.toBeInTheDocument();
 });

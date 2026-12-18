@@ -23,7 +23,8 @@ import type { Profile } from "./lib/api";
 import { errorMessage } from "./lib/errors";
 import { I18n, useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
-import { isUnauthenticated, profileKey, profileQuery } from "./lib/profile";
+import { isUnauthenticated, profileQuery } from "./lib/profile";
+import { clearSessionCache } from "./lib/session-cache";
 
 type Context = {
   queryClient: QueryClient;
@@ -98,7 +99,7 @@ const verify = createRoute({
       <AuthPage
         key="verify"
         mode="verify"
-        token={getToken()}
+        getToken={getToken}
         clearToken={clearToken}
       />
     );
@@ -114,7 +115,7 @@ const reset = createRoute({
       <AuthPage
         key="reset"
         mode="reset"
-        token={getToken()}
+        getToken={getToken}
         clearToken={clearToken}
       />
     );
@@ -129,7 +130,7 @@ const app = createRoute({
       return await queryClient.fetchQuery(profileQuery);
     } catch (error) {
       if (!isUnauthenticated(error)) throw error;
-      queryClient.removeQueries({ queryKey: profileKey });
+      await clearSessionCache(queryClient);
       throw redirect({ to: "/login", replace: true });
     }
   },
@@ -225,8 +226,7 @@ function ProfilePage() {
     setFailure(undefined);
     try {
       await postAuth("logout");
-      await queryClient.cancelQueries({ queryKey: profileKey });
-      queryClient.removeQueries({ queryKey: profileKey });
+      await clearSessionCache(queryClient);
       await navigate({ to: "/login", replace: true });
       router.clearCache();
     } catch (error) {

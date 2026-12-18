@@ -96,7 +96,7 @@ describe("email link tokens", () => {
       window.history.replaceState(
         { retained: true },
         "",
-        path + "?other=1#token=one%2Btwo",
+        path + "?other=1&token=query#token=one%2Btwo",
       );
       const initialLength = window.history.length;
       expect(takeLinkToken(window.location, window.history)).toBe("one+two");
@@ -115,7 +115,26 @@ describe("email link tokens", () => {
     );
     expect(takeLinkToken(window.location, window.history)).toBeUndefined();
     expect(window.location.hash).toBe("");
+    expect(window.location.search).toBe("");
     expect(takeLinkToken(window.location, window.history)).toBeUndefined();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("removes both token sources on other routes without consuming them", () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/login?token=query&next=app#token=fragment",
+    );
+    expect(takeLinkToken(window.location, window.history)).toBeUndefined();
+    expect(
+      window.location.pathname + window.location.search + window.location.hash,
+    ).toBe("/login?next=app");
+
+    window.history.replaceState(null, "", "/login?token=query#main-content");
+    expect(takeLinkToken(window.location, window.history)).toBeUndefined();
+    expect(window.location.search).toBe("");
+    expect(window.location.hash).toBe("#main-content");
     window.history.replaceState(null, "", "/");
   });
 });

@@ -56,7 +56,9 @@ task web:build     # genera apps/web/dist/
 Con la API de desarrollo escuchando en el puerto 8080, Vite reenvía
 `/api` a `http://127.0.0.1:8080` bajo el mismo origen. Abre
 `http://localhost:5173`, el origen de desarrollo esperado por la API.
-La SPA usa la cookie de sesión HttpOnly emitida por Go. Consulta los
+La SPA usa la cookie de sesión HttpOnly emitida por Go. Al cambiar de sesión,
+se cancelan las consultas en curso y se vacía toda la caché de TanStack Query
+para que no quede ningún dato del usuario anterior. Consulta los
 [tokens Soft Organic](packages/design-tokens/README.md) para la paleta y el movimiento.
 
 Las rutas de verificación y recuperación usan los enlaces con fragmento que

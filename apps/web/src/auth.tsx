@@ -4,15 +4,16 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Field } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { postAuth } from "./lib/api";
+import { hasSession, postAuth } from "./lib/api";
 import { errorMessage } from "./lib/errors";
 import { useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
-import { profileKey } from "./lib/profile";
+import { isUnauthenticated } from "./lib/profile";
+import { clearSessionCache } from "./lib/session-cache";
 
 export function Brand() {
   const { t } = useI18n();
@@ -135,11 +136,11 @@ function validateField(
 
 export function AuthPage({
   mode,
-  token,
+  getToken,
   clearToken,
 }: {
   mode: Mode;
-  token?: string;
+  getToken?: () => string | undefined;
   clearToken?: () => void;
 }) {
   const { t } = useI18n();
@@ -159,11 +160,12 @@ export function AuthPage({
     Partial<Record<FieldName, Message>>
   >({});
   const linkRequired = mode === "verify" || mode === "reset";
-  const missingLink = linkRequired && !token && !done;
+  const missingLink = linkRequired && !getToken?.() && !done;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || missingLink) return;
+    const token = getToken?.();
+    if (submitting.current || (linkRequired && !token)) return;
     const element = event.currentTarget;
     const payload: Record<string, string> = {};
     const errors: Partial<Record<FieldName, Message>> = {};
@@ -191,14 +193,15 @@ export function AuthPage({
       element.reset();
       clearToken?.();
       if (mode === "login" || mode === "reset") {
-        await queryClient.cancelQueries({ queryKey: profileKey });
-        queryClient.removeQueries({ queryKey: profileKey });
+        await clearSessionCache(queryClient);
         router.clearCache();
       }
       if (mode === "login") await navigate({ to: "/app", replace: true });
       else setDone(true);
     } catch (error) {
-      setFailure(errorMessage(error));
+      const message = errorMessage(error);
+      if (message === "invalidLink") clearToken?.();
+      setFailure(message);
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -260,10 +263,67 @@ export function AuthPage({
         ) : (
           <Link to="/login">{t.backLogin}</Link>
         )}
-        {mode === "reset" && (missingLink || failure === "invalidLink") && (
+        {mode === "reset" && missingLink && (
           <Link to="/forgot-password">{t.sendLink}</Link>
         )}
+        {mode === "verify" && failure === "invalidLink" && (
+          <VerificationResend />
+        )}
       </div>
+    </>
+  );
+}
+
+function VerificationResend() {
+  const { t } = useI18n();
+  const session = useQuery({
+    queryKey: ["session", "verification-resend"],
+    queryFn: ({ signal }) => hasSession(signal),
+    retry: false,
+    gcTime: 0,
+  });
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [failure, setFailure] = useState<Message>();
+
+  async function resend() {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      await postAuth("email-verification/resend", {});
+      setSent(true);
+    } catch (error) {
+      setFailure(errorMessage(error));
+      if (isUnauthenticated(error)) await session.refetch();
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {session.data && !sent && (
+        <Button variant="secondary" busy={busy} onClick={() => void resend()}>
+          {t.resendVerification}
+        </Button>
+      )}
+      {session.isError && (
+        <Button variant="secondary" onClick={() => void session.refetch()}>
+          {t.retry}
+        </Button>
+      )}
+      <Alert>
+        {failure
+          ? t[failure]
+          : session.isError
+            ? t[errorMessage(session.error)]
+            : undefined}
+      </Alert>
+      <Alert tone="success">{sent ? t.verificationResent : undefined}</Alert>
     </>
   );
 }
