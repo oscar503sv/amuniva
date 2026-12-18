@@ -265,15 +265,6 @@ a {
     box-shadow: none;
   }
 }
-.loading-card {
-  display: grid;
-  gap: var(--space-lg);
-  padding-block: var(--space-xl);
-  color: var(--color-muted);
-}
-.loading-card > :last-child {
-  inline-size: 65%;
-}
 @media (prefers-reduced-motion: no-preference) {
   .route-enter {
     animation: ui-enter var(--motion-normal) var(--motion-enter);
@@ -540,8 +531,7 @@ a {
 }
 @supports not (accent-color: auto) {
   .finance-checkbox input:checked {
-    outline: 2px solid var(--color-green);
-    outline-offset: 1px;
+    box-shadow: 0 0 0 1px var(--color-green);
   }
 }
 .account-group h2 .ui-icon,

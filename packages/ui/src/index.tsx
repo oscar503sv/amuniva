@@ -14,7 +14,24 @@ export function Spinner() {
 }
 
 export function Skeleton() {
-  return <div className="ui-skeleton" aria-hidden="true" />;
+  return (
+    <div className="ui-skeleton" aria-hidden="true" aria-busy="true" inert />
+  );
+}
+
+export function LoadingState({ label }: { label: string }) {
+  const status = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // Mount the live region before announcing pending work.
+    if (status.current) status.current.textContent = label;
+  }, [label]);
+  return (
+    <div className="ui-loading">
+      <p role="status" ref={status} />
+      <Skeleton />
+      <Skeleton />
+    </div>
+  );
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -140,7 +157,7 @@ export function Field({
         <input
           {...input}
           id={inputId}
-          aria-invalid={error ? true : input["aria-invalid"]}
+          aria-invalid={error ? true : (input["aria-invalid"] ?? false)}
           aria-describedby={
             [describedBy, hint && hintId, error && errorId]
               .filter(Boolean)
@@ -304,7 +321,7 @@ export function Dialog({
         if (!closeDisabled) onClose();
       }}
     >
-      <h2 id={titleId} tabIndex={-1} ref={heading}>
+      <h2 id={titleId} tabIndex={focusKey ? -1 : undefined} ref={heading}>
         {title}
       </h2>
       <div className="ui-dialog__body">{children}</div>

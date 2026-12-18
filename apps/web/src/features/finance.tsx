@@ -1,4 +1,4 @@
-import { Alert, Button, Dialog, Skeleton } from "@amuniva/ui";
+import { Alert, Button, Dialog, LoadingState } from "@amuniva/ui";
 import { useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
@@ -22,14 +22,7 @@ export function QueryState({
   query: { isPending: boolean; isError: boolean; refetch: () => unknown };
 }) {
   const { t } = useI18n();
-  if (query.isPending)
-    return (
-      <div role="status" className="loading-card">
-        {t.loading}
-        <Skeleton />
-        <Skeleton />
-      </div>
-    );
+  if (query.isPending) return <LoadingState label={t.loading} />;
   if (!query.isError) return null;
   return (
     <>

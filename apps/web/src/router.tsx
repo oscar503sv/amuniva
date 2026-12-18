@@ -25,7 +25,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Alert, AppShell, Button, Card, Icon, Skeleton } from "@amuniva/ui";
+import { Alert, AppShell, Button, Card, Icon, LoadingState } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage, Brand, LanguageControl, PublicLayout } from "./auth";
 import { MovementFormPage } from "./features/movement-form/MovementFormPage";
@@ -280,11 +280,7 @@ function ProfilePending() {
   const { t } = useI18n();
   return (
     <PublicLayout>
-      <div role="status" className="loading-card">
-        <p>{t.loading}</p>
-        <Skeleton />
-        <Skeleton />
-      </div>
+      <LoadingState label={t.loading} />
     </PublicLayout>
   );
 }

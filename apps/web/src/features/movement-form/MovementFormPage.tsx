@@ -2,7 +2,13 @@ import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, SegmentedControl, Skeleton } from "@amuniva/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  SegmentedControl,
+  LoadingState,
+} from "@amuniva/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { formatMoney } from "../../lib/format";
@@ -188,11 +194,7 @@ export function MovementFormPage({
   if (spaceQuery.isPending) {
     return (
       <MovementPageFrame>
-        <div role="status" className="loading-card">
-          <p>{t.loading}</p>
-          <Skeleton />
-          <Skeleton />
-        </div>
+        <LoadingState label={t.loading} />
       </MovementPageFrame>
     );
   }
@@ -240,12 +242,7 @@ function MovementFormLoader({
   const accountsQuery = useAccounts(space.id, "ACTIVE");
 
   if (accountsQuery.isPending) {
-    return (
-      <div role="status" className="loading-card">
-        <p>{t.loadingMovementData}</p>
-        <Skeleton />
-      </div>
-    );
+    return <LoadingState label={t.loadingMovementData} />;
   }
 
   if (accountsQuery.isError) {

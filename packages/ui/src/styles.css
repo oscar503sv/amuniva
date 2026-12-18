@@ -126,7 +126,6 @@
   background: var(--color-green);
   pointer-events: none;
   opacity: 0;
-  transition: opacity var(--motion-fast) var(--motion-state);
 }
 .ui-segmented__input {
   inline-size: 100%;
@@ -162,6 +161,7 @@
 @media (hover: hover) {
   .ui-segmented__input:enabled:hover + .ui-segmented__thumb {
     opacity: 1;
+    transition: opacity var(--motion-fast) var(--motion-state);
   }
 }
 @media (forced-colors: active) {
@@ -179,8 +179,7 @@
   min-inline-size: 0;
   text-align: start;
 }
-.ui-field label,
-.ui-label {
+.ui-field label {
   font-weight: 700;
   font-size: var(--font-caption);
 }
@@ -384,7 +383,16 @@
   border-inline-end-color: transparent;
   border-radius: 50%;
 }
-.ui-skeleton {
+.ui-loading {
+  display: grid;
+  gap: var(--space-lg);
+  padding-block: var(--space-xl);
+  color: var(--color-muted);
+}
+.ui-loading > :last-child {
+  inline-size: 65%;
+}
+.ui-skeleton[aria-busy="true"] {
   position: relative;
   overflow: hidden;
   block-size: 1rem;
@@ -392,7 +400,7 @@
   background: var(--color-divider);
 }
 @media (forced-colors: active) {
-  .ui-skeleton {
+  .ui-skeleton[aria-busy="true"] {
     forced-color-adjust: none;
     background: GrayText;
   }
@@ -493,7 +501,7 @@
   .ui-spinner {
     animation: ui-spin var(--motion-slow) linear 2;
   }
-  .ui-skeleton::after {
+  .ui-skeleton[aria-busy="true"]::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -506,10 +514,12 @@
     transform: translateX(-100%);
     animation: ui-shimmer var(--motion-slow) var(--motion-state) 2;
   }
+  /* Entry only. Closing releases focus and the top layer immediately. */
   .ui-dialog[open] {
-    transition:
-      opacity var(--motion-normal),
-      transform var(--motion-normal) var(--motion-enter);
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: var(--motion-normal);
+    transition-timing-function: var(--motion-enter);
+    transition-behavior: allow-discrete;
   }
 }
 @starting-style {

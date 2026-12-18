@@ -6,6 +6,7 @@ import {
   Dialog,
   EmptyState,
   Field,
+  LoadingState,
   PasswordField,
   SegmentedControl,
   Skeleton,
@@ -241,4 +242,25 @@ it("names modal dialogs and respects pending close guards for both close paths",
   expect(close).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
   expect(close).toHaveBeenCalledTimes(2);
+});
+
+it("announces loading outside the inert skeletons", () => {
+  const { container } = render(<LoadingState label="Cargando…" />);
+  const status = screen.getByRole("status");
+  expect(status).toHaveTextContent("Cargando…");
+  expect(status.closest("[aria-busy=true], [inert]")).toBeNull();
+  expect(
+    container.querySelectorAll("[aria-busy=true][aria-hidden=true][inert]"),
+  ).toHaveLength(2);
+});
+
+it("describes errors only while they apply", () => {
+  const { rerender } = render(
+    <Field label="Nombre" required error="Completa este campo" />,
+  );
+  const input = screen.getByLabelText("Nombre");
+  expect(input).toHaveAccessibleDescription("Completa este campo");
+  rerender(<Field label="Nombre" required />);
+  expect(input).toHaveAttribute("aria-invalid", "false");
+  expect(input).not.toHaveAttribute("aria-describedby");
 });
