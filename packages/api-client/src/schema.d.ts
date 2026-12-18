@@ -455,6 +455,36 @@ export interface paths {
         patch: operations["updateAccount"];
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Corregir el saldo inicial de una cuenta
+         * @description Solo para cuentas activas sin movimientos visibles. La clave pertenece
+         *     al actor y a esta operación; el hash incluye espacio, cuenta e importe
+         *     normalizado. Repetir la misma solicitud devuelve la cuenta actual sin
+         *     otra corrección. Otra solicitud con la misma clave devuelve 409
+         *     `IDEMPOTENCY_KEY_REUSED`. Una cuenta archivada, con movimientos o un
+         *     importe igual al vigente devuelve 409 `OPENING_BALANCE_NOT_EDITABLE`.
+         */
+        post: operations["correctAccountOpeningBalance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/accounts/{accountId}/archive": {
         parameters: {
             query?: never;
@@ -906,6 +936,8 @@ export interface components {
             includeInOverview: boolean;
             currency: string;
             balance: components["schemas"]["Money"];
+            /** @description La cuenta está activa y no tiene movimientos visibles. En ese caso, balance es el saldo inicial vigente. */
+            openingBalanceEditable: boolean;
             creditCard: components["schemas"]["CreditCard"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -922,6 +954,9 @@ export interface components {
             /** @default true */
             includeInOverview: boolean;
             creditCard?: components["schemas"]["CreditCardInput"];
+        };
+        CorrectOpeningBalanceRequest: {
+            openingBalance: components["schemas"]["MoneyInputNonNegative"];
         };
         /**
          * @description Al menos un campo; los omitidos conservan su valor. Los campos de
@@ -979,12 +1014,12 @@ export interface components {
          *     `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
          *     `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
          *     405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`; 413 `PAYLOAD_TOO_LARGE`; 422
          *     `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "BUDGET_PERIOD_EXISTS" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "BUDGET_PERIOD_EXISTS" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -1063,7 +1098,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE` o `BUDGET_PERIOD_EXISTS` según la operación. */
+        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE` o `BUDGET_PERIOD_EXISTS` según la operación. */
         Conflict: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
@@ -2127,6 +2162,70 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    correctAccountOpeningBalance: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan valores `null` y claves desconocidas o duplicadas. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectOpeningBalanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Cuenta actualizada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
