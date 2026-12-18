@@ -43,6 +43,9 @@ CREATE TABLE amuniva.obligations (
 );
 
 CREATE INDEX obligations_space_public_idx ON amuniva.obligations (space_id, public_id);
+CREATE INDEX obligations_category_idx ON amuniva.obligations (category_id) WHERE category_id IS NOT NULL;
+CREATE INDEX obligations_suggested_account_idx
+    ON amuniva.obligations (suggested_account_id) WHERE suggested_account_id IS NOT NULL;
 
 CREATE TABLE amuniva.obligation_occurrences (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
