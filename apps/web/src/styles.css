@@ -429,44 +429,6 @@ a {
   font-size: var(--font-caption);
   color: var(--color-muted);
 }
-.finance-dialog {
-  width: min(32rem, calc(100% - 2rem));
-  max-height: calc(100% - 2rem);
-  padding: var(--space-xl);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  color: var(--color-ink);
-  background: var(--color-surface);
-  box-shadow: var(--elevation-raised);
-  overflow-wrap: anywhere;
-}
-.finance-dialog::backdrop {
-  background: #233b3266;
-}
-.finance-dialog > .ui-button:last-child {
-  margin-block-start: var(--space-md);
-}
-.finance-dialog[open],
-.finance-list li {
-  animation: finance-enter var(--motion-normal) var(--motion-enter) both;
-}
-.finance-list li:nth-child(2) {
-  animation-delay: calc(var(--motion-fast) / 4);
-}
-.finance-list li:nth-child(3) {
-  animation-delay: calc(var(--motion-fast) / 2);
-}
-@keyframes finance-enter {
-  from {
-    opacity: 0;
-    transform: translateY(var(--motion-distance));
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .ui-shell__nav {
   gap: var(--space-xs);
 }
