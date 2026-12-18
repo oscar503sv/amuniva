@@ -44,6 +44,67 @@ export function Button({
   );
 }
 
+export type SegmentedOption<T extends string> = {
+  value: T;
+  label: string;
+  ariaLabel?: string;
+};
+
+export function SegmentedControl<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  value: T;
+  options: readonly SegmentedOption<T>[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+}) {
+  const name = useId();
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+  const segmentSize = 100 / options.length;
+  return (
+    <div
+      className={`ui-segmented${disabled ? " ui-segmented--disabled" : ""}`}
+      role="radiogroup"
+      aria-label={label}
+      aria-disabled={disabled || undefined}
+    >
+      <span
+        className="ui-segmented__thumb"
+        aria-hidden="true"
+        style={{
+          inlineSize: `calc(${segmentSize}% - 0.5rem)`,
+          insetInlineStart: `calc(${selectedIndex * segmentSize}% + 0.25rem)`,
+        }}
+      />
+      {options.map((option) => (
+        <label key={option.value} className="ui-segmented__option">
+          <input
+            className="ui-segmented__input"
+            type="radio"
+            name={name}
+            value={option.value}
+            checked={option.value === value}
+            disabled={disabled}
+            aria-label={option.ariaLabel ?? option.label}
+            onChange={() => onChange(option.value)}
+          />
+          <span className="ui-segmented__text" aria-hidden="true">
+            {option.label}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 export function Field({
   label,
   error,

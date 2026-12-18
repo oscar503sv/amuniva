@@ -51,6 +51,11 @@ a {
   outline-offset: 3px;
   animation: focus-in var(--motion-fast) var(--motion-enter);
 }
+:is(h1, h2, main)[tabindex="-1"]:focus,
+:is(h1, h2, main)[tabindex="-1"]:focus-visible {
+  outline: none;
+  animation: none;
+}
 
 .visually-hidden {
   position: absolute;
@@ -94,18 +99,6 @@ a {
   inline-size: 0.62rem;
   block-size: 0.57rem;
   transform: rotate(74deg);
-}
-
-.language {
-  min-block-size: 2.75rem;
-  max-inline-size: 100%;
-  padding-inline: var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  color: var(--color-ink);
-  background: var(--color-surface);
-  font-size: var(--font-caption);
-  font-weight: 700;
 }
 
 .public-layout {

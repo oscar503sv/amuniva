@@ -5,6 +5,7 @@ import {
   Card,
   Field,
   PasswordField,
+  SegmentedControl,
   Skeleton,
 } from "@amuniva/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -105,4 +106,40 @@ it("exposes landmarks, the skip target, and live alerts", () => {
     "aria-live",
     "assertive",
   );
+});
+
+it("renders a segmented radiogroup with native radio semantics", () => {
+  const onChange = vi.fn();
+  const options = [
+    { value: "es", label: "ES", ariaLabel: "Español" },
+    { value: "en", label: "EN", ariaLabel: "English" },
+  ] as const;
+  const { rerender } = render(
+    <SegmentedControl
+      label="Idioma"
+      value="es"
+      options={options}
+      onChange={onChange}
+    />,
+  );
+  const group = screen.getByRole("radiogroup", { name: "Idioma" });
+  expect(group).toBeVisible();
+  const spanish = screen.getByRole("radio", { name: "Español" });
+  const english = screen.getByRole("radio", { name: "English" });
+  expect(spanish).toBeChecked();
+  expect(english).not.toBeChecked();
+  fireEvent.click(english);
+  expect(onChange).toHaveBeenCalledWith("en");
+
+  rerender(
+    <SegmentedControl
+      label="Idioma"
+      value="en"
+      options={options}
+      onChange={onChange}
+      disabled
+    />,
+  );
+  expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Español" })).toBeDisabled();
 });

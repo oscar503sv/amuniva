@@ -11,6 +11,8 @@ const es = {
   language: "Idioma",
   spanish: "Español",
   english: "English",
+  spanishShort: "ES",
+  englishShort: "EN",
   tagline: "Tu dinero, tu camino.",
   intro:
     "Organiza tus finanzas personales y toma decisiones con claridad, a tu ritmo.",
@@ -100,6 +102,8 @@ const en: Record<keyof typeof es, string> = {
   language: "Language",
   spanish: "Español",
   english: "English",
+  spanishShort: "ES",
+  englishShort: "EN",
   tagline: "Your money, your way.",
   intro:
     "Organize your personal finances and make decisions with clarity, at your own pace.",

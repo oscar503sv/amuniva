@@ -5,7 +5,15 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Field, PasswordField } from "@amuniva/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  Field,
+  PasswordField,
+  SegmentedControl,
+} from "@amuniva/ui";
+import type { SegmentedOption } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { hasSession, postAuth } from "./lib/api";
@@ -34,19 +42,18 @@ export function LanguageControl({
   disabled?: boolean;
 }) {
   const { locale, setLocale, t } = useI18n();
+  const options: readonly SegmentedOption<Locale>[] = [
+    { value: "es", label: t.spanishShort, ariaLabel: t.spanish },
+    { value: "en", label: t.englishShort, ariaLabel: t.english },
+  ];
   return (
-    <select
-      className="language"
-      aria-label={t.language}
+    <SegmentedControl
+      label={t.language}
       value={locale}
+      options={options}
       disabled={disabled}
-      onChange={(event) =>
-        (onChange ?? setLocale)(event.target.value as Locale)
-      }
-    >
-      <option value="es">{t.spanish}</option>
-      <option value="en">{t.english}</option>
-    </select>
+      onChange={(next) => (onChange ?? setLocale)(next)}
+    />
   );
 }
 

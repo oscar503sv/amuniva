@@ -69,6 +69,14 @@ it("keeps a service error on the protected route and retries", async () => {
   expect(router.state.location.pathname).toBe("/app");
 });
 
+it("moves focus to the auth heading on navigation", async () => {
+  const fetch = vi.fn();
+  show("/login", fetch);
+  expect(
+    await screen.findByRole("heading", { name: "Iniciar sesión" }),
+  ).toHaveFocus();
+});
+
 it("applies the profile locale even after a guest language choice", async () => {
   const fetch = vi.fn().mockResolvedValue(
     Response.json({
@@ -77,10 +85,12 @@ it("applies the profile locale even after a guest language choice", async () => 
     }),
   );
   const router = show("/login", fetch);
-  fireEvent.change(await screen.findByRole("combobox", { name: "Idioma" }), {
-    target: { value: "en" },
-  });
+  expect(
+    await screen.findByRole("radiogroup", { name: "Idioma" }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
   expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
   expect(fetch).not.toHaveBeenCalled();
   await act(() => router.navigate({ to: "/app" }));
   expect(
@@ -99,7 +109,8 @@ it.each(["fr-FR", null])(
     expect(
       await screen.findByRole("heading", { name: "Mi espacio personal" }),
     ).toBeVisible();
-    expect(screen.getByRole("combobox", { name: "Idioma" })).toHaveValue("es");
+    expect(screen.getByRole("radio", { name: "Español" })).toBeChecked();
+    expect(screen.getByRole("radiogroup", { name: "Idioma" })).toBeVisible();
     expect(document.documentElement).toHaveAttribute("lang", "es");
   },
 );
@@ -116,8 +127,9 @@ it("updates the language optimistically and saves it to the profile query", asyn
         }),
     );
   const router = show("/app", fetch);
-  const selector = await screen.findByRole("combobox", { name: "Language" });
-  fireEvent.change(selector, { target: { value: "es" } });
+  await screen.findByRole("heading", { name: "My personal space" });
+  const selector = screen.getByRole("radio", { name: "Español" });
+  fireEvent.click(selector);
   await waitFor(() => expect(selector).toBeDisabled());
   expect(
     screen.getByRole("heading", { name: "Mi espacio personal" }),
@@ -137,7 +149,8 @@ it("updates the language optimistically and saves it to the profile query", asyn
     complete(Response.json({ ...profile, preferredLocale: "es" })),
   );
   await waitFor(() => expect(selector).toBeEnabled());
-  expect(screen.getByRole("combobox", { name: "Idioma" })).toHaveValue("es");
+  expect(screen.getByRole("radio", { name: "Español" })).toBeChecked();
+  expect(screen.getByRole("radiogroup", { name: "Idioma" })).toBeVisible();
   expect(router.options.context.queryClient.getQueryData(profileKey)).toEqual({
     ...profile,
     preferredLocale: "es",
@@ -150,14 +163,15 @@ it("rolls the language back and announces a polite error if the profile update f
     .mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   const router = show("/app", fetch);
-  fireEvent.change(await screen.findByRole("combobox", { name: "Language" }), {
-    target: { value: "es" },
-  });
+  await screen.findByRole("heading", { name: "My personal space" });
+  fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   const feedback = await screen.findByText(
     "We couldn’t save your language. Try again.",
   );
   expect(feedback.closest('[role="status"]')).toBeVisible();
-  expect(screen.getByRole("combobox", { name: "Language" })).toHaveValue("en");
+  expect(screen.getByRole("radio", { name: "Español" })).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
+  expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
   expect(document.documentElement).toHaveAttribute("lang", "en");
   expect(router.options.context.queryClient.getQueryData(profileKey)).toEqual(
     profile,
@@ -172,9 +186,8 @@ it("lets the global mutation handler clear the session after a profile PATCH ret
   const router = show("/app", fetch);
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
-  fireEvent.change(await screen.findByRole("combobox", { name: "Language" }), {
-    target: { value: "es" },
-  });
+  await screen.findByRole("heading", { name: "My personal space" });
+  fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
   ).toBeVisible();
@@ -671,9 +684,7 @@ it("shows friendly password guidance without byte jargon in both languages", asy
   expect(
     screen.getAllByRole("button", { name: "Mostrar contraseña" }),
   ).toHaveLength(2);
-  fireEvent.change(screen.getByRole("combobox", { name: "Idioma" }), {
-    target: { value: "en" },
-  });
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
   expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(
     "Use at least 12 characters. An easy-to-remember phrase works well.",
   );
