@@ -298,6 +298,8 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       onCancel={(event) => {
+        // React propagates cancel through nested dialogs, unlike the native event.
+        event.stopPropagation();
         event.preventDefault();
         if (!closeDisabled) onClose();
       }}
