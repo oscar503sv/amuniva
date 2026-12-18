@@ -146,7 +146,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 - El importe, la fecha efectiva, las cuentas y el tipo se corrigen con una reversión completa y un movimiento nuevo. Se bloquea toda edición de una reversión o de un original revertido para conservar el contexto que tenía al revertirse. Se bloquea también si la cuenta primaria o la contraparte está archivada. La reactivación explícita restablece la edición si el movimiento sigue vigente, en línea con ADR-030.
 - La edición revalida al titular del espacio personal y bloquea el movimiento con `FOR NO KEY UPDATE`, al igual que la reversión al insertar el vínculo. El estado de cuentas y categoría se valida bajo `FOR SHARE`. El PATCH aplica asignaciones parciales sin clave de idempotencia, versión ni `If-Match`. Una repetición con los mismos valores normalizados no crea una segunda auditoría. Si dos solicitudes cambian el mismo campo, prevalece la última en obtener el bloqueo.
 - Cada cambio efectivo deja un evento en la misma transacción. La acción identifica si cambió la categoría, la descripción o ambas. El evento guarda identificadores de actor, espacio, recurso y solicitud, sin valores anteriores o nuevos.
-- Regla futura de obligaciones y gastos compartidos (EP-08 / AMU-114). Se debe impedir revertir un movimiento vinculado a una obligación pagada o a un gasto compartido hasta que su flujo de corrección gestione el vínculo. El punto de extensión está en el comando de reversión, antes de generar el asiento inverso y dentro de la misma transacción. Las entidades de vínculo se introducirán en sus respectivas épicas.
+- Las obligaciones personales siguen ADR-036. La reversión desvincula el vencimiento pagado dentro de la misma transacción, antes de generar el asiento inverso. Para gastos compartidos (EP-08 / AMU-114) se mantiene la regla futura de bloquear la reversión hasta que el flujo de corrección pueda gestionar el vínculo.
 - La migración 00018 concede al runtime únicamente `UPDATE` sobre categoría y descripción. El Down restaura los triggers y el catálogo de acciones previos. Si ya hay eventos de edición, falla de forma atómica para conservarlos. En ese caso se corrige hacia adelante con otra migración.
 
 ## ADR-033 — Proxy TLS, mismo origen, CSP y despliegue con Coolify (AMU-110)
@@ -188,6 +188,17 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 - Se descartaron mutar el asiento original y archivar o recrear la cuenta porque perderían la trazabilidad del saldo o la continuidad del recurso. Se eligió una reversión enlazada en lugar de un ajuste por diferencia para identificar la apertura vigente y conservar la historia completa.
 - La reversión, la nueva apertura si corresponde, la auditoría con ambos importes y la referencia idempotente confirman juntas. Los importes se guardan en columnas restringidas a esa acción de auditoría y se excluyen de logs. El Down de 00021 se detiene de forma atómica si existen correcciones auditadas.
 
+## ADR-036 — Obligaciones recurrentes y vínculo con movimientos
+
+**Estado:** Aprobado 2026-12-18.
+
+- El titular activo de un espacio personal configura importe esperado, calendario, estado, categoría de gasto y cuenta sugerida opcionales. El intervalo de 1 a 12 cubre ciclos comunes como el trimestre y hasta 12 semanas, meses o años según la frecuencia. Este tope acota la configuración inicial. El periodo que contiene la fecha de inicio ancla la cadencia. La semana empieza el lunes. Las fechas inicial y final son inclusivas. El día mensual se ajusta al último del mes y el 29 de febrero anual pasa al 28 cuando corresponde.
+- Se materializa desde hoy hasta hoy + 90 días, ambos inclusive. El horizonte cubre aproximadamente un trimestre y supera el máximo de 30 días de antelación del futuro recordatorio. La fecha de hoy sale de la zona IANA del perfil. Tras elegirla, se opera con fechas civiles para evitar desplazamientos por horario de verano. Crear o editar materializa una obligación activa. Listar materializa las activas cuando el rango intersecta el horizonte. El historial muestra las fechas ya materializadas. Tras un periodo de inactividad superior al horizonte pueden faltar fechas pasadas. AMU-041 puede reutilizar la generación para extender el horizonte de forma proactiva.
+- La pausa suspende la generación y conserva los vencimientos existentes. El archivo es terminal y retira los pendientes posteriores a hoy. Un cambio de regla descarta solo los pendientes posteriores a hoy que quedan fuera de la nueva proyección. Una fecha pendiente que coincide conserva su ID y su importe individual ajustado. Cambiar el importe base actualiza los pendientes posteriores a hoy que conservan el valor de la obligación. Pagados y omitidos conservan su historial.
+- El alta, la materialización, los ajustes, la omisión y los vínculos con movimientos existentes operan sobre planificación. El pago directo crea un `EXPENSE` normal y lo vincula en una transacción con la clave idempotente y la auditoría. Los presupuestos cuentan ese gasto una vez. Un movimiento vigente de tipo `EXPENSE` o `CARD_PAYMENT` del mismo espacio y moneda puede pagar un solo vencimiento. El importe real se lee del movimiento.
+- Vincular y revertir bloquean el movimiento antes del vencimiento. La reversión toma primero los bloqueos compartidos de cuentas según el orden de movimientos y, antes de contabilizar, devuelve el vencimiento a `PENDING` y audita ambos identificadores. El pago directo bloquea el vencimiento antes de crear su movimiento nuevo. Desvincular conserva el movimiento y permite vincularlo de nuevo con otra clave. La regla futura de gastos compartidos de ADR-032 sigue vigente.
+- El Down de 00023 se usa en desarrollo y CI vacíos. La presencia de obligaciones o sus eventos de auditoría impide el Down atómicamente. En despliegues con datos se conserva el esquema y se corrige hacia adelante. Si hay que revertir el código, se debe conservar el paso que reabre vencimientos antes de permitir reversiones de movimientos.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -227,6 +238,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 033 | Proxy Caddy con SPA y API en el mismo origen, CSP restrictiva, HSTS, IP de cliente desde proxies de confianza y despliegue con Coolify; staging aprobado 2026-12-18 | Aprobado 2026-12-18 para la parte local y staging; Propuesto para validación en Coolify real |
 | 034 | Presupuestos mensuales, asignaciones por categoría y gasto neto del mes del original | Aprobado 2026-12-18 por el usuario |
 | 035 | Corrección auditada del saldo inicial de cuentas activas sin movimientos | Aprobado 2026-12-18 |
+| 036 | Obligaciones recurrentes y vínculo con movimientos | Aprobado 2026-12-18 |
 
 ## Herramientas Go (fijadas en DB-01)
 

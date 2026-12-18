@@ -193,7 +193,8 @@ El hogar guarda solo `shared_expenses`, asignaciones, pagos y liquidaciones. Su 
 - Semántica de gasto compartido pagado parcialmente sin vinculación bancaria.
 - Cambios de reglas tras reembolsos o salida de miembros.
 - Reembolsos parcialmente confirmados / disputados y resolución del historial.
-- Obligaciones y gastos compartidos (EP-08 / AMU-114): al incorporar estos vínculos, bloquear la reversión de un movimiento vinculado a una obligación pagada o a un gasto compartido hasta que exista un flujo de corrección coordinado (ADR-032).
+- Al revertir un gasto o pago de tarjeta vinculado a un vencimiento personal, se desvincula el movimiento y el vencimiento vuelve a `PENDING`. El cambio, su auditoría y el asiento inverso confirman juntos (ADR-036).
+- Gastos compartidos (EP-08 / AMU-114): al incorporar el vínculo, bloquear la reversión hasta que exista un flujo de corrección coordinado (ADR-032).
 
 
 ### Archivo de cuentas financieras
@@ -205,3 +206,9 @@ El archivo cambia el estado de la cuenta financiera y su cuenta contable en una 
 El resumen es una lectura derivada de `financial_transactions` y las asignaciones. Toma los `EXPENSE` del espacio con fecha efectiva desde el primer día civil del mes hasta el primer día del mes siguiente, exclusivo. Una reversión completa excluye su gasto original en ese mismo mes. La categoría vigente atribuye el gasto incluso si se archivó después de asignarla. Compras con tarjeta cuentan en la fecha de compra. Aperturas, ingresos, transferencias y pagos de tarjeta quedan fuera.
 
 Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQL suma por categoría en `numeric` y verifica el rango al convertir a `bigint`. Go comprueba las sumas entre categorías en `int64`. El disponible del tope mensual incluye el gasto sin asignación. Este cálculo solo lee movimientos y deja la contabilización en las rutas del libro mayor.
+
+## Obligaciones recurrentes (ADR-036)
+
+Los importes esperados y los vencimientos son datos de planificación. Generar, omitir o ajustar un vencimiento conserva intactos movimientos, asientos, partidas y saldos. Vincular un movimiento vigente reutiliza su importe real. Desvincular conserva el movimiento.
+
+El pago directo registra un único gasto por la fachada normal del libro mayor y vincula su movimiento al vencimiento en la misma transacción. Los presupuestos atribuyen el gasto a su fecha efectiva y a su categoría vigente. Un fallo de contabilización revierte los cambios de planificación y la reserva de idempotencia.
