@@ -127,7 +127,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 
 ## ADR-031 — Sandbox local de correo con Mailpit
 
-**Estado:** Propuesto (2026-12-17).
+**Estado:** Aprobado (2026-12-18, por el usuario; propuesto 2026-12-17).
 
 - **Problema:** inspeccionar los correos transaccionales en desarrollo (verificación de email, restablecimiento de contraseña) sin escribir tokens en los logs, prohibido por `AGENTS.md`.
 - **Driver SMTP de sandbox:** `EMAIL_DRIVER=smtp` en el worker, implementado solo con la librería estándar (`net/smtp`, `mime`, `mime/multipart`, `mime/quotedprintable`), sin dependencias nuevas y sin AUTH ni TLS. Envía `multipart/alternative` (texto y HTML) con las plantillas existentes, `EMAIL_FROM`, `Message-ID` y respeta la interfaz `email.Sender` y la clave de idempotencia del outbox.
@@ -172,7 +172,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 028 | Autorización tipada (`AuthorizedSpace`) y límites de módulos impuestos por el compilador como refuerzo de ADR-025 (sin RLS); `depguard` cubre lo que el compilador no puede y checkpoint de RLS antes de la beta pública | Aprobado 2026-12-08 |
 | 029 | Correo transaccional con Resend, idempotencia por evento y salida de red exclusiva del worker | Aprobado |
 | 030 | Ciclo de vida de cuentas financieras personales | Aprobado |
-| 031 | Sandbox local de correo con Mailpit y driver SMTP fail-closed solo en desarrollo | Propuesto 2026-12-17 |
+| 031 | Sandbox local de correo con Mailpit y driver SMTP fail-closed solo en desarrollo | Aprobado 2026-12-18 |
 
 ## Herramientas Go (fijadas en DB-01)
 
