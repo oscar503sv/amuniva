@@ -114,6 +114,8 @@ Se bloquea la membresía de titular activa y se confirma en una sola transacció
 
 Los triggers de inserción registran en ambas cuentas el identificador `xid8` de la transacción principal. La apertura exige que ambas marcas correspondan a la transacción actual. Los savepoints comparten esa marca y las ediciones posteriores la conservan. Las cuentas anteriores a la migración carecen de marca y quedan fuera de esta ruta de apertura.
 
+Las tarjetas de crédito guardan el día de corte y el día de pago entre 1 y 31. Si el mes no tiene ese día, cualquier fecha calculada para el ciclo o vencimiento usa el último día del mes; el número guardado no se altera.
+
 ### Corrección del saldo inicial (AMUNI-135)
 
 `correct_financial_account_opening` revalida la membresía de titular activa y toma `FOR NO KEY UPDATE` sobre la cuenta financiera bajo `READ COMMITTED`. Las fachadas de alta y reversión de movimientos toman `FOR SHARE` en esa misma fila antes de contabilizar. Tras obtener el bloqueo, la fachada consulta el historial visible en ambos roles de la cuenta. Rechaza con `AM118` las cuentas archivadas, con cualquier movimiento, con más de una apertura vigente o cuyo importe vigente coincide con el solicitado.

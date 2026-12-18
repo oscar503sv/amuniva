@@ -2278,13 +2278,13 @@ components:
           oneOf:
             - type: integer
               minimum: 1
-              maximum: 28
+              maximum: 31
             - type: 'null'
         paymentDueDay:
           oneOf:
             - type: integer
               minimum: 1
-              maximum: 28
+              maximum: 31
             - type: 'null'
     CreditCardInput:
       type: object
@@ -2296,11 +2296,11 @@ components:
         statementDay:
           type: integer
           minimum: 1
-          maximum: 28
+          maximum: 31
         paymentDueDay:
           type: integer
           minimum: 1
-          maximum: 28
+          maximum: 31
     Account:
       type: object
       additionalProperties: false
@@ -2408,13 +2408,13 @@ components:
           oneOf:
             - type: integer
               minimum: 1
-              maximum: 28
+              maximum: 31
             - type: 'null'
         dueDay:
           oneOf:
             - type: integer
               minimum: 1
-              maximum: 28
+              maximum: 31
             - type: 'null'
     MovementPatch:
       type: object

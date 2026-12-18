@@ -199,8 +199,11 @@ func validateAccount(input CreateAccount, currency string, exponent int) (reposi
 		return repository.AccountInsert{}, ValidationError("creditCard")
 	}
 	card := input.CreditCard
-	if !validCardDay(card.StatementDay) || !validCardDay(card.PaymentDueDay) {
-		return repository.AccountInsert{}, ValidationError("creditCard")
+	if !validCardDay(card.StatementDay) {
+		return repository.AccountInsert{}, ValidationError("creditCard.statementDay")
+	}
+	if !validCardDay(card.PaymentDueDay) {
+		return repository.AccountInsert{}, ValidationError("creditCard.paymentDueDay")
 	}
 	account.Statement, account.Due = card.StatementDay, card.PaymentDueDay
 	if card.Limit != nil {
@@ -213,7 +216,7 @@ func validateAccount(input CreateAccount, currency string, exponent int) (reposi
 	return account, nil
 }
 
-func validCardDay(day *int16) bool { return day == nil || (*day >= 1 && *day <= 28) }
+func validCardDay(day *int16) bool { return day == nil || (*day >= 1 && *day <= 31) }
 
 func ValidIdempotencyKey(key string) bool { return idempotency.ValidKey(key) }
 

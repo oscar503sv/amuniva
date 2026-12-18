@@ -902,3 +902,87 @@ it("dismisses only the movement editor on Escape and returns to its opener", asy
   ).toBeVisible();
   expect(edit).toHaveFocus();
 });
+
+it("accepts credit card days up to 31 and explains the month-end rule", async () => {
+  post.mockResolvedValueOnce(
+    success({
+      ...account,
+      id: "card",
+      name: "Card",
+      type: "CREDIT_CARD",
+      class: "LIABILITY",
+      creditCard: { limit: null, statementDay: 30, paymentDueDay: 31 },
+    }) as Awaited<ReturnType<typeof post>>,
+  );
+  show("/app/accounts");
+  fireEvent.click(await screen.findByRole("button", { name: "Create account" }));
+  const editor = within(
+    screen.getByRole("dialog", { name: "Create account" }),
+  );
+  fireEvent.change(editor.getByLabelText("Name"), {
+    target: { value: "Card" },
+  });
+  fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
+    target: { value: "0" },
+  });
+  fireEvent.change(editor.getByLabelText("Account type"), {
+    target: { value: "CREDIT_CARD" },
+  });
+  const statement = editor.getByLabelText("Statement day");
+  const due = editor.getByLabelText("Payment due day");
+  const help = "If the month is shorter, the last day of the month is used.";
+  expect(statement).toHaveAttribute("inputmode", "numeric");
+  expect(due).toHaveAttribute("inputmode", "numeric");
+  expect(statement).toHaveAccessibleDescription(help);
+  expect(due).toHaveAccessibleDescription(help);
+  fireEvent.change(statement, { target: { value: "30" } });
+  fireEvent.change(due, { target: { value: "31" } });
+  fireEvent.click(editor.getByRole("button", { name: "Create account" }));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(post).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/accounts",
+    expect.objectContaining({
+      body: expect.objectContaining({
+        creditCard: { statementDay: 30, paymentDueDay: 31 },
+      }),
+    }),
+  );
+});
+
+it.each(["Statement day", "Payment due day"])(
+  "shows a clear field error for an invalid %s",
+  async (label) => {
+    show("/app/accounts");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create account" }),
+    );
+    const editor = within(
+      screen.getByRole("dialog", { name: "Create account" }),
+    );
+    fireEvent.change(editor.getByLabelText("Name"), {
+      target: { value: "Card" },
+    });
+    fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
+      target: { value: "0" },
+    });
+    fireEvent.change(editor.getByLabelText("Account type"), {
+      target: { value: "CREDIT_CARD" },
+    });
+    const input = editor.getByLabelText(label);
+    fireEvent.change(input, { target: { value: "32" } });
+    fireEvent.click(editor.getByRole("button", { name: "Create account" }));
+    expect(post).not.toHaveBeenCalled();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    const error = await editor.findByText("Enter a day between 1 and 31.");
+    expect(error).toBeVisible();
+    expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(
+      error.id,
+    );
+    expect(input).toHaveAccessibleDescription(
+      `If the month is shorter, the last day of the month is used. Enter a day between 1 and 31.`,
+    );
+    expect(
+      editor.queryByText("Check the fields and try again."),
+    ).not.toBeInTheDocument();
+  },
+);

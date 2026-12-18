@@ -26,6 +26,9 @@ export const accountMessages = {
     available: "Crédito disponible",
     statementDay: "Día de corte",
     dueDay: "Día de pago",
+    cardDayInvalid: "Ingresa un día entre 1 y 31.",
+    cardDayHelp:
+      "Si el mes tiene menos días, se usa el último día del mes.",
     includeOverview: "Incluir en el resumen",
     archive: "Archivar cuenta",
     reactivate: "Reactivar cuenta",
@@ -73,6 +76,8 @@ export const accountMessages = {
     available: "Available credit",
     statementDay: "Statement day",
     dueDay: "Payment due day",
+    cardDayInvalid: "Enter a day between 1 and 31.",
+    cardDayHelp: "If the month is shorter, the last day of the month is used.",
     includeOverview: "Include in overview",
     archive: "Archive account",
     reactivate: "Reactivate account",

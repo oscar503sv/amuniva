@@ -317,7 +317,7 @@ func TestFinancialAccounts(t *testing.T) {
 		for _, body := range []string{
 			"", `{}`, `null`, `{"name":""}`, `{"name":" "}`, fmt.Sprintf(`{"name":%q}`, strings.Repeat("a", 61)),
 			`{"name":null}`, `{"includeInOverview":null}`, `{"name":"one","name":"two"}`,
-			`{"statementDay":0}`, `{"dueDay":29}`, `{"dueDay":1.5}`, `{"creditLimit":1}`,
+			`{"statementDay":0}`, `{"statementDay":32}`, `{"dueDay":32}`, `{"dueDay":1.5}`, `{"creditLimit":1}`,
 			`{"creditLimit":"-1"}`, `{"creditLimit":"9223372036854775808"}`, `{"creditLimit":"1000000000000.01"}`,
 			`{"type":"BANK"}`, `{"kind":"BANK"}`, `{"currency":"USD"}`, `{"status":"ACTIVE"}`,
 		} {
@@ -419,6 +419,54 @@ func TestFinancialAccounts(t *testing.T) {
 		}
 		if updates != 2 || archives != 1 || reactivations != 1 {
 			t.Fatalf("unexpected account audit counts: %d %d %d", updates, archives, reactivations)
+		}
+	})
+
+	t.Run("card days", func(t *testing.T) {
+		var cardID string
+		for _, day := range []int16{29, 30, 31} {
+			body := fmt.Sprintf(`{"name":"Card %d","type":"CREDIT_CARD","openingBalance":"0","creditCard":{"statementDay":%d,"paymentDueDay":%d}}`, day, day, day)
+			created := decode(send("POST", path(spaceA), tokenA, fmt.Sprintf("card-day-%d", day), body, origin), spaceA)
+			if created.CreditCard == nil || created.CreditCard.StatementDay == nil || *created.CreditCard.StatementDay != day ||
+				created.CreditCard.PaymentDueDay == nil || *created.CreditCard.PaymentDueDay != day {
+				t.Fatalf("card day %d was not preserved", day)
+			}
+			if day == 29 {
+				cardID = created.ID
+			}
+		}
+		for _, day := range []int16{29, 30, 31} {
+			w := send("PATCH", path(spaceA)+"/"+cardID, tokenA, "", fmt.Sprintf(`{"statementDay":%d,"dueDay":%d}`, day, day), origin)
+			check(w, 200, "")
+			var updated ledger.Account
+			if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil || updated.CreditCard == nil ||
+				updated.CreditCard.StatementDay == nil || *updated.CreditCard.StatementDay != day ||
+				updated.CreditCard.PaymentDueDay == nil || *updated.CreditCard.PaymentDueDay != day {
+				t.Fatalf("card day %d was not updated: %v", day, err)
+			}
+		}
+		for _, day := range []int{0, 32, -1} {
+			for _, field := range []struct{ name, detail string }{
+				{"statementDay", "creditCard.statementDay"},
+				{"paymentDueDay", "creditCard.paymentDueDay"},
+			} {
+				body := fmt.Sprintf(`{"name":"Bad card","type":"CREDIT_CARD","openingBalance":"0","creditCard":{"%s":%d}}`, field.name, day)
+				w := send("POST", path(spaceA), tokenA, fmt.Sprintf("invalid-card-%s-%d", field.name, day), body, origin)
+				check(w, 400, "VALIDATION_FAILED")
+				if !strings.Contains(w.Body.String(), fmt.Sprintf(`"fields":[%q]`, field.detail)) {
+					t.Fatalf("missing field detail for create %s=%d: %s", field.name, day, w.Body)
+				}
+			}
+			for _, field := range []struct{ name, detail string }{
+				{"statementDay", "statementDay"},
+				{"dueDay", "dueDay"},
+			} {
+				w := send("PATCH", path(spaceA)+"/"+cardID, tokenA, "", fmt.Sprintf(`{"%s":%d}`, field.name, day), origin)
+				check(w, 400, "VALIDATION_FAILED")
+				if !strings.Contains(w.Body.String(), fmt.Sprintf(`"fields":[%q]`, field.detail)) {
+					t.Fatalf("missing field detail for patch %s=%d: %s", field.name, day, w.Body)
+				}
+			}
 		}
 	})
 
