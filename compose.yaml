@@ -85,10 +85,12 @@ services:
     tmpfs:
       - /tmp:mode=1777
     environment:
+      APP_ENV: "${APP_ENV:-production}"
       WEB_BASE_URL: "${WEB_BASE_URL:-}"
       EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
       EMAIL_DRIVER: "${EMAIL_DRIVER:-log}"
       EMAIL_FROM: "${EMAIL_FROM:-}"
+      SMTP_ADDR: "${SMTP_ADDR:-}"
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
       DB_WORKER_URL: "postgres://app_worker@postgres:5432/amuniva?sslmode=disable"
       DB_WORKER_PASSWORD_FILE: /run/secrets/app_worker_password
@@ -109,6 +111,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 6
+
+  # Sandbox local de correo (task dev:mail:up / dev:mail:down). Solo perfil dev:
+  # no arranca por defecto ni se publica fuera de loopback. Sin persistencia.
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    profiles: ["dev"]
+    restart: "no"
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    tmpfs:
+      - /tmp:mode=1777
+    environment:
+      MP_MAX_MESSAGES: "500"
+    networks:
+      - amuniva
+      - host_access
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}:8025"
 
   # Job de una sola ejecución. Su código de salida indica éxito o fallo.
   migrate:

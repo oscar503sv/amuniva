@@ -41,8 +41,14 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	var sender email.Sender = email.LogSender{Logger: logger}
-	if cfg.email.Driver == "resend" {
+	switch cfg.email.Driver {
+	case "resend":
 		sender, err = resend.New(cfg.email.From, cfg.email.APIKey)
+		if err != nil {
+			return err
+		}
+	case "smtp":
+		sender, err = email.NewSMTPSender(cfg.email.SMTPAddr, cfg.email.From, logger)
 		if err != nil {
 			return err
 		}

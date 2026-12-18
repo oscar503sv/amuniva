@@ -143,3 +143,35 @@ func TestResetEmailExpiryAndPermanentRejection(t *testing.T) {
 		t.Fatal("expired token should acknowledge without attempting another send")
 	}
 }
+
+func TestEmailSMTPPermanentFailureDroppedFirstAttempt(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &tokenStoreFixture{sends: true, expiresAt: now.Add(30 * time.Minute)}
+	sender := &tokenSenderFixture{
+		err: fmt.Errorf("%w: private smtp details", email.ErrSMTPPermanent),
+	}
+	var logs bytes.Buffer
+	event := tokenEmailEvent("identity.password_reset.requested")
+	handler := tokenEmailHandler{
+		store: store, sender: sender, origin: "https://amuniva.example.test",
+		logger: slog.New(slog.NewJSONHandler(&logs, nil)), purpose: "PASSWORD_RESET",
+		now: func() time.Time { return now },
+	}
+	if err := handler.Handle(t.Context(), event); err != nil {
+		t.Fatal("permanent SMTP rejection should acknowledge the event on first attempt")
+	}
+	if len(sender.messages) != 1 || len(sender.keys) != 1 || sender.keys[0] != event.EventID {
+		t.Fatal("permanent SMTP rejection should attempt delivery exactly once")
+	}
+	output := logs.String()
+	for _, want := range []string{`"level":"WARN"`, `"reason":"send_permanent"`, event.EventID, event.Type} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing permanent SMTP rejection log field %s", want)
+		}
+	}
+	for _, private := range []string{"private smtp details", "person@example.test", "#token=", event.AggregateID} {
+		if strings.Contains(output, private) {
+			t.Fatal("permanent SMTP rejection log revealed private details")
+		}
+	}
+}

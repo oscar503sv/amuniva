@@ -23,8 +23,8 @@ const (
 )
 
 var (
-	ErrRetryable = errors.New("retryable resend error")
-	ErrPermanent = errors.New("permanent resend error")
+	ErrRetryable = fmt.Errorf("retryable resend error: %w", email.ErrRetryable)
+	ErrPermanent = fmt.Errorf("permanent resend error: %w", email.ErrPermanent)
 	ErrTimeout   = errors.New("resend transport timed out")
 	ErrNetwork   = errors.New("resend network error")
 )

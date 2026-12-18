@@ -105,7 +105,8 @@ func TestEmailConfig(t *testing.T) {
 		name, driver, from, file, contents, wantError string
 	}{
 		{name: "default log ignores file", file: "/missing/resend-key"},
-		{name: "invalid driver", driver: "smtp", wantError: "EMAIL_DRIVER"},
+		{name: "invalid driver", driver: "sendgrid", wantError: "EMAIL_DRIVER"},
+		{name: "smtp outside development", driver: "smtp", wantError: "APP_ENV"},
 		{name: "invalid sender", driver: "resend", from: "invalid", file: path, contents: key, wantError: "EMAIL_FROM"},
 		{name: "missing path", driver: "resend", wantError: "RESEND_API_KEY_FILE"},
 		{name: "missing file", driver: "resend", file: "/missing/resend-key", wantError: "RESEND_API_KEY_FILE"},
@@ -144,6 +145,28 @@ func TestEmailConfig(t *testing.T) {
 				t.Fatal("unexpected default email configuration")
 			}
 		})
+	}
+}
+
+func TestWorkerSMTPConfig(t *testing.T) {
+	values := map[string]string{
+		"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva",
+		"EMAIL_DRIVER":  "smtp",
+		"EMAIL_FROM":    "Amuniva <no-reply@mail.amuniva.com>",
+		"APP_ENV":       "development",
+		"SMTP_ADDR":     "mailpit:1025",
+	}
+	cfg, err := loadConfig(workerTestEnv(t, values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.email.Driver != "smtp" || cfg.email.SMTPAddr != "mailpit:1025" ||
+		cfg.email.From != "Amuniva <no-reply@mail.amuniva.com>" {
+		t.Fatal("unexpected SMTP email configuration")
+	}
+	values["APP_ENV"] = "production"
+	if _, err := loadConfig(workerTestEnv(t, values)); err == nil || !strings.Contains(err.Error(), "APP_ENV") {
+		t.Fatal("expected SMTP to require development configuration")
 	}
 }
 

@@ -85,6 +85,16 @@ tasks:
     cmds:
       - infrastructure/scripts/init-env.sh
 
+  dev:mail:up:
+    desc: Levanta Mailpit (perfil dev) con la UI solo en loopback y SMTP en la red interna
+    cmds:
+      - docker compose --profile dev up -d --wait --wait-timeout 30 mailpit
+
+  dev:mail:down:
+    desc: Detiene y retira el contenedor Mailpit sin persistencia (perfil dev)
+    cmds:
+      - docker compose --profile dev rm -sf mailpit
+
   app:build:
     desc: Compila las imágenes de la API, el worker y el job de migración
     cmds:

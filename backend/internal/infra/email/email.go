@@ -62,6 +62,19 @@ type Message struct {
 // ErrInvalidSubject identifies a subject with control characters or an invalid length.
 var ErrInvalidSubject = errors.New("email subject must contain 1 to 200 characters and no ASCII control characters")
 
+var (
+	// ErrPermanent identifies a delivery failure that retrying will not fix.
+	ErrPermanent = errors.New("permanent email delivery error")
+	// ErrRetryable identifies a delivery failure that may succeed on retry.
+	ErrRetryable = errors.New("retryable email delivery error")
+)
+
+// IsPermanent reports whether err is a non-retryable delivery failure from any adapter.
+func IsPermanent(err error) bool { return errors.Is(err, ErrPermanent) }
+
+// IsRetryable reports whether err is a retryable delivery failure from any adapter.
+func IsRetryable(err error) bool { return errors.Is(err, ErrRetryable) }
+
 // ValidateSubject checks a subject rendered from a template or supplied directly.
 func ValidateSubject(subject string) error {
 	if len(subject) == 0 || utf8.RuneCountInString(subject) > 200 || HasHeaderControl(subject) {
