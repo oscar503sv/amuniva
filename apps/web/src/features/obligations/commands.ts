@@ -1,0 +1,180 @@
+import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
+import type { ApiSchemas } from "@amuniva/api-client";
+import type { QueryClient } from "@tanstack/react-query";
+import type { Message } from "../../lib/messages";
+import {
+  obligationPath,
+  obligationsPath,
+  occurrencePath,
+} from "../../lib/queries/obligations";
+
+export type CreateObligationRequest = ApiSchemas["CreateObligationRequest"];
+export type UpdateObligationRequest = ApiSchemas["UpdateObligationRequest"];
+export type ObligationResponse = ApiSchemas["Obligation"];
+
+export async function createObligation(
+  spaceId: string,
+  body: CreateObligationRequest,
+  key: string,
+): Promise<ObligationResponse> {
+  return unwrap(
+    await apiClient.POST(obligationsPath, {
+      params: {
+        path: { spaceId },
+        header: { "Idempotency-Key": key },
+      },
+      body,
+    }),
+  );
+}
+
+export async function updateObligation(
+  spaceId: string,
+  obligationId: string,
+  body: UpdateObligationRequest,
+): Promise<void> {
+  await unwrap(
+    await apiClient.PATCH(obligationPath, {
+      params: { path: { spaceId, obligationId } },
+      body,
+    }),
+  );
+}
+
+export async function archiveObligation(
+  spaceId: string,
+  obligationId: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.DELETE(obligationPath, {
+      params: { path: { spaceId, obligationId } },
+    }),
+  );
+}
+
+export async function adjustOccurrence(
+  spaceId: string,
+  occurrenceId: string,
+  expectedAmount: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.PATCH(occurrencePath, {
+      params: { path: { spaceId, occurrenceId } },
+      body: { expectedAmount },
+    }),
+  );
+}
+
+export async function payOccurrence(
+  spaceId: string,
+  occurrenceId: string,
+  body: ApiSchemas["PayOccurrenceRequest"],
+  key: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.POST(
+      "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/pay",
+      {
+        params: {
+          path: { spaceId, occurrenceId },
+          header: { "Idempotency-Key": key },
+        },
+        body,
+      },
+    ),
+  );
+}
+
+export async function linkOccurrence(
+  spaceId: string,
+  occurrenceId: string,
+  transactionId: string,
+  key: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.POST(
+      "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/link",
+      {
+        params: {
+          path: { spaceId, occurrenceId },
+          header: { "Idempotency-Key": key },
+        },
+        body: { transactionId },
+      },
+    ),
+  );
+}
+
+export async function unlinkOccurrence(
+  spaceId: string,
+  occurrenceId: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.DELETE(
+      "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/link",
+      {
+        params: { path: { spaceId, occurrenceId } },
+      },
+    ),
+  );
+}
+
+export async function skipOccurrence(
+  spaceId: string,
+  occurrenceId: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.POST(
+      "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip",
+      {
+        params: { path: { spaceId, occurrenceId } },
+      },
+    ),
+  );
+}
+
+export async function unskipOccurrence(
+  spaceId: string,
+  occurrenceId: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.DELETE(
+      "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip",
+      {
+        params: { path: { spaceId, occurrenceId } },
+      },
+    ),
+  );
+}
+
+export function invalidateObligationFinance(
+  queryClient: QueryClient,
+  spaceId: string,
+) {
+  return queryClient.invalidateQueries({ queryKey: ["finance", spaceId] });
+}
+
+export function isObligationStateConflict(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 409 &&
+    (error.code as string) === "OBLIGATION_STATE_CONFLICT"
+  );
+}
+
+export function obligationError(error: unknown): Message {
+  if (!(error instanceof ApiError)) return "paymentsActionError";
+  if (error.status === 404) return "paymentsNotFound";
+  if (error.status === 409) {
+    if (error.code === "IDEMPOTENCY_KEY_REUSED") return "paymentsKeyConflict";
+    if (error.code === "ALREADY_REVERSED") return "paymentsAlreadyReversed";
+    if ((error.code as string) === "OBLIGATION_STATE_CONFLICT")
+      return "paymentsStateConflict";
+    return "paymentsStateConflict";
+  }
+  if (error.status === 422 || error.code === "INSUFFICIENT_CASH")
+    return "paymentsInsufficientCash";
+  if (error.status === 429) return "rateLimited";
+  if (error.status === 400) return "invalidInput";
+  return "paymentsActionError";
+}
