@@ -215,7 +215,7 @@ está definida, de modo que un despliegue sin configuración explícita no puede
 habilitar el sandbox. El log del envío mantiene solo tipo de correo, idioma y
 clave de idempotencia.
 
-## Proxy local y runbook VPS pendiente (AMU-110, ADR-032)
+## Proxy local y runbook VPS pendiente (AMU-110, ADR-033)
 
 **Estado:** implementada solo la parte local. El despliegue al VPS, el DNS de
 `amuniva.com`, ACME real, la verificación externa con `testssl.sh` y el entorno
@@ -246,11 +246,31 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   `WEB_BASE_URL=http://localhost:8448` y
   `API_ALLOWED_ORIGIN=http://localhost:8448` en `.env`; el navegador en el mismo
   origen pasa la comprobación CSRF por `Sec-Fetch-Site: same-origin`.
+- **IP del cliente (H-1):** la red interna `amuniva` usa `172.30.110.0/24`,
+  `proxy` tiene la IP estática `172.30.110.10` y Compose pasa a la API
+  `API_TRUSTED_PROXY_CIDRS=172.30.110.10/32` (solo esa /32, nunca toda la
+  subred que comparten worker, PostgreSQL y Mailpit). El proxy llama a la API
+  mediante el alias `api-internal`, registrado solo en `amuniva`, para que la
+  conexión salga desde `172.30.110.10` y no por `host_access`. La API solo usa
+  `X-Forwarded-For` si el peer directo está en una CIDR de confianza; recorre
+  la cabecera de derecha a izquierda descartando proxies confiables y toma la
+  primera IP no confiable. Si falta o está malformada, usa el peer. La variable
+  es una lista de CIDR separada por comas, vacía por defecto (ignora
+  `X-Forwarded-For`), y rechaza CIDR inválidas y `/0` al arrancar. No se
+  implementa `CF-Connecting-IP` (decisión futura si se activa Cloudflare
+  proxied).
+- **Red del proxy (`host_access`):** el `proxy` se conecta a `amuniva` y a
+  `host_access`. Esta última es necesaria para publicar el puerto en loopback
+  desde Compose y le da salida a internet, el mismo tradeoff aceptado para la
+  API y Mailpit (una red `internal` aislada no publica puertos en el host en
+  esta versión de Docker/Compose). Se acepta solo en local/desarrollo; en
+  producción se revisará firewall y red de ingreso dedicada.
 - **Estáticos:** build multi-stage con `node:26.14.0-alpine` y `pnpm@12.26.0`,
   `pnpm install --frozen-lockfile` y `pnpm build`; `apps/web/dist` se sirve desde
   `/srv`. Vite usa `build.assetsInlineLimit: 0` para no incrustar fuentes `data:`
-  y mantener `font-src 'self'`. `/api/*` va a `api:8080`; cualquier otra ruta que
-  no exista como archivo devuelve `index.html` (fallback SPA). `/health/*` no se
+  y mantener `font-src 'self'`. `/api/*` va a `api-internal:8080` (alias de
+  `api` solo en la red `amuniva`); cualquier otra ruta que no exista como
+  archivo devuelve `index.html` (fallback SPA). `/health/*` no se
   reenvía a la API ni se publica en Internet. `index.html` y el fallback llevan
   `Cache-Control: no-cache`; `/assets/*` (hash de Vite) lleva
   `public, max-age=31536000, immutable`.
@@ -260,10 +280,14 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   form-action 'self'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `Permissions-Policy` restrictiva
   (`camera=(), microphone=(), geolocation=(), payment=(), usb=()`) y sin cabecera
-  `Server`. `vite.config.ts` usa `build.assetsInlineLimit: 0` para que
-  Fontsource no quede como fuente `data:` y `font-src 'self'` no necesite
-  `'data:'`. HSTS no se emite en local porque no hay TLS; el `Caddyfile.prod` lo
-  añade solo con HTTPS real.
+  `Server`, ni `Via` en las respuestas de `/api`. `handle_errors` reaplica el
+  mismo juego de cabeceras (y HSTS en producción) a los errores generados por
+  Caddy, como 413, 404 y errores de handlers; 431 y 400 provienen del parser
+  HTTP de Go antes del router de Caddy y no admiten `handle_errors` (verificado:
+  tampoco envían `Server`). `vite.config.ts` usa `build.assetsInlineLimit: 0`
+  para que Fontsource no quede como fuente `data:` y `font-src 'self'` no
+  necesite `'data:'`. HSTS no se emite en local porque no hay TLS; el
+  `Caddyfile.prod` lo añade solo con HTTPS real.
 - **Límites:** `request_body max_size` toma `PROXY_MAX_BODY_BYTES` (1 MiB por
   defecto), alineado con `API_MAX_BODY_BYTES` que Compose pasa a la API y al
   proxy; un cuerpo mayor recibe 413 en el proxy. Timeouts de servidor: 5s
@@ -282,19 +306,22 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
 No se ha accedido a ningún VPS ni se ha modificado DNS. Ejecutar cuando el
 titular apruebe el despliegue y AMU-008 esté listo:
 
-1. **DNS en Cloudflare.** Crear el registro `A` de `amuniva.com` (y `www` si se
-   publica) apuntando a la IP del VPS. Para el arranque se recomienda **DNS
-   only** (nube gris): Caddy obtiene y renueva el certificado por ACME con
-   HTTP-01 (puerto 80) o TLS-ALPN-01 (443) y la IP real llega al origen. Si se
-   activa **proxied** (nube naranja), Cloudflare termina TLS en el borde: el
-   origen necesita un certificado válido y el modo SSL/TLS debe ser **Full
-   (strict)**; HTTP-01 puede interferir con redirecciones/WAF de Cloudflare y el
-   binario oficial de Caddy no incluye DNS-01 de Cloudflare. En ese caso se
-   deberá elegir entre mantener DNS only, usar un certificado Origin CA de
-   Cloudflare con rotación manual, o compilar Caddy con el plugin DNS de
-   Cloudflare y un token con permisos mínimos; no usar Flexible. Cloudflare
-   proxied además oculta la IP del cliente en el origen (ver riesgo de IP detrás
-   del proxy en doc 10).
+1. **DNS en Cloudflare.** Crear el registro `A` de `amuniva.com` apuntando a
+   la IP del VPS. `Caddyfile.prod` solo sirve `{$AMUNIVA_DOMAIN}`: no hay sitio
+   ni registro para `www.amuniva.com` configurado; si se decide publicarlo más
+   adelante, añadir explícitamente el DNS y un sitio/redirección en Caddy. Para
+   el arranque se recomienda **DNS only** (nube gris): Caddy obtiene y renueva
+   el certificado por ACME con HTTP-01 (puerto 80) o TLS-ALPN-01 (443) y la IP
+   real llega al origen. Si se activa **proxied** (nube naranja), Cloudflare
+   termina TLS en el borde: el origen necesita un certificado válido y el modo
+   SSL/TLS debe ser **Full (strict)**; HTTP-01 puede interferir con
+   redirecciones/WAF de Cloudflare y el binario oficial de Caddy no incluye
+   DNS-01 de Cloudflare. En ese caso se deberá elegir entre mantener DNS only,
+   usar un certificado Origin CA de Cloudflare con rotación manual, o compilar
+   Caddy con el plugin DNS de Cloudflare y un token con permisos mínimos; no
+   usar Flexible. Cloudflare proxied además oculta la IP del cliente en el
+   origen: no se implementa `CF-Connecting-IP` y habrá que revisar los CIDRs de
+   confianza y decidir cómo obtener la IP real antes de activarlo (ver doc 10).
 2. **Firewall y puertos.** Permitir 80 y 443 entrantes para ACME y tráfico
    público; no publicar PostgreSQL. Retirar la publicación de `api` en el host
    en producción (solo `proxy` debe escuchar en 80/443); el `proxy` de
@@ -304,11 +331,13 @@ titular apruebe el despliegue y AMU-008 esté listo:
 3. **ACME.** En el `.env` del VPS: `PROXY_CADDYFILE=./infrastructure/docker/proxy/Caddyfile.prod`,
    `AMUNIVA_DOMAIN=amuniva.com`, `ACME_EMAIL=<correo operativo>`,
    `WEB_BASE_URL=https://amuniva.com` y
-   `API_ALLOWED_ORIGIN=https://amuniva.com`. Arrancar el proxy y comprobar que
-   Caddy obtuvo el certificado y que HTTP redirige a HTTPS. El puerto 80 debe
-   seguir alcanzable para renovaciones; los certificados se guardan en el
-   volumen `caddy_data` (`/data`). Revisar los logs de Caddy sin exponer
-   secretos. HSTS solo debe quedar activo cuando HTTPS funcione.
+   `API_ALLOWED_ORIGIN=https://amuniva.com`. Mantén
+   `API_TRUSTED_PROXY_CIDRS=172.30.110.10/32` (IP estática del proxy en la red
+   interna; si se cambia la topología, ajustar ambos). Arrancar el proxy y
+   comprobar que Caddy obtuvo el certificado y que HTTP redirige a HTTPS. El
+   puerto 80 debe seguir alcanzable para renovaciones; los certificados se
+   guardan en el volumen `caddy_data` (`/data`). Revisar los logs de Caddy sin
+   exponer secretos. HSTS solo debe quedar activo cuando HTTPS funcione.
 4. **Verificación externa y evidencia.** Desde una máquina externa:
    ```bash
    testssl.sh --full https://amuniva.com > /tmp/testssl-amuniva.txt 2>&1
@@ -321,15 +350,17 @@ titular apruebe el despliegue y AMU-008 esté listo:
    `curl -sSI https://amuniva.com/`, `/api/v1/ping`, el deep link SPA, la
    redirección HTTP→HTTPS, la ausencia de `Server` y las cabeceras de
    seguridad. **Pendiente de ejecución:** aún no existe evidencia real.
-5. **Staging.** Decisión pendiente de aprobación (ADR-032): se recomienda
-   `staging.amuniva.com` con proyecto Compose, base, secretos, correo y ACME
-   propios, datos sintéticos, `X-Robots-Tag: noindex` y acceso restringido;
-   nunca compartir base, secretos ni volumen con producción. No desplegado.
+5. **Staging.** Recomendación pendiente de aprobación del usuario (ADR-033):
+   se recomienda `staging.amuniva.com` con proyecto Compose, base, secretos,
+   correo y ACME propios, datos sintéticos, `X-Robots-Tag: noindex` y acceso
+   restringido; nunca compartir base, secretos ni volumen con producción. No
+   desplegado.
 
-**Riesgo abierto:** la API sigue usando la IP de la conexión directa para los
-límites por IP; detrás de Caddy todos los clientes comparten la IP del proxy
-hasta que se configure un origen de IP verificado para proxies de confianza
-(doc 10). El límite de cuerpo del proxy sí reduce el coste de cuerpos
+**Riesgo abierto:** la API confía en `X-Forwarded-For` solo cuando el peer
+directo está en `API_TRUSTED_PROXY_CIDRS` (por defecto `172.30.110.10/32`, la
+IP estática del proxy). Si se añade Cloudflare proxied u otro proxy, habrá que
+revisar esa lista y la obtención de la IP real (hoy no se implementa
+`CF-Connecting-IP`). El límite de cuerpo del proxy reduce el coste de cuerpos
 sobrantes antes de la API.
 
 ## Base de datos de desarrollo (DB-02)
