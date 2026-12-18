@@ -4,7 +4,7 @@ import { RetryWait } from "../../lib/retry-wait";
 import type { useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Field, Select } from "@amuniva/ui";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { RefObject, FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import { usdMinor } from "../../lib/format";
@@ -25,6 +25,17 @@ function validAmount(value: string) {
   );
 }
 
+const cardDayPattern = /^(?:[1-9]|[12][0-9]|3[01])$/;
+
+function isCardDayField(field: string) {
+  return (
+    field === "statementDay" ||
+    field === "dueDay" ||
+    field === "creditCard.statementDay" ||
+    field === "creditCard.paymentDueDay"
+  );
+}
+
 export function AccountForm({
   spaceId,
   account,
@@ -42,6 +53,8 @@ export function AccountForm({
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
+  const cardDayHelpFieldId = useId();
+  const cardDayHelpId = `${cardDayHelpFieldId}-hint`;
   const [type, setType] = useState<ApiSchemas["Account"]["type"]>(
     account?.type ?? "CASH",
   );
@@ -149,7 +162,7 @@ export function AccountForm({
       ["statementDay", statement],
       ["dueDay", due],
     ] as const) {
-      if (day && !/^(?:[1-9]|1[0-9]|2[0-8])$/.test(day)) invalid.push(key);
+      if (day && !cardDayPattern.test(day)) invalid.push(key);
     }
     setFields(invalid);
     if (invalid[0]) {
@@ -218,9 +231,9 @@ export function AccountForm({
   }
 
   function fieldError(name: string, alias?: string) {
-    return fields.some((field) => field === name || field === alias)
-      ? t.invalidInput
-      : undefined;
+    if (!fields.some((field) => field === name || field === alias))
+      return undefined;
+    return isCardDayField(name) ? t.cardDayInvalid : t.invalidInput;
   }
 
   function saveError() {
@@ -231,7 +244,10 @@ export function AccountForm({
       return t.openingCorrectionConflict;
     if (code === "IDEMPOTENCY_KEY_REUSED") return t.accountRequestConflict;
     if (appliedOpening !== undefined) return t.openingCorrectionPartial;
-    return fields.length ? t.invalidInput : t.genericError;
+    if (fields.length) {
+      return fields.every(isCardDayField) ? undefined : t.invalidInput;
+    }
+    return t.genericError;
   }
 
   return (
@@ -301,11 +317,14 @@ export function AccountForm({
             inputMode="numeric"
             defaultValue={account?.creditCard?.statementDay ?? ""}
             error={fieldError("statementDay", "creditCard.statementDay")}
+            aria-describedby={cardDayHelpId}
           />
           <Field
+            id={cardDayHelpFieldId}
             name="dueDay"
             label={t.dueDay}
             inputMode="numeric"
+            hint={t.cardDayHelp}
             defaultValue={account?.creditCard?.paymentDueDay ?? ""}
             error={fieldError("dueDay", "creditCard.paymentDueDay")}
           />
