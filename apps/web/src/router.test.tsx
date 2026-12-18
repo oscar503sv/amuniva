@@ -277,6 +277,9 @@ it("posts reset with the fragment token and the newPassword field", async () => 
   fireEvent.change(await screen.findByLabelText("Nueva contraseña"), {
     target: { value: "new password test" },
   });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: "new password test" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
   expect(await screen.findByText(/Tu contraseña se actualizó/)).toBeVisible();
   expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
@@ -321,10 +324,14 @@ it.each([
     fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
       target: { value: "user@example.test" },
     });
-    if (password)
+    if (password) {
       fireEvent.change(screen.getByLabelText("Contraseña"), {
         target: { value: password },
       });
+      fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+        target: { value: password },
+      });
+    }
     fireEvent.click(screen.getByRole("button", { name: title }));
     expect(await screen.findByText(confirmation)).toBeVisible();
     expect(fetch).toHaveBeenCalledWith(
@@ -394,6 +401,9 @@ it("discards an invalid reset token and offers a new recovery link", async () =>
   fireEvent.change(await screen.findByLabelText("Nueva contraseña"), {
     target: { value: "new password test" },
   });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: "new password test" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
   expect(
     await screen.findByRole("link", { name: "Enviar enlace" }),
@@ -451,4 +461,140 @@ it("offers sign-in after an invalid verification token without a session", async
   expect(
     screen.queryByRole("button", { name: "Reenviar enlace de verificación" }),
   ).not.toBeInTheDocument();
+});
+
+it("shows friendly password guidance without byte jargon in both languages", async () => {
+  const fetch = vi.fn();
+  show("/register", fetch);
+  const password = await screen.findByLabelText("Contraseña");
+  expect(password).toHaveAccessibleDescription(
+    "Usa al menos 12 caracteres. Una frase fácil de recordar funciona bien.",
+  );
+  expect(screen.queryByText(/byte/i)).not.toBeInTheDocument();
+  expect(
+    screen.getAllByRole("button", { name: "Mostrar contraseña" }),
+  ).toHaveLength(2);
+  fireEvent.change(screen.getByRole("combobox", { name: "Idioma" }), {
+    target: { value: "en" },
+  });
+  expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(
+    "Use at least 12 characters. An easy-to-remember phrase works well.",
+  );
+  expect(screen.queryByText(/byte/i)).not.toBeInTheDocument();
+});
+
+it("blocks a mismatched confirmation and omits it from the request payload", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+  show("/register", fetch);
+  fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("Contraseña"), {
+    target: { value: "valid password" },
+  });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: "different password" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+  expect(fetch).not.toHaveBeenCalled();
+  const confirm = screen.getByLabelText("Confirmar contraseña");
+  expect(confirm).toHaveFocus();
+  expect(confirm).toHaveAttribute("aria-invalid", "true");
+  expect(confirm).toHaveAccessibleDescription("Las contraseñas no coinciden.");
+  expect(confirm.getAttribute("aria-describedby")).toContain(
+    `${confirm.id}-error`,
+  );
+  expect(document.getElementById(`${confirm.id}-error`)).toHaveTextContent(
+    "Las contraseñas no coinciden.",
+  );
+  fireEvent.change(confirm, { target: { value: "valid password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+  expect(await screen.findByText(/Si el registro/)).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/auth/register",
+    expect.objectContaining({
+      method: "POST",
+      body: '{"email":"user@example.test","password":"valid password"}',
+    }),
+  );
+});
+
+it("toggles password visibility without submitting and hides it on submit", async () => {
+  const fetch = vi.fn();
+  show("/login", fetch);
+  const password = await screen.findByLabelText("Contraseña");
+  expect(password).toHaveAttribute("type", "password");
+  const toggle = screen.getByRole("button", { name: "Mostrar contraseña" });
+  expect(toggle).toHaveAttribute("type", "button");
+  fireEvent.click(toggle);
+  expect(password).toHaveAttribute("type", "text");
+  const hide = screen.getByRole("button", { name: "Ocultar contraseña" });
+  expect(hide).toHaveAttribute("aria-controls", password.id);
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(password).toHaveAttribute("type", "password");
+  expect(
+    screen.getByRole("button", { name: "Mostrar contraseña" }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Correo electrónico")).toHaveFocus();
+});
+
+it("rejects a multibyte password over the limit and accepts the boundary", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+  show("/register", fetch);
+  fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  const tooLong = "🔒".repeat(129);
+  fireEvent.change(screen.getByLabelText("Contraseña"), {
+    target: { value: tooLong },
+  });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: tooLong },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+  expect(fetch).not.toHaveBeenCalled();
+  const password = screen.getByLabelText("Contraseña");
+  expect(password).toHaveFocus();
+  expect(password).toHaveAccessibleDescription(
+    "Usa al menos 12 caracteres. Una frase fácil de recordar funciona bien. La contraseña es demasiado larga.",
+  );
+  const boundary = "🔒".repeat(128);
+  fireEvent.change(password, { target: { value: boundary } });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: boundary },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+  expect(await screen.findByText(/Si el registro/)).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/auth/register",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        email: "user@example.test",
+        password: boundary,
+      }),
+    }),
+  );
+});
+
+it("shows a friendly error when the password is too short", async () => {
+  const fetch = vi.fn();
+  show("/register", fetch);
+  fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("Contraseña"), {
+    target: { value: "short" },
+  });
+  fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
+    target: { value: "short" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Contraseña")).toHaveFocus();
+  expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(
+    "Usa al menos 12 caracteres. Una frase fácil de recordar funciona bien. La contraseña es demasiado corta.",
+  );
 });

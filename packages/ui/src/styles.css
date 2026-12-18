@@ -56,6 +56,13 @@
   font-weight: 700;
   font-size: var(--font-caption);
 }
+.ui-field__control {
+  position: relative;
+  display: grid;
+}
+.ui-field__control--action input {
+  padding-inline-end: 3rem;
+}
 .ui-field input {
   inline-size: 100%;
   min-block-size: 3rem;
@@ -67,6 +74,34 @@
 }
 .ui-field input[aria-invalid="true"] {
   border-color: var(--color-danger);
+}
+.ui-password-toggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--color-muted);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--motion-state),
+    background-color var(--motion-fast) var(--motion-state);
+}
+.ui-password-toggle:focus-visible {
+  outline: 2px solid var(--color-green);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .ui-password-toggle:hover {
+    color: var(--color-ink);
+    background: var(--color-ivory);
+  }
 }
 .ui-field__hint,
 .ui-field__error {
@@ -211,6 +246,9 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-button:active:not(:disabled, [aria-disabled="true"]) {
     transform: none;
+  }
+  .ui-password-toggle {
+    transition: none;
   }
   .ui-spinner,
   .ui-skeleton::after {
