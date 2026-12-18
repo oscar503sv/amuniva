@@ -1,18 +1,18 @@
 import { ApiError } from "@amuniva/api-client";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { Alert, AppShell, Button, Card, Skeleton } from "@amuniva/ui";
+import type { ApiSchemas } from "@amuniva/api-client";
+import { useNavigate } from "@tanstack/react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card, Skeleton } from "@amuniva/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Brand, LanguageControl } from "../../auth";
 import { formatMoney } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import type { Locale, Message } from "../../lib/messages";
 import type { Profile } from "../../lib/api";
+import { useAccounts } from "../../lib/queries/accounts";
 import { useCategories } from "../../lib/queries/categories";
 import type { Category } from "../../lib/queries/categories";
-import { useActiveAccounts } from "./accounts";
-import type { Account } from "./accounts";
+import { usePersonalSpace } from "../../lib/queries/spaces";
 import { moneyStringToMinor, parseAmountToMinor } from "./amount";
 import { createMovement } from "./api";
 import { todayInTimeZone, validateEffectiveDate } from "./date";
@@ -26,8 +26,10 @@ import type {
   MovementType,
   MovementValues,
 } from "./payload";
-import { usePersonalSpace } from "./space";
 import "./movement-form.css";
+
+type Account = ApiSchemas["Account"];
+type Space = ApiSchemas["Space"];
 
 type FieldName =
   | "type"
@@ -155,6 +157,17 @@ function allowsAccount(account: Account, type: MovementType): boolean {
   return account.class === "ASSET";
 }
 
+function MovementPageFrame({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <div className="movement-page">
+      <h1>{t.movementTitle}</h1>
+      <p className="page-description">{t.movementIntro}</p>
+      {children}
+    </div>
+  );
+}
+
 export function MovementFormPage({
   profile,
   initialType,
@@ -164,27 +177,141 @@ export function MovementFormPage({
   initialType?: string;
   initialAccountId?: string;
 }) {
+  const { t } = useI18n();
+  const spaceQuery = usePersonalSpace();
+
+  if (spaceQuery.isPending) {
+    return (
+      <MovementPageFrame>
+        <div role="status" className="loading-card">
+          <p>{t.loading}</p>
+          <Skeleton />
+          <Skeleton />
+        </div>
+      </MovementPageFrame>
+    );
+  }
+
+  if (spaceQuery.isError || !spaceQuery.data) {
+    return (
+      <MovementPageFrame>
+        <Alert>
+          {spaceQuery.isError ? t.movementDataError : t.movementNoPersonalSpace}
+        </Alert>
+        <div className="movement-data-actions">
+          <Button variant="secondary" onClick={() => void spaceQuery.refetch()}>
+            {t.retry}
+          </Button>
+        </div>
+      </MovementPageFrame>
+    );
+  }
+
+  return (
+    <MovementPageFrame>
+      <MovementFormLoader
+        key={spaceQuery.data.id}
+        space={spaceQuery.data}
+        profile={profile}
+        initialType={initialType}
+        initialAccountId={initialAccountId}
+      />
+    </MovementPageFrame>
+  );
+}
+
+function MovementFormLoader({
+  space,
+  profile,
+  initialType,
+  initialAccountId,
+}: {
+  space: Space;
+  profile: Profile;
+  initialType?: string;
+  initialAccountId?: string;
+}) {
+  const { t } = useI18n();
+  const accountsQuery = useAccounts(space.id, "ACTIVE");
+
+  if (accountsQuery.isPending) {
+    return (
+      <div role="status" className="movement-loading">
+        <p>{t.loadingMovementData}</p>
+        <Skeleton />
+      </div>
+    );
+  }
+
+  if (accountsQuery.isError) {
+    return (
+      <>
+        <Alert>{t.movementDataError}</Alert>
+        <div className="movement-data-actions">
+          <Button
+            variant="secondary"
+            onClick={() => void accountsQuery.refetch()}
+          >
+            {t.retry}
+          </Button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <MovementFormContent
+      space={space}
+      accounts={accountsQuery.data}
+      profile={profile}
+      initialType={initialType}
+      initialAccountId={initialAccountId}
+    />
+  );
+}
+
+function MovementFormContent({
+  space,
+  accounts,
+  profile,
+  initialType,
+  initialAccountId,
+}: {
+  space: Space;
+  accounts: Account[];
+  profile: Profile;
+  initialType?: string;
+  initialAccountId?: string;
+}) {
   const { t, locale } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const baseId = useId();
 
-  const spaceQuery = usePersonalSpace();
-  const space = spaceQuery.data ?? undefined;
-  const accountsQuery = useActiveAccounts(space?.id);
-
-  const [values, setValues] = useState<MovementValues>(() => ({
-    type: isMovementType(initialType) ? initialType : "EXPENSE",
-    accountId: initialAccountId ?? "",
-    counterAccountId: "",
-    categoryId: "",
-    amount: "",
-    effectiveDate: todayInTimeZone(profile.timeZone),
-    description: "",
-  }));
+  const [values, setValues] = useState<MovementValues>(() => {
+    const type = isMovementType(initialType) ? initialType : "EXPENSE";
+    const preset = initialAccountId ?? "";
+    const presetAccount = accounts.find((account) => account.id === preset);
+    // Contextual links from a credit card pass the card as `accountId` with
+    // type CARD_PAYMENT; the contract expects it as the destination. If the
+    // preset is an asset instead, it stays as the source account.
+    const cardDestination =
+      type === "CARD_PAYMENT" && presetAccount?.type === "CREDIT_CARD"
+        ? preset
+        : "";
+    return {
+      type,
+      accountId: cardDestination ? "" : preset,
+      counterAccountId: cardDestination,
+      categoryId: "",
+      amount: "",
+      effectiveDate: todayInTimeZone(profile.timeZone),
+      description: "",
+    };
+  });
 
   const categoryKind = isCategorizedType(values.type) ? values.type : undefined;
-  const categoriesQuery = useCategories(space?.id, categoryKind);
+  const categoriesQuery = useCategories(space.id, categoryKind);
 
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<Message | undefined>();
@@ -205,8 +332,17 @@ export function MovementFormPage({
   const dateRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
 
+  const mutation = useMutation({
+    mutationFn: ({
+      payload,
+      key,
+    }: {
+      payload: CreateMovementRequest;
+      key: string;
+    }) => createMovement(space.id, payload, key),
+  });
+
   const today = todayInTimeZone(profile.timeZone);
-  const accounts = accountsQuery.data ?? [];
   const activeAccounts = accounts.filter(
     (account) => account.status === "ACTIVE",
   );
@@ -236,7 +372,7 @@ export function MovementFormPage({
     ? formatMoney(
         parsedAmount.minor.toString(),
         locale,
-        space?.currencyCode ?? "USD",
+        space.currencyCode || "USD",
       )
     : undefined;
 
@@ -443,7 +579,7 @@ export function MovementFormPage({
       if (error.status === 422 || error.code === "INSUFFICIENT_CASH") {
         idempotencyKey.current = null;
         setErrors({ accountId: "insufficientCashAccount" });
-        setFormError("insufficientCash");
+        setFormError("movementInsufficientCash");
         setRetryable(false);
         pendingFocus.current = "accountId";
         return;
@@ -467,10 +603,13 @@ export function MovementFormPage({
       }
       idempotencyKey.current = null;
       setErrors({});
+      if (error.status === 401) {
+        // The shared MutationCache handler clears the cache and redirects.
+        setRetryable(false);
+        return;
+      }
       if (error.status === 404) {
         setFormError("notFoundError");
-      } else if (error.status === 401) {
-        setFormError("sessionExpired");
       } else {
         setFormError("validationFailed");
       }
@@ -485,7 +624,7 @@ export function MovementFormPage({
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (inFlight.current || !space) return;
+    if (inFlight.current) return;
     const result = validate();
     if (!result.ok) {
       setErrors(result.errors);
@@ -505,12 +644,12 @@ export function MovementFormPage({
     idempotencyKey.current = key;
 
     try {
-      await createMovement(space.id, result.payload, key);
+      await mutation.mutateAsync({ payload: result.payload, key });
       idempotencyKey.current = null;
       setStatus("success");
-      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
-      void queryClient.invalidateQueries({ queryKey: ["categories"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["finance", space.id],
+      });
     } catch (error) {
       handleError(error);
     } finally {
@@ -536,58 +675,8 @@ export function MovementFormPage({
     setStatus("form");
   }
 
-  const shell = (content: ReactNode) => (
-    <AppShell
-      brand={<Brand />}
-      navigationLabel={t.navigation}
-      skipLabel={t.skip}
-      navigation={
-        <Link to="/app" className="home-link">
-          <span aria-hidden="true" className="home-icon" />
-          {t.home}
-        </Link>
-      }
-      actions={
-        <div className="header-actions">
-          <LanguageControl />
-        </div>
-      }
-    >
-      <div className="movement-page route-enter">
-        <h1>{t.movementTitle}</h1>
-        <p className="page-description">{t.movementIntro}</p>
-        {content}
-      </div>
-    </AppShell>
-  );
-
-  if (spaceQuery.isPending) {
-    return shell(
-      <div role="status" className="loading-card">
-        <p>{t.loading}</p>
-        <Skeleton />
-        <Skeleton />
-      </div>,
-    );
-  }
-
-  if (spaceQuery.isError || !space) {
-    return shell(
-      <>
-        <Alert>
-          {spaceQuery.isError ? t.movementDataError : t.noPersonalSpace}
-        </Alert>
-        <div className="movement-data-actions">
-          <Button variant="secondary" onClick={() => void spaceQuery.refetch()}>
-            {t.retry}
-          </Button>
-        </div>
-      </>,
-    );
-  }
-
   if (status === "success") {
-    return shell(
+    return (
       <Card className="movement-card movement-success">
         <Alert tone="success">{t.movementSaved}</Alert>
         <div className="movement-success-actions">
@@ -599,32 +688,7 @@ export function MovementFormPage({
             {t.goBack}
           </Button>
         </div>
-      </Card>,
-    );
-  }
-
-  if (accountsQuery.isPending) {
-    return shell(
-      <div role="status" className="movement-loading">
-        <p>{t.loadingMovementData}</p>
-        <Skeleton />
-      </div>,
-    );
-  }
-
-  if (accountsQuery.isError) {
-    return shell(
-      <>
-        <Alert>{t.movementDataError}</Alert>
-        <div className="movement-data-actions">
-          <Button
-            variant="secondary"
-            onClick={() => void accountsQuery.refetch()}
-          >
-            {t.retry}
-          </Button>
-        </div>
-      </>,
+      </Card>
     );
   }
 
@@ -635,9 +699,9 @@ export function MovementFormPage({
   const dateFieldId = `${baseId}-date`;
   const descriptionFieldId = `${baseId}-description`;
 
-  return shell(
+  return (
     <Card className="movement-card">
-      {activeAccounts.length === 0 && <Alert>{t.noAccounts}</Alert>}
+      {activeAccounts.length === 0 && <Alert>{t.movementNoAccounts}</Alert>}
       <form
         ref={formRef}
         className="movement-form"
@@ -906,6 +970,6 @@ export function MovementFormPage({
           {busy ? t.savingMovement : ""}
         </div>
       </form>
-    </Card>,
+    </Card>
   );
 }

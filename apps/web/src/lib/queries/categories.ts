@@ -6,9 +6,9 @@ export type Category = ApiSchemas["Category"];
 export type CategoryKind = Category["kind"];
 
 export const categoryKeys = {
-  all: (spaceId: string) => ["categories", spaceId] as const,
+  all: (spaceId: string) => ["finance", spaceId, "categories"] as const,
   list: (spaceId: string, kind: CategoryKind) =>
-    ["categories", spaceId, kind] as const,
+    ["finance", spaceId, "categories", kind] as const,
 };
 
 export function useCategories(
@@ -16,7 +16,7 @@ export function useCategories(
   kind: CategoryKind | undefined,
 ) {
   return useQuery({
-    queryKey: ["categories", spaceId, kind] as const,
+    queryKey: ["finance", spaceId, "categories", kind] as const,
     enabled: Boolean(spaceId && kind),
     queryFn: async ({ signal }) => {
       const data = await unwrap(

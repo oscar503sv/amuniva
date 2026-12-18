@@ -28,8 +28,8 @@ export const movementFormMessages = {
     goBack: "Volver",
     loadingMovementData: "Cargando cuentas…",
     movementDataError: "No pudimos cargar tus cuentas. Inténtalo de nuevo.",
-    noPersonalSpace: "No encontramos tu espacio personal.",
-    noAccounts:
+    movementNoPersonalSpace: "No encontramos tu espacio personal.",
+    movementNoAccounts:
       "Aún no tienes cuentas activas. Crea una cuenta antes de registrar un movimiento.",
     categoriesLoadError: "No pudimos cargar las categorías.",
     fieldRequired: "Completa este campo.",
@@ -48,7 +48,7 @@ export const movementFormMessages = {
     dateTooOld: "La fecha debe ser a partir del 1 de enero de 1970.",
     descriptionTooLong: "La descripción admite hasta 500 caracteres.",
     descriptionInvalid: "La descripción contiene caracteres no permitidos.",
-    insufficientCash:
+    movementInsufficientCash:
       "El efectivo no puede quedar negativo. Ajusta el importe o la cuenta.",
     insufficientCashAccount: "Esta cuenta no tiene saldo suficiente.",
     idempotencyReused:
@@ -94,8 +94,8 @@ export const movementFormMessages = {
     goBack: "Back",
     loadingMovementData: "Loading accounts…",
     movementDataError: "We couldn't load your accounts. Try again.",
-    noPersonalSpace: "We couldn't find your personal space.",
-    noAccounts:
+    movementNoPersonalSpace: "We couldn't find your personal space.",
+    movementNoAccounts:
       "You don't have active accounts yet. Create an account before recording a movement.",
     categoriesLoadError: "We couldn't load categories.",
     fieldRequired: "Fill in this field.",
@@ -114,7 +114,8 @@ export const movementFormMessages = {
     dateTooOld: "The date must be on or after January 1, 1970.",
     descriptionTooLong: "Description can be up to 500 characters.",
     descriptionInvalid: "Description contains characters that aren't allowed.",
-    insufficientCash: "Cash can't go below zero. Adjust the amount or account.",
+    movementInsufficientCash:
+      "Cash can't go below zero. Adjust the amount or account.",
     insufficientCashAccount: "This account doesn't have enough balance.",
     idempotencyReused:
       "You changed the data of a previous submission; try again.",

@@ -47,15 +47,9 @@ const root = createRootRouteWithContext<Context>()({
 
 function Root() {
   const { queryClient, initialLocale } = root.useRouteContext();
-  const activeLocale = useRouterState({
-    select: (state) => {
-      for (const match of state.matches) {
-        const data = match.loaderData as
-          { preferredLocale?: Locale } | undefined;
-        if (data?.preferredLocale) return data.preferredLocale;
-      }
-      return undefined;
-    },
+  const activeLocale = app.useMatch({
+    shouldThrow: false,
+    select: (match) => match.loaderData?.preferredLocale,
   });
   return (
     <QueryClientProvider client={queryClient}>
@@ -320,6 +314,9 @@ function ProfilePage() {
           <Link to="/app/activity" className="home-link">
             {t.activity}
           </Link>
+          <Link to="/app/movements/new" className="home-link">
+            {t.newMovement}
+          </Link>
         </>
       }
       actions={
@@ -378,33 +375,19 @@ function Dashboard() {
 }
 
 const movementNew = createRoute({
-  getParentRoute: () => root,
-  path: "/app/movements/new",
+  getParentRoute: () => app,
+  path: "movements/new",
   validateSearch: (search: Record<string, unknown>) => ({
     ...(typeof search.type === "string" ? { type: search.type } : {}),
     ...(typeof search.accountId === "string"
       ? { accountId: search.accountId }
       : {}),
   }),
-  loader: async ({ context: { queryClient } }): Promise<Profile> => {
-    try {
-      return await queryClient.fetchQuery(profileQuery);
-    } catch (error) {
-      if (!isUnauthenticated(error)) throw error;
-      await clearSessionCache(queryClient);
-      throw redirect({ to: "/login", replace: true });
-    }
-  },
-  gcTime: 0,
-  pendingMs: 0,
-  pendingMinMs: 0,
-  pendingComponent: ProfilePending,
-  errorComponent: ProfileError,
   component: MovementNewPage,
 });
 
 function MovementNewPage() {
-  const profile = movementNew.useLoaderData();
+  const profile = app.useLoaderData();
   const search = movementNew.useSearch();
   return (
     <MovementFormPage
@@ -418,8 +401,7 @@ function MovementNewPage() {
 const routeTree = root.addChildren([
   index,
   publicRoutes.addChildren([login, register, forgot, verify, reset]),
-  app.addChildren([overview, accounts, account, activity]),
-  movementNew,
+  app.addChildren([overview, accounts, account, activity, movementNew]),
 ]);
 
 export function makeRouter(

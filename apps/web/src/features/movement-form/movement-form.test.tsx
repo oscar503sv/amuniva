@@ -9,6 +9,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Profile } from "../../lib/api";
+import { accountsKey } from "../../lib/queries/accounts";
+import { transactionsKey } from "../../lib/queries/transactions";
 import { makeRouter } from "../../router";
 import { todayInTimeZone } from "./date";
 
@@ -135,6 +137,27 @@ function setupFetch(
       }
       if (
         method === "GET" &&
+        url.pathname.startsWith(`/api/v1/spaces/${SPACE_ID}/accounts/`)
+      ) {
+        const accountId = url.pathname.split("/").at(-1);
+        const found = accounts.find((item) => item.id === accountId);
+        if (!found) {
+          return Response.json(
+            {
+              error: {
+                code: "NOT_FOUND",
+                message: "Not found",
+                requestId: "test",
+                details: {},
+              },
+            },
+            { status: 404 },
+          );
+        }
+        return Response.json(found);
+      }
+      if (
+        method === "GET" &&
         url.pathname === `/api/v1/spaces/${SPACE_ID}/categories`
       ) {
         const kind = url.searchParams.get("kind");
@@ -143,6 +166,12 @@ function setupFetch(
             ? categories.filter((category) => category.kind === kind)
             : categories,
         });
+      }
+      if (
+        method === "GET" &&
+        url.pathname === `/api/v1/spaces/${SPACE_ID}/transactions`
+      ) {
+        return Response.json({ transactions: [], nextCursor: null });
       }
       if (
         method === "POST" &&
@@ -671,6 +700,34 @@ describe("client validation and accessibility", () => {
     expect(screen.getByLabelText("Category")).toBeInTheDocument();
   });
 
+  it("lets the shared 401 handler redirect to login and clear the cache", async () => {
+    const { router } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
+      {
+        post: () =>
+          Response.json(
+            {
+              error: {
+                code: "UNAUTHENTICATED",
+                message: "Session expired",
+                requestId: "req",
+                details: {},
+              },
+            },
+            { status: 401 },
+          ),
+      },
+    );
+    await waitForForm();
+    await fillAmountAndSubmit("15");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    await waitFor(() =>
+      expect(
+        router.options.context.queryClient.getQueryCache().getAll(),
+      ).toHaveLength(0),
+    );
+  });
+
   it("localizes the form in Spanish", async () => {
     renderAt("/app/movements/new", {
       profile: { preferredLocale: "es" },
@@ -691,21 +748,37 @@ describe("client validation and accessibility", () => {
 });
 
 describe("success flow", () => {
-  it("invalidates queries, keeps type and account, and uses a new key for another movement", async () => {
+  it("invalidates AMU-033 finance queries and uses a new key for another movement", async () => {
     const { router, calls } = renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
     );
     await waitForForm();
     const queryClient = router.options.context.queryClient;
+    const accountsListKey = [...accountsKey(SPACE_ID), "list", "ALL"] as const;
+    const activityKey = [...transactionsKey(SPACE_ID), {}] as const;
+    queryClient.setQueryData(accountsListKey, { accounts: [] });
+    queryClient.setQueryData(activityKey, {
+      transactions: [],
+      nextCursor: null,
+    });
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
 
     await fillAmountAndSubmit("15");
     expect(await screen.findByText("Movement saved.")).toBeVisible();
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["accounts"] });
     expect(invalidate).toHaveBeenCalledWith({
-      queryKey: ["transactions"],
+      queryKey: ["finance", SPACE_ID],
     });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["categories"] });
+    expect(queryClient.getQueryState(accountsListKey)?.isInvalidated).toBe(
+      true,
+    );
+    expect(queryClient.getQueryState(activityKey)?.isInvalidated).toBe(true);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "GET" &&
+          call.path === `/api/v1/spaces/${SPACE_ID}/accounts?status=ACTIVE`,
+      ).length,
+    ).toBeGreaterThan(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Record another" }));
     const accountSelect = (await screen.findByLabelText(
@@ -724,5 +797,49 @@ describe("success flow", () => {
     expect(posts[1]!.headers.get("Idempotency-Key")).not.toBe(
       posts[0]!.headers.get("Idempotency-Key"),
     );
+  });
+});
+
+describe("contextual entry points", () => {
+  it("exposes the new movement link in activity and the shell", async () => {
+    renderAt("/app/activity");
+    const links = await screen.findAllByRole("link", {
+      name: "New transaction",
+    });
+    expect(links.length).toBeGreaterThanOrEqual(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "/app/movements/new");
+    }
+  });
+
+  it("opens the form pre-selected from an account detail", async () => {
+    renderAt(`/app/accounts/${ACC_BANK}`);
+    await screen.findByRole("heading", { name: "Checking" });
+    const link = await within(screen.getByRole("main")).findByRole("link", {
+      name: "New transaction",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      `/app/movements/new?accountId=${ACC_BANK}`,
+    );
+    fireEvent.click(link);
+    const accountSelect = await waitForForm();
+    expect(accountSelect).toHaveValue(ACC_BANK);
+  });
+
+  it("opens a card payment with the card as destination from a card detail", async () => {
+    renderAt(`/app/accounts/${ACC_CARD}`);
+    const link = await screen.findByRole("link", { name: "Pay card" });
+    expect(link).toHaveAttribute(
+      "href",
+      `/app/movements/new?type=CARD_PAYMENT&accountId=${ACC_CARD}`,
+    );
+    fireEvent.click(link);
+    await screen.findByRole("radiogroup", { name: "Movement type" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Card")).toHaveValue(ACC_CARD),
+    );
+    expect(screen.getByLabelText("From account")).toHaveValue("");
+    expect(screen.getByRole("radio", { name: "Card payment" })).toBeChecked();
   });
 });
