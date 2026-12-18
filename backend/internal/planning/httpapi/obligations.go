@@ -21,6 +21,7 @@ import (
 
 const obligationsPath = "/api/v1/spaces/{spaceId}/obligations"
 const occurrencesPath = "/api/v1/spaces/{spaceId}/obligation-occurrences"
+const remindersPath = "/api/v1/spaces/{spaceId}/reminders"
 
 type obligationHandlers struct {
 	service *planning.Obligations
@@ -32,6 +33,7 @@ func RegisterObligations(mux httpx.Router, service *planning.Obligations, author
 	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError)
 	item := obligationsPath + "/{obligationId}"
 	occurrence := occurrencesPath + "/{occurrenceId}"
+	reminder := remindersPath + "/{occurrenceId}"
 	mux.Handle("GET "+obligationsPath, wrap(h.list, false))
 	mux.Handle("POST "+obligationsPath, wrap(h.create, true))
 	mux.Handle("GET "+item, wrap(h.get, false))
@@ -44,6 +46,9 @@ func RegisterObligations(mux httpx.Router, service *planning.Obligations, author
 	mux.Handle("POST "+occurrence+"/skip", wrap(occurrenceTransition(service.Skip), true))
 	mux.Handle("DELETE "+occurrence+"/skip", wrap(occurrenceTransition(service.Unskip), true))
 	mux.Handle("PATCH "+occurrence, wrap(h.adjustEstimate, true))
+	mux.Handle("GET "+remindersPath, wrap(h.listReminders, false))
+	mux.Handle("POST "+reminder+"/dismiss", wrap(h.dismissReminder, true))
+	mux.Handle("POST "+reminder+"/snooze", wrap(h.snoozeReminder, true))
 }
 
 func readQuery(raw string, allowed ...string) (url.Values, error) {
@@ -164,6 +169,31 @@ func (h obligationHandlers) adjustEstimate(w http.ResponseWriter, r *http.Reques
 		return err
 	}
 	return noContent(w, h.service.AdjustEstimate(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId")), input.ExpectedAmount))
+}
+
+func (h obligationHandlers) listReminders(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	if _, err := readQuery(r.URL.RawQuery); err != nil {
+		return err
+	}
+	reminders, err := h.service.ListReminders(r.Context(), space)
+	if err == nil {
+		writeJSON(w, http.StatusOK, reminders)
+	}
+	return err
+}
+
+func (h obligationHandlers) dismissReminder(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	return noContent(w, h.service.DismissReminder(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId"))))
+}
+
+func (h obligationHandlers) snoozeReminder(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	var input struct {
+		Days int `json:"days"`
+	}
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		return err
+	}
+	return noContent(w, h.service.SnoozeReminder(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId")), input.Days))
 }
 
 func occurrenceTransition(run func(context.Context, spaces.AuthorizedSpace, pgtype.UUID) error) ownerHandler {

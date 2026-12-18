@@ -51,6 +51,17 @@ func TestProfilePatchValidation(t *testing.T) {
 	}
 }
 
+func TestProfileRemindersPatch(t *testing.T) {
+	if _, err := validateProfilePatch(ProfilePatch{}); err == nil {
+		t.Fatal("empty patch should be rejected")
+	}
+	disabled := false
+	patch, err := validateProfilePatch(ProfilePatch{RemindersEnabled: &disabled})
+	if err != nil || patch.RemindersEnabled == nil || *patch.RemindersEnabled {
+		t.Fatalf("reminders patch = %+v, %v", patch, err)
+	}
+}
+
 func TestNormalizeDisplayName(t *testing.T) {
 	for _, tt := range []struct {
 		label, input, want string

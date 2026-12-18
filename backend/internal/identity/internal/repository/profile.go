@@ -9,11 +9,12 @@ import (
 )
 
 type Profile struct {
-	Email           string
-	DisplayName     *string
-	PreferredLocale string
-	TimeZone        string
-	EmailVerified   bool
+	Email            string
+	DisplayName      *string
+	PreferredLocale  string
+	TimeZone         string
+	RemindersEnabled bool
+	EmailVerified    bool
 }
 
 func GetProfile(ctx context.Context, db DB, actor pgtype.UUID) (Profile, error) {
@@ -23,7 +24,7 @@ func GetProfile(ctx context.Context, db DB, actor pgtype.UUID) (Profile, error) 
 
 // UpdateProfile writes the change and its audit events in the same transaction.
 // Only the fields whose value actually changed produce an event.
-func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, setName bool, name, locale, zone *string) (Profile, error) {
+func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, setName bool, name, locale, zone *string, remindersEnabled *bool) (Profile, error) {
 	var result Profile
 	err := InTx(ctx, db, func(tx Tx) error {
 		old, err := tx.queries.LockUserProfile(ctx, actor)
@@ -33,6 +34,7 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, setName bool, 
 		row, err := tx.queries.UpdateUserProfile(ctx, dbgen.UpdateUserProfileParams{
 			UserID: actor, SetDisplayName: setName, DisplayName: nullableText(name),
 			PreferredLocale: nullableText(locale), TimeZone: nullableText(zone),
+			RemindersEnabled: nullableBool(remindersEnabled),
 		})
 		if err != nil {
 			return err
@@ -44,6 +46,7 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, setName bool, 
 			{audit.ActionProfileDisplayNameChanged, old.DisplayName != row.DisplayName},
 			{audit.ActionProfileLocaleChanged, old.PreferredLocale != row.PreferredLocale},
 			{audit.ActionProfileTimeZoneChanged, old.TimeZone != row.TimeZone},
+			{audit.ActionProfileRemindersChanged, old.RemindersEnabled != row.RemindersEnabled},
 		} {
 			if !change.changed {
 				continue
@@ -66,7 +69,8 @@ func profile(row dbgen.GetUserProfileRow) Profile {
 	if row.DisplayName.Valid {
 		name = &row.DisplayName.String
 	}
-	return Profile{Email: row.Email, DisplayName: name, PreferredLocale: row.PreferredLocale, TimeZone: row.TimeZone, EmailVerified: row.EmailVerified}
+	return Profile{Email: row.Email, DisplayName: name, PreferredLocale: row.PreferredLocale, TimeZone: row.TimeZone,
+		RemindersEnabled: row.RemindersEnabled, EmailVerified: row.EmailVerified}
 }
 
 func nullableText(value *string) pgtype.Text {
@@ -74,4 +78,11 @@ func nullableText(value *string) pgtype.Text {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: *value, Valid: true}
+}
+
+func nullableBool(value *bool) pgtype.Bool {
+	if value == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *value, Valid: true}
 }

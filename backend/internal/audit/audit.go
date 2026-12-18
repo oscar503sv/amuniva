@@ -30,6 +30,8 @@ const (
 	ActionOccurrenceUnskipped                               Action = "OCCURRENCE_UNSKIPPED"
 	ActionOccurrenceAmountUpdated                           Action = "OCCURRENCE_AMOUNT_UPDATED"
 	ActionOccurrenceUnlinkedByReversal                      Action = "OCCURRENCE_UNLINKED_BY_REVERSAL"
+	ActionOccurrenceReminderDismissed                       Action = "OCCURRENCE_REMINDER_DISMISSED"
+	ActionOccurrenceReminderSnoozed                         Action = "OCCURRENCE_REMINDER_SNOOZED"
 	ActionBudgetCreated                                     Action = "BUDGET_CREATED"
 	ActionBudgetLimitUpdated                                Action = "BUDGET_LIMIT_UPDATED"
 	ActionBudgetDeleted                                     Action = "BUDGET_DELETED"
@@ -38,6 +40,7 @@ const (
 	ActionProfileDisplayNameChanged                         Action = "PROFILE_DISPLAY_NAME_CHANGED"
 	ActionProfileLocaleChanged                              Action = "PROFILE_LOCALE_CHANGED"
 	ActionProfileTimeZoneChanged                            Action = "PROFILE_TIME_ZONE_CHANGED"
+	ActionProfileRemindersChanged                           Action = "PROFILE_REMINDERS_CHANGED"
 	ActionFinancialAccountCreated                           Action = "FINANCIAL_ACCOUNT_CREATED"
 	ActionFinancialAccountUpdated                           Action = "FINANCIAL_ACCOUNT_UPDATED"
 	ActionFinancialAccountArchived                          Action = "FINANCIAL_ACCOUNT_ARCHIVED"
@@ -87,8 +90,9 @@ func (e Event) validate() error {
 	case ActionObligationCreated, ActionObligationUpdated, ActionObligationArchived,
 		ActionOccurrenceLinked, ActionOccurrenceUnlinked, ActionOccurrencePaid,
 		ActionOccurrenceSkipped, ActionOccurrenceUnskipped, ActionOccurrenceAmountUpdated,
-		ActionOccurrenceUnlinkedByReversal:
-	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged, ActionFinancialAccountCreated,
+		ActionOccurrenceUnlinkedByReversal, ActionOccurrenceReminderDismissed, ActionOccurrenceReminderSnoozed:
+	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged,
+		ActionProfileRemindersChanged, ActionFinancialAccountCreated,
 		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
 		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed,
 		ActionFinancialTransactionCategoryUpdated, ActionFinancialTransactionDescriptionUpdated,
