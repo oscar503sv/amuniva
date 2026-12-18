@@ -11,6 +11,7 @@ export const colors = {
   divider: "#233B3226",
   "skeleton-highlight": "#FFFDF8AA",
   danger: "#8B312B",
+  warning: "#704808",
 } as const;
 
 export const typography = {

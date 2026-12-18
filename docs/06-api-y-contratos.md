@@ -288,3 +288,25 @@ negocio):
 - `public_id` UUIDv7 para transacciones/expenses/settlements; ID BIGINT interno nunca publicado.
 - Timeouts del servidor HTTP configurados (`ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`) y `context` propagado hasta las queries.
 - `/health/live` sin DB para liveness; `/health/ready` verifica dependencias mínimas con protección adecuada.
+
+## Presupuestos mensuales (AMU-034/035/036)
+
+Rutas bajo `/api/v1/spaces/{spaceId}/budgets`. Requieren sesión del titular del espacio personal. Las escrituras requieren mismo origen. El ID de un presupuesto o categoría ajena se trata como inexistente (404).
+
+La API Go no aplica limitación de frecuencia a estas rutas. Los limitadores de registro, inicio de sesión y recuperación se ejecutan en sus rutas de identidad. Los presupuestos validan la sesión existente y la titularidad del espacio, y omiten `429` y `Retry-After` de su contrato.
+
+| Método y sufijo | Resultado |
+|---|---|
+| `GET ?from=YYYY-MM&to=YYYY-MM` | 200 con `budgets` ordenados por mes. Ambos extremos son obligatorios e inclusivos, con un máximo de 24 meses. |
+| `POST` | 201 con los metadatos del presupuesto y su `Location`. Requiere una única `Idempotency-Key`. |
+| `GET /{budgetId}` | 200 con metadatos, asignaciones, gasto `unbudgeted` y `totals` calculados en el mismo snapshot. |
+| `PATCH /{budgetId}` | 204. Requiere `totalLimit`, con `null` para quitarlo. |
+| `PUT /{budgetId}/allocations/{categoryId}` | 204. Crea o reemplaza el importe de la única asignación de esa categoría. |
+| `DELETE /{budgetId}/allocations/{categoryId}` | 204 si existía la asignación y 404 si falta. |
+| `DELETE /{budgetId}` | 204. Elimina el presupuesto y sus asignaciones. Los movimientos y la auditoría se conservan. |
+
+El cuerpo de creación contiene `period` y opcionalmente `totalLimit` y `copyFromPrevious`. Se aceptan meses desde 60 meses antes hasta 12 meses después del mes civil actual del perfil, ambos inclusive. Un periodo duplicado devuelve 409 `BUDGET_PERIOD_EXISTS`. La misma clave con un comando normalizado equivalente devuelve 201 y los metadatos vigentes del mismo presupuesto. Una clave reutilizada con otros datos devuelve 409. Si se eliminó el presupuesto original, repetir su clave devuelve 404 mientras la reserva siga vigente.
+
+Copiar toma el tope y las asignaciones activas del último presupuesto anterior. Sin antecedente se crea sin asignaciones. Si el cuerpo incluye un tope, este prevalece. Las categorías de ingreso y las categorías archivadas sin asignación existente devuelven 400 `VALIDATION_FAILED` al intentar asignarlas. Una asignación que ya existe puede permanecer, editarse o eliminarse después del archivo.
+
+Los importes de entrada son cadenas decimales positivas de hasta 10¹⁴ unidades menores. Todas las salidas monetarias son cadenas de escala fija con `currency` común al presupuesto. `allocations` devuelve por categoría `allocated`, `spent`, `available` y `overspent`. `totals.spent` incluye `unbudgeted.spent`. El disponible total es `totalLimit - totals.spent`, o `null` si falta el tope. `totals.allocationsExceedTotal` señala que la suma asignada supera el tope.

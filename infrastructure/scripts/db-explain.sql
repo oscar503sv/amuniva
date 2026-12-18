@@ -157,3 +157,43 @@ GROUP BY a.id, b.debit_total_minor, b.credit_total_minor
 HAVING b.debit_total_minor IS DISTINCT FROM coalesce(sum(p.debit_minor), 0)
     OR b.credit_total_minor IS DISTINCT FROM coalesce(sum(p.credit_minor), 0)
 ORDER BY a.id;
+
+\echo === 9. GetBudgetBreakdown (budgets.sql) ===
+-- El índice de historial por tipo acota espacio, EXPENSE y rango mensual.
+-- La búsqueda de reversiones puede usar financial_transactions_reversal_key.
+BEGIN;
+SELECT date_trunc('month', :'explain_range_to'::date)::date AS explain_budget_month,
+       (date_trunc('month', :'explain_range_to'::date) + interval '1 month')::date AS explain_budget_end \gset
+INSERT INTO amuniva.budgets (space_id, currency_code, period)
+SELECT id, currency_code, :'explain_budget_month'::date FROM amuniva.spaces WHERE id = :'explain_space_1'::uuid
+RETURNING id AS explain_budget_id \gset
+INSERT INTO amuniva.budget_allocations (budget_id, space_id, category_id, amount)
+SELECT :'explain_budget_id'::uuid, space_id, id, 10000
+FROM amuniva.transaction_categories WHERE public_id = :'explain_filter_category'::uuid;
+
+EXPLAIN (ANALYZE, BUFFERS)
+WITH spent AS (
+    SELECT t.category_id, SUM(t.amount_minor)::bigint AS amount
+    FROM amuniva.financial_transactions AS t
+    WHERE t.space_id = :'explain_space_1'::uuid AND t.kind = 'EXPENSE'
+      AND t.effective_date >= :'explain_budget_month'::date
+      AND t.effective_date < :'explain_budget_end'::date
+      AND NOT EXISTS (
+          SELECT 1 FROM amuniva.financial_transactions AS r
+          WHERE r.reversal_of_transaction_id = t.id AND r.space_id = t.space_id
+      )
+    GROUP BY t.category_id
+), allocated AS (
+    SELECT a.category_id, a.amount
+    FROM amuniva.budget_allocations AS a
+    WHERE a.space_id = :'explain_space_1'::uuid AND a.budget_id = :'explain_budget_id'::uuid
+)
+SELECT c.public_id AS category_id,
+       COALESCE(a.amount, 0)::bigint AS allocated,
+       COALESCE(s.amount, 0)::bigint AS spent
+FROM allocated AS a
+FULL JOIN spent AS s ON a.category_id = s.category_id
+LEFT JOIN amuniva.transaction_categories AS c
+    ON c.id = COALESCE(a.category_id, s.category_id) AND c.space_id = :'explain_space_1'::uuid
+ORDER BY c.public_id NULLS FIRST;
+ROLLBACK;

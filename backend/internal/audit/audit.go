@@ -20,6 +20,11 @@ import (
 type Action string
 
 const (
+	ActionBudgetCreated                                     Action = "BUDGET_CREATED"
+	ActionBudgetLimitUpdated                                Action = "BUDGET_LIMIT_UPDATED"
+	ActionBudgetDeleted                                     Action = "BUDGET_DELETED"
+	ActionBudgetAllocationUpserted                          Action = "BUDGET_ALLOCATION_UPSERTED"
+	ActionBudgetAllocationDeleted                           Action = "BUDGET_ALLOCATION_DELETED"
 	ActionProfileDisplayNameChanged                         Action = "PROFILE_DISPLAY_NAME_CHANGED"
 	ActionProfileLocaleChanged                              Action = "PROFILE_LOCALE_CHANGED"
 	ActionProfileTimeZoneChanged                            Action = "PROFILE_TIME_ZONE_CHANGED"
@@ -38,6 +43,7 @@ const (
 type ResourceType string
 
 const (
+	ResourceBudget               ResourceType = "BUDGET"
 	ResourceUser                 ResourceType = "USER"
 	ResourceFinancialAccount     ResourceType = "FINANCIAL_ACCOUNT"
 	ResourceFinancialTransaction ResourceType = "FINANCIAL_TRANSACTION"
@@ -69,12 +75,13 @@ func (e Event) validate() error {
 		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
 		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed,
 		ActionFinancialTransactionCategoryUpdated, ActionFinancialTransactionDescriptionUpdated,
-		ActionFinancialTransactionCategoryAndDescriptionUpdated:
+		ActionFinancialTransactionCategoryAndDescriptionUpdated,
+		ActionBudgetCreated, ActionBudgetLimitUpdated, ActionBudgetDeleted, ActionBudgetAllocationUpserted, ActionBudgetAllocationDeleted:
 	default:
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}
 	switch e.ResourceType {
-	case ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction:
+	case ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget:
 	default:
 		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
 	}
