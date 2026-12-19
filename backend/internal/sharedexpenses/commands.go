@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/split"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses/internal/repository"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
@@ -39,6 +40,7 @@ var (
 	ErrCommand     = errors.New("invalid shared expense command")
 	ErrState       = errors.New("shared expense action unavailable in current state")
 	ErrAccount     = errors.New("funding account unavailable")
+	ErrExpenseDate = errors.New("invalid expense date")
 	ErrCategory    = errors.New("expense category unavailable")
 )
 
@@ -67,10 +69,11 @@ type DB interface {
 }
 
 type Service struct {
-	db DB
+	db  DB
+	now func() time.Time
 }
 
-func New(db DB) *Service { return &Service{db: db} }
+func New(db DB, now func() time.Time) *Service { return &Service{db: db, now: now} }
 
 func (s *Service) Execute(ctx context.Context, scope spaces.AuthorizedSpace, key string, command Command) (pgtype.UUID, error) {
 	if scope.Kind() != spaces.KindHousehold || !scope.ActorUserID().Valid {
@@ -125,6 +128,9 @@ func (s *Service) Execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		params.ExternalPayment = pgtype.Bool{Bool: *command.ExternalPayment, Valid: true}
 	}
 	if command.Action == Register {
+		if err := s.validateExpenseDate(ctx, tx, scope.ActorUserID(), date); err != nil {
+			return pgtype.UUID{}, err
+		}
 		if err := command.allocate(ctx, q, date, &params); err != nil {
 			return pgtype.UUID{}, err
 		}
@@ -173,7 +179,7 @@ func (c *Command) normalize() (time.Time, error) {
 		}
 		day, err := time.Parse(time.DateOnly, c.Date)
 		if err != nil || day.Year() < 1900 || day.Year() > 9999 {
-			return time.Time{}, ErrCommand
+			return time.Time{}, ErrExpenseDate
 		}
 		c.Members = slices.Clone(c.Members)
 		slices.SortFunc(c.Members, func(a, b MemberParameter) int {
@@ -250,4 +256,21 @@ func mapDatabaseError(err error) error {
 	default:
 		return err
 	}
+}
+
+func (s *Service) validateExpenseDate(ctx context.Context, tx pgx.Tx, actor pgtype.UUID, date time.Time) error {
+	zone, err := identity.TimeZone(ctx, tx, actor)
+	if err != nil {
+		return err
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return err
+	}
+	local := s.now().In(location)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	if date.After(today) {
+		return ErrExpenseDate
+	}
+	return nil
 }

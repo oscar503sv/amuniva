@@ -32,6 +32,8 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | PATCH | `/spaces/{spaceId}/transactions/{transactionId}` | Editar metadatos de un movimiento |
 | POST | `/spaces/{spaceId}/transactions/{transactionId}/reversal` | Revertir un movimiento |
 | GET,POST | `/spaces/{spaceId}/accounts/{accountId}/installment-purchases` | Listar compras a cuotas / registrar compra a cuotas |
+| POST | `/spaces/{spaceId}/shared-expenses` | Registrar gasto compartido |
+| POST | `/spaces/{spaceId}/shared-expenses/{expenseId}/commands` | Confirmar, responder o anular |
 | GET | `/health/live` | Sonda de vida (fuera de `/api/v1`) |
 | GET | `/health/ready` | Sonda de disponibilidad (fuera de `/api/v1`) |
 | GET | `/api/v1/ping` | Ping operativo |
@@ -47,13 +49,16 @@ No existen todavía en el backend ni en `api/openapi.yaml`; se listan solo como 
 | POST | `/spaces/{spaceId}/transactions/transfer` | Transferencia |
 | POST | `/spaces/{spaceId}/transactions/card-payment` | Pago TC |
 | GET | `/spaces/{spaceId}/dashboard` | Resumen seguro |
-| POST | `/households/{householdId}/shared-expenses` | Gasto compartido |
-| GET | `/households/{householdId}/shared-expenses` | Listado compartido |
-
-Los ADR-017 y ADR-049 proponen añadir confirmación del pagador, respuesta del participante, anulación coordinada, aportaciones, regla por defecto y bandeja personal. Cada mutación se acota al actor y al hogar.
+| GET | `/spaces/{spaceId}/shared-expenses` | Listado compartido |
 | POST | `/households/{householdId}/settlements` | Acuerdo de reembolso |
 
 El alta actual de ingresos, gastos, transferencias y pagos de tarjeta es un único `POST /api/v1/spaces/{spaceId}/transactions` con el campo `type`.
+
+### Registro de gastos compartidos
+
+`expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva; un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
+
+La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. Las aportaciones, la regla por defecto y la bandeja personal siguen pendientes.
 
 ## Registro e inicio de sesión
 

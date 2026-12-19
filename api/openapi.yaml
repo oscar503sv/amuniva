@@ -766,6 +766,126 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    post:
+      tags: [Espacios]
+      operationId: registerSharedExpense
+      summary: Registrar un gasto compartido
+      description: La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedExpenseRegistration'
+      responses:
+        '201':
+          description: Identificador del gasto compartido.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/commands:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: commandSharedExpense
+      summary: Responder a un gasto compartido
+      description: El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedExpenseCommand'
+      responses:
+        '200':
+          description: Identificador del gasto compartido.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/members:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -5264,6 +5384,68 @@ components:
         weekStart:
           $ref: '#/components/schemas/WeekStart'
         hideAmountsByDefault:
+          type: boolean
+    SharedExpenseRegistration:
+      type: object
+      additionalProperties: false
+      required: [payerId, description, expenseDate, totalMinor, splitMethod, members]
+      properties:
+        payerId:
+          $ref: '#/components/schemas/Uuid'
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        categoryId:
+          $ref: '#/components/schemas/Uuid'
+        externalPayment:
+          type: boolean
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+        expenseDate:
+          type: string
+          format: date
+          description: Fecha civil que se utiliza también para contabilizar las partes aceptadas.
+        totalMinor:
+          type: string
+          pattern: '^[0-9]+$'
+          description: Total positivo en centavos de USD.
+        splitMethod:
+          type: string
+          enum: [EQUAL, PERCENT, AMOUNTS]
+        members:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [userId]
+            properties:
+              userId:
+                $ref: '#/components/schemas/Uuid'
+              basisPoints:
+                type: integer
+                minimum: 0
+                maximum: 10000
+                description: Parámetro de reparto PERCENT.
+              amountMinor:
+                type: string
+                pattern: '^[0-9]+$'
+                description: Centavos positivos de la parte para reparto AMOUNTS.
+    SharedExpenseCommand:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [CONFIRM_PAYER, REJECT_PAYER, ACCEPT, REJECT, VOID, CONFIRM_VOID]
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        categoryId:
+          $ref: '#/components/schemas/Uuid'
+        externalPayment:
           type: boolean
     HouseholdNameRequest:
       type: object

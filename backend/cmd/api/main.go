@@ -27,6 +27,7 @@ import (
 	ledgerhttp "github.com/oscar503sv/amuniva/backend/internal/ledger/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 	planninghttp "github.com/oscar503sv/amuniva/backend/internal/planning/httpapi"
+	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/transactions"
@@ -173,6 +174,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	households := spaces.NewHouseholds(pool)
 	spaceshttp.RegisterHouseholds(mux, households, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	spaceshttp.RegisterInvitations(mux, households, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
+	spaceshttp.RegisterSharedExpenses(mux, sharedexpenses.New(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	transactionshttp.RegisterCategories(mux, transactions.NewCategories(pool), spaceService, sessions, logger)
 	transactionshttp.RegisterMovements(mux, transactions.NewMovements(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
 	planninghttp.Register(mux, planning.New(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)

@@ -27,8 +27,10 @@ const (
 
 // Keep this inventory in sync with the contract and the matrix in docs/08.
 var privacyRoutes = map[string]privacyScope{
-	"GET ":                        both,
-	"PATCH ":                      household,
+	"GET ":                  both,
+	"PATCH ":                household,
+	"POST /shared-expenses": household,
+	"POST /shared-expenses/{expenseId}/commands": household,
 	"GET /members":                household,
 	"PATCH /members/{memberId}":   household,
 	"DELETE /members/{memberId}":  household,
@@ -156,6 +158,7 @@ func privacySuffix(path string, ids map[string]string) string {
 		account = ids["card"]
 	}
 	path = strings.ReplaceAll(path, "{accountId}", account)
+	path = strings.ReplaceAll(path, "{expenseId}", privacyMissingID)
 	for key, id := range ids {
 		path = strings.ReplaceAll(path, "{"+key+"}", id)
 	}
@@ -181,6 +184,10 @@ func privacyBody(route string) string {
 		return `{"totalLimit":"123"}`
 	case "PATCH /members/{memberId}":
 		return `{"role":"MEMBER"}`
+	case "POST /shared-expenses":
+		return `{}`
+	case "POST /shared-expenses/{expenseId}/commands":
+		return `{"action":"VOID"}`
 	case "POST /invitations":
 		return `{"email":"invitations-privacy@example.test"}`
 	case "POST /accounts":
@@ -332,6 +339,10 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					if route == "GET /members" && (!strings.Contains(w.Body.String(), "Member Alpha") || !strings.Contains(w.Body.String(), "Member Bravo")) {
 						t.Error("member listing did not expose the fixture display names")
 					}
+				case "POST /shared-expenses":
+					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
+				case "POST /shared-expenses/{expenseId}/commands":
+					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
 				default:
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 403, "FORBIDDEN")
 				}

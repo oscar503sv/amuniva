@@ -1,0 +1,169 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/split"
+	identityhttp "github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
+	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+)
+
+type sharedExpenseFunding struct {
+	AccountID       pgtype.UUID `json:"accountId"`
+	CategoryID      pgtype.UUID `json:"categoryId"`
+	ExternalPayment *bool       `json:"externalPayment"`
+}
+
+type registerSharedExpense struct {
+	sharedExpenseFunding
+	PayerID     pgtype.UUID  `json:"payerId"`
+	Description string       `json:"description"`
+	ExpenseDate string       `json:"expenseDate"`
+	TotalMinor  string       `json:"totalMinor"`
+	Method      split.Method `json:"splitMethod"`
+	Members     []struct {
+		UserID      pgtype.UUID `json:"userId"`
+		AmountMinor *string     `json:"amountMinor"`
+		BasisPoints *int64      `json:"basisPoints"`
+	} `json:"members"`
+}
+
+type respondSharedExpense struct {
+	sharedExpenseFunding
+	Action sharedexpenses.Action `json:"action"`
+}
+
+func RegisterSharedExpenses(mux httpx.Router, service *sharedexpenses.Service, authorizer Authorizer,
+	sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, limits *identityhttp.UserRateLimiters,
+) {
+	guard := limits.Guard(identityhttp.UserRateLimitGroupLedger, identityhttp.UserMutationLimit, logger)
+	wrap := func(parse func(http.ResponseWriter, *http.Request) (sharedexpenses.Command, error), status int) http.Handler {
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			space, _ := AuthorizedSpaceFromContext(r.Context())
+			if space.Kind() != spaces.KindHousehold {
+				writeNotFound(w)
+				return
+			}
+			keys := r.Header.Values("Idempotency-Key")
+			if len(keys) != 1 || !idempotency.ValidKey(keys[0]) {
+				invalidHouseholdField(w, "Idempotency-Key")
+				return
+			}
+			command, err := parse(w, r)
+			if err != nil {
+				writeSharedExpenseError(w, r, logger, err)
+				return
+			}
+
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			id, err := service.Execute(ctx, space, keys[0], command)
+			if err != nil {
+				writeSharedExpenseError(w, r, logger, err)
+				return
+			}
+			writeJSONStatus(w, status, struct {
+				ID string `json:"id"`
+			}{ID: id.String()})
+		})
+		scoped := RequireSpace(authorizer, logger)(httpx.RequireSameOrigin(origin, guard(h)))
+		return identityhttp.RequireSession(sessions, logger, scoped)
+	}
+	const path = "/api/v1/spaces/{spaceId}/shared-expenses"
+	mux.Handle("POST "+path, wrap(parseSharedExpenseRegistration, http.StatusCreated))
+	mux.Handle("POST "+path+"/{expenseId}/commands", wrap(parseSharedExpenseResponse, http.StatusOK))
+}
+
+func parseSharedExpenseRegistration(w http.ResponseWriter, r *http.Request) (sharedexpenses.Command, error) {
+	var input registerSharedExpense
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		return sharedexpenses.Command{}, err
+	}
+	total, err := money.Parse(input.TotalMinor, 0)
+	if err != nil || total == 0 {
+		return sharedexpenses.Command{}, spaces.InvalidHouseholdField("totalMinor")
+	}
+	members := make([]sharedexpenses.MemberParameter, len(input.Members))
+	for index, member := range input.Members {
+		parameter := sharedexpenses.MemberParameter{UserID: member.UserID}
+		switch {
+		case input.Method == split.Equal && member.AmountMinor == nil && member.BasisPoints == nil:
+		case input.Method == split.Percent && member.AmountMinor == nil && member.BasisPoints != nil:
+			parameter.Value = *member.BasisPoints
+		case input.Method == split.Amounts && member.AmountMinor != nil && member.BasisPoints == nil:
+			amount, err := money.Parse(*member.AmountMinor, 0)
+			if err != nil {
+				return sharedexpenses.Command{}, spaces.InvalidHouseholdField("members")
+			}
+			parameter.Value = amount
+		default:
+			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("members")
+		}
+		members[index] = parameter
+	}
+	return sharedexpenses.Command{
+		Action: sharedexpenses.Register, PayerID: input.PayerID, AccountID: input.AccountID, CategoryID: input.CategoryID,
+		ExternalPayment: input.ExternalPayment, Description: input.Description, Date: input.ExpenseDate,
+		TotalMinor: total, Method: input.Method, Members: members,
+	}, nil
+}
+
+func parseSharedExpenseResponse(w http.ResponseWriter, r *http.Request) (sharedexpenses.Command, error) {
+	var id pgtype.UUID
+	if err := id.Scan(r.PathValue("expenseId")); err != nil || !id.Valid || id.String() != r.PathValue("expenseId") {
+		return sharedexpenses.Command{}, sharedexpenses.ErrUnavailable
+	}
+	var input respondSharedExpense
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		return sharedexpenses.Command{}, err
+	}
+
+	switch input.Action {
+	case sharedexpenses.ConfirmPayer:
+	case sharedexpenses.Accept:
+		if !input.CategoryID.Valid || input.AccountID.Valid || input.ExternalPayment != nil {
+			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("categoryId")
+		}
+	case sharedexpenses.RejectPayer, sharedexpenses.Reject, sharedexpenses.Void, sharedexpenses.ConfirmVoid:
+		if input.CategoryID.Valid || input.AccountID.Valid || input.ExternalPayment != nil {
+			return sharedexpenses.Command{}, sharedexpenses.ErrCommand
+		}
+	default:
+		return sharedexpenses.Command{}, spaces.InvalidHouseholdField("action")
+	}
+	return sharedexpenses.Command{
+		Action: input.Action, ExpenseID: id, AccountID: input.AccountID,
+		CategoryID: input.CategoryID, ExternalPayment: input.ExternalPayment,
+	}, nil
+}
+
+func writeSharedExpenseError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+	var field spaces.InvalidHouseholdField
+	switch {
+	case errors.Is(err, sharedexpenses.ErrUnavailable):
+		writeNotFound(w)
+	case errors.Is(err, sharedexpenses.ErrExpenseDate):
+		invalidHouseholdField(w, "expenseDate")
+	case errors.Is(err, sharedexpenses.ErrCommand):
+		invalidHouseholdField(w, "body")
+	case errors.Is(err, sharedexpenses.ErrAccount):
+		invalidHouseholdField(w, "accountId")
+	case errors.Is(err, sharedexpenses.ErrCategory):
+		invalidHouseholdField(w, "categoryId")
+	case errors.Is(err, sharedexpenses.ErrState):
+		httpx.WriteError(w, http.StatusConflict, "SHARED_EXPENSE_STATE_CONFLICT", "La acción no está disponible.", nil)
+	case errors.As(err, &field):
+		invalidHouseholdField(w, string(field))
+	default:
+		householdHandlers{logger: logger}.writeError(w, r, err)
+	}
+}

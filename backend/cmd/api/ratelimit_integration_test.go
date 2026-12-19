@@ -177,7 +177,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 	const dummyID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1"
 	render := func(pattern string) string {
 		path := strings.ReplaceAll(pattern, "{spaceId}", f.user.space)
-		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}", "{memberId}", "{invitationId}"} {
+		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}", "{memberId}", "{invitationId}", "{expenseId}"} {
 			path = strings.ReplaceAll(path, placeholder, dummyID)
 		}
 		return path
@@ -204,6 +204,8 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 				{"POST", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/loan-payment"},
 				{"POST", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/card-payment"},
 				{"POST", "/api/v1/spaces/{spaceId}/transactions"},
+				{"POST", "/api/v1/spaces/{spaceId}/shared-expenses"},
+				{"POST", "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/commands"},
 				{"POST", "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/installment-purchases"},
 			},
