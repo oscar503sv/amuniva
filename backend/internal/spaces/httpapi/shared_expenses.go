@@ -159,6 +159,9 @@ func writeSharedExpenseError(w http.ResponseWriter, r *http.Request, logger *slo
 		invalidHouseholdField(w, "accountId")
 	case errors.Is(err, sharedexpenses.ErrCategory):
 		invalidHouseholdField(w, "categoryId")
+	case errors.Is(err, sharedexpenses.ErrTransient):
+		w.Header().Set("Retry-After", "1")
+		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
 	case errors.Is(err, sharedexpenses.ErrState):
 		httpx.WriteError(w, http.StatusConflict, "SHARED_EXPENSE_STATE_CONFLICT", "La acción no está disponible.", nil)
 	case errors.As(err, &field):

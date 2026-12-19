@@ -38,6 +38,7 @@ const (
 var (
 	ErrUnavailable = errors.New("shared expense unavailable")
 	ErrCommand     = errors.New("invalid shared expense command")
+	ErrTransient   = errors.New("transient shared expense conflict")
 	ErrState       = errors.New("shared expense action unavailable in current state")
 	ErrAccount     = errors.New("funding account unavailable")
 	ErrExpenseDate = errors.New("invalid expense date")
@@ -76,6 +77,11 @@ type Service struct {
 func New(db DB, now func() time.Time) *Service { return &Service{db: db, now: now} }
 
 func (s *Service) Execute(ctx context.Context, scope spaces.AuthorizedSpace, key string, command Command) (pgtype.UUID, error) {
+	id, err := s.execute(ctx, scope, key, command)
+	return id, mapDatabaseError(err)
+}
+
+func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key string, command Command) (pgtype.UUID, error) {
 	if scope.Kind() != spaces.KindHousehold || !scope.ActorUserID().Valid {
 		return pgtype.UUID{}, ErrUnavailable
 	}
@@ -137,14 +143,14 @@ func (s *Service) Execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	}
 	id, err := q.CommandSharedExpense(ctx, params)
 	if err != nil {
-		return pgtype.UUID{}, mapDatabaseError(err)
+		return pgtype.UUID{}, err
 	}
 
 	if err := idempotency.Complete(ctx, tx, scope.ActorUserID(), resource, reservation, id, status); err != nil {
 		return pgtype.UUID{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return pgtype.UUID{}, mapDatabaseError(err)
+		return pgtype.UUID{}, err
 	}
 	return id, nil
 }
@@ -243,6 +249,8 @@ func mapDatabaseError(err error) error {
 		return err
 	}
 	switch pgErr.Code {
+	case "40P01", "40001", "55P03":
+		return ErrTransient
 	case "AM107", "AM130":
 		return ErrUnavailable
 	case "AM106", "AM113":
