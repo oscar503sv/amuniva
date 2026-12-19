@@ -137,10 +137,10 @@ erDiagram
 | Rol | Login | Uso |
 |---|---|---|
 | `amuniva_owner` | No | Dueño del schema `amuniva` y de todos los objetos. Nadie se conecta como él |
-| `app_migrator` | Sí | Ejecuta goose; hace `SET ROLE amuniva_owner`. Solo en el job de migración |
+| `app_migrator` | Sí | Ejecuta goose; hace `SET ROLE amuniva_owner`. Solo en el job de migración; EXECUTE de `verify_ledger_balances`/`rebuild_ledger_balances` y SELECT de `ledger_balance_repairs` |
 | `app_runtime` | Sí | API. Solo DML concedido tabla por tabla; nunca dueño de objetos |
 | `app_readonly` | Sí | Diagnóstico y respaldos lógicos si hacen falta; sin acceso a tablas de auth ni auditoría |
-| `app_worker` | Sí | Ejecuta las funciones de reclamo, confirmación, reintento y purgas. Carece de acceso directo a tablas y secuencias |
+| `app_worker` | Sí | Ejecuta las funciones de reclamo, confirmación, reintento, purgas y EXECUTE de `verify_ledger_balances`. Carece de acceso directo a tablas y secuencias |
 
 - `REVOKE ALL ON SCHEMA public FROM PUBLIC`; `REVOKE ALL ON DATABASE … FROM PUBLIC`; `app_runtime` solo `USAGE` sobre `amuniva`.
 - Grants **explícitos en cada migración**, sin `ALTER DEFAULT PRIVILEGES` amplios (evita conceder por accidente `UPDATE/DELETE` sobre tablas contables).

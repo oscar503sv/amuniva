@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -24,8 +25,9 @@ import (
 type lookupEnv func(string) (string, bool)
 
 const (
-	ledgerVerifyTimeout  = 60 * time.Second
-	ledgerRebuildTimeout = 5 * time.Minute
+	ledgerVerifyTimeout       = 60 * time.Second
+	ledgerListSpacesTimeout   = 30 * time.Second
+	ledgerRebuildSpaceTimeout = 2 * time.Minute
 )
 
 type verifyOutput struct {
@@ -40,6 +42,8 @@ type rebuildOutput struct {
 	AccountsChecked  int64  `json:"accounts_checked"`
 	AccountsRepaired int64  `json:"accounts_repaired"`
 	DryRun           bool   `json:"dry_run"`
+	FailedSpaceIndex int    `json:"failed_space_index,omitempty"`
+	SQLState         string `json:"sqlstate,omitempty"`
 }
 
 func main() {
@@ -173,10 +177,11 @@ func runLedgerVerify(lookup lookupEnv, out io.Writer) error {
 	})
 }
 
+type rebuildSpaceFunc func(context.Context, pgtype.UUID, bool, string) (db.LedgerRebuildCounts, error)
+
 func runLedgerRebuild(lookup lookupEnv, out io.Writer, spaceID pgtype.UUID, dryRun bool) error {
-	ctx, cancel := context.WithTimeout(context.Background(), ledgerRebuildTimeout)
-	defer cancel()
-	pool, err := openMigratePool(ctx, lookup)
+	baseCtx := context.Background()
+	pool, err := openMigratePool(baseCtx, lookup)
 	if err != nil {
 		return err
 	}
@@ -190,20 +195,47 @@ func runLedgerRebuild(lookup lookupEnv, out io.Writer, spaceID pgtype.UUID, dryR
 	if spaceID.Valid {
 		spaceIDs = []pgtype.UUID{spaceID}
 	} else {
-		spaceIDs, err = db.ListPersonalSpaceIDs(ctx, pool)
+		listCtx, cancel := context.WithTimeout(baseCtx, ledgerListSpacesTimeout)
+		spaceIDs, err = db.ListPersonalSpaceIDs(listCtx, pool)
+		cancel()
 		if err != nil {
 			return fmt.Errorf("could not list personal spaces: %s", safeErrorType(err))
 		}
 	}
 
+	return runRebuildSpaces(baseCtx, out, spaceIDs, dryRun, runID, ledgerRebuildSpaceTimeout,
+		func(ctx context.Context, id pgtype.UUID, dry bool, run string) (db.LedgerRebuildCounts, error) {
+			return db.RebuildLedgerBalancesForSpace(ctx, pool, id, dry, run)
+		})
+}
+
+func runRebuildSpaces(
+	ctx context.Context, out io.Writer, spaceIDs []pgtype.UUID, dryRun bool, runID string,
+	timeout time.Duration, rebuild rebuildSpaceFunc,
+) error {
 	result := rebuildOutput{RunID: runID, DryRun: dryRun}
-	for _, id := range spaceIDs {
-		counts, err := db.RebuildLedgerBalancesForSpace(ctx, pool, id, dryRun, runID)
+	for index, id := range spaceIDs {
+		spaceCtx, cancel := context.WithTimeout(ctx, timeout)
+		counts, err := rebuild(spaceCtx, id, dryRun, runID)
+		cancel()
 		if err != nil {
-			if errors.Is(err, db.ErrLedgerRebuildTransient) {
-				return errors.New("ledger rebuild hit a transient lock conflict; retry later")
+			state := sqlStateOf(err)
+			result.FailedSpaceIndex = index + 1
+			result.SQLState = state
+			if encodeErr := json.NewEncoder(out).Encode(result); encodeErr != nil {
+				return fmt.Errorf("could not write partial rebuild result: %w", encodeErr)
 			}
-			return fmt.Errorf("ledger rebuild failed: %s", safeErrorType(err))
+			if state == "" {
+				state = safeErrorType(err)
+			}
+			if errors.Is(err, db.ErrLedgerRebuildTransient) {
+				return fmt.Errorf(
+					"ledger rebuild stopped at space %d/%d after %d processed (SQLSTATE %s): transient lock conflict; retry later",
+					index+1, len(spaceIDs), result.SpacesProcessed, state,
+				)
+			}
+			return fmt.Errorf("ledger rebuild stopped at space %d/%d after %d processed: %s",
+				index+1, len(spaceIDs), result.SpacesProcessed, state)
 		}
 		result.SpacesProcessed += counts.SpacesProcessed
 		result.AccountsChecked += counts.AccountsChecked
@@ -214,18 +246,30 @@ func runLedgerRebuild(lookup lookupEnv, out io.Writer, spaceID pgtype.UUID, dryR
 
 func newRunID() (string, error) {
 	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
+	binary.BigEndian.PutUint64(b[:8], uint64(time.Now().UnixMilli())<<16)
+	if _, err := rand.Read(b[6:]); err != nil {
 		return "", err
 	}
-	b[6] = (b[6] & 0x0f) | 0x40
+	b[6] = (b[6] & 0x0f) | 0x70
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
-func safeErrorType(err error) string {
+func sqlStateOf(err error) string {
+	var transient *db.LedgerRebuildTransientError
+	if errors.As(err, &transient) {
+		return transient.SQLState
+	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		return "PostgreSQL SQLSTATE " + pgErr.Code
+		return pgErr.Code
+	}
+	return ""
+}
+
+func safeErrorType(err error) string {
+	if state := sqlStateOf(err); state != "" {
+		return "PostgreSQL SQLSTATE " + state
 	}
 	return fmt.Sprintf("%T", err)
 }

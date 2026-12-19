@@ -40,7 +40,7 @@ func (s *LedgerBalanceStore) VerifyLedgerBalances(ctx context.Context, timeout t
 	if timeout <= 0 {
 		return LedgerBalanceCounts{}, errors.New("ledger verification timeout must be positive")
 	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return LedgerBalanceCounts{}, err
 	}
@@ -71,6 +71,19 @@ func ListPersonalSpaceIDs(ctx context.Context, pool *pgxpool.Pool) ([]pgtype.UUI
 
 // ErrLedgerRebuildTransient reports a lock/serialization conflict that can be retried.
 var ErrLedgerRebuildTransient = errors.New("ledger rebuild hit a transient lock conflict; retry later")
+
+// LedgerRebuildTransientError keeps the PostgreSQL SQLSTATE for CLI reporting.
+type LedgerRebuildTransientError struct {
+	SQLState string
+}
+
+func (e *LedgerRebuildTransientError) Error() string {
+	return fmt.Sprintf("%s (SQLSTATE %s)", ErrLedgerRebuildTransient.Error(), e.SQLState)
+}
+
+func (e *LedgerRebuildTransientError) Unwrap() error {
+	return ErrLedgerRebuildTransient
+}
 
 // RebuildLedgerBalancesForSpace rebuilds one personal space in its own transaction.
 func RebuildLedgerBalancesForSpace(
@@ -118,7 +131,7 @@ func mapLedgerRebuildError(err error) error {
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
 		case "40P01", "40001", "55P03":
-			return fmt.Errorf("%w (SQLSTATE %s)", ErrLedgerRebuildTransient, pgErr.Code)
+			return &LedgerRebuildTransientError{SQLState: pgErr.Code}
 		}
 	}
 	return err

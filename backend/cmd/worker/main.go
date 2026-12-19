@@ -84,14 +84,25 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	logger.Info("worker started", "shutdown_timeout", cfg.options.ShutdownTimeout.String())
 	store := db.NewOutboxStore(pool)
 	verifier := newLedgerVerifier(db.NewLedgerBalanceStore(pool), logger, cfg.ledgerVerifyInterval, 15*time.Second)
+	runWorkerLoop(ctx, verifier, func(runCtx context.Context) {
+		outbox.New(store, buildRegistry(store, sender, cfg, logger), logger, cfg.options).Run(runCtx)
+	})
+	logger.Info("worker stopped")
+	return nil
+}
+
+// runWorkerLoop cancels background work as soon as the dispatcher returns so
+// the process can exit like before, even after an early lease-deadline return.
+func runWorkerLoop(ctx context.Context, verifier *ledgerVerifier, dispatch func(context.Context)) {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var verifyWG sync.WaitGroup
 	verifyWG.Add(1)
 	go func() {
 		defer verifyWG.Done()
-		verifier.Run(ctx)
+		verifier.Run(runCtx)
 	}()
-	outbox.New(store, buildRegistry(store, sender, cfg, logger), logger, cfg.options).Run(ctx)
+	dispatch(runCtx)
+	cancel()
 	verifyWG.Wait()
-	logger.Info("worker stopped")
-	return nil
 }

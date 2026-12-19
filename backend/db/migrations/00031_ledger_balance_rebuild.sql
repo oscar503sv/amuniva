@@ -76,9 +76,7 @@ AS $$
 DECLARE
     v_run_id uuid;
     v_run_setting text;
-    v_space_id uuid;
     v_missing_ids bigint[];
-    v_spaces_processed bigint := 0;
     v_accounts_checked bigint := 0;
     v_accounts_repaired bigint := 0;
     v_rec record;
@@ -87,6 +85,10 @@ DECLARE
     v_new_debit numeric;
     v_new_credit numeric;
 BEGIN
+    IF p_space_id IS NULL THEN
+        RAISE EXCEPTION 'p_space_id es obligatorio; reconstruye un espacio por transacción'
+            USING ERRCODE = '22004';
+    END IF;
     IF p_dry_run IS NULL THEN
         RAISE EXCEPTION 'p_dry_run no puede ser nulo' USING ERRCODE = '22004';
     END IF;
@@ -102,105 +104,97 @@ BEGIN
         END;
     END IF;
 
-    IF p_space_id IS NOT NULL AND NOT EXISTS (
+    IF NOT EXISTS (
         SELECT 1 FROM amuniva.spaces AS s
         WHERE s.id = p_space_id AND s.kind = 'PERSONAL'
     ) THEN
         RAISE EXCEPTION 'El espacio personal no existe' USING ERRCODE = 'AM107';
     END IF;
 
-    FOR v_space_id IN
-        SELECT s.id FROM amuniva.spaces AS s
-        WHERE s.kind = 'PERSONAL' AND (p_space_id IS NULL OR s.id = p_space_id)
-        ORDER BY s.id
-    LOOP
-        v_spaces_processed := v_spaces_processed + 1;
-
-        IF NOT p_dry_run THEN
-            WITH inserted AS (
-                INSERT INTO amuniva.ledger_account_balances (ledger_account_id, space_id, currency_code)
-                SELECT a.id, a.space_id, a.currency_code
-                FROM amuniva.ledger_accounts AS a
-                WHERE a.space_id = v_space_id
-                ON CONFLICT (ledger_account_id) DO NOTHING
-                RETURNING ledger_account_id
-            )
-            SELECT coalesce(array_agg(ledger_account_id ORDER BY ledger_account_id), ARRAY[]::bigint[])
-            INTO v_missing_ids
-            FROM inserted;
-        ELSE
-            SELECT coalesce(array_agg(a.id ORDER BY a.id), ARRAY[]::bigint[])
-            INTO v_missing_ids
+    IF NOT p_dry_run THEN
+        WITH inserted AS (
+            INSERT INTO amuniva.ledger_account_balances (ledger_account_id, space_id, currency_code)
+            SELECT a.id, a.space_id, a.currency_code
             FROM amuniva.ledger_accounts AS a
-            LEFT JOIN amuniva.ledger_account_balances AS b
-              ON b.ledger_account_id = a.id AND b.space_id = a.space_id
-            WHERE a.space_id = v_space_id AND b.ledger_account_id IS NULL;
+            WHERE a.space_id = p_space_id
+            ON CONFLICT (ledger_account_id) DO NOTHING
+            RETURNING ledger_account_id
+        )
+        SELECT coalesce(array_agg(ledger_account_id ORDER BY ledger_account_id), ARRAY[]::bigint[])
+        INTO v_missing_ids
+        FROM inserted;
+    ELSE
+        SELECT coalesce(array_agg(a.id ORDER BY a.id), ARRAY[]::bigint[])
+        INTO v_missing_ids
+        FROM amuniva.ledger_accounts AS a
+        LEFT JOIN amuniva.ledger_account_balances AS b
+          ON b.ledger_account_id = a.id AND b.space_id = a.space_id
+        WHERE a.space_id = p_space_id AND b.ledger_account_id IS NULL;
+    END IF;
+
+    -- Mismo orden ascendente que post_journal_entry/reverse_journal_entry.
+    PERFORM b.ledger_account_id
+    FROM amuniva.ledger_account_balances AS b
+    WHERE b.space_id = p_space_id
+    ORDER BY b.ledger_account_id
+    FOR UPDATE;
+
+    -- Segunda sentencia tras adquirir los bloqueos: recalcula desde las partidas.
+    FOR v_rec IN
+        SELECT a.id AS ledger_account_id,
+               b.ledger_account_id IS NOT NULL AS had_balance,
+               b.debit_total_minor AS old_debit,
+               b.credit_total_minor AS old_credit,
+               coalesce(t.debit_total_minor, 0) AS new_debit,
+               coalesce(t.credit_total_minor, 0) AS new_credit
+        FROM amuniva.ledger_accounts AS a
+        LEFT JOIN amuniva.ledger_account_balances AS b
+          ON b.ledger_account_id = a.id AND b.space_id = a.space_id
+        LEFT JOIN (
+            SELECT p.ledger_account_id,
+                   sum(p.debit_minor) AS debit_total_minor,
+                   sum(p.credit_minor) AS credit_total_minor
+            FROM amuniva.journal_postings AS p
+            WHERE p.space_id = p_space_id
+            GROUP BY p.ledger_account_id
+        ) AS t ON t.ledger_account_id = a.id
+        WHERE a.space_id = p_space_id
+        ORDER BY a.id
+    LOOP
+        v_accounts_checked := v_accounts_checked + 1;
+        v_old_debit := coalesce(v_rec.old_debit, 0);
+        v_old_credit := coalesce(v_rec.old_credit, 0);
+        v_new_debit := v_rec.new_debit;
+        v_new_credit := v_rec.new_credit;
+
+        IF v_new_debit > 9223372036854775807 OR v_new_credit > 9223372036854775807 THEN
+            RAISE EXCEPTION 'El total acumulado supera el límite bigint' USING ERRCODE = 'AM109';
         END IF;
 
-        -- Mismo orden ascendente que post_journal_entry/reverse_journal_entry.
-        PERFORM b.ledger_account_id
-        FROM amuniva.ledger_account_balances AS b
-        WHERE b.space_id = v_space_id
-        ORDER BY b.ledger_account_id
-        FOR UPDATE;
-
-        -- Segunda sentencia tras adquirir los bloqueos: recalcula desde las partidas.
-        FOR v_rec IN
-            SELECT a.id AS ledger_account_id,
-                   b.ledger_account_id IS NOT NULL AS had_balance,
-                   b.debit_total_minor AS old_debit,
-                   b.credit_total_minor AS old_credit,
-                   coalesce(t.debit_total_minor, 0) AS new_debit,
-                   coalesce(t.credit_total_minor, 0) AS new_credit
-            FROM amuniva.ledger_accounts AS a
-            LEFT JOIN amuniva.ledger_account_balances AS b
-              ON b.ledger_account_id = a.id AND b.space_id = a.space_id
-            LEFT JOIN (
-                SELECT p.ledger_account_id,
-                       sum(p.debit_minor) AS debit_total_minor,
-                       sum(p.credit_minor) AS credit_total_minor
-                FROM amuniva.journal_postings AS p
-                WHERE p.space_id = v_space_id
-                GROUP BY p.ledger_account_id
-            ) AS t ON t.ledger_account_id = a.id
-            WHERE a.space_id = v_space_id
-            ORDER BY a.id
-        LOOP
-            v_accounts_checked := v_accounts_checked + 1;
-            v_old_debit := coalesce(v_rec.old_debit, 0);
-            v_old_credit := coalesce(v_rec.old_credit, 0);
-            v_new_debit := v_rec.new_debit;
-            v_new_credit := v_rec.new_credit;
-
-            IF v_new_debit > 9223372036854775807 OR v_new_credit > 9223372036854775807 THEN
-                RAISE EXCEPTION 'El total acumulado supera el límite bigint' USING ERRCODE = 'AM109';
+        IF v_rec.ledger_account_id = ANY(v_missing_ids)
+           OR (v_rec.had_balance
+               AND (v_old_debit IS DISTINCT FROM v_new_debit::bigint
+                    OR v_old_credit IS DISTINCT FROM v_new_credit::bigint)) THEN
+            v_accounts_repaired := v_accounts_repaired + 1;
+            IF NOT p_dry_run THEN
+                UPDATE amuniva.ledger_account_balances AS b
+                SET debit_total_minor = v_new_debit::bigint,
+                    credit_total_minor = v_new_credit::bigint,
+                    updated_at = now()
+                WHERE b.ledger_account_id = v_rec.ledger_account_id;
+                INSERT INTO amuniva.ledger_balance_repairs (
+                    run_id, ledger_account_id, space_id,
+                    previous_debit_total_minor, previous_credit_total_minor,
+                    new_debit_total_minor, new_credit_total_minor
+                ) VALUES (
+                    v_run_id, v_rec.ledger_account_id, p_space_id,
+                    v_old_debit, v_old_credit, v_new_debit::bigint, v_new_credit::bigint
+                );
             END IF;
-
-            IF v_rec.ledger_account_id = ANY(v_missing_ids)
-               OR (v_rec.had_balance
-                   AND (v_old_debit IS DISTINCT FROM v_new_debit::bigint
-                        OR v_old_credit IS DISTINCT FROM v_new_credit::bigint)) THEN
-                v_accounts_repaired := v_accounts_repaired + 1;
-                IF NOT p_dry_run THEN
-                    UPDATE amuniva.ledger_account_balances AS b
-                    SET debit_total_minor = v_new_debit::bigint,
-                        credit_total_minor = v_new_credit::bigint,
-                        updated_at = now()
-                    WHERE b.ledger_account_id = v_rec.ledger_account_id;
-                    INSERT INTO amuniva.ledger_balance_repairs (
-                        run_id, ledger_account_id, space_id,
-                        previous_debit_total_minor, previous_credit_total_minor,
-                        new_debit_total_minor, new_credit_total_minor
-                    ) VALUES (
-                        v_run_id, v_rec.ledger_account_id, v_space_id,
-                        v_old_debit, v_old_credit, v_new_debit::bigint, v_new_credit::bigint
-                    );
-                END IF;
-            END IF;
-        END LOOP;
+        END IF;
     END LOOP;
 
-    RETURN QUERY SELECT v_run_id, v_spaces_processed, v_accounts_checked, v_accounts_repaired;
+    RETURN QUERY SELECT v_run_id, 1::bigint, v_accounts_checked, v_accounts_repaired;
 END;
 $$;
 -- +goose StatementEnd

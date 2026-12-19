@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,29 @@ func TestLedgerVerifierDisabled(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), `"msg":"ledger balance verification disabled"`) {
 		t.Fatal("disabled verifier did not log its state")
+	}
+}
+
+func TestWorkerLoopStopsWhenDispatcherReturnsEarly(t *testing.T) {
+	verifier := newLedgerVerifier(&fakeLedgerVerifier{}, slog.New(slog.DiscardHandler), time.Hour, time.Second)
+	verifier.initialDelay = func() time.Duration { return time.Hour }
+	dispatched := make(chan struct{}, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runWorkerLoop(t.Context(), verifier, func(context.Context) {
+			dispatched <- struct{}{}
+		})
+	}()
+	select {
+	case <-dispatched:
+	case <-time.After(time.Second):
+		t.Fatal("dispatcher did not start")
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("worker loop blocked after early dispatcher return")
 	}
 }
 
@@ -95,9 +119,9 @@ func TestLedgerVerifierLogsCounts(t *testing.T) {
 			output := logs.String()
 			for _, want := range []string{
 				tc.level, tc.message,
-				`"accounts_checked":` + itoa(tc.counts.AccountsChecked),
-				`"mismatched_accounts":` + itoa(tc.counts.MismatchedAccounts),
-				`"missing_balance_rows":` + itoa(tc.counts.MissingBalanceRows),
+				`"accounts_checked":` + strconv.FormatInt(tc.counts.AccountsChecked, 10),
+				`"mismatched_accounts":` + strconv.FormatInt(tc.counts.MismatchedAccounts, 10),
+				`"missing_balance_rows":` + strconv.FormatInt(tc.counts.MissingBalanceRows, 10),
 			} {
 				if !strings.Contains(output, want) {
 					t.Fatalf("log missing %s: %s", want, output)
@@ -110,18 +134,4 @@ func TestLedgerVerifierLogsCounts(t *testing.T) {
 			}
 		})
 	}
-}
-
-func itoa(value int64) string {
-	if value == 0 {
-		return "0"
-	}
-	var digits [20]byte
-	position := len(digits)
-	for value > 0 {
-		position--
-		digits[position] = byte('0' + value%10)
-		value /= 10
-	}
-	return string(digits[position:])
 }

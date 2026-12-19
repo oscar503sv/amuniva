@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -256,6 +257,14 @@ func TestLedgerBalanceRepairPrivilegesAndImmutability(t *testing.T) {
 		t.Fatal("app_readonly no debería leer ledger_balance_repairs")
 	}
 	_ = q
+}
+
+func TestLedgerRebuildRequiresSpaceID(t *testing.T) {
+	owner := connect(t, "DB_TEST_MIGRATE_URL")
+	_, err := owner.Exec(t.Context(), "SELECT * FROM amuniva.rebuild_ledger_balances(NULL, true)")
+	if sqlState(err) != "22004" || !strings.Contains(err.Error(), "p_space_id") {
+		t.Fatalf("expected p_space_id validation error, got %v", err)
+	}
 }
 
 func TestLedgerRebuildConcurrentWithPostings(t *testing.T) {
