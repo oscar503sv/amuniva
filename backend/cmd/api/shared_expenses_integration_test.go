@@ -206,3 +206,60 @@ func TestHouseholdSharedExpenseContributions(t *testing.T) {
 	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "void", `{"action":"VOID"}`), 200, "")
 	check(line{payer.user, "0", "0", "0"}, line{member.user, "0", "0", "0"})
 }
+
+func TestSharedExpenseInboxOnlyShowsOwnPendingActions(t *testing.T) {
+	f := newBudgetFixture(t)
+	registrar, payer, outsider := f.register(), f.register(), f.register()
+	home := createHouseholdFixture(t, f, registrar, "inbox-home", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, payer.user, "MEMBER")
+	path := "/api/v1/spaces/" + home.ID + "/shared-expenses"
+	body := fmt.Sprintf(`{"payerId":%q,"description":"Compra para bandeja","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q}]}`, payer.user, registrar.user)
+	created := f.send("POST", path, registrar.token, "pending-inbox", body)
+	f.check(created, 201, "")
+	id := decodeBudgetFixture[struct{ ID string }](t, created).ID
+	var categoryID string
+	if err := f.runtime.QueryRow(t.Context(), `
+		SELECT public_id::text FROM amuniva.transaction_categories
+		WHERE space_id = $1 AND kind = 'EXPENSE' AND active ORDER BY id LIMIT 1`, registrar.space).Scan(&categoryID); err != nil {
+		t.Fatal(err)
+	}
+	check := func(user budgetUser, action string) {
+		t.Helper()
+		response := f.send("GET", "/api/v1/me/shared-expense-inbox", user.token, "", "")
+		f.check(response, 200, "")
+		checkPrivacySentinels(t, response, []string{categoryID, registrar.space, payer.space, "journalEntryId", "accountId"})
+		page := decodeBudgetFixture[struct {
+			Items []struct {
+				ExpenseID   string `json:"expenseId"`
+				HouseholdID string `json:"householdId"`
+				Action      string `json:"action"`
+			} `json:"items"`
+		}](t, response)
+		if action == "" {
+			if len(page.Items) != 0 {
+				t.Fatal("inbox exposed an unrelated pending action")
+			}
+			return
+		}
+		if len(page.Items) != 1 || page.Items[0].ExpenseID != id || page.Items[0].HouseholdID != home.ID || page.Items[0].Action != action {
+			t.Fatalf("unexpected inbox action: %+v", page)
+		}
+	}
+
+	check(payer, "PAYER_RESPONSE")
+	check(registrar, "")
+	check(outsider, "")
+	command := path + "/" + id + "/commands"
+	f.check(f.send("POST", command, payer.token, "inbox-confirm", `{"action":"CONFIRM_PAYER","externalPayment":true}`), 200, "")
+	check(payer, "")
+	check(registrar, "ALLOCATION_RESPONSE")
+	f.check(f.send("POST", command, registrar.token, "inbox-accept", fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, categoryID)), 200, "")
+	check(registrar, "")
+	f.check(f.send("POST", command, payer.token, "inbox-void", `{"action":"VOID"}`), 200, "")
+	check(registrar, "ALLOCATION_VOID_CONFIRMATION")
+	f.check(f.send("POST", command, registrar.token, "inbox-confirm-void", `{"action":"CONFIRM_VOID"}`), 200, "")
+	check(registrar, "")
+	f.check(f.send("POST", path, registrar.token, "inbox-pending-removal", body), 201, "")
+	f.check(f.send("DELETE", "/api/v1/spaces/"+home.ID+"/members/"+payer.user, registrar.token, "", ""), 204, "")
+	check(payer, "")
+}

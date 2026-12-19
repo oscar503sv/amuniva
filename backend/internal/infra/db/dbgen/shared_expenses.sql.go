@@ -257,3 +257,58 @@ func (q *Queries) ReadHouseholdSharedExpenses(ctx context.Context, arg ReadHouse
 	err := row.Scan(&expenses)
 	return expenses, err
 }
+
+const readSharedExpenseInbox = `-- name: ReadSharedExpenseInbox :one
+WITH membership AS (
+    SELECT space_id FROM amuniva.space_memberships
+    WHERE user_id = $1::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+), tasks AS (
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor,
+           a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
+    FROM membership
+    JOIN amuniva.shared_expenses AS e ON e.space_id = membership.space_id
+    LEFT JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id AND a.user_id = $1::uuid
+    WHERE e.payer_user_id = $1::uuid AND e.status = 'PENDING_PAYER'
+    UNION ALL
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor,
+           a.amount_minor AS allocation_minor,
+           CASE a.status WHEN 'PENDING' THEN 'ALLOCATION_RESPONSE' ELSE 'ALLOCATION_VOID_CONFIRMATION' END AS action
+    FROM amuniva.shared_expense_allocations AS a
+    JOIN membership ON membership.space_id = a.space_id
+    JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
+    WHERE a.user_id = $1::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
+      AND ((a.status = 'PENDING' AND e.status = 'CONFIRMED') OR (a.status = 'VOID_PENDING' AND e.status = 'VOIDING'))
+), pending AS (
+    SELECT tasks.id, tasks.public_id, tasks.space_id, tasks.description, tasks.expense_date, tasks.total_minor, tasks.allocation_minor, tasks.action FROM tasks
+    WHERE ($2::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
+          SELECT cursor_expense.expense_date, cursor_expense.id
+          FROM amuniva.shared_expenses AS cursor_expense
+          JOIN membership AS cursor_member ON cursor_member.space_id = cursor_expense.space_id
+          WHERE cursor_expense.public_id = $2::uuid
+      ))
+    ORDER BY tasks.expense_date DESC, tasks.id DESC
+    LIMIT 51
+)
+SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'expenseId', public_id,
+    'householdId', space_id,
+    'description', description,
+    'expenseDate', to_char(expense_date, 'YYYY-MM-DD'),
+    'totalMinor', total_minor::text,
+    'allocationMinor', allocation_minor::text,
+    'action', action
+) ORDER BY expense_date DESC, id DESC), '[]'::jsonb)::jsonb AS items
+FROM pending
+`
+
+type ReadSharedExpenseInboxParams struct {
+	ActorID  pgtype.UUID
+	BeforeID pgtype.UUID
+}
+
+func (q *Queries) ReadSharedExpenseInbox(ctx context.Context, arg ReadSharedExpenseInboxParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readSharedExpenseInbox, arg.ActorID, arg.BeforeID)
+	var items []byte
+	err := row.Scan(&items)
+	return items, err
+}

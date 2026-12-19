@@ -35,12 +35,9 @@ func RegisterSharedExpenseReads(mux httpx.Router, service *sharedexpenses.Servic
 	const path = "/api/v1/spaces/{spaceId}/shared-expenses"
 	mux.Handle("GET "+path, wrap(func(w http.ResponseWriter, r *http.Request) error {
 		scope, _ := AuthorizedSpaceFromContext(r.Context())
-		var before pgtype.UUID
-		if cursor := r.URL.Query().Get("before"); cursor != "" {
-			if err := before.Scan(cursor); err != nil || !before.Valid || before.String() != cursor {
-				invalidHouseholdField(w, "before")
-				return nil
-			}
+		before, err := sharedExpenseCursor(r)
+		if err != nil {
+			return err
 		}
 		page, err := service.List(r.Context(), scope, before)
 		if err == nil {
@@ -68,4 +65,36 @@ func RegisterSharedExpenseReads(mux httpx.Router, service *sharedexpenses.Servic
 		}
 		return err
 	}))
+}
+
+func RegisterSharedExpenseInbox(mux httpx.Router, service *sharedexpenses.Service,
+	sessions identityhttp.SessionValidator, logger *slog.Logger,
+) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal, _ := identityhttp.PrincipalFromContext(r.Context())
+		before, err := sharedExpenseCursor(r)
+		if err != nil {
+			writeSharedExpenseError(w, r, logger, err)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		page, err := service.Inbox(ctx, principal, before)
+		if err != nil {
+			writeSharedExpenseError(w, r, logger, err)
+			return
+		}
+		writeJSONStatus(w, http.StatusOK, page)
+	})
+	mux.Handle("GET /api/v1/me/shared-expense-inbox", identityhttp.RequireSession(sessions, logger, handler))
+}
+
+func sharedExpenseCursor(r *http.Request) (pgtype.UUID, error) {
+	var before pgtype.UUID
+	if cursor := r.URL.Query().Get("before"); cursor != "" {
+		if err := before.Scan(cursor); err != nil || !before.Valid || before.String() != cursor {
+			return pgtype.UUID{}, spaces.InvalidHouseholdField("before")
+		}
+	}
+	return before, nil
 }

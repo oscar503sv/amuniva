@@ -388,6 +388,26 @@ export interface paths {
         patch: operations["renameHousehold"];
         trace?: never;
     };
+    "/api/v1/me/shared-expense-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar tareas pendientes de mis gastos compartidos
+         * @description Devuelve acciones pendientes para el actor en hogares de los que es integrante activo.
+         */
+        get: operations["listMySharedExpenseInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/shared-expenses": {
         parameters: {
             query?: never;
@@ -2228,6 +2248,21 @@ export interface components {
             weekStart?: components["schemas"]["WeekStart"];
             hideAmountsByDefault?: boolean;
         };
+        SharedExpenseInbox: {
+            items: {
+                expenseId: components["schemas"]["Uuid"];
+                householdId: components["schemas"]["Uuid"];
+                description: string;
+                /** Format: date */
+                expenseDate: string;
+                totalMinor: string;
+                allocationMinor: string | null;
+                /** @enum {string} */
+                action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION";
+            }[];
+            /** Format: uuid */
+            nextCursor: string | null;
+        };
         HouseholdSharedExpenseContribution: {
             userId: components["schemas"]["Uuid"];
             displayName: string | null;
@@ -3884,6 +3919,43 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listMySharedExpenseInbox: {
+        parameters: {
+            query?: {
+                /** @description Cursor devuelto por la página anterior. */
+                before?: components["schemas"]["Uuid"];
+            };
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bandeja personal. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedExpenseInbox"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

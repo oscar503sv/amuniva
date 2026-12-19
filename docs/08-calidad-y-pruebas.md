@@ -65,6 +65,8 @@ Rutas registradas según el contrato OpenAPI. Las rutas de la tabla son relativa
 | HOUSEHOLD | `DELETE /invitations/{invitationId}` |
 | HOUSEHOLD | `POST /invitations/{invitationId}/resend` |
 
+`GET /api/v1/me/shared-expense-inbox` tiene cobertura separada para validar que cada tarea se limite al titular y que un retiro bloquee su lectura.
+
 Las operaciones personales requieren al titular activo. En el hogar, los integrantes activos pueden leer el detalle y listar integrantes. Renombrar, cambiar roles, retirar integrantes y gestionar invitaciones (incluido su listado) requieren ADMIN. El resumen personal usa las lecturas de la tabla. Dashboard y exportaciones carecen de rutas registradas en este contrato.
 
 El caso de integración coteja la matriz con OpenAPI y comprueba en PostgreSQL 19 los 404 uniformes, los roles del hogar, el retiro, el IDOR de recursos hijos sin escrituras y la independencia de los datos personales usados por el resumen.

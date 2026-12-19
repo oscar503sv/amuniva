@@ -18,6 +18,7 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | POST | `/auth/email-verification/confirm` | Verificar la dirección de correo |
 | POST | `/auth/password-reset/request` | Solicitar un enlace de recuperación |
 | POST | `/auth/password-reset/confirm` | Cambiar la contraseña con un enlace de recuperación |
+| GET | `/me/shared-expense-inbox` | Consultar tareas propias de gastos compartidos |
 | GET | `/me/profile` | Consultar el perfil propio |
 | PATCH | `/me/profile` | Editar las preferencias propias |
 | GET | `/spaces` | Listar espacios con membresía activa |
@@ -62,7 +63,7 @@ El listado admite `before` con el `nextCursor` de la página anterior y devuelve
 
 `expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva; un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
 
-La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. La bandeja personal sigue pendiente.
+La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. La bandeja personal lista confirmaciones del pagador, respuestas a partes y confirmaciones de anulación pendientes para el actor con membresía activa. Admite el cursor `before` y devuelve hasta 50 tareas por página.
 
 Las aportaciones suman por integrante los gastos `CONFIRMED` y `DISPUTED` financiados. `paidMinor` suma los pagos confirmados, `allocatedMinor` suma el reparto y `netMinor` resta el segundo del primero. Se incluyen integrantes activos sin actividad e integrantes retirados con aportaciones históricas vigentes. Los gastos pendientes de confirmación, rechazados o con anulación iniciada quedan fuera del cálculo.
 

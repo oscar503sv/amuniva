@@ -1,0 +1,49 @@
+package sharedexpenses
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses/internal/repository"
+)
+
+type InboxItem struct {
+	ExpenseID       string  `json:"expenseId"`
+	HouseholdID     string  `json:"householdId"`
+	Description     string  `json:"description"`
+	ExpenseDate     string  `json:"expenseDate"`
+	TotalMinor      string  `json:"totalMinor"`
+	AllocationMinor *string `json:"allocationMinor"`
+	Action          string  `json:"action"`
+}
+
+type InboxPage struct {
+	Items      []InboxItem `json:"items"`
+	NextCursor *string     `json:"nextCursor"`
+}
+
+func (s *Service) Inbox(ctx context.Context, principal identity.Principal, beforeID pgtype.UUID) (InboxPage, error) {
+	var actor pgtype.UUID
+	if err := actor.Scan(principal.UserID()); err != nil || !actor.Valid || actor.Bytes == [16]byte{} {
+		return InboxPage{}, ErrUnavailable
+	}
+	raw, err := repository.New(s.db).ReadSharedExpenseInbox(ctx, repository.ReadSharedExpenseInboxParams{
+		ActorID: actor, BeforeID: beforeID,
+	})
+	if err != nil {
+		return InboxPage{}, mapDatabaseError(err)
+	}
+
+	var page InboxPage
+	if err := json.Unmarshal(raw, &page.Items); err != nil {
+		return InboxPage{}, err
+	}
+	if len(page.Items) > expensePageSize {
+		cursor := page.Items[expensePageSize-1].ExpenseID
+		page.NextCursor = &cursor
+		page.Items = page.Items[:expensePageSize]
+	}
+	return page, nil
+}
