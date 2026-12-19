@@ -33,6 +33,8 @@ const symbols = {
   TRANSFER: "transfer",
   CARD_PAYMENT: "card",
   ADJUSTMENT: "wallet",
+  LOAN_PAYMENT: "wallet",
+  LOAN_DISBURSEMENT: "income",
   REVERSAL: "reverse",
 } as const;
 
@@ -126,10 +128,13 @@ export function History({
     ]
       .filter(Boolean)
       .join(" → ");
-  const category = (movement: Movement) =>
-    movement.categoryId
-      ? (categoryNames.get(movement.categoryId) ?? t.unknownCategory)
+  const category = (movement: Movement) => {
+    const categoryId =
+      movement.categoryId ?? movement.loanPayment?.categoryId ?? null;
+    return categoryId
+      ? (categoryNames.get(categoryId) ?? t.unknownCategory)
       : undefined;
+  };
   const obligationPayment = (movement: Movement) =>
     movement.obligationPayment
       ? t.obligationPayment.replace(
@@ -398,6 +403,7 @@ function MovementDetail({
 }) {
   const { t, locale } = useI18n();
   const transactionId = id;
+  const { renderMoney } = useMoneyFormat();
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -450,6 +456,8 @@ function MovementDetail({
     !movement.reversedBy &&
     movement.type !== "REVERSAL" &&
     movement.type !== "ADJUSTMENT" &&
+    movement.type !== "LOAN_PAYMENT" &&
+    movement.type !== "LOAN_DISBURSEMENT" &&
     !reversed &&
     isAccountActive(movement.accountId) &&
     (!movement.counterAccountId || isAccountActive(movement.counterAccountId));
@@ -490,6 +498,47 @@ function MovementDetail({
             </time>
           </p>
           {movement.description && <p>{movement.description}</p>}
+          {movement.loanPayment && (
+            <section
+              className="loan-breakdown"
+              aria-label={
+                movement.type === "REVERSAL"
+                  ? t.loanReversalAdjustments
+                  : t.loanPaymentBreakdown
+              }
+            >
+              <p className="loan-breakdown__title">
+                {movement.type === "REVERSAL"
+                  ? t.loanReversalAdjustments
+                  : t.loanPaymentBreakdown}
+              </p>
+              <dl>
+                {(
+                  [
+                    ["loanPrincipal", movement.loanPayment.principal],
+                    ["loanInterest", movement.loanPayment.interest],
+                    ["loanFees", movement.loanPayment.fees],
+                  ] as const
+                ).map(([label, value]) => {
+                  const minor = usdMinor(value);
+                  const adjusted =
+                    movement.type === "REVERSAL" ? -minor : minor;
+                  return (
+                    <div key={label}>
+                      <dt>{t[label]}</dt>
+                      <dd>
+                        {renderMoney(
+                          adjusted.toString(),
+                          locale,
+                          movement.currency,
+                        )}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </section>
+          )}
           {movement.reversalOf && (
             <Button
               variant="secondary"

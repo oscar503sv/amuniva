@@ -2,6 +2,7 @@
 SELECT o.public_id, o.name, o.currency_code, o.expected_minor, o.frequency, o.frequency_interval,
        o.day_of_month, o.day_of_week, o.month_of_year, o.start_date, o.end_date, o.status,
        o.reminder_days, o.reminder_enabled, o.created_at, o.updated_at, o.suggested_account_id,
+       o.loan_account_id,
        c.public_id AS category_public_id
 FROM amuniva.obligations o
 LEFT JOIN amuniva.transaction_categories c ON c.id = o.category_id
@@ -11,6 +12,7 @@ WHERE o.space_id = sqlc.arg(space_id) AND o.public_id = sqlc.arg(public_id);
 SELECT o.public_id, o.name, o.currency_code, o.expected_minor, o.frequency, o.frequency_interval,
        o.day_of_month, o.day_of_week, o.month_of_year, o.start_date, o.end_date, o.status,
        o.reminder_days, o.reminder_enabled, o.created_at, o.updated_at, o.suggested_account_id,
+       o.loan_account_id,
        c.public_id AS category_public_id
 FROM amuniva.obligations o
 LEFT JOIN amuniva.transaction_categories c ON c.id = o.category_id
@@ -20,7 +22,7 @@ ORDER BY o.public_id
 LIMIT sqlc.arg(page_size);
 
 -- name: LockObligation :one
-SELECT id, public_id, category_id, suggested_account_id, name, expected_minor, frequency, frequency_interval,
+SELECT id, public_id, category_id, suggested_account_id, loan_account_id, name, expected_minor, frequency, frequency_interval,
        day_of_month, day_of_week, month_of_year, start_date, end_date, status, reminder_days, reminder_enabled, materialized_through
 FROM amuniva.obligations
 WHERE space_id = $1 AND public_id = $2
@@ -39,17 +41,17 @@ FOR NO KEY UPDATE;
 
 -- name: InsertObligation :one
 INSERT INTO amuniva.obligations (
-    space_id, currency_code, name, category_id, suggested_account_id, expected_minor,
+    space_id, currency_code, name, category_id, suggested_account_id, loan_account_id, expected_minor,
     frequency, frequency_interval, day_of_month, day_of_week, month_of_year,
     start_date, end_date, status, reminder_days, reminder_enabled
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 RETURNING id, public_id;
 
 -- name: UpdateObligation :exec
 UPDATE amuniva.obligations
-SET name = $3, category_id = $4, suggested_account_id = $5, expected_minor = $6, frequency = $7,
-    frequency_interval = $8, day_of_month = $9, day_of_week = $10, month_of_year = $11,
-    start_date = $12, end_date = $13, status = $14, reminder_days = $15, reminder_enabled = $16, updated_at = now()
+SET name = $3, category_id = $4, suggested_account_id = $5, loan_account_id = $6, expected_minor = $7, frequency = $8,
+    frequency_interval = $9, day_of_month = $10, day_of_week = $11, month_of_year = $12,
+    start_date = $13, end_date = $14, status = $15, reminder_days = $16, reminder_enabled = $17, updated_at = now()
 WHERE id = $1 AND space_id = $2;
 
 -- name: SetObligationMaterializedThrough :exec

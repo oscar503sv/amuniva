@@ -15,6 +15,8 @@ import { History } from "../activity/activity";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
 import { CreditCardVisual } from "./credit-card-visual";
+import { LoanPanel } from "../loans/LoanPanel";
+import { isLoanAccountType } from "../loans/form";
 
 type Account = ApiSchemas["Account"];
 
@@ -33,9 +35,11 @@ export function accountTotal(
 
 export function AccountsPage({
   archived,
+  timeZone,
   onStatus,
 }: {
   archived: boolean;
+  timeZone: string;
   onStatus: (archived: boolean) => void;
 }) {
   const { t } = useI18n();
@@ -47,6 +51,7 @@ export function AccountsPage({
         <AccountsList
           spaceId={spaceId}
           currency={currency}
+          timeZone={timeZone}
           archived={archived}
           onStatus={onStatus}
         />
@@ -58,11 +63,13 @@ export function AccountsPage({
 function AccountsList({
   spaceId,
   currency,
+  timeZone,
   archived,
   onStatus,
 }: {
   spaceId: string;
   currency: string;
+  timeZone: string;
   archived: boolean;
   onStatus: (archived: boolean) => void;
 }) {
@@ -173,6 +180,8 @@ function AccountsList({
             retryWait={retryWait}
             attempt={attempt}
             spaceId={spaceId}
+            timeZone={timeZone}
+            currency={currency}
             onSaved={() => {
               if (archived) onStatus(false);
               setCreating(false);
@@ -266,7 +275,7 @@ function AccountDetail({
     <>
       <PageHeader
         actions={
-          archive ? (
+          archive && !isLoanAccountType(account.type) ? (
             <Link
               className="ui-button ui-button--primary"
               to="/app/movements/new"
@@ -292,8 +301,22 @@ function AccountDetail({
         {saved === "adjustment" ? t.adjustmentSaved : saved && t.accountSaved}
       </Alert>
       <div className="finance-grid">
-        <Card className={card ? "account-credit-card" : "account-detail"}>
-          {card ? (
+        <Card
+          className={
+            card
+              ? "account-credit-card"
+              : isLoanAccountType(account.type)
+                ? "account-loan"
+                : "account-detail"
+          }
+        >
+          {isLoanAccountType(account.type) ? (
+            <LoanPanel
+              account={account}
+              spaceId={spaceId}
+              timeZone={timeZone}
+            />
+          ) : card ? (
             <>
               <CreditCardVisual
                 name={account.name}
@@ -343,17 +366,19 @@ function AccountDetail({
               >
                 {t.editAccount}
               </Button>
-              {archive && !account.openingBalanceEditable && (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setSaved(undefined);
-                    setPanel("adjust");
-                  }}
-                >
-                  {t.adjustBalance}
-                </Button>
-              )}
+              {archive &&
+                !account.openingBalanceEditable &&
+                !isLoanAccountType(account.type) && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setSaved(undefined);
+                      setPanel("adjust");
+                    }}
+                  >
+                    {t.adjustBalance}
+                  </Button>
+                )}
               <Button
                 variant={archive ? "quiet" : "secondary"}
                 className={archive ? "account-archive" : undefined}
@@ -398,6 +423,7 @@ function AccountDetail({
               attempt={correctionAttempt}
               account={account}
               spaceId={spaceId}
+              timeZone={timeZone}
               onSaved={() => {
                 setPanel(undefined);
                 setSaved("account");

@@ -35,9 +35,11 @@ func RegisterObligations(mux httpx.Router, service *planning.Obligations, author
 	rateLimits := identityhttp.ResolveUserRateLimiters(limits, now)
 	obligationGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupObligations, identityhttp.UserMutationLimit, logger)
 	reminderGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupReminders, identityhttp.UserReminderLimit, logger)
+	ledgerGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupLedger, identityhttp.UserMutationLimit, logger)
 	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, nil)
 	wrapWrite := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, obligationGuard)
 	wrapReminder := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, reminderGuard)
+	wrapLedger := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, ledgerGuard)
 	item := obligationsPath + "/{obligationId}"
 	occurrence := occurrencesPath + "/{occurrenceId}"
 	reminder := remindersPath + "/{occurrenceId}"
@@ -50,6 +52,7 @@ func RegisterObligations(mux httpx.Router, service *planning.Obligations, author
 	mux.Handle("POST "+occurrence+"/link", wrapWrite(h.link, true))
 	mux.Handle("DELETE "+occurrence+"/link", wrapWrite(occurrenceTransition(service.Unlink), true))
 	mux.Handle("POST "+occurrence+"/pay", wrapWrite(h.pay, true))
+	mux.Handle("POST "+occurrence+"/loan-payment", wrapLedger(h.payLoan, true))
 	mux.Handle("POST "+occurrence+"/skip", wrapWrite(occurrenceTransition(service.Skip), true))
 	mux.Handle("DELETE "+occurrence+"/skip", wrapWrite(occurrenceTransition(service.Unskip), true))
 	mux.Handle("PATCH "+occurrence, wrapWrite(h.adjustEstimate, true))
@@ -168,6 +171,18 @@ func (h obligationHandlers) pay(w http.ResponseWriter, r *http.Request, space sp
 	return noContent(w, h.service.Pay(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId")), key, input))
 }
 
+func (h obligationHandlers) payLoan(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	key, err := requestKey(r)
+	if err != nil {
+		return err
+	}
+	var input transactions.LoanPaymentInput
+	if err := httpx.DecodeStrictNullableJSON(w, r, &input); err != nil {
+		return err
+	}
+	return noContent(w, h.service.PayLoan(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId")), key, input))
+}
+
 func (h obligationHandlers) adjustEstimate(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
 	var input struct {
 		ExpectedAmount string `json:"expectedAmount"`
@@ -237,6 +252,9 @@ func (h obligationHandlers) writeError(w http.ResponseWriter, r *http.Request, e
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
 	case errors.Is(err, idempotency.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "La clave ya se usó con otra solicitud.", nil)
+	case errors.Is(err, transactions.ErrTransientAdjustmentConflict):
+		w.Header().Set("Retry-After", "1")
+		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
 	case errors.Is(err, planning.ErrObligationState):
 		httpx.WriteError(w, http.StatusConflict, "OBLIGATION_STATE_CONFLICT", "La operación no es compatible con el estado actual.", nil)
 	case errors.Is(err, transactions.ErrAlreadyReversed):

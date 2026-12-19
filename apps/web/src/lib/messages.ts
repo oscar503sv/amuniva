@@ -2,6 +2,7 @@ import { budgetMessages } from "../features/budgets/messages";
 import { accountMessages } from "../features/accounts/messages";
 import { activityMessages } from "../features/activity/messages";
 import { movementFormMessages } from "../features/movement-form/messages";
+import { loanMessages } from "../features/loans/messages";
 import { obligationMessages } from "../features/obligations/messages";
 
 const es = {
@@ -11,6 +12,7 @@ const es = {
   ...accountMessages.es,
   ...activityMessages.es,
   ...budgetMessages.es,
+  ...loanMessages.es,
   ...obligationMessages.es,
   brand: "Amuniva",
   language: "Idioma",
@@ -120,6 +122,7 @@ const en: Record<keyof typeof es, string> = {
   ...accountMessages.en,
   ...activityMessages.en,
   ...budgetMessages.en,
+  ...loanMessages.en,
   ...obligationMessages.en,
   brand: "Amuniva",
   language: "Language",

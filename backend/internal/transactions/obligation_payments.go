@@ -21,7 +21,8 @@ func LockObligationPayment(ctx context.Context, tx pgx.Tx, space spaces.Authoriz
 	if err != nil {
 		return 0, err
 	}
-	if kind != string(MovementExpense) && kind != string(MovementCardPayment) {
+	if kind != string(MovementExpense) && kind != string(MovementCardPayment) &&
+		kind != string(MovementLoanPayment) {
 		return 0, ValidationError("transactionId")
 	}
 	reversed, err := repository.IsMovementReversed(ctx, tx, space, internalID)

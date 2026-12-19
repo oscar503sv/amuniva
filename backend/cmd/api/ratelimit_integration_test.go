@@ -193,8 +193,12 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 			limit: 60, exhaustMethod: "POST", exhaustPath: "/api/v1/spaces/{spaceId}/transactions", body: "{}",
 			routes: []route{
 				{"POST", "/api/v1/spaces/{spaceId}/accounts"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan/payments"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan/disbursements"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment"},
+				{"POST", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/loan-payment"},
 				{"POST", "/api/v1/spaces/{spaceId}/transactions"},
 				{"POST", "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal"},
 			},

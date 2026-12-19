@@ -1,0 +1,303 @@
+.loan-panel {
+  display: grid;
+  gap: var(--space-lg);
+  min-inline-size: 0;
+}
+
+.loan-panel > .ui-notice:empty {
+  display: none;
+}
+
+.loan-hero {
+  display: grid;
+  gap: var(--space-lg);
+  padding-block-end: var(--space-lg);
+  border-block-end: 1px solid var(--color-divider);
+}
+
+.loan-hero h3 {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-weight: 650;
+  letter-spacing: normal;
+}
+
+.loan-hero__amount {
+  margin-block-start: var(--space-xs);
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.loan-progress {
+  display: grid;
+  gap: var(--space-sm);
+  font-size: var(--font-caption);
+}
+
+.loan-progress__label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  color: var(--color-muted);
+}
+
+.loan-progress__label strong {
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.loan-progress progress {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.75rem;
+  appearance: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  overflow: clip;
+  background: var(--color-ivory);
+  color: var(--color-green);
+}
+
+.loan-progress progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.loan-progress progress::-webkit-progress-value {
+  background: var(--color-green);
+}
+
+.loan-progress progress::-moz-progress-bar {
+  background: var(--color-green);
+}
+
+.loan-paid,
+.loan-facts {
+  display: grid;
+  gap: var(--space-md);
+  margin: 0;
+}
+
+.loan-paid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-block-end: var(--space-lg);
+  border-block-end: 1px solid var(--color-divider);
+}
+
+.loan-facts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.loan-paid dt,
+.loan-facts dt {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-weight: 650;
+}
+
+.loan-paid dd,
+.loan-facts dd {
+  margin-block-start: var(--space-xs);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.loan-hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.loan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  align-items: center;
+}
+
+.loan-schedule {
+  border-block-start: 1px solid var(--color-divider);
+  padding-block-start: var(--space-lg);
+}
+
+.loan-schedule summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-block-size: 2.75rem;
+  color: var(--color-green);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.loan-schedule summary::marker {
+  color: var(--color-green);
+}
+
+.loan-schedule__body {
+  display: grid;
+  gap: var(--space-md);
+  padding-block-start: var(--space-sm);
+}
+
+.loan-schedule__loading {
+  display: grid;
+  gap: var(--space-sm);
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.loan-schedule__error {
+  display: grid;
+  gap: var(--space-sm);
+  justify-items: start;
+}
+
+.loan-schedule__scroll {
+  overflow: auto;
+  max-block-size: 24rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.loan-schedule__table {
+  inline-size: 100%;
+  min-inline-size: 38rem;
+  border-collapse: collapse;
+  font-size: var(--font-caption);
+}
+
+.loan-schedule__table th,
+.loan-schedule__table td {
+  padding: var(--space-sm) var(--space-md);
+  border-block-end: 1px solid var(--color-divider);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.loan-schedule__table th:first-child,
+.loan-schedule__table td:first-child,
+.loan-schedule__table th:nth-child(2),
+.loan-schedule__table td:nth-child(2) {
+  text-align: start;
+}
+
+.loan-schedule__table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  color: var(--color-muted);
+  font-weight: 650;
+  background: var(--color-surface);
+}
+
+.loan-schedule__table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.loan-payment-breakdown {
+  margin: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control);
+}
+
+.loan-payment-breakdown legend {
+  padding-inline: var(--space-xs);
+  font-size: var(--font-caption);
+  font-weight: 700;
+}
+
+.loan-payment-total {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--color-divider);
+  font-size: var(--font-caption);
+}
+
+.loan-payment-total strong {
+  font-size: var(--font-subtitle);
+  font-variant-numeric: tabular-nums;
+}
+
+.loan-payment-total [aria-live] {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 44rem) {
+  .loan-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: end;
+  }
+}
+
+@media (forced-colors: active) {
+  .loan-progress progress {
+    appearance: auto;
+  }
+}
+
+.loan-form-section,
+.loan-form-grid {
+  display: grid;
+  gap: var(--space-md);
+  min-inline-size: 0;
+}
+
+.loan-form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+.loan-funding {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control);
+}
+
+.loan-funding legend {
+  padding-inline: var(--space-xs);
+  font-size: var(--font-caption);
+  font-weight: 700;
+}
+
+.loan-breakdown {
+  display: grid;
+  gap: var(--space-sm);
+  margin-block-start: var(--space-md);
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--color-divider);
+  font-size: var(--font-caption);
+}
+
+.loan-breakdown__title {
+  font-weight: 700;
+}
+
+.loan-breakdown dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.loan-breakdown dt {
+  color: var(--color-muted);
+  font-weight: 650;
+}
+
+.loan-breakdown dd {
+  margin-block-start: var(--space-xs);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

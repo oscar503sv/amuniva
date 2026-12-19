@@ -184,6 +184,31 @@ type AmunivaLedgerAccountBalance struct {
 	UpdatedAt        pgtype.Timestamptz
 }
 
+type AmunivaLoanDetail struct {
+	FinancialAccountID pgtype.UUID
+	SpaceID            pgtype.UUID
+	AccountKind        string
+	Creditor           string
+	OriginalMinor      int64
+	AnnualRateE4       pgtype.Int4
+	TermMonths         pgtype.Int2
+	InstallmentMinor   pgtype.Int8
+	PaymentDay         pgtype.Int2
+	StartDate          pgtype.Date
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
+type AmunivaLoanPaymentDetail struct {
+	TransactionID  int64
+	SpaceID        pgtype.UUID
+	PrincipalMinor int64
+	InterestMinor  int64
+	FeesMinor      int64
+	CategoryID     pgtype.Int8
+	CategoryKind   string
+}
+
 type AmunivaMfaRecoveryCode struct {
 	ID        int64
 	UserID    pgtype.UUID
@@ -227,6 +252,7 @@ type AmunivaObligation struct {
 	MaterializedThrough pgtype.Date
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
+	LoanAccountID       pgtype.UUID
 }
 
 type AmunivaObligationOccurrence struct {

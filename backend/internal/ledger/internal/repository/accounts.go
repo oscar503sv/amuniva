@@ -30,6 +30,16 @@ func CurrencyExponent(ctx context.Context, tx pgx.Tx, currency string) (int, err
 	return int(exponent), err
 }
 
+type LoanDetailsInsert struct {
+	Creditor         string
+	OriginalMinor    int64
+	AnnualRateE4     *int32
+	TermMonths       *int16
+	InstallmentMinor *int64
+	PaymentDay       *int16
+	StartDate        *pgtype.Date
+}
+
 type AccountInsert struct {
 	Currency, Name, Kind, Class string
 	Color                       string
@@ -38,6 +48,31 @@ type AccountInsert struct {
 	Limit                       *int64
 	Statement                   *int16
 	Due                         *int16
+	Loan                        *LoanDetailsInsert
+	DisbursementAccountID       *pgtype.UUID
+}
+
+func CreateLoanDetails(ctx context.Context, q *dbgen.Queries, space spaces.AuthorizedSpace, id pgtype.UUID, kind string, input LoanDetailsInsert) error {
+	params := dbgen.CreateLoanDetailsParams{
+		FinancialAccountID: id, SpaceID: space.SpaceID(), AccountKind: kind,
+		Creditor: input.Creditor, OriginalMinor: input.OriginalMinor,
+	}
+	if input.AnnualRateE4 != nil {
+		params.AnnualRateE4 = pgtype.Int4{Int32: *input.AnnualRateE4, Valid: true}
+	}
+	if input.TermMonths != nil {
+		params.TermMonths = pgtype.Int2{Int16: *input.TermMonths, Valid: true}
+	}
+	if input.InstallmentMinor != nil {
+		params.InstallmentMinor = pgtype.Int8{Int64: *input.InstallmentMinor, Valid: true}
+	}
+	if input.PaymentDay != nil {
+		params.PaymentDay = pgtype.Int2{Int16: *input.PaymentDay, Valid: true}
+	}
+	if input.StartDate != nil {
+		params.StartDate = *input.StartDate
+	}
+	return q.CreateLoanDetails(ctx, params)
 }
 
 func InsertAccount(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, input AccountInsert) (pgtype.UUID, error) {
@@ -67,6 +102,11 @@ func InsertAccount(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace,
 			card.DueDay = pgtype.Int2{Int16: *input.Due, Valid: true}
 		}
 		if err := q.CreateCreditCardDetails(ctx, card); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	if input.Loan != nil {
+		if err := CreateLoanDetails(ctx, q, space, id, input.Kind, *input.Loan); err != nil {
 			return pgtype.UUID{}, err
 		}
 	}

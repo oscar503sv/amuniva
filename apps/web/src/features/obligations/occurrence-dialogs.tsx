@@ -24,6 +24,8 @@ import type {
 import { useTransactions } from "../../lib/queries/transactions";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialog } from "../finance";
+import { isLoanAccountType } from "../loans/form";
+import { LoanPaymentDialog } from "../loans/LoanPaymentDialog";
 import {
   moneyStringToMinor,
   parseAmountToMinor,
@@ -94,12 +96,16 @@ export function PayOccurrenceDialog({
   const today = todayInTimeZone(timeZone);
   const { retryWait, error, setError } = useMutationError();
   const [errors, setErrors] = useState<Partial<Record<PayField, Message>>>({});
+  const ordinaryAccounts = accounts.filter(
+    (account) => !isLoanAccountType(account.type),
+  );
   const [values, setValues] = useState(() => {
     const suggested = obligation?.suggestedAccountId;
     const category = obligation?.categoryId;
     return {
       accountId:
-        suggested && accounts.some((account) => account.id === suggested)
+        suggested &&
+        ordinaryAccounts.some((account) => account.id === suggested)
           ? suggested
           : "",
       categoryId:
@@ -148,7 +154,9 @@ export function PayOccurrenceDialog({
     const next: Partial<Record<PayField, Message>> = {};
     if (!values.accountId) {
       next.accountId = "paymentsSelectAccountError";
-    } else if (!accounts.some((account) => account.id === values.accountId)) {
+    } else if (
+      !ordinaryAccounts.some((account) => account.id === values.accountId)
+    ) {
       next.accountId = "paymentsInvalidAccount";
     }
     if (
@@ -302,6 +310,25 @@ export function PayOccurrenceDialog({
     obligation?.name ?? t.paymentsUnknownObligation,
   );
 
+  if (obligation?.loanAccountId) {
+    return (
+      <LoanPaymentDialog
+        spaceId={spaceId}
+        loanAccountId={obligation.loanAccountId}
+        occurrenceId={occurrence.id}
+        currency={occurrence.currency}
+        timeZone={timeZone}
+        accounts={ordinaryAccounts}
+        categories={categories}
+        preferredAccountId={obligation.suggestedAccountId ?? undefined}
+        title={title}
+        successMessage="paymentsPaidSuccess"
+        onClose={onClose}
+        onDone={onDone}
+      />
+    );
+  }
+
   return (
     <FinanceDialog
       title={title}
@@ -342,7 +369,7 @@ export function PayOccurrenceDialog({
                 onChange={(event) => update("accountId", event.target.value)}
               >
                 <option value="">{t.paymentsSelectAccount}</option>
-                {accounts.map((account) => (
+                {ordinaryAccounts.map((account) => (
                   <option key={account.id} value={account.id}>
                     {account.name}
                   </option>
@@ -464,7 +491,7 @@ export function LinkOccurrenceDialog({
   const windowFrom = addDays(today, -275);
   const windowTo = addDays(today, 90);
   const transactions = useTransactions(spaceId, {
-    type: "EXPENSE,CARD_PAYMENT",
+    type: "EXPENSE,CARD_PAYMENT,LOAN_PAYMENT",
     limit: 30,
   });
   const paid = usePaidOccurrenceTransactionIds(
@@ -515,9 +542,13 @@ export function LinkOccurrenceDialog({
         formatCivilDate(movement.effectiveDate, locale),
         amount,
         accountNames.get(movement.accountId) ?? "",
-        movement.categoryId
-          ? (categoryNames.get(movement.categoryId) ?? "")
-          : "",
+        (() => {
+          const detailCategoryId =
+            movement.categoryId ?? movement.loanPayment?.categoryId;
+          return detailCategoryId
+            ? (categoryNames.get(detailCategoryId) ?? "")
+            : "";
+        })(),
         t[movement.type],
       ]
         .join(" ")
@@ -673,8 +704,10 @@ export function LinkOccurrenceDialog({
                 const accountName =
                   accountNames.get(movement.accountId) ??
                   t.paymentsUnknownAccount;
-                const categoryName = movement.categoryId
-                  ? (categoryNames.get(movement.categoryId) ??
+                const detailCategoryId =
+                  movement.categoryId ?? movement.loanPayment?.categoryId;
+                const categoryName = detailCategoryId
+                  ? (categoryNames.get(detailCategoryId) ??
                     t.paymentsUnknownCategory)
                   : undefined;
                 return (

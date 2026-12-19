@@ -22,6 +22,7 @@ import { useAccounts } from "../../lib/queries/accounts";
 import { useCategories } from "../../lib/queries/categories";
 import type { Category } from "../../lib/queries/categories";
 import { usePersonalSpace } from "../../lib/queries/spaces";
+import { isLoanAccountType } from "../loans/form";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { moneyStringToMinor, parseAmountToMinor } from "./amount";
 import { createMovement } from "./api";
@@ -81,6 +82,8 @@ const ACCOUNT_TYPE_MESSAGES: Record<Account["type"], Message> = {
   OTHER_ASSET: "accountTypeOtherAsset",
   CREDIT_CARD: "accountTypeCreditCard",
   OTHER_LIABILITY: "accountTypeOtherLiability",
+  LOAN: "accountTypeLoan",
+  INFORMAL_DEBT: "accountTypeInformalDebt",
 };
 
 const SERVER_FIELD_MESSAGES: Record<FieldName, Message> = {
@@ -149,7 +152,10 @@ function isCategorizedType(type: MovementType): type is "EXPENSE" | "INCOME" {
 function allowsAccount(account: Account, type: MovementType): boolean {
   if (account.status !== "ACTIVE") return false;
   if (type === "EXPENSE") {
-    return account.class === "ASSET" || account.class === "LIABILITY";
+    return (
+      account.class === "ASSET" ||
+      (account.class === "LIABILITY" && !isLoanAccountType(account.type))
+    );
   }
   return account.class === "ASSET";
 }
@@ -276,6 +282,18 @@ function MovementFormContent({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const baseId = useId();
+  const initialResolvedType = isMovementType(initialType)
+    ? initialType
+    : "EXPENSE";
+  const contextLoanId =
+    initialResolvedType === "EXPENSE" && initialAccountId
+      ? accounts.find(
+          (account) =>
+            account.id === initialAccountId &&
+            account.status === "ACTIVE" &&
+            isLoanAccountType(account.type),
+        )?.id
+      : undefined;
 
   const [values, setValues] = useState<MovementValues>(() => {
     const type = isMovementType(initialType) ? initialType : "EXPENSE";
@@ -340,8 +358,10 @@ function MovementFormContent({
     (account) => account.status === "ACTIVE",
   );
 
-  const sourceOptions = activeAccounts.filter((account) =>
-    allowsAccount(account, values.type),
+  const sourceOptions = activeAccounts.filter(
+    (account) =>
+      allowsAccount(account, values.type) ||
+      (values.type === "EXPENSE" && account.id === contextLoanId),
   );
   const sourceAccount = sourceOptions.find(
     (account) => account.id === values.accountId,

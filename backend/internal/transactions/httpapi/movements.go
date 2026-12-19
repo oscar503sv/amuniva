@@ -24,6 +24,8 @@ import (
 
 type movementService interface {
 	AdjustBalance(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.BalanceAdjustment) (transactions.Movement, error)
+	RecordLoanPayment(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.LoanPaymentInput) (transactions.Movement, error)
+	RecordLoanDisbursement(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.LoanDisbursementInput) (transactions.Movement, error)
 	List(context.Context, spaces.AuthorizedSpace, transactions.ListFilter, pgtype.UUID, int32) ([]transactions.Movement, error)
 	Get(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (transactions.Movement, error)
 	Create(context.Context, spaces.AuthorizedSpace, string, transactions.CreateMovement) (transactions.Movement, error)
@@ -65,6 +67,8 @@ func RegisterMovements(mux httpx.Router, service movementService, authorizer spa
 	mux.Handle("POST "+movementsPath, wrap(handlers.create, true, ledgerGuard))
 	mux.Handle("POST "+movementsPath+"/{transactionId}/reversal", wrap(handlers.reverse, true, ledgerGuard))
 	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment", wrap(handlers.adjustBalance, true, ledgerGuard))
+	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/payments", wrap(handlers.loanPayment, true, ledgerGuard))
+	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/disbursements", wrap(handlers.loanDisbursement, true, ledgerGuard))
 }
 
 type movementHandlers struct {
@@ -248,6 +252,46 @@ func (h movementHandlers) adjustBalance(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	item, err := h.service.AdjustBalance(r.Context(), space, id, key, input)
+	h.created(w, r, space, item, err)
+}
+
+func (h movementHandlers) loanPayment(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
+	id := transactions.ParseID(r.PathValue("accountId"))
+	if !id.Valid {
+		h.writeError(w, r, spaces.ErrSpaceNotFound)
+		return
+	}
+	key, err := movementKey(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	var input transactions.LoanPaymentInput
+	if err := httpx.DecodeStrictNullableJSON(w, r, &input); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	item, err := h.service.RecordLoanPayment(r.Context(), space, id, key, input)
+	h.created(w, r, space, item, err)
+}
+
+func (h movementHandlers) loanDisbursement(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
+	id := transactions.ParseID(r.PathValue("accountId"))
+	if !id.Valid {
+		h.writeError(w, r, spaces.ErrSpaceNotFound)
+		return
+	}
+	key, err := movementKey(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	var input transactions.LoanDisbursementInput
+	if err := httpx.DecodeStrictNullableJSON(w, r, &input); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	item, err := h.service.RecordLoanDisbursement(r.Context(), space, id, key, input)
 	h.created(w, r, space, item, err)
 }
 

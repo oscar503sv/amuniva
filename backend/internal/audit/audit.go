@@ -46,6 +46,7 @@ const (
 	ActionFinancialAccountUpdated                           Action = "FINANCIAL_ACCOUNT_UPDATED"
 	ActionFinancialAccountArchived                          Action = "FINANCIAL_ACCOUNT_ARCHIVED"
 	ActionFinancialAccountReactivated                       Action = "FINANCIAL_ACCOUNT_REACTIVATED"
+	ActionLoanDetailsUpdated                                Action = "LOAN_DETAILS_UPDATED"
 	ActionFinancialTransactionBalanceAdjusted               Action = "FINANCIAL_TRANSACTION_BALANCE_ADJUSTED"
 	ActionFinancialTransactionRecorded                      Action = "FINANCIAL_TRANSACTION_RECORDED"
 	ActionFinancialTransactionReversed                      Action = "FINANCIAL_TRANSACTION_REVERSED"
@@ -96,6 +97,7 @@ func (e Event) validate() error {
 	case ActionProfileChanged, ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged,
 		ActionProfileRemindersChanged, ActionFinancialAccountCreated,
 		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
+		ActionLoanDetailsUpdated,
 		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed, ActionFinancialTransactionBalanceAdjusted,
 		ActionFinancialTransactionCategoryUpdated, ActionFinancialTransactionDescriptionUpdated,
 		ActionFinancialTransactionCategoryAndDescriptionUpdated,

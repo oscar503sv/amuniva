@@ -36,6 +36,7 @@ type Obligation struct {
 	ExpectedAmount     string     `json:"expectedAmount"`
 	CategoryID         *string    `json:"categoryId"`
 	SuggestedAccountID *string    `json:"suggestedAccountId"`
+	LoanAccountID      *string    `json:"loanAccountId"`
 	Recurrence         Recurrence `json:"recurrence"`
 	StartDate          string     `json:"startDate"`
 	EndDate            *string    `json:"endDate"`
@@ -62,6 +63,7 @@ type ObligationFields struct {
 	ExpectedAmount     Field[string]     `json:"expectedAmount"`
 	CategoryID         Field[string]     `json:"categoryId"`
 	SuggestedAccountID Field[string]     `json:"suggestedAccountId"`
+	LoanAccountID      Field[string]     `json:"loanAccountId"`
 	Recurrence         Field[Recurrence] `json:"recurrence"`
 	StartDate          Field[string]     `json:"startDate"`
 	EndDate            Field[string]     `json:"endDate"`
@@ -125,8 +127,9 @@ func obligation(row repository.GetObligationRow, exponent int16) Obligation {
 	return Obligation{
 		ID: row.PublicID.String(), Name: row.Name, Currency: row.CurrencyCode,
 		ExpectedAmount: money.Format(row.ExpectedMinor, int(exponent)), CategoryID: idPointer(row.CategoryPublicID),
-		SuggestedAccountID: idPointer(row.SuggestedAccountID), Recurrence: rule(row.Frequency, row.FrequencyInterval, row.DayOfMonth, row.DayOfWeek, row.MonthOfYear),
-		StartDate: row.StartDate.Time.Format(time.DateOnly), EndDate: datePointer(row.EndDate), Status: row.Status,
+		SuggestedAccountID: idPointer(row.SuggestedAccountID), LoanAccountID: idPointer(row.LoanAccountID),
+		Recurrence: rule(row.Frequency, row.FrequencyInterval, row.DayOfMonth, row.DayOfWeek, row.MonthOfYear),
+		StartDate:  row.StartDate.Time.Format(time.DateOnly), EndDate: datePointer(row.EndDate), Status: row.Status,
 		ReminderDays: intPointer(row.ReminderDays), ReminderEnabled: row.ReminderEnabled,
 		CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC(),
 	}
@@ -253,6 +256,22 @@ func (f ObligationFields) resolveReferences(ctx context.Context, tx pgx.Tx, valu
 			values.SuggestedAccountID = id
 		}
 	}
+	if f.LoanAccountID.Present {
+		values.LoanAccountID = pgtype.UUID{}
+		if f.LoanAccountID.Value != nil {
+			id := ParseID(*f.LoanAccountID.Value)
+			account, err := q.FindObligationLoanAccount(ctx, repository.FindObligationLoanAccountParams{
+				SpaceID: values.SpaceID, AccountID: id,
+			})
+			if err != nil {
+				return notFound(err)
+			}
+			if (account.Kind != "LOAN" && account.Kind != "INFORMAL_DEBT") || account.Status != "ACTIVE" {
+				return ValidationError("loanAccountId")
+			}
+			values.LoanAccountID = id
+		}
+	}
 	return nil
 }
 
@@ -339,9 +358,9 @@ func (s *Obligations) Create(ctx context.Context, space spaces.AuthorizedSpace, 
 			}
 			return obligationCommand{
 				request: struct {
-					Values            repository.InsertObligationParams
-					Category, Account *string
-				}{values, fields.CategoryID.Value, fields.SuggestedAccountID.Value},
+					Values                         repository.InsertObligationParams
+					Category, Account, LoanAccount *string
+				}{values, fields.CategoryID.Value, fields.SuggestedAccountID.Value, fields.LoanAccountID.Value},
 				run: func() (pgtype.UUID, error) {
 					return s.insert(ctx, tx, space, values, fields)
 				},
@@ -387,7 +406,7 @@ func (s *Obligations) Update(ctx context.Context, space spaces.AuthorizedSpace, 
 		}
 		before := repository.InsertObligationParams{
 			SpaceID: space.SpaceID(), CurrencyCode: currency, Name: row.Name, CategoryID: row.CategoryID,
-			SuggestedAccountID: row.SuggestedAccountID, ExpectedMinor: row.ExpectedMinor, Frequency: row.Frequency,
+			SuggestedAccountID: row.SuggestedAccountID, LoanAccountID: row.LoanAccountID, ExpectedMinor: row.ExpectedMinor, Frequency: row.Frequency,
 			FrequencyInterval: row.FrequencyInterval, DayOfMonth: row.DayOfMonth, DayOfWeek: row.DayOfWeek, MonthOfYear: row.MonthOfYear,
 			StartDate: row.StartDate, EndDate: row.EndDate, Status: row.Status, ReminderDays: row.ReminderDays, ReminderEnabled: row.ReminderEnabled,
 		}
@@ -404,7 +423,8 @@ func (s *Obligations) Update(ctx context.Context, space spaces.AuthorizedSpace, 
 				return err
 			}
 			if unchangedReference(fields.CategoryID, item.CategoryID) &&
-				unchangedReference(fields.SuggestedAccountID, item.SuggestedAccountID) {
+				unchangedReference(fields.SuggestedAccountID, item.SuggestedAccountID) &&
+				unchangedReference(fields.LoanAccountID, item.LoanAccountID) {
 				return nil
 			}
 			return ErrObligationState
@@ -421,7 +441,7 @@ func (s *Obligations) update(ctx context.Context, tx pgx.Tx, space spaces.Author
 	if before != values {
 		err := q.UpdateObligation(ctx, repository.UpdateObligationParams{
 			ID: internalID, SpaceID: values.SpaceID, Name: values.Name, CategoryID: values.CategoryID,
-			SuggestedAccountID: values.SuggestedAccountID, ExpectedMinor: values.ExpectedMinor, Frequency: values.Frequency,
+			SuggestedAccountID: values.SuggestedAccountID, LoanAccountID: values.LoanAccountID, ExpectedMinor: values.ExpectedMinor, Frequency: values.Frequency,
 			FrequencyInterval: values.FrequencyInterval, DayOfMonth: values.DayOfMonth, DayOfWeek: values.DayOfWeek, MonthOfYear: values.MonthOfYear,
 			StartDate: values.StartDate, EndDate: values.EndDate, Status: values.Status,
 			ReminderDays: values.ReminderDays, ReminderEnabled: values.ReminderEnabled,

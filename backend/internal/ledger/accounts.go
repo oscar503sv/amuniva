@@ -25,6 +25,7 @@ import (
 
 var (
 	ErrInsufficientCash    = posting.ErrInsufficientCash
+	ErrTransientConflict   = posting.ErrTransientConflict
 	ErrAccountNotFound     = spaces.ErrSpaceNotFound
 	ErrIdempotencyConflict = idempotency.ErrConflict
 )
@@ -39,7 +40,7 @@ func (t AccountType) class() AccountClass {
 	switch t {
 	case "CASH", "BANK", "OTHER_ASSET":
 		return ClassAsset
-	case "CREDIT_CARD", "OTHER_LIABILITY":
+	case "CREDIT_CARD", "OTHER_LIABILITY", "LOAN", "INFORMAL_DEBT":
 		return ClassLiability
 	default:
 		return ""
@@ -82,6 +83,7 @@ type CreateAccount struct {
 	OpeningBalance    string           `json:"openingBalance"`
 	IncludeInOverview *bool            `json:"includeInOverview"`
 	CreditCard        *CreditCardInput `json:"creditCard"`
+	Loan              *LoanInput       `json:"loan"`
 }
 
 type AccountDB interface {
@@ -89,9 +91,19 @@ type AccountDB interface {
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
 
-type Accounts struct{ db AccountDB }
+type Accounts struct {
+	db  AccountDB
+	now func() time.Time
+}
 
-func NewAccounts(db AccountDB) *Accounts { return &Accounts{db: db} }
+func NewAccounts(db AccountDB) *Accounts { return NewAccountsWithClock(db, time.Now) }
+
+func NewAccountsWithClock(db AccountDB, now func() time.Time) *Accounts {
+	if now == nil {
+		now = time.Now
+	}
+	return &Accounts{db: db, now: now}
+}
 
 func CanAccessAccounts(space spaces.AuthorizedSpace) bool {
 	return space.IsPersonalOwner()
@@ -203,6 +215,21 @@ func validateAccount(input CreateAccount, currency string, exponent int) (reposi
 		Currency: currency, Name: name, Kind: string(input.Type), Class: string(class), Opening: opening,
 		Overview: input.IncludeInOverview == nil || *input.IncludeInOverview,
 	}
+	if input.Type == "LOAN" || input.Type == "INFORMAL_DEBT" {
+		if input.CreditCard != nil {
+			return repository.AccountInsert{}, ValidationError("creditCard")
+		}
+		if input.Loan == nil {
+			return repository.AccountInsert{}, ValidationError("loan")
+		}
+		if err := validateLoanInput(input, &account, exponent); err != nil {
+			return repository.AccountInsert{}, err
+		}
+		return account, nil
+	}
+	if input.Loan != nil {
+		return repository.AccountInsert{}, ValidationError("loan")
+	}
 	if input.Type == "CREDIT_CARD" {
 		account.Color = skins.Default
 	}
@@ -276,6 +303,16 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 	if err != nil {
 		return Account{}, err
 	}
+	if validated.DisbursementAccountID != nil && validated.Loan != nil &&
+		validated.Loan.StartDate != nil && validated.Loan.StartDate.Valid {
+		today, err := s.todayFor(ctx, tx, space)
+		if err != nil {
+			return Account{}, err
+		}
+		if validated.Loan.StartDate.Time.Format(time.DateOnly) > today.Format(time.DateOnly) {
+			return Account{}, ValidationError("loan.startDate")
+		}
+	}
 	var limit *string
 	if validated.Limit != nil {
 		formatted := money.Format(*validated.Limit, exponent)
@@ -294,11 +331,12 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		OpeningBalance string
 		Overview       bool
 		CreditCardMetadata
-		Color string `json:"color,omitempty"`
+		Color string                `json:"color,omitempty"`
+		Loan  *loanRequestCanonical `json:"loan,omitempty"`
 	}{
 		SpaceID: space.SpaceID().String(), Name: validated.Name, Type: validated.Kind,
 		OpeningBalance: money.Format(validated.Opening, exponent), Overview: validated.Overview,
-		CreditCardMetadata: cardMetadata, Color: color,
+		CreditCardMetadata: cardMetadata, Color: color, Loan: canonicalLoan(validated, exponent),
 	})
 	if err != nil {
 		return Account{}, err
@@ -310,6 +348,13 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 	}
 	replay := id.Valid
 	if !replay {
+		if validated.DisbursementAccountID != nil && validated.DisbursementAccountID.Valid {
+			if _, err := repository.FindSpaceFinancialAccount(ctx, tx, space, *validated.DisbursementAccountID); errors.Is(err, pgx.ErrNoRows) {
+				return Account{}, ErrAccountNotFound
+			} else if err != nil {
+				return Account{}, err
+			}
+		}
 		id, err = repository.InsertAccount(ctx, tx, space, validated)
 		if err != nil {
 			var pgErr *pgconn.PgError
@@ -324,6 +369,11 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		}); err != nil {
 			return Account{}, err
 		}
+		if validated.DisbursementAccountID != nil && validated.DisbursementAccountID.Valid && validated.Loan != nil {
+			if err := s.recordAccountDisbursement(ctx, tx, space, id, *validated.DisbursementAccountID, *validated.Loan); err != nil {
+				return Account{}, err
+			}
+		}
 		if err := repository.CompleteAccountCreation(ctx, tx, space, reservation, id); err != nil {
 			return Account{}, err
 		}
@@ -337,9 +387,12 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		// supplies the creation timestamp and proves the resource still exists.
 		account.Name = validated.Name
 		account.Status = "ACTIVE"
-		account.OpeningBalanceEditable = true
+		account.OpeningBalanceEditable = validated.DisbursementAccountID == nil
 		account.IncludeInOverview = validated.Overview
 		account.Balance = money.Format(validated.Opening, exponent)
+		if validated.Loan != nil && validated.DisbursementAccountID != nil && validated.DisbursementAccountID.Valid {
+			account.Balance = money.Format(validated.Loan.OriginalMinor, exponent)
+		}
 		if account.Type == "CREDIT_CARD" {
 			account.CreditCard = &CreditCard{CreditCardMetadata: cardMetadata, Color: validated.Color}
 		}
