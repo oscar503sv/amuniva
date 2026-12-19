@@ -23,6 +23,7 @@ import { useCategories } from "../../lib/queries/categories";
 import type { Category } from "../../lib/queries/categories";
 import { usePersonalSpace } from "../../lib/queries/spaces";
 import { isLoanAccountType } from "../loans/form";
+import { isReceivableAccountType } from "../receivables/form";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { moneyStringToMinor, parseAmountToMinor } from "./amount";
 import { createMovement } from "./api";
@@ -84,6 +85,7 @@ const ACCOUNT_TYPE_MESSAGES: Record<Account["type"], Message> = {
   OTHER_LIABILITY: "accountTypeOtherLiability",
   LOAN: "accountTypeLoan",
   INFORMAL_DEBT: "accountTypeInformalDebt",
+  RECEIVABLE: "accountTypeReceivable",
 };
 
 const SERVER_FIELD_MESSAGES: Record<FieldName, Message> = {
@@ -151,6 +153,7 @@ function isCategorizedType(type: MovementType): type is "EXPENSE" | "INCOME" {
 
 function allowsAccount(account: Account, type: MovementType): boolean {
   if (account.status !== "ACTIVE") return false;
+  if (isReceivableAccountType(account.type)) return false;
   if (type === "EXPENSE") {
     return (
       account.class === "ASSET" ||

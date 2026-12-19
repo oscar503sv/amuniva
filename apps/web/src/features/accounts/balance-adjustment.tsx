@@ -49,8 +49,14 @@ export function BalanceAdjustmentForm({
     : undefined;
   const difference =
     actualMinor === undefined ? undefined : actualMinor - current;
-  const cashInvalid =
-    account.type === "CASH" && actualMinor !== undefined && actualMinor < 0n;
+  const balanceFloorInvalid =
+    (account.type === "CASH" || account.type === "RECEIVABLE") &&
+    actualMinor !== undefined &&
+    actualMinor < 0n;
+  const balanceFloorMessage =
+    account.type === "RECEIVABLE"
+      ? t.adjustmentReceivableInvalid
+      : t.adjustmentCashInvalid;
   const amountInvalid =
     actualMinor === undefined ||
     actualMinor < -(2n ** 63n) ||
@@ -109,7 +115,7 @@ export function BalanceAdjustmentForm({
     account.status !== "ACTIVE" ||
     account.openingBalanceEditable ||
     amountInvalid ||
-    cashInvalid ||
+    balanceFloorInvalid ||
     dateInvalid ||
     difference === 0n;
 
@@ -138,7 +144,9 @@ export function BalanceAdjustmentForm({
             ? t.accountRequestConflict
             : code === "INSUFFICIENT_CASH"
               ? t.adjustmentCashInvalid
-              : t.genericError;
+              : code === "RECEIVABLE_OVERPAYMENT"
+                ? t.adjustmentReceivableInvalid
+                : t.genericError;
   return (
     <form className="finance-form" onSubmit={submit}>
       <p>
@@ -153,8 +161,8 @@ export function BalanceAdjustmentForm({
         }
         hint={account.class === "LIABILITY" ? t.adjustmentDebtHint : undefined}
         error={
-          cashInvalid
-            ? t.adjustmentCashInvalid
+          balanceFloorInvalid
+            ? balanceFloorMessage
             : actual && amountInvalid
               ? t.adjustmentInvalid
               : undefined
@@ -174,7 +182,7 @@ export function BalanceAdjustmentForm({
         aria-atomic="true"
       >
         {!amountInvalid &&
-          !cashInvalid &&
+          !balanceFloorInvalid &&
           difference !== undefined &&
           (difference === 0n ? (
             t.adjustmentUnchanged

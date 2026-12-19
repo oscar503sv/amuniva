@@ -728,6 +728,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/receivable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar los detalles y el resumen de una cuenta por cobrar
+         * @description Solo para cuentas `RECEIVABLE` del espacio personal. Una cuenta ajena,
+         *     inexistente, de otro tipo o un identificador malformado devuelve 404
+         *     `NOT_FOUND`. Incluye saldo pendiente del libro mayor, porcentaje
+         *     cobrado acotado a 0–100, totales cobrados de capital e interés (cobros
+         *     no revertidos), monto condonado como gastos no revertidos y la fecha
+         *     esperada de cobro.
+         */
+        get: operations["getReceivable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Editar los metadatos de una cuenta por cobrar
+         * @description Al menos un campo; los omitidos conservan su valor. Solo aplica a
+         *     cuentas `RECEIVABLE`. `debtor` y `originalAmount` nunca admiten `null`;
+         *     `expectedDate` y `note` admiten `null` para borrar el dato. Un cambio
+         *     efectivo registra `RECEIVABLE_DETAILS_UPDATED` sin valores; una
+         *     repetición idéntica devuelve el estado actual sin auditar de nuevo.
+         */
+        patch: operations["updateReceivable"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar un cobro de cuenta por cobrar
+         * @description Contabiliza un `RECEIVABLE_COLLECTION`: debita la cuenta activa que
+         *     recibe el dinero por el total, acredita la cuenta por cobrar por el
+         *     capital y acredita la cuenta de sistema `INCOME` por el interés,
+         *     omitiendo las piernas en cero. El capital nunca es ingreso; el interés
+         *     sí, con la categoría `INCOME` opcional del detalle. Rechaza con 422
+         *     `RECEIVABLE_OVERPAYMENT` cualquier asiento que deje la cuenta por
+         *     cobrar con saldo pendiente negativo, incluido un capital mayor que el
+         *     pendiente.
+         *     Exige `Idempotency-Key`; repetir la misma solicitud normalizada
+         *     devuelve el 201 original y otra solicitud con la misma clave devuelve
+         *     409 `IDEMPOTENCY_KEY_REUSED`. Un conflicto transitorio de concurrencia
+         *     devuelve 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`. La cuenta
+         *     receptora, la cuenta por cobrar o la categoría de otro espacio
+         *     devuelven 404.
+         */
+        post: operations["recordReceivableCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/lendings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar un préstamo adicional a la cuenta por cobrar
+         * @description Contabiliza un `TRANSFER` desde la cuenta activa de origen (activo no
+         *     `RECEIVABLE`) hacia la cuenta por cobrar por el importe indicado. No es
+         *     ingreso ni gasto. Exige `Idempotency-Key`; un conflicto transitorio de
+         *     concurrencia devuelve 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`.
+         */
+        post: operations["recordReceivableLending"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/transactions": {
         parameters: {
             query?: never;
@@ -1561,7 +1665,7 @@ export interface components {
             id: components["schemas"]["Uuid"];
             name: string;
             /** @enum {string} */
-            type: "CASH" | "BANK" | "OTHER_ASSET" | "CREDIT_CARD" | "OTHER_LIABILITY" | "LOAN" | "INFORMAL_DEBT";
+            type: "CASH" | "BANK" | "OTHER_ASSET" | "RECEIVABLE" | "CREDIT_CARD" | "OTHER_LIABILITY" | "LOAN" | "INFORMAL_DEBT";
             /** @enum {string} */
             class: "ASSET" | "LIABILITY";
             /** @enum {string} */
@@ -1598,16 +1702,33 @@ export interface components {
             /** @description Cuenta activa que recibe el desembolso; si se envía, `openingBalance` debe ser cero y se contabiliza un `LOAN_DISBURSEMENT` por `originalAmount`. */
             disbursementAccountId?: components["schemas"]["Uuid"];
         };
+        /**
+         * @description Exclusivo de cuentas `RECEIVABLE`. `openingBalance` representa lo que ya
+         *     se debía al crear la cuenta y no puede superar `originalAmount`. Si se
+         *     envía `sourceAccountId`, `openingBalance` debe ser cero y se registra un
+         *     `TRANSFER` por `originalAmount` desde esa cuenta en la misma transacción.
+         */
+        ReceivableInput: {
+            /** @description Deudor normalizado a NFC y recortado, 1 a 120 caracteres gráficos Unicode. */
+            debtor: string;
+            originalAmount: components["schemas"]["MoneyInputPositive"];
+            expectedDate?: components["schemas"]["DateOnly"];
+            /** @description Nota opcional normalizada a NFC y recortada, 1 a 500 caracteres gráficos Unicode. */
+            note?: string;
+            /** @description Cuenta activa de clase `ASSET` distinta de `RECEIVABLE` desde la que salió el dinero prestado. */
+            sourceAccountId?: components["schemas"]["Uuid"];
+        };
         CreateAccountRequest: {
             /** @description Normalizado a NFC y recortado; 1 a 60 caracteres gráficos Unicode. */
             name: string;
             /** @enum {string} */
-            type: "CASH" | "BANK" | "OTHER_ASSET" | "CREDIT_CARD" | "OTHER_LIABILITY" | "LOAN" | "INFORMAL_DEBT";
+            type: "CASH" | "BANK" | "OTHER_ASSET" | "RECEIVABLE" | "CREDIT_CARD" | "OTHER_LIABILITY" | "LOAN" | "INFORMAL_DEBT";
             openingBalance: components["schemas"]["MoneyInputNonNegative"];
             /** @default true */
             includeInOverview: boolean;
             creditCard?: components["schemas"]["CreditCardInput"];
             loan?: components["schemas"]["LoanInput"];
+            receivable?: components["schemas"]["ReceivableInput"];
         };
         CorrectOpeningBalanceRequest: {
             openingBalance: components["schemas"]["MoneyInputNonNegative"];
@@ -1695,6 +1816,59 @@ export interface components {
             /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. */
             description?: string;
         };
+        Receivable: {
+            accountId: components["schemas"]["Uuid"];
+            name: string;
+            /** @enum {string} */
+            type: "RECEIVABLE";
+            currency: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "ARCHIVED";
+            debtor: string;
+            originalAmount: components["schemas"]["Money"];
+            expectedDate: components["schemas"]["DateOnly"] | null;
+            note: string | null;
+            pendingBalance: components["schemas"]["Money"];
+            /** @description Porcentaje cobrado (original − pendiente)/original con dos decimales, acotado a 0.00–100.00. */
+            collectedPercentage: string;
+            principalCollected: components["schemas"]["Money"];
+            interestCollected: components["schemas"]["Money"];
+            forgivenAmount: components["schemas"]["Money"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /**
+         * @description Al menos un campo; los omitidos conservan su valor. `debtor` y
+         *     `originalAmount` nunca admiten `null`; `expectedDate` y `note` admiten
+         *     `null` para borrar el dato.
+         */
+        PatchReceivableRequest: {
+            debtor?: string;
+            originalAmount?: components["schemas"]["MoneyInputPositive"];
+            expectedDate?: components["schemas"]["DateOnly"] | null;
+            note?: string | null;
+        };
+        ReceivableCollectionRequest: {
+            /** @description Cuenta activa de clase `ASSET` distinta de `RECEIVABLE` que recibe el cobro. */
+            accountId: components["schemas"]["Uuid"];
+            principal: components["schemas"]["MoneyInputNonNegative"];
+            interest: components["schemas"]["MoneyInputNonNegative"];
+            /** @description Categoría `INCOME` activa del espacio para el interés cobrado. */
+            categoryId?: components["schemas"]["Uuid"] | null;
+            /** @description Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy. */
+            effectiveDate?: components["schemas"]["DateOnly"];
+            /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. */
+            description?: string;
+        };
+        ReceivableLendingRequest: {
+            /** @description Cuenta activa de clase `ASSET` distinta de `RECEIVABLE` desde la que sale el dinero prestado. */
+            accountId: components["schemas"]["Uuid"];
+            amount: components["schemas"]["MoneyInputPositive"];
+            /** @description Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy. */
+            effectiveDate?: components["schemas"]["DateOnly"];
+            /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. */
+            description?: string;
+        };
         BalanceAdjustmentRequest: {
             /** @description Saldo real como decimal firmado, en el rango int64 al convertirlo a unidades menores. */
             actualBalance: string;
@@ -1736,10 +1910,15 @@ export interface components {
             fees: components["schemas"]["Money"];
             categoryId: components["schemas"]["Uuid"] | null;
         };
+        ReceivableCollection: {
+            principal: components["schemas"]["Money"];
+            interest: components["schemas"]["Money"];
+            categoryId: components["schemas"]["Uuid"] | null;
+        };
         Movement: {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
-            type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "ADJUSTMENT" | "LOAN_PAYMENT" | "LOAN_DISBURSEMENT" | "REVERSAL";
+            type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "ADJUSTMENT" | "LOAN_PAYMENT" | "LOAN_DISBURSEMENT" | "RECEIVABLE_COLLECTION" | "REVERSAL";
             accountId: components["schemas"]["Uuid"];
             counterAccountId: components["schemas"]["Uuid"] | null;
             categoryId: components["schemas"]["Uuid"] | null;
@@ -1758,6 +1937,8 @@ export interface components {
             } | null;
             /** @description Desglose de capital, interés y cargos de un pago de préstamo o de su reversión. */
             loanPayment: components["schemas"]["LoanPayment"] | null;
+            /** @description Desglose de capital e interés de un cobro de cuenta por cobrar o de su reversión. */
+            receivableCollection: components["schemas"]["ReceivableCollection"] | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -1785,11 +1966,11 @@ export interface components {
          *     `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
          *     405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
          *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
-         *     `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+         *     `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -1890,7 +2071,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo. */
+        /** @description `INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el asiento, ajuste, cobro, condonación, transferencia o reversión dejaría una cuenta por cobrar con saldo pendiente negativo. */
         UnprocessableEntity: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
@@ -3502,6 +3683,234 @@ export interface operations {
         };
         responses: {
             /** @description Desembolso contabilizado. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Movement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
+        };
+    };
+    getReceivable: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detalles y resumen de la cuenta por cobrar. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receivable"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateReceivable: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan claves desconocidas o duplicadas. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchReceivableRequest"];
+            };
+        };
+        responses: {
+            /** @description Cuenta por cobrar actualizada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receivable"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    recordReceivableCollection: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceivableCollectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Cobro contabilizado. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Movement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
+        };
+    };
+    recordReceivableLending: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceivableLendingRequest"];
+            };
+        };
+        responses: {
+            /** @description Préstamo adicional contabilizado. */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];

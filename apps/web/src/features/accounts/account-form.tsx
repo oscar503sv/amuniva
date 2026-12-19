@@ -44,11 +44,19 @@ import {
   validTerm,
 } from "../loans/form";
 import { loanActionError } from "../loans/errors";
+import {
+  isReceivableAccountType,
+  normalizeReceivableText,
+  validDebtor,
+  validReceivableExpectedDate,
+  validReceivableNote,
+} from "../receivables/form";
 
 export const accountTypes = [
   "CASH",
   "BANK",
   "OTHER_ASSET",
+  "RECEIVABLE",
   "CREDIT_CARD",
   "OTHER_LIABILITY",
   "LOAN",
@@ -128,6 +136,15 @@ export function AccountForm({
     "disbursement",
   );
   const [disbursementAccountId, setDisbursementAccountId] = useState("");
+  const [receivableDebtor, setReceivableDebtor] = useState("");
+  const [receivableOriginal, setReceivableOriginal] = useState("");
+  const [receivableExpectedDate, setReceivableExpectedDate] = useState("");
+  const [receivableNote, setReceivableNote] = useState("");
+  const [receivableFunding, setReceivableFunding] = useState<
+    "source" | "existing"
+  >("source");
+  const [receivableSourceAccountId, setReceivableSourceAccountId] =
+    useState("");
   const [createLoanObligation, setCreateLoanObligation] = useState(
     type === "LOAN",
   );
@@ -145,13 +162,18 @@ export function AccountForm({
   const [appliedOpening, setAppliedOpening] = useState<string>();
   const openingEditable = account?.openingBalanceEditable === true;
   const isLoanCreation = !account && isLoanAccountType(type);
+  const isReceivableCreation = !account && isReceivableAccountType(type);
   const assetAccountsQuery = useAccounts(
     spaceId,
     "ACTIVE",
-    isLoanCreation && loanFunding === "disbursement",
+    (isLoanCreation && loanFunding === "disbursement") ||
+      (isReceivableCreation && receivableFunding === "source"),
   );
   const assetAccounts = (assetAccountsQuery.data ?? []).filter(
-    (item) => item.status === "ACTIVE" && item.class === "ASSET",
+    (item) =>
+      item.status === "ACTIVE" &&
+      item.class === "ASSET" &&
+      !isReceivableAccountType(item.type),
   );
   const offerObligation =
     isLoanCreation &&
@@ -227,9 +249,12 @@ export function AccountForm({
       if (error instanceof ApiError) {
         const serverFields = error.details.fields ?? [];
         setFields(
-          serverFields.map((field) =>
-            field.startsWith("loan.") ? field.slice("loan.".length) : field,
-          ),
+          serverFields.map((field) => {
+            if (field.startsWith("loan.")) return field.slice("loan.".length);
+            if (field.startsWith("receivable."))
+              return field.slice("receivable.".length);
+            return field;
+          }),
         );
         if (error.code === "IDEMPOTENCY_KEY_REUSED")
           attempt.current = undefined;
@@ -350,6 +375,33 @@ export function AccountForm({
       } else if (!parseNonNegativeAmountToMinor(openingBalance.trim()).ok) {
         invalid.push("openingBalance");
       }
+    } else if (isReceivableCreation) {
+      if (!validDebtor(receivableDebtor)) invalid.push("debtor");
+      const originalParsed = parseAmountToMinor(receivableOriginal.trim());
+      if (!originalParsed.ok) invalid.push("originalAmount");
+      if (
+        receivableExpectedDate &&
+        !validReceivableExpectedDate(receivableExpectedDate)
+      )
+        invalid.push("expectedDate");
+      if (receivableNote.trim() && !validReceivableNote(receivableNote))
+        invalid.push("note");
+      if (receivableFunding === "source") {
+        if (
+          !receivableSourceAccountId ||
+          !assetAccounts.some((item) => item.id === receivableSourceAccountId)
+        )
+          invalid.push("sourceAccountId");
+      } else {
+        const openingParsed = parseNonNegativeAmountToMinor(
+          openingBalance.trim(),
+        );
+        if (
+          !openingParsed.ok ||
+          (originalParsed.ok && openingParsed.minor > originalParsed.minor)
+        )
+          invalid.push("openingBalance");
+      }
     } else if ((!account || openingEditable) && !validAmount(openingBalance)) {
       invalid.push("openingBalance");
     }
@@ -404,6 +456,12 @@ export function AccountForm({
     const installmentParsed = parseAmountToMinor(loanInstallment.trim());
     const paymentDayValue = validPaymentDay(loanPaymentDay.trim());
     const termValue = validTerm(loanTerm.trim());
+    const receivableOriginalParsed = parseAmountToMinor(
+      receivableOriginal.trim(),
+    );
+    const receivableOpeningParsed = parseNonNegativeAmountToMinor(
+      openingBalance.trim(),
+    );
     const openingCanonical = isLoanCreation
       ? loanFunding === "disbursement"
         ? "0"
@@ -411,7 +469,31 @@ export function AccountForm({
             const parsed = parseNonNegativeAmountToMinor(openingBalance.trim());
             return parsed.ok ? parsed.canonical : openingBalance.trim();
           })()
-      : openingBalance;
+      : isReceivableCreation
+        ? receivableFunding === "source"
+          ? "0"
+          : receivableOpeningParsed.ok
+            ? receivableOpeningParsed.canonical
+            : openingBalance.trim()
+        : openingBalance;
+    const receivable: ApiSchemas["ReceivableInput"] | undefined =
+      isReceivableCreation
+        ? {
+            debtor: normalizeReceivableText(receivableDebtor),
+            originalAmount: receivableOriginalParsed.ok
+              ? receivableOriginalParsed.canonical
+              : receivableOriginal.trim(),
+            ...(receivableExpectedDate
+              ? { expectedDate: receivableExpectedDate }
+              : {}),
+            ...(receivableNote.trim()
+              ? { note: normalizeReceivableText(receivableNote) }
+              : {}),
+            ...(receivableFunding === "source"
+              ? { sourceAccountId: receivableSourceAccountId }
+              : {}),
+          }
+        : undefined;
     const loan: ApiSchemas["LoanInput"] | undefined = isLoanCreation
       ? {
           creditor: normalizeLoanText(loanCreditor),
@@ -473,6 +555,7 @@ export function AccountForm({
             },
           }),
           ...(loan && { loan }),
+          ...(receivable && { receivable }),
         },
         patch,
         correction,
@@ -511,6 +594,14 @@ export function AccountForm({
           : t.loanStartDateInvalid;
       if (name === "disbursementAccountId") return t.loanDisbursementRequired;
       if (name === "openingBalance") return t.loanOpeningInvalid;
+    }
+    if (isReceivableCreation) {
+      if (name === "debtor") return t.receivableDebtorInvalid;
+      if (name === "originalAmount") return t.receivableOriginalInvalid;
+      if (name === "expectedDate") return t.receivableExpectedDateInvalid;
+      if (name === "note") return t.receivableNoteInvalid;
+      if (name === "sourceAccountId") return t.receivableSourceRequired;
+      if (name === "openingBalance") return t.receivableOpeningInvalid;
     }
     return t.invalidInput;
   }
@@ -773,17 +864,147 @@ export function AccountForm({
           )}
         </fieldset>
       )}
-      {!isLoanCreation && (!account || openingEditable) && (
-        <Field
-          name="openingBalance"
-          required
-          inputMode="decimal"
-          label={t.openingBalance}
-          value={balance}
-          onChange={(event) => setBalance(event.target.value)}
-          error={fieldError("openingBalance")}
-        />
+      {isReceivableCreation && (
+        <fieldset className="payments-fieldset loan-form-section">
+          <legend>{t.receivableSection}</legend>
+          <div className="loan-form-grid">
+            <Field
+              id={loanFieldId("debtor")}
+              name="debtor"
+              label={t.receivableDebtor}
+              autoComplete="off"
+              maxLength={120}
+              required
+              value={receivableDebtor}
+              onChange={(event) => setReceivableDebtor(event.target.value)}
+              error={fieldError("debtor")}
+            />
+            <Field
+              id={loanFieldId("originalAmount")}
+              name="originalAmount"
+              label={`${t.receivableOriginalAmount} (${displayCurrency})`}
+              inputMode="decimal"
+              autoComplete="off"
+              required
+              value={receivableOriginal}
+              onChange={(event) => setReceivableOriginal(event.target.value)}
+              error={fieldError("originalAmount")}
+            />
+            <FieldFrame
+              id={loanFieldId("expectedDate")}
+              label={t.receivableExpectedDate}
+              error={fieldError("expectedDate")}
+            >
+              {({ describedBy, invalid }) => (
+                <DateInput
+                  id={loanFieldId("expectedDate")}
+                  name="expectedDate"
+                  min="1900-01-01"
+                  max="9999-12-31"
+                  value={receivableExpectedDate}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={describedBy}
+                  onChange={(event) =>
+                    setReceivableExpectedDate(event.target.value)
+                  }
+                />
+              )}
+            </FieldFrame>
+            <Field
+              id={loanFieldId("note")}
+              name="note"
+              label={t.receivableNote}
+              autoComplete="off"
+              maxLength={500}
+              value={receivableNote}
+              onChange={(event) => setReceivableNote(event.target.value)}
+              error={fieldError("note")}
+            />
+          </div>
+          <fieldset className="loan-funding">
+            <legend>{t.receivableFundingTitle}</legend>
+            <label className="finance-checkbox">
+              <input
+                type="radio"
+                name="receivableFunding"
+                value="source"
+                checked={receivableFunding === "source"}
+                onChange={() => setReceivableFunding("source")}
+              />
+              {t.receivableFundingSource}
+            </label>
+            <label className="finance-checkbox">
+              <input
+                type="radio"
+                name="receivableFunding"
+                value="existing"
+                checked={receivableFunding === "existing"}
+                onChange={() => setReceivableFunding("existing")}
+              />
+              {t.receivableFundingExisting}
+            </label>
+          </fieldset>
+          {receivableFunding === "source" ? (
+            <>
+              <FieldFrame
+                id={loanFieldId("sourceAccountId")}
+                label={t.receivableSourceAccount}
+                error={fieldError("sourceAccountId")}
+              >
+                {({ describedBy, invalid }) => (
+                  <Select
+                    id={loanFieldId("sourceAccountId")}
+                    name="sourceAccountId"
+                    value={receivableSourceAccountId}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={describedBy}
+                    onChange={(event) =>
+                      setReceivableSourceAccountId(event.target.value)
+                    }
+                  >
+                    <option value="">
+                      {t.receivableSourceAccountPlaceholder}
+                    </option>
+                    {assetAccounts.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </FieldFrame>
+              <p className="loan-hint">{t.receivableFundingSourceHelp}</p>
+            </>
+          ) : (
+            <>
+              <Field
+                id={loanFieldId("openingBalance")}
+                name="openingBalance"
+                inputMode="decimal"
+                required
+                label={`${t.receivableOpeningBalance} (${displayCurrency})`}
+                value={balance}
+                onChange={(event) => setBalance(event.target.value)}
+                error={fieldError("openingBalance")}
+              />
+              <p className="loan-hint">{t.receivableFundingExistingHelp}</p>
+            </>
+          )}
+        </fieldset>
       )}
+      {!isLoanCreation &&
+        !isReceivableCreation &&
+        (!account || openingEditable) && (
+          <Field
+            name="openingBalance"
+            required
+            inputMode="decimal"
+            label={t.openingBalance}
+            value={balance}
+            onChange={(event) => setBalance(event.target.value)}
+            error={fieldError("openingBalance")}
+          />
+        )}
       {account && !openingEditable && (
         <p>
           {account.status === "ARCHIVED"

@@ -4,6 +4,7 @@ import { activityMessages } from "../features/activity/messages";
 import { movementFormMessages } from "../features/movement-form/messages";
 import { loanMessages } from "../features/loans/messages";
 import { obligationMessages } from "../features/obligations/messages";
+import { receivableMessages } from "../features/receivables/messages";
 
 const es = {
   hideAmounts: "Ocultar cifras",
@@ -13,6 +14,7 @@ const es = {
   ...activityMessages.es,
   ...budgetMessages.es,
   ...loanMessages.es,
+  ...receivableMessages.es,
   ...obligationMessages.es,
   brand: "Amuniva",
   language: "Idioma",
@@ -123,6 +125,7 @@ const en: Record<keyof typeof es, string> = {
   ...activityMessages.en,
   ...budgetMessages.en,
   ...loanMessages.en,
+  ...receivableMessages.en,
   ...obligationMessages.en,
   brand: "Amuniva",
   language: "Language",

@@ -36,7 +36,10 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     loan_detail.principal_minor AS loan_principal_minor,
     loan_detail.interest_minor AS loan_interest_minor,
     loan_detail.fees_minor AS loan_fees_minor,
-    loan_category.public_id AS loan_category_public_id
+    loan_category.public_id AS loan_category_public_id,
+    receivable_detail.principal_minor AS receivable_principal_minor,
+    receivable_detail.interest_minor AS receivable_interest_minor,
+    receivable_category.public_id AS receivable_category_public_id
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -46,6 +49,10 @@ LEFT JOIN amuniva.loan_payment_details AS loan_detail
     ON loan_detail.transaction_id = COALESCE(original.id, t.id) AND loan_detail.space_id = t.space_id
 LEFT JOIN amuniva.transaction_categories AS loan_category
     ON loan_category.id = loan_detail.category_id AND loan_category.space_id = t.space_id
+LEFT JOIN amuniva.receivable_collection_details AS receivable_detail
+    ON receivable_detail.transaction_id = COALESCE(original.id, t.id) AND receivable_detail.space_id = t.space_id
+LEFT JOIN amuniva.transaction_categories AS receivable_category
+    ON receivable_category.id = receivable_detail.category_id AND receivable_category.space_id = t.space_id
 LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
     ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
 LEFT JOIN amuniva.obligations AS linked_obligation
@@ -89,7 +96,10 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     loan_detail.principal_minor AS loan_principal_minor,
     loan_detail.interest_minor AS loan_interest_minor,
     loan_detail.fees_minor AS loan_fees_minor,
-    loan_category.public_id AS loan_category_public_id
+    loan_category.public_id AS loan_category_public_id,
+    receivable_detail.principal_minor AS receivable_principal_minor,
+    receivable_detail.interest_minor AS receivable_interest_minor,
+    receivable_category.public_id AS receivable_category_public_id
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -99,6 +109,10 @@ LEFT JOIN amuniva.loan_payment_details AS loan_detail
     ON loan_detail.transaction_id = COALESCE(original.id, t.id) AND loan_detail.space_id = t.space_id
 LEFT JOIN amuniva.transaction_categories AS loan_category
     ON loan_category.id = loan_detail.category_id AND loan_category.space_id = t.space_id
+LEFT JOIN amuniva.receivable_collection_details AS receivable_detail
+    ON receivable_detail.transaction_id = COALESCE(original.id, t.id) AND receivable_detail.space_id = t.space_id
+LEFT JOIN amuniva.transaction_categories AS receivable_category
+    ON receivable_category.id = receivable_detail.category_id AND receivable_category.space_id = t.space_id
 LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
     ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
 LEFT JOIN amuniva.obligations AS linked_obligation
@@ -117,6 +131,15 @@ WHERE t.space_id = sqlc.arg(space_id)::uuid
            SELECT 1 FROM amuniva.loan_payment_details AS loan_filter
            WHERE loan_filter.transaction_id = t.id AND loan_filter.space_id = t.space_id
              AND loan_filter.category_id = (
+                 SELECT filtered_category.id FROM amuniva.transaction_categories AS filtered_category
+                 WHERE filtered_category.public_id = sqlc.narg(category_id)::uuid
+                   AND filtered_category.space_id = sqlc.arg(space_id)::uuid
+             )
+       ))
+       OR (t.kind = 'RECEIVABLE_COLLECTION' AND EXISTS (
+           SELECT 1 FROM amuniva.receivable_collection_details AS receivable_filter
+           WHERE receivable_filter.transaction_id = t.id AND receivable_filter.space_id = t.space_id
+             AND receivable_filter.category_id = (
                  SELECT filtered_category.id FROM amuniva.transaction_categories AS filtered_category
                  WHERE filtered_category.public_id = sqlc.narg(category_id)::uuid
                    AND filtered_category.space_id = sqlc.arg(space_id)::uuid
@@ -159,15 +182,15 @@ UPDATE amuniva.transaction_categories SET active = false WHERE public_id = $1 AN
 
 -- name: IsMovementAccountAllowed :one
 -- Validación de las rutas genéricas de movimientos: un EXPENSE sobre un
--- préstamo sigue admitido como cargo explícito (p.ej. interés capitalizado);
--- el SQL de contabilización no lo bloquea. INCOME y transferencias siguen
--- rechazando pasivos.
+-- préstamo o una cuenta por cobrar sigue admitido (cargo explícito o
+-- condonación); el SQL de contabilización no lo bloquea. INCOME rechaza
+-- pasivos y cuentas por cobrar; las transferencias siguen rechazando pasivos.
 SELECT EXISTS (
     SELECT 1 FROM amuniva.financial_accounts AS f
     WHERE f.id = sqlc.arg(account_id) AND f.space_id = sqlc.arg(space_id)
       AND f.status = 'ACTIVE'
       AND (
-          (sqlc.arg(kind)::text = 'INCOME' AND f.ledger_class = 'ASSET')
+          (sqlc.arg(kind)::text = 'INCOME' AND f.ledger_class = 'ASSET' AND f.kind <> 'RECEIVABLE')
           OR (sqlc.arg(kind)::text = 'EXPENSE' AND f.ledger_class IN ('ASSET', 'LIABILITY'))
       )
 );

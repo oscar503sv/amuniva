@@ -25,6 +25,7 @@ import { useTransactions } from "../../lib/queries/transactions";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialog } from "../finance";
 import { isLoanAccountType } from "../loans/form";
+import { isReceivableAccountType } from "../receivables/form";
 import { LoanPaymentDialog } from "../loans/LoanPaymentDialog";
 import {
   moneyStringToMinor,
@@ -97,7 +98,9 @@ export function PayOccurrenceDialog({
   const { retryWait, error, setError } = useMutationError();
   const [errors, setErrors] = useState<Partial<Record<PayField, Message>>>({});
   const ordinaryAccounts = accounts.filter(
-    (account) => !isLoanAccountType(account.type),
+    (account) =>
+      !isLoanAccountType(account.type) &&
+      !isReceivableAccountType(account.type),
   );
   const [values, setValues] = useState(() => {
     const suggested = obligation?.suggestedAccountId;

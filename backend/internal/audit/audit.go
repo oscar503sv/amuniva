@@ -47,6 +47,7 @@ const (
 	ActionFinancialAccountArchived                          Action = "FINANCIAL_ACCOUNT_ARCHIVED"
 	ActionFinancialAccountReactivated                       Action = "FINANCIAL_ACCOUNT_REACTIVATED"
 	ActionLoanDetailsUpdated                                Action = "LOAN_DETAILS_UPDATED"
+	ActionReceivableDetailsUpdated                          Action = "RECEIVABLE_DETAILS_UPDATED"
 	ActionFinancialTransactionBalanceAdjusted               Action = "FINANCIAL_TRANSACTION_BALANCE_ADJUSTED"
 	ActionFinancialTransactionRecorded                      Action = "FINANCIAL_TRANSACTION_RECORDED"
 	ActionFinancialTransactionReversed                      Action = "FINANCIAL_TRANSACTION_REVERSED"
@@ -98,6 +99,7 @@ func (e Event) validate() error {
 		ActionProfileRemindersChanged, ActionFinancialAccountCreated,
 		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
 		ActionLoanDetailsUpdated,
+		ActionReceivableDetailsUpdated,
 		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed, ActionFinancialTransactionBalanceAdjusted,
 		ActionFinancialTransactionCategoryUpdated, ActionFinancialTransactionDescriptionUpdated,
 		ActionFinancialTransactionCategoryAndDescriptionUpdated,

@@ -28,6 +28,8 @@ type accountService interface {
 	UpdateLoan(context.Context, spaces.AuthorizedSpace, pgtype.UUID, ledger.LoanPatch) (ledger.Loan, error)
 	LoanSuggestion(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string) (ledger.LoanSuggestion, error)
 	LoanSchedule(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (ledger.LoanSchedule, error)
+	GetReceivable(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (ledger.Receivable, error)
+	UpdateReceivable(context.Context, spaces.AuthorizedSpace, pgtype.UUID, ledger.ReceivablePatch) (ledger.Receivable, error)
 }
 
 const accountsPath = "/api/v1/spaces/{spaceId}/accounts"
@@ -133,6 +135,7 @@ func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Au
 	mux.Handle("POST "+accountPath+"/archive", wrap(statusHandler(true), true, generalGuard))
 	mux.Handle("POST "+accountPath+"/reactivate", wrap(statusHandler(false), true, generalGuard))
 	registerLoanRoutes(mux, service, wrap, accountPath, ledgerGuard, logger)
+	registerReceivableRoutes(mux, service, wrap, accountPath, ledgerGuard, logger)
 
 	mux.Handle("POST "+accountsPath, wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		keys := r.Header.Values("Idempotency-Key")
@@ -188,6 +191,8 @@ func writeError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter,
 		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
 	case errors.Is(err, ledger.ErrInsufficientCash):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
+	case errors.Is(err, ledger.ErrReceivableOverpayment):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "RECEIVABLE_OVERPAYMENT", "La operación supera el saldo pendiente de la cuenta por cobrar.", nil)
 	case errors.As(err, &invalid):
 		httpx.WriteError(w, http.StatusBadRequest, "VALIDATION_FAILED", "Solicitud inválida.", map[string][]string{"fields": {string(invalid)}})
 	case errors.As(err, &tooLarge):

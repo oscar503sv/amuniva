@@ -40,6 +40,13 @@ type LoanDetailsInsert struct {
 	StartDate        *pgtype.Date
 }
 
+type ReceivableDetailsInsert struct {
+	Debtor        string
+	OriginalMinor int64
+	ExpectedDate  *pgtype.Date
+	Note          *pgtype.Text
+}
+
 type AccountInsert struct {
 	Currency, Name, Kind, Class string
 	Color                       string
@@ -49,6 +56,8 @@ type AccountInsert struct {
 	Statement                   *int16
 	Due                         *int16
 	Loan                        *LoanDetailsInsert
+	Receivable                  *ReceivableDetailsInsert
+	SourceAccountID             *pgtype.UUID
 	DisbursementAccountID       *pgtype.UUID
 }
 
@@ -73,6 +82,20 @@ func CreateLoanDetails(ctx context.Context, q *dbgen.Queries, space spaces.Autho
 		params.StartDate = *input.StartDate
 	}
 	return q.CreateLoanDetails(ctx, params)
+}
+
+func CreateReceivableDetails(ctx context.Context, q *dbgen.Queries, space spaces.AuthorizedSpace, id pgtype.UUID, input ReceivableDetailsInsert) error {
+	params := dbgen.CreateReceivableDetailsParams{
+		FinancialAccountID: id, SpaceID: space.SpaceID(), AccountKind: "RECEIVABLE",
+		Debtor: input.Debtor, OriginalMinor: input.OriginalMinor,
+	}
+	if input.ExpectedDate != nil {
+		params.ExpectedDate = *input.ExpectedDate
+	}
+	if input.Note != nil {
+		params.Note = *input.Note
+	}
+	return q.CreateReceivableDetails(ctx, params)
 }
 
 func InsertAccount(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, input AccountInsert) (pgtype.UUID, error) {
@@ -107,6 +130,11 @@ func InsertAccount(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace,
 	}
 	if input.Loan != nil {
 		if err := CreateLoanDetails(ctx, q, space, id, input.Kind, *input.Loan); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	if input.Receivable != nil {
+		if err := CreateReceivableDetails(ctx, q, space, id, *input.Receivable); err != nil {
 			return pgtype.UUID{}, err
 		}
 	}

@@ -288,6 +288,27 @@ type AmunivaOutboxEvent struct {
 	DeadAt            pgtype.Timestamptz
 }
 
+type AmunivaReceivableCollectionDetail struct {
+	TransactionID  int64
+	SpaceID        pgtype.UUID
+	PrincipalMinor int64
+	InterestMinor  int64
+	CategoryID     pgtype.Int8
+	CategoryKind   string
+}
+
+type AmunivaReceivableDetail struct {
+	FinancialAccountID pgtype.UUID
+	SpaceID            pgtype.UUID
+	AccountKind        string
+	Debtor             string
+	OriginalMinor      int64
+	ExpectedDate       pgtype.Date
+	Note               pgtype.Text
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
 type AmunivaSpace struct {
 	ID                  pgtype.UUID
 	Kind                string

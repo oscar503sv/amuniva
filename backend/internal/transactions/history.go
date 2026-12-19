@@ -29,7 +29,8 @@ func ValidListType(kind string) bool {
 	switch kind {
 	case string(MovementIncome), string(MovementExpense), string(MovementTransfer),
 		string(MovementCardPayment), string(MovementBalanceAdjustment),
-		string(MovementLoanPayment), string(MovementLoanDisbursement), "REVERSAL":
+		string(MovementLoanPayment), string(MovementLoanDisbursement),
+		string(MovementReceivableCollection), "REVERSAL":
 		return true
 	default:
 		return false
