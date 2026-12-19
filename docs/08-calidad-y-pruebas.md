@@ -10,6 +10,62 @@
 - End-to-end (Playwright): caso individual + hogar, importes y reportes verificables.
 - Operación: backup+restore, rollback de despliegue, migraciones desde versión previa, alerta ante errores.
 
+## Matriz de aislamiento de hogares (AMU-057/058)
+
+Rutas registradas según el contrato OpenAPI. Las rutas de la tabla son relativas a `/api/v1/spaces/{spaceId}`.
+
+| Alcance | Métodos y rutas |
+|---|---|
+| Ambos | `GET` del espacio |
+| HOUSEHOLD | `PATCH` del espacio (ADMIN) |
+| HOUSEHOLD | `GET /members` |
+| HOUSEHOLD | `PATCH/DELETE /members/{memberId}` |
+| PERSONAL | `GET /categories` |
+| PERSONAL | `GET/POST /accounts` |
+| PERSONAL | `GET/PATCH /accounts/{accountId}` |
+| PERSONAL | `POST /accounts/{accountId}/opening-balance-correction` |
+| PERSONAL | `POST /accounts/{accountId}/balance-adjustment` |
+| PERSONAL | `POST /accounts/{accountId}/archive` |
+| PERSONAL | `POST /accounts/{accountId}/reactivate` |
+| PERSONAL | `GET/POST /accounts/{accountId}/installment-purchases` |
+| PERSONAL | `GET/PATCH /accounts/{accountId}/loan` |
+| PERSONAL | `GET /accounts/{accountId}/loan/suggestion` |
+| PERSONAL | `GET /accounts/{accountId}/loan/schedule` |
+| PERSONAL | `POST /accounts/{accountId}/loan/payments` |
+| PERSONAL | `POST /accounts/{accountId}/loan/disbursements` |
+| PERSONAL | `GET/PATCH /accounts/{accountId}/receivable` |
+| PERSONAL | `POST /accounts/{accountId}/receivable/collections` |
+| PERSONAL | `POST /accounts/{accountId}/receivable/lendings` |
+| PERSONAL | `GET/POST /transactions` |
+| PERSONAL | `GET/PATCH /transactions/{transactionId}` |
+| PERSONAL | `POST /transactions/{transactionId}/reversal` |
+| PERSONAL | `GET/POST /budgets` |
+| PERSONAL | `GET/PATCH/DELETE /budgets/{budgetId}` |
+| PERSONAL | `PUT/DELETE /budgets/{budgetId}/allocations/{categoryId}` |
+| PERSONAL | `GET/POST /obligations` |
+| PERSONAL | `GET/PATCH/DELETE /obligations/{obligationId}` |
+| PERSONAL | `GET /obligation-occurrences` |
+| PERSONAL | `PATCH /obligation-occurrences/{occurrenceId}` |
+| PERSONAL | `POST/DELETE /obligation-occurrences/{occurrenceId}/link` |
+| PERSONAL | `POST /obligation-occurrences/{occurrenceId}/pay` |
+| PERSONAL | `POST /obligation-occurrences/{occurrenceId}/loan-payment` |
+| PERSONAL | `POST /obligation-occurrences/{occurrenceId}/card-payment` |
+| PERSONAL | `POST/DELETE /obligation-occurrences/{occurrenceId}/skip` |
+| PERSONAL | `GET /reminders` |
+| PERSONAL | `POST /reminders/{occurrenceId}/dismiss` |
+| PERSONAL | `POST /reminders/{occurrenceId}/snooze` |
+| PERSONAL | `GET/POST /goals` |
+| PERSONAL | `GET/PATCH /goals/{goalId}` |
+| PERSONAL | `GET/POST /goals/{goalId}/contributions` |
+| PERSONAL | `POST /goals/{goalId}/contributions/{contributionId}/void` |
+| HOUSEHOLD | `GET/POST /invitations` |
+| HOUSEHOLD | `DELETE /invitations/{invitationId}` |
+| HOUSEHOLD | `POST /invitations/{invitationId}/resend` |
+
+Las operaciones personales requieren al titular activo. En el hogar, los integrantes activos pueden leer el detalle y listar integrantes. Renombrar, cambiar roles, retirar integrantes y gestionar invitaciones (incluido su listado) requieren ADMIN. El resumen personal usa las lecturas de la tabla. Dashboard y exportaciones carecen de rutas registradas en este contrato.
+
+El caso de integración coteja la matriz con OpenAPI y comprueba en PostgreSQL 19 los 404 uniformes, los roles del hogar, el retiro, el IDOR de recursos hijos sin escrituras y la independencia de los datos personales usados por el resumen.
+
 ## Verificación del frontend AMU-049 y AMU-050
 
 | Pantalla o sección | Carga | Sin datos | Error recuperable |
