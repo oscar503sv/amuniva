@@ -61,7 +61,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return errors.New("DB_WORKER_URL is not a valid connection URL for app_worker")
 	}
 	poolConfig.ConnConfig.ConnectTimeout = 5 * time.Second
-	poolConfig.MaxConns = cfg.options.Concurrency + 1
+	poolConfig.MaxConns = cfg.options.Concurrency + 2
 	connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	pool, err := pgxpool.NewWithConfig(connectCtx, poolConfig)
@@ -84,25 +84,25 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	logger.Info("worker started", "shutdown_timeout", cfg.options.ShutdownTimeout.String())
 	store := db.NewOutboxStore(pool)
 	verifier := newLedgerVerifier(db.NewLedgerBalanceStore(pool), logger, cfg.ledgerVerifyInterval, 15*time.Second)
+	materializer := newObligationMaterializer(db.NewObligationMaterializerStore(pool), logger,
+		cfg.obligationMaterializeInterval, cfg.obligationMaterializeBatchSize)
 	runWorkerLoop(ctx, verifier, func(runCtx context.Context) {
 		outbox.New(store, buildRegistry(store, sender, cfg, logger), logger, cfg.options).Run(runCtx)
-	})
+	}, materializer.Run)
 	logger.Info("worker stopped")
 	return nil
 }
 
 // runWorkerLoop cancels background work as soon as the dispatcher returns so
 // the process can exit like before, even after an early lease-deadline return.
-func runWorkerLoop(ctx context.Context, verifier *ledgerVerifier, dispatch func(context.Context)) {
+func runWorkerLoop(ctx context.Context, verifier *ledgerVerifier, dispatch func(context.Context), tasks ...func(context.Context)) {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var verifyWG sync.WaitGroup
-	verifyWG.Add(1)
-	go func() {
-		defer verifyWG.Done()
-		verifier.Run(runCtx)
-	}()
+	var background sync.WaitGroup
+	for _, task := range append(tasks, verifier.Run) {
+		background.Go(func() { task(runCtx) })
+	}
 	dispatch(runCtx)
 	cancel()
-	verifyWG.Wait()
+	background.Wait()
 }

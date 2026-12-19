@@ -1,4 +1,4 @@
-package planning
+package recurrence
 
 import (
 	"slices"
@@ -55,12 +55,12 @@ func TestObligationRecurrence(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if !tc.r.valid() {
+			if !tc.r.Valid() {
 				t.Fatal("fixture recurrence rejected")
 			}
-			s := schedule{tc.r, date(tc.start), date(tc.end)}
+			s := Schedule{tc.r, date(tc.start), date(tc.end)}
 			var got []string
-			for _, day := range s.dates(date(tc.from), date(tc.to)) {
+			for _, day := range s.Dates(date(tc.from), date(tc.to)) {
 				got = append(got, day.Format(time.DateOnly))
 			}
 			if !slices.Equal(got, tc.want) {
@@ -74,7 +74,7 @@ func TestObligationRecurrence(t *testing.T) {
 		weekly(1, 0), weekly(1, 8), yearly(1, 2, 30), yearly(1, 4, 31), yearly(1, 13, 1),
 		{Frequency: "MONTHLY", Interval: 1}, {Frequency: "WEEKLY", Interval: 1, DayOfWeek: integer(3), DayOfMonth: integer(3)},
 	} {
-		if r.valid() {
+		if r.Valid() {
 			t.Errorf("invalid recurrence accepted: %+v", r)
 		}
 	}
@@ -100,15 +100,15 @@ func TestObligationLocalDateAndDST(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := localDate(at, zone).Format(time.DateOnly); got != tc.civil {
+		if got := LocalDate(at, zone).Format(time.DateOnly); got != tc.civil {
 			t.Errorf("%s: got %s, want %s", tc.utc, got, tc.civil)
 		}
 	}
 	for _, month := range []time.Month{time.March, time.November} {
-		start := localDate(time.Date(2026, month, 1, 12, 0, 0, 0, zone), zone)
+		start := LocalDate(time.Date(2026, month, 1, 12, 0, 0, 0, zone), zone)
 		sunday := int16(7)
-		s := schedule{Recurrence: Recurrence{Frequency: "WEEKLY", Interval: 1, DayOfWeek: &sunday}, start: start}
-		dates := s.dates(start, start.AddDate(0, 0, 28))
+		s := Schedule{Recurrence: Recurrence{Frequency: "WEEKLY", Interval: 1, DayOfWeek: &sunday}, Start: start}
+		dates := s.Dates(start, start.AddDate(0, 0, 28))
 		if len(dates) != 5 || !dates[1].Equal(dates[0].AddDate(0, 0, 7)) || !dates[4].Equal(dates[0].AddDate(0, 0, 28)) {
 			t.Fatalf("wrong dates across DST in %s: %v", month, dates)
 		}

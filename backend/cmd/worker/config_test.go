@@ -36,14 +36,17 @@ func TestWorkerConfig(t *testing.T) {
 	if opts.BatchSize != 10 || opts.Concurrency != 4 || opts.PollInterval != time.Second ||
 		opts.HandlerTimeout != 2*time.Minute || opts.ShutdownTimeout != 30*time.Second ||
 		opts.LagLogInterval != time.Minute || opts.PurgeInterval != time.Hour ||
-		cfg.heartbeatFile != "/tmp/worker-heartbeat" || cfg.ledgerVerifyInterval != 24*time.Hour {
+		cfg.heartbeatFile != "/tmp/worker-heartbeat" || cfg.ledgerVerifyInterval != 24*time.Hour ||
+		cfg.obligationMaterializeInterval != time.Hour || cfg.obligationMaterializeBatchSize != 50 {
 		t.Fatal("unexpected worker defaults")
 	}
 	disabled, err := loadConfig(workerTestEnv(t, map[string]string{
 		"DB_WORKER_URL": dsn, "LEDGER_VERIFY_INTERVAL": "0",
+		"OBLIGATION_MATERIALIZE_INTERVAL": "0", "OBLIGATION_MATERIALIZE_BATCH_SIZE": "100",
 	}))
-	if err != nil || disabled.ledgerVerifyInterval != 0 {
-		t.Fatal("LEDGER_VERIFY_INTERVAL=0 should disable verification")
+	if err != nil || disabled.ledgerVerifyInterval != 0 || disabled.obligationMaterializeInterval != 0 ||
+		disabled.obligationMaterializeBatchSize != 100 {
+		t.Fatal("unexpected maintenance configuration")
 	}
 
 	for key, value := range map[string]string{
@@ -51,7 +54,8 @@ func TestWorkerConfig(t *testing.T) {
 		"WORKER_HANDLER_TIMEOUT": "4m1s", "WORKER_SHUTDOWN_TIMEOUT": "-1s",
 		"WORKER_LAG_LOG_INTERVAL": "invalid", "WORKER_SESSION_PURGE_INTERVAL": "",
 		"LEDGER_VERIFY_INTERVAL": "-1s", "WORKER_HEARTBEAT_FILE": "relative", "DB_WORKER_URL": "postgres://app_runtime@localhost/amuniva",
-		"DB_WORKER_PASSWORD_FILE": "/missing/password",
+		"DB_WORKER_PASSWORD_FILE":         "/missing/password",
+		"OBLIGATION_MATERIALIZE_INTERVAL": "-1s", "OBLIGATION_MATERIALIZE_BATCH_SIZE": "101",
 	} {
 		t.Run(key, func(t *testing.T) {
 			values := map[string]string{"DB_WORKER_URL": dsn}

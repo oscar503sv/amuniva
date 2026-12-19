@@ -304,6 +304,15 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 - **Auditoría e inmutabilidad.** `amuniva.ledger_balance_repairs` es append-only con triggers `prevent_event_mutation` para UPDATE/DELETE/TRUNCATE; sin grants DML; `SELECT` solo para `app_migrator`. Los logs del comando solo incluyen conteos, `run_id`, `dry_run`, índice y SQLSTATE, sin importes.
 - **Migración y reversión.** `00031_ledger_balance_rebuild.sql` crea tabla, funciones, grants y triggers. Su Down falla atómicamente si existen reparaciones; en desarrollo/CI vacío se usa `up → down → up`. En producción se revierte el código y se corrige hacia adelante. Runbook en docs/04.
 
+## ADR-045 — Materialización programada de vencimientos (AMUNI-146)
+
+**Estado:** Aprobado 2026-12-19.
+
+- El worker extiende hasta hoy + 90 días civiles las obligaciones activas de espacios personales cuyo calendario sigue vigente. Usa la zona IANA de `users.time_zone` del titular y el mismo cálculo de recurrencia que la API, con un piso de hoy − 366 días. Los listados de vencimientos y recordatorios conservan su materialización perezosa.
+- `claim_obligation_schedules` descubre un lote sin bloquear y, al recibir un espacio concreto, vuelve a verificar la elegibilidad y bloquea sus calendarios por ID interno ascendente con `FOR NO KEY UPDATE SKIP LOCKED`. La ruta perezosa usa ese mismo orden. Se confirma una transacción por espacio con una instantánea consistente de la zona del perfil.
+- `materialize_obligation_occurrences` vuelve a bloquear y valida la obligación activa en el mismo espacio, acota fechas y tamaño del lote, copia moneda e importe esperado en SQL e inserta de forma idempotente. La categoría reside en la obligación y se sigue resolviendo mediante esa relación. El marcador solo avanza. Ambas funciones fijan `search_path = pg_catalog, pg_temp` y se conceden a `app_worker` mediante `EXECUTE`.
+- El barrido comparte la cancelación del dispatcher. Los conflictos transitorios se contabilizan para reintentar en el siguiente ciclo. La migración 00033 agrega las dos funciones. Su Down puede usarse en desarrollo y CI y conserva el estado de los vencimientos. En producción se puede deshabilitar el barrido y corregir hacia adelante.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -352,6 +361,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 | 042 | Cuentas por cobrar personales (AMUNI-142): cuenta RECEIVABLE con piso cero, fachada `record_receivable_collection`, interés como ingreso con categoría, condonación como gasto | Aprobado 2026-12-19 |
 | 043 | Compras a cuotas en tarjeta de crédito (AMUNI-143): gasto total al comprar, plan inmutable en tabla propia y derivados sin ledger | Aprobado 2026-12-19 |
 | 044 | Verificación periódica de saldos desde `journal_postings` en el worker y reconstrucción operativa auditada con dry-run, bloqueo ordenado y tabla `ledger_balance_repairs` append-only (AMU-024) | Aprobado 2026-12-19 |
+| 045 | Materialización periódica de vencimientos por espacio con privilegios mínimos y respaldo perezoso (AMUNI-146) | Aprobado 2026-12-19 |
 
 ## Herramientas Go (fijadas en DB-01)
 

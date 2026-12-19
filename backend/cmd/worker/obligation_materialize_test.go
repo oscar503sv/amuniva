@@ -1,0 +1,104 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
+)
+
+type materializerTestStore struct {
+	pending func(context.Context, int32) ([]pgtype.UUID, error)
+	write   func(context.Context, pgtype.UUID) (db.ObligationMaterializeCounts, error)
+}
+
+func (s materializerTestStore) PendingSpaces(ctx context.Context, limit int32) ([]pgtype.UUID, error) {
+	return s.pending(ctx, limit)
+}
+
+func (s materializerTestStore) MaterializeSpace(ctx context.Context, id pgtype.UUID) (db.ObligationMaterializeCounts, error) {
+	return s.write(ctx, id)
+}
+
+func TestObligationMaterializerDisabled(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	m := newObligationMaterializer(materializerTestStore{}, logger, 0, 50)
+	m.initialDelay = func() time.Duration { t.Fatal("disabled scheduler started"); return 0 }
+	m.Run(t.Context())
+}
+
+func TestObligationMaterializerCancelsWithDispatcher(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	started := make(chan struct{})
+	store := materializerTestStore{pending: func(ctx context.Context, _ int32) ([]pgtype.UUID, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	m := newObligationMaterializer(store, logger, time.Hour, 50)
+	m.initialDelay = func() time.Duration { return 0 }
+	verifier := newLedgerVerifier(nil, logger, 0, time.Second)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runWorkerLoop(ctx, verifier, func(ctx context.Context) {
+			select {
+			case <-started:
+			case <-ctx.Done():
+			}
+		}, m.Run)
+	}()
+	select {
+	case <-done:
+		select {
+		case <-started:
+		default:
+			t.Fatal("materializer never started")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("in-flight materializer blocked worker shutdown")
+	}
+}
+
+func TestObligationMaterializerLogsOnlyAggregates(t *testing.T) {
+	const private = "private-account-and-amount"
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	first := pgtype.UUID{Bytes: [16]byte{1}, Valid: true}
+	second := pgtype.UUID{Bytes: [16]byte{2}, Valid: true}
+	calls := 0
+	store := materializerTestStore{
+		pending: func(_ context.Context, limit int32) ([]pgtype.UUID, error) {
+			if limit != 2 {
+				t.Fatalf("limit = %d", limit)
+			}
+			return []pgtype.UUID{first, second}, nil
+		},
+		write: func(_ context.Context, id pgtype.UUID) (db.ObligationMaterializeCounts, error) {
+			calls++
+			if id == first && calls == 1 {
+				return db.ObligationMaterializeCounts{}, &pgconn.PgError{Code: "55P03", Message: private}
+			}
+			return db.ObligationMaterializeCounts{Obligations: 4, Inserted: 10}, nil
+		},
+	}
+	m := newObligationMaterializer(store, logger, time.Hour, 2)
+	m.sweep(t.Context())
+	m.sweep(t.Context())
+	for _, expected := range []string{`"transient_failures":1`, `"spaces":1`, `"obligations":4`, `"occurrences_inserted":10`, `"spaces":2`, `"occurrences_inserted":20`} {
+		if !strings.Contains(logs.String(), expected) {
+			t.Errorf("missing aggregate %s", expected)
+		}
+	}
+	if strings.Contains(logs.String(), private) || strings.Contains(logs.String(), first.String()) || strings.Contains(logs.String(), second.String()) {
+		t.Fatal("worker logged private details")
+	}
+}

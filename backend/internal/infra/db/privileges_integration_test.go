@@ -178,8 +178,8 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_outbox_events", "correct_financial_account_opening", "create_card_installment_plan", "initialize_ledger_account_balance", "issue_user_token",
-		"lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry",
+		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_obligation_schedules", "claim_outbox_events", "correct_financial_account_opening", "create_card_installment_plan", "initialize_ledger_account_balance", "issue_user_token",
+		"lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events",
@@ -194,7 +194,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 			routine == "post_financial_account_opening" || routine == "correct_financial_account_opening" ||
 			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" ||
 			routine == "record_receivable_collection" || routine == "create_card_installment_plan"
-		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_outbox_events", "retry_outbox_event",
+		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "materialize_obligation_occurrences", "retry_outbox_event",
 			"issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "verify_ledger_balances"}, routine)
 		migratorExecutable := routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
@@ -248,6 +248,8 @@ func TestRuntimeCannotWriteJournalOrBalances(t *testing.T) {
 		"UPDATE amuniva.ledger_account_balances SET debit_total_minor = 1 WHERE false",
 		"DELETE FROM amuniva.ledger_account_balances WHERE false",
 		"SELECT * FROM amuniva.verify_ledger_balances()",
+		"SELECT * FROM amuniva.claim_obligation_schedules(1, 90, 0, NULL)",
+		"SELECT amuniva.materialize_obligation_occurrences(NULL, NULL, ARRAY[]::date[], CURRENT_DATE)",
 		"SELECT * FROM amuniva.rebuild_ledger_balances(NULL, true)",
 		"SELECT * FROM amuniva.ledger_balance_repairs",
 		"INSERT INTO amuniva.ledger_balance_repairs DEFAULT VALUES",
@@ -255,5 +257,17 @@ func TestRuntimeCannotWriteJournalOrBalances(t *testing.T) {
 		"DELETE FROM amuniva.ledger_balance_repairs WHERE false",
 	} {
 		requireRollbackSQLState(t, runtime, statement, insufficientPrivilege)
+	}
+}
+
+func TestWorkerCannotAccessObligationTables(t *testing.T) {
+	worker := connect(t, "DB_TEST_WORKER_URL")
+	for _, statement := range []string{
+		"SELECT * FROM amuniva.obligations",
+		"SELECT * FROM amuniva.obligation_occurrences",
+		"UPDATE amuniva.obligations SET materialized_through = CURRENT_DATE WHERE false",
+		"INSERT INTO amuniva.obligation_occurrences DEFAULT VALUES",
+	} {
+		requireRollbackSQLState(t, worker, statement, insufficientPrivilege)
 	}
 }

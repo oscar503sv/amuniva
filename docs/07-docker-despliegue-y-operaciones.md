@@ -90,7 +90,14 @@ archivo y las credenciales de `.env`, y recrea los contenedores que montan el ar
 | `WORKER_LAG_LOG_INTERVAL` | `60s` | Frecuencia del log `outbox lag` |
 | `WORKER_SESSION_PURGE_INTERVAL` | `1h` | Intervalo de purga de sesiones y eventos procesados |
 | `LEDGER_VERIFY_INTERVAL` | `24h` | Intervalo de verificación de saldos materializados; `0` deshabilita |
+| `OBLIGATION_MATERIALIZE_INTERVAL` | `1h` | Intervalo de materialización de vencimientos, con retraso inicial aleatorio de hasta 30 s. `0` deshabilita |
+| `OBLIGATION_MATERIALIZE_BATCH_SIZE` | `50` | Máximo de espacios candidatos por ciclo, entre 1 y 100 |
 | `WORKER_HEARTBEAT_FILE` | `/tmp/worker-heartbeat` | Archivo de actividad para `/worker healthcheck` |
+
+El barrido de vencimientos usa una transacción por espacio con `lock_timeout`
+de 250 ms, `statement_timeout` de 3 s y un plazo total de 5 s. Los calendarios
+bloqueados y los conflictos transitorios quedan pendientes para el siguiente
+ciclo. Los logs del barrido registran conteos y duración.
 
 Cada reclamo se limita a los slots libres para que los eventos empiecen a
 procesarse dentro del lease de cinco minutos. Ante un fallo o un tipo
