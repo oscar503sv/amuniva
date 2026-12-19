@@ -19,7 +19,9 @@ type profileService interface {
 	UpdateProfile(context.Context, identity.Principal, identity.ProfilePatch) (identity.Profile, error)
 }
 
-func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logger, origin string) {
+func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logger, origin string, limits ...*UserRateLimiters) {
+	rateLimits := ResolveUserRateLimiters(limits, nil)
+	profileGuard := rateLimits.Guard(UserRateLimitGroupGeneral, UserMutationLimit, logger)
 	mux.Handle("GET /api/v1/me/profile", RequireSession(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
@@ -28,7 +30,7 @@ func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logg
 		writeProfile(ctx, logger, w, profile, err)
 	})))
 
-	patch := RequireSession(service, logger, httpx.RequireSameOrigin(origin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	patch := RequireSession(service, logger, httpx.RequireSameOrigin(origin, profileGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		decoder := readJSONBody(w, r)
 		if decoder == nil {
 			return
@@ -43,7 +45,7 @@ func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logg
 		actor, _ := PrincipalFromContext(ctx)
 		profile, err := service.UpdateProfile(ctx, actor, input)
 		writeProfile(ctx, logger, w, profile, err)
-	})))
+	}))))
 	mux.Handle("PATCH /api/v1/me/profile", patch)
 }
 

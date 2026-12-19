@@ -427,6 +427,17 @@ func TestRemindersPaginationKeyset(t *testing.T) {
 			t.Fatalf("%s did not report pageSize: %s", query, w.Body)
 		}
 	}
+	for query, field := range map[string]string{
+		"cursor=": "cursor", "cursor=a&cursor=b": "cursor",
+		"pageSize=": "pageSize", "pageSize=1&pageSize=2": "pageSize",
+		"unknown=1": "query",
+	} {
+		w := f.request("GET", "/reminders?"+query, "", "")
+		f.check(w, 400, "VALIDATION_FAILED")
+		if !strings.Contains(w.Body.String(), `"fields":["`+field+`"]`) {
+			t.Fatalf("%s did not report %s: %s", query, field, w.Body)
+		}
+	}
 
 	// A valid cursor is opaque, bound to the space and bound to the civil day.
 	first := f.request("GET", "/reminders?pageSize=2", "", "")

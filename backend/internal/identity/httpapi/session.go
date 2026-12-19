@@ -96,7 +96,7 @@ func writeSessionUnavailable(ctx context.Context, logger *slog.Logger, w http.Re
 	httpx.WriteError(w, http.StatusServiceUnavailable, "AUTH_UNAVAILABLE", "Autenticación no disponible.", nil)
 }
 
-func registerSessionRoutes(mux httpx.Router, service Service, logger *slog.Logger, origin string) {
+func registerSessionRoutes(mux httpx.Router, service Service, logger *slog.Logger, origin string, limits *UserRateLimiters) {
 	mux.Handle("GET /api/v1/auth/session", RequireSession(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		actor, _ := PrincipalFromContext(r.Context())
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -107,8 +107,8 @@ func registerSessionRoutes(mux httpx.Router, service Service, logger *slog.Logge
 		}{actor.UserID(), actor.ExpiresAt().UTC()})
 	})))
 
-	bindLogout := func(pattern string, allowInvalid bool, revoke func(context.Context, identity.Principal) error) {
-		handler := httpx.RequireSameOrigin(origin, withSession(service, logger, allowInvalid, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	bindLogout := func(pattern string, allowInvalid bool, revoke func(context.Context, identity.Principal) error, guard func(http.Handler) http.Handler) {
+		var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
 			actor, _ := PrincipalFromContext(ctx)
@@ -122,12 +122,17 @@ func registerSessionRoutes(mux httpx.Router, service Service, logger *slog.Logge
 				clearSessionCookie(w)
 				w.WriteHeader(http.StatusNoContent)
 			}
-		})))
+		})
+		if guard != nil {
+			next = guard(next)
+		}
+		handler := httpx.RequireSameOrigin(origin, withSession(service, logger, allowInvalid, next))
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			handler.ServeHTTP(w, r)
 		})
 	}
-	bindLogout("POST /api/v1/auth/logout", true, service.Logout)
-	bindLogout("POST /api/v1/auth/logout-all", false, service.LogoutAll)
+	bindLogout("POST /api/v1/auth/logout", true, service.Logout, nil)
+	bindLogout("POST /api/v1/auth/logout-all", false, service.LogoutAll,
+		limits.Guard(UserRateLimitGroupGeneral, UserMutationLimit, logger))
 }

@@ -28,8 +28,14 @@ type accountService interface {
 
 const accountsPath = "/api/v1/spaces/{spaceId}/accounts"
 
-func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
-	wrap := func(handler http.Handler, write bool) http.Handler {
+func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, now func() time.Time, limits ...*identityhttp.UserRateLimiters) {
+	rateLimits := identityhttp.ResolveUserRateLimiters(limits, now)
+	generalGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupGeneral, identityhttp.UserMutationLimit, logger)
+	ledgerGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupLedger, identityhttp.UserMutationLimit, logger)
+	wrap := func(handler http.Handler, write bool, guard func(http.Handler) http.Handler) http.Handler {
+		if guard != nil && write {
+			handler = guard(handler)
+		}
 		if write {
 			handler = httpx.RequireSameOrigin(origin, handler)
 		}
@@ -69,7 +75,7 @@ func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Au
 		writeJSON(w, http.StatusOK, struct {
 			Accounts []ledger.Account `json:"accounts"`
 		}{Accounts: accounts})
-	}), false))
+	}), false, nil))
 
 	accountHandler := func(operation func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace, pgtype.UUID) (ledger.Account, error)) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,14 +97,14 @@ func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Au
 	accountPath := accountsPath + "/{accountId}"
 	mux.Handle("GET "+accountPath, wrap(accountHandler(func(_ http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) (ledger.Account, error) {
 		return service.Get(r.Context(), space, id)
-	}), false))
+	}), false, nil))
 	mux.Handle("PATCH "+accountPath, wrap(accountHandler(func(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) (ledger.Account, error) {
 		patch, err := decodePatch(w, r)
 		if err != nil {
 			return ledger.Account{}, err
 		}
 		return service.Update(r.Context(), space, id, patch)
-	}), true))
+	}), true, generalGuard))
 	statusHandler := func(archived bool) http.Handler {
 		return accountHandler(func(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) (ledger.Account, error) {
 			if err := httpx.DecodeStrictJSON(w, r, &struct{}{}, true); err != nil {
@@ -119,9 +125,9 @@ func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Au
 			return ledger.Account{}, accountJSONError(err)
 		}
 		return service.CorrectOpeningBalance(r.Context(), space, id, keys[0], input.OpeningBalance)
-	}), true))
-	mux.Handle("POST "+accountPath+"/archive", wrap(statusHandler(true), true))
-	mux.Handle("POST "+accountPath+"/reactivate", wrap(statusHandler(false), true))
+	}), true, ledgerGuard))
+	mux.Handle("POST "+accountPath+"/archive", wrap(statusHandler(true), true, generalGuard))
+	mux.Handle("POST "+accountPath+"/reactivate", wrap(statusHandler(false), true, generalGuard))
 
 	mux.Handle("POST "+accountsPath, wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		keys := r.Header.Values("Idempotency-Key")
@@ -142,7 +148,7 @@ func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Au
 		}
 		w.Header().Set("Location", "/api/v1/spaces/"+space.SpaceID().String()+"/accounts/"+account.ID)
 		writeJSON(w, http.StatusCreated, account)
-	}), true))
+	}), true, ledgerGuard))
 }
 
 func decodeCreate(w http.ResponseWriter, r *http.Request) (ledger.CreateAccount, error) {

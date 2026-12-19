@@ -15,7 +15,6 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
-	"github.com/oscar503sv/amuniva/backend/internal/infra/ratelimit"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
@@ -26,28 +25,16 @@ const obligationsPath = "/api/v1/spaces/{spaceId}/obligations"
 const occurrencesPath = "/api/v1/spaces/{spaceId}/obligation-occurrences"
 const remindersPath = "/api/v1/spaces/{spaceId}/reminders"
 
-const (
-	obligationMutationLimit = 60
-	reminderMutationLimit   = 30
-	userMutationWindow      = time.Minute
-	userRateLimitCapacity   = 4096
-)
-
 type obligationHandlers struct {
 	service *planning.Obligations
 	logger  *slog.Logger
 }
 
-func RegisterObligations(mux httpx.Router, service *planning.Obligations, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, now func() time.Time) {
+func RegisterObligations(mux httpx.Router, service *planning.Obligations, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, now func() time.Time, limits ...*identityhttp.UserRateLimiters) {
 	h := obligationHandlers{service: service, logger: logger}
-	obligationLimiter := ratelimit.New[identityhttp.UserRateLimitKey](obligationMutationLimit, userMutationWindow, userRateLimitCapacity, now)
-	obligationGuard := func(next http.Handler) http.Handler {
-		return identityhttp.RequireUserRateLimit(obligationLimiter, "obligations.mutations", logger, next)
-	}
-	reminderLimiter := ratelimit.New[identityhttp.UserRateLimitKey](reminderMutationLimit, userMutationWindow, userRateLimitCapacity, now)
-	reminderGuard := func(next http.Handler) http.Handler {
-		return identityhttp.RequireUserRateLimit(reminderLimiter, "reminders.mutations", logger, next)
-	}
+	rateLimits := identityhttp.ResolveUserRateLimiters(limits, now)
+	obligationGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupObligations, identityhttp.UserMutationLimit, logger)
+	reminderGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupReminders, identityhttp.UserReminderLimit, logger)
 	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, nil)
 	wrapWrite := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, obligationGuard)
 	wrapReminder := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, reminderGuard)
@@ -192,13 +179,23 @@ func (h obligationHandlers) adjustEstimate(w http.ResponseWriter, r *http.Reques
 }
 
 func (h obligationHandlers) listReminders(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
-	query, err := readQuery(r.URL.RawQuery, "cursor", "pageSize")
+	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return err
+		return planning.ValidationError("query")
+	}
+	for name, values := range query {
+		switch name {
+		case "cursor", "pageSize":
+			if len(values) != 1 || values[0] == "" {
+				return planning.ValidationError(name)
+			}
+		default:
+			return planning.ValidationError("query")
+		}
 	}
 	pageSize := planning.DefaultReminderPageSize
-	if raw, ok := query["pageSize"]; ok {
-		value, err := strconv.ParseUint(raw[0], 10, 16)
+	if values, ok := query["pageSize"]; ok {
+		value, err := strconv.ParseUint(values[0], 10, 16)
 		if err != nil || value < 1 || value > uint64(planning.MaxReminderPageSize) {
 			return planning.ValidationError("pageSize")
 		}

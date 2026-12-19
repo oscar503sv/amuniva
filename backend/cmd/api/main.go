@@ -160,20 +160,21 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 		w.WriteHeader(http.StatusNoContent)
 	})
 	sessions := identity.New(pool, cfg.RegisterMinDuration)
+	rateLimits := httpapi.NewUserRateLimiters(now)
 	httpapi.Register(mux, sessions, logger, httpapi.Options{
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
-		TrustedProxies: cfg.TrustedProxyCIDRs,
+		TrustedProxies: cfg.TrustedProxyCIDRs, RateLimits: rateLimits,
 	})
-	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin)
+	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin,
 		cfg.PasswordResetGlobalLimit, cfg.EmailVerificationGlobalLimit, cfg.TrustedProxyCIDRs)
 	spaceService := spaces.New(pool)
 	spaceshttp.Register(mux, spaceService, sessions, logger)
 	transactionshttp.RegisterCategories(mux, transactions.NewCategories(pool), spaceService, sessions, logger)
-	transactionshttp.RegisterMovements(mux, transactions.NewMovements(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now)
-	planninghttp.Register(mux, planning.New(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin)
-	planninghttp.RegisterObligations(mux, planning.NewObligations(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now)
-	ledgerhttp.Register(mux, ledger.NewAccounts(pool), spaceService, sessions, logger, cfg.AllowedOrigin)
+	transactionshttp.RegisterMovements(mux, transactions.NewMovements(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
+	planninghttp.Register(mux, planning.New(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
+	planninghttp.RegisterObligations(mux, planning.NewObligations(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
+	ledgerhttp.Register(mux, ledger.NewAccounts(pool), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 }
 

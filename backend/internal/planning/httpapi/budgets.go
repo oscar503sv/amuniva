@@ -25,9 +25,11 @@ type handlers struct {
 	logger  *slog.Logger
 }
 
-func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
+func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, limits ...*identityhttp.UserRateLimiters) {
 	h := handlers{service: service, logger: logger}
-	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, nil)
+	rateLimits := identityhttp.ResolveUserRateLimiters(limits, nil)
+	generalGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupGeneral, identityhttp.UserMutationLimit, logger)
+	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard)
 	item := path + "/{budgetId}"
 	allocation := item + "/allocations/{categoryId}"
 	mux.Handle("GET "+path, wrap(h.list, false))
@@ -54,13 +56,13 @@ func ownerHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.Sessi
 				writeError(w, r, err)
 			}
 		})
+		if guard != nil && write {
+			handler = guard(handler)
+		}
 		if write {
 			handler = httpx.RequireSameOrigin(origin, handler)
 		}
 		handler = spaceshttp.RequireSpace(authorizer, logger)(handler)
-		if guard != nil && write {
-			handler = guard(handler)
-		}
 		return identityhttp.RequireSession(sessions, logger, handler)
 	}
 }

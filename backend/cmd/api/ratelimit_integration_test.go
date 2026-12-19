@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -146,4 +147,226 @@ func TestRateLimitMovementMetadataPatch(t *testing.T) {
 	if auditsAfter != auditsBefore {
 		t.Fatalf("rejected metadata patch wrote audits: %d -> %d", auditsBefore, auditsAfter)
 	}
+}
+
+func sendWithOrigin(f budgetFixture, method, path, token, origin, key, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("X-Request-ID", "budget-fixture")
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", key)
+	req.Header.Set("Cookie", "__Host-amuniva_session="+token)
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, req)
+	return w
+}
+
+func (f budgetFixture) auditCount(space string) int {
+	f.t.Helper()
+	var count int
+	if err := f.runtime.QueryRow(f.t.Context(), `SELECT count(*) FROM amuniva.audit_events WHERE space_id = $1`, space).Scan(&count); err != nil {
+		f.t.Fatal(err)
+	}
+	return count
+}
+
+func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
+	clock := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	f := obligationFixture{base, base.register()}
+	const dummyID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1"
+	render := func(pattern string) string {
+		path := strings.ReplaceAll(pattern, "{spaceId}", f.user.space)
+		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}"} {
+			path = strings.ReplaceAll(path, placeholder, dummyID)
+		}
+		return path
+	}
+	type route struct{ method, path string }
+	type group struct {
+		limit                            int
+		exhaustMethod, exhaustPath, body string
+		routes                           []route
+	}
+	groups := map[string]group{
+		"ledger": {
+			limit: 60, exhaustMethod: "POST", exhaustPath: "/api/v1/spaces/{spaceId}/transactions", body: "{}",
+			routes: []route{
+				{"POST", "/api/v1/spaces/{spaceId}/accounts"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction"},
+				{"POST", "/api/v1/spaces/{spaceId}/transactions"},
+				{"POST", "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal"},
+			},
+		},
+		"general": {
+			limit: 60, exhaustMethod: "PATCH", exhaustPath: "/api/v1/me/profile", body: "{}",
+			routes: []route{
+				{"POST", "/api/v1/auth/logout-all"},
+				{"PATCH", "/api/v1/me/profile"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/accounts/{accountId}"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/archive"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/reactivate"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/transactions/{transactionId}"},
+				{"POST", "/api/v1/spaces/{spaceId}/budgets"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/budgets/{budgetId}"},
+				{"DELETE", "/api/v1/spaces/{spaceId}/budgets/{budgetId}"},
+				{"PUT", "/api/v1/spaces/{spaceId}/budgets/{budgetId}/allocations/{categoryId}"},
+				{"DELETE", "/api/v1/spaces/{spaceId}/budgets/{budgetId}/allocations/{categoryId}"},
+			},
+		},
+		"obligations": {
+			limit: 60, exhaustMethod: "POST", exhaustPath: "/api/v1/spaces/{spaceId}/obligations", body: "{}",
+			routes: []route{
+				{"POST", "/api/v1/spaces/{spaceId}/obligations"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/obligations/{obligationId}"},
+				{"DELETE", "/api/v1/spaces/{spaceId}/obligations/{obligationId}"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}"},
+				{"POST", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/link"},
+				{"DELETE", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/link"},
+				{"POST", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/pay"},
+				{"POST", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip"},
+				{"DELETE", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip"},
+			},
+		},
+		"reminders": {
+			limit: 30, exhaustMethod: "POST", exhaustPath: "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/dismiss", body: "{}",
+			routes: []route{
+				{"POST", "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/dismiss"},
+				{"POST", "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/snooze"},
+			},
+		},
+	}
+	// The route table must cover every session mutation from OpenAPI; the
+	// resend route is checked separately because it keeps its identity limiter.
+	const resendKey = "POST /api/v1/auth/email-verification/resend"
+	covered := map[string]bool{resendKey: true}
+	for name, g := range groups {
+		for _, r := range g.routes {
+			covered[r.method+" "+r.path] = true
+		}
+		for range g.limit {
+			w := f.send(g.exhaustMethod, render(g.exhaustPath), f.user.token, "", g.body)
+			if w.Code == 429 {
+				t.Fatalf("%s group limited before %d requests: %s", name, g.limit+1, w.Body)
+			}
+		}
+		limited := f.send(g.exhaustMethod, render(g.exhaustPath), f.user.token, "", g.body)
+		f.check(limited, 429, "RATE_LIMITED")
+		if limited.Header().Get("Retry-After") == "" {
+			t.Fatalf("%s group 429 missing Retry-After", name)
+		}
+		for _, r := range g.routes {
+			w := f.send(r.method, render(r.path), f.user.token, "", "{}")
+			f.check(w, 429, "RATE_LIMITED")
+			if w.Header().Get("Retry-After") == "" {
+				t.Fatalf("%s %s 429 missing Retry-After", r.method, r.path)
+			}
+		}
+	}
+	for _, route := range readOpenAPISessionMutations(t, false) {
+		key := route.Method + " " + route.Path
+		if !covered[key] {
+			t.Fatalf("session mutation %s is not covered by a rate-limit group", key)
+		}
+	}
+	// The authenticated resend route keeps its existing identity session/IP limiter.
+	for range 20 {
+		w := f.send("POST", "/api/v1/auth/email-verification/resend", f.user.token, "", "{}")
+		if w.Code != 202 {
+			t.Fatalf("resend status = %d, want 202: %s", w.Code, w.Body)
+		}
+	}
+	resendLimited := f.send("POST", "/api/v1/auth/email-verification/resend", f.user.token, "", "{}")
+	f.check(resendLimited, 429, "RATE_LIMITED")
+}
+
+func TestSameOriginRunsBeforeUserRateLimit(t *testing.T) {
+	clock := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	f := obligationFixture{base, base.register()}
+	const dummyID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1"
+	routes := []struct {
+		name, method, path, body string
+	}{
+		{"profile", "PATCH", "/api/v1/me/profile", "{}"},
+		{"obligations", "POST", f.user.path() + "/obligations", "{}"},
+		{"transactions", "POST", f.user.path() + "/transactions", "{}"},
+		{"accounts", "PATCH", f.user.path() + "/accounts/" + dummyID, "{}"},
+	}
+	for _, tc := range routes {
+		t.Run(tc.name, func(t *testing.T) {
+			for range 10 {
+				w := sendWithOrigin(base, tc.method, tc.path, f.user.token, "https://evil.example.test", "", tc.body)
+				if w.Code != 403 || !strings.Contains(w.Body.String(), "FORBIDDEN_ORIGIN") {
+					t.Fatalf("cross-origin status = %d: %s", w.Code, w.Body)
+				}
+			}
+			for i := range 60 {
+				w := f.send(tc.method, tc.path, f.user.token, "", tc.body)
+				if w.Code == 429 {
+					t.Fatalf("legitimate request %d rejected after cross-origin requests: %s", i+1, w.Body)
+				}
+			}
+			w := f.send(tc.method, tc.path, f.user.token, "", tc.body)
+			f.check(w, 429, "RATE_LIMITED")
+			clock = clock.Add(time.Minute)
+		})
+	}
+}
+
+func TestLedgerMutationsRateLimitedWithoutWrites(t *testing.T) {
+	clock := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+
+	t.Run("create transaction", func(t *testing.T) {
+		f := obligationFixture{base, base.register()}
+		bank := f.account(f.user, "BANK", "0")
+		beforeLedger := f.ledgerSnapshot()
+		auditsBefore := base.auditCount(f.user.space)
+		// Account creation above used one ledger mutation slot.
+		for range 59 {
+			w := f.request("POST", "/transactions", "", "{}")
+			if w.Code != 400 {
+				t.Fatalf("invalid transaction status = %d, want 400: %s", w.Code, w.Body)
+			}
+		}
+		body := fmt.Sprintf(`{"type":"EXPENSE","accountId":%q,"amount":"10","effectiveDate":"2026-12-10"}`, bank)
+		w := f.request("POST", "/transactions", "tx-create-limit", body)
+		f.check(w, 429, "RATE_LIMITED")
+		if w.Header().Get("Retry-After") == "" {
+			t.Fatal("429 missing Retry-After")
+		}
+		if after := f.ledgerSnapshot(); after != beforeLedger {
+			t.Fatalf("rejected transaction wrote ledger: %v -> %v", beforeLedger, after)
+		}
+		if after := base.auditCount(f.user.space); after != auditsBefore {
+			t.Fatalf("rejected transaction wrote audit: %d -> %d", auditsBefore, after)
+		}
+	})
+
+	t.Run("reverse transaction", func(t *testing.T) {
+		f := obligationFixture{base, base.register()}
+		bank := f.account(f.user, "BANK", "100")
+		movement := f.movement(f.user, "reversal-target", "EXPENSE", bank, "", "", "10", "2026-12-10")
+		beforeLedger := f.ledgerSnapshot()
+		auditsBefore := base.auditCount(f.user.space)
+		// Account creation and movement creation used two ledger slots.
+		for range 58 {
+			w := f.request("POST", "/transactions", "", "{}")
+			if w.Code != 400 {
+				t.Fatalf("invalid transaction status = %d, want 400: %s", w.Code, w.Body)
+			}
+		}
+		w := f.request("POST", "/transactions/"+movement.ID+"/reversal", "reverse-limit", "")
+		f.check(w, 429, "RATE_LIMITED")
+		if w.Header().Get("Retry-After") == "" {
+			t.Fatal("429 missing Retry-After")
+		}
+		if after := f.ledgerSnapshot(); after != beforeLedger {
+			t.Fatalf("rejected reversal wrote ledger: %v -> %v", beforeLedger, after)
+		}
+		if after := base.auditCount(f.user.space); after != auditsBefore {
+			t.Fatalf("rejected reversal wrote audit: %d -> %d", auditsBefore, after)
+		}
+	})
 }

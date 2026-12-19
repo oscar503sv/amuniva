@@ -40,6 +40,7 @@ type Options struct {
 	AllowedOrigin       string
 	RegisterGlobalLimit int
 	TrustedProxies      []netip.Prefix
+	RateLimits          *UserRateLimiters
 }
 
 func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Options) {
@@ -89,7 +90,11 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	})
-	registerSessionRoutes(mux, service, logger, opts.AllowedOrigin)
+	rateLimits := opts.RateLimits
+	if rateLimits == nil {
+		rateLimits = NewUserRateLimiters(time.Now)
+	}
+	registerSessionRoutes(mux, service, logger, opts.AllowedOrigin, rateLimits)
 }
 
 func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,7 +30,13 @@ func TestFinancialTransactions(t *testing.T) {
 	migrator := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
 	cfg := config.API{MaxBodyBytes: 1 << 20, AllowedOrigin: origin}
 	logger := slog.New(slog.DiscardHandler)
-	now := func() time.Time { return time.Date(2026, time.December, 17, 0, 1, 0, 0, time.UTC) }
+	var clockMu sync.Mutex
+	clock := time.Date(2026, time.December, 17, 0, 1, 0, 0, time.UTC)
+	now := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clock
+	}
 	handler := newServerWithMovementClock(cfg, logger, runtime, now).Handler
 	sessions := identity.New(runtime, 0)
 	register := func() (user, space, token string) {
@@ -54,6 +61,11 @@ func TestFinancialTransactions(t *testing.T) {
 	path := func(s string) string { return "/api/v1/spaces/" + s + "/transactions" }
 	base := path(space)
 	send := func(method, target, token, key, body, source string) *httptest.ResponseRecorder {
+		if method != "GET" {
+			clockMu.Lock()
+			clock = clock.Add(61 * time.Second)
+			clockMu.Unlock()
+		}
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
 		req.Header.Set("X-Request-ID", "movement-fixture")
 		req.Header.Set("Origin", source)
