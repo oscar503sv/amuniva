@@ -55,7 +55,7 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 	} {
 		f.check(f.send("POST", a.path()+"/goals", a.token, "invalid", body), 400, "VALIDATION_FAILED")
 	}
-	for _, body := range []string{`{}`, `{"name":null}`, `{"target":"0"}`, `{"status":"ACHIEVED"}`, `{"note":"a","note":"b"}`} {
+	for _, body := range []string{`{}`, `{"name":null}`, `{"featured":"yes"}`, `{"target":"0"}`, `{"status":"ACHIEVED"}`, `{"note":"a","note":"b"}`} {
 		f.check(f.send("PATCH", path, a.token, "", body), 400, "VALIDATION_FAILED")
 	}
 	f.check(f.send("POST", a.path()+"/goals", a.token, "", createBody), 400, "VALIDATION_FAILED")

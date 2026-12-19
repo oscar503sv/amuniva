@@ -61,12 +61,14 @@ function failure(status: number, code: string) {
 function show({
   list = false,
   dashboard = false,
+  path,
   rows = [goal],
   hidden = false,
   write,
 }: {
   list?: boolean;
   dashboard?: boolean;
+  path?: string;
   rows?: ApiSchemas["Goal"][];
   hidden?: boolean;
   write?: (request: Request) => Response | Promise<Response>;
@@ -134,7 +136,8 @@ function show({
     "en",
     createMemoryHistory({
       initialEntries: [
-        dashboard ? "/app" : list ? "/app/goals" : `/app/goals/${goalId}`,
+        path ??
+          (dashboard ? "/app" : list ? "/app/goals" : `/app/goals/${goalId}`),
       ],
     }),
   );
@@ -288,7 +291,7 @@ it.each([
   {
     rows: [
       later,
-      { ...goal, id: "past", name: "Past goal", targetDate: "2026-01-01" },
+      { ...goal, id: "past", name: "Past goal", targetDate: "2026-12-18" },
       goal,
       {
         ...goal,
@@ -297,6 +300,19 @@ it.each([
         targetDate: "2027-01-01",
         achieved: true,
       },
+    ],
+    expected: goal,
+    percentage: "50.25",
+  },
+  {
+    rows: [later, { ...goal, targetDate: "2026-12-19" }],
+    expected: goal,
+    percentage: "50.25",
+  },
+  {
+    rows: [
+      { ...later, targetDate: "2026-12-17" },
+      { ...goal, targetDate: "2026-12-18" },
     ],
     expected: goal,
     percentage: "50.25",
@@ -351,6 +367,16 @@ it("offers to create a goal when the dashboard has none", async () => {
     await screen.findByRole("dialog", { name: "Create goal" }),
   ).toBeTruthy();
 });
+
+it.each(["true", "%22true%22"])(
+  "opens the create dialog from a shared URL with create=%s",
+  async (value) => {
+    show({ path: `/app/goals?create=${value}` });
+    expect(
+      await screen.findByRole("dialog", { name: "Create goal" }),
+    ).toBeTruthy();
+  },
+);
 
 it("hides declared amounts and percentage in dashboard privacy mode", async () => {
   show({ dashboard: true, hidden: true });

@@ -374,7 +374,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 - Las altas usan la idempotencia existente. Las mutaciones pertenecen al grupo `general` (ADR-038). Se auditan creación, edición efectiva, archivado, reactivación y anulación mediante identificadores. La API devuelve 404 uniforme para recursos ajenos. Los límites de planes corresponden a EP-10.
 - El Down de 00035 se reserva para desarrollo y CI sin datos. Ante una reversión de despliegue se conserva el esquema y cualquier corrección se aplica hacia adelante.
 
-- Enmienda AMU-047 (aprobada). El titular puede fijar una sola meta activa por espacio. Cambiarla o archivarla libera el destacado en la misma transacción. El resumen usa la fijada, la activa no lograda con fecha objetivo más cercana al día actual del perfil o la activa más reciente. El modo privacidad oculta importes y porcentaje.
+- Enmienda AMU-047 (aprobada). El titular puede fijar una sola meta activa por espacio. Cambiarla o archivarla libera el destacado en la misma transacción. El resumen muestra primero la fijada. Entre las activas no logradas, prioriza la fecha objetivo más próxima a partir de hoy en la zona del perfil y, si todas las fechas vencieron, la vencida más reciente. Cuando no hay fechas elegibles, muestra la activa creada más recientemente. El modo privacidad oculta importes y porcentaje.
 
 ## Registro ADR
 

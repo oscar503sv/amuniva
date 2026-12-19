@@ -260,7 +260,7 @@ const goals = createRoute({
   getParentRoute: () => app,
   path: "goals",
   validateSearch: (search: Record<string, unknown>) => ({
-    create: search.create === true || undefined,
+    create: search.create === true || search.create === "true" || undefined,
   }),
   component: function GoalsRoute() {
     const { timeZone } = useCurrentProfile();
