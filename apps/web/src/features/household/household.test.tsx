@@ -161,7 +161,7 @@ beforeEach(() => {
 it("creates from the empty state and retries the same normalized name with the original key", async () => {
   const writes = show(undefined, true);
   expect(
-    await screen.findByRole("link", { name: "Our household" }),
+    await screen.findByRole("link", { name: "Household" }),
   ).toHaveAttribute("href", "/app/household");
   fireEvent.click(
     await screen.findByRole("button", { name: "Create household" }),

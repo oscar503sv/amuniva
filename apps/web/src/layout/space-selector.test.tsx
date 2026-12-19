@@ -131,9 +131,9 @@ describe("space selector", () => {
       "aria-current",
       "true",
     );
-    expect(
-      spaces.getByRole("link", { name: "Our household" }),
-    ).not.toHaveAttribute("aria-current");
+    expect(spaces.getByRole("link", { name: "Household" })).not.toHaveAttribute(
+      "aria-current",
+    );
     const items = within(await menu());
     for (const name of ["Home", "Activity", "Accounts", "Budgets", "Goals"]) {
       expect(items.getByRole("link", { name })).toBeVisible();
@@ -149,10 +149,27 @@ describe("space selector", () => {
     ).toBeNull();
   });
 
+  it("gives the household its own icon, distinct from Home and My space", async () => {
+    show({ path: "/app", home: household("ADMIN") });
+    const spaces = within(await selector());
+    const iconPath = (link: HTMLElement) =>
+      link.querySelector("svg path")?.getAttribute("d");
+    const householdIcon = iconPath(
+      spaces.getByRole("link", { name: "Household" }),
+    );
+    expect(householdIcon).toBeTruthy();
+    expect(householdIcon).not.toBe(
+      iconPath(within(await menu()).getByRole("link", { name: "Home" })),
+    );
+    expect(householdIcon).not.toBe(
+      iconPath(spaces.getByRole("link", { name: "My space" })),
+    );
+  });
+
   it("reflects the household route and hides personal links", async () => {
     show({ path: "/app/household", home: household("MEMBER") });
     const spaces = within(await selector());
-    expect(spaces.getByRole("link", { name: "Our household" })).toHaveAttribute(
+    expect(spaces.getByRole("link", { name: "Household" })).toHaveAttribute(
       "aria-current",
       "true",
     );
@@ -181,14 +198,14 @@ describe("space selector", () => {
       home: household("ADMIN"),
     });
     fireEvent.click(
-      within(await selector()).getByRole("link", { name: "Our household" }),
+      within(await selector()).getByRole("link", { name: "Household" }),
     );
     expect(
       await screen.findByRole("link", { name: "Household overview" }),
     ).toBeVisible();
     expect(router.state.location.pathname).toBe("/app/household");
     expect(
-      within(await selector()).getByRole("link", { name: "Our household" }),
+      within(await selector()).getByRole("link", { name: "Household" }),
     ).toHaveAttribute("aria-current", "true");
 
     fireEvent.click(
@@ -204,7 +221,7 @@ describe("space selector", () => {
   it("sends people without a household to the household page", async () => {
     show({ path: "/app" });
     const link = within(await selector()).getByRole("link", {
-      name: "Our household",
+      name: "Household",
     });
     expect(link).toHaveAttribute("href", "/app/household");
     fireEvent.click(link);
@@ -222,7 +239,7 @@ describe("space selector", () => {
     show({ path: "/app", pending: 2 });
     expect(
       await within(await selector()).findByRole("link", {
-        name: /Our household.*2 pending invitations/,
+        name: /Household.*2 pending invitations/,
       }),
     ).toBeVisible();
     expect(
@@ -234,7 +251,7 @@ describe("space selector", () => {
     show({ path: "/app/household", pending: 1 });
     expect(
       await within(await selector()).findByRole("link", {
-        name: /Our household.*1 pending invitation$/,
+        name: /Household.*1 pending invitation$/,
       }),
     ).toBeVisible();
     const items = within(await menu());
@@ -286,7 +303,7 @@ describe("space selector", () => {
       "aria-current",
       "true",
     );
-    expect(spaces.getByRole("link", { name: "Nuestro hogar" })).toBeVisible();
+    expect(spaces.getByRole("link", { name: "Hogar" })).toBeVisible();
     expect(await screen.findByText("Espacio actual:")).toBeInTheDocument();
   });
 });
@@ -419,7 +436,7 @@ describe("household membership refresh", () => {
     await within(await selector()).findByRole("link", { name: "My space" });
     expect(spaces()).not.toContain(60_000);
     fireEvent.click(
-      within(await selector()).getByRole("link", { name: "Our household" }),
+      within(await selector()).getByRole("link", { name: "Household" }),
     );
     await within(await menu()).findByRole("link", {
       name: "Household overview",

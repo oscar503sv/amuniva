@@ -270,7 +270,7 @@ export function AppNavigation({
             <NavItem
               to="/app/household"
               label={household.data ? t.householdOverview : t.householdStart}
-              icon="home"
+              icon="household"
               onClick={closeDrawer}
             />
             {pendingInvitations > 0 && (

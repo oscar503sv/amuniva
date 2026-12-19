@@ -32,7 +32,9 @@ export function PageHeader({
         {chrome && (
           <p className="page-header__space" data-space={chrome.space.context}>
             <Icon
-              name={chrome.space.context === "household" ? "home" : "profile"}
+              name={
+                chrome.space.context === "household" ? "household" : "profile"
+              }
             />
             <span className="visually-hidden">{t.spaceCurrent} </span>
             {chrome.space.name}
