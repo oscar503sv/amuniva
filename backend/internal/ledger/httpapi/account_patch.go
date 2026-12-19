@@ -16,6 +16,7 @@ func decodePatch(w http.ResponseWriter, r *http.Request) (ledger.AccountPatch, e
 		CreditLimit       jsontext.Value `json:"creditLimit"`
 		StatementDay      jsontext.Value `json:"statementDay"`
 		DueDay            jsontext.Value `json:"dueDay"`
+		CardColor         jsontext.Value `json:"cardColor"`
 	}
 	var patch ledger.AccountPatch
 	if err := httpx.DecodeStrictNullableJSON(w, r, &fields); err != nil {
@@ -33,6 +34,9 @@ func decodePatch(w http.ResponseWriter, r *http.Request) (ledger.AccountPatch, e
 	}
 	patch.StatementDay.Set = len(fields.StatementDay) != 0
 	if err := decodeChange(fields.StatementDay, "statementDay", true, &patch.StatementDay.Value); err != nil {
+		return patch, err
+	}
+	if err := decodeChange(fields.CardColor, "cardColor", false, &patch.CardColor); err != nil {
 		return patch, err
 	}
 	patch.DueDay.Set = len(fields.DueDay) != 0

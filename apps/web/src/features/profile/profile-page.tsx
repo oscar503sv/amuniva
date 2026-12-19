@@ -1,5 +1,4 @@
 import { PageHeader } from "../../layout/page-header";
-import { skins } from "@amuniva/design-tokens";
 import {
   Alert,
   Avatar,
@@ -8,6 +7,7 @@ import {
   Field,
   Icon,
   SegmentedControl,
+  SkinPicker,
 } from "@amuniva/ui";
 import type { AvatarIcon } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -39,18 +39,6 @@ const icons = {
   pineapple: ["Piña", "Pineapple"],
   coffee: ["Café", "Coffee"],
 } satisfies Record<AvatarIcon, [string, string]>;
-
-const skinLabels = {
-  green: ["Verde de marca", "Brand green"],
-  sage: ["Salvia", "Sage"],
-  moss: ["Musgo", "Moss"],
-  clay: ["Arcilla", "Clay"],
-  terracotta: ["Terracota", "Terracotta"],
-  sand: ["Arena", "Sand"],
-  ocean: ["Océano", "Ocean"],
-  plum: ["Ciruela", "Plum"],
-  charcoal: ["Carbón", "Charcoal"],
-} as const;
 
 const settings = {
   es: {
@@ -322,45 +310,15 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
               ))}
             </div>
           </fieldset>
-          <fieldset
-            className="profile-options"
+          <SkinPicker
+            name="avatar-color"
+            label={labels.color}
+            locale={locale}
+            value={current.avatarColor}
+            defaultLabel={labels.defaultColor}
             disabled={current.avatarIcon == null}
-          >
-            <legend>{labels.color}</legend>
-            <div className="profile-choices">
-              <label className="profile-choice">
-                <input
-                  type="radio"
-                  name="avatar-color"
-                  aria-label={labels.defaultColor}
-                  checked={current.avatarColor == null}
-                  onChange={() => edit({ avatarColor: null })}
-                />
-                <span>{labels.defaultColor}</span>
-              </label>
-              {skins.map((color) => (
-                <label
-                  className="profile-choice"
-                  key={color}
-                  title={skinLabels[color][language]}
-                >
-                  <input
-                    type="radio"
-                    name="avatar-color"
-                    aria-label={skinLabels[color][language]}
-                    checked={current.avatarColor === color}
-                    onChange={() => edit({ avatarColor: color })}
-                  />
-                  <span>
-                    <span
-                      className="profile-swatch"
-                      data-avatar-color={color}
-                    />
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+            onChange={(avatarColor) => edit({ avatarColor })}
+          />
         </fieldset>
         <Field label={t.email} value={profile.email} readOnly />
         <p className="email-status" data-verified={profile.emailVerified}>

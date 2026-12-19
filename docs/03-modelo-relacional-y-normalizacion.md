@@ -39,7 +39,7 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `ledger_accounts` | bigint | `UNIQUE(id,space_id,currency_code)`; `space_kind = 'PERSONAL'` + FK `(space_id, space_kind, currency_code)` → el hogar no puede tener ledger (ADR-021); `class`; `system_key` opcional (`OPENING_EQUITY`, `INCOME`, `EXPENSE`, `HOUSEHOLD_RECEIVABLE`, `HOUSEHOLD_PAYABLE`) con `counterparty_space_id` para las cuentas por hogar; índice único parcial `(space_id, system_key, counterparty_space_id) NULLS NOT DISTINCT WHERE system_key IS NOT NULL` (una cuenta de sistema por clave; las `HOUSEHOLD_*`, una por hogar contraparte) |
 | `ledger_account_balances` | ledger_account_id | saldo materializado inicializado en cero al crear la cuenta; se actualiza en la misma transacción al contabilizar o revertir (ADR-024) |
 | `financial_accounts` | uuidv7 | `UNIQUE(ledger_account_id)`; FK `(ledger_account_id, space_id, currency_code, ledger_class) → ledger_accounts(id, space_id, currency_code, class)`; CHECK `kind`↔`ledger_class` (CASH/BANK/OTHER_ASSET → ASSET; CREDIT_CARD/OTHER_LIABILITY → LIABILITY); `UNIQUE (id, kind)` |
-| `credit_card_details` | financial_account_id | `account_kind = 'CREDIT_CARD'` + FK `(financial_account_id, account_kind) → financial_accounts(id, kind)`; CHECK de `statement_day` y `due_day` entre 1 y 31; si el mes tiene menos días, la fecha calculada usa el último día del mes |
+| `credit_card_details` | financial_account_id | `account_kind = 'CREDIT_CARD'` + FK `(financial_account_id, account_kind) → financial_accounts(id, kind)`; CHECK de `statement_day` y `due_day` entre 1 y 31; `card_color` obligatorio, con CHECK de la paleta del avatar y valor inicial `green`; si el mes tiene menos días, la fecha calculada usa el último día del mes |
 | `transaction_categories` | bigint | `public_id`; `UNIQUE(id,space_id)`; único `(space_id, kind, lower(name))`; parent del mismo espacio y mismo `kind`; dimensión de clasificación, no cuenta contable (ADR-023) |
 | `journal_entries` | bigint | `public_id` UUIDv7 único; FK `(space_id, space_kind, currency_code)` para espacios personales y reversión única del mismo espacio y moneda |
 | `journal_postings` | bigint | FK entrada/ledger mismo espacio y moneda, lado de movimiento válido, importe con tope |
@@ -347,6 +347,8 @@ En desarrollo y CI, el Down restaura el catálogo y elimina la función y las co
 ## Migración 00022 — Días de tarjeta de 1 a 31
 
 `00022_credit_card_days.sql` amplía los CHECK `credit_card_details_statement_day_check` y `credit_card_details_due_day_check` de 1–28 a 1–31. No cambia grants ni funciones. Si un mes no tiene el día configurado, las fechas calculadas usan el último día del mes y conservan el número original.
+
+`00026_credit_card_color.sql` añade el color como metadato con un valor por defecto constante, sin un backfill manual. El Down solo se usa en desarrollo o CI y bloquea la tabla antes de verificar que todas las tarjetas sean verdes. En entornos desplegados se corrige con una migración posterior.
 
 El `Down` restaura 1–28 solo si no hay filas con días 29, 30 o 31; si existen, aborta atómicamente con un mensaje explícito para conservar los datos. En un entorno con esos días se corrige con una migración hacia adelante.
 

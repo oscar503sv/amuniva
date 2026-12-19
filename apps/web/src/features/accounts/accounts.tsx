@@ -13,6 +13,7 @@ import { useAccount, useAccounts } from "../../lib/queries/accounts";
 import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
 import { History } from "../activity/activity";
 import { AccountForm } from "./account-form";
+import { CreditCardVisual } from "./credit-card-visual";
 
 type Account = ApiSchemas["Account"];
 
@@ -284,39 +285,32 @@ function AccountDetail({
       <QueryState query={result} />
       <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
       <div className="finance-grid">
-        <Card className="account-detail">
-          <p className="account-kind">
-            <Icon name={account.class === "ASSET" ? "wallet" : "card"} />
-            {t[account.type]} · {archive ? t.active : t.archived}
-          </p>
-          <dl>
-            <dt>{t.balance}</dt>
-            <dd className="finance-total">{money(account.balance)}</dd>
-            {card && (
-              <>
-                <dt>{t.creditLimit}</dt>
-                <dd>{card.limit === null ? "—" : money(card.limit)}</dd>
-                {card.limit !== null && (
-                  <>
-                    <dt>{t.available}</dt>
-                    <dd>
-                      {renderMoney(
-                        (
-                          usdMinor(card.limit) - usdMinor(account.balance)
-                        ).toString(),
-                        locale,
-                        account.currency,
-                      )}
-                    </dd>
-                  </>
-                )}
-                <dt>{t.statementDay}</dt>
-                <dd>{card.statementDay ?? "—"}</dd>
-                <dt>{t.dueDay}</dt>
-                <dd>{card.paymentDueDay ?? "—"}</dd>
-              </>
-            )}
-          </dl>
+        <Card className={card ? "account-credit-card" : "account-detail"}>
+          {card ? (
+            <>
+              <CreditCardVisual
+                name={account.name}
+                currency={account.currency}
+                color={card.color ?? "green"}
+                debt={usdMinor(account.balance)}
+                limit={card.limit === null ? null : usdMinor(card.limit)}
+                statementDay={card.statementDay}
+                paymentDueDay={card.paymentDueDay}
+              />
+              {!archive && <p className="account-kind">{t.archived}</p>}
+            </>
+          ) : (
+            <>
+              <p className="account-kind">
+                <Icon name={account.class === "ASSET" ? "wallet" : "card"} />
+                {t[account.type]} · {archive ? t.active : t.archived}
+              </p>
+              <dl>
+                <dt>{t.balance}</dt>
+                <dd className="finance-total">{money(account.balance)}</dd>
+              </dl>
+            </>
+          )}
           <div className="account-actions">
             {archive && account.type === "CREDIT_CARD" && (
               <div className="account-action-row">

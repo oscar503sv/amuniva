@@ -436,6 +436,94 @@ func TestFinancialAccounts(t *testing.T) {
 		}
 	})
 
+	t.Run("card color", func(t *testing.T) {
+		const defaultCard = `{"name":"Default card","type":"CREDIT_CARD","openingBalance":"0"}`
+		const customCard = `{"name":"Travel card","type":"CREDIT_CARD","openingBalance":"25","creditCard":{"color":"ocean"}}`
+		const change = `{"cardColor":"plum"}`
+		defaultAccount := decode(send("POST", path(spaceA), tokenA, "default-card", defaultCard, origin), spaceA)
+		if defaultAccount.CreditCard == nil || defaultAccount.CreditCard.Color != "green" {
+			t.Fatal("card without color did not default to green")
+		}
+		explicitGreen := strings.TrimSuffix(defaultCard, "}") + `,"creditCard":{"color":"green"}}`
+		if replay := decode(send("POST", path(spaceA), tokenA, "default-card", explicitGreen, origin), spaceA); replay.ID != defaultAccount.ID {
+			t.Fatal("explicit green did not replay the same account")
+		}
+		created := decode(send("POST", path(spaceA), tokenA, "custom-card", customCard, origin), spaceA)
+		if created.CreditCard == nil || created.CreditCard.Color != "ocean" {
+			t.Fatal("card color was not persisted on create")
+		}
+		check(send("POST", path(spaceA), tokenA, "custom-card", strings.Replace(customCard, "ocean", "moss", 1), origin), 409, "IDEMPOTENCY_KEY_REUSED")
+		target := path(spaceA) + "/" + created.ID
+		for _, denied := range []struct{ url, token string }{
+			{target, tokenB},
+			{path(spaceB) + "/" + created.ID, tokenB},
+			{path(household) + "/" + created.ID, tokenA},
+		} {
+			check(send("PATCH", denied.url, denied.token, "", change, origin), 404, "NOT_FOUND")
+		}
+		snapshot := func() string {
+			t.Helper()
+			var result string
+			if err := runtime.QueryRow(t.Context(), `
+                SELECT jsonb_build_array(
+                    (SELECT jsonb_agg(j ORDER BY j.id) FROM amuniva.journal_entries j WHERE space_id = $1),
+                    (SELECT jsonb_agg(p ORDER BY p.id) FROM amuniva.journal_postings p WHERE space_id = $1),
+                    (SELECT jsonb_agg(b ORDER BY b.ledger_account_id) FROM amuniva.ledger_account_balances b WHERE space_id = $1)
+                )::text`, spaceA).Scan(&result); err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		before := snapshot()
+		updated := send("PATCH", target, tokenA, "", change, origin)
+		check(updated, 200, "")
+		var account ledger.Account
+		if err := json.Unmarshal(updated.Body.Bytes(), &account); err != nil || account.CreditCard == nil || account.CreditCard.Color != "plum" || account.Balance != created.Balance {
+			t.Fatalf("invalid color update: %v", err)
+		}
+		if snapshot() != before {
+			t.Fatal("color update changed journal entries, postings or balances")
+		}
+		var auditCount int
+		if err := runtime.QueryRow(t.Context(), `
+            SELECT count(*) FROM amuniva.audit_events
+            WHERE resource_id = $1 AND space_id = $2 AND actor_user_id = $3
+              AND action = 'FINANCIAL_ACCOUNT_UPDATED' AND resource_type = 'FINANCIAL_ACCOUNT'
+              AND request_id = 'account-fixture'
+        `, created.ID, spaceA, userA).Scan(&auditCount); err != nil || auditCount != 1 {
+			t.Fatalf("expected one scoped audit event, got %d: %v", auditCount, err)
+		}
+		detail := send("GET", target, tokenA, "", "", origin)
+		check(detail, 200, "")
+		if detail.Body.String() != updated.Body.String() {
+			t.Fatal("detail differs from color update response")
+		}
+		list := send("GET", path(spaceA), tokenA, "", "", origin)
+		check(list, 200, "")
+		var listed struct{ Accounts []ledger.Account }
+		if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(listed.Accounts, func(a ledger.Account) bool {
+			return a.ID == created.ID && a.CreditCard != nil && a.CreditCard.Color == "plum"
+		}) {
+			t.Fatal("card color not returned in list")
+		}
+		for _, invalid := range []struct{ method, url, body, field string }{
+			{"POST", path(spaceA), strings.Replace(customCard, "ocean", "unknown", 1), "creditCard.color"},
+			{"POST", path(spaceA), strings.Replace(customCard, "CREDIT_CARD", "BANK", 1), "creditCard"},
+			{"PATCH", target, `{"cardColor":"unknown"}`, "cardColor"},
+			{"PATCH", target, `{"cardColor":null}`, "cardColor"},
+			{"PATCH", path(spaceA) + "/" + ids[3], change, "creditCard"},
+		} {
+			w := send(invalid.method, invalid.url, tokenA, "invalid-card-color", invalid.body, origin)
+			check(w, 400, "VALIDATION_FAILED")
+			if !strings.Contains(w.Body.String(), fmt.Sprintf(`"fields":[%q]`, invalid.field)) {
+				t.Fatalf("missing field in validation error: %s", w.Body)
+			}
+		}
+	})
+
 	t.Run("card days", func(t *testing.T) {
 		var cardID string
 		for _, day := range []int16{29, 30, 31} {

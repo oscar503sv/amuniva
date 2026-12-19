@@ -18,6 +18,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/skins"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	"golang.org/x/text/unicode/norm"
 )
@@ -45,10 +46,20 @@ func (t AccountType) class() AccountClass {
 	}
 }
 
-type CreditCard struct {
+type CreditCardMetadata struct {
 	Limit         *string `json:"limit"`
 	StatementDay  *int16  `json:"statementDay"`
 	PaymentDueDay *int16  `json:"paymentDueDay"`
+}
+
+type CreditCard struct {
+	CreditCardMetadata
+	Color string `json:"color"`
+}
+
+type CreditCardInput struct {
+	CreditCardMetadata
+	Color *string `json:"color"`
 }
 
 type Account struct {
@@ -66,11 +77,11 @@ type Account struct {
 }
 
 type CreateAccount struct {
-	Name              string      `json:"name"`
-	Type              AccountType `json:"type"`
-	OpeningBalance    string      `json:"openingBalance"`
-	IncludeInOverview *bool       `json:"includeInOverview"`
-	CreditCard        *CreditCard `json:"creditCard"`
+	Name              string           `json:"name"`
+	Type              AccountType      `json:"type"`
+	OpeningBalance    string           `json:"openingBalance"`
+	IncludeInOverview *bool            `json:"includeInOverview"`
+	CreditCard        *CreditCardInput `json:"creditCard"`
 }
 
 type AccountDB interface {
@@ -146,7 +157,7 @@ func accountFromRow(row repository.AccountRow) (Account, error) {
 		OpeningBalanceEditable: row.OpeningBalanceEditable.Bool,
 	}
 	if account.Type == "CREDIT_CARD" {
-		card := &CreditCard{}
+		card := &CreditCard{Color: row.CardColor.String}
 		if row.CreditLimitMinor.Valid {
 			limit := money.Format(row.CreditLimitMinor.Int64, exponent)
 			card.Limit = &limit
@@ -192,6 +203,9 @@ func validateAccount(input CreateAccount, currency string, exponent int) (reposi
 		Currency: currency, Name: name, Kind: string(input.Type), Class: string(class), Opening: opening,
 		Overview: input.IncludeInOverview == nil || *input.IncludeInOverview,
 	}
+	if input.Type == "CREDIT_CARD" {
+		account.Color = skins.Default
+	}
 	if input.CreditCard == nil {
 		return account, nil
 	}
@@ -199,6 +213,12 @@ func validateAccount(input CreateAccount, currency string, exponent int) (reposi
 		return repository.AccountInsert{}, ValidationError("creditCard")
 	}
 	card := input.CreditCard
+	if card.Color != nil {
+		if !skins.Valid(*card.Color) {
+			return repository.AccountInsert{}, ValidationError("creditCard.color")
+		}
+		account.Color = *card.Color
+	}
 	if !validCardDay(card.StatementDay) {
 		return repository.AccountInsert{}, ValidationError("creditCard.statementDay")
 	}
@@ -261,17 +281,24 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		formatted := money.Format(*validated.Limit, exponent)
 		limit = &formatted
 	}
+	cardMetadata := CreditCardMetadata{Limit: limit, StatementDay: validated.Statement, PaymentDueDay: validated.Due}
+	// Omit the default color from the hash to preserve existing reservations.
+	color := validated.Color
+	if color == skins.Default {
+		color = ""
+	}
 	canonical, err := json.Marshal(struct {
 		SpaceID        string
 		Name           string
 		Type           string
 		OpeningBalance string
 		Overview       bool
-		CreditCard
+		CreditCardMetadata
+		Color string `json:"color,omitempty"`
 	}{
 		SpaceID: space.SpaceID().String(), Name: validated.Name, Type: validated.Kind,
 		OpeningBalance: money.Format(validated.Opening, exponent), Overview: validated.Overview,
-		CreditCard: CreditCard{Limit: limit, StatementDay: validated.Statement, PaymentDueDay: validated.Due},
+		CreditCardMetadata: cardMetadata, Color: color,
 	})
 	if err != nil {
 		return Account{}, err
@@ -314,7 +341,7 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		account.IncludeInOverview = validated.Overview
 		account.Balance = money.Format(validated.Opening, exponent)
 		if account.Type == "CREDIT_CARD" {
-			account.CreditCard = &CreditCard{Limit: limit, StatementDay: validated.Statement, PaymentDueDay: validated.Due}
+			account.CreditCard = &CreditCard{CreditCardMetadata: cardMetadata, Color: validated.Color}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

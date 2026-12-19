@@ -661,8 +661,8 @@
   inline-size: var(--avatar-size, 2.5rem);
   block-size: var(--avatar-size, 2.5rem);
   border-radius: var(--radius-pill);
-  background: var(--avatar-bg);
-  color: var(--avatar-fg);
+  background: var(--skin-bg);
+  color: var(--skin-fg);
   font-weight: 700;
   line-height: 1;
 }
@@ -680,47 +680,125 @@
   font-size: 1.65rem;
 }
 
-[data-avatar-color="green"] {
-  --avatar-bg: var(--skin-green-bg);
-  --avatar-fg: var(--skin-green-fg);
+:is(
+  [data-avatar-color="green"],
+  [data-skin="green"],
+  [data-card-color="green"]
+) {
+  --skin-bg: var(--skin-green-bg);
+  --skin-fg: var(--skin-green-fg);
 }
 
-[data-avatar-color="sage"] {
-  --avatar-bg: var(--skin-sage-bg);
-  --avatar-fg: var(--skin-sage-fg);
+:is([data-avatar-color="sage"], [data-skin="sage"], [data-card-color="sage"]) {
+  --skin-bg: var(--skin-sage-bg);
+  --skin-fg: var(--skin-sage-fg);
 }
 
-[data-avatar-color="moss"] {
-  --avatar-bg: var(--skin-moss-bg);
-  --avatar-fg: var(--skin-moss-fg);
+:is([data-avatar-color="moss"], [data-skin="moss"], [data-card-color="moss"]) {
+  --skin-bg: var(--skin-moss-bg);
+  --skin-fg: var(--skin-moss-fg);
 }
 
-[data-avatar-color="clay"] {
-  --avatar-bg: var(--skin-clay-bg);
-  --avatar-fg: var(--skin-clay-fg);
+:is([data-avatar-color="clay"], [data-skin="clay"], [data-card-color="clay"]) {
+  --skin-bg: var(--skin-clay-bg);
+  --skin-fg: var(--skin-clay-fg);
 }
 
-[data-avatar-color="terracotta"] {
-  --avatar-bg: var(--skin-terracotta-bg);
-  --avatar-fg: var(--skin-terracotta-fg);
+:is(
+  [data-avatar-color="terracotta"],
+  [data-skin="terracotta"],
+  [data-card-color="terracotta"]
+) {
+  --skin-bg: var(--skin-terracotta-bg);
+  --skin-fg: var(--skin-terracotta-fg);
 }
 
-[data-avatar-color="sand"] {
-  --avatar-bg: var(--skin-sand-bg);
-  --avatar-fg: var(--skin-sand-fg);
+:is([data-avatar-color="sand"], [data-skin="sand"], [data-card-color="sand"]) {
+  --skin-bg: var(--skin-sand-bg);
+  --skin-fg: var(--skin-sand-fg);
 }
 
-[data-avatar-color="ocean"] {
-  --avatar-bg: var(--skin-ocean-bg);
-  --avatar-fg: var(--skin-ocean-fg);
+:is(
+  [data-avatar-color="ocean"],
+  [data-skin="ocean"],
+  [data-card-color="ocean"]
+) {
+  --skin-bg: var(--skin-ocean-bg);
+  --skin-fg: var(--skin-ocean-fg);
 }
 
-[data-avatar-color="plum"] {
-  --avatar-bg: var(--skin-plum-bg);
-  --avatar-fg: var(--skin-plum-fg);
+:is([data-avatar-color="plum"], [data-skin="plum"], [data-card-color="plum"]) {
+  --skin-bg: var(--skin-plum-bg);
+  --skin-fg: var(--skin-plum-fg);
 }
 
-[data-avatar-color="charcoal"] {
-  --avatar-bg: var(--skin-charcoal-bg);
-  --avatar-fg: var(--skin-charcoal-fg);
+:is(
+  [data-avatar-color="charcoal"],
+  [data-skin="charcoal"],
+  [data-card-color="charcoal"]
+) {
+  --skin-bg: var(--skin-charcoal-bg);
+  --skin-fg: var(--skin-charcoal-fg);
+}
+
+.ui-skin-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.ui-skin-picker legend {
+  font-weight: 600;
+  margin-block-end: var(--space-sm);
+}
+
+.ui-skin-picker__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.ui-skin-picker__choice {
+  position: relative;
+  cursor: pointer;
+}
+
+.ui-skin-picker__choice input {
+  position: absolute;
+  opacity: 0;
+}
+
+.ui-skin-picker__choice > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-block-size: 2.75rem;
+  padding-inline: var(--space-xs);
+  border: 2px solid transparent;
+  border-radius: var(--radius-control);
+}
+
+.ui-skin-picker__choice input:checked + span {
+  border-color: var(--color-green);
+  font-weight: 700;
+}
+
+.ui-skin-picker__choice input:focus-visible + span {
+  outline: 2px solid var(--color-green);
+  outline-offset: 2px;
+}
+
+.ui-skin-picker__choice input:disabled + span {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ui-skin-picker__swatch {
+  display: block;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  width: 2rem;
+  height: 2rem;
+  background: var(--skin-bg);
 }

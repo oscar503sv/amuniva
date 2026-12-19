@@ -40,7 +40,7 @@ func UpdateAccount(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace,
 			return errors.New("missing user ledger account")
 		}
 	}
-	if update.Card.SetLimit || update.Card.SetStatement || update.Card.SetDue {
+	if update.Card.SetLimit || update.Card.SetStatement || update.Card.SetDue || update.Card.CardColor.Valid {
 		update.Card.FinancialAccountID = id
 		count, err := q.UpdateUserCreditCard(ctx, update.Card)
 		if err != nil {

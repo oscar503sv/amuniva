@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/skins"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -17,9 +18,8 @@ type Profile = repository.Profile
 type ProfilePatch = repository.ProfilePatch
 
 var (
-	avatarIcons  = []string{"leaf", "sprout", "mountain", "sun", "moon", "wave", "cactus", "bird", "fish", "cat", "fox", "owl", "hummingbird", "pineapple", "coffee"}
-	avatarColors = []string{"green", "sage", "moss", "clay", "terracotta", "sand", "ocean", "plum", "charcoal"}
-	weekStarts   = []string{"MONDAY", "SUNDAY"}
+	avatarIcons = []string{"leaf", "sprout", "mountain", "sun", "moon", "wave", "cactus", "bird", "fish", "cat", "fox", "owl", "hummingbird", "pineapple", "coffee"}
+	weekStarts  = []string{"MONDAY", "SUNDAY"}
 )
 
 func (s *Service) GetProfile(ctx context.Context, actor Principal) (Profile, error) {
@@ -61,18 +61,14 @@ func validateProfilePatch(patch ProfilePatch) (ProfilePatch, error) {
 	if patch.TimeZone != nil && !validProfileTimeZone(*patch.TimeZone) {
 		fields = append(fields, "timeZone")
 	}
-	for _, option := range []struct {
-		field   string
-		value   *string
-		allowed []string
-	}{
-		{"avatarIcon", patch.AvatarIcon, avatarIcons},
-		{"avatarColor", patch.AvatarColor, avatarColors},
-		{"weekStart", patch.WeekStart, weekStarts},
-	} {
-		if option.value != nil && !slices.Contains(option.allowed, *option.value) {
-			fields = append(fields, option.field)
-		}
+	if patch.AvatarIcon != nil && !slices.Contains(avatarIcons, *patch.AvatarIcon) {
+		fields = append(fields, "avatarIcon")
+	}
+	if patch.AvatarColor != nil && !skins.Valid(*patch.AvatarColor) {
+		fields = append(fields, "avatarColor")
+	}
+	if patch.WeekStart != nil && !slices.Contains(weekStarts, *patch.WeekStart) {
+		fields = append(fields, "weekStart")
 	}
 	if len(fields) > 0 {
 		return ProfilePatch{}, &ValidationError{Fields: fields}
