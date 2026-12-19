@@ -89,6 +89,7 @@ archivo y las credenciales de `.env`, y recrea los contenedores que montan el ar
 | `WORKER_STOP_GRACE_PERIOD` | `40s` | Debe ser al menos `WORKER_SHUTDOWN_TIMEOUT + 10s` |
 | `WORKER_LAG_LOG_INTERVAL` | `60s` | Frecuencia del log `outbox lag` |
 | `WORKER_SESSION_PURGE_INTERVAL` | `1h` | Intervalo de purga de sesiones y eventos procesados |
+| `LEDGER_VERIFY_INTERVAL` | `24h` | Intervalo de verificación de saldos materializados; `0` deshabilita |
 | `WORKER_HEARTBEAT_FILE` | `/tmp/worker-heartbeat` | Archivo de actividad para `/worker healthcheck` |
 
 Cada reclamo se limita a los slots libres para que los eventos empiecen a

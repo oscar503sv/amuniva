@@ -36,15 +36,21 @@ func TestWorkerConfig(t *testing.T) {
 	if opts.BatchSize != 10 || opts.Concurrency != 4 || opts.PollInterval != time.Second ||
 		opts.HandlerTimeout != 2*time.Minute || opts.ShutdownTimeout != 30*time.Second ||
 		opts.LagLogInterval != time.Minute || opts.PurgeInterval != time.Hour ||
-		cfg.heartbeatFile != "/tmp/worker-heartbeat" {
+		cfg.heartbeatFile != "/tmp/worker-heartbeat" || cfg.ledgerVerifyInterval != 24*time.Hour {
 		t.Fatal("unexpected worker defaults")
+	}
+	disabled, err := loadConfig(workerTestEnv(t, map[string]string{
+		"DB_WORKER_URL": dsn, "LEDGER_VERIFY_INTERVAL": "0",
+	}))
+	if err != nil || disabled.ledgerVerifyInterval != 0 {
+		t.Fatal("LEDGER_VERIFY_INTERVAL=0 should disable verification")
 	}
 
 	for key, value := range map[string]string{
 		"WORKER_BATCH_SIZE": "101", "WORKER_CONCURRENCY": "17", "WORKER_POLL_INTERVAL": "0s",
 		"WORKER_HANDLER_TIMEOUT": "4m1s", "WORKER_SHUTDOWN_TIMEOUT": "-1s",
 		"WORKER_LAG_LOG_INTERVAL": "invalid", "WORKER_SESSION_PURGE_INTERVAL": "",
-		"WORKER_HEARTBEAT_FILE": "relative", "DB_WORKER_URL": "postgres://app_runtime@localhost/amuniva",
+		"LEDGER_VERIFY_INTERVAL": "-1s", "WORKER_HEARTBEAT_FILE": "relative", "DB_WORKER_URL": "postgres://app_runtime@localhost/amuniva",
 		"DB_WORKER_PASSWORD_FILE": "/missing/password",
 	} {
 		t.Run(key, func(t *testing.T) {

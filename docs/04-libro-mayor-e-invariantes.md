@@ -249,3 +249,18 @@ Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQ
 Los importes esperados y los vencimientos son datos de planificación. Generar, omitir o ajustar un vencimiento conserva intactos movimientos, asientos, partidas y saldos. Vincular un movimiento vigente reutiliza su importe real y no exige que su cuenta esté activa. Desvincular conserva el movimiento; revertir un movimiento vinculado exige reactivar las cuentas archivadas (ADR-030).
 
 El pago directo registra un único gasto por la fachada normal del libro mayor y vincula su movimiento al vencimiento en la misma transacción. Los presupuestos atribuyen el gasto a su fecha efectiva y a su categoría vigente. Un fallo de contabilización revierte los cambios de planificación y la reserva de idempotencia. La descripción opcional del pago sigue las reglas de los movimientos y, si falta, usa el nombre de la obligación; el listado y el detalle de movimientos exponen el vínculo en `obligationPayment` dentro del mismo espacio (ADR-036).
+
+## Verificación y reconstrucción de saldos (ADR-044)
+
+`amuniva.verify_ledger_balances()` cuenta cuentas revisadas, saldos divergentes y filas de saldo faltantes; el worker la ejecuta con `LEDGER_VERIFY_INTERVAL` (24 h por defecto; 0 la deshabilita) y registra los conteos sin importes, en `INFO` si son cero y `ERROR` si hay divergencias. Nunca repara por sí solo.
+
+Runbook operativo:
+1. Antes de reparar, confirma que existe respaldo reciente y revisa la ejecución del worker (`ledger balance verification found divergences`) o `task ops:ledger-verify` (`--dry-run` no aplica a verify; imprime los conteos).
+2. Investiga la causa raíz (por ejemplo un error de aplicación o una escritura manual del dueño) y conserva la evidencia. No se edita `ledger_account_balances` a mano.
+3. Ejecuta primero un dry-run, acotado a un espacio si es posible: `task ops:ledger-rebuild -- --space <uuid> --dry-run` o `task ops:ledger-rebuild -- --dry-run`. Informa cuántas cuentas repararía sin escribir, pero toma los mismos bloqueos `FOR UPDATE` brevemente (ensayo fiel); conviene ejecutarlo con baja actividad.
+4. Si los conteos cuadran, ejecuta la reconstrucción real con los mismos argumentos sin `--dry-run`. Cada espacio corre en su propia transacción con `lock_timeout` de 2 s, timeout de 2 minutos por espacio y un `run_id` común. El comando se detiene en el primer espacio fallido; la salida JSON parcial conserva `run_id`, `spaces_processed`, `accounts_checked` ya confirmados, `failed_space_index` y `sqlstate`. Los espacios confirmados quedan bajo ese mismo `run_id`; corrige la causa y reintenta el resto (o todo).
+5. Códigos operativos: `22004` = `p_space_id` nulo (el modo global solo existe en el CLI); `AM107` = espacio personal inexistente o de tipo distinto; `55P03` = `lock_timeout` de 2 s agotado (conflicto transitorio mapeado por el CLI; reintenta con menos actividad); `AM109` = los totales desde `journal_postings` superan `bigint` (no se repara; investiga datos corruptos).
+6. Revisa `amuniva.ledger_balance_repairs` filtrando por `run_id` o `space_id` (como `app_migrator`): cada fila guarda cuenta, totales anteriores y nuevos, y el instante. Las reparaciones son append-only.
+7. Repite `task ops:ledger-verify` hasta obtener `mismatched_accounts = 0` y `missing_balance_rows = 0`, y vuelve a revisar la causa raíz antes de cerrar el incidente.
+
+La función `rebuild_ledger_balances(p_space_id, p_dry_run)` exige un espacio personal concreto (`NULL` devuelve `22004`); el modo global es exclusivo del comando, que itera espacios y agrupa los conteos (`spaces_processed`, `accounts_checked`, `accounts_repaired`) con el `run_id` de la ejecución. En dry-run `accounts_repaired` indica cuentas que se repararían, sin escribir.
