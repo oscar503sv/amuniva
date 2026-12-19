@@ -43,6 +43,7 @@ export const goalMessages = {
     goalInvalidAmount:
       "Introduce un importe positivo de hasta 1,000,000,000,000.00.",
     goalTargetDatePast: "La fecha objetivo no puede estar en el pasado.",
+    goalContributionDateFuture: "La fecha del aporte no puede ser futura.",
     goalOverdue: "Vencida",
     goalLoadMore: "Cargar más",
   },
@@ -89,6 +90,7 @@ export const goalMessages = {
     goalIdempotency: "The request changed. Try saving it again.",
     goalInvalidAmount: "Enter a positive amount up to 1,000,000,000,000.00.",
     goalTargetDatePast: "The target date can't be in the past.",
+    goalContributionDateFuture: "The contribution date can't be in the future.",
     goalOverdue: "Overdue",
     goalLoadMore: "Load more",
   },
