@@ -11,6 +11,8 @@ import { useLoan, useLoanSchedule } from "../../lib/queries/loans";
 import { formatCivilDate } from "../obligations/dates";
 import { moneyStringToMinor } from "../movement-form/amount";
 import { QueryState } from "../finance";
+import { AccountActions } from "../accounts/account-actions";
+import type { AccountManagementAction } from "../accounts/account-actions";
 import { LoanDisbursementDialog } from "./LoanDisbursementDialog";
 import { LoanEditDialog } from "./LoanEditDialog";
 import { LoanPaymentDialog } from "./LoanPaymentDialog";
@@ -22,10 +24,12 @@ export function LoanPanel({
   account,
   spaceId,
   timeZone,
+  managementActions,
 }: {
   account: Account;
   spaceId: string;
   timeZone: string;
+  managementActions: AccountManagementAction[];
 }) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
@@ -161,52 +165,59 @@ export function LoanPanel({
         </div>
       </dl>
       {archived && <p className="loan-hint">{t.loanArchivedHint}</p>}
-      <div className="loan-actions">
-        <Button
-          disabled={archived}
-          onClick={() => {
-            setAnnouncement(undefined);
-            setDialog("pay");
-          }}
-        >
-          {t.loanRegisterPayment}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={archived}
-          onClick={() => {
-            setAnnouncement(undefined);
-            setDialog("disbursement");
-          }}
-        >
-          {t.loanRegisterDisbursement}
-        </Button>
-        {archived ? (
-          <Button variant="secondary" icon="plus" disabled>
-            {t.loanRegisterCharge}
-          </Button>
-        ) : (
-          <Link
-            className="ui-button ui-button--secondary"
-            to="/app/movements/new"
-            search={{ type: "EXPENSE", accountId: account.id }}
+      <AccountActions
+        domainActions={[
+          <Button
+            key="pay"
+            disabled={archived}
+            onClick={() => {
+              setAnnouncement(undefined);
+              setDialog("pay");
+            }}
           >
-            <span className="ui-button__label">
-              <Icon name="plus" />
+            {t.loanRegisterPayment}
+          </Button>,
+          <Button
+            key="disbursement"
+            variant="secondary"
+            disabled={archived}
+            onClick={() => {
+              setAnnouncement(undefined);
+              setDialog("disbursement");
+            }}
+          >
+            {t.loanRegisterDisbursement}
+          </Button>,
+          archived ? (
+            <Button key="charge" variant="secondary" icon="plus" disabled>
               {t.loanRegisterCharge}
-            </span>
-          </Link>
-        )}
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setAnnouncement(undefined);
-            setDialog("edit");
-          }}
-        >
-          {t.loanEditDetails}
-        </Button>
-      </div>
+            </Button>
+          ) : (
+            <Link
+              key="charge"
+              className="ui-button ui-button--secondary"
+              to="/app/movements/new"
+              search={{ type: "EXPENSE", accountId: account.id }}
+            >
+              <span className="ui-button__label">
+                <Icon name="plus" />
+                {t.loanRegisterCharge}
+              </span>
+            </Link>
+          ),
+          <Button
+            key="edit"
+            variant="secondary"
+            onClick={() => {
+              setAnnouncement(undefined);
+              setDialog("edit");
+            }}
+          >
+            {t.loanEditDetails}
+          </Button>,
+        ]}
+        managementActions={managementActions}
+      />
       <details
         className="loan-schedule"
         onToggle={(event) => {

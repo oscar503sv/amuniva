@@ -14,6 +14,8 @@ import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
 import { History } from "../activity/activity";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
+import { AccountActions } from "./account-actions";
+import type { AccountManagementAction } from "./account-actions";
 import { CreditCardVisual } from "./credit-card-visual";
 import { CardInstallmentsPanel } from "./card-installments";
 import { LoanPanel } from "../loans/LoanPanel";
@@ -274,6 +276,43 @@ function AccountDetail({
   const card = account.creditCard;
   const archive = account.status === "ACTIVE";
   const statusAction = archive ? t.archive : t.reactivate;
+  const managementActions: AccountManagementAction[] = [
+    {
+      id: "edit",
+      label: t.editAccount,
+      icon: "edit",
+      onSelect: () => {
+        setSaved(undefined);
+        setPanel("edit");
+      },
+    },
+    {
+      id: "status",
+      label: statusAction,
+      icon: archive ? "archive" : "resume",
+      tone: archive ? "danger" : undefined,
+      onSelect: () => {
+        mutation.reset();
+        setSaved(undefined);
+        setPanel("status");
+      },
+    },
+  ];
+  if (
+    archive &&
+    !account.openingBalanceEditable &&
+    !isLoanAccountType(account.type)
+  ) {
+    managementActions.splice(1, 0, {
+      id: "adjust",
+      label: t.adjustBalance,
+      icon: "wallet",
+      onSelect: () => {
+        setSaved(undefined);
+        setPanel("adjust");
+      },
+    });
+  }
   return (
     <>
       <PageHeader
@@ -321,89 +360,69 @@ function AccountDetail({
               account={account}
               spaceId={spaceId}
               timeZone={timeZone}
+              managementActions={managementActions}
             />
           ) : isLoanAccountType(account.type) ? (
             <LoanPanel
               account={account}
               spaceId={spaceId}
               timeZone={timeZone}
+              managementActions={managementActions}
             />
-          ) : card ? (
-            <>
-              <CreditCardVisual
-                name={account.name}
-                currency={account.currency}
-                color={card.color ?? "green"}
-                debt={usdMinor(account.balance)}
-                limit={card.limit === null ? null : usdMinor(card.limit)}
-                statementDay={card.statementDay}
-                paymentDueDay={card.paymentDueDay}
-              />
-              {!archive && <p className="account-kind">{t.archived}</p>}
-            </>
           ) : (
             <>
-              <p className="account-kind">
-                <Icon name={account.class === "ASSET" ? "wallet" : "card"} />
-                {t[account.type]} · {archive ? t.active : t.archived}
-              </p>
-              <dl>
-                <dt>{t.balance}</dt>
-                <dd className="finance-total">{money(account.balance)}</dd>
-              </dl>
+              {card ? (
+                <>
+                  <CreditCardVisual
+                    name={account.name}
+                    currency={account.currency}
+                    color={card.color ?? "green"}
+                    debt={usdMinor(account.balance)}
+                    limit={card.limit === null ? null : usdMinor(card.limit)}
+                    statementDay={card.statementDay}
+                    paymentDueDay={card.paymentDueDay}
+                  />
+                  {!archive && <p className="account-kind">{t.archived}</p>}
+                </>
+              ) : (
+                <>
+                  <p className="account-kind">
+                    <Icon
+                      name={account.class === "ASSET" ? "wallet" : "card"}
+                    />
+                    {t[account.type]} · {archive ? t.active : t.archived}
+                  </p>
+                  <dl>
+                    <dt>{t.balance}</dt>
+                    <dd className="finance-total">{money(account.balance)}</dd>
+                  </dl>
+                </>
+              )}
+              <AccountActions
+                domainActions={
+                  archive && account.type === "CREDIT_CARD"
+                    ? [
+                        <Link
+                          key="pay-card"
+                          className="ui-button ui-button--secondary"
+                          to="/app/movements/new"
+                          search={{
+                            type: "CARD_PAYMENT",
+                            accountId: account.id,
+                          }}
+                        >
+                          <span className="ui-button__label">
+                            <Icon name="card" />
+                            {t.payCard}
+                          </span>
+                        </Link>,
+                      ]
+                    : []
+                }
+                managementActions={managementActions}
+              />
             </>
           )}
-          <div className="account-actions">
-            {archive && account.type === "CREDIT_CARD" && (
-              <div className="account-action-row">
-                <Link
-                  className="ui-button ui-button--secondary"
-                  to="/app/movements/new"
-                  search={{ type: "CARD_PAYMENT", accountId: account.id }}
-                >
-                  <span className="ui-button__label">
-                    <Icon name="card" />
-                    {t.payCard}
-                  </span>
-                </Link>
-              </div>
-            )}
-            <div className="account-action-row account-management">
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setSaved(undefined);
-                  setPanel("edit");
-                }}
-              >
-                {t.editAccount}
-              </Button>
-              {archive &&
-                !account.openingBalanceEditable &&
-                !isLoanAccountType(account.type) && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setSaved(undefined);
-                      setPanel("adjust");
-                    }}
-                  >
-                    {t.adjustBalance}
-                  </Button>
-                )}
-              <Button
-                variant={archive ? "quiet" : "secondary"}
-                className={archive ? "account-archive" : undefined}
-                onClick={() => {
-                  mutation.reset();
-                  setSaved(undefined);
-                  setPanel("status");
-                }}
-              >
-                {statusAction}
-              </Button>
-            </div>
-          </div>
           {card && (
             <CardInstallmentsPanel account={account} spaceId={spaceId} />
           )}

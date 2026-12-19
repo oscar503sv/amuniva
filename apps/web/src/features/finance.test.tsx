@@ -101,6 +101,16 @@ function show(path: string) {
   return router;
 }
 
+async function openAccountActions() {
+  fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+  return screen.getByRole("menu", { name: "More actions" });
+}
+
+async function chooseAccountAction(name: string) {
+  await openAccountActions();
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
 beforeEach(() => {
   post.mockReset();
   patch.mockReset();
@@ -360,7 +370,7 @@ it.each([
     );
 
     show("/app/accounts/primary");
-    await screen.findByRole("button", { name: "Edit account" });
+    await screen.findByRole("button", { name: "More actions" });
     const payment = screen.queryByRole("link", { name: "Pay card" });
     if (canPay) {
       const href = new URL(
@@ -392,7 +402,7 @@ it.each([
     });
     post.mockResolvedValueOnce(success(account));
     show("/app/accounts/primary");
-    fireEvent.click(await screen.findByRole("button", { name: label }));
+    await chooseAccountAction(label);
     const dialog = screen.getByRole("dialog", { name: label });
     expect(post).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
@@ -652,7 +662,11 @@ it.each([
         }),
     );
     show(path);
-    fireEvent.click(await screen.findByRole("button", { name: action }));
+    if (path === "/app/accounts/primary") {
+      await chooseAccountAction(action);
+    } else {
+      fireEvent.click(await screen.findByRole("button", { name: action }));
+    }
     const dialog = screen.getByRole("dialog", { name: action });
     fireEvent.change(within(dialog).getByLabelText("Name"), {
       target: { value: "New wallet" },
@@ -675,7 +689,7 @@ it.each([
 
 it("explains why an account with movements cannot correct its opening balance", async () => {
   show("/app/accounts/primary");
-  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   expect(editor.queryByLabelText("Opening balance (USD)")).toBeNull();
   expect(
@@ -691,7 +705,7 @@ it("asks the user to reactivate an archived account before correcting its openin
       : read(path, options),
   );
   show("/app/accounts/primary");
-  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   expect(editor.queryByLabelText("Opening balance (USD)")).toBeNull();
   expect(
@@ -747,9 +761,7 @@ it("previews signed adjustments, prevents a zero adjustment, and shows a reversi
   const adjustment = mockBalanceAdjustment();
   post.mockResolvedValue(success(adjustment));
   show("/app/accounts/primary");
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Adjust balance" }),
-  );
+  await chooseAccountAction("Adjust balance");
   const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
   const actual = dialog.getByLabelText("Actual balance (USD)");
   const submit = dialog.getByRole("button", { name: "Adjust balance" });
@@ -796,8 +808,9 @@ it.each([
   mockBalanceAdjustment(state);
   show("/app/accounts/primary");
   expect(await screen.findByRole("heading", { name: "Wallet" })).toBeVisible();
+  await openAccountActions();
   expect(
-    screen.queryByRole("button", { name: "Adjust balance" }),
+    screen.queryByRole("menuitem", { name: "Adjust balance" }),
   ).not.toBeInTheDocument();
 });
 
@@ -809,9 +822,7 @@ it("honors Retry-After and keeps the adjustment key when a request is retried", 
     .mockResolvedValueOnce(limited)
     .mockResolvedValueOnce(failure(409, "ACCOUNT_ARCHIVED"));
   show("/app/accounts/primary");
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Adjust balance" }),
-  );
+  await chooseAccountAction("Adjust balance");
   const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
   const submit = dialog.getByRole("button", { name: "Adjust balance" });
   fireEvent.change(dialog.getByLabelText("Actual balance (USD)"), {
@@ -899,9 +910,9 @@ it.each([
 it("masks the saved balance and live adjustment in privacy mode", async () => {
   mockBalanceAdjustment();
   show("/app/accounts/primary");
-  const action = await screen.findByRole("button", { name: "Adjust balance" });
+  await screen.findByRole("button", { name: "More actions" });
   fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
-  fireEvent.click(action);
+  await chooseAccountAction("Adjust balance");
   const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
   fireEvent.change(dialog.getByLabelText("Actual balance (USD)"), {
     target: { value: "117.50" },
@@ -921,7 +932,7 @@ it("corrects a changed opening balance before updating account metadata", async 
     success(account) as Awaited<ReturnType<typeof patch>>,
   );
   show("/app/accounts/primary");
-  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   const opening = editor.getByLabelText("Opening balance (USD)");
   expect(opening).toHaveValue("12.00");
@@ -959,7 +970,7 @@ it("shows a correction conflict and leaves metadata unsaved", async () => {
   mockEditableOpening();
   post.mockResolvedValueOnce(failure(409, "OPENING_BALANCE_NOT_EDITABLE"));
   show("/app/accounts/primary");
-  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
     target: { value: "13" },
@@ -981,7 +992,7 @@ it("reuses the correction key when a response is lost and skips an unchanged met
     success(account) as Awaited<ReturnType<typeof post>>,
   );
   show("/app/accounts/primary");
-  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  await chooseAccountAction("Edit account");
   const dialog = screen.getByRole("dialog", { name: "Edit account" });
   const editor = within(dialog);
   fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
@@ -1008,7 +1019,7 @@ it("retries metadata without repeating a confirmed correction when the patch fai
     success(account) as Awaited<ReturnType<typeof patch>>,
   );
   show("/app/accounts/primary");
-  fireEvent.click(await screen.findByRole("button", { name: "Edit account" }));
+  await chooseAccountAction("Edit account");
   const dialog = screen.getByRole("dialog", { name: "Edit account" });
   const editor = within(dialog);
   fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
@@ -1031,9 +1042,7 @@ it("retries metadata without repeating a confirmed correction when the patch fai
 it("redirects an expired mutation session and clears account data", async () => {
   post.mockResolvedValueOnce(failure(401, "UNAUTHENTICATED"));
   const router = show("/app/accounts/primary");
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Archive account" }),
-  );
+  await chooseAccountAction("Archive account");
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }),
   );
@@ -1378,7 +1387,7 @@ it("renders a private card detail and sends color-only edits as metadata", async
   expect(visual).not.toHaveTextContent(/\$(25|75|100)\.00/);
   expect(visual?.querySelector("meter")).toBeNull();
   expect(screen.getByRole("link", { name: "Pay card" })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Edit account" }));
+  await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   expect(editor.getByRole("radio", { name: "Ocean" })).toBeChecked();
   fireEvent.click(editor.getByRole("radio", { name: "Plum" }));

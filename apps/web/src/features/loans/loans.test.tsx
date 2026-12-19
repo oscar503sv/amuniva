@@ -580,6 +580,7 @@ it("shows loan progress and schedule lazily, and records a payment prefilled fro
   expect(screen.getByText("$25.00")).toBeVisible();
   expect(screen.getByText("$5.00")).toBeVisible();
   expect(screen.getByText("Dec 15, 2026")).toBeVisible();
+  expect(screen.getByRole("button", { name: "More actions" })).toBeVisible();
   expect(screen.getByRole("link", { name: /Record charge/ })).toHaveAttribute(
     "href",
     `/app/movements/new?type=EXPENSE&accountId=${loanId}`,
