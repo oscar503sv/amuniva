@@ -107,7 +107,7 @@ export function HouseholdPage({
   });
   return (
     <>
-      <PageHeader actions={null}>{t.household}</PageHeader>
+      <PageHeader>{t.household}</PageHeader>
       <QueryState query={household} />
       <MyInvitationsSection emailVerified={emailVerified} />
       {household.isSuccess && !space && (

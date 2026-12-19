@@ -495,6 +495,7 @@ it("shows receivable summary, overdue notice, and records a collection with BigI
   const dialog = within(
     screen.getByRole("dialog", { name: "Record collection" }),
   );
+  expect(dialog.getByText("My space · Private")).toBeVisible();
   fireEvent.click(dialog.getByRole("button", { name: "Record collection" }));
   expect(
     (await dialog.findAllByText("Select an account")).some((element) =>
@@ -591,6 +592,7 @@ it("lends more, forgives with an explicit expense confirmation, and edits detail
   const lendingDialog = within(
     screen.getByRole("dialog", { name: "Lend more" }),
   );
+  expect(lendingDialog.getByText("My space · Private")).toBeVisible();
   expect(
     within(lendingDialog.getByLabelText("Source account")).queryByRole(
       "option",

@@ -612,6 +612,7 @@ it("shows loan progress and schedule lazily, and records a payment prefilled fro
   const dialog = within(
     screen.getByRole("dialog", { name: "Record loan payment" }),
   );
+  expect(dialog.getByText("My space · Private")).toBeVisible();
   await waitFor(() =>
     expect(dialog.getByLabelText("Principal")).toHaveValue("75.00"),
   );
@@ -775,6 +776,7 @@ it("updates loan details and records a disbursement", async () => {
   const disbursementDialog = within(
     screen.getByRole("dialog", { name: "Record disbursement" }),
   );
+  expect(disbursementDialog.getByText("My space · Private")).toBeVisible();
   fireEvent.change(
     disbursementDialog.getByLabelText("Account that receives the money"),
     { target: { value: bankId } },

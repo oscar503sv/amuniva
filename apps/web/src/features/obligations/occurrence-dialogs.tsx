@@ -307,6 +307,7 @@ export function CardPaymentDialog({
 
   return (
     <FinanceDialog
+      privateMovement
       title={title}
       focusKey={title}
       onClose={onClose}
@@ -696,6 +697,7 @@ export function PayOccurrenceDialog({
 
   return (
     <FinanceDialog
+      privateMovement
       title={title}
       focusKey={title}
       onClose={onClose}

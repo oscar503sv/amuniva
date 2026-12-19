@@ -249,6 +249,7 @@ export function LoanDisbursementDialog({
 
   return (
     <FinanceDialog
+      privateMovement
       title={t.loanDisbursementTitle}
       focusKey={t.loanDisbursementTitle}
       onClose={onClose}

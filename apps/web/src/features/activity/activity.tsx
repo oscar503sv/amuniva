@@ -399,6 +399,7 @@ export function History({
       )}
       {selected && (
         <FinanceDialog
+          privateMovement
           title={t.movementDetail}
           focusKey={selected}
           onClose={() => setSelected(undefined)}

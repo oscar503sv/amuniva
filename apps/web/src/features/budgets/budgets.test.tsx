@@ -157,6 +157,8 @@ function show(
           return Response.json({ transactions: [], nextCursor: null });
         case base + "/reminders":
           return Response.json({ reminders: [], count: 0, nextCursor: null });
+        case "/api/v1/household-invitations":
+          return Response.json([]);
       }
     }
     const override = options.write?.(call);

@@ -1,5 +1,6 @@
 import { Alert, Dialog, LoadingState } from "@amuniva/ui";
 import { PageHeader } from "../layout/page-header";
+import { PrivateMovementNotice } from "../layout/private-movement-notice";
 import type { ComponentProps, ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
 import { RequestError } from "../lib/request-error";
@@ -74,9 +75,19 @@ export function ResourceNotFound({ back }: { back: ReactNode }) {
   );
 }
 
-export function FinanceDialog(
-  props: Omit<ComponentProps<typeof Dialog>, "closeLabel">,
-) {
+export function FinanceDialog({
+  privateMovement,
+  children,
+  ...props
+}: Omit<ComponentProps<typeof Dialog>, "closeLabel"> & {
+  // Dialogs that register or change a movement state that it is private.
+  privateMovement?: boolean;
+}) {
   const { t } = useI18n();
-  return <Dialog {...props} closeLabel={t.close} />;
+  return (
+    <Dialog {...props} closeLabel={t.close}>
+      {privateMovement && <PrivateMovementNotice />}
+      {children}
+    </Dialog>
+  );
 }

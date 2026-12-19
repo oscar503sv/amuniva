@@ -387,6 +387,7 @@ export function LoanPaymentDialog({
 
   return (
     <FinanceDialog
+      privateMovement
       title={dialogTitle}
       focusKey={dialogTitle}
       onClose={onClose}

@@ -1,5 +1,6 @@
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { PageHeader } from "../../layout/page-header";
+import { PrivateMovementNotice } from "../../layout/private-movement-notice";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { QueryState } from "../finance";
@@ -204,6 +205,7 @@ function MovementPageFrame({ children }: { children: ReactNode }) {
   return (
     <div className="movement-page">
       <PageHeader actions={null}>{t.movementTitle}</PageHeader>
+      <PrivateMovementNotice />
       <p className="page-description">{t.movementIntro}</p>
       {children}
     </div>

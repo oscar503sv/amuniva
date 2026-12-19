@@ -65,6 +65,7 @@ export function EditMovement({
 
   return (
     <FinanceDialog
+      privateMovement
       title={t.editMovement}
       closeDisabled={edit.isPending}
       onClose={close}
