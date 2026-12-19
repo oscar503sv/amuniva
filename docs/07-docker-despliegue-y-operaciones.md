@@ -227,7 +227,8 @@ clave de idempotencia.
 ## Proxy local y despliegue con Coolify (AMU-110, ADR-033)
 
 **Estado:** parte local implementada y aprobada; staging aprobado por el usuario
-el 2026-12-18. El despliegue en VPS con Coolify, DNS, TLS/ACME real de Traefik,
+el 2026-12-18. AMUNI-148 añade `compose.coolify.yaml` (ADR-046). El despliegue
+en VPS con Coolify, DNS, TLS/ACME real de Traefik,
 provisión de secretos, validación de CIDR, `testssl.sh` y la ejecución del
 staging quedan pendientes. No se ha accedido a ningún VPS ni se ha modificado DNS.
 
@@ -330,9 +331,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
 - **Producción detrás de Traefik/Coolify:** `Caddyfile.prod` escucha HTTP
   interno en `:8080` (`auto_https off`), sin ACME ni dominio propio; TLS/ACME y
   la redirección HTTP→HTTPS los hace Traefik/Coolify. Ambos Caddyfiles se
-  hornean en la imagen del proxy y el de producción se selecciona con
-  `PROXY_CONFIG=/etc/caddy/Caddyfile.prod` (sin bind del repositorio en
-  Coolify). Requiere `PROXY_TRUSTED_PROXY_CIDRS` con la CIDR de la red del
+  hornean en la imagen del proxy y `compose.coolify.yaml` fija
+  `/etc/caddy/Caddyfile.prod` como configuración. Requiere `PROXY_TRUSTED_PROXY_CIDRS` con la CIDR de la red del
   recurso del stack (separadas por espacio si hay IPv4+IPv6; no la red
   compartida `coolify`, ver runbook) y usa `trusted_proxies static` con
   `trusted_proxies_strict`: conserva el `X-Forwarded-For` que añade Traefik y
@@ -367,41 +367,21 @@ Environment Variables y Applications see the Docker gateway IP.
    Cloudflare proxied oculta la IP del cliente y añade otro salto: hoy no se
    implementa `CF-Connecting-IP`; si se activa, revisar la cadena de proxies y
    decidir cómo obtener la IP real antes de confiar en XFF.
-2. **Crear el recurso en Coolify.** Añadir una aplicación Docker Compose desde el
-   repositorio Git: Build strategy **Compose**, Base Directory raíz del repo,
-   Docker Compose Location `compose.yaml`. Coolify crea una red por recurso y
-   añade etiquetas de proxy. Configurar en **Environment Variables** (Coolify
-   crea variables editables a partir de referencias `${VAR}` del Compose, admite
-   valores por defecto/requeridos, variables bloqueadas, compartidas y gestores
-   de secretos; añade su `.env` al final):
-   - `PROXY_CONFIG=/etc/caddy/Caddyfile.prod` (los dos Caddyfiles van horneados
-     en la imagen del proxy; ver L5 más abajo)
-   - `PROXY_TRUSTED_PROXY_CIDRS=<CIDR de la red del recurso del stack>`
-   - `API_TRUSTED_PROXY_CIDRS=<PROXY_API_SUBNET>,<CIDR de la red del recurso>`
-   - `PROXY_API_SUBNET=<subred dedicada única, por defecto 172.30.111.0/24>`
-   - `API_ALLOWED_ORIGIN=https://amuniva.com` y `WEB_BASE_URL=https://amuniva.com`
-   - variables de base de datos, worker y correo. Los secretos actuales de
-     archivo `.env.secrets/` no están en Git: hay que provisionarlos en Coolify
-     (volumen/archivo con permisos del UID del contenedor, o adaptar el Compose
-     a secretos de Coolify) antes de desplegar; pendiente de validar.
-   - **L5 — Caddyfile en la imagen:** el bind de `Caddyfile.prod` en un Compose
-     desplegado por Coolify exigiría activar **Preserve repository during
-     deployment** (o usar `content:`/un archivo persistente) o el bind podría
-     apuntar a un archivo ausente. La opción más robusta ya está aplicada: ambos
-     Caddyfiles se hornean en la imagen del proxy (`/etc/caddy/Caddyfile` y
-     `/etc/caddy/Caddyfile.prod`) y se elige con `PROXY_CONFIG`; no hay bind del
-     repositorio que preservar. Si se vuelve a usar un bind, documentar y
-     activar Preserve repository o `content:`.
-3. **Retirar publicaciones loopback de `api` y `proxy` (L3).** El `compose.yaml`
-   publica `127.0.0.1:${API_HOST_PORT}` y `127.0.0.1:${PROXY_HOST_PORT}` para
-   desarrollo local; en Coolify no se necesitan porque Traefik accede por la red
-   Docker. Es un paso explícito del despliegue: usar un archivo Compose de
-   producción/override con `ports: !reset []` en `api` y `proxy` (Compose 2.24+;
-   Coolify puede cargar el Compose con `include` o un `compose.coolify.yaml`), o
-   una variante del Compose sin esas claves `ports:`. Verificar en **Show
-   Deployable Compose** que `api` y `proxy` no tienen `ports:` y que en el host
-   no escuchan esos puertos (`docker ps`, `ss -ltn`); solo `coolify-proxy` debe
-   publicar 80/443 y `api` debe quedar sin puerto de host.
+2. **Crear el recurso en Coolify.** Desde Git, elegir **Compose**, Base
+   Directory raíz y Docker Compose Location `compose.coolify.yaml`. Mantener
+   desactivados **Connect to predefined network** y **Preserve repository during
+   deployment**. Dejar el primer despliegue manual hasta terminar la
+   configuración. Proveer las variables de la matriz y preparar los siete
+   archivos en el host de despliegue. Los scripts de PostgreSQL vienen en la
+   imagen y crean roles, grants y schema solo al inicializar un volumen vacío.
+   Con un volumen existente, comprobar los roles y sus credenciales antes de
+   migrar. [Docker Compose en Coolify](https://coolify.io/docs/applications/builds/docker-compose)
+3. **Revisar Show Deployable Compose.** Confirmar que se preservan los secretos
+   `file:` y permisos, las dependencias, el volumen de PostgreSQL y las redes.
+   Confirmar que ningún servicio de Amuniva tiene `ports:`; Traefik publica
+   80/443 y apunta al puerto 8080 interno. Validar la configuración con
+   `task coolify:validate` en el checkout de pruebas. Ese comando valida el
+   modelo de Compose sin abrir puertos, leer secretos ni iniciar contenedores.
 4. **Redes, CIDR reales y confianza de XFF (M1/L2).** Para la cadena
    cliente→Traefik→Caddy→API, `PROXY_TRUSTED_PROXY_CIDRS` debe ser la CIDR de la
    **red del recurso** del stack Compose (Traefik se une automáticamente a ella
@@ -428,32 +408,31 @@ Environment Variables y Applications see the Docker gateway IP.
    subred de `proxy_api` (`PROXY_API_SUBNET`) y la CIDR de esa red del recurso,
    acotadas y nunca `/0` (IPv4 mínimo `/8`, IPv6 mínimo `/32`, sin bits de host).
    Verificar que la red `proxy_api` solo contiene `proxy` y `api`.
-   **L2:** si se olvida `API_TRUSTED_PROXY_CIDRS` en producción, la API ignora
-   `X-Forwarded-For` y usa como IP de cliente el peer Caddy para todos: es
-   fail-closed (no se puede falsificar la IP), pero todas las cuotas caen en un
-   único bucket global y tras 20 intentos se bloquea login/registro a todos
-   (problema de disponibilidad). La API emite un warning de arranque, sin datos
-   sensibles, cuando escucha en una dirección no loopback sin CIDR de confianza;
-   revisarlo en los logs de arranque como señal de configuración incompleta.
-   Coolify no documenta subred/IP fija para redes gestionadas ni para Traefik;
-   las redes personalizadas del Compose usan IPAM estándar y Coolify añade
-   además su red de recurso, así que validar en el deployable real que
-   `proxy_api` conserva la subred esperada; si no, fijar
-   `API_TRUSTED_PROXY_CIDRS` con la subred real observada o adaptar la red.
+   Compose rechaza el arranque si falta alguno de los CIDR requeridos. Si
+   aún no existe la red del recurso, identificar su nombre exacto en la
+   configuración generada. En staging, validar la opción de crear previamente
+   esa red Docker como `--attachable` con una subred libre y verificar que
+   Coolify la reutiliza y conecta Traefik antes de publicar el dominio.
+   Coolify no documenta una CIDR fija para sus redes gestionadas. Validar en
+   Coolify real la red del recurso, el IPAM de `proxy_api` y el enlace
+   Traefik → Caddy.
 5. **Dominio y TLS en Coolify.** En **Domains**, añadir `https://amuniva.com:8080`
    al servicio `proxy` (el sufijo `:8080` indica el puerto interno del
    contenedor; los visitantes usan 443). Coolify/Traefik gestionan el certificado
    ACME/Let's Encrypt y la redirección HTTP→HTTPS; Caddy no hace ACME. Comprobar
    que el dominio apunta al VPS y que 80/443 están abiertos en el firewall del
-   proveedor. HSTS sigue saliendo de Caddy y Traefik lo reenvía al cliente.
+   proveedor. Lanzar el primer **Deploy** y revisar la salida de `migrate`
+   antes de habilitar despliegues automáticos. HSTS sale de Caddy y Traefik lo
+   reenvía al cliente.
 6. **Verificación post-despliegue y evidencia.** Desde una máquina externa:
    ```bash
    curl -sSI https://amuniva.com/
-   curl -sS -o /dev/null -w '%{http_code}\n' https://amuniva.com/api/v1/ping
+   curl -sS -o /dev/null -w '%{http_code}\n' https://amuniva.com/api/v1/ping # 204
    curl -sS https://amuniva.com/app/accounts | head
    testssl.sh --full https://amuniva.com > /tmp/testssl-amuniva.txt 2>&1
    ```
-   Revisar redirección HTTP→HTTPS, HSTS, CSP, `nosniff`, Referrer-Policy,
+   Confirmar `migrate` en `exited (0)` y API, worker, proxy y PostgreSQL
+   saludables. Revisar redirección HTTP→HTTPS, HSTS, CSP, `nosniff`, Referrer-Policy,
    Permissions-Policy, ausencia de `Server`/`Via` en `/api`, deep links SPA,
    cookies `__Host-` y rechazo de cuerpos >1 MiB. **L6:** verificar que el proxy
    de Coolify/Traefik no tiene `forwardedHeaders.insecure` activado (debe estar
@@ -472,7 +451,8 @@ Environment Variables y Applications see the Docker gateway IP.
    **Pendiente de ejecución:** aún no existe evidencia real.
 7. **Staging (aprobado por el usuario el 2026-12-18).** Crear otro proyecto o
    entorno en Coolify para `staging.amuniva.com` con su propio recurso Compose,
-   base PostgreSQL, volúmenes, secretos, correo y dominio; nunca compartir base,
+   base PostgreSQL, volúmenes, directorio de secretos, correo y dominio. Usar
+   el mismo `compose.coolify.yaml` con valores propios; nunca compartir base,
    secretos ni volumen con producción. Usar datos sintéticos, activar
    **Noindex** en el dominio de Coolify (`X-Robots-Tag: noindex, nofollow`) y
    restringir el acceso con Basic Auth o allowlist (Coolify/Traefik o proxy).
@@ -486,8 +466,195 @@ API) y la subred de `proxy_api` están pendientes de validar en un Coolify real;
 red del recurso real (nunca de la red compartida `coolify` si el stack está
 conectado a ella) y no hay subred universal de Coolify. Si se añade Cloudflare
 proxied u otro proxy, revisar la lista y decidir sobre `CF-Connecting-IP` (no
-implementado). Los secretos de archivo, el despliegue VPS, DNS, ACME/TLS real,
+implementado). El aprovisionamiento en Coolify, el despliegue VPS, DNS, ACME/TLS real,
 `testssl.sh` y la ejecución de staging quedan pendientes.
+
+#### Variables y archivos de secretos
+
+Configurar las variables en **Environment Variables**. Guardar las credenciales
+en los archivos de la segunda tabla. Compose las monta bajo `/run/secrets/*`
+solo en los servicios indicados. Verificar que `AMUNIVA_SECRETS_DIR` y los demás valores requeridos estén
+disponibles cuando Coolify interpola Compose durante el build y el despliegue.
+Los valores fijos internos de Compose,
+incluidas las URLs de conexión sin contraseña y las rutas `*_FILE`, no
+requieren configuración.
+
+| Variable | Requerida | Secreta | Por defecto | Cómo elegirla | Servicio |
+|---|---|---|---|---|---|
+| `AMUNIVA_SECRETS_DIR` | Sí | No | — | Ruta absoluta fuera del checkout, p. ej. `/data/amuniva/secrets` | Compose |
+| `PROXY_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de la red del recurso, separadas por espacios | proxy |
+| `API_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de `proxy_api` y del recurso, separadas por comas | api |
+| `API_ALLOWED_ORIGIN`, `WEB_BASE_URL` | Sí | No | — | Origen HTTPS del entorno, sin puerto interno | api, worker respectivamente |
+| `EMAIL_FROM` | Sí | No | — | Remitente del dominio verificado en Resend | worker |
+| `EMAIL_DRIVER` | No | No | `resend` | Usar Resend en producción | worker |
+| `PROXY_API_SUBNET` | No | No | `172.30.111.0/24` | Subred libre, exclusiva por entorno | api, proxy |
+| `POSTGRES_ADMIN_USER` | No | No | `postgres` | Nombre elegido al crear el volumen | postgres |
+| `API_REGISTER_MIN_DURATION` | No | No | `250ms` | Duración mínima de registro | api |
+| `API_REGISTER_GLOBAL_LIMIT`, `API_PASSWORD_RESET_GLOBAL_LIMIT`, `API_EMAIL_VERIFICATION_GLOBAL_LIMIT` | No | No | `100` cada una | Cuotas globales por instancia | api |
+| `API_MAX_BODY_BYTES` | No | No | `1048576` | Límite común en bytes | api, proxy |
+| `APP_ENV`, `SMTP_ADDR` | No | No | `production`, vacío | SMTP corresponde al sandbox de desarrollo | worker |
+| `WORKER_UID`, `WORKER_GID` | No | No | `65532` ambos | UID/GID no privilegiados | worker |
+| `WORKER_STOP_GRACE_PERIOD`, `WORKER_SHUTDOWN_TIMEOUT` | No | No | `40s`, `30s` | La gracia de Compose debe superar el timeout interno | worker |
+| `WORKER_POLL_INTERVAL`, `WORKER_BATCH_SIZE`, `WORKER_CONCURRENCY` | No | No | `1s`, `10`, `4` | Polling, lote y concurrencia del outbox | worker |
+| `WORKER_HANDLER_TIMEOUT`, `WORKER_LAG_LOG_INTERVAL`, `WORKER_SESSION_PURGE_INTERVAL` | No | No | `2m`, `60s`, `1h` | Temporizadores operativos del worker | worker |
+| `WORKER_HEARTBEAT_FILE` | No | No | `/tmp/worker-heartbeat` | Ruta absoluta escribible en tmpfs | worker |
+| `LEDGER_VERIFY_INTERVAL` | No | No | `24h` | Intervalo de auditoría; `0` desactiva | worker |
+| `OBLIGATION_MATERIALIZE_INTERVAL`, `OBLIGATION_MATERIALIZE_BATCH_SIZE` | No | No | `1h`, `50` | Intervalo del barrido (`0` desactiva) y lote (1–100) | worker |
+
+| Archivo dentro de `AMUNIVA_SECRETS_DIR` | Requerido | Secreto | Por defecto | Cómo generarlo | Servicio |
+|---|---|---|---|---|---|
+| `postgres_admin_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres |
+| `app_migrator_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres, migrate |
+| `app_runtime_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres, api |
+| `app_readonly_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres |
+| `app_worker_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres, worker |
+| `email_token_key` | Sí | Sí | — | `openssl rand -hex 32` | worker |
+| `resend_api_key` | Sí | Sí | — | Token Resend con permiso de envío para ese dominio | worker |
+
+**Directorio persistente del VPS.** En una shell Bash administrativa, con
+trazas desactivadas, preparar los archivos antes del primer despliegue. El daemon
+Docker debe poder atravesar el directorio `root:root 0700`. Como en local,
+los archivos son `0444` para que los UID no root puedan leer los archivos que
+se les montan. El directorio completo queda accesible solo al administrador
+del host y se monta cada archivo por separado. Docker Compose conserva el
+propietario y modo del host en los secretos `file:`. Caddy (UID 1000) no
+recibe secretos. [Secretos en Docker Compose](https://docs.docker.com/reference/compose-file/services/#secrets)
+
+```bash
+set +x
+set -euo pipefail
+umask 077
+secret_dir=/data/amuniva/secrets
+install -d -o root -g root -m 0700 "$secret_dir"
+for name in postgres_admin_password app_migrator_password app_runtime_password \
+            app_readonly_password app_worker_password email_token_key; do
+  if [[ ! -e "$secret_dir/$name" ]]; then
+    openssl rand -hex 32 | install -o root -g root -m 0444 /dev/stdin "$secret_dir/$name"
+  fi
+done
+if [[ ! -e "$secret_dir/resend_api_key" ]]; then
+  read -rs -p 'Token de envío de Resend: ' resend_key
+  printf '\n'
+  printf '%s' "${resend_key:?se requiere un token}" |
+    install -o root -g root -m 0444 /dev/stdin "$secret_dir/resend_api_key"
+  unset resend_key
+fi
+for name in postgres_admin_password app_migrator_password app_runtime_password \
+            app_readonly_password app_worker_password email_token_key resend_api_key; do
+  [[ -f "$secret_dir/$name" && ! -L "$secret_dir/$name" && -s "$secret_dir/$name" ]]
+done
+```
+
+**Alternativa con Persistent Storage de Coolify.** Validar en Coolify real si
+la versión instalada permite aprovisionar allí los siete archivos con una ruta
+persistente absoluta del host compatible con `AMUNIVA_SECRETS_DIR` y preservar
+los modos anteriores. Revisar los mounts generados por servicio y la
+visibilidad de los valores en la UI. Mantener la provisión por directorio
+del VPS si esta integración requiere exponer el contenido en el Compose
+generado o el entorno del contenedor.
+[Persistent Storage](https://coolify.io/docs/applications/configuration/persistent-storage)
+
+**Rotación.** Hacerla en una ventana de mantenimiento, con el respaldo
+verificado y los consumidores del secreto detenidos. PostgreSQL inicializa
+contraseñas solo en un volumen vacío. Para cada rol de un volumen existente,
+cambiarla primero en una sesión administrativa con
+`SET log_statement = 'none'` y `\password nombre_del_rol`. Introducirla por
+el prompt oculto y guardarla en un archivo temporal del directorio protegido,
+con `0444`, usando un prompt oculto como el de Resend. Sustituir el archivo
+con un renombre atómico y recrear los contenedores que lo montan para que
+tomen el nuevo inode. Para Resend, validar envío con el token nuevo antes de
+revocar el anterior. Coordinar la rotación de `email_token_key` con la
+expiración de enlaces y la cola de correo pendiente. Verificar conexiones,
+envío y salud tras el redeploy.
+
+#### Actualización y reversión
+
+- Ensayar el commit en staging. Conservar el volumen, registrar el commit
+  activo y obtener un respaldo anterior a la actualización. Aplicar
+  migraciones hacia delante con expand/contract: añadir cambios compatibles,
+  desplegar lectores y escritores nuevos y hacer el backfill antes de retirar
+  el contrato anterior en otro despliegue.
+- Coolify debe recrear o ejecutar `migrate` para el commit objetivo. Compose
+  espera PostgreSQL saludable y luego código `0` antes de iniciar la nueva API
+  y el nuevo worker. `restart: "no"` excluye el job del estado agregado en el
+  código de Coolify consultado. Validar en Coolify real la ejecución por
+  despliegue, la exclusión del contenedor terminado y la conducta ante código
+  distinto de cero. Revisar el log del job y la versión de Goose. Si falla,
+  detener la promoción, revisar qué migraciones ya se confirmaron y corregir
+  hacia delante. Comprobar si siguen activos los contenedores anteriores.
+  [Docker Compose en Coolify](https://coolify.io/docs/applications/builds/docker-compose#health-checks)
+- Volver al commit anterior solo si la versión anterior es compatible con el
+  esquema y los datos actuales. Si es incompatible, aislar tráfico y
+  escrituras, restaurar el respaldo previo en un volumen nuevo y verificar
+  con el commit correspondiente antes del corte. Conciliar las escrituras
+  posteriores al respaldo y conservar el volumen fallido para diagnóstico.
+  Nunca ejecutar `goose down` en producción sin un plan de reversión probado.
+
+#### Respaldos y ensayo de restauración
+
+Crear un login dedicado `backup_reader` sin privilegios de administración.
+Conceder `CONNECT` en `amuniva` y lectura de todas las tablas y secuencias
+del respaldo, incluidas las futuras (en este clúster dedicado se puede usar
+`pg_read_all_data`). Probar el dump completo como ese rol. Crear su
+contraseña con `\password` bajo `SET log_statement = 'none'` y guardar una
+copia en un archivo del host `0600` para el cron. El rol `app_readonly`
+tiene permisos de consulta limitados y no reemplaza el rol de respaldo.
+
+Programar cron del host, por ejemplo a las 02:00 hora del VPS, con exclusión
+de ejecuciones simultáneas y alertas por fallo o ausencia de un respaldo
+reciente. Resolver el contenedor `postgres` del recurso correcto en cada
+ejecución. En un script Bash con `set -euo pipefail`, `set +x` y
+`umask 077`, escribir el resultado primero a un archivo temporal de un
+directorio privado. Configurar `AGE_RECIPIENT` con la clave pública y mantener
+la identidad privada fuera del VPS.
+
+```bash
+docker exec -i "$postgres_container" sh -ec '
+  IFS= read -r PGPASSWORD
+  export PGPASSWORD
+  exec pg_dump -w -h 127.0.0.1 -U backup_reader -d amuniva -Fc
+' < "$backup_password_file" | age -r "$AGE_RECIPIENT" > "$encrypted_tmp"
+```
+
+Publicar solo archivos cifrados de ejecuciones exitosas a un bucket externo
+privado con credenciales dedicadas. Registrar fecha UTC, commit, versión de
+esquema y checksum del cifrado. Usar como política inicial 14 copias diarias
+y 8 semanales y conservar el respaldo de cada actualización hasta cerrar su
+ventana de reversión. Validar la subida antes de podar copias. Coolify ofrece
+**Scheduled Tasks** dentro de contenedores y backups de motores en recursos
+soportados. Validar en Coolify real si el PostgreSQL de esta *Application*
+Compose aparece como respaldable. El flujo documentado usa cron porque cifra
+en el VPS antes de enviar y mantiene la identidad privada fuera del VPS.
+[Scheduled Tasks](https://coolify.io/docs/core/automation/scheduled-tasks/overview)
+[Backups de Coolify](https://coolify.io/docs/databases/backups)
+
+Ensayar la restauración periódicamente, antes de una migración de riesgo y
+cada vez que cambie el proceso. Descargar y verificar el archivo cifrado en
+un entorno aislado. Iniciar solo PostgreSQL 19 con volumen nuevo y secretos
+de ese entorno para crear los roles. El dump de una base no incluye roles.
+Retirar el schema `amuniva` de bootstrap con `DROP SCHEMA amuniva` **solo
+en esa base vacía de restauración**. Descifrar con `age -d -i "$identity"`
+y pasar el flujo a `pg_restore --exit-on-error --single-transaction` como
+administrador, conservando propietarios y ACL. Validar la versión de Goose,
+roles y grants, arranque del commit correspondiente, consultas de muestra
+y `ledger-verify`. Deshabilitar salidas a correo durante el ensayo y registrar
+el tiempo de recuperación y la antigüedad real de la copia.
+
+#### Operaciones puntuales
+
+Desde el host de despliegue, usar la ubicación y el nombre del proyecto de
+Coolify confirmados en **Show Deployable Compose**. Usar
+`docker compose -p "$project" -f "$deployable_compose" run --rm --no-deps migrate ledger-verify`
+para revisar el ledger, o el mismo comando con
+`ledger-rebuild --space <uuid> --dry-run` para ensayar una corrección. Ejecutar
+la corrección sin `--dry-run` solo para el espacio autorizado y tras verificar
+el respaldo. Ambos comandos usan `app_migrator`, el rol que requiere el
+binario de operaciones. No ejecutar `exec` sobre un job ya terminado.
+
+En la Terminal de Coolify del contenedor `postgres`, usar
+`psql -h 127.0.0.1 -U app_readonly -d amuniva -W` para consultas autorizadas.
+Desde el host se puede anteponer `docker exec -it "$postgres_container"`.
+Reservar el superusuario para administración, rotación y restauraciones.
 
 ## Base de datos de desarrollo (DB-02)
 
@@ -532,6 +699,7 @@ SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
 
 ## Producción
 
+- Usar `compose.coolify.yaml` y el runbook anterior (ADR-046).
 - Proxy HTTPS, certificados, red privada, política de firewall, límites de recursos, logs rotados, healthchecks, watchdog y alertas.
 - Roles de DB: `app_runtime` para la API, `app_worker` para outbox y purgas, `app_migrator` separado y `backup_reader` según la estrategia de respaldo. Aprovisionar `app_worker` antes de aplicar `00004` en un volumen existente.
 - Backups **externos** con política de retención, restauraciones ensayadas; WAL/PITR si se pretende RPO <=15min. Snapshot de volumen **no** es respaldo completo.
