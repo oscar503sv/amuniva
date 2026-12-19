@@ -74,6 +74,8 @@ export function goalError(error: Error): Message {
         return "goalNegative";
       case "GOAL_PROGRESS_OVERFLOW":
         return "goalOverflow";
+      case "GOAL_FEATURE_CONFLICT":
+        return "goalFeatureConflict";
       case "GOAL_STATE_CONFLICT":
         return "goalArchivedError";
       case "IDEMPOTENCY_KEY_REUSED":

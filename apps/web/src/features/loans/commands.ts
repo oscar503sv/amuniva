@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient } from "@tanstack/react-query";
@@ -76,5 +77,5 @@ export function invalidateLoanFinance(
   queryClient: QueryClient,
   spaceId: string,
 ) {
-  return queryClient.invalidateQueries({ queryKey: ["finance", spaceId] });
+  return invalidateSpaceFinance(queryClient, spaceId);
 }

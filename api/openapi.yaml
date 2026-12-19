@@ -3231,6 +3231,8 @@ paths:
       summary: Editar una meta
       description: >-
         Edita los campos indicados. null permite limpiar la fecha objetivo y la nota. ACTIVE reactiva una meta archivada.
+        featured permite fijar o soltar la meta. Solo puede fijarse una meta activa por espacio.
+        Archivar una meta también la suelta.
       security:
         - sessionCookie: []
       parameters:
@@ -3264,6 +3266,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
@@ -5564,7 +5568,7 @@ components:
     Goal:
       type: object
       additionalProperties: false
-      required: [id, name, currency, target, progress, percentage, achieved, targetDate, note, status, createdAt, updatedAt, archivedAt]
+      required: [id, name, currency, target, progress, percentage, achieved, featured, targetDate, note, status, createdAt, updatedAt, archivedAt]
       properties:
         id:
           type: string
@@ -5594,6 +5598,8 @@ components:
         note:
           type: [string, 'null']
           maxLength: 280
+        featured:
+          type: boolean
         status:
           $ref: '#/components/schemas/GoalStatus'
         createdAt:
@@ -5639,6 +5645,8 @@ components:
         note:
           type: [string, 'null']
           maxLength: 280
+        featured:
+          type: boolean
         status:
           $ref: '#/components/schemas/GoalStatus'
     GoalContributionKind:
@@ -5717,6 +5725,7 @@ components:
         - BUDGET_PERIOD_EXISTS
         - OBLIGATION_STATE_CONFLICT
         - GOAL_STATE_CONFLICT
+        - GOAL_FEATURE_CONFLICT
         - GOAL_PROGRESS_NEGATIVE
         - GOAL_PROGRESS_OVERFLOW
         - PAYLOAD_TOO_LARGE
@@ -5732,7 +5741,7 @@ components:
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:

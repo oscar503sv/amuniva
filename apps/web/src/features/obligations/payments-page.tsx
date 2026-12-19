@@ -34,7 +34,7 @@ import type {
   OccurrenceStatus,
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { PersonalSpace } from "../finance";
+import { PersonalSpace, QueryState } from "../finance";
 import { isLoanAccountType } from "../loans/form";
 import { isReceivableAccountType } from "../receivables/form";
 import { moneyStringToMinor } from "../movement-form/amount";
@@ -802,19 +802,9 @@ export function UpcomingPaymentsOverview({
   });
   const obligations = useObligations(spaceId);
   const reminders = useReminders(spaceId, remindersEnabled);
-  if (occurrences.isError || obligations.isError) return null;
-  if (occurrences.isPending || obligations.isPending) {
-    return (
-      <section className="payments-overview" aria-label={t.paymentsUpcomingTab}>
-        <h2>{t.paymentsUpcomingTab}</h2>
-        <Skeleton />
-      </section>
-    );
-  }
   const items = (
     occurrences.data?.pages.flatMap((page) => page.occurrences) ?? []
   ).slice(0, 3);
-  if (items.length === 0) return null;
   const names = new Map(
     (obligations.data?.pages.flatMap((page) => page.obligations) ?? []).map(
       (obligation) => [obligation.id, obligation.name],
@@ -828,39 +818,50 @@ export function UpcomingPaymentsOverview({
   return (
     <section className="payments-overview">
       <h2>{t.paymentsUpcomingTab}</h2>
-      <ul className="ui-list">
-        {items.map((occurrence) => (
-          <li key={occurrence.id} className="payments-overview__item">
-            <span>
-              <strong>
-                {names.get(occurrence.obligationId) ??
-                  t.paymentsUnknownObligation}
+      <QueryState query={occurrences} />
+      {occurrences.isSuccess && items.length > 0 && (
+        <QueryState query={obligations} />
+      )}
+      {occurrences.isSuccess && items.length === 0 && (
+        <p>{t.paymentsOverviewEmpty}</p>
+      )}
+      {occurrences.isSuccess && obligations.isSuccess && items.length > 0 && (
+        <ul className="ui-list">
+          {items.map((occurrence) => (
+            <li key={occurrence.id} className="payments-overview__item">
+              <span>
+                <strong>
+                  {names.get(occurrence.obligationId) ??
+                    t.paymentsUnknownObligation}
+                </strong>
+                {reminderIds.has(occurrence.id) && (
+                  <span className="reminders-active-tag">
+                    <Icon name="bell" />
+                    {t.remindersActive}
+                  </span>
+                )}
+                <small>
+                  <time dateTime={occurrence.dueDate}>
+                    {formatCivilDate(occurrence.dueDate, locale)}
+                  </time>
+                  {" · "}
+                  {t[STATUS_MESSAGES[occurrence.status]]}
+                </small>
+              </span>
+              <strong className="finance-money">
+                {renderMoney(
+                  moneyStringToMinor(
+                    occurrence.expectedAmount,
+                    occurrence.currency,
+                  ),
+                  locale,
+                  occurrence.currency ?? currency,
+                )}
               </strong>
-              {reminderIds.has(occurrence.id) && (
-                <span className="reminders-active-tag">
-                  <Icon name="bell" />
-                  {t.remindersActive}
-                </span>
-              )}
-              <small>
-                <time dateTime={occurrence.dueDate}>
-                  {formatCivilDate(occurrence.dueDate, locale)}
-                </time>
-              </small>
-            </span>
-            <strong className="finance-money">
-              {renderMoney(
-                moneyStringToMinor(
-                  occurrence.expectedAmount,
-                  occurrence.currency,
-                ),
-                locale,
-                occurrence.currency ?? currency,
-              )}
-            </strong>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      )}
       <Link
         className="budget-link"
         to="/app/payments"

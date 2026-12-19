@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
 import { apiClient, unwrap } from "@amuniva/api-client";
@@ -264,7 +265,7 @@ function AccountDetail({
       ),
     onError: retryWait.block,
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["finance", spaceId] });
+      await invalidateSpaceFinance(client, spaceId);
       setPanel(undefined);
       setSaved("account");
     },

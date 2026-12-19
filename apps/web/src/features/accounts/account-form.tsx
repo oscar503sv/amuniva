@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait } from "../../lib/retry-wait";
@@ -219,7 +220,7 @@ export function AccountForm({
             );
           } catch (error) {
             if (input.correction !== undefined) {
-              void client.invalidateQueries({ queryKey: ["finance", spaceId] });
+              void invalidateSpaceFinance(client, spaceId);
             }
             throw error;
           }
@@ -242,7 +243,7 @@ export function AccountForm({
     },
     onSuccess: async () => {
       attempt.current = undefined;
-      await client.invalidateQueries({ queryKey: ["finance", spaceId] });
+      await invalidateSpaceFinance(client, spaceId);
     },
     onError: (error) => {
       retryWait.block(error);

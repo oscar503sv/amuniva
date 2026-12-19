@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -96,12 +97,12 @@ export function BalanceAdjustmentForm({
       if (error instanceof ApiError && error.status === 409) {
         if (error.code === "IDEMPOTENCY_KEY_REUSED")
           attemptRef.current = undefined;
-        void client.invalidateQueries({ queryKey: ["finance", spaceId] });
+        void invalidateSpaceFinance(client, spaceId);
       }
     },
     onSuccess: async () => {
       attemptRef.current = undefined;
-      await client.invalidateQueries({ queryKey: ["finance", spaceId] });
+      await invalidateSpaceFinance(client, spaceId);
       onSaved();
     },
     onSettled: () => {

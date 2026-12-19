@@ -1,4 +1,5 @@
 import { setTestFetch } from "../movement-form/test-request";
+import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
@@ -446,7 +447,7 @@ it("creates an existing receivable from an opening balance bounded by the origin
 });
 
 it("shows receivable summary, overdue notice, and records a collection with BigInt total", async () => {
-  const { calls } = show({
+  const { calls, router } = show({
     path: `/app/accounts/${receivableId}`,
     write: (call) => {
       if (
@@ -486,6 +487,10 @@ it("shows receivable summary, overdue notice, and records a collection with BigI
     screen.getByText("The expected collection date has passed."),
   ).toBeVisible();
 
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Record collection" }));
   const dialog = within(
     screen.getByRole("dialog", { name: "Record collection" }),
@@ -527,6 +532,7 @@ it("shows receivable summary, overdue notice, and records a collection with BigI
   expect(dialog.getByText("$45.00")).toBeVisible();
   fireEvent.click(dialog.getByRole("button", { name: "Record collection" }));
   expect(await screen.findByText("Collection recorded.")).toBeVisible();
+  await expectInvalidation();
   const collection = calls.find(
     (call) =>
       call.method === "POST" &&

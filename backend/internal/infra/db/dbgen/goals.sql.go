@@ -11,6 +11,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearOtherFeaturedGoal = `-- name: ClearOtherFeaturedGoal :one
+UPDATE amuniva.goals
+SET featured = false, updated_at = now()
+WHERE space_id = $1 AND featured AND public_id <> $2
+RETURNING public_id
+`
+
+type ClearOtherFeaturedGoalParams struct {
+	SpaceID  pgtype.UUID
+	PublicID pgtype.UUID
+}
+
+func (q *Queries) ClearOtherFeaturedGoal(ctx context.Context, arg ClearOtherFeaturedGoalParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, clearOtherFeaturedGoal, arg.SpaceID, arg.PublicID)
+	var public_id pgtype.UUID
+	err := row.Scan(&public_id)
+	return public_id, err
+}
+
 const createGoal = `-- name: CreateGoal :one
 INSERT INTO amuniva.goals (space_id, name, target_minor, target_date, note)
 VALUES ($1, $2, $3, $4, $5)
@@ -179,9 +198,33 @@ func (q *Queries) LockGoal(ctx context.Context, arg LockGoalParams) (int64, erro
 	return id, err
 }
 
+const lockSpaceGoals = `-- name: LockSpaceGoals :many
+SELECT id FROM amuniva.goals WHERE space_id = $1 ORDER BY id FOR UPDATE
+`
+
+func (q *Queries) LockSpaceGoals(ctx context.Context, spaceID pgtype.UUID) ([]int64, error) {
+	rows, err := q.db.Query(ctx, lockSpaceGoals, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readGoals = `-- name: ReadGoals :many
 SELECT g.id, g.public_id, g.name, g.target_minor, g.target_date, g.note, g.status,
-       g.created_at, g.updated_at, g.archived_at,
+       g.created_at, g.updated_at, g.archived_at, g.featured,
        COALESCE(p.progress, 0)::bigint AS progress_minor
 FROM amuniva.goals g
 LEFT JOIN LATERAL (
@@ -212,6 +255,7 @@ type ReadGoalsRow struct {
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
 	ArchivedAt    pgtype.Timestamptz
+	Featured      bool
 	ProgressMinor int64
 }
 
@@ -235,6 +279,7 @@ func (q *Queries) ReadGoals(ctx context.Context, arg ReadGoalsParams) ([]ReadGoa
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ArchivedAt,
+			&i.Featured,
 			&i.ProgressMinor,
 		); err != nil {
 			return nil, err
@@ -250,9 +295,9 @@ func (q *Queries) ReadGoals(ctx context.Context, arg ReadGoalsParams) ([]ReadGoa
 const updateGoal = `-- name: UpdateGoal :exec
 UPDATE amuniva.goals
 SET name = $1, target_minor = $2, target_date = $3,
-    note = $4, status = $5, updated_at = now(),
+    note = $4, status = $5, featured = $6, updated_at = now(),
     archived_at = CASE WHEN $5 = 'ARCHIVED' THEN COALESCE(archived_at, now()) ELSE NULL END
-WHERE space_id = $6 AND public_id = $7
+WHERE space_id = $7 AND public_id = $8
 `
 
 type UpdateGoalParams struct {
@@ -261,6 +306,7 @@ type UpdateGoalParams struct {
 	TargetDate  pgtype.Date
 	Note        pgtype.Text
 	Status      string
+	Featured    bool
 	SpaceID     pgtype.UUID
 	PublicID    pgtype.UUID
 }
@@ -272,6 +318,7 @@ func (q *Queries) UpdateGoal(ctx context.Context, arg UpdateGoalParams) error {
 		arg.TargetDate,
 		arg.Note,
 		arg.Status,
+		arg.Featured,
 		arg.SpaceID,
 		arg.PublicID,
 	)

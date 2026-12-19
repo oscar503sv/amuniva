@@ -416,11 +416,13 @@ Las rutas cuelgan de `/api/v1/spaces/{spaceId}/goals` y requieren sesión y titu
 | --- | --- |
 | `GET /` | Lista `goals`, con filtro `status=ACTIVE` (por defecto) o `ARCHIVED`. |
 | `POST /` | Crea una meta con `name`, `target`, `targetDate?` y `note?`. Devuelve 201 y `Location`. |
-| `GET /{goalId}` | Devuelve el detalle, con progreso real, porcentaje y `achieved`. |
-| `PATCH /{goalId}` | Edita campos o cambia `status`. Acepta `null` para limpiar fecha y nota. Devuelve 200. |
+| `GET /{goalId}` | Devuelve el detalle, con progreso real, porcentaje, `achieved` y `featured`. |
+| `PATCH /{goalId}` | Edita campos, cambia `status` o fija y suelta con `featured: true` o `featured: false`. Acepta `null` para limpiar fecha y nota. Devuelve 200. |
 | `GET /{goalId}/contributions` | Historial con anulados y `nextCursor`. Admite `cursor` y `pageSize` de 1 a 100 (20 por defecto). Orden descendente por fecha e identificador. |
 | `POST /{goalId}/contributions` | Registra `kind` (`CONTRIBUTION` o `WITHDRAWAL`), `amount`, `contributionDate` y `note?`. Devuelve 201. |
 | `POST /{goalId}/contributions/{contributionId}/void` | Anula un registro. Admite cuerpo vacío o `{}`. Devuelve 204 también si ya se anuló y la meta sigue activa. |
+
+Lista y detalle exponen `featured`. Fijar una meta activa suelta la anterior en la misma transacción. Archivar también la suelta. Fijar una meta archivada devuelve 409 `GOAL_STATE_CONFLICT`. Si el índice detecta un choque concurrente, el PATCH devuelve 409 `GOAL_FEATURE_CONFLICT`.
 
 Las altas exigen `Idempotency-Key`. Repetir el comando normalizado devuelve 201 con el mismo identificador y los datos vigentes. Otra carga para la misma operación y clave devuelve 409 `IDEMPOTENCY_KEY_REUSED`. Una meta archivada rechaza altas nuevas y anulaciones con 409 `GOAL_STATE_CONFLICT`. El progreso fuera de rango devuelve 422 `GOAL_PROGRESS_NEGATIVE` o `GOAL_PROGRESS_OVERFLOW`. Los conflictos transitorios devuelven 503 `TRANSIENT_CONFLICT` y `Retry-After: 1`.
 

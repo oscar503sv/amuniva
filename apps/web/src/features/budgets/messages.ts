@@ -10,6 +10,9 @@ const es = {
   budgetSpent: "Gasto del mes",
   budgetLimit: "Tope mensual",
   budgetAvailable: "Disponible",
+  budgetOverviewAvailable: "Disponible del presupuesto",
+  budgetOverviewAvailableHelp:
+    "Es el límite menos el gasto del mes. Los saldos de tus cuentas se muestran arriba.",
   budgetAssigned: "Asignado",
   budgetSetLimit: "Definir tope",
   budgetEditLimit: "Editar tope",
@@ -60,6 +63,9 @@ const en: Record<keyof typeof es, string> = {
   budgetSpent: "Monthly spending",
   budgetLimit: "Monthly limit",
   budgetAvailable: "Available",
+  budgetOverviewAvailable: "Budget available",
+  budgetOverviewAvailableHelp:
+    "This is the limit minus this month’s spending. Your account balances are shown above.",
   budgetAssigned: "Allocated",
   budgetSetLimit: "Set limit",
   budgetEditLimit: "Edit limit",

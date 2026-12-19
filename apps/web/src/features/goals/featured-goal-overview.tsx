@@ -1,0 +1,64 @@
+import { Card } from "@amuniva/ui";
+import { Link } from "@tanstack/react-router";
+import { useI18n } from "../../lib/i18n";
+import { useGoals, type Goal } from "../../lib/queries/goals";
+import { QueryState } from "../finance";
+import { todayInTimeZone } from "../movement-form/date";
+import { GoalProgress } from "./goals-page";
+
+function featuredGoal(goals: Goal[], today: string): Goal | undefined {
+  const active = goals.filter(({ status }) => status === "ACTIVE");
+  const pinned = active.find(({ featured }) => featured);
+  if (pinned) return pinned;
+
+  const dated = active
+    .flatMap((goal) =>
+      !goal.achieved && goal.targetDate
+        ? [{ goal, date: goal.targetDate }]
+        : [],
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return (
+    dated.find(({ date }) => date >= today)?.goal ??
+    dated.at(-1)?.goal ??
+    active.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
+  );
+}
+
+export function FeaturedGoalOverview({
+  spaceId,
+  timeZone,
+}: {
+  spaceId: string;
+  timeZone: string;
+}) {
+  const { t } = useI18n();
+  const query = useGoals(spaceId, "ACTIVE");
+  const goal = query.isSuccess
+    ? featuredGoal(query.data, todayInTimeZone(timeZone))
+    : undefined;
+  return (
+    <Card className="goal-card">
+      <h2>{t.goalFeatured}</h2>
+      <QueryState query={query} />
+      {goal ? (
+        <>
+          <h3>
+            <Link to="/app/goals/$goalId" params={{ goalId: goal.id }}>
+              {goal.name}
+            </Link>
+          </h3>
+          <p>{t.goalDeclaredProgress}</p>
+          <GoalProgress goal={goal} />
+        </>
+      ) : query.isSuccess ? (
+        <>
+          <p>{t.goalEmpty}</p>
+          <Link to="/app/goals" search={{ create: true }}>
+            {t.goalCreateFromOverview}
+          </Link>
+        </>
+      ) : null}
+    </Card>
+  );
+}

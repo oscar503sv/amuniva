@@ -178,6 +178,8 @@ func (h goalHandlers) voidContribution(w http.ResponseWriter, r *http.Request, s
 
 func (h goalHandlers) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, planning.ErrGoalFeatureConflict):
+		httpx.WriteError(w, http.StatusConflict, "GOAL_FEATURE_CONFLICT", "Otra meta se destacó al mismo tiempo.", nil)
 	case errors.Is(err, planning.ErrGoalArchived):
 		httpx.WriteError(w, http.StatusConflict, "GOAL_STATE_CONFLICT", "La meta está archivada.", nil)
 	case errors.Is(err, planning.ErrGoalProgressNegative):

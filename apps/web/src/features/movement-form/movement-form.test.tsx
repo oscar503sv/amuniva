@@ -1,4 +1,5 @@
 import { setTestFetch } from "./test-request";
+import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
   act,
@@ -320,10 +321,14 @@ afterEach(() => {
 
 describe("movement payload construction", () => {
   it("builds an EXPENSE payload with category, comma amount, and description", async () => {
-    const { calls } = renderAt(
+    const { calls, router } = renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
     );
     const accountSelect = await waitForForm();
+    const expectInvalidation = watchDashboardInvalidation(
+      router.options.context.queryClient,
+      SPACE_ID,
+    );
     expect(accountSelect).toHaveValue(ACC_BANK);
 
     const categorySelect = screen.getByLabelText("Category");
@@ -349,6 +354,7 @@ describe("movement payload construction", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
 
     expect(await screen.findByText("Movement saved.")).toBeVisible();
+    await expectInvalidation();
     const posts = postCalls(calls);
     expect(posts).toHaveLength(1);
     expect(posts[0]!.path).toBe(`/api/v1/spaces/${SPACE_ID}/transactions`);
@@ -401,10 +407,14 @@ describe("movement payload construction", () => {
   });
 
   it("builds a TRANSFER payload and excludes the source from destinations", async () => {
-    const { calls } = renderAt(
+    const { calls, router } = renderAt(
       `/app/movements/new?type=TRANSFER&accountId=${ACC_WALLET}`,
     );
     const source = await waitForForm("From account");
+    const expectInvalidation = watchDashboardInvalidation(
+      router.options.context.queryClient,
+      SPACE_ID,
+    );
     expect(
       within(source).queryByRole("option", { name: /Visa/ }),
     ).not.toBeInTheDocument();
@@ -425,6 +435,7 @@ describe("movement payload construction", () => {
     await fillAmountAndSubmit("10.25");
 
     expect(await screen.findByText("Movement saved.")).toBeVisible();
+    await expectInvalidation();
     const posts = postCalls(calls);
     expect(JSON.parse(posts[0]!.body)).toEqual({
       type: "TRANSFER",
@@ -436,10 +447,14 @@ describe("movement payload construction", () => {
   });
 
   it("builds a CARD_PAYMENT payload and only offers credit cards", async () => {
-    const { calls } = renderAt(
+    const { calls, router } = renderAt(
       `/app/movements/new?type=CARD_PAYMENT&accountId=${ACC_BANK}`,
     );
     const source = await waitForForm("From account");
+    const expectInvalidation = watchDashboardInvalidation(
+      router.options.context.queryClient,
+      SPACE_ID,
+    );
     expect(
       within(source).queryByRole("option", { name: /Loan/ }),
     ).not.toBeInTheDocument();
@@ -463,6 +478,7 @@ describe("movement payload construction", () => {
     await fillAmountAndSubmit("50");
 
     expect(await screen.findByText("Movement saved.")).toBeVisible();
+    await expectInvalidation();
     const posts = postCalls(calls);
     expect(JSON.parse(posts[0]!.body)).toEqual({
       type: "CARD_PAYMENT",

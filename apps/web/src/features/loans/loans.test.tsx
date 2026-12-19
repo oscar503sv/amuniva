@@ -1,4 +1,5 @@
 import { setTestFetch } from "../movement-form/test-request";
+import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
@@ -555,7 +556,7 @@ it("creates a LOAN account, validates future disbursement dates, and retries the
 });
 
 it("shows loan progress and schedule lazily, and records a payment prefilled from the suggestion", async () => {
-  const { calls } = show({
+  const { calls, router } = show({
     path: `/app/accounts/${loanId}`,
     write: (call) => {
       if (
@@ -603,6 +604,10 @@ it("shows loan progress and schedule lazily, and records a payment prefilled fro
   );
   expect(await screen.findByText("$725.00")).toBeVisible();
 
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
   const dialog = within(
     screen.getByRole("dialog", { name: "Record loan payment" }),
@@ -656,6 +661,7 @@ it("shows loan progress and schedule lazily, and records a payment prefilled fro
   });
   fireEvent.click(dialog.getByRole("button", { name: "Record payment" }));
   expect(await screen.findByText("Loan payment recorded.")).toBeVisible();
+  await expectInvalidation();
   const payment = calls.find(
     (call) =>
       call.method === "POST" &&

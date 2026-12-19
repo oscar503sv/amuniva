@@ -127,6 +127,7 @@ type AmunivaGoal struct {
 	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
 	ArchivedAt   pgtype.Timestamptz
+	Featured     bool
 }
 
 type AmunivaGoalContribution struct {
