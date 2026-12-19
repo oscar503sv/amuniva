@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -575,4 +576,155 @@ func TestEmailVerificationSkipsLockedAccount(t *testing.T) {
 	if count(outboxCount) != outboxBefore || count(issuedCount) != issuedBefore || count(eventCount) != eventsBefore {
 		t.Fatal("locked account enqueued verification or created tokens")
 	}
+}
+
+func TestPasswordResetAccountLimit(t *testing.T) {
+	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
+	owner := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
+	ctx := t.Context()
+	const origin = "https://amuniva.example.test"
+	handler := newServer(config.API{
+		AllowedOrigin: origin, MaxBodyBytes: 1 << 20,
+		RegisterMinDuration: 50 * time.Millisecond, PasswordResetGlobalLimit: 100,
+	}, slog.New(slog.DiscardHandler), runtime).Handler
+	service := identity.New(runtime, 0)
+
+	newEmail := func() string {
+		var suffix [12]byte
+		rand.Read(suffix[:])
+		return fmt.Sprintf("reset-limit-%x@example.test", suffix)
+	}
+	register := func() (string, string) {
+		t.Helper()
+		email := newEmail()
+		if err := service.Register(ctx, email, "fixture-long-password"); err != nil {
+			t.Fatal(err)
+		}
+		var id string
+		if err := owner.QueryRow(ctx, `SELECT id::text FROM amuniva.users WHERE email=$1`, email).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return email, id
+	}
+	request := func(email string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/password-reset/request",
+			strings.NewReader(fmt.Sprintf(`{"email":%q}`, email)))
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	assertAccepted := func(w *httptest.ResponseRecorder) {
+		t.Helper()
+		if w.Code != http.StatusAccepted || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("expected empty 202 with no-store, got status %d, body length %d and cache control %q",
+				w.Code, w.Body.Len(), w.Header().Get("Cache-Control"))
+		}
+	}
+	countEvents := func(id *string) (int, int) {
+		t.Helper()
+		var outbox, audit int
+		err := owner.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM amuniva.outbox_events
+			 WHERE event_type='identity.password_reset.requested'
+			   AND ($1::uuid IS NULL OR aggregate_public_id=$1)),
+			(SELECT count(*) FROM amuniva.auth_events
+			 WHERE event_type='PASSWORD_RESET_REQUESTED'
+			   AND ($1::uuid IS NULL OR user_id=$1))`, id).Scan(&outbox, &audit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return outbox, audit
+	}
+	assertEvents := func(id string, want int) {
+		t.Helper()
+		if outbox, audit := countEvents(&id); outbox != want || audit != want {
+			t.Fatalf("outbox and auth events = %d, %d, want %d each", outbox, audit, want)
+		}
+	}
+	ageEvents := func(id, age string) {
+		t.Helper()
+		// Replace fixture rows because the outbox protects created_at from updates.
+		_, err := owner.Exec(ctx, `WITH aged AS (
+			DELETE FROM amuniva.outbox_events
+			WHERE aggregate_public_id=$1 AND event_type='identity.password_reset.requested'
+			RETURNING event_type, aggregate_type, aggregate_public_id, payload, created_at
+		)
+		INSERT INTO amuniva.outbox_events(event_type, aggregate_type, aggregate_public_id, payload, created_at)
+		SELECT event_type, aggregate_type, aggregate_public_id, payload, created_at - $2::interval FROM aged`, id, age)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	email, id := register()
+	assertAccepted(request(email))
+	assertEvents(id, 1)
+	assertAccepted(request(email))
+	assertEvents(id, 1)
+
+	for want := 2; want <= 3; want++ {
+		ageEvents(id, "61 seconds")
+		assertAccepted(request(email))
+		assertEvents(id, want)
+	}
+	ageEvents(id, "61 seconds")
+	assertAccepted(request(email))
+	assertEvents(id, 3)
+
+	otherEmail, otherID := register()
+	assertAccepted(request(otherEmail))
+	assertEvents(otherID, 1)
+	ageEvents(id, "1 hour")
+	assertAccepted(request(email))
+	assertEvents(id, 4)
+
+	suspendedEmail, suspendedID := register()
+	if _, err := owner.Exec(ctx, `UPDATE amuniva.users SET status='SUSPENDED' WHERE id=$1`, suspendedID); err != nil {
+		t.Fatal(err)
+	}
+	assertAccepted(request(suspendedEmail))
+	assertEvents(suspendedID, 0)
+
+	outboxBefore, auditBefore := countEvents(nil)
+	assertAccepted(request(newEmail()))
+	if outbox, audit := countEvents(nil); outbox != outboxBefore || audit != auditBefore {
+		t.Fatal("unknown account created password reset events")
+	}
+
+	lockedEmail, lockedID := register()
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT id FROM amuniva.users WHERE id=$1 FOR NO KEY UPDATE`, lockedID); err != nil {
+		t.Fatal(err)
+	}
+	assertAccepted(request(lockedEmail))
+	assertEvents(lockedID, 0)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	const callers = 8
+	var responses [callers]*httptest.ResponseRecorder
+	start := make(chan struct{})
+	var ready, done sync.WaitGroup
+	ready.Add(callers)
+	for i := range responses {
+		done.Go(func() {
+			ready.Done()
+			<-start
+			responses[i] = request(lockedEmail)
+		})
+	}
+	ready.Wait()
+	close(start)
+	done.Wait()
+	for _, response := range responses {
+		assertAccepted(response)
+	}
+	assertEvents(lockedID, 1)
 }

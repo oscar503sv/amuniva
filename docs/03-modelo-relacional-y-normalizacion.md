@@ -388,3 +388,7 @@ La fachada provisiona `BALANCE_ADJUSTMENT` como cuenta interna `EQUITY` por espa
 ## Migración 00033 — Materialización programada de vencimientos (AMUNI-146)
 
 Las dos funciones de ADR-045 son `SECURITY DEFINER` con `search_path` fijo y `EXECUTE` para `app_worker`. La selección devuelve identificadores de espacio y datos del calendario. La escritura solo opera sobre una obligación activa del espacio indicado y copia su moneda e importe esperado. Los grants de tablas se conservan. El Down elimina las funciones y conserva los vencimientos y sus marcadores.
+
+## Migración 00034 — Límite de recuperación por cuenta (AMUNI-147)
+
+El 2026-12-19 se añade un índice parcial del outbox por cuenta y fecha para consultar las solicitudes de recuperación de la última hora. La consulta reutiliza los permisos de lectura por columna de la migración 00020. El Down elimina únicamente el índice y conserva los eventos.

@@ -12,11 +12,12 @@ import (
 )
 
 const (
-	verifyRequested       = "identity.email_verification.requested"
-	resetRequested        = "identity.password_reset.requested"
-	verifyPurpose         = "EMAIL_VERIFY"
-	resetPurpose          = "PASSWORD_RESET"
-	verificationHourlyMax = 3
+	verifyRequested              = "identity.email_verification.requested"
+	resetRequested               = "identity.password_reset.requested"
+	verifyPurpose                = "EMAIL_VERIFY"
+	resetPurpose                 = "PASSWORD_RESET"
+	emailRequestHourlyMax        = 3
+	passwordResetCooldownSeconds = 60
 )
 
 var ErrInvalidToken = errors.New("invalid user token")
@@ -36,7 +37,7 @@ func (tx Tx) enqueueVerification(ctx context.Context, id pgtype.UUID) error {
 	if err != nil {
 		return err
 	}
-	if state.CoolingDown || state.RecentCount >= verificationHourlyMax {
+	if state.CoolingDown || state.RecentCount >= emailRequestHourlyMax {
 		return nil
 	}
 	if err := tx.enqueueEmail(ctx, id, verifyRequested); err != nil {
@@ -90,19 +91,32 @@ func RequestVerificationByEmail(ctx context.Context, db DB, email string) error 
 }
 
 func RequestPasswordReset(ctx context.Context, db DB, email string) error {
-	return InTx(ctx, db, func(tx Tx) error {
-		id, err := tx.queries.FindActiveResetAccount(ctx, email)
+	err := InTx(ctx, db, func(tx Tx) error {
+		id, err := tx.queries.LockActiveResetAccountByEmail(ctx, email)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
+		state, err := tx.queries.PasswordResetRequestState(ctx, dbgen.PasswordResetRequestStateParams{
+			UserID: id, CooldownSeconds: passwordResetCooldownSeconds,
+		})
+		if err != nil {
+			return err
+		}
+		if state.CoolingDown || state.RecentCount >= emailRequestHourlyMax {
+			return nil
+		}
 		if err := tx.enqueueEmail(ctx, id, resetRequested); err != nil {
 			return err
 		}
 		return tx.Event(ctx, id, "PASSWORD_RESET_REQUESTED")
 	})
+	if lockUnavailable(err) {
+		return nil
+	}
+	return err
 }
 
 // Lock the account before updating the token. This is the same lock order as

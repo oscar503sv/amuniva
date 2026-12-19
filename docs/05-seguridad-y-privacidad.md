@@ -97,7 +97,10 @@ que obtiene el bloqueo puede encolar el evento y conservar el invariante del
 enfriamiento.
 
 La solicitud de recuperación comparte el tiempo mínimo configurado de registro
-y devuelve la misma respuesta vacía para cuentas activas, inactivas y desconocidas.
+y devuelve el mismo 202 vacío para cuentas activas, limitadas, bloqueadas,
+inactivas y desconocidas. Por cuenta, solo encola tras 60 segundos desde la
+última solicitud encolada y admite hasta tres en una hora móvil. Aplica el mismo
+bloqueo sin espera y tratamiento de `55P03` que la verificación.
 Cada ruta aplica 20 solicitudes por IP en 15 minutos. El reenvío añade la misma
 cuota por sesión y las solicitudes de recuperación y verificación tienen además
 una cuota global por instancia. El consumo atómico coincide con el hash y el
