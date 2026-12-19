@@ -79,6 +79,7 @@ function obligation(
     expectedAmount,
     categoryId: food,
     suggestedAccountId: wallet,
+    loanAccountId: null,
     recurrence: { frequency: "MONTHLY", interval: 1, dayOfMonth: 17 },
     startDate: "2026-01-01",
     endDate: null,
@@ -163,6 +164,7 @@ function movement(
     reversedBy: null,
     obligationPayment: null,
     adjustment: null,
+    loanPayment: null,
     createdAt: "2026-12-15T12:00:00Z",
     ...overrides,
   };
@@ -340,6 +342,7 @@ function show(
         expectedAmount: body.expectedAmount,
         categoryId: body.categoryId ?? null,
         suggestedAccountId: body.suggestedAccountId ?? null,
+        loanAccountId: body.loanAccountId ?? null,
         recurrence: body.recurrence,
         startDate: body.startDate,
         endDate: body.endDate ?? null,

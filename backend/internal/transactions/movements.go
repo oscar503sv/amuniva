@@ -46,11 +46,19 @@ type Movement struct {
 	ReversedBy        *string            `json:"reversedBy"`
 	ObligationPayment *ObligationPayment `json:"obligationPayment"`
 	Adjustment        *Adjustment        `json:"adjustment"`
+	LoanPayment       *LoanPayment       `json:"loanPayment"`
 	CreatedAt         time.Time          `json:"createdAt"`
 }
 
 type Adjustment struct {
 	Direction string `json:"direction"`
+}
+
+type LoanPayment struct {
+	Principal  string  `json:"principal"`
+	Interest   string  `json:"interest"`
+	Fees       string  `json:"fees"`
+	CategoryID *string `json:"categoryId"`
 }
 
 type ObligationPayment struct {
@@ -68,6 +76,8 @@ const (
 	MovementTransfer          MovementKind = "TRANSFER"
 	MovementCardPayment       MovementKind = "CARD_PAYMENT"
 	MovementBalanceAdjustment MovementKind = "ADJUSTMENT"
+	MovementLoanPayment       MovementKind = "LOAN_PAYMENT"
+	MovementLoanDisbursement  MovementKind = "LOAN_DISBURSEMENT"
 )
 
 func (kind MovementKind) Valid() bool {
@@ -139,13 +149,23 @@ func movement(row repository.MovementRow) Movement {
 	if row.AdjustmentDirection != "" {
 		adjustment = &Adjustment{Direction: row.AdjustmentDirection}
 	}
+	var loanPayment *LoanPayment
+	if row.LoanPrincipalMinor.Valid && row.LoanInterestMinor.Valid && row.LoanFeesMinor.Valid {
+		exponent := int(row.MinorUnits)
+		loanPayment = &LoanPayment{
+			Principal:  money.Format(row.LoanPrincipalMinor.Int64, exponent),
+			Interest:   money.Format(row.LoanInterestMinor.Int64, exponent),
+			Fees:       money.Format(row.LoanFeesMinor.Int64, exponent),
+			CategoryID: optionalID(row.LoanCategoryPublicID),
+		}
+	}
 	return Movement{
 		ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
 		CounterAccountID: optionalID(row.OtherAccountID), CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
 		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
 		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
 		ReversedBy: optionalID(row.ReversedByPublicID), ObligationPayment: obligationPayment, Adjustment: adjustment,
-		CreatedAt: row.CreatedAt.Time.UTC(),
+		LoanPayment: loanPayment, CreatedAt: row.CreatedAt.Time.UTC(),
 	}
 }
 
@@ -327,13 +347,14 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 			}
 			return writeCommand{canonical: id.String(), run: func() (pgtype.UUID, error) {
 				kind := MovementKind(original.Kind)
-				if !kind.Valid() && kind != MovementBalanceAdjustment {
+				if !kind.Valid() && kind != MovementBalanceAdjustment &&
+					kind != MovementLoanPayment && kind != MovementLoanDisbursement {
 					return pgtype.UUID{}, ErrNotReversible
 				}
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
 				}
-				if kind == MovementExpense || kind == MovementCardPayment {
+				if kind == MovementExpense || kind == MovementCardPayment || kind == MovementLoanPayment {
 					// Metadata and posting acquire accounts before locking the movement.
 					if _, err := repository.LockAccountPair(ctx, tx, space, original.PrimaryAccountID, original.OtherAccountID); err != nil {
 						return pgtype.UUID{}, err
@@ -353,6 +374,10 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 						return pgtype.UUID{}, ErrAdjustmentAccountArchived
 					}
 					return movementID, err
+				}
+				if kind == MovementLoanPayment || kind == MovementLoanDisbursement {
+					movementID, err := repository.ReverseMovement(ctx, tx, space, id, pgtype.Date{Time: day, Valid: true})
+					return movementID, mapLoanMovementError(err)
 				}
 				// Reversal requires the original account to stay active and to
 				// match the original movement kind: assets for income, assets or
@@ -470,6 +495,8 @@ func mapPostingError(err error) error {
 			return ErrAlreadyReversed
 		case "AM114":
 			return ValidationError("categoryId")
+		case "40P01", "40001", "55P03":
+			return posting.ErrTransientConflict
 		}
 	}
 	return posting.MapError(err)

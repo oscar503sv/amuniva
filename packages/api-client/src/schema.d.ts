@@ -575,6 +575,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar los detalles y el resumen de un préstamo
+         * @description Solo para cuentas `LOAN` o `INFORMAL_DEBT` del espacio personal. Una
+         *     cuenta ajena, inexistente, de otro tipo o un identificador malformado
+         *     devuelve 404 `NOT_FOUND`. Incluye saldo pendiente del libro mayor,
+         *     porcentaje pagado acotado a 0–100, totales pagados de capital, interés y
+         *     cargos (pagos no revertidos), cuotas restantes estimadas, próxima fecha
+         *     de pago y cuota sugerida.
+         */
+        get: operations["getLoan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Editar los metadatos de un préstamo
+         * @description Al menos un campo; los omitidos conservan su valor. Solo aplica a
+         *     cuentas `LOAN` o `INFORMAL_DEBT`. En un `LOAN` los campos requeridos
+         *     (`annualRate`, `termMonths`, `paymentDay`, `startDate`) no pueden
+         *     quedar en `null`; en `INFORMAL_DEBT` los opcionales admiten `null`.
+         *     Un cambio efectivo registra `LOAN_DETAILS_UPDATED` sin valores; una
+         *     repetición idéntica devuelve el estado actual sin auditar de nuevo.
+         */
+        patch: operations["updateLoan"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan/suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Sugerir el desglose de la próxima cuota
+         * @description Calcula interés con redondeo half-up sobre el saldo pendiente, cuota
+         *     configurada o fórmula francesa con las cuotas restantes según
+         *     `startDate` y `termMonths` (mínimo 1), y capital acotado al saldo
+         *     pendiente sin valores negativos. Los cargos sugeridos son cero.
+         */
+        get: operations["getLoanSuggestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar la tabla de amortización informativa
+         * @description Genera hasta 600 filas desde el saldo pendiente actual sin escribir en
+         *     el libro mayor.
+         */
+        get: operations["getLoanSchedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar un pago de préstamo
+         * @description Contabiliza un `LOAN_PAYMENT` compuesto: debita el pasivo por capital,
+         *     debita la cuenta de sistema `EXPENSE` por interés y cargos, y acredita
+         *     la cuenta pagadora activa por el total. Omite las piernas en cero.
+         *     Exige `Idempotency-Key`; repetir la misma solicitud normalizada
+         *     devuelve el 201 original y otra solicitud con la misma clave devuelve
+         *     409 `IDEMPOTENCY_KEY_REUSED`. Un conflicto transitorio de concurrencia
+         *     devuelve 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`. La cuenta
+         *     pagadora, el préstamo o la categoría de otro espacio devuelven 404.
+         */
+        post: operations["recordLoanPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan/disbursements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar un desembolso de préstamo
+         * @description Contabiliza un `LOAN_DISBURSEMENT`: debita la cuenta activa que recibe
+         *     y acredita el pasivo del préstamo. No es ingreso ni afecta
+         *     presupuestos. Exige `Idempotency-Key`; un conflicto transitorio de
+         *     concurrencia devuelve 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`.
+         */
+        post: operations["recordLoanDisbursement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/transactions": {
         parameters: {
             query?: never;
@@ -924,6 +1077,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/loan-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                occurrenceId: components["parameters"]["OccurrenceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pagar un vencimiento con el préstamo de la obligación
+         * @description Contabiliza un `LOAN_PAYMENT` contra el préstamo configurado en la
+         *     obligación (`loanAccountId`) y marca el vencimiento pagado en la misma
+         *     transacción e idempotencia. Si la obligación no tiene préstamo asociado
+         *     devuelve 400 `VALIDATION_FAILED`. Exige `Idempotency-Key`; un
+         *     conflicto transitorio devuelve 503 `TRANSIENT_CONFLICT` con
+         *     `Retry-After: 1`. Revertir el pago reabre el vencimiento.
+         */
+        post: operations["payObligationOccurrenceLoan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip": {
         parameters: {
             query?: never;
@@ -1047,6 +1229,8 @@ export interface components {
             expectedAmount: components["schemas"]["MoneyInputPositive"];
             categoryId?: components["schemas"]["Uuid"] | null;
             suggestedAccountId?: components["schemas"]["Uuid"] | null;
+            /** @description Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio. */
+            loanAccountId?: components["schemas"]["Uuid"] | null;
             recurrence: components["schemas"]["ObligationRecurrence"];
             startDate: components["schemas"]["DateOnly"];
             endDate?: components["schemas"]["DateOnly"] | null;
@@ -1063,6 +1247,8 @@ export interface components {
             expectedAmount?: components["schemas"]["MoneyInputPositive"];
             categoryId?: components["schemas"]["Uuid"] | null;
             suggestedAccountId?: components["schemas"]["Uuid"] | null;
+            /** @description Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio. */
+            loanAccountId?: components["schemas"]["Uuid"] | null;
             recurrence?: components["schemas"]["ObligationRecurrence"];
             startDate?: components["schemas"]["DateOnly"];
             endDate?: components["schemas"]["DateOnly"] | null;
@@ -1076,6 +1262,7 @@ export interface components {
             expectedAmount: components["schemas"]["Money"];
             categoryId: components["schemas"]["Uuid"] | null;
             suggestedAccountId: components["schemas"]["Uuid"] | null;
+            loanAccountId: components["schemas"]["Uuid"] | null;
             recurrence: components["schemas"]["ObligationRecurrence"];
             startDate: components["schemas"]["DateOnly"];
             endDate: components["schemas"]["DateOnly"] | null;
@@ -1374,7 +1561,7 @@ export interface components {
             id: components["schemas"]["Uuid"];
             name: string;
             /** @enum {string} */
-            type: "CASH" | "BANK" | "OTHER_ASSET" | "CREDIT_CARD" | "OTHER_LIABILITY";
+            type: "CASH" | "BANK" | "OTHER_ASSET" | "CREDIT_CARD" | "OTHER_LIABILITY" | "LOAN" | "INFORMAL_DEBT";
             /** @enum {string} */
             class: "ASSET" | "LIABILITY";
             /** @enum {string} */
@@ -1391,18 +1578,122 @@ export interface components {
         AccountList: {
             accounts: components["schemas"]["Account"][];
         };
+        /** @description Tasa anual porcentual con hasta 4 decimales, entre 0 y 999.9999. */
+        LoanRate: string;
+        /**
+         * @description Exclusivo de cuentas `LOAN` e `INFORMAL_DEBT`. Para `LOAN` son
+         *     obligatorios `annualRate`, `termMonths`, `paymentDay` y `startDate`;
+         *     para `INFORMAL_DEBT` solo `creditor` y `originalAmount`.
+         */
+        LoanInput: {
+            /** @description Acreedor normalizado a NFC y recortado, 1 a 120 caracteres gráficos Unicode. */
+            creditor: string;
+            originalAmount: components["schemas"]["MoneyInputPositive"];
+            annualRate?: components["schemas"]["LoanRate"];
+            termMonths?: number;
+            installment?: components["schemas"]["MoneyInputPositive"];
+            /** @description Si el mes no tiene ese día, se usa el último día del mes. */
+            paymentDay?: number;
+            startDate?: components["schemas"]["DateOnly"];
+            /** @description Cuenta activa que recibe el desembolso; si se envía, `openingBalance` debe ser cero y se contabiliza un `LOAN_DISBURSEMENT` por `originalAmount`. */
+            disbursementAccountId?: components["schemas"]["Uuid"];
+        };
         CreateAccountRequest: {
             /** @description Normalizado a NFC y recortado; 1 a 60 caracteres gráficos Unicode. */
             name: string;
             /** @enum {string} */
-            type: "CASH" | "BANK" | "OTHER_ASSET" | "CREDIT_CARD" | "OTHER_LIABILITY";
+            type: "CASH" | "BANK" | "OTHER_ASSET" | "CREDIT_CARD" | "OTHER_LIABILITY" | "LOAN" | "INFORMAL_DEBT";
             openingBalance: components["schemas"]["MoneyInputNonNegative"];
             /** @default true */
             includeInOverview: boolean;
             creditCard?: components["schemas"]["CreditCardInput"];
+            loan?: components["schemas"]["LoanInput"];
         };
         CorrectOpeningBalanceRequest: {
             openingBalance: components["schemas"]["MoneyInputNonNegative"];
+        };
+        /**
+         * @description Al menos un campo; los omitidos conservan su valor. En un `LOAN` los
+         *     campos requeridos no pueden quedar en `null`; en `INFORMAL_DEBT` los
+         *     opcionales admiten `null`. `creditor` y `originalAmount` nunca admiten
+         *     `null`.
+         */
+        PatchLoanRequest: {
+            creditor?: string;
+            originalAmount?: components["schemas"]["MoneyInputPositive"];
+            annualRate?: components["schemas"]["LoanRate"] | null;
+            termMonths?: number | null;
+            installment?: components["schemas"]["MoneyInputPositive"] | null;
+            paymentDay?: number | null;
+            startDate?: components["schemas"]["DateOnly"] | null;
+        };
+        Loan: {
+            accountId: components["schemas"]["Uuid"];
+            name: string;
+            /** @enum {string} */
+            type: "LOAN" | "INFORMAL_DEBT";
+            currency: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "ARCHIVED";
+            creditor: string;
+            originalAmount: components["schemas"]["Money"];
+            annualRate: components["schemas"]["LoanRate"] | null;
+            termMonths: number | null;
+            installment: components["schemas"]["Money"] | null;
+            paymentDay: number | null;
+            startDate: components["schemas"]["DateOnly"] | null;
+            /** @description Saldo pendiente del libro mayor; un valor negativo expresa saldo a favor. */
+            pendingBalance: components["schemas"]["Money"];
+            /** @description Porcentaje pagado (original − pendiente)/original con dos decimales, acotado a 0.00–100.00. */
+            paidPercentage: string;
+            principalPaid: components["schemas"]["Money"];
+            interestPaid: components["schemas"]["Money"];
+            feesPaid: components["schemas"]["Money"];
+            remainingInstallments: number;
+            nextPaymentDate: components["schemas"]["DateOnly"] | null;
+            suggestedInstallment: components["schemas"]["Money"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        LoanSuggestion: {
+            principal: components["schemas"]["Money"];
+            interest: components["schemas"]["Money"];
+            fees: components["schemas"]["Money"];
+            total: components["schemas"]["Money"];
+        };
+        LoanScheduleRow: {
+            number: number;
+            date: components["schemas"]["DateOnly"] | null;
+            payment: components["schemas"]["Money"];
+            principal: components["schemas"]["Money"];
+            interest: components["schemas"]["Money"];
+            fees: components["schemas"]["Money"];
+            remainingBalance: components["schemas"]["Money"];
+        };
+        LoanSchedule: {
+            rows: components["schemas"]["LoanScheduleRow"][];
+        };
+        LoanPaymentRequest: {
+            /** @description Cuenta activa de clase `ASSET` que paga el movimiento. */
+            accountId: components["schemas"]["Uuid"];
+            principal: components["schemas"]["MoneyInputNonNegative"];
+            interest: components["schemas"]["MoneyInputNonNegative"];
+            fees: components["schemas"]["MoneyInputNonNegative"];
+            /** @description Categoría `EXPENSE` activa del espacio para interés y cargos. */
+            categoryId?: components["schemas"]["Uuid"] | null;
+            /** @description Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy. */
+            effectiveDate?: components["schemas"]["DateOnly"];
+            /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. */
+            description?: string;
+        };
+        LoanDisbursementRequest: {
+            /** @description Cuenta activa de clase `ASSET` que recibe el desembolso. */
+            accountId: components["schemas"]["Uuid"];
+            amount: components["schemas"]["MoneyInputPositive"];
+            /** @description Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy. */
+            effectiveDate?: components["schemas"]["DateOnly"];
+            /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. */
+            description?: string;
         };
         BalanceAdjustmentRequest: {
             /** @description Saldo real como decimal firmado, en el rango int64 al convertirlo a unidades menores. */
@@ -1439,10 +1730,16 @@ export interface components {
             obligationName: string;
             dueDate: components["schemas"]["DateOnly"];
         };
+        LoanPayment: {
+            principal: components["schemas"]["Money"];
+            interest: components["schemas"]["Money"];
+            fees: components["schemas"]["Money"];
+            categoryId: components["schemas"]["Uuid"] | null;
+        };
         Movement: {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
-            type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "ADJUSTMENT" | "REVERSAL";
+            type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "ADJUSTMENT" | "LOAN_PAYMENT" | "LOAN_DISBURSEMENT" | "REVERSAL";
             accountId: components["schemas"]["Uuid"];
             counterAccountId: components["schemas"]["Uuid"] | null;
             categoryId: components["schemas"]["Uuid"] | null;
@@ -1459,6 +1756,8 @@ export interface components {
                 /** @enum {string} */
                 direction: "INCREASE" | "DECREASE";
             } | null;
+            /** @description Desglose de capital, interés y cargos de un pago de préstamo o de su reversión. */
+            loanPayment: components["schemas"]["LoanPayment"] | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -1640,6 +1939,18 @@ export interface components {
         /** @description `AUTH_UNAVAILABLE` si falla la sesión o autorización, o `NOT_READY` si PostgreSQL no responde. */
         ServiceUnavailable: {
             headers: {
+                "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description `TRANSIENT_CONFLICT` si PostgreSQL aborta por un conflicto transitorio de concurrencia; reintentar con `Retry-After`. */
+        TransientConflict: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -2904,6 +3215,317 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    getLoan: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detalles y resumen del préstamo. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateLoan: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan claves desconocidas o duplicadas. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchLoanRequest"];
+            };
+        };
+        responses: {
+            /** @description Préstamo actualizado. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getLoanSuggestion: {
+        parameters: {
+            query?: {
+                /** @description Fecha civil de referencia; si se omite usa hoy en la zona del perfil. */
+                date?: components["schemas"]["DateOnly"];
+            };
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Desglose sugerido de la próxima cuota. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSuggestion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getLoanSchedule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tabla de amortización informativa. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoanSchedule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    recordLoanPayment: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Pago de préstamo contabilizado. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Movement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
+        };
+    };
+    recordLoanDisbursement: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanDisbursementRequest"];
+            };
+        };
+        responses: {
+            /** @description Desembolso contabilizado. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Movement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
+        };
+    };
     listTransactions: {
         parameters: {
             query?: {
@@ -3924,6 +4546,68 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    payObligationOccurrenceLoan: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                occurrenceId: components["parameters"]["OccurrenceId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoanPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Pago contabilizado y vencimiento pagado. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
         };
     };
     skipObligationOccurrence: {

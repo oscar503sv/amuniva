@@ -24,6 +24,10 @@ type accountService interface {
 	Update(context.Context, spaces.AuthorizedSpace, pgtype.UUID, ledger.AccountPatch) (ledger.Account, error)
 	CorrectOpeningBalance(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, string) (ledger.Account, error)
 	SetArchived(context.Context, spaces.AuthorizedSpace, pgtype.UUID, bool) (ledger.Account, error)
+	GetLoan(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (ledger.Loan, error)
+	UpdateLoan(context.Context, spaces.AuthorizedSpace, pgtype.UUID, ledger.LoanPatch) (ledger.Loan, error)
+	LoanSuggestion(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string) (ledger.LoanSuggestion, error)
+	LoanSchedule(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (ledger.LoanSchedule, error)
 }
 
 const accountsPath = "/api/v1/spaces/{spaceId}/accounts"
@@ -128,6 +132,7 @@ func Register(mux httpx.Router, service accountService, authorizer spaceshttp.Au
 	}), true, ledgerGuard))
 	mux.Handle("POST "+accountPath+"/archive", wrap(statusHandler(true), true, generalGuard))
 	mux.Handle("POST "+accountPath+"/reactivate", wrap(statusHandler(false), true, generalGuard))
+	registerLoanRoutes(mux, service, wrap, accountPath, ledgerGuard, logger)
 
 	mux.Handle("POST "+accountsPath, wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		keys := r.Header.Values("Idempotency-Key")
@@ -178,6 +183,9 @@ func writeError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter,
 		httpx.WriteError(w, http.StatusConflict, "OPENING_BALANCE_NOT_EDITABLE", "El saldo inicial no admite esta corrección.", nil)
 	case errors.Is(err, ledger.ErrIdempotencyConflict):
 		httpx.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "La clave ya se usó con otra solicitud.", nil)
+	case errors.Is(err, ledger.ErrTransientConflict):
+		w.Header().Set("Retry-After", "1")
+		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
 	case errors.Is(err, ledger.ErrInsufficientCash):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
 	case errors.As(err, &invalid):

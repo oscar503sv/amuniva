@@ -1131,6 +1131,319 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/loan:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [Cuentas]
+      operationId: getLoan
+      summary: Consultar los detalles y el resumen de un préstamo
+      description: |
+        Solo para cuentas `LOAN` o `INFORMAL_DEBT` del espacio personal. Una
+        cuenta ajena, inexistente, de otro tipo o un identificador malformado
+        devuelve 404 `NOT_FOUND`. Incluye saldo pendiente del libro mayor,
+        porcentaje pagado acotado a 0–100, totales pagados de capital, interés y
+        cargos (pagos no revertidos), cuotas restantes estimadas, próxima fecha
+        de pago y cuota sugerida.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Detalles y resumen del préstamo.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Cuentas]
+      operationId: updateLoan
+      summary: Editar los metadatos de un préstamo
+      description: |
+        Al menos un campo; los omitidos conservan su valor. Solo aplica a
+        cuentas `LOAN` o `INFORMAL_DEBT`. En un `LOAN` los campos requeridos
+        (`annualRate`, `termMonths`, `paymentDay`, `startDate`) no pueden
+        quedar en `null`; en `INFORMAL_DEBT` los opcionales admiten `null`.
+        Un cambio efectivo registra `LOAN_DETAILS_UPDATED` sin valores; una
+        repetición idéntica devuelve el estado actual sin auditar de nuevo.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan claves desconocidas o duplicadas.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchLoanRequest'
+      responses:
+        '200':
+          description: Préstamo actualizado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/suggestion:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [Cuentas]
+      operationId: getLoanSuggestion
+      summary: Sugerir el desglose de la próxima cuota
+      description: |
+        Calcula interés con redondeo half-up sobre el saldo pendiente, cuota
+        configurada o fórmula francesa con las cuotas restantes según
+        `startDate` y `termMonths` (mínimo 1), y capital acotado al saldo
+        pendiente sin valores negativos. Los cargos sugeridos son cero.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: Fecha civil de referencia; si se omite usa hoy en la zona del perfil.
+          schema:
+            $ref: '#/components/schemas/DateOnly'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Desglose sugerido de la próxima cuota.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanSuggestion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/schedule:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [Cuentas]
+      operationId: getLoanSchedule
+      summary: Consultar la tabla de amortización informativa
+      description: |
+        Genera hasta 600 filas desde el saldo pendiente actual sin escribir en
+        el libro mayor.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Tabla de amortización informativa.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanSchedule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/payments:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [Cuentas]
+      operationId: recordLoanPayment
+      summary: Registrar un pago de préstamo
+      description: |
+        Contabiliza un `LOAN_PAYMENT` compuesto: debita el pasivo por capital,
+        debita la cuenta de sistema `EXPENSE` por interés y cargos, y acredita
+        la cuenta pagadora activa por el total. Omite las piernas en cero.
+        Exige `Idempotency-Key`; repetir la misma solicitud normalizada
+        devuelve el 201 original y otra solicitud con la misma clave devuelve
+        409 `IDEMPOTENCY_KEY_REUSED`. Un conflicto transitorio de concurrencia
+        devuelve 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`. La cuenta
+        pagadora, el préstamo o la categoría de otro espacio devuelven 404.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanPaymentRequest'
+      responses:
+        '201':
+          description: Pago de préstamo contabilizado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/disbursements:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [Cuentas]
+      operationId: recordLoanDisbursement
+      summary: Registrar un desembolso de préstamo
+      description: |
+        Contabiliza un `LOAN_DISBURSEMENT`: debita la cuenta activa que recibe
+        y acredita el pasivo del préstamo. No es ingreso ni afecta
+        presupuestos. Exige `Idempotency-Key`; un conflicto transitorio de
+        concurrencia devuelve 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanDisbursementRequest'
+      responses:
+        '201':
+          description: Desembolso contabilizado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/spaces/{spaceId}/transactions:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -2107,6 +2420,65 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/loan-payment:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [Obligaciones]
+      operationId: payObligationOccurrenceLoan
+      summary: Pagar un vencimiento con el préstamo de la obligación
+      description: |
+        Contabiliza un `LOAN_PAYMENT` contra el préstamo configurado en la
+        obligación (`loanAccountId`) y marca el vencimiento pagado en la misma
+        transacción e idempotencia. Si la obligación no tiene préstamo asociado
+        devuelve 400 `VALIDATION_FAILED`. Exige `Idempotency-Key`; un
+        conflicto transitorio devuelve 503 `TRANSIENT_CONFLICT` con
+        `Retry-After: 1`. Revertir el pago reabre el vencimiento.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanPaymentRequest'
+      responses:
+        '204':
+          description: Pago contabilizado y vencimiento pagado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -2734,6 +3106,19 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
+    TransientConflict:
+      description: '`TRANSIENT_CONFLICT` si PostgreSQL aborta por un conflicto transitorio de concurrencia; reintentar con `Retry-After`.'
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
     OccurrenceStatus:
       type: string
@@ -2787,6 +3172,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
+        loanAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio.
         recurrence:
           $ref: '#/components/schemas/ObligationRecurrence'
         startDate:
@@ -2823,6 +3213,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
+        loanAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio.
         recurrence:
           $ref: '#/components/schemas/ObligationRecurrence'
         startDate:
@@ -2843,7 +3238,7 @@ components:
     Obligation:
       type: object
       additionalProperties: false
-      required: [name, expectedAmount, categoryId, suggestedAccountId, recurrence, startDate, endDate, status, reminderDays, reminderEnabled, id, currency, createdAt, updatedAt]
+      required: [name, expectedAmount, categoryId, suggestedAccountId, loanAccountId, recurrence, startDate, endDate, status, reminderDays, reminderEnabled, id, currency, createdAt, updatedAt]
       properties:
         name:
           type: string
@@ -2856,6 +3251,10 @@ components:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
         suggestedAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        loanAccountId:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
@@ -3472,7 +3871,7 @@ components:
           maxLength: 60
         type:
           type: string
-          enum: [CASH, BANK, OTHER_ASSET, CREDIT_CARD, OTHER_LIABILITY]
+          enum: [CASH, BANK, OTHER_ASSET, CREDIT_CARD, OTHER_LIABILITY, LOAN, INFORMAL_DEBT]
         class:
           type: string
           enum: [ASSET, LIABILITY]
@@ -3505,6 +3904,44 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Account'
+    LoanRate:
+      type: string
+      pattern: '^[0-9]+(\.[0-9]{1,4})?$'
+      description: Tasa anual porcentual con hasta 4 decimales, entre 0 y 999.9999.
+    LoanInput:
+      type: object
+      additionalProperties: false
+      description: |
+        Exclusivo de cuentas `LOAN` e `INFORMAL_DEBT`. Para `LOAN` son
+        obligatorios `annualRate`, `termMonths`, `paymentDay` y `startDate`;
+        para `INFORMAL_DEBT` solo `creditor` y `originalAmount`.
+      required: [creditor, originalAmount]
+      properties:
+        creditor:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Acreedor normalizado a NFC y recortado, 1 a 120 caracteres gráficos Unicode.
+        originalAmount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        annualRate:
+          $ref: '#/components/schemas/LoanRate'
+        termMonths:
+          type: integer
+          minimum: 1
+          maximum: 600
+        installment:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        paymentDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: Si el mes no tiene ese día, se usa el último día del mes.
+        startDate:
+          $ref: '#/components/schemas/DateOnly'
+        disbursementAccountId:
+          $ref: '#/components/schemas/Uuid'
+          description: Cuenta activa que recibe el desembolso; si se envía, `openingBalance` debe ser cero y se contabiliza un `LOAN_DISBURSEMENT` por `originalAmount`.
     CreateAccountRequest:
       type: object
       additionalProperties: false
@@ -3517,7 +3954,7 @@ components:
           description: Normalizado a NFC y recortado; 1 a 60 caracteres gráficos Unicode.
         type:
           type: string
-          enum: [CASH, BANK, OTHER_ASSET, CREDIT_CARD, OTHER_LIABILITY]
+          enum: [CASH, BANK, OTHER_ASSET, CREDIT_CARD, OTHER_LIABILITY, LOAN, INFORMAL_DEBT]
         openingBalance:
           $ref: '#/components/schemas/MoneyInputNonNegative'
         includeInOverview:
@@ -3525,6 +3962,8 @@ components:
           default: true
         creditCard:
           $ref: '#/components/schemas/CreditCardInput'
+        loan:
+          $ref: '#/components/schemas/LoanInput'
     CorrectOpeningBalanceRequest:
       type: object
       additionalProperties: false
@@ -3532,6 +3971,221 @@ components:
       properties:
         openingBalance:
           $ref: '#/components/schemas/MoneyInputNonNegative'
+    PatchLoanRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: |
+        Al menos un campo; los omitidos conservan su valor. En un `LOAN` los
+        campos requeridos no pueden quedar en `null`; en `INFORMAL_DEBT` los
+        opcionales admiten `null`. `creditor` y `originalAmount` nunca admiten
+        `null`.
+      properties:
+        creditor:
+          type: string
+          minLength: 1
+          maxLength: 120
+        originalAmount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        annualRate:
+          oneOf:
+            - $ref: '#/components/schemas/LoanRate'
+            - type: 'null'
+        termMonths:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 600
+            - type: 'null'
+        installment:
+          oneOf:
+            - $ref: '#/components/schemas/MoneyInputPositive'
+            - type: 'null'
+        paymentDay:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 31
+            - type: 'null'
+        startDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+    Loan:
+      type: object
+      additionalProperties: false
+      required:
+        - accountId
+        - name
+        - type
+        - currency
+        - status
+        - creditor
+        - originalAmount
+        - annualRate
+        - termMonths
+        - installment
+        - paymentDay
+        - startDate
+        - pendingBalance
+        - paidPercentage
+        - principalPaid
+        - interestPaid
+        - feesPaid
+        - remainingInstallments
+        - nextPaymentDate
+        - suggestedInstallment
+        - updatedAt
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+        type:
+          type: string
+          enum: [LOAN, INFORMAL_DEBT]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        status:
+          type: string
+          enum: [ACTIVE, ARCHIVED]
+        creditor:
+          type: string
+        originalAmount:
+          $ref: '#/components/schemas/Money'
+        annualRate:
+          oneOf:
+            - $ref: '#/components/schemas/LoanRate'
+            - type: 'null'
+        termMonths:
+          type: [integer, 'null']
+        installment:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        paymentDay:
+          type: [integer, 'null']
+        startDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        pendingBalance:
+          $ref: '#/components/schemas/Money'
+          description: Saldo pendiente del libro mayor; un valor negativo expresa saldo a favor.
+        paidPercentage:
+          type: string
+          pattern: '^[0-9]{1,3}\.[0-9]{2}$'
+          description: Porcentaje pagado (original − pendiente)/original con dos decimales, acotado a 0.00–100.00.
+        principalPaid:
+          $ref: '#/components/schemas/Money'
+        interestPaid:
+          $ref: '#/components/schemas/Money'
+        feesPaid:
+          $ref: '#/components/schemas/Money'
+        remainingInstallments:
+          type: integer
+          minimum: 1
+        nextPaymentDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        suggestedInstallment:
+          $ref: '#/components/schemas/Money'
+        updatedAt:
+          type: string
+          format: date-time
+    LoanSuggestion:
+      type: object
+      additionalProperties: false
+      required: [principal, interest, fees, total]
+      properties:
+        principal:
+          $ref: '#/components/schemas/Money'
+        interest:
+          $ref: '#/components/schemas/Money'
+        fees:
+          $ref: '#/components/schemas/Money'
+        total:
+          $ref: '#/components/schemas/Money'
+    LoanScheduleRow:
+      type: object
+      additionalProperties: false
+      required: [number, date, payment, principal, interest, fees, remainingBalance]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          maximum: 600
+        date:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        payment:
+          $ref: '#/components/schemas/Money'
+        principal:
+          $ref: '#/components/schemas/Money'
+        interest:
+          $ref: '#/components/schemas/Money'
+        fees:
+          $ref: '#/components/schemas/Money'
+        remainingBalance:
+          $ref: '#/components/schemas/Money'
+    LoanSchedule:
+      type: object
+      additionalProperties: false
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          maxItems: 600
+          items:
+            $ref: '#/components/schemas/LoanScheduleRow'
+    LoanPaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, principal, interest, fees]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+          description: Cuenta activa de clase `ASSET` que paga el movimiento.
+        principal:
+          $ref: '#/components/schemas/MoneyInputNonNegative'
+        interest:
+          $ref: '#/components/schemas/MoneyInputNonNegative'
+        fees:
+          $ref: '#/components/schemas/MoneyInputNonNegative'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Categoría `EXPENSE` activa del espacio para interés y cargos.
+        effectiveDate:
+          $ref: '#/components/schemas/DateOnly'
+          description: Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy.
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode.
+    LoanDisbursementRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, amount]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+          description: Cuenta activa de clase `ASSET` que recibe el desembolso.
+        amount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        effectiveDate:
+          $ref: '#/components/schemas/DateOnly'
+          description: Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy.
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode.
     BalanceAdjustmentRequest:
       type: object
       additionalProperties: false
@@ -3610,6 +4264,21 @@ components:
           type: string
         dueDate:
           $ref: '#/components/schemas/DateOnly'
+    LoanPayment:
+      type: object
+      additionalProperties: false
+      required: [principal, interest, fees, categoryId]
+      properties:
+        principal:
+          $ref: '#/components/schemas/Money'
+        interest:
+          $ref: '#/components/schemas/Money'
+        fees:
+          $ref: '#/components/schemas/Money'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
     Movement:
       type: object
       additionalProperties: false
@@ -3627,13 +4296,14 @@ components:
         - reversedBy
         - obligationPayment
         - adjustment
+        - loanPayment
         - createdAt
       properties:
         id:
           $ref: '#/components/schemas/Uuid'
         type:
           type: string
-          enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT, ADJUSTMENT, REVERSAL]
+          enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT, ADJUSTMENT, LOAN_PAYMENT, LOAN_DISBURSEMENT, REVERSAL]
         accountId:
           $ref: '#/components/schemas/Uuid'
         counterAccountId:
@@ -3675,6 +4345,11 @@ components:
             direction:
               type: string
               enum: [INCREASE, DECREASE]
+        loanPayment:
+          oneOf:
+            - $ref: '#/components/schemas/LoanPayment'
+            - type: 'null'
+          description: Desglose de capital, interés y cargos de un pago de préstamo o de su reversión.
         createdAt:
           type: string
           format: date-time

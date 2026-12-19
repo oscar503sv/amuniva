@@ -64,6 +64,8 @@ export const movementFormMessages = {
     accountTypeOtherAsset: "Otro activo",
     accountTypeCreditCard: "Tarjeta de crédito",
     accountTypeOtherLiability: "Otro pasivo",
+    accountTypeLoan: "Préstamo",
+    accountTypeInformalDebt: "Deuda informal",
   },
   en: {
     movementTitle: "New movement",
@@ -130,5 +132,7 @@ export const movementFormMessages = {
     accountTypeOtherAsset: "Other asset",
     accountTypeCreditCard: "Credit card",
     accountTypeOtherLiability: "Other liability",
+    accountTypeLoan: "Loan",
+    accountTypeInformalDebt: "Informal debt",
   },
 } as const;

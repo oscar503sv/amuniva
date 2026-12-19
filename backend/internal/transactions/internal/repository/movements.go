@@ -59,7 +59,7 @@ func RecordMovement(ctx context.Context, db DB, space spaces.AuthorizedSpace, in
 }
 
 func IsAccountAllowed(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pgtype.UUID, kind string) (bool, error) {
-	return dbgen.New(db).IsTransactionAccountAllowed(ctx, dbgen.IsTransactionAccountAllowedParams{
+	return dbgen.New(db).IsMovementAccountAllowed(ctx, dbgen.IsMovementAccountAllowedParams{
 		AccountID: id, SpaceID: space.SpaceID(), Kind: kind,
 	})
 }

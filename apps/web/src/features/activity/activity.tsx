@@ -33,6 +33,8 @@ const symbols = {
   TRANSFER: "transfer",
   CARD_PAYMENT: "card",
   ADJUSTMENT: "wallet",
+  LOAN_PAYMENT: "wallet",
+  LOAN_DISBURSEMENT: "income",
   REVERSAL: "reverse",
 } as const;
 

@@ -81,6 +81,8 @@ const ACCOUNT_TYPE_MESSAGES: Record<Account["type"], Message> = {
   OTHER_ASSET: "accountTypeOtherAsset",
   CREDIT_CARD: "accountTypeCreditCard",
   OTHER_LIABILITY: "accountTypeOtherLiability",
+  LOAN: "accountTypeLoan",
+  INFORMAL_DEBT: "accountTypeInformalDebt",
 };
 
 const SERVER_FIELD_MESSAGES: Record<FieldName, Message> = {

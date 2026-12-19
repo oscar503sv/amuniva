@@ -146,8 +146,8 @@ func (q *Queries) GetBudgetAllocation(ctx context.Context, arg GetBudgetAllocati
 }
 
 const getBudgetBreakdown = `-- name: GetBudgetBreakdown :many
-WITH spent AS (
-    SELECT t.category_id, SUM(t.amount_minor)::bigint AS amount
+WITH spent_rows AS (
+    SELECT t.category_id, t.amount_minor AS amount
     FROM amuniva.financial_transactions AS t
     WHERE t.space_id = $1::uuid AND t.kind = 'EXPENSE'
       AND t.effective_date >= $2::date
@@ -156,7 +156,23 @@ WITH spent AS (
           SELECT 1 FROM amuniva.financial_transactions AS r
           WHERE r.reversal_of_transaction_id = t.id AND r.space_id = t.space_id
       )
-    GROUP BY t.category_id
+    UNION ALL
+    SELECT d.category_id, (d.interest_minor + d.fees_minor) AS amount
+    FROM amuniva.financial_transactions AS t
+    JOIN amuniva.loan_payment_details AS d
+        ON d.transaction_id = t.id AND d.space_id = t.space_id
+    WHERE t.space_id = $1::uuid AND t.kind = 'LOAN_PAYMENT'
+      AND t.effective_date >= $2::date
+      AND t.effective_date < $3::date
+      AND NOT EXISTS (
+          SELECT 1 FROM amuniva.financial_transactions AS r
+          WHERE r.reversal_of_transaction_id = t.id AND r.space_id = t.space_id
+      )
+), spent AS (
+    SELECT category_id, SUM(amount)::bigint AS amount
+    FROM spent_rows
+    GROUP BY category_id
+    HAVING SUM(amount) > 0
 ), allocated AS (
     SELECT a.category_id, a.amount
     FROM amuniva.budget_allocations AS a
@@ -187,6 +203,8 @@ type GetBudgetBreakdownRow struct {
 
 // Reversals fully undo an original; their own effective dates are irrelevant.
 // SUM(bigint) uses numeric. Casting to bigint raises 22003 on overflow.
+// LOAN_PAYMENT contributes only interest + fees under the category stored in
+// loan_payment_details; capital and disbursements are never spending.
 func (q *Queries) GetBudgetBreakdown(ctx context.Context, arg GetBudgetBreakdownParams) ([]GetBudgetBreakdownRow, error) {
 	rows, err := q.db.Query(ctx, getBudgetBreakdown,
 		arg.SpaceID,

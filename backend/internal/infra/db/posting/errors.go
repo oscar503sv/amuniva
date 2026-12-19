@@ -6,7 +6,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-var ErrInsufficientCash = errors.New("insufficient cash")
+var (
+	ErrInsufficientCash  = errors.New("insufficient cash")
+	ErrTransientConflict = errors.New("transient database conflict")
+)
 
 func MapError(err error) error {
 	var pgErr *pgconn.PgError

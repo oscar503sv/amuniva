@@ -10,12 +10,13 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	"github.com/oscar503sv/amuniva/backend/internal/transactions/internal/repository"
 )
 
 var (
-	ErrTransientAdjustmentConflict  = errors.New("transient balance adjustment conflict")
+	ErrTransientAdjustmentConflict  = posting.ErrTransientConflict
 	ErrAdjustmentAccountArchived    = errors.New("adjustment account is archived")
 	ErrBalanceUnchanged             = errors.New("balance is unchanged")
 	ErrBalanceAdjustmentUnavailable = errors.New("account has no visible movements")
@@ -139,7 +140,7 @@ func mapAdjustmentRetryError(err error) error {
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
 		case "40P01", "40001", "55P03":
-			return ErrTransientAdjustmentConflict
+			return posting.ErrTransientConflict
 		}
 	}
 	return err
