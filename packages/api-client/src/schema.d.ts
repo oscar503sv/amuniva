@@ -1379,6 +1379,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Listar metas
+         * @description Lista metas del espacio personal por estado. Los importes representan progreso declarado.
+         */
+        get: operations["listGoals"];
+        put?: never;
+        /**
+         * Crear una meta
+         * @description Requiere titularidad del espacio personal. La misma clave con la misma solicitud devuelve la meta existente.
+         */
+        post: operations["createGoal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/goals/{goalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar una meta
+         * @description Consulta objetivo y progreso declarado en el espacio personal del titular.
+         */
+        get: operations["getGoal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Editar una meta
+         * @description Edita los campos indicados. null permite limpiar la fecha objetivo y la nota. ACTIVE reactiva una meta archivada.
+         */
+        patch: operations["updateGoal"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/goals/{goalId}/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Listar aportes declarados
+         * @description Incluye los registros anulados. Se ordena por fecha declarada e identificador descendentes.
+         */
+        get: operations["listGoalContributions"];
+        put?: never;
+        /**
+         * Registrar aporte o retiro
+         * @description Registra progreso declarado. Una meta archivada rechaza nuevos registros. Un retiro no puede dejar el progreso por debajo de cero.
+         */
+        post: operations["createGoalContribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/goals/{goalId}/contributions/{contributionId}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+                contributionId: components["parameters"]["GoalContributionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Anular aporte o retiro
+         * @description Repetir una anulación en una meta activa devuelve 204. Una meta archivada rechaza anulaciones. El progreso debe quedar dentro del rango permitido.
+         */
+        post: operations["voidGoalContribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2109,17 +2217,93 @@ export interface components {
             /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. */
             description?: string;
         };
+        /** @enum {string} */
+        GoalStatus: "ACTIVE" | "ARCHIVED";
+        /**
+         * @default ACTIVE
+         * @enum {string}
+         */
+        GoalStatusFilter: "ACTIVE" | "ARCHIVED";
+        /** @description Importe positivo en USD, hasta 1000000000000.00 inclusive. */
+        GoalAmount: string;
+        GoalList: {
+            goals: components["schemas"]["Goal"][];
+        };
+        Goal: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            currency: "USD";
+            target: components["schemas"]["GoalAmount"];
+            /** @description Progreso declarado real, incluso si supera la meta. */
+            progress: string;
+            /** @description Porcentaje redondeado a dos decimales, con tope de 100.00. */
+            percentage: string;
+            achieved: boolean;
+            /** Format: date */
+            targetDate: string | null;
+            note: string | null;
+            status: components["schemas"]["GoalStatus"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            archivedAt: string | null;
+        };
+        CreateGoalRequest: {
+            name: string;
+            target: components["schemas"]["GoalAmount"];
+            /** Format: date */
+            targetDate?: string;
+            note?: string;
+        };
+        UpdateGoalRequest: {
+            name?: string;
+            target?: components["schemas"]["GoalAmount"];
+            /** Format: date */
+            targetDate?: string | null;
+            note?: string | null;
+            status?: components["schemas"]["GoalStatus"];
+        };
+        /** @enum {string} */
+        GoalContributionKind: "CONTRIBUTION" | "WITHDRAWAL";
+        CreateGoalContributionRequest: {
+            kind: components["schemas"]["GoalContributionKind"];
+            amount: components["schemas"]["GoalAmount"];
+            /** Format: date */
+            contributionDate: string;
+            note?: string;
+        };
+        GoalContribution: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["GoalContributionKind"];
+            amount: components["schemas"]["GoalAmount"];
+            /** Format: date */
+            contributionDate: string;
+            note: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            voidedAt: string | null;
+        };
+        GoalContributionPage: {
+            contributions: components["schemas"]["GoalContribution"][];
+            nextCursor: string | null;
+        };
         /**
          * @description Catálogo estable de códigos. Estados: 400 `INVALID_REQUEST`,
          *     `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
          *     `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
          *     405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
-         *     `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "GOAL_STATE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -2291,6 +2475,8 @@ export interface components {
         };
     };
     parameters: {
+        GoalId: string;
+        GoalContributionId: string;
         ObligationId: components["schemas"]["Uuid"];
         OccurrenceId: components["schemas"]["Uuid"];
         ReminderCursor: string;
@@ -5541,6 +5727,315 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listGoals: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["GoalStatusFilter"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createGoal: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGoalRequest"];
+            };
+        };
+        responses: {
+            /** @description Operación completada. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getGoal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateGoal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateGoalRequest"];
+            };
+        };
+        responses: {
+            /** @description Operación completada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Goal"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listGoalContributions: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalContributionPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createGoalContribution: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGoalContributionRequest"];
+            };
+        };
+        responses: {
+            /** @description Operación completada. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalContribution"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    voidGoalContribution: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+                contributionId: components["parameters"]["GoalContributionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Operación completada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];

@@ -1,0 +1,326 @@
+package planning
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/planning/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+)
+
+const (
+	goalActive   = "ACTIVE"
+	goalArchived = "ARCHIVED"
+	goalCurrency = "USD"
+	goalExponent = 2
+)
+
+var (
+	ErrGoalArchived         = errors.New("goal archived")
+	ErrGoalProgressNegative = errors.New("goal progress would become negative")
+	ErrGoalProgressOverflow = errors.New("goal progress would exceed range")
+)
+
+type Goals struct{ db DB }
+
+func NewGoals(db DB) *Goals { return &Goals{db: db} }
+
+type Goal struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Currency   string     `json:"currency"`
+	Target     string     `json:"target"`
+	Progress   string     `json:"progress"`
+	Percentage string     `json:"percentage"`
+	Achieved   bool       `json:"achieved"`
+	TargetDate *string    `json:"targetDate"`
+	Note       *string    `json:"note"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	ArchivedAt *time.Time `json:"archivedAt"`
+}
+
+type CreateGoal struct {
+	Name       string  `json:"name"`
+	Target     string  `json:"target"`
+	TargetDate *string `json:"targetDate"`
+	Note       *string `json:"note"`
+}
+
+type GoalFields struct {
+	Name       Field[string] `json:"name"`
+	Target     Field[string] `json:"target"`
+	TargetDate Field[string] `json:"targetDate"`
+	Note       Field[string] `json:"note"`
+	Status     Field[string] `json:"status"`
+}
+
+func goal(row repository.Goal) Goal {
+	achieved := row.ProgressMinor >= row.TargetMinor
+	percentage := int64(10000)
+	if !achieved {
+		// With progress below target, the amount cap also bounds this multiplication.
+		percentage = (row.ProgressMinor*10000 + row.TargetMinor/2) / row.TargetMinor
+	}
+	return Goal{
+		ID: row.PublicID.String(), Name: row.Name, Currency: goalCurrency,
+		Target: money.Format(row.TargetMinor, goalExponent), Progress: money.Format(row.ProgressMinor, goalExponent),
+		Percentage: money.Format(percentage, 2), Achieved: achieved, Status: row.Status,
+		TargetDate: datePointer(row.TargetDate), Note: goalNote(row.Note),
+		CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC(), ArchivedAt: goalTimestamp(row.ArchivedAt),
+	}
+}
+
+func goalTimestamp(value pgtype.Timestamptz) *time.Time {
+	if !value.Valid {
+		return nil
+	}
+	result := value.Time.UTC()
+	return &result
+}
+
+func goalNote(value pgtype.Text) *string {
+	if !value.Valid {
+		return nil
+	}
+	return &value.String
+}
+
+func validateGoalName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(raw, unicode.IsControl) {
+		return "", ValidationError("name")
+	}
+	return name, nil
+}
+
+func validateGoalNote(raw *string) (pgtype.Text, error) {
+	if raw == nil {
+		return pgtype.Text{}, nil
+	}
+	if utf8.RuneCountInString(*raw) > 280 || strings.ContainsFunc(*raw, unicode.IsControl) {
+		return pgtype.Text{}, ValidationError("note")
+	}
+	return pgtype.Text{String: *raw, Valid: true}, nil
+}
+
+func optionalGoalDate(raw *string) (pgtype.Date, error) {
+	if raw == nil {
+		return pgtype.Date{}, nil
+	}
+	return parseDate(*raw, "targetDate")
+}
+
+func validGoalStatus(status string) bool { return status == goalActive || status == goalArchived }
+
+func readGoal(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) (repository.Goal, error) {
+	if !id.Valid {
+		return repository.Goal{}, spaces.ErrSpaceNotFound
+	}
+	rows, err := repository.New(tx).ReadGoals(ctx, repository.ReadGoals{SpaceID: space.SpaceID(), PublicID: id})
+	if err != nil {
+		return repository.Goal{}, err
+	}
+	if len(rows) == 0 {
+		return repository.Goal{}, spaces.ErrSpaceNotFound
+	}
+	return rows[0], nil
+}
+
+func lockGoal(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) (repository.Goal, error) {
+	if _, err := repository.New(tx).LockGoal(ctx, repository.LockGoal{SpaceID: space.SpaceID(), PublicID: id}); err != nil {
+		return repository.Goal{}, notFound(err)
+	}
+	// Read the aggregate in a fresh statement snapshot after obtaining the lock.
+	return readGoal(ctx, tx, space, id)
+}
+
+func (s *Goals) List(ctx context.Context, space spaces.AuthorizedSpace, status string) ([]Goal, error) {
+	if !validGoalStatus(status) {
+		return nil, ValidationError("status")
+	}
+	result := []Goal{}
+	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+		rows, err := repository.New(tx).ReadGoals(ctx, repository.ReadGoals{SpaceID: space.SpaceID(), Status: pgtype.Text{String: status, Valid: true}})
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			result = append(result, goal(row))
+		}
+		return nil
+	})
+	return result, err
+}
+
+func (s *Goals) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) (Goal, error) {
+	var result Goal
+	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+		row, err := readGoal(ctx, tx, space, id)
+		if err == nil {
+			result = goal(row)
+		}
+		return err
+	})
+	return result, err
+}
+
+func reserveGoalCommand(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, operation, resource, key string, input any) (int64, pgtype.UUID, error) {
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return 0, pgtype.UUID{}, err
+	}
+	hash := sha256.Sum256(payload)
+	return idempotency.Reserve(ctx, tx, space.ActorUserID(), operation, resource, key, hash[:], 201)
+}
+
+func auditGoal(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, resource audit.ResourceType, id pgtype.UUID, action audit.Action) error {
+	return audit.Record(ctx, tx, audit.Event{
+		ActorUserID: space.ActorUserID(), SpaceID: space.SpaceID(), ResourceType: resource, ResourceID: id, Action: action,
+	})
+}
+
+func (s *Goals) Create(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateGoal) (Goal, error) {
+	if !idempotency.ValidKey(key) {
+		return Goal{}, ValidationError("Idempotency-Key")
+	}
+	values := repository.CreateGoal{SpaceID: space.SpaceID()}
+	var err error
+	if values.Name, err = validateGoalName(input.Name); err != nil {
+		return Goal{}, err
+	}
+	if values.TargetMinor, err = positiveAmount(input.Target, goalExponent, "target"); err != nil {
+		return Goal{}, err
+	}
+	if values.TargetDate, err = optionalGoalDate(input.TargetDate); err != nil {
+		return Goal{}, err
+	}
+	if values.Note, err = validateGoalNote(input.Note); err != nil {
+		return Goal{}, err
+	}
+	var result Goal
+	err = withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
+		if currency != goalCurrency {
+			return spaces.ErrSpaceNotFound
+		}
+		resource := string(audit.ResourceGoal)
+		reservation, id, err := reserveGoalCommand(ctx, tx, space, "create-goal", resource, key, values)
+		if err != nil {
+			return err
+		}
+		if !id.Valid {
+			id, err = repository.New(tx).CreateGoal(ctx, values)
+			if err != nil {
+				return err
+			}
+			if err := auditGoal(ctx, tx, space, audit.ResourceGoal, id, audit.ActionGoalCreated); err != nil {
+				return err
+			}
+			if err := idempotency.Complete(ctx, tx, space.ActorUserID(), resource, reservation, id, 201); err != nil {
+				return err
+			}
+		}
+		row, err := readGoal(ctx, tx, space, id)
+		if err == nil {
+			result = goal(row)
+		}
+		return err
+	})
+	return result, err
+}
+
+func mergeGoalFields(values *repository.UpdateGoal, fields GoalFields) error {
+	var err error
+	if fields.Name.Present {
+		if fields.Name.Value == nil {
+			return ValidationError("name")
+		}
+		if values.Name, err = validateGoalName(*fields.Name.Value); err != nil {
+			return err
+		}
+	}
+	if fields.Target.Present {
+		if fields.Target.Value == nil {
+			return ValidationError("target")
+		}
+		if values.TargetMinor, err = positiveAmount(*fields.Target.Value, goalExponent, "target"); err != nil {
+			return err
+		}
+	}
+	if fields.TargetDate.Present {
+		if values.TargetDate, err = optionalGoalDate(fields.TargetDate.Value); err != nil {
+			return err
+		}
+	}
+	if fields.Note.Present {
+		if values.Note, err = validateGoalNote(fields.Note.Value); err != nil {
+			return err
+		}
+	}
+	if fields.Status.Present {
+		if fields.Status.Value == nil || !validGoalStatus(*fields.Status.Value) {
+			return ValidationError("status")
+		}
+		values.Status = *fields.Status.Value
+	}
+	return nil
+}
+
+func (s *Goals) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, fields GoalFields) (Goal, error) {
+	var result Goal
+	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+		row, err := lockGoal(ctx, tx, space, id)
+		if err != nil {
+			return err
+		}
+		if !fields.Name.Present && !fields.Target.Present && !fields.TargetDate.Present && !fields.Note.Present && !fields.Status.Present {
+			return ValidationError("body")
+		}
+		old := repository.UpdateGoal{SpaceID: space.SpaceID(), PublicID: id, Name: row.Name,
+			TargetMinor: row.TargetMinor, TargetDate: row.TargetDate, Note: row.Note, Status: row.Status}
+		values := old
+		if err := mergeGoalFields(&values, fields); err != nil {
+			return err
+		}
+		if values == old {
+			result = goal(row)
+			return nil
+		}
+		if err := repository.New(tx).UpdateGoal(ctx, values); err != nil {
+			return err
+		}
+		if values.Status != old.Status {
+			action := audit.ActionGoalArchived
+			if values.Status == goalActive {
+				action = audit.ActionGoalReactivated
+			}
+			if err := auditGoal(ctx, tx, space, audit.ResourceGoal, id, action); err != nil {
+				return err
+			}
+		}
+		old.Status = values.Status
+		if values != old {
+			if err := auditGoal(ctx, tx, space, audit.ResourceGoal, id, audit.ActionGoalUpdated); err != nil {
+				return err
+			}
+		}
+		row, err = readGoal(ctx, tx, space, id)
+		if err == nil {
+			result = goal(row)
+		}
+		return err
+	})
+	return result, err
+}

@@ -57,6 +57,8 @@ func TestSchemaGrants(t *testing.T) {
 		"auth_login_throttles":   {"user_id", "failed_attempts", "lock_level", "locked_until"},
 		"transaction_categories": {"space_id", "kind", "name"},
 		"outbox_events":          {"event_type", "aggregate_type", "aggregate_public_id", "payload"},
+		"goals":                  {"space_id", "name", "target_minor", "target_date", "note"},
+		"goal_contributions":     {"goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note"},
 		"idempotency_records":    {"actor_user_id", "operation", "idempotency_key", "request_hash"},
 		"audit_events":           {"actor_user_id", "action", "resource_type", "resource_id", "space_id", "request_id", "related_transaction_public_id"},
 	} {
@@ -68,6 +70,8 @@ func TestSchemaGrants(t *testing.T) {
 		want[grant{grantee: "app_runtime", table: "outbox_events", column: column, privilege: "SELECT"}] = true
 	}
 	for table, columns := range map[string][]string{
+		"goals":                  {"name", "target_minor", "target_date", "note", "status", "updated_at", "archived_at"},
+		"goal_contributions":     {"voided_at", "voided_by"},
 		"budgets":                {"total_limit", "updated_at"},
 		"obligation_occurrences": {"expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
 		"obligations":            {"name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "updated_at"},
@@ -100,6 +104,8 @@ func TestSchemaGrants(t *testing.T) {
 		"obligation_occurrences": {"id", "public_id", "obligation_id", "space_id", "currency_code", "due_date", "expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
 		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
 		"users":                  {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled", "avatar_icon", "avatar_color", "week_start", "hide_amounts_by_default"},
+		"goals":                  {"id", "public_id", "space_id", "name", "target_minor", "target_date", "note", "status", "created_at", "updated_at", "archived_at"},
+		"goal_contributions":     {"public_id", "goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note", "created_at", "voided_at"},
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
 	} {
@@ -156,7 +162,7 @@ func TestSchemaGrants(t *testing.T) {
 		"mfa_recovery_codes", "auth_events", "audit_events", "household_invitations", "auth_login_throttles",
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
-		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "obligations", "obligation_occurrences",
+		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "obligations", "obligation_occurrences", "goals", "goal_contributions",
 		"loan_details", "loan_payment_details", "receivable_details", "receivable_collection_details", "card_installment_plans",
 		"ledger_balance_repairs",
 	} {
@@ -178,7 +184,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_obligation_schedules", "claim_outbox_events", "correct_financial_account_opening", "create_card_installment_plan", "initialize_ledger_account_balance", "issue_user_token",
+		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_obligation_schedules", "claim_outbox_events", "correct_financial_account_opening", "create_card_installment_plan", "guard_goal_contribution_void", "initialize_ledger_account_balance", "issue_user_token",
 		"lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
@@ -264,6 +270,8 @@ func TestWorkerCannotAccessObligationTables(t *testing.T) {
 	worker := connect(t, "DB_TEST_WORKER_URL")
 	for _, statement := range []string{
 		"SELECT * FROM amuniva.obligations",
+		"SELECT * FROM amuniva.goals",
+		"SELECT * FROM amuniva.goal_contributions",
 		"SELECT * FROM amuniva.obligation_occurrences",
 		"UPDATE amuniva.obligations SET materialized_through = CURRENT_DATE WHERE false",
 		"INSERT INTO amuniva.obligation_occurrences DEFAULT VALUES",

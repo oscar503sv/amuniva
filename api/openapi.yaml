@@ -40,6 +40,8 @@ tags:
     description: Planificación mensual de gastos en el espacio personal.
   - name: Obligaciones
     description: Planificación de vencimientos en el espacio personal.
+  - name: Metas
+    description: Metas personales con progreso declarado.
 paths:
   /health/live:
     get:
@@ -3095,6 +3097,332 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/goals:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Metas]
+      operationId: listGoals
+      summary: Listar metas
+      description: >-
+        Lista metas del espacio personal por estado. Los importes representan progreso declarado.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/GoalStatusFilter'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoalList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Metas]
+      operationId: createGoal
+      summary: Crear una meta
+      description: >-
+        Requiere titularidad del espacio personal. La misma clave con la misma solicitud devuelve la meta existente.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGoalRequest'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/goals/{goalId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/GoalId'
+    get:
+      tags: [Metas]
+      operationId: getGoal
+      summary: Consultar una meta
+      description: >-
+        Consulta objetivo y progreso declarado en el espacio personal del titular.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [Metas]
+      operationId: updateGoal
+      summary: Editar una meta
+      description: >-
+        Edita los campos indicados. null permite limpiar la fecha objetivo y la nota. ACTIVE reactiva una meta archivada.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateGoalRequest'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/goals/{goalId}/contributions:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/GoalId'
+    get:
+      tags: [Metas]
+      operationId: listGoalContributions
+      summary: Listar aportes declarados
+      description: >-
+        Incluye los registros anulados. Se ordena por fecha declarada e identificador descendentes.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 112
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoalContributionPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Metas]
+      operationId: createGoalContribution
+      summary: Registrar aporte o retiro
+      description: >-
+        Registra progreso declarado. Una meta archivada rechaza nuevos registros. Un retiro no puede dejar el progreso por debajo de cero.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGoalContributionRequest'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoalContribution'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/goals/{goalId}/contributions/{contributionId}/void:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/GoalId'
+      - $ref: '#/components/parameters/GoalContributionId'
+    post:
+      tags: [Metas]
+      operationId: voidGoalContribution
+      summary: Anular aporte o retiro
+      description: >-
+        Repetir una anulación en una meta activa devuelve 204. Una meta archivada rechaza anulaciones. El progreso debe quedar dentro del rango permitido.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyObject'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     sessionCookie:
@@ -3105,6 +3433,20 @@ components:
         Sesión opaca USER emitida por `POST /api/v1/auth/login` como cookie
         `HttpOnly`, `Secure`, `SameSite=Lax` y `Path=/`.
   parameters:
+    GoalId:
+      name: goalId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    GoalContributionId:
+      name: contributionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ObligationId:
       name: obligationId
       in: path
@@ -5199,6 +5541,159 @@ components:
           minLength: 1
           maxLength: 500
           description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode.
+    GoalStatus:
+      type: string
+      enum: [ACTIVE, ARCHIVED]
+    GoalStatusFilter:
+      type: string
+      enum: [ACTIVE, ARCHIVED]
+      default: ACTIVE
+    GoalAmount:
+      type: string
+      pattern: '^[0-9]+(\.[0-9]{1,2})?$'
+      description: Importe positivo en USD, hasta 1000000000000.00 inclusive.
+    GoalList:
+      type: object
+      additionalProperties: false
+      required: [goals]
+      properties:
+        goals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Goal'
+    Goal:
+      type: object
+      additionalProperties: false
+      required: [id, name, currency, target, progress, percentage, achieved, targetDate, note, status, createdAt, updatedAt, archivedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        currency:
+          type: string
+          enum: [USD]
+        target:
+          $ref: '#/components/schemas/GoalAmount'
+        progress:
+          type: string
+          pattern: '^[0-9]+\.[0-9]{2}$'
+          description: Progreso declarado real, incluso si supera la meta.
+        percentage:
+          type: string
+          pattern: '^(100\.00|[0-9]{1,2}\.[0-9]{2})$'
+          description: Porcentaje redondeado a dos decimales, con tope de 100.00.
+        achieved:
+          type: boolean
+        targetDate:
+          type: [string, 'null']
+          format: date
+        note:
+          type: [string, 'null']
+          maxLength: 280
+        status:
+          $ref: '#/components/schemas/GoalStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        archivedAt:
+          type: [string, 'null']
+          format: date-time
+    CreateGoalRequest:
+      type: object
+      additionalProperties: false
+      required: [name, target]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        target:
+          $ref: '#/components/schemas/GoalAmount'
+        targetDate:
+          type: string
+          format: date
+        note:
+          type: string
+          maxLength: 280
+    UpdateGoalRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        target:
+          $ref: '#/components/schemas/GoalAmount'
+        targetDate:
+          type: [string, 'null']
+          format: date
+        note:
+          type: [string, 'null']
+          maxLength: 280
+        status:
+          $ref: '#/components/schemas/GoalStatus'
+    GoalContributionKind:
+      type: string
+      enum: [CONTRIBUTION, WITHDRAWAL]
+    CreateGoalContributionRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, amount, contributionDate]
+      properties:
+        kind:
+          $ref: '#/components/schemas/GoalContributionKind'
+        amount:
+          $ref: '#/components/schemas/GoalAmount'
+        contributionDate:
+          type: string
+          format: date
+        note:
+          type: string
+          maxLength: 280
+    GoalContribution:
+      type: object
+      additionalProperties: false
+      required: [id, kind, amount, contributionDate, note, createdAt, voidedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/GoalContributionKind'
+        amount:
+          $ref: '#/components/schemas/GoalAmount'
+        contributionDate:
+          type: string
+          format: date
+        note:
+          type: [string, 'null']
+          maxLength: 280
+        createdAt:
+          type: string
+          format: date-time
+        voidedAt:
+          type: [string, 'null']
+          format: date-time
+    GoalContributionPage:
+      type: object
+      additionalProperties: false
+      required: [contributions, nextCursor]
+      properties:
+        contributions:
+          type: array
+          items:
+            $ref: '#/components/schemas/GoalContribution'
+        nextCursor:
+          type: [string, 'null']
     ErrorCode:
       type: string
       enum:
@@ -5221,6 +5716,9 @@ components:
         - BALANCE_ADJUSTMENT_UNAVAILABLE
         - BUDGET_PERIOD_EXISTS
         - OBLIGATION_STATE_CONFLICT
+        - GOAL_STATE_CONFLICT
+        - GOAL_PROGRESS_NEGATIVE
+        - GOAL_PROGRESS_OVERFLOW
         - PAYLOAD_TOO_LARGE
         - INSUFFICIENT_CASH
         - RECEIVABLE_OVERPAYMENT
@@ -5234,8 +5732,8 @@ components:
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
-        `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:
       type: object

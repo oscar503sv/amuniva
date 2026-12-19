@@ -42,6 +42,13 @@ export function formatMoney(
     .join("");
 }
 
+export function formatPercentage(value: number, locale: Locale): string {
+  return new Intl.NumberFormat(regionalLocale[locale], {
+    style: "percent",
+    maximumFractionDigits: 2,
+  }).format(value / 100);
+}
+
 export function formatDate(
   instant: Date,
   locale: Locale,

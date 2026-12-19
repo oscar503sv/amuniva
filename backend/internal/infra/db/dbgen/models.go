@@ -113,6 +113,36 @@ type AmunivaFinancialTransaction struct {
 	CreatedAt               pgtype.Timestamptz
 }
 
+type AmunivaGoal struct {
+	ID           int64
+	PublicID     pgtype.UUID
+	SpaceID      pgtype.UUID
+	SpaceKind    string
+	CurrencyCode string
+	Name         string
+	TargetMinor  int64
+	TargetDate   pgtype.Date
+	Note         pgtype.Text
+	Status       string
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+	ArchivedAt   pgtype.Timestamptz
+}
+
+type AmunivaGoalContribution struct {
+	ID               int64
+	PublicID         pgtype.UUID
+	GoalID           int64
+	SpaceID          pgtype.UUID
+	Kind             string
+	AmountMinor      int64
+	ContributionDate pgtype.Date
+	Note             pgtype.Text
+	CreatedAt        pgtype.Timestamptz
+	VoidedAt         pgtype.Timestamptz
+	VoidedBy         pgtype.UUID
+}
+
 type AmunivaHousehold struct {
 	SpaceID         pgtype.UUID
 	SpaceKind       string

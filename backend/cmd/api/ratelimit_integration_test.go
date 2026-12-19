@@ -177,7 +177,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 	const dummyID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1"
 	render := func(pattern string) string {
 		path := strings.ReplaceAll(pattern, "{spaceId}", f.user.space)
-		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}"} {
+		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}"} {
 			path = strings.ReplaceAll(path, placeholder, dummyID)
 		}
 		return path
@@ -217,6 +217,10 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/archive"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/reactivate"},
 				{"PATCH", "/api/v1/spaces/{spaceId}/transactions/{transactionId}"},
+				{"POST", "/api/v1/spaces/{spaceId}/goals"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/goals/{goalId}"},
+				{"POST", "/api/v1/spaces/{spaceId}/goals/{goalId}/contributions"},
+				{"POST", "/api/v1/spaces/{spaceId}/goals/{goalId}/contributions/{contributionId}/void"},
 				{"POST", "/api/v1/spaces/{spaceId}/budgets"},
 				{"PATCH", "/api/v1/spaces/{spaceId}/budgets/{budgetId}"},
 				{"DELETE", "/api/v1/spaces/{spaceId}/budgets/{budgetId}"},
