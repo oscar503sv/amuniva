@@ -408,6 +408,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/shared-expense-activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar mi actividad contable de gastos compartidos
+         * @description Lista asientos y reversiones originados por gastos compartidos en el espacio del titular, con su categoría propia.
+         */
+        get: operations["listPersonalSharedExpenseActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/shared-expenses": {
         parameters: {
             query?: never;
@@ -2248,6 +2271,27 @@ export interface components {
             weekStart?: components["schemas"]["WeekStart"];
             hideAmountsByDefault?: boolean;
         };
+        PersonalSharedExpenseActivity: {
+            items: {
+                movementId: components["schemas"]["Uuid"];
+                expenseId: components["schemas"]["Uuid"];
+                householdId: components["schemas"]["Uuid"];
+                description: string;
+                /** Format: date */
+                effectiveDate: string;
+                /** @enum {string} */
+                kind: "EXPENSE" | "REVERSAL";
+                /** Format: uuid */
+                categoryId: string | null;
+                categoryName: string | null;
+                /** @description Consumo personal en centavos de USD. */
+                expenseMinor: string;
+                /** @description Total financiado desde la fuente personal en centavos de USD. */
+                fundedMinor: string;
+            }[];
+            /** Format: uuid */
+            nextCursor: string | null;
+        };
         SharedExpenseInbox: {
             items: {
                 expenseId: components["schemas"]["Uuid"];
@@ -3956,6 +4000,47 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listPersonalSharedExpenseActivity: {
+        parameters: {
+            query?: {
+                /** @description Cursor devuelto por la página anterior. */
+                before?: components["schemas"]["Uuid"];
+            };
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Actividad propia de gastos compartidos. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalSharedExpenseActivity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

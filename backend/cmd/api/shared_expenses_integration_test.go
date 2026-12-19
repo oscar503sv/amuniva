@@ -276,6 +276,28 @@ func TestSharedExpenseInboxOnlyShowsOwnPendingActions(t *testing.T) {
 	check(registrar, "ALLOCATION_VOID_CONFIRMATION")
 	f.check(f.send("POST", command, registrar.token, "inbox-confirm-void", `{"action":"CONFIRM_VOID"}`), 200, "")
 	check(registrar, "")
+	activityPath := registrar.path() + "/shared-expense-activity"
+	f.check(f.send("GET", activityPath, payer.token, "", ""), 404, "NOT_FOUND")
+	f.check(f.send("GET", "/api/v1/spaces/"+home.ID+"/shared-expense-activity", registrar.token, "", ""), 404, "NOT_FOUND")
+	activity := f.send("GET", activityPath, registrar.token, "", "")
+	f.check(activity, 200, "")
+	page := decodeBudgetFixture[struct {
+		Items []struct {
+			Kind         string
+			CategoryID   string
+			ExpenseMinor string
+			FundedMinor  string
+		}
+	}](t, activity)
+	if len(page.Items) != 2 || page.Items[0].Kind != "REVERSAL" || page.Items[0].ExpenseMinor != "-100" ||
+		page.Items[1].Kind != "EXPENSE" || page.Items[1].ExpenseMinor != "100" {
+		t.Fatalf("personal activity should show original and reversal: %+v", page.Items)
+	}
+	for _, item := range page.Items {
+		if item.CategoryID != categoryID || item.FundedMinor != "0" {
+			t.Fatalf("incorrect personal category or funding: %+v", item)
+		}
+	}
 	f.check(f.send("POST", path, registrar.token, "inbox-pending-removal", body), 201, "")
 	f.check(f.send("DELETE", "/api/v1/spaces/"+home.ID+"/members/"+payer.user, registrar.token, "", ""), 204, "")
 	check(payer, "")

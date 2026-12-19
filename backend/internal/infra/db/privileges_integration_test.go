@@ -211,7 +211,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
 		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "assert_shared_expense_snapshot", "claim_obligation_schedules", "claim_outbox_events", "command_shared_expense", "correct_financial_account_opening", "create_card_installment_plan", "guard_goal_contribution_void", "guard_shared_expense_reversal", "initialize_ledger_account_balance", "issue_household_invitation", "issue_user_token",
-		"lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
+		"list_personal_shared_expense_activity", "lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "put_household_split_rule",
@@ -226,7 +226,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		runtimeExecutable := routine == "record_financial_transaction" || routine == "reverse_financial_transaction" ||
 			routine == "post_financial_account_opening" || routine == "correct_financial_account_opening" ||
 			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" ||
-			routine == "record_receivable_collection" || routine == "create_card_installment_plan" || routine == "lock_household" || routine == "command_shared_expense" || routine == "put_household_split_rule"
+			routine == "record_receivable_collection" || routine == "create_card_installment_plan" || routine == "lock_household" || routine == "command_shared_expense" || routine == "put_household_split_rule" || routine == "list_personal_shared_expense_activity"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "materialize_obligation_occurrences", "retry_outbox_event",
 			"issue_household_invitation", "issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "verify_ledger_balances"}, routine)
 		migratorExecutable := routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"

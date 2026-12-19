@@ -146,3 +146,11 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     'action', action
 ) ORDER BY expense_date DESC, id DESC), '[]'::jsonb)::jsonb AS items
 FROM pending;
+
+-- name: ListPersonalSharedExpenseActivity :many
+SELECT movement_id::uuid, expense_id::uuid, household_id::uuid, description::text,
+       effective_date::date, kind::text, category_id::uuid, category_name::text,
+       expense_minor::bigint, funded_minor::bigint
+FROM amuniva.list_personal_shared_expense_activity(
+    sqlc.arg(space_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.narg(before_id)::uuid
+);

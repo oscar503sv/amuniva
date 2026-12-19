@@ -199,7 +199,7 @@ Los filtros del historial operan sobre movimientos visibles: `accountId` coincid
 
 ### Política contable de gastos compartidos
 
-Los ADR-017 y ADR-049 proponen confirmación del pagador, aceptación individual y anulación coordinada por los titulares. Con pago externo solo se registra la financiación en el hogar. El libro personal de un participante registra su parte al aceptarla. La fachada de 00041 guarda la categoría y la referencia al asiento en un vínculo privado. El trigger de reversión exige el estado de anulación del gasto y de la parte correspondiente.
+Los ADR-017 y ADR-049 proponen confirmación del pagador, aceptación individual y anulación coordinada por los titulares. Con pago externo solo se registra la financiación en el hogar. El libro personal de un participante registra su parte al aceptarla. La fachada de 00041 guarda la categoría y la referencia al asiento en un vínculo privado. La fachada 00044 proyecta asientos y reversiones con categorías para el titular del espacio personal. El consumo se obtiene de la partida EXPENSE y se representa por separado de la financiación del pagador. El trigger de reversión exige el estado de anulación del gasto y de la parte correspondiente.
 
 Ejemplo $120 financiados por Ana: Ana paga 120, se asignan Ana 72 y Luis 48. Posición: `paid - allocated`; Ana +48, Luis -48. No derivar deuda exigible automáticamente cuando `settlement_policy = NO_REIMBURSEMENT`. Evitar mostrar el `source_account_id` de Ana en la API del hogar.
 

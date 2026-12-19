@@ -35,6 +35,7 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | GET,POST | `/spaces/{spaceId}/accounts/{accountId}/installment-purchases` | Listar compras a cuotas / registrar compra a cuotas |
 | GET | `/spaces/{spaceId}/shared-expenses/contributions` | Consultar aportaciones por integrante |
 | GET,PUT | `/spaces/{spaceId}/shared-expenses/default-split` | Consultar y editar la regla de reparto |
+| GET | `/spaces/{spaceId}/shared-expense-activity` | Consultar actividad contable propia de gastos compartidos |
 | GET,POST | `/spaces/{spaceId}/shared-expenses` | Listar y registrar gastos compartidos |
 | GET | `/spaces/{spaceId}/shared-expenses/{expenseId}` | Detalle de gasto compartido |
 | POST | `/spaces/{spaceId}/shared-expenses/{expenseId}/commands` | Confirmar, responder o anular |
@@ -64,6 +65,8 @@ El listado admite `before` con el `nextCursor` de la página anterior y devuelve
 `expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva; un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
 
 La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. La bandeja personal lista confirmaciones del pagador, respuestas a partes y confirmaciones de anulación pendientes para el actor con membresía activa. Admite el cursor `before` y devuelve hasta 50 tareas por página.
+
+El espacio personal ofrece una vista paginada de los asientos propios originados por gastos compartidos. Expone la categoría personal, el consumo y la financiación como campos separados. Una reversión invierte el signo de los importes y conserva la categoría del original. Las vistas del hogar quedan sin acceso a esos vínculos.
 
 Las aportaciones suman por integrante los gastos `CONFIRMED` y `DISPUTED` financiados. `paidMinor` suma los pagos confirmados, `allocatedMinor` suma el reparto y `netMinor` resta el segundo del primero. Se incluyen integrantes activos sin actividad e integrantes retirados con aportaciones históricas vigentes. Los gastos pendientes de confirmación, rechazados o con anulación iniciada quedan fuera del cálculo.
 

@@ -19,6 +19,7 @@ Rutas registradas según el contrato OpenAPI. Las rutas de la tabla son relativa
 | Ambos | `GET` del espacio |
 | HOUSEHOLD | `PATCH` del espacio (ADMIN) |
 | HOUSEHOLD | `GET /members` |
+| PERSONAL | `GET /shared-expense-activity` |
 | HOUSEHOLD | `GET/PUT /shared-expenses/default-split` |
 | HOUSEHOLD | `GET /shared-expenses/contributions` |
 | HOUSEHOLD | `GET/POST /shared-expenses`, `GET /shared-expenses/{expenseId}`, `POST /shared-expenses/{expenseId}/commands` |

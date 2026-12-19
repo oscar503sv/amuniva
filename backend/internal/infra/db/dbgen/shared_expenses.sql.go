@@ -93,6 +93,65 @@ func (q *Queries) GetHouseholdSplitRule(ctx context.Context, arg GetHouseholdSpl
 	return i, err
 }
 
+const listPersonalSharedExpenseActivity = `-- name: ListPersonalSharedExpenseActivity :many
+SELECT movement_id::uuid, expense_id::uuid, household_id::uuid, description::text,
+       effective_date::date, kind::text, category_id::uuid, category_name::text,
+       expense_minor::bigint, funded_minor::bigint
+FROM amuniva.list_personal_shared_expense_activity(
+    $1::uuid, $2::uuid, $3::uuid
+)
+`
+
+type ListPersonalSharedExpenseActivityParams struct {
+	SpaceID  pgtype.UUID
+	ActorID  pgtype.UUID
+	BeforeID pgtype.UUID
+}
+
+type ListPersonalSharedExpenseActivityRow struct {
+	MovementID    pgtype.UUID
+	ExpenseID     pgtype.UUID
+	HouseholdID   pgtype.UUID
+	Description   string
+	EffectiveDate pgtype.Date
+	Kind          string
+	CategoryID    pgtype.UUID
+	CategoryName  string
+	ExpenseMinor  int64
+	FundedMinor   int64
+}
+
+func (q *Queries) ListPersonalSharedExpenseActivity(ctx context.Context, arg ListPersonalSharedExpenseActivityParams) ([]ListPersonalSharedExpenseActivityRow, error) {
+	rows, err := q.db.Query(ctx, listPersonalSharedExpenseActivity, arg.SpaceID, arg.ActorID, arg.BeforeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPersonalSharedExpenseActivityRow
+	for rows.Next() {
+		var i ListPersonalSharedExpenseActivityRow
+		if err := rows.Scan(
+			&i.MovementID,
+			&i.ExpenseID,
+			&i.HouseholdID,
+			&i.Description,
+			&i.EffectiveDate,
+			&i.Kind,
+			&i.CategoryID,
+			&i.CategoryName,
+			&i.ExpenseMinor,
+			&i.FundedMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSharedExpenseMemberOrder = `-- name: ListSharedExpenseMemberOrder :many
 SELECT user_id FROM amuniva.space_memberships
 WHERE space_id = $1 AND status = 'ACTIVE' AND user_id = ANY($2::uuid[])
