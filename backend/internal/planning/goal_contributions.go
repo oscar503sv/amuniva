@@ -66,6 +66,17 @@ func goalDelta(kind string, amount int64) int64 {
 	return amount
 }
 
+func validateGoalContributionDate(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, now func() time.Time, date pgtype.Date) error {
+	today, err := profileToday(ctx, tx, space, now)
+	if err != nil {
+		return err
+	}
+	if date.Time.After(today) {
+		return ValidationError("contributionDate")
+	}
+	return nil
+}
+
 func contributionValues(input CreateGoalContribution) (repository.CreateGoalContribution, error) {
 	var values repository.CreateGoalContribution
 	if input.Kind != goalDeposit && input.Kind != goalWithdrawal {
@@ -107,6 +118,9 @@ func (s *Goals) AddContribution(ctx context.Context, space spaces.AuthorizedSpac
 		if !contributionID.Valid {
 			if row.Status == goalArchived {
 				return ErrGoalArchived
+			}
+			if err := validateGoalContributionDate(ctx, tx, space, s.now, values.ContributionDate); err != nil {
+				return err
 			}
 			if err := validateGoalDelta(row.ProgressMinor, goalDelta(values.Kind, values.AmountMinor)); err != nil {
 				return err

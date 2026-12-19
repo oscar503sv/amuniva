@@ -142,20 +142,31 @@ func sameGoalDate(a, b pgtype.Date) bool {
 	return a.Time.Equal(b.Time)
 }
 
+func civilDayInLocation(now time.Time, location *time.Location) time.Time {
+	local := now.In(location)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func profileToday(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, now func() time.Time) (time.Time, error) {
+	zone, err := identity.TimeZone(ctx, tx, space.ActorUserID())
+	if err != nil {
+		return time.Time{}, err
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return civilDayInLocation(now(), location), nil
+}
+
 func validateGoalTargetDate(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, now func() time.Time, date pgtype.Date) error {
 	if !date.Valid {
 		return nil
 	}
-	zone, err := identity.TimeZone(ctx, tx, space.ActorUserID())
+	today, err := profileToday(ctx, tx, space, now)
 	if err != nil {
 		return err
 	}
-	location, err := time.LoadLocation(zone)
-	if err != nil {
-		return err
-	}
-	local := now().In(location)
-	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 	if date.Time.Before(today) {
 		return ValidationError("targetDate")
 	}

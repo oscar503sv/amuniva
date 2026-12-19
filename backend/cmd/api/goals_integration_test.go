@@ -26,7 +26,7 @@ func createTestGoal(t *testing.T, f budgetFixture, user budgetUser, key, body st
 }
 
 func goalContributionBody(kind, amount string) string {
-	return fmt.Sprintf(`{"kind":%q,"amount":%q,"contributionDate":"2026-12-01","note":"Private contribution"}`, kind, amount)
+	return fmt.Sprintf(`{"kind":%q,"amount":%q,"contributionDate":"2026-11-30","note":"Private contribution"}`, kind, amount)
 }
 
 func TestGoalRoutesAndProgress(t *testing.T) {
@@ -372,5 +372,56 @@ func TestGoalTargetDateTimeZone(t *testing.T) {
 	goal, _ := createTestGoal(t, f, pagoPago, "zone", body)
 	if goal.TargetDate == nil || *goal.TargetDate != "2026-12-19" {
 		t.Fatalf("unexpected target date: %+v", goal)
+	}
+}
+
+func TestGoalContributionDateValidation(t *testing.T) {
+	clock := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	f := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	user := f.register()
+	f.exec("UPDATE amuniva.users SET time_zone = 'UTC' WHERE id = $1", user.user)
+	_, path := createTestGoal(t, f, user, "goal", `{"name":"Contributions","target":"10"}`)
+	history := path + "/contributions"
+	body := func(kind, date string) string {
+		return fmt.Sprintf(`{"kind":%q,"amount":"1","contributionDate":%q}`, kind, date)
+	}
+
+	w := f.send("POST", history, user.token, "tomorrow", body("CONTRIBUTION", "2026-12-20"))
+	f.check(w, 400, "VALIDATION_FAILED")
+	if !strings.Contains(w.Body.String(), `"contributionDate"`) {
+		t.Fatalf("missing contributionDate field: %s", w.Body)
+	}
+	f.check(f.send("POST", history, user.token, "tomorrow-withdrawal", body("WITHDRAWAL", "2026-12-20")), 400, "VALIDATION_FAILED")
+	f.check(f.send("POST", history, user.token, "yesterday", body("CONTRIBUTION", "2026-12-18")), 201, "")
+	w = f.send("POST", history, user.token, "today", body("CONTRIBUTION", "2026-12-19"))
+	f.check(w, 201, "")
+	first := decodeBudgetFixture[planning.GoalContribution](t, w)
+	if first.Date != "2026-12-19" {
+		t.Fatalf("unexpected contribution date: %+v", first)
+	}
+	w = f.send("POST", history, user.token, "today", body("CONTRIBUTION", "2026-12-19"))
+	f.check(w, 201, "")
+	replay := decodeBudgetFixture[planning.GoalContribution](t, w)
+	if replay.ID != first.ID {
+		t.Fatal("contribution replay created another record")
+	}
+}
+
+func TestGoalContributionDateTimezone(t *testing.T) {
+	f := newBudgetFixtureWithClock(t, func() time.Time {
+		return time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	})
+	kiritimati := f.register()
+	f.exec("UPDATE amuniva.users SET time_zone = 'Pacific/Kiritimati' WHERE id = $1", kiritimati.user)
+	pagoPago := f.register()
+	f.exec("UPDATE amuniva.users SET time_zone = 'Pacific/Pago_Pago' WHERE id = $1", pagoPago.user)
+	_, kiritimatiPath := createTestGoal(t, f, kiritimati, "zone", `{"name":"Zone","target":"1"}`)
+	_, pagoPagoPath := createTestGoal(t, f, pagoPago, "zone", `{"name":"Zone","target":"1"}`)
+	body := `{"kind":"CONTRIBUTION","amount":"1","contributionDate":"2026-12-20"}`
+	f.check(f.send("POST", kiritimatiPath+"/contributions", kiritimati.token, "zone", body), 201, "")
+	w := f.send("POST", pagoPagoPath+"/contributions", pagoPago.token, "zone", body)
+	f.check(w, 400, "VALIDATION_FAILED")
+	if !strings.Contains(w.Body.String(), `"contributionDate"`) {
+		t.Fatalf("missing contributionDate field: %s", w.Body)
 	}
 }

@@ -85,6 +85,8 @@ export function goalError(error: Error): Message {
         const fields = error.details.fields;
         if (Array.isArray(fields) && fields.includes("targetDate"))
           return "goalTargetDatePast";
+        if (Array.isArray(fields) && fields.includes("contributionDate"))
+          return "goalContributionDateFuture";
         return "invalidInput";
       }
     }

@@ -105,6 +105,10 @@ export function GoalDialog({
       setLocalError("goalTargetDatePast");
       return;
     }
+    if (contribution && date > today) {
+      setLocalError("goalContributionDateFuture");
+      return;
+    }
     if (action.kind === "add" && parsed.ok) {
       const body = {
         kind:
@@ -207,11 +211,9 @@ export function GoalDialog({
               label={contribution ? t.goalContributionDate : t.goalTargetDate}
               type="date"
               min={contribution ? "1900-01-01" : today}
-              max="9999-12-31"
+              max={contribution ? today : "9999-12-31"}
               defaultValue={
-                contribution
-                  ? todayInTimeZone(timeZone)
-                  : (goal?.targetDate ?? undefined)
+                contribution ? today : (goal?.targetDate ?? undefined)
               }
               required={contribution}
               disabled={pending}

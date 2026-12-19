@@ -559,6 +559,64 @@ it("accepts the profile's current date when the browser local date differs", asy
   ]);
 });
 
+it("rejects a future contribution date and bounds the field to the profile's today", async () => {
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
+  const writes: unknown[] = [];
+  show({
+    write: (request) => {
+      writes.push(request);
+      return Response.json(contribution, { status: 201 });
+    },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Record a contribution or withdrawal",
+    }),
+  );
+  const form = within(
+    screen.getByRole("dialog", {
+      name: "Record a contribution or withdrawal",
+    }),
+  );
+  const date = form.getByLabelText("Record date") as HTMLInputElement;
+  expect(date.getAttribute("max")).toBe("2026-12-19");
+  expect(date.value).toBe("2026-12-19");
+  fireEvent.change(form.getByLabelText("Amount (USD)"), {
+    target: { value: "10.00" },
+  });
+  fireEvent.change(date, { target: { value: "2026-12-20" } });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(
+    await form.findByText("The contribution date can't be in the future."),
+  ).toBeTruthy();
+  expect(writes).toHaveLength(0);
+});
+
+it("maps a server contribution date validation error to the future-date message", async () => {
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
+  show({
+    write: () =>
+      failure(400, "VALIDATION_FAILED", { fields: ["contributionDate"] }),
+  });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Record a contribution or withdrawal",
+    }),
+  );
+  const form = within(
+    screen.getByRole("dialog", {
+      name: "Record a contribution or withdrawal",
+    }),
+  );
+  fireEvent.change(form.getByLabelText("Amount (USD)"), {
+    target: { value: "10.00" },
+  });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(
+    await form.findByText("The contribution date can't be in the future."),
+  ).toBeTruthy();
+});
+
 it("highlights overdue goals and shows the achieved chip without marking achieved goals overdue", async () => {
   vi.setSystemTime(new Date("2026-12-19T18:00:00Z"));
   show({
