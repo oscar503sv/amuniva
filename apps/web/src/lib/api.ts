@@ -90,7 +90,9 @@ export async function getProfile(signal: AbortSignal): Promise<Profile> {
   return response.json();
 }
 
-export function updatePreferredLocale(preferredLocale: Profile["preferredLocale"]) {
+export function updatePreferredLocale(
+  preferredLocale: Profile["preferredLocale"],
+) {
   return updateProfile({ preferredLocale });
 }
 

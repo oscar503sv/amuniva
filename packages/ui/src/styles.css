@@ -672,8 +672,13 @@
   height: 58%;
 }
 
-.ui-avatar[data-avatar-size="sm"] { --avatar-size: 2rem; }
-.ui-avatar[data-avatar-size="lg"] { --avatar-size: 4.5rem; font-size: 1.65rem; }
+.ui-avatar[data-avatar-size="sm"] {
+  --avatar-size: 2rem;
+}
+.ui-avatar[data-avatar-size="lg"] {
+  --avatar-size: 4.5rem;
+  font-size: 1.65rem;
+}
 
 [data-avatar-color="green"] {
   --avatar-bg: var(--skin-green-bg);
