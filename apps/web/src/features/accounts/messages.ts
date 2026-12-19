@@ -1,5 +1,20 @@
 export const accountMessages = {
   es: {
+    adjustBalance: "Ajustar saldo",
+    adjustmentCurrent: "Saldo actual en Amuniva",
+    adjustmentActual: "Saldo real (USD)",
+    adjustmentDebt: "Saldo adeudado real (USD)",
+    adjustmentDebtHint:
+      "Usa un valor positivo para lo que debes y uno negativo si tienes saldo a favor.",
+    adjustmentPreview: "Se registrará un ajuste de",
+    adjustmentUnchanged: "El saldo real coincide con el saldo actual.",
+    adjustmentCashInvalid: "El saldo de efectivo debe ser cero o positivo.",
+    adjustmentInvalid: "Ingresa un saldo válido dentro del límite de ajuste.",
+    adjustmentDate: "Fecha efectiva (opcional)",
+    adjustmentNote: "Nota (opcional)",
+    adjustmentArchived: "Reactiva la cuenta para continuar.",
+    adjustmentUnavailable: "Corrige el saldo inicial desde Editar cuenta.",
+    adjustmentSaved: "Ajuste de saldo registrado.",
     accounts: "Cuentas",
     assets: "Efectivo y bancos",
     debts: "Tarjetas y deudas",
@@ -12,7 +27,7 @@ export const accountMessages = {
     accountType: "Tipo de cuenta",
     openingBalance: "Saldo inicial (USD)",
     openingMovementsHelp:
-      "Esta cuenta tiene movimientos. Ya no puedes corregir su saldo inicial. La conciliación estará disponible más adelante.",
+      "Para conciliar esta cuenta, usa Ajustar saldo en el detalle de la cuenta.",
     openingArchivedHelp:
       "Reactiva la cuenta para corregir el saldo inicial si aún no tiene movimientos.",
     openingCorrectionConflict:
@@ -55,6 +70,21 @@ export const accountMessages = {
     overviewDebts: "Deudas",
   },
   en: {
+    adjustBalance: "Adjust balance",
+    adjustmentCurrent: "Current balance in Amuniva",
+    adjustmentActual: "Actual balance (USD)",
+    adjustmentDebt: "Actual outstanding balance (USD)",
+    adjustmentDebtHint:
+      "Use a positive value for what you owe and a negative value for a credit balance.",
+    adjustmentPreview: "An adjustment will be recorded for",
+    adjustmentUnchanged: "The actual balance matches the current balance.",
+    adjustmentCashInvalid: "The cash balance must be zero or positive.",
+    adjustmentInvalid: "Enter a valid balance within the adjustment limit.",
+    adjustmentDate: "Effective date (optional)",
+    adjustmentNote: "Note (optional)",
+    adjustmentArchived: "Reactivate the account to continue.",
+    adjustmentUnavailable: "Correct the opening balance from Edit account.",
+    adjustmentSaved: "Balance adjustment recorded.",
     accounts: "Accounts",
     assets: "Cash and banks",
     debts: "Cards and debts",
@@ -67,7 +97,7 @@ export const accountMessages = {
     accountType: "Account type",
     openingBalance: "Opening balance (USD)",
     openingMovementsHelp:
-      "This account has movements. You can no longer correct its opening balance. Reconciliation will be available later.",
+      "To reconcile this account, use Adjust balance in the account details.",
     openingArchivedHelp:
       "Reactivate the account to correct its opening balance if it still has no movements.",
     openingCorrectionConflict:

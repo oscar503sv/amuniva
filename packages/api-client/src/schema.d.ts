@@ -485,6 +485,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conciliar el saldo de una cuenta
+         * @description Solo para cuentas activas con movimientos. Envía el saldo real como
+         *     decimal firmado. Para pasivos, un valor positivo es deuda y uno
+         *     negativo es crédito a favor. El efectivo no puede quedar negativo.
+         *     La diferencia se calcula bajo bloqueo y está limitada a 10¹⁴ unidades
+         *     menores. Devuelve el movimiento `ADJUSTMENT` con importe absoluto
+         *     y `Location`. La fecha se omite para usar hoy en la zona del perfil.
+         *     El replay devuelve la misma respuesta de creación. Otro comando con
+         *     la misma clave devuelve 409 `IDEMPOTENCY_KEY_REUSED`. Una cuenta
+         *     archivada devuelve 409 `ACCOUNT_ARCHIVED`, una cuenta sin movimientos
+         *     devuelve 409 `BALANCE_ADJUSTMENT_UNAVAILABLE` y un saldo igual
+         *     devuelve 409 `BALANCE_UNCHANGED`. Efectivo negativo devuelve 422.
+         */
+        post: operations["adjustAccountBalance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/accounts/{accountId}/archive": {
         parameters: {
             query?: never;
@@ -1369,6 +1404,17 @@ export interface components {
         CorrectOpeningBalanceRequest: {
             openingBalance: components["schemas"]["MoneyInputNonNegative"];
         };
+        BalanceAdjustmentRequest: {
+            /** @description Saldo real como decimal firmado, en el rango int64 al convertirlo a unidades menores. */
+            actualBalance: string;
+            /**
+             * Format: date
+             * @description Fecha civil entre 1970-01-01 y hoy en la zona del perfil.
+             */
+            effectiveDate?: string;
+            /** @description Nota privada con las mismas reglas de normalización que la descripción de movimientos. */
+            note?: string;
+        };
         /**
          * @description Al menos un campo; los omitidos conservan su valor. Los campos de
          *     tarjeta solo aplican a cuentas `CREDIT_CARD`. Los importes y días
@@ -1396,7 +1442,7 @@ export interface components {
         Movement: {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
-            type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "REVERSAL";
+            type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "ADJUSTMENT" | "REVERSAL";
             accountId: components["schemas"]["Uuid"];
             counterAccountId: components["schemas"]["Uuid"] | null;
             categoryId: components["schemas"]["Uuid"] | null;
@@ -1408,6 +1454,11 @@ export interface components {
             reversedBy: components["schemas"]["Uuid"] | null;
             /** @description Vencimiento vinculado cuando el movimiento paga una obligación recurrente del mismo espacio. */
             obligationPayment: components["schemas"]["ObligationPayment"] | null;
+            /** @description Efecto sobre el saldo de la cuenta para un ajuste o su reversión. Nulo en otros movimientos. */
+            adjustment: {
+                /** @enum {string} */
+                direction: "INCREASE" | "DECREASE";
+            } | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -1434,12 +1485,12 @@ export interface components {
          *     `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
          *     `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
          *     405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
          *     `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
-         *     `NOT_READY`, `AUTH_UNAVAILABLE`.
+         *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -1518,7 +1569,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE` o `BUDGET_PERIOD_EXISTS` según la operación. */
+        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE` o `BUDGET_PERIOD_EXISTS` según la operación. */
         Conflict: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
@@ -1566,6 +1617,18 @@ export interface components {
         /** @description `INTERNAL_ERROR`: fallo interno sin detalles sensibles. */
         InternalServerError: {
             headers: {
+                "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description `TRANSIENT_CONFLICT` si PostgreSQL aborta por un conflicto transitorio de concurrencia, o `AUTH_UNAVAILABLE` si falla la sesión o autorización. */
+        BalanceAdjustmentUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -2661,6 +2724,72 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    adjustAccountBalance: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan valores `null` y claves desconocidas o duplicadas. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BalanceAdjustmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Ajuste contabilizado. */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Movement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["BalanceAdjustmentUnavailable"];
         };
     };
     archiveAccount: {

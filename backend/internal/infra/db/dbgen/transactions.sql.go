@@ -11,6 +11,56 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adjustFinancialAccountBalance = `-- name: AdjustFinancialAccountBalance :one
+SELECT transaction_public_id::uuid
+FROM amuniva.adjust_financial_account_balance(
+    $1::uuid, $2::uuid, $3::uuid,
+    $4::bigint, $5::date, $6::text
+)
+`
+
+type AdjustFinancialAccountBalanceParams struct {
+	SpaceID       pgtype.UUID
+	ActorUserID   pgtype.UUID
+	AccountID     pgtype.UUID
+	ActualBalance int64
+	EffectiveDate pgtype.Date
+	Note          pgtype.Text
+}
+
+func (q *Queries) AdjustFinancialAccountBalance(ctx context.Context, arg AdjustFinancialAccountBalanceParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, adjustFinancialAccountBalance,
+		arg.SpaceID,
+		arg.ActorUserID,
+		arg.AccountID,
+		arg.ActualBalance,
+		arg.EffectiveDate,
+		arg.Note,
+	)
+	var transaction_public_id pgtype.UUID
+	err := row.Scan(&transaction_public_id)
+	return transaction_public_id, err
+}
+
+const adjustmentAccountExists = `-- name: AdjustmentAccountExists :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.financial_accounts AS f
+    WHERE f.space_id = $1::uuid AND f.id = $2::uuid
+)
+`
+
+type AdjustmentAccountExistsParams struct {
+	SpaceID   pgtype.UUID
+	AccountID pgtype.UUID
+}
+
+func (q *Queries) AdjustmentAccountExists(ctx context.Context, arg AdjustmentAccountExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, adjustmentAccountExists, arg.SpaceID, arg.AccountID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const archiveTransactionCategory = `-- name: ArchiveTransactionCategory :execrows
 UPDATE amuniva.transaction_categories SET active = false WHERE public_id = $1 AND space_id = $2 AND active
 `
@@ -55,7 +105,15 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     linked_occurrence.public_id AS obligation_occurrence_public_id,
     linked_obligation.public_id AS obligation_public_id,
     linked_obligation.name AS obligation_name,
-    linked_occurrence.due_date AS obligation_due_date
+    linked_occurrence.due_date AS obligation_due_date,
+    COALESCE(CASE WHEN t.kind = 'ADJUSTMENT' OR original.kind = 'ADJUSTMENT' THEN (
+        SELECT CASE WHEN (p.debit_minor > p.credit_minor) = (a.ledger_class = 'ASSET')
+            THEN 'INCREASE' ELSE 'DECREASE' END
+        FROM amuniva.financial_accounts AS a
+        JOIN amuniva.journal_postings AS p ON p.ledger_account_id = a.ledger_account_id
+            AND p.space_id = a.space_id
+        WHERE a.id = t.primary_account_id AND a.space_id = t.space_id AND p.journal_entry_id = t.journal_entry_id
+    ) END, '')::text AS adjustment_direction
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -95,6 +153,7 @@ type GetFinancialTransactionByPublicIDRow struct {
 	ObligationPublicID           pgtype.UUID
 	ObligationName               pgtype.Text
 	ObligationDueDate            pgtype.Date
+	AdjustmentDirection          string
 }
 
 // Columnas explícitas: nunca se proyecta el id BIGINT interno; el recurso público
@@ -125,6 +184,7 @@ func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg Get
 		&i.ObligationPublicID,
 		&i.ObligationName,
 		&i.ObligationDueDate,
+		&i.AdjustmentDirection,
 	)
 	return i, err
 }
@@ -182,7 +242,15 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     linked_occurrence.public_id AS obligation_occurrence_public_id,
     linked_obligation.public_id AS obligation_public_id,
     linked_obligation.name AS obligation_name,
-    linked_occurrence.due_date AS obligation_due_date
+    linked_occurrence.due_date AS obligation_due_date,
+    COALESCE(CASE WHEN t.kind = 'ADJUSTMENT' OR original.kind = 'ADJUSTMENT' THEN (
+        SELECT CASE WHEN (p.debit_minor > p.credit_minor) = (a.ledger_class = 'ASSET')
+            THEN 'INCREASE' ELSE 'DECREASE' END
+        FROM amuniva.financial_accounts AS a
+        JOIN amuniva.journal_postings AS p ON p.ledger_account_id = a.ledger_account_id
+            AND p.space_id = a.space_id
+        WHERE a.id = t.primary_account_id AND a.space_id = t.space_id AND p.journal_entry_id = t.journal_entry_id
+    ) END, '')::text AS adjustment_direction
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -257,6 +325,7 @@ type ListFinancialTransactionsBySpaceRow struct {
 	ObligationPublicID           pgtype.UUID
 	ObligationName               pgtype.Text
 	ObligationDueDate            pgtype.Date
+	AdjustmentDirection          string
 }
 
 // Historial paginado por cursor opaco construido con public_id. El id BIGINT
@@ -315,6 +384,7 @@ func (q *Queries) ListFinancialTransactionsBySpace(ctx context.Context, arg List
 			&i.ObligationPublicID,
 			&i.ObligationName,
 			&i.ObligationDueDate,
+			&i.AdjustmentDirection,
 		); err != nil {
 			return nil, err
 		}

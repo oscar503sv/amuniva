@@ -45,7 +45,12 @@ type Movement struct {
 	ReversalOf        *string            `json:"reversalOf"`
 	ReversedBy        *string            `json:"reversedBy"`
 	ObligationPayment *ObligationPayment `json:"obligationPayment"`
+	Adjustment        *Adjustment        `json:"adjustment"`
 	CreatedAt         time.Time          `json:"createdAt"`
+}
+
+type Adjustment struct {
+	Direction string `json:"direction"`
 }
 
 type ObligationPayment struct {
@@ -58,10 +63,11 @@ type ObligationPayment struct {
 type MovementKind string
 
 const (
-	MovementIncome      MovementKind = "INCOME"
-	MovementExpense     MovementKind = "EXPENSE"
-	MovementTransfer    MovementKind = "TRANSFER"
-	MovementCardPayment MovementKind = "CARD_PAYMENT"
+	MovementIncome            MovementKind = "INCOME"
+	MovementExpense           MovementKind = "EXPENSE"
+	MovementTransfer          MovementKind = "TRANSFER"
+	MovementCardPayment       MovementKind = "CARD_PAYMENT"
+	MovementBalanceAdjustment MovementKind = "ADJUSTMENT"
 )
 
 func (kind MovementKind) Valid() bool {
@@ -129,12 +135,16 @@ func movement(row repository.MovementRow) Movement {
 			ObligationName: row.ObligationName.String, DueDate: row.ObligationDueDate.Time.Format(time.DateOnly),
 		}
 	}
+	var adjustment *Adjustment
+	if row.AdjustmentDirection != "" {
+		adjustment = &Adjustment{Direction: row.AdjustmentDirection}
+	}
 	return Movement{
 		ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
 		CounterAccountID: optionalID(row.OtherAccountID), CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
 		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
 		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
-		ReversedBy: optionalID(row.ReversedByPublicID), ObligationPayment: obligationPayment,
+		ReversedBy: optionalID(row.ReversedByPublicID), ObligationPayment: obligationPayment, Adjustment: adjustment,
 		CreatedAt: row.CreatedAt.Time.UTC(),
 	}
 }
@@ -317,7 +327,7 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 			}
 			return writeCommand{canonical: id.String(), run: func() (pgtype.UUID, error) {
 				kind := MovementKind(original.Kind)
-				if !kind.Valid() {
+				if !kind.Valid() && kind != MovementBalanceAdjustment {
 					return pgtype.UUID{}, ErrNotReversible
 				}
 				if original.ReversedByPublicID.Valid {
@@ -335,6 +345,14 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				// The future shared-expense guard belongs here, before posting.
 				if kind.hasCounterAccount() {
 					return reversePairedMovement(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
+				}
+				if kind == MovementBalanceAdjustment {
+					movementID, err := repository.ReverseMovement(ctx, tx, space, id, pgtype.Date{Time: day, Valid: true})
+					var pgErr *pgconn.PgError
+					if errors.As(err, &pgErr) && pgErr.Code == "AM106" {
+						return pgtype.UUID{}, ErrAdjustmentAccountArchived
+					}
+					return movementID, err
 				}
 				// Reversal requires the original account to stay active and to
 				// match the original movement kind: assets for income, assets or

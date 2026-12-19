@@ -70,3 +70,16 @@ func ReverseMovement(ctx context.Context, db DB, space spaces.AuthorizedSpace, i
 	})
 	return row.TransactionPublicID, err
 }
+
+func AdjustmentAccountExists(ctx context.Context, db DB, space spaces.AuthorizedSpace, account pgtype.UUID) (bool, error) {
+	return dbgen.New(db).AdjustmentAccountExists(ctx, dbgen.AdjustmentAccountExistsParams{
+		SpaceID: space.SpaceID(), AccountID: account,
+	})
+}
+
+func AdjustBalance(ctx context.Context, db DB, space spaces.AuthorizedSpace, account pgtype.UUID, balance int64, date pgtype.Date, note pgtype.Text) (pgtype.UUID, error) {
+	return dbgen.New(db).AdjustFinancialAccountBalance(ctx, dbgen.AdjustFinancialAccountBalanceParams{
+		SpaceID: space.SpaceID(), ActorUserID: space.ActorUserID(), AccountID: account,
+		ActualBalance: balance, EffectiveDate: date, Note: note,
+	})
+}

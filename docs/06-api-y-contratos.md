@@ -171,6 +171,14 @@ Una sesión ausente o inválida devuelve 401 `UNAUTHENTICATED`. Un POST autoriza
 - `409 OPENING_BALANCE_NOT_EDITABLE` si la cuenta está archivada, tiene movimientos visibles o el importe equivale al saldo inicial vigente.
 - La clave se reserva para el actor y la operación de corrección. El hash incluye el espacio, la cuenta y el importe normalizado. Una solicitud equivalente devuelve 200 con la representación actual de la cuenta sin repetir la corrección. Una solicitud válida con la misma clave y otro hash devuelve `409 IDEMPOTENCY_KEY_REUSED`.
 
+### Ajuste de saldo (AMUNI-136)
+
+`POST /api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment` devuelve 201 con el movimiento `ADJUSTMENT` y `Location` a su detalle. Requiere sesión del titular del espacio personal, mismo origen y una sola `Idempotency-Key`. Usa el grupo `ledger` con 429 `RATE_LIMITED` y `Retry-After`. Un espacio o cuenta ajena, incluido un hogar, devuelve 404.
+
+El cuerpo JSON de hasta 8 KiB exige `actualBalance` como string decimal firmado, con la escala de la moneda y rango `int64` en unidades menores. En pasivos, positivo expresa deuda y negativo crédito a favor. `effectiveDate` admite una fecha entre 1970-01-01 y hoy en la zona del perfil y aplica hoy cuando se omite. `note` es opcional y sigue la validación de la descripción de movimientos. La diferencia absoluta del movimiento admite hasta 10¹⁴ unidades menores. El efectivo negativo devuelve 422 `INSUFFICIENT_CASH`.
+
+Los conflictos son 409 `ACCOUNT_ARCHIVED`, `BALANCE_ADJUSTMENT_UNAVAILABLE` si faltan movimientos visibles y `BALANCE_UNCHANGED` si no hay diferencia. La misma clave con un comando normalizado equivalente devuelve el 201 original. Si cambia el comando, devuelve 409 `IDEMPOTENCY_KEY_REUSED`. El ajuste aparece en Actividad y usa la ruta de reversión existente. El ajuste y su reversión exponen `adjustment.direction` (`INCREASE` o `DECREASE`) respecto al saldo de la cuenta, con signos opuestos. Los conflictos transitorios de PostgreSQL (40P01, 40001 o 55P03) devuelven 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`; el cliente puede repetir la solicitud con la misma clave.
+
 ## Categorías personales
 
 `GET /api/v1/spaces/{spaceId}/categories` devuelve 200 con `{"categories":[]}` o un arreglo de objetos con `id` (UUIDv7 público), `kind` (`EXPENSE` o `INCOME`), `name` y `active` (booleano). Incluye categorías activas y archivadas. Ordena por tipo (`EXPENSE` primero) y luego por el ID interno de creación.
@@ -219,7 +227,7 @@ El historial ordena por fecha efectiva descendente y, dentro del día, por orden
 
 - `accountId`: UUID canónico en minúsculas. Coincide con la cuenta primaria o con la contraparte, por lo que incluye transferencias, pagos de tarjeta y sus reversiones en ambos lados. Una cuenta ajena o inexistente devuelve 200 con `{"transactions":[],"nextCursor":null}`, igual que un UUID desconocido; no se usa 404 ni otro estado para no crear un oráculo de existencia.
 - `categoryId`: UUID canónico en minúsculas. Coincide con la categoría del movimiento dentro del espacio autorizado. Las transferencias, pagos de tarjeta y reversiones no tienen categoría y no coinciden. Una categoría ajena o inexistente devuelve la misma lista vacía 200.
-- `type`: un único parámetro `type` con uno o varios valores separados por comas, sin espacios: `INCOME`, `EXPENSE`, `TRANSFER`, `CARD_PAYMENT` o `REVERSAL` (por ejemplo `type=INCOME,EXPENSE`). Repetir el parámetro, dejar un valor vacío, usar mayúsculas distintas, valores desconocidos o duplicados devuelve 400 `VALIDATION_FAILED`. El orden de la lista se normaliza como conjunto para la huella del cursor.
+- `type`: un único parámetro `type` con uno o varios valores separados por comas, sin espacios: `INCOME`, `EXPENSE`, `TRANSFER`, `CARD_PAYMENT`, `ADJUSTMENT` o `REVERSAL` (por ejemplo `type=INCOME,EXPENSE`). Repetir el parámetro, dejar un valor vacío, usar mayúsculas distintas, valores desconocidos o duplicados devuelve 400 `VALIDATION_FAILED`. El orden de la lista se normaliza como conjunto para la huella del cursor.
 - `from` / `to`: fechas civiles válidas `YYYY-MM-DD`, inclusivas sobre `effectiveDate`, entre `0001-01-01` y `9999-12-31`; `from` no puede ser posterior a `to`.
 - `limit`: opcional, de 1 a 100 (50 por defecto). No forma parte de la huella del cursor, por lo que puede cambiar entre páginas.
 

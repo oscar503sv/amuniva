@@ -24,7 +24,15 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     linked_occurrence.public_id AS obligation_occurrence_public_id,
     linked_obligation.public_id AS obligation_public_id,
     linked_obligation.name AS obligation_name,
-    linked_occurrence.due_date AS obligation_due_date
+    linked_occurrence.due_date AS obligation_due_date,
+    COALESCE(CASE WHEN t.kind = 'ADJUSTMENT' OR original.kind = 'ADJUSTMENT' THEN (
+        SELECT CASE WHEN (p.debit_minor > p.credit_minor) = (a.ledger_class = 'ASSET')
+            THEN 'INCREASE' ELSE 'DECREASE' END
+        FROM amuniva.financial_accounts AS a
+        JOIN amuniva.journal_postings AS p ON p.ledger_account_id = a.ledger_account_id
+            AND p.space_id = a.space_id
+        WHERE a.id = t.primary_account_id AND a.space_id = t.space_id AND p.journal_entry_id = t.journal_entry_id
+    ) END, '')::text AS adjustment_direction
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -61,7 +69,15 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     linked_occurrence.public_id AS obligation_occurrence_public_id,
     linked_obligation.public_id AS obligation_public_id,
     linked_obligation.name AS obligation_name,
-    linked_occurrence.due_date AS obligation_due_date
+    linked_occurrence.due_date AS obligation_due_date,
+    COALESCE(CASE WHEN t.kind = 'ADJUSTMENT' OR original.kind = 'ADJUSTMENT' THEN (
+        SELECT CASE WHEN (p.debit_minor > p.credit_minor) = (a.ledger_class = 'ASSET')
+            THEN 'INCREASE' ELSE 'DECREASE' END
+        FROM amuniva.financial_accounts AS a
+        JOIN amuniva.journal_postings AS p ON p.ledger_account_id = a.ledger_account_id
+            AND p.space_id = a.space_id
+        WHERE a.id = t.primary_account_id AND a.space_id = t.space_id AND p.journal_entry_id = t.journal_entry_id
+    ) END, '')::text AS adjustment_direction
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -162,3 +178,16 @@ FOR NO KEY UPDATE;
 -- name: IsMovementReversed :one
 SELECT EXISTS (SELECT 1 FROM amuniva.financial_transactions
     WHERE space_id = $1 AND reversal_of_transaction_id = $2);
+
+-- name: AdjustmentAccountExists :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.financial_accounts AS f
+    WHERE f.space_id = sqlc.arg(space_id)::uuid AND f.id = sqlc.arg(account_id)::uuid
+);
+
+-- name: AdjustFinancialAccountBalance :one
+SELECT transaction_public_id::uuid
+FROM amuniva.adjust_financial_account_balance(
+    sqlc.arg(space_id)::uuid, sqlc.arg(actor_user_id)::uuid, sqlc.arg(account_id)::uuid,
+    sqlc.arg(actual_balance)::bigint, sqlc.arg(effective_date)::date, sqlc.narg(note)::text
+);

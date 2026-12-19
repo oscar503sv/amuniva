@@ -194,6 +194,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 			routes: []route{
 				{"POST", "/api/v1/spaces/{spaceId}/accounts"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment"},
 				{"POST", "/api/v1/spaces/{spaceId}/transactions"},
 				{"POST", "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal"},
 			},

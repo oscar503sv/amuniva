@@ -28,7 +28,7 @@ func (f ListFilter) Empty() bool {
 func ValidListType(kind string) bool {
 	switch kind {
 	case string(MovementIncome), string(MovementExpense), string(MovementTransfer),
-		string(MovementCardPayment), "REVERSAL":
+		string(MovementCardPayment), string(MovementBalanceAdjustment), "REVERSAL":
 		return true
 	default:
 		return false

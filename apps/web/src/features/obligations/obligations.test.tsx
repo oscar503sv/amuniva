@@ -162,6 +162,7 @@ function movement(
     reversalOf: null,
     reversedBy: null,
     obligationPayment: null,
+    adjustment: null,
     createdAt: "2026-12-15T12:00:00Z",
     ...overrides,
   };
