@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -99,17 +100,119 @@ func TestSend(t *testing.T) {
 }
 
 func TestSendTimeout(t *testing.T) {
+	release := make(chan struct{})
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/emails" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		_, _ = io.Copy(io.Discard, r.Body)
-		<-r.Context().Done()
+		// Hold the response past the client timeout. Returning when
+		// r.Context().Done() closes lets net/http emit an implicit 200 OK
+		// that can race the timeout and reach the client as a false success.
+		<-release
 	}))
-	defer server.Close()
+	defer func() {
+		close(release)
+		server.Close()
+	}()
+	// Warm the pooled TLS connection so the timed request waits for response
+	// headers instead of spending its budget on the handshake.
+	warmup, err := server.Client().Get(server.URL + "/warmup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, warmup.Body)
+	if err := warmup.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	sender := testSender(t, server)
 	sender.client.Timeout = 100 * time.Millisecond
-	if err := sender.Send(t.Context(), fixtureMessage, fixtureEvent); errors.Is(err, ErrRetryable) && errors.Is(err, ErrTimeout) && !errors.Is(err, context.DeadlineExceeded) {
-		assertRedacted(t, err)
-	} else {
-		t.Fatal("expected retryable timeout")
+	assertTimeout(t, sender.Send(t.Context(), fixtureMessage, fixtureEvent))
+}
+
+func TestSendTimeoutHandshake(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		<-release
+	}()
+	defer func() {
+		close(release)
+		_ = listener.Close()
+		<-done
+	}()
+	sender, err := newSender(fixtureFrom, fixtureKey, func(sender *Sender) {
+		sender.baseURL = "https://" + listener.Addr().String()
+		sender.client.Transport = &http.Transport{}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender.client.Timeout = 25 * time.Millisecond
+	assertTimeout(t, sender.Send(t.Context(), fixtureMessage, fixtureEvent))
+}
+
+func TestSendTimeoutBody(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Length", "64")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "partial")
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-release
+	}))
+	defer func() {
+		close(release)
+		server.Close()
+	}()
+	sender := testSender(t, server)
+	sender.client.Timeout = 50 * time.Millisecond
+	assertTimeout(t, sender.Send(t.Context(), fixtureMessage, fixtureEvent))
+}
+
+type timeoutTestError struct{}
+
+func (timeoutTestError) Error() string   { return "timeout" }
+func (timeoutTestError) Timeout() bool   { return true }
+func (timeoutTestError) Temporary() bool { return true }
+
+type staticTransport struct{ err error }
+
+func (transport staticTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, transport.err
+}
+
+func TestSendTimeoutWrappedTransportError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"wrapped deadline exceeded", fmt.Errorf("during handshake: %w", context.DeadlineExceeded)},
+		{"wrapped net timeout", fmt.Errorf("during headers: %w", timeoutTestError{})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sender, err := newSender(fixtureFrom, fixtureKey, func(sender *Sender) {
+				sender.client.Transport = staticTransport{err: tc.err}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertTimeout(t, sender.Send(t.Context(), fixtureMessage, fixtureEvent))
+		})
 	}
 }
 
@@ -188,6 +291,15 @@ func TestInvalidIdempotencyKey(t *testing.T) {
 			t.Fatal("expected permanent error for invalid idempotency key")
 		}
 	}
+}
+
+func assertTimeout(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, ErrRetryable) || !errors.Is(err, ErrTimeout) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrNetwork) {
+		t.Fatal("expected retryable timeout")
+	}
+	assertRedacted(t, err)
 }
 
 func assertRedacted(t *testing.T, err error) {

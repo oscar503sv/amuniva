@@ -109,19 +109,17 @@ func (sender *Sender) Send(ctx context.Context, message email.Message, idempoten
 
 	response, err := sender.client.Do(req)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return fmt.Errorf("%w: %w", ErrRetryable, ctxErr)
-		}
-		var networkErr net.Error
-		if errors.As(err, &networkErr) && networkErr.Timeout() {
-			return fmt.Errorf("%w: %w", ErrRetryable, ErrTimeout)
-		}
-		return fmt.Errorf("%w: %w", ErrRetryable, ErrNetwork)
+		return retryableTransportError(ctx, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	// The status determines the outcome. Discard the bounded body even when
-	// it contains echoed request data or the connection ends early.
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes))
+	// it contains echoed request data or the connection ends early. A request
+	// timeout or caller cancellation during the read is still a transport
+	// failure, not a successful delivery.
+	_, copyErr := io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes))
+	if copyErr != nil && (ctx.Err() != nil || isTimeout(copyErr)) {
+		return retryableTransportError(ctx, copyErr)
+	}
 
 	status := response.StatusCode
 	switch {
@@ -132,6 +130,31 @@ func (sender *Sender) Send(ctx context.Context, message email.Message, idempoten
 	default:
 		return &sendError{class: ErrPermanent, status: status}
 	}
+}
+
+func retryableTransportError(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%w: %w", ErrRetryable, ctxErr)
+	}
+	if isTimeout(err) {
+		return fmt.Errorf("%w: %w", ErrRetryable, ErrTimeout)
+	}
+	return fmt.Errorf("%w: %w", ErrRetryable, ErrNetwork)
+}
+
+// isTimeout inspects every wrapper in the chain because url.Error.Timeout only
+// checks its direct cause and net/http can wrap transport failures.
+func isTimeout(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	for current := err; current != nil; current = errors.Unwrap(current) {
+		var networkErr net.Error
+		if errors.As(current, &networkErr) && networkErr.Timeout() {
+			return true
+		}
+	}
+	return false
 }
 
 func visibleASCII(value string) bool {
