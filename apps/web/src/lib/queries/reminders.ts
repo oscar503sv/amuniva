@@ -1,6 +1,10 @@
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 export type Reminder = ApiSchemas["Reminder"];
@@ -29,8 +33,21 @@ export function useReminders(
 ) {
   const queryClient = useQueryClient();
   const queryKey = reminderKeys.all(spaceId ?? "");
-  const query = useInfiniteQuery({
-    queryKey,
+  const query = useInfiniteQuery(reminderOptions(spaceId, enabled));
+  const handledError = useRef<unknown>(undefined);
+  useEffect(() => {
+    if (!isReminderCursorError(query.error)) return;
+    if (handledError.current === query.error) return;
+    handledError.current = query.error;
+    void queryClient.resetQueries({ queryKey });
+    onCursorReset?.();
+  }, [query.error, queryClient, queryKey, onCursorReset]);
+  return query;
+}
+
+function reminderOptions(spaceId: string | undefined, enabled: boolean) {
+  return infiniteQueryOptions({
+    queryKey: reminderKeys.all(spaceId ?? ""),
     enabled: Boolean(spaceId) && enabled,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ signal, pageParam }) =>
@@ -49,13 +66,24 @@ export function useReminders(
     refetchOnWindowFocus: true,
     retry: false,
   });
-  const handledError = useRef<unknown>(undefined);
-  useEffect(() => {
-    if (!isReminderCursorError(query.error)) return;
-    if (handledError.current === query.error) return;
-    handledError.current = query.error;
-    void queryClient.resetQueries({ queryKey });
-    onCursorReset?.();
-  }, [query.error, queryClient, queryKey, onCursorReset]);
-  return query;
+}
+
+export function useReminderSummary(
+  spaceId: string | undefined,
+  enabled: boolean,
+) {
+  const { data } = useInfiniteQuery({
+    ...reminderOptions(spaceId, false),
+    refetchInterval: false,
+  });
+  return {
+    count: enabled ? (data?.pages[0]?.count ?? 0) : 0,
+    overdue:
+      enabled &&
+      Boolean(
+        data?.pages.some((page) =>
+          page.reminders?.some((reminder) => reminder.overdue),
+        ),
+      ),
+  };
 }

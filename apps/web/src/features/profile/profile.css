@@ -6,12 +6,11 @@
   min-inline-size: 0;
 }
 
-.profile-settings {
+.profile-settings > :not(.page-header) {
   max-inline-size: 52rem;
 }
 
 .profile-section > :is(h2, p),
-.profile-settings > h1,
 .profile-fields p {
   margin: 0;
 }

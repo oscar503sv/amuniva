@@ -118,3 +118,22 @@
   inline-size: 0.875rem;
   block-size: 0.875rem;
 }
+
+.reminders-bell-wrap > .ui-dialog {
+  position: fixed;
+  inset: var(--chrome-height, 4rem) var(--page-gutter, 1rem) auto auto;
+  margin: 0;
+  max-block-size: calc(100dvh - var(--chrome-height, 4rem) - 1rem);
+}
+
+@supports (top: anchor(bottom)) {
+  .reminders-bell {
+    anchor-name: --reminders-trigger;
+  }
+
+  .reminders-bell-wrap > .ui-dialog {
+    position-anchor: --reminders-trigger;
+    inset-block-start: calc(anchor(bottom) + var(--space-xs));
+    inset-inline-end: anchor(right);
+  }
+}

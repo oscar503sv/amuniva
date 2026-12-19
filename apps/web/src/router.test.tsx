@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { profileKey } from "./lib/profile";
@@ -269,7 +270,10 @@ it("logs in with the documented request, then loads and clears the profile on lo
     target: { value: "valid password" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
-  expect(await screen.findByText("user@example.test")).toBeVisible();
+  await screen.findByRole("heading", { name: "Hello, Ada" });
+  expect(
+    within(screen.getByRole("main")).getByText(profile.email),
+  ).toBeVisible();
   expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
   queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
   expect(fetch).toHaveBeenNthCalledWith(
@@ -821,7 +825,9 @@ it("opens the avatar menu, closes it with Escape and links to profile settings",
   show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
   const trigger = openAccountMenu();
-  expect(trigger).toHaveTextContent("A");
+  expect(trigger).toHaveTextContent("Ada");
+  expect(trigger).toHaveTextContent(profile.email);
+  expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Profile" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
   fireEvent.keyDown(screen.getByRole("link", { name: "Profile" }), {

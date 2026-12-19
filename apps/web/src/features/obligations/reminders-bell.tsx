@@ -1,13 +1,7 @@
 import { ApiError } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  Alert,
-  Button,
-  EmptyState,
-  Icon,
-  LoadingState,
-} from "@amuniva/ui";
+import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import { updateRemindersEnabled } from "../../lib/api";
 import type { Profile } from "../../lib/api";
@@ -28,7 +22,6 @@ import {
   useReminders,
 } from "../../lib/queries/reminders";
 import type { Reminder } from "../../lib/queries/reminders";
-import { usePersonalSpace } from "../../lib/queries/spaces";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialog } from "../finance";
 import { moneyStringToMinor } from "../movement-form/amount";
@@ -51,17 +44,29 @@ function relativeDueLabel(days: number, t: Record<Message, string>): string {
 }
 
 export function RemindersBell({
+  spaceId,
   timeZone,
   remindersEnabled,
 }: {
+  spaceId: string | undefined;
   timeZone: string;
   remindersEnabled: boolean;
 }) {
-  const space = usePersonalSpace();
-  if (!space.data) return null;
+  const { t } = useI18n();
+  if (!spaceId) {
+    return (
+      <Button
+        className="reminders-bell"
+        variant="quiet"
+        icon="bell"
+        aria-label={t.remindersTitle}
+        disabled
+      />
+    );
+  }
   return (
     <RemindersBellContent
-      spaceId={space.data.id}
+      spaceId={spaceId}
       timeZone={timeZone}
       remindersEnabled={remindersEnabled}
     />
@@ -92,14 +97,15 @@ function RemindersBellContent({
     setLoadedMore(0);
   });
   const reminders =
-    remindersQuery.data?.pages.flatMap((page) => page.reminders) ?? [];
+    remindersQuery.data?.pages.flatMap((page) => page.reminders ?? []) ?? [];
   const count = remindersQuery.data?.pages[0]?.count ?? reminders.length;
   useEffect(() => {
     const index = focusIndex.current;
     if (index === undefined) return;
     focusIndex.current = undefined;
-    const items =
-      listRef.current?.querySelectorAll<HTMLElement>("[data-reminder-item]");
+    const items = listRef.current?.querySelectorAll<HTMLElement>(
+      "[data-reminder-item]",
+    );
     items?.[index]?.focus({ preventScroll: true });
   }, [reminders.length]);
   const action = useMutation({
@@ -126,10 +132,7 @@ function RemindersBellContent({
       ? t.remindersBellEmptyLabel
       : t.remindersBellLabel.replace("{count}", String(count));
 
-  async function runAction(
-    kind: "dismiss" | "snooze",
-    reminder: Reminder,
-  ) {
+  async function runAction(kind: "dismiss" | "snooze", reminder: Reminder) {
     if (action.isPending || retryWait.blocked) return;
     retryWait.clear();
     setActionError(undefined);
@@ -160,8 +163,10 @@ function RemindersBellContent({
     setActionError(undefined);
     try {
       const profile = await toggle.mutateAsync(next);
-      queryClient.setQueryData<Profile>(profileKey, (current) =>
-        current && { ...current, remindersEnabled: profile.remindersEnabled },
+      queryClient.setQueryData<Profile>(
+        profileKey,
+        (current) =>
+          current && { ...current, remindersEnabled: profile.remindersEnabled },
       );
       if (next) {
         await queryClient.invalidateQueries({
@@ -254,9 +259,7 @@ function RemindersBellContent({
         >
           <div className="reminders-dialog">
             <Alert>
-              {actionError && !retryWait.wait
-                ? t[actionError]
-                : undefined}
+              {actionError && !retryWait.wait ? t[actionError] : undefined}
             </Alert>
             <RetryWait wait={retryWait.wait} />
             {!remindersEnabled ? (
@@ -278,71 +281,71 @@ function RemindersBellContent({
               <>
                 <ul ref={listRef} className="ui-list reminders-list">
                   {reminders.map((reminder) => {
-                  const name =
-                    reminder.obligationName || t.paymentsUnknownObligation;
-                  const disabled = action.isPending || retryWait.blocked;
-                  const amount = formatMoney(
-                    moneyStringToMinor(
-                      reminder.expectedAmount,
+                    const name =
+                      reminder.obligationName || t.paymentsUnknownObligation;
+                    const disabled = action.isPending || retryWait.blocked;
+                    const amount = formatMoney(
+                      moneyStringToMinor(
+                        reminder.expectedAmount,
+                        reminder.currency,
+                      ),
+                      locale,
                       reminder.currency,
-                    ),
-                    locale,
-                    reminder.currency,
-                  );
-                  const pendingKind =
-                    action.isPending &&
-                    action.variables?.occurrenceId === reminder.occurrenceId
-                      ? action.variables.kind
-                      : undefined;
-                  return (
-                    <li
-                      key={reminder.occurrenceId}
-                      className="reminders-item"
-                      data-reminder-item
-                      data-overdue={reminder.overdue || undefined}
-                      tabIndex={-1}
-                    >
-                      <div className="reminders-item__body">
-                        <strong>{name}</strong>
-                        <span className="reminders-item__due">
-                          {relativeDueLabel(reminder.daysUntilDue, t)}
-                        </span>
-                        <strong className="finance-money">{amount}</strong>
-                      </div>
-                      <div className="reminders-item__actions">
-                        <Button
-                          variant="primary"
-                          aria-label={`${t.paymentsPay} · ${name}`}
-                          disabled={disabled}
-                          onClick={() => {
-                            closeDialog();
-                            setPayReminder(reminder);
-                          }}
-                        >
-                          {t.paymentsPay}
-                        </Button>
-                        {reminder.daysUntilDue > 0 && (
+                    );
+                    const pendingKind =
+                      action.isPending &&
+                      action.variables?.occurrenceId === reminder.occurrenceId
+                        ? action.variables.kind
+                        : undefined;
+                    return (
+                      <li
+                        key={reminder.occurrenceId}
+                        className="reminders-item"
+                        data-reminder-item
+                        data-overdue={reminder.overdue || undefined}
+                        tabIndex={-1}
+                      >
+                        <div className="reminders-item__body">
+                          <strong>{name}</strong>
+                          <span className="reminders-item__due">
+                            {relativeDueLabel(reminder.daysUntilDue, t)}
+                          </span>
+                          <strong className="finance-money">{amount}</strong>
+                        </div>
+                        <div className="reminders-item__actions">
+                          <Button
+                            variant="primary"
+                            aria-label={`${t.paymentsPay} · ${name}`}
+                            disabled={disabled}
+                            onClick={() => {
+                              closeDialog();
+                              setPayReminder(reminder);
+                            }}
+                          >
+                            {t.paymentsPay}
+                          </Button>
+                          {reminder.daysUntilDue > 0 && (
+                            <Button
+                              variant="secondary"
+                              aria-label={`${t.remindersSnooze} · ${name}`}
+                              busy={pendingKind === "snooze"}
+                              disabled={disabled}
+                              onClick={() => void runAction("snooze", reminder)}
+                            >
+                              {t.remindersSnooze}
+                            </Button>
+                          )}
                           <Button
                             variant="secondary"
-                            aria-label={`${t.remindersSnooze} · ${name}`}
-                            busy={pendingKind === "snooze"}
+                            aria-label={`${t.remindersDismiss} · ${name}`}
+                            busy={pendingKind === "dismiss"}
                             disabled={disabled}
-                            onClick={() => void runAction("snooze", reminder)}
+                            onClick={() => void runAction("dismiss", reminder)}
                           >
-                            {t.remindersSnooze}
+                            {t.remindersDismiss}
                           </Button>
-                        )}
-                        <Button
-                          variant="secondary"
-                          aria-label={`${t.remindersDismiss} · ${name}`}
-                          busy={pendingKind === "dismiss"}
-                          disabled={disabled}
-                          onClick={() => void runAction("dismiss", reminder)}
-                        >
-                          {t.remindersDismiss}
-                        </Button>
-                      </div>
-                    </li>
+                        </div>
+                      </li>
                     );
                   })}
                 </ul>
@@ -431,24 +434,20 @@ function ReminderPayDialog({
       : categoriesQuery.isError
         ? { error: categoriesQuery.error, refetch: categoriesQuery.refetch }
         : undefined;
-  if (obligationsQuery.isPending || accountsQuery.isPending || categoriesQuery.isPending) {
+  if (
+    obligationsQuery.isPending ||
+    accountsQuery.isPending ||
+    categoriesQuery.isPending
+  ) {
     return (
-      <FinanceDialog
-        title={title}
-        focusKey={title}
-        onClose={onClose}
-      >
+      <FinanceDialog title={title} focusKey={title} onClose={onClose}>
         <LoadingState label={t.loading} />
       </FinanceDialog>
     );
   }
   if (failed) {
     return (
-      <FinanceDialog
-        title={title}
-        focusKey={title}
-        onClose={onClose}
-      >
+      <FinanceDialog title={title} focusKey={title} onClose={onClose}>
         <ObligationQueryError
           error={failed.error}
           message="obligationsLoadError"

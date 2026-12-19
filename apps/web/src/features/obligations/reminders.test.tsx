@@ -4,6 +4,7 @@ import { focusManager } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -257,10 +258,7 @@ function show(
         emailVerified: true,
       });
     }
-    if (
-      call.method === "POST" &&
-      call.path.startsWith(base + "/reminders/")
-    ) {
+    if (call.method === "POST" && call.path.startsWith(base + "/reminders/")) {
       const rest = call.path.slice((base + "/reminders/").length);
       const [id] = rest.split("/");
       state.reminders = state.reminders.filter(
@@ -292,6 +290,7 @@ function show(
 }
 
 beforeEach(() => {
+  localStorage.clear();
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: {
       configurable: true,
@@ -303,12 +302,151 @@ beforeEach(() => {
       configurable: true,
       value(this: HTMLDialogElement) {
         this.open = false;
+        this.dispatchEvent(new Event("close"));
       },
     },
   });
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+it("persists navigation groups and the desktop rail across mounts", async () => {
+  show();
+  const nav = await screen.findByRole("navigation", {
+    name: "Main navigation",
+  });
+  const money = within(nav).getByRole("button", { name: "Money" });
+  const planning = within(nav).getByRole("button", { name: "Planning" });
+  expect(money).toHaveAttribute("aria-expanded", "true");
+  expect(planning).toHaveAttribute("aria-expanded", "true");
+  expect(within(nav).getByRole("link", { name: "Accounts" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  fireEvent.click(money);
+  expect(money).toHaveAttribute("aria-expanded", "false");
+  expect(
+    within(nav).queryByRole("link", { name: "Accounts" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(planning);
+  expect(planning).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+  expect(
+    screen.getByRole("button", { name: "Expand sidebar" }),
+  ).toHaveAttribute("aria-expanded", "false");
+  expect(within(nav).getByRole("link", { name: "Accounts" })).toBeVisible();
+
+  cleanup();
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Expand sidebar" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Collapse sidebar" }),
+  ).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "Money" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(screen.getByRole("button", { name: "Planning" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+it("uses the native mobile drawer, restores focus on Escape and closes when navigating", async () => {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query === "(width < 768px)",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+  const { router } = show();
+  const trigger = await screen.findByRole("button", {
+    name: "Open navigation",
+  });
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(trigger);
+  const drawer = screen.getByRole("dialog", { name: "Main navigation" });
+  expect(drawer).toHaveAttribute("open");
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(
+    within(drawer).getByRole("button", { name: "Close navigation" }),
+  ).toHaveFocus();
+  fireEvent(drawer, new Event("cancel", { cancelable: true }));
+  expect(drawer).not.toHaveAttribute("open");
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(trigger).toHaveFocus();
+
+  fireEvent.click(trigger);
+  fireEvent.click(within(drawer).getByRole("link", { name: "Settings" }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/app/settings/profile"),
+  );
+  expect(drawer).not.toHaveAttribute("open");
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(await screen.findByRole("heading", { name: "Profile" })).toBeVisible();
+});
+
+it("shares the count with the bell and only signals overdue payments when present", async () => {
+  const { calls } = show({ pageSize: 1 });
+  const link = await screen.findByRole("link", {
+    name: "Payments 2 pending payments Some payments are overdue",
+  });
+  expect(within(link).getByText("2")).toBeVisible();
+  expect(link.querySelector(".sidebar-overdue")).toBeVisible();
+  expect(calls.filter(({ path }) => path === base + "/reminders")).toHaveLength(
+    1,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Reminders, 2 pending" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Got it · Rent" }));
+  const upcoming = await screen.findByRole("link", {
+    name: "Payments 1 pending payment",
+  });
+  expect(upcoming.querySelector(".sidebar-overdue")).toBeNull();
+});
+
+it("hides a cached badge when the user disables reminders", async () => {
+  show();
+  await screen.findByRole("link", { name: /Payments 2 pending/ });
+  fireEvent.click(screen.getByRole("button", { name: "Reminders, 2 pending" }));
+  const dialog = screen.getByRole("dialog", { name: "Reminders" });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /disable reminders/i }),
+  );
+  const link = await screen.findByRole("link", { name: "Payments" });
+  expect(link.querySelector(".sidebar-count")).toBeNull();
+  expect(link.querySelector(".sidebar-overdue")).toBeNull();
+});
+
+it("places one bell in the contextual header across authenticated routes", async () => {
+  const { router, calls } = show();
+  await screen.findByRole("button", { name: "Reminders, 2 pending" });
+  for (const to of [
+    "/app",
+    "/app/activity",
+    "/app/accounts",
+    "/app/budgets",
+    "/app/payments",
+    "/app/movements/new",
+    "/app/settings/profile",
+  ] as const) {
+    await act(() => router.navigate({ to }));
+    const bell = await screen.findByRole("button", {
+      name: "Reminders, 2 pending",
+    });
+    expect(bell.closest(".page-header")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Reminders/ })).toHaveLength(
+      1,
+    );
+  }
+  expect(calls.filter(({ path }) => path === base + "/reminders")).toHaveLength(
+    1,
+  );
+});
 
 it("shows an accessible bell badge, reminders with relative dates, and dismisses and snoozes", async () => {
   const { calls } = show();
@@ -361,10 +499,9 @@ it("shows an accessible bell badge, reminders with relative dates, and dismisses
   expect(
     screen.getByRole("button", { name: "Reminders, none pending" }),
   ).toBeVisible();
-  expect(within(dialog).getByRole("link", { name: "View all payments" })).toHaveAttribute(
-    "href",
-    "/app/payments",
-  );
+  expect(
+    within(dialog).getByRole("link", { name: "View all payments" }),
+  ).toHaveAttribute("href", "/app/payments");
 });
 
 it("returns focus to the bell when closing with Escape", async () => {
@@ -468,7 +605,6 @@ it("toggles the global preference from the popover", async () => {
   expect(await screen.findByText("Rent")).toBeVisible();
 });
 
-
 it("loads more reminders with an accessible announcement and focus", async () => {
   const { calls } = show({ reminders: manyReminders(), pageSize: 2 });
   const bell = await screen.findByRole("button", {
@@ -484,16 +620,13 @@ it("loads more reminders with an accessible announcement and focus", async () =>
   expect(
     await screen.findByText("Loaded 1 more reminders."),
   ).toBeInTheDocument();
-  expect(
-    within(dialog).getByText("Gym").closest("li"),
-  ).toHaveFocus();
+  expect(within(dialog).getByText("Gym").closest("li")).toHaveFocus();
   expect(
     within(dialog).queryByRole("button", { name: "Load more" }),
   ).not.toBeInTheDocument();
   expect(
     calls.some(
-      (call) =>
-        call.path === base + "/reminders" && call.query.cursor === "2",
+      (call) => call.path === base + "/reminders" && call.query.cursor === "2",
     ),
   ).toBe(true);
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -511,9 +644,7 @@ it("resets the infinite query when a manual load-more cursor is rejected", async
   const dialog = screen.getByRole("dialog", { name: "Reminders" });
   expect(await within(dialog).findByText("Rent")).toBeVisible();
   view.state.rejectCursor = true;
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Load more" }),
-  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Load more" }));
   expect(
     await screen.findByText(
       "The list was refreshed because the day changed. Try again.",
@@ -538,9 +669,7 @@ it("resets the infinite query when an automatic refetch cursor is rejected", asy
     fireEvent.click(bell);
     const dialog = screen.getByRole("dialog", { name: "Reminders" });
     expect(await within(dialog).findByText("Rent")).toBeVisible();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Load more" }),
-    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Load more" }));
     expect(await within(dialog).findByText("Gym")).toBeVisible();
     view.state.rejectCursor = true;
     vi.setSystemTime(new Date("2026-12-18T02:02:00Z"));
