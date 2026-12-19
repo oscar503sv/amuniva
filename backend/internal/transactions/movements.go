@@ -58,10 +58,11 @@ type ObligationPayment struct {
 type MovementKind string
 
 const (
-	MovementIncome      MovementKind = "INCOME"
-	MovementExpense     MovementKind = "EXPENSE"
-	MovementTransfer    MovementKind = "TRANSFER"
-	MovementCardPayment MovementKind = "CARD_PAYMENT"
+	MovementIncome            MovementKind = "INCOME"
+	MovementExpense           MovementKind = "EXPENSE"
+	MovementTransfer          MovementKind = "TRANSFER"
+	MovementCardPayment       MovementKind = "CARD_PAYMENT"
+	MovementBalanceAdjustment MovementKind = "ADJUSTMENT"
 )
 
 func (kind MovementKind) Valid() bool {
@@ -317,7 +318,7 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 			}
 			return writeCommand{canonical: id.String(), run: func() (pgtype.UUID, error) {
 				kind := MovementKind(original.Kind)
-				if !kind.Valid() {
+				if !kind.Valid() && kind != MovementBalanceAdjustment {
 					return pgtype.UUID{}, ErrNotReversible
 				}
 				if original.ReversedByPublicID.Valid {
@@ -335,6 +336,14 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				// The future shared-expense guard belongs here, before posting.
 				if kind.hasCounterAccount() {
 					return reversePairedMovement(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
+				}
+				if kind == MovementBalanceAdjustment {
+					movementID, err := repository.ReverseMovement(ctx, tx, space, id, pgtype.Date{Time: day, Valid: true})
+					var pgErr *pgconn.PgError
+					if errors.As(err, &pgErr) && pgErr.Code == "AM106" {
+						return pgtype.UUID{}, ErrAdjustmentAccountArchived
+					}
+					return movementID, err
 				}
 				// Reversal requires the original account to stay active and to
 				// match the original movement kind: assets for income, assets or

@@ -677,7 +677,7 @@ it("explains why an account with movements cannot correct its opening balance", 
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   expect(editor.queryByLabelText("Opening balance (USD)")).toBeNull();
   expect(
-    editor.getByText(/This account has movements.*Reconciliation/),
+    editor.getByText(/use Adjust balance in the account details/),
   ).toBeVisible();
 });
 
@@ -713,6 +713,140 @@ function mockEditableOpening() {
       : read(path, options),
   );
 }
+
+function mockBalanceAdjustment(accountState: Partial<typeof account> = {}) {
+  const read = get.getMockImplementation()!;
+  const item = { ...account, balance: "100.00", ...accountState };
+  const adjustment = {
+    ...movement,
+    id: "adjustment",
+    type: "ADJUSTMENT",
+    amount: "17.50",
+  };
+  get.mockImplementation((path, options) => {
+    switch (path) {
+      case "/api/v1/spaces/{spaceId}/accounts/{accountId}":
+        return Promise.resolve(success(item));
+      case "/api/v1/spaces/{spaceId}/transactions":
+        return Promise.resolve(
+          success({ transactions: [adjustment], nextCursor: null }),
+        );
+      case "/api/v1/spaces/{spaceId}/transactions/{transactionId}":
+        return Promise.resolve(success(adjustment));
+      default:
+        return read(path, options);
+    }
+  });
+  return adjustment;
+}
+
+it("previews signed adjustments, prevents a zero adjustment, and shows a reversible activity entry", async () => {
+  const adjustment = mockBalanceAdjustment();
+  post.mockResolvedValue(success(adjustment));
+  show("/app/accounts/primary");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Adjust balance" }),
+  );
+  const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
+  const actual = dialog.getByLabelText("Actual balance (USD)");
+  const submit = dialog.getByRole("button", { name: "Adjust balance" });
+  expect(dialog.getByText("$100.00")).toBeVisible();
+  fireEvent.change(actual, { target: { value: "100" } });
+  expect(dialog.getByRole("status")).toHaveTextContent(
+    "The actual balance matches the current balance",
+  );
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  expect(post).not.toHaveBeenCalled();
+
+  fireEvent.change(actual, { target: { value: "82.50" } });
+  expect(dialog.getByRole("status")).toHaveTextContent("-$17.50");
+  fireEvent.change(actual, { target: { value: "117.50" } });
+  expect(dialog.getByRole("status")).toHaveTextContent("+$17.50");
+  fireEvent.click(submit);
+  expect(await screen.findByText("Balance adjustment recorded.")).toBeVisible();
+  expect(post).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",
+    expect.objectContaining({
+      body: expect.objectContaining({ actualBalance: "117.50" }),
+      params: expect.objectContaining({
+        header: { "Idempotency-Key": expect.any(String) },
+      }),
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Balance adjustment/ }));
+  const detail = within(
+    await screen.findByRole("dialog", { name: "Transaction details" }),
+  );
+  expect(
+    await detail.findByRole("button", { name: "Reverse transaction" }),
+  ).toBeVisible();
+  expect(
+    detail.queryByRole("button", { name: "Edit" }),
+  ).not.toBeInTheDocument();
+});
+
+it.each([
+  { status: "ACTIVE", openingBalanceEditable: true },
+  { status: "ARCHIVED", openingBalanceEditable: false },
+])("hides balance adjustment for account state %j", async (state) => {
+  mockBalanceAdjustment(state);
+  show("/app/accounts/primary");
+  expect(await screen.findByRole("heading", { name: "Wallet" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Adjust balance" }),
+  ).not.toBeInTheDocument();
+});
+
+it("honors Retry-After and keeps the adjustment key when a request is retried", async () => {
+  mockBalanceAdjustment();
+  const limited = failure(429, "RATE_LIMITED");
+  limited.response.headers.set("Retry-After", "1");
+  post
+    .mockResolvedValueOnce(limited)
+    .mockResolvedValueOnce(failure(409, "ACCOUNT_ARCHIVED"));
+  show("/app/accounts/primary");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Adjust balance" }),
+  );
+  const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
+  const submit = dialog.getByRole("button", { name: "Adjust balance" });
+  fireEvent.change(dialog.getByLabelText("Actual balance (USD)"), {
+    target: { value: "117.50" },
+  });
+  fireEvent.click(submit);
+  expect(
+    await dialog.findByText(/try again in 1/i, {
+      selector: '[aria-hidden="true"]',
+    }),
+  ).toBeVisible();
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  expect(post).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(submit).toBeEnabled(), { timeout: 2000 });
+  fireEvent.click(submit);
+  expect(
+    await dialog.findByText("Reactivate the account to continue."),
+  ).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1]?.[1]).toEqual(post.mock.calls[0]?.[1]);
+});
+
+it("masks the saved balance and live adjustment in privacy mode", async () => {
+  mockBalanceAdjustment();
+  show("/app/accounts/primary");
+  const action = await screen.findByRole("button", { name: "Adjust balance" });
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  fireEvent.click(action);
+  const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
+  fireEvent.change(dialog.getByLabelText("Actual balance (USD)"), {
+    target: { value: "117.50" },
+  });
+  expect(dialog.getByText("$••••")).toHaveAttribute("aria-hidden", "true");
+  expect(dialog.getByText("+$••••")).toHaveAttribute("aria-hidden", "true");
+  expect(dialog.getAllByText("Amount hidden")).toHaveLength(2);
+  expect(dialog.queryByText(/100\.00|17\.50/)).not.toBeInTheDocument();
+});
 
 it("corrects a changed opening balance before updating account metadata", async () => {
   mockEditableOpening();

@@ -14,7 +14,7 @@
 
 ## Partidas canónicas (USD)
 
-La categoría (Alimentación, Transporte…) es un atributo de `financial_transactions`. Cada espacio personal tiene tres cuentas de sistema: `OPENING_EQUITY` (clase `EQUITY`), `INCOME` y `EXPENSE`. La enmienda del ADR-023 del 2026-12-08 añadió `OPENING_EQUITY` a las dos cuentas aprobadas el 2026-12-03. Los reportes por categoría unen postings con movimientos. El registro provisiona las tres cuentas con saldo cero y en la moneda del espacio personal, en la misma transacción que crea el usuario, el espacio y su membresía. Ante un email duplicado se provisionan en el espacio temporal y se revierte la transacción completa. La migración 00011 completa las cuentas faltantes en espacios personales preexistentes.
+La categoría (Alimentación, Transporte…) es un atributo de `financial_transactions`. Cada espacio personal se provisiona con tres cuentas de sistema: `OPENING_EQUITY` (clase `EQUITY`), `INCOME` y `EXPENSE`. La enmienda del ADR-023 del 2026-12-08 añadió `OPENING_EQUITY` a las dos cuentas aprobadas el 2026-12-03. Los reportes por categoría unen postings con movimientos. El registro provisiona las tres cuentas con saldo cero y en la moneda del espacio personal, en la misma transacción que crea el usuario, el espacio y su membresía. Ante un email duplicado se provisionan en el espacio temporal y se revierte la transacción completa. La migración 00011 completa las cuentas faltantes en espacios personales preexistentes.
 
 | Operación | Débito | Crédito | Nuevo gasto de consumo |
 |---|---|---|---|
@@ -101,6 +101,8 @@ La reversión bloquea el asiento original, construye sus partidas invertidas en 
 | AM116 | La cuenta financiera o contable se creó en otra transacción, o la cuenta contable ya tiene partidas |
 | AM117 | El asiento dejaría una cuenta CASH con saldo negativo |
 | AM118 | La cuenta tiene movimientos, está archivada, tiene más de una apertura vigente o el saldo inicial coincide con el solicitado |
+| AM119 | La cuenta aún no tiene movimientos visibles y corresponde corregir su apertura |
+| AM120 | El saldo real coincide con el saldo vigente |
 | AM002 | Mutación de una fila inmutable, truncado o inserción tardía |
 | AM003 | Finalización parcial o modificación de una referencia idempotente ya completada |
 
@@ -121,6 +123,12 @@ Las tarjetas de crédito guardan el día de corte y el día de pago entre 1 y 31
 `correct_financial_account_opening` revalida la membresía de titular activa y toma `FOR NO KEY UPDATE` sobre la cuenta financiera bajo `READ COMMITTED`. Las fachadas de alta y reversión de movimientos toman `FOR SHARE` en esa misma fila antes de contabilizar. Tras obtener el bloqueo, la fachada consulta el historial visible en ambos roles de la cuenta. Rechaza con `AM118` las cuentas archivadas, con cualquier movimiento, con más de una apertura vigente o cuyo importe vigente coincide con el solicitado.
 
 La apertura vigente es la partida de la cuenta en un asiento `OPENING` sin una reversión que lo referencie. Su contraasiento invierte débitos y créditos y mantiene la fecha efectiva de la apertura. La apertura de reemplazo mantiene esa fecha cuando hay una apertura vigente y usa la fecha actual de PostgreSQL cuando se parte de cero. Se aplican los controles existentes de saldo materializado y efectivo. Las correcciones de apertura no aparecen en el historial visible ni afectan al consumo.
+
+### Ajuste de saldo (ADR-040)
+
+Una conciliación toma `FOR NO KEY UPDATE` sobre la cuenta financiera y `FOR UPDATE` sobre su saldo materializado. El saldo de un activo es débitos menos créditos. El saldo de un pasivo es créditos menos débitos, con deuda positiva y crédito a favor negativo. La fachada calcula la diferencia bajo bloqueo, valida que su magnitud esté dentro del tope por partida antes de convertirla a `bigint` y contabiliza dos partidas frente a `BALANCE_ADJUSTMENT`. El efectivo conserva su piso de cero.
+
+`ADJUSTMENT` es visible en el historial y reversible por la ruta normal. El importe del movimiento es la magnitud de la diferencia. Los nuevos asientos conservan la doble partida y la inmutabilidad. Revertir invierte el efecto del ajuste, sujeto a las reglas de reversiones y al saldo resultante de efectivo. Los ajustes quedan fuera del gasto presupuestario y de los totales de ingresos y gastos.
 
 ### Ingresos y gastos personales (AMU-026, AMU-030)
 
@@ -203,7 +211,7 @@ El archivo cambia el estado de la cuenta financiera y su cuenta contable en una 
 
 ## Gasto presupuestario mensual (ADR-034)
 
-El resumen es una lectura derivada de `financial_transactions` y las asignaciones. Toma los `EXPENSE` del espacio con fecha efectiva desde el primer día civil del mes hasta el primer día del mes siguiente, exclusivo. Una reversión completa excluye su gasto original en ese mismo mes. La categoría vigente atribuye el gasto incluso si se archivó después de asignarla. Compras con tarjeta cuentan en la fecha de compra. Aperturas, ingresos, transferencias y pagos de tarjeta quedan fuera.
+El resumen es una lectura derivada de `financial_transactions` y las asignaciones. Toma los `EXPENSE` del espacio con fecha efectiva desde el primer día civil del mes hasta el primer día del mes siguiente, exclusivo. Una reversión completa excluye su gasto original en ese mismo mes. La categoría vigente atribuye el gasto incluso si se archivó después de asignarla. Compras con tarjeta cuentan en la fecha de compra. Aperturas, ingresos, transferencias, pagos de tarjeta y ajustes de saldo quedan fuera.
 
 Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQL suma por categoría en `numeric` y verifica el rango al convertir a `bigint`. Go comprueba las sumas entre categorías en `int64`. El disponible del tope mensual incluye el gasto sin asignación. Este cálculo solo lee movimientos y deja la contabilización en las rutas del libro mayor.
 

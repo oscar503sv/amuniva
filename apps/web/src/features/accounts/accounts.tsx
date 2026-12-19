@@ -12,6 +12,7 @@ import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
 import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
 import { History } from "../activity/activity";
+import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
 import { CreditCardVisual } from "./credit-card-visual";
 
@@ -220,12 +221,16 @@ function AccountDetail({
   const result = useAccount(spaceId, accountId);
   const account = result.data;
   const client = useQueryClient();
-  const [panel, setPanel] = useState<"edit" | "status">();
-  const [saved, setSaved] = useState(false);
+  const [panel, setPanel] = useState<"edit" | "status" | "adjust">();
+  const [saved, setSaved] = useState<"account" | "adjustment">();
   const saving = useRef(false);
   const retryWait = useRetryWait();
   const editWait = useRetryWait();
+  const adjustmentWait = useRetryWait();
   const correctionAttempt = useRef<
+    { fingerprint: string; key: string } | undefined
+  >(undefined);
+  const adjustmentAttempt = useRef<
     { fingerprint: string; key: string } | undefined
   >(undefined);
   const mutation = useMutation({
@@ -242,7 +247,7 @@ function AccountDetail({
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["finance", spaceId] });
       setPanel(undefined);
-      setSaved(true);
+      setSaved("account");
     },
   });
   if (!account)
@@ -283,7 +288,9 @@ function AccountDetail({
         {account.name}
       </PageHeader>
       <QueryState query={result} />
-      <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
+      <Alert tone="success">
+        {saved === "adjustment" ? t.adjustmentSaved : saved && t.accountSaved}
+      </Alert>
       <div className="finance-grid">
         <Card className={card ? "account-credit-card" : "account-detail"}>
           {card ? (
@@ -330,18 +337,29 @@ function AccountDetail({
               <Button
                 variant="secondary"
                 onClick={() => {
-                  setSaved(false);
+                  setSaved(undefined);
                   setPanel("edit");
                 }}
               >
                 {t.editAccount}
               </Button>
+              {archive && !account.openingBalanceEditable && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSaved(undefined);
+                    setPanel("adjust");
+                  }}
+                >
+                  {t.adjustBalance}
+                </Button>
+              )}
               <Button
                 variant={archive ? "quiet" : "secondary"}
                 className={archive ? "account-archive" : undefined}
                 onClick={() => {
                   mutation.reset();
-                  setSaved(false);
+                  setSaved(undefined);
                   setPanel("status");
                 }}
               >
@@ -361,7 +379,13 @@ function AccountDetail({
       </div>
       {panel && (
         <FinanceDialog
-          title={panel === "edit" ? t.editAccount : statusAction}
+          title={
+            panel === "edit"
+              ? t.editAccount
+              : panel === "adjust"
+                ? t.adjustBalance
+                : statusAction
+          }
           focusKey={panel === "status" ? panel : undefined}
           onClose={() => {
             if (!saving.current && !mutation.isPending) setPanel(undefined);
@@ -376,7 +400,20 @@ function AccountDetail({
               spaceId={spaceId}
               onSaved={() => {
                 setPanel(undefined);
-                setSaved(true);
+                setSaved("account");
+              }}
+            />
+          ) : panel === "adjust" ? (
+            <BalanceAdjustmentForm
+              account={account}
+              spaceId={spaceId}
+              timeZone={timeZone}
+              submittingRef={saving}
+              attemptRef={adjustmentAttempt}
+              wait={adjustmentWait}
+              onSaved={() => {
+                setPanel(undefined);
+                setSaved("adjustment");
               }}
             />
           ) : (

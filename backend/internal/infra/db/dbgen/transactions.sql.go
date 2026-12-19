@@ -11,6 +11,56 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adjustFinancialAccountBalance = `-- name: AdjustFinancialAccountBalance :one
+SELECT transaction_public_id::uuid
+FROM amuniva.adjust_financial_account_balance(
+    $1::uuid, $2::uuid, $3::uuid,
+    $4::bigint, $5::date, $6::text
+)
+`
+
+type AdjustFinancialAccountBalanceParams struct {
+	SpaceID       pgtype.UUID
+	ActorUserID   pgtype.UUID
+	AccountID     pgtype.UUID
+	ActualBalance int64
+	EffectiveDate pgtype.Date
+	Note          pgtype.Text
+}
+
+func (q *Queries) AdjustFinancialAccountBalance(ctx context.Context, arg AdjustFinancialAccountBalanceParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, adjustFinancialAccountBalance,
+		arg.SpaceID,
+		arg.ActorUserID,
+		arg.AccountID,
+		arg.ActualBalance,
+		arg.EffectiveDate,
+		arg.Note,
+	)
+	var transaction_public_id pgtype.UUID
+	err := row.Scan(&transaction_public_id)
+	return transaction_public_id, err
+}
+
+const adjustmentAccountExists = `-- name: AdjustmentAccountExists :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.financial_accounts AS f
+    WHERE f.space_id = $1::uuid AND f.id = $2::uuid
+)
+`
+
+type AdjustmentAccountExistsParams struct {
+	SpaceID   pgtype.UUID
+	AccountID pgtype.UUID
+}
+
+func (q *Queries) AdjustmentAccountExists(ctx context.Context, arg AdjustmentAccountExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, adjustmentAccountExists, arg.SpaceID, arg.AccountID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const archiveTransactionCategory = `-- name: ArchiveTransactionCategory :execrows
 UPDATE amuniva.transaction_categories SET active = false WHERE public_id = $1 AND space_id = $2 AND active
 `

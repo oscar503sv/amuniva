@@ -162,3 +162,16 @@ FOR NO KEY UPDATE;
 -- name: IsMovementReversed :one
 SELECT EXISTS (SELECT 1 FROM amuniva.financial_transactions
     WHERE space_id = $1 AND reversal_of_transaction_id = $2);
+
+-- name: AdjustmentAccountExists :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.financial_accounts AS f
+    WHERE f.space_id = sqlc.arg(space_id)::uuid AND f.id = sqlc.arg(account_id)::uuid
+);
+
+-- name: AdjustFinancialAccountBalance :one
+SELECT transaction_public_id::uuid
+FROM amuniva.adjust_financial_account_balance(
+    sqlc.arg(space_id)::uuid, sqlc.arg(actor_user_id)::uuid, sqlc.arg(account_id)::uuid,
+    sqlc.arg(actual_balance)::bigint, sqlc.arg(effective_date)::date, sqlc.narg(note)::text
+);

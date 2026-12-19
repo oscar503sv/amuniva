@@ -30,6 +30,7 @@ const symbols = {
   EXPENSE: "expense",
   TRANSFER: "transfer",
   CARD_PAYMENT: "card",
+  ADJUSTMENT: "wallet",
   REVERSAL: "reverse",
 } as const;
 
@@ -442,6 +443,7 @@ function MovementDetail({
     movement &&
     !movement.reversedBy &&
     movement.type !== "REVERSAL" &&
+    movement.type !== "ADJUSTMENT" &&
     !reversed &&
     isAccountActive(movement.accountId) &&
     (!movement.counterAccountId || isAccountActive(movement.counterAccountId));
@@ -454,7 +456,9 @@ function MovementDetail({
         ? t.notReversible
         : code === "INSUFFICIENT_CASH"
           ? t.insufficientCash
-          : t.genericError;
+          : code === "ACCOUNT_ARCHIVED"
+            ? t.adjustmentArchived
+            : t.genericError;
   return (
     <>
       <div>

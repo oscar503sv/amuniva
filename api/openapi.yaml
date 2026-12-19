@@ -950,6 +950,76 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [Cuentas]
+      operationId: adjustAccountBalance
+      summary: Conciliar el saldo de una cuenta
+      description: |
+        Solo para cuentas activas con movimientos. Envía el saldo real como
+        decimal firmado. Para pasivos, un valor positivo es deuda y uno
+        negativo es crédito a favor. El efectivo no puede quedar negativo.
+        La diferencia se calcula bajo bloqueo y está limitada a 10¹⁴ unidades
+        menores. Devuelve el movimiento `ADJUSTMENT` con importe absoluto
+        y `Location`. La fecha se omite para usar hoy en la zona del perfil.
+        El replay devuelve la misma respuesta de creación. Otro comando con
+        la misma clave devuelve 409 `IDEMPOTENCY_KEY_REUSED`. Una cuenta
+        archivada devuelve 409 `ACCOUNT_ARCHIVED`, una cuenta sin movimientos
+        devuelve 409 `BALANCE_ADJUSTMENT_UNAVAILABLE` y un saldo igual
+        devuelve 409 `BALANCE_UNCHANGED`. Efectivo negativo devuelve 422.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan valores `null` y claves desconocidas o duplicadas.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BalanceAdjustmentRequest'
+      responses:
+        '201':
+          description: Ajuste contabilizado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/spaces/{spaceId}/accounts/{accountId}/archive:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -2449,7 +2519,7 @@ components:
         como conjunto para la huella del cursor.
       schema:
         type: string
-        pattern: '^(INCOME|EXPENSE|TRANSFER|CARD_PAYMENT|REVERSAL)(,(INCOME|EXPENSE|TRANSFER|CARD_PAYMENT|REVERSAL))*$'
+        pattern: '^(INCOME|EXPENSE|TRANSFER|CARD_PAYMENT|ADJUSTMENT|REVERSAL)(,(INCOME|EXPENSE|TRANSFER|CARD_PAYMENT|ADJUSTMENT|REVERSAL))*$'
     TransactionFromQuery:
       name: from
       in: query
@@ -2584,7 +2654,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE` o `BUDGET_PERIOD_EXISTS` según la operación.'
+      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE` o `BUDGET_PERIOD_EXISTS` según la operación.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -3449,6 +3519,24 @@ components:
       properties:
         openingBalance:
           $ref: '#/components/schemas/MoneyInputNonNegative'
+    BalanceAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [actualBalance]
+      properties:
+        actualBalance:
+          type: string
+          pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'
+          description: Saldo real como decimal firmado, en el rango int64 al convertirlo a unidades menores.
+        effectiveDate:
+          type: string
+          format: date
+          description: Fecha civil entre 1970-01-01 y hoy en la zona del perfil.
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Nota privada con las mismas reglas de normalización que la descripción de movimientos.
     PatchAccountRequest:
       type: object
       additionalProperties: false
@@ -3531,7 +3619,7 @@ components:
           $ref: '#/components/schemas/Uuid'
         type:
           type: string
-          enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT, REVERSAL]
+          enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT, ADJUSTMENT, REVERSAL]
         accountId:
           $ref: '#/components/schemas/Uuid'
         counterAccountId:
@@ -3623,6 +3711,9 @@ components:
         - NOT_REVERSIBLE
         - MOVEMENT_NOT_EDITABLE
         - OPENING_BALANCE_NOT_EDITABLE
+        - ACCOUNT_ARCHIVED
+        - BALANCE_UNCHANGED
+        - BALANCE_ADJUSTMENT_UNAVAILABLE
         - BUDGET_PERIOD_EXISTS
         - OBLIGATION_STATE_CONFLICT
         - PAYLOAD_TOO_LARGE
@@ -3636,7 +3727,7 @@ components:
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`.
     ErrorDetails:

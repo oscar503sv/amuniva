@@ -23,6 +23,7 @@ import (
 )
 
 type movementService interface {
+	AdjustBalance(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.BalanceAdjustment) (transactions.Movement, error)
 	List(context.Context, spaces.AuthorizedSpace, transactions.ListFilter, pgtype.UUID, int32) ([]transactions.Movement, error)
 	Get(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (transactions.Movement, error)
 	Create(context.Context, spaces.AuthorizedSpace, string, transactions.CreateMovement) (transactions.Movement, error)
@@ -63,6 +64,7 @@ func RegisterMovements(mux httpx.Router, service movementService, authorizer spa
 	mux.Handle("PATCH "+movementsPath+"/{transactionId}", wrap(handlers.patch, true, generalGuard))
 	mux.Handle("POST "+movementsPath, wrap(handlers.create, true, ledgerGuard))
 	mux.Handle("POST "+movementsPath+"/{transactionId}/reversal", wrap(handlers.reverse, true, ledgerGuard))
+	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment", wrap(handlers.adjustBalance, true, ledgerGuard))
 }
 
 type movementHandlers struct {
@@ -229,6 +231,26 @@ func (h movementHandlers) create(w http.ResponseWriter, r *http.Request, space s
 	h.created(w, r, space, item, err)
 }
 
+func (h movementHandlers) adjustBalance(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
+	id := transactions.ParseID(r.PathValue("accountId"))
+	if !id.Valid {
+		h.writeError(w, r, spaces.ErrSpaceNotFound)
+		return
+	}
+	key, err := movementKey(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	var input transactions.BalanceAdjustment
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	item, err := h.service.AdjustBalance(r.Context(), space, id, key, input)
+	h.created(w, r, space, item, err)
+}
+
 func (h movementHandlers) reverse(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
 	id := transactions.ParseID(r.PathValue("transactionId"))
 	if !id.Valid {
@@ -280,6 +302,12 @@ func (h movementHandlers) writeError(w http.ResponseWriter, r *http.Request, err
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
 	case errors.Is(err, idempotency.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "La clave ya se usó con otra solicitud.", nil)
+	case errors.Is(err, transactions.ErrAdjustmentAccountArchived):
+		httpx.WriteError(w, http.StatusConflict, "ACCOUNT_ARCHIVED", "Reactiva la cuenta para continuar.", nil)
+	case errors.Is(err, transactions.ErrBalanceUnchanged):
+		httpx.WriteError(w, http.StatusConflict, "BALANCE_UNCHANGED", "El saldo ya coincide.", nil)
+	case errors.Is(err, transactions.ErrBalanceAdjustmentUnavailable):
+		httpx.WriteError(w, http.StatusConflict, "BALANCE_ADJUSTMENT_UNAVAILABLE", "La cuenta aún no tiene movimientos.", nil)
 	case errors.Is(err, transactions.ErrAlreadyReversed):
 		httpx.WriteError(w, http.StatusConflict, "ALREADY_REVERSED", "El movimiento ya fue revertido.", nil)
 	case errors.Is(err, transactions.ErrNotReversible):

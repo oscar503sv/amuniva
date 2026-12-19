@@ -173,7 +173,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"ack_outbox_event", "assert_journal_balance", "claim_outbox_events", "correct_financial_account_opening", "initialize_ledger_account_balance", "issue_user_token",
+		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_outbox_events", "correct_financial_account_opening", "initialize_ledger_account_balance", "issue_user_token",
 		"lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
@@ -185,7 +185,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 
 	for _, routine := range routines {
 		runtimeExecutable := routine == "record_financial_transaction" || routine == "reverse_financial_transaction" ||
-			routine == "post_financial_account_opening" || routine == "correct_financial_account_opening"
+			routine == "post_financial_account_opening" || routine == "correct_financial_account_opening" || routine == "adjust_financial_account_balance"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_outbox_events", "retry_outbox_event",
 			"issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events"}, routine)
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
