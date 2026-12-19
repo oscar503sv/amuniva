@@ -97,6 +97,43 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 	return err
 }
 
+const issueHouseholdInvitation = `-- name: IssueHouseholdInvitation :one
+SELECT coalesce(recipient, '')::text AS recipient, coalesce(locale, '')::text AS locale,
+    expires_at::timestamptz, coalesce(household_name, '')::text AS household_name,
+    coalesce(inviter_name, '')::text AS inviter_name, should_send::boolean
+FROM amuniva.issue_household_invitation($1::uuid,
+    $2::uuid, $3::bytea)
+`
+
+type IssueHouseholdInvitationParams struct {
+	EventID      pgtype.UUID
+	InvitationID pgtype.UUID
+	TokenHash    []byte
+}
+
+type IssueHouseholdInvitationRow struct {
+	Recipient     string
+	Locale        string
+	ExpiresAt     pgtype.Timestamptz
+	HouseholdName string
+	InviterName   string
+	ShouldSend    bool
+}
+
+func (q *Queries) IssueHouseholdInvitation(ctx context.Context, arg IssueHouseholdInvitationParams) (IssueHouseholdInvitationRow, error) {
+	row := q.db.QueryRow(ctx, issueHouseholdInvitation, arg.EventID, arg.InvitationID, arg.TokenHash)
+	var i IssueHouseholdInvitationRow
+	err := row.Scan(
+		&i.Recipient,
+		&i.Locale,
+		&i.ExpiresAt,
+		&i.HouseholdName,
+		&i.InviterName,
+		&i.ShouldSend,
+	)
+	return i, err
+}
+
 const issueUserToken = `-- name: IssueUserToken :one
 SELECT coalesce(recipient, '')::text AS recipient, coalesce(locale, '')::text AS locale,
     expires_at::timestamptz, should_send::boolean

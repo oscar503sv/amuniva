@@ -24,6 +24,11 @@ const (
 	ActionHouseholdRenamed                                  Action = "HOUSEHOLD_RENAMED"
 	ActionHouseholdMemberRoleChanged                        Action = "HOUSEHOLD_MEMBER_ROLE_CHANGED"
 	ActionHouseholdMemberRemoved                            Action = "HOUSEHOLD_MEMBER_REMOVED"
+	ActionHouseholdInvitationCreated                        Action = "HOUSEHOLD_INVITATION_CREATED"
+	ActionHouseholdInvitationResent                         Action = "HOUSEHOLD_INVITATION_RESENT"
+	ActionHouseholdInvitationRevoked                        Action = "HOUSEHOLD_INVITATION_REVOKED"
+	ActionHouseholdInvitationAccepted                       Action = "HOUSEHOLD_INVITATION_ACCEPTED"
+	ActionHouseholdInvitationDeclined                       Action = "HOUSEHOLD_INVITATION_DECLINED"
 	ActionGoalCreated                                       Action = "GOAL_CREATED"
 	ActionGoalUpdated                                       Action = "GOAL_UPDATED"
 	ActionGoalArchived                                      Action = "GOAL_ARCHIVED"
@@ -71,6 +76,7 @@ type ResourceType string
 const (
 	ResourceHousehold            ResourceType = "HOUSEHOLD"
 	ResourceHouseholdMember      ResourceType = "HOUSEHOLD_MEMBER"
+	ResourceHouseholdInvitation  ResourceType = "HOUSEHOLD_INVITATION"
 	ResourceGoal                 ResourceType = "GOAL"
 	ResourceGoalContribution     ResourceType = "GOAL_CONTRIBUTION"
 	ResourceObligation           ResourceType = "OBLIGATION"
@@ -104,7 +110,9 @@ type Querier interface {
 
 func (e Event) validate() error {
 	switch e.Action {
-	case ActionHouseholdCreated, ActionHouseholdRenamed, ActionHouseholdMemberRoleChanged, ActionHouseholdMemberRemoved:
+	case ActionHouseholdCreated, ActionHouseholdRenamed, ActionHouseholdMemberRoleChanged, ActionHouseholdMemberRemoved,
+		ActionHouseholdInvitationCreated, ActionHouseholdInvitationResent, ActionHouseholdInvitationRevoked,
+		ActionHouseholdInvitationAccepted, ActionHouseholdInvitationDeclined:
 	case ActionGoalCreated, ActionGoalUpdated, ActionGoalArchived, ActionGoalReactivated, ActionGoalContributionVoided:
 	case ActionObligationCreated, ActionObligationUpdated, ActionObligationArchived,
 		ActionOccurrenceLinked, ActionOccurrenceUnlinked, ActionOccurrencePaid,
@@ -123,7 +131,7 @@ func (e Event) validate() error {
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}
 	switch e.ResourceType {
-	case ResourceHousehold, ResourceHouseholdMember, ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
+	case ResourceHousehold, ResourceHouseholdMember, ResourceHouseholdInvitation, ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
 	default:
 		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
 	}

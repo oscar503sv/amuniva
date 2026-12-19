@@ -30,6 +30,8 @@ tags:
     description: Perfil y preferencias regionales del usuario autenticado.
   - name: Espacios
     description: Espacios personales y de hogar con membresía activa.
+  - name: Invitaciones
+    description: Invitaciones a hogares, reenvío, revocación y respuesta.
   - name: Categorías
     description: Categorías del espacio personal.
   - name: Cuentas
@@ -3652,6 +3654,466 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/invitations:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Invitaciones]
+      operationId: listHouseholdInvitations
+      summary: Listar invitaciones pendientes del hogar
+      description: >-
+        Requiere rol ADMIN en el hogar. Devuelve las invitaciones PENDING vigentes con el correo normalizado que indicó el administrador. Las vencidas no aparecen.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Invitaciones pendientes vigentes.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HouseholdInvitation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Invitaciones]
+      operationId: createHouseholdInvitation
+      summary: Invitar a un hogar
+      description: >-
+        Requiere rol ADMIN. Requiere una única Idempotency-Key. La caducidad es de 7 días, el rol al aceptar es MEMBER y el correo del destinatario no debe pertenecer a un integrante activo. La capacidad comprueba integrantes activos más invitaciones PENDING vigentes menores que 6. El enfriamiento es de 60 segundos por hogar y correo y de hasta 5 envíos por hogar en una hora; superarlo devuelve 429 con Retry-After. El token solo se almacena como hash y nunca se revela en la respuesta.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdInvitationRequest'
+      responses:
+        '201':
+          description: Invitación creada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdInvitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+  /api/v1/spaces/{spaceId}/invitations/{invitationId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/InvitationId'
+    delete:
+      tags: [Invitaciones]
+      operationId: revokeHouseholdInvitation
+      summary: Revocar una invitación pendiente
+      description: >-
+        Requiere rol ADMIN. Pasa la invitación PENDING a REVOKED. Una invitación ya respondida o revocada devuelve 409 INVITATION_STATE_CONFLICT.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyObject'
+      responses:
+        '204':
+          description: Invitación revocada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/invitations/{invitationId}/resend:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      tags: [Invitaciones]
+      operationId: resendHouseholdInvitation
+      summary: Reenviar una invitación pendiente
+      description: >-
+        Requiere rol ADMIN. En la misma transacción marca la invitación actual como REVOKED o EXPIRED y crea una nueva con vencimiento y token nuevos. Aplica el enfriamiento de 60 segundos por hogar y correo y el máximo de 5 envíos por hogar por hora; superarlo devuelve 429 con Retry-After sin modificar la invitación actual.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyObject'
+      responses:
+        '201':
+          description: Nueva invitación creada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdInvitation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+  /api/v1/household-invitations:
+    get:
+      tags: [Invitaciones]
+      operationId: listMyHouseholdInvitations
+      summary: Listar mis invitaciones pendientes
+      description: >-
+        Requiere sesión con correo verificado. Lista las invitaciones PENDING vigentes dirigidas al correo verificado del actor. Un correo sin verificar devuelve 403 EMAIL_NOT_VERIFIED.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Invitaciones pendientes del actor.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PendingHouseholdInvitation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/household-invitations/preview:
+    post:
+      tags: [Invitaciones]
+      operationId: previewHouseholdInvitation
+      summary: Consultar una invitación por token
+      description: >-
+        Requiere sesión con correo verificado igual al de la invitación. Un token inválido, vencido, ya usado o de otro correo devuelve el mismo 404 NOT_FOUND. El token viaja en el cuerpo, nunca en la ruta.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdInvitationTokenRequest'
+      responses:
+        '200':
+          description: Detalle mínimo de la invitación.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdInvitationPreview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/household-invitations/accept:
+    post:
+      tags: [Invitaciones]
+      operationId: acceptHouseholdInvitationByToken
+      summary: Aceptar una invitación por token
+      description: >-
+        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. Superar la capacidad devuelve 409 HOUSEHOLD_FULL y pertenecer a otro hogar 409 HOUSEHOLD_LIMIT_REACHED.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdInvitationTokenRequest'
+      responses:
+        '204':
+          description: Invitación aceptada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+  /api/v1/household-invitations/decline:
+    post:
+      tags: [Invitaciones]
+      operationId: declineHouseholdInvitationByToken
+      summary: Rechazar una invitación por token
+      description: >-
+        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Pasa la invitación a DECLINED. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdInvitationTokenRequest'
+      responses:
+        '204':
+          description: Invitación rechazada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+  /api/v1/household-invitations/{invitationId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      tags: [Invitaciones]
+      operationId: acceptHouseholdInvitation
+      summary: Aceptar una invitación pendiente por identificador
+      description: >-
+        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar y que el actor no tenga otro hogar activo. Una invitación ajena, usada, vencida o de otro correo devuelve 404 NOT_FOUND.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyObject'
+      responses:
+        '204':
+          description: Invitación aceptada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+  /api/v1/household-invitations/{invitationId}/decline:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      tags: [Invitaciones]
+      operationId: declineHouseholdInvitation
+      summary: Rechazar una invitación pendiente por identificador
+      description: >-
+        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Una invitación ajena, usada, vencida o de otro correo devuelve 404 NOT_FOUND.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyObject'
+      responses:
+        '204':
+          description: Invitación rechazada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
 components:
   securitySchemes:
     sessionCookie:
@@ -3764,6 +4226,13 @@ components:
       in: path
       required: true
       description: Identificador público del usuario integrante.
+      schema:
+        $ref: '#/components/schemas/Uuid'
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      description: Identificador público de la invitación del hogar.
       schema:
         $ref: '#/components/schemas/Uuid'
     SpaceId:
@@ -4833,6 +5302,68 @@ components:
         isSelf:
           type: boolean
           description: Si este integrante es el usuario autenticado.
+    HouseholdInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 254
+          description: Correo normalizado por el servidor; no se revela si tiene cuenta en Amuniva.
+    HouseholdInvitation:
+      type: object
+      additionalProperties: false
+      required: [id, email, createdAt, expiresAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        email:
+          type: string
+          maxLength: 254
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    PendingHouseholdInvitation:
+      type: object
+      additionalProperties: false
+      required: [id, householdName, inviterName, expiresAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        householdName:
+          type: string
+        inviterName:
+          type: [string, 'null']
+        expiresAt:
+          type: string
+          format: date-time
+    HouseholdInvitationPreview:
+      type: object
+      additionalProperties: false
+      required: [householdName, inviterName, expiresAt]
+      properties:
+        householdName:
+          type: string
+        inviterName:
+          type: [string, 'null']
+        expiresAt:
+          type: string
+          format: date-time
+    HouseholdInvitationTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Token opaco de 32 bytes en base64url sin relleno; viaja en el cuerpo para no quedar en URLs ni logs.
     Space:
       type: object
       additionalProperties: false
@@ -5985,6 +6516,11 @@ components:
         - METHOD_NOT_ALLOWED
         - IDEMPOTENCY_KEY_REUSED
         - HOUSEHOLD_LIMIT_REACHED
+        - HOUSEHOLD_FULL
+        - HOUSEHOLD_MEMBER_EXISTS
+        - INVITATION_ALREADY_PENDING
+        - INVITATION_STATE_CONFLICT
+        - EMAIL_NOT_VERIFIED
         - LAST_ADMIN
         - HOUSEHOLD_SELF_REMOVAL
         - ALREADY_REVERSED
@@ -6013,7 +6549,9 @@ components:
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
-        `HOUSEHOLD_LIMIT_REACHED`, `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
+        `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
+        `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
+        `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
         `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.

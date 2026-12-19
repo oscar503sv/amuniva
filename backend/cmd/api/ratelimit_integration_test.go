@@ -177,7 +177,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 	const dummyID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1"
 	render := func(pattern string) string {
 		path := strings.ReplaceAll(pattern, "{spaceId}", f.user.space)
-		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}", "{memberId}"} {
+		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}", "{memberId}", "{invitationId}"} {
 			path = strings.ReplaceAll(path, placeholder, dummyID)
 		}
 		return path
@@ -230,6 +230,11 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 				{"DELETE", "/api/v1/spaces/{spaceId}/budgets/{budgetId}"},
 				{"PUT", "/api/v1/spaces/{spaceId}/budgets/{budgetId}/allocations/{categoryId}"},
 				{"DELETE", "/api/v1/spaces/{spaceId}/budgets/{budgetId}/allocations/{categoryId}"},
+				{"POST", "/api/v1/spaces/{spaceId}/invitations"},
+				{"POST", "/api/v1/spaces/{spaceId}/invitations/{invitationId}/resend"},
+				{"DELETE", "/api/v1/spaces/{spaceId}/invitations/{invitationId}"},
+				{"POST", "/api/v1/household-invitations/{invitationId}/accept"},
+				{"POST", "/api/v1/household-invitations/{invitationId}/decline"},
 			},
 		},
 		"obligations": {
@@ -251,6 +256,9 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 			routes: []route{
 				{"POST", "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/dismiss"},
 				{"POST", "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/snooze"},
+				{"POST", "/api/v1/household-invitations/preview"},
+				{"POST", "/api/v1/household-invitations/accept"},
+				{"POST", "/api/v1/household-invitations/decline"},
 			},
 		},
 	}

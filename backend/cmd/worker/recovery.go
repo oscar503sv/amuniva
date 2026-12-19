@@ -19,6 +19,7 @@ import (
 
 type userTokenStore interface {
 	IssueUserToken(context.Context, pgtype.UUID, pgtype.UUID, string, []byte) (string, string, time.Time, bool, error)
+	IssueHouseholdInvitation(context.Context, pgtype.UUID, pgtype.UUID, []byte) (string, string, time.Time, string, string, bool, error)
 }
 
 type tokenEmailHandler struct {
@@ -39,9 +40,14 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 	}
 	reset := verify
 	reset.purpose = "PASSWORD_RESET"
+	invitation := householdInvitationEmailHandler{
+		store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
+		origin: cfg.webBaseURL, allowLocalHTTP: cfg.allowLocalHTTP, now: time.Now,
+	}
 	return outbox.Registry{
 		"identity.email_verification.requested": verify,
 		"identity.password_reset.requested":     reset,
+		"household.invitation.requested":        invitation,
 	}
 }
 

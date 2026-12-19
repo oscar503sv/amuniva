@@ -71,3 +71,10 @@ func (s *OutboxStore) IssueUserToken(ctx context.Context, eventID, userID pgtype
 	})
 	return row.Recipient, row.Locale, row.ExpiresAt.Time, row.ShouldSend, err
 }
+
+func (s *OutboxStore) IssueHouseholdInvitation(ctx context.Context, eventID, invitationID pgtype.UUID, hash []byte) (string, string, time.Time, string, string, bool, error) {
+	row, err := s.queries.IssueHouseholdInvitation(ctx, dbgen.IssueHouseholdInvitationParams{
+		EventID: eventID, InvitationID: invitationID, TokenHash: hash,
+	})
+	return row.Recipient, row.Locale, row.ExpiresAt.Time, row.HouseholdName, row.InviterName, row.ShouldSend, err
+}
