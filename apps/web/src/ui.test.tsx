@@ -7,6 +7,7 @@ import {
   Dialog,
   EmptyState,
   Field,
+  Icon,
   LoadingState,
   keepDialogFocus,
   PasswordField,
@@ -411,3 +412,11 @@ it.each([
     expect(screen.getByText(target)).toHaveFocus();
   },
 );
+
+it("renders decorative shared icons including the star path", () => {
+  const { container } = render(<Icon name="star" />);
+  const icon = container.querySelector("svg.ui-icon");
+  expect(icon).toHaveAttribute("aria-hidden", "true");
+  expect(icon).toHaveAttribute("fill", "none");
+  expect(icon?.querySelector("path")?.getAttribute("d")).toBeTruthy();
+});

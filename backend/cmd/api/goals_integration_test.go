@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 )
@@ -312,5 +313,64 @@ func TestGoalFeatured(t *testing.T) {
 		if len(page.Goals) != 2 || featured != 1 {
 			t.Fatalf("iteration %d: got %d goals, %d featured", iteration, len(page.Goals), featured)
 		}
+	}
+}
+
+func TestGoalTargetDateValidation(t *testing.T) {
+	clock := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	f := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	user := f.register()
+	f.exec("UPDATE amuniva.users SET time_zone = 'UTC' WHERE id = $1", user.user)
+	goals := user.path() + "/goals"
+	goalBody := func(date string) string {
+		return fmt.Sprintf(`{"name":"Target","target":"10","targetDate":%q}`, date)
+	}
+
+	w := f.send("POST", goals, user.token, "past", goalBody("2026-12-18"))
+	f.check(w, 400, "VALIDATION_FAILED")
+	if !strings.Contains(w.Body.String(), `"targetDate"`) {
+		t.Fatalf("missing targetDate field: %s", w.Body)
+	}
+	goal, path := createTestGoal(t, f, user, "today", goalBody("2026-12-19"))
+	if goal.TargetDate == nil || *goal.TargetDate != "2026-12-19" {
+		t.Fatalf("unexpected target date: %+v", goal)
+	}
+
+	clock = time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	replay, _ := createTestGoal(t, f, user, "today", goalBody("2026-12-19"))
+	if replay.ID != goal.ID || replay.TargetDate == nil || *replay.TargetDate != "2026-12-19" {
+		t.Fatalf("replay: %+v", replay)
+	}
+	f.check(f.send("POST", goals, user.token, "past-again", goalBody("2026-12-20")), 400, "VALIDATION_FAILED")
+
+	w = f.send("PATCH", path, user.token, "", `{"name":"Renamed"}`)
+	f.check(w, 200, "")
+	updated := decodeBudgetFixture[planning.Goal](t, w)
+	if updated.Name != "Renamed" || updated.TargetDate == nil || *updated.TargetDate != "2026-12-19" {
+		t.Fatalf("editing expired goal: %+v", updated)
+	}
+	f.check(f.send("PATCH", path, user.token, "", `{"targetDate":"2026-12-19"}`), 200, "")
+	f.check(f.send("PATCH", path, user.token, "", `{"targetDate":"2026-12-18"}`), 400, "VALIDATION_FAILED")
+	f.check(f.send("PATCH", path, user.token, "", `{"targetDate":"2026-12-21"}`), 200, "")
+	w = f.send("PATCH", path, user.token, "", `{"targetDate":null}`)
+	f.check(w, 200, "")
+	if cleared := decodeBudgetFixture[planning.Goal](t, w); cleared.TargetDate != nil {
+		t.Fatalf("target date was not cleared: %+v", cleared)
+	}
+}
+
+func TestGoalTargetDateTimeZone(t *testing.T) {
+	f := newBudgetFixtureWithClock(t, func() time.Time {
+		return time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	})
+	kiritimati := f.register()
+	f.exec("UPDATE amuniva.users SET time_zone = 'Pacific/Kiritimati' WHERE id = $1", kiritimati.user)
+	pagoPago := f.register()
+	f.exec("UPDATE amuniva.users SET time_zone = 'Pacific/Pago_Pago' WHERE id = $1", pagoPago.user)
+	body := `{"name":"Zone","target":"1","targetDate":"2026-12-19"}`
+	f.check(f.send("POST", kiritimati.path()+"/goals", kiritimati.token, "zone", body), 400, "VALIDATION_FAILED")
+	goal, _ := createTestGoal(t, f, pagoPago, "zone", body)
+	if goal.TargetDate == nil || *goal.TargetDate != "2026-12-19" {
+		t.Fatalf("unexpected target date: %+v", goal)
 	}
 }

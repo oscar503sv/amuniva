@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/planning/internal/repository"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
@@ -34,9 +35,14 @@ var (
 	ErrGoalProgressOverflow = errors.New("goal progress would exceed range")
 )
 
-type Goals struct{ db DB }
+type Goals struct {
+	db  DB
+	now func() time.Time
+}
 
-func NewGoals(db DB) *Goals { return &Goals{db: db} }
+func NewGoals(db DB, now func() time.Time) *Goals {
+	return &Goals{db: db, now: now}
+}
 
 type Goal struct {
 	ID         string     `json:"id"`
@@ -128,6 +134,33 @@ func optionalGoalDate(raw *string) (pgtype.Date, error) {
 }
 
 func validGoalStatus(status string) bool { return status == goalActive || status == goalArchived }
+
+func sameGoalDate(a, b pgtype.Date) bool {
+	if !a.Valid || !b.Valid {
+		return a.Valid == b.Valid
+	}
+	return a.Time.Equal(b.Time)
+}
+
+func validateGoalTargetDate(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, now func() time.Time, date pgtype.Date) error {
+	if !date.Valid {
+		return nil
+	}
+	zone, err := identity.TimeZone(ctx, tx, space.ActorUserID())
+	if err != nil {
+		return err
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return err
+	}
+	local := now().In(location)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	if date.Time.Before(today) {
+		return ValidationError("targetDate")
+	}
+	return nil
+}
 
 func readGoal(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) (repository.Goal, error) {
 	if !id.Valid {
@@ -225,6 +258,9 @@ func (s *Goals) Create(ctx context.Context, space spaces.AuthorizedSpace, key st
 			return err
 		}
 		if !id.Valid {
+			if err := validateGoalTargetDate(ctx, tx, space, s.now, values.TargetDate); err != nil {
+				return err
+			}
 			id, err = repository.New(tx).CreateGoal(ctx, values)
 			if err != nil {
 				return err
@@ -322,6 +358,11 @@ func (s *Goals) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgt
 		if values == old {
 			result = goal(row)
 			return nil
+		}
+		if !sameGoalDate(values.TargetDate, old.TargetDate) {
+			if err := validateGoalTargetDate(ctx, tx, space, s.now, values.TargetDate); err != nil {
+				return err
+			}
 		}
 		if values.Featured && !old.Featured {
 			previous, err := repo.ClearOtherFeaturedGoal(ctx, repository.ClearOtherFeaturedGoal{
