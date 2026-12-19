@@ -14,7 +14,7 @@ export function CardInstallmentsDueNote({
   occurrence: MoneyOccurrence;
 }) {
   const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
+  const { hidden, renderMoney } = useMoneyFormat();
   if (occurrence.cardInstallmentsDue == null) return null;
   const dueMinor = BigInt(
     moneyStringToMinor(occurrence.cardInstallmentsDue, occurrence.currency),
@@ -41,7 +41,7 @@ export function CardInstallmentsDueNote({
         </strong>
         {after}
       </span>
-      {expectedMinor < dueMinor && (
+      {!hidden && expectedMinor < dueMinor && (
         <span className="payments-card-warning" role="note">
           {t.paymentsCardInstallmentsExceed}
         </span>

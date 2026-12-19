@@ -2,10 +2,13 @@ package planning
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/planning/internal/repository"
 )
 
@@ -28,5 +31,27 @@ func TestSummaryMonetaryRange(t *testing.T) {
 		if _, err := summarize(row, rows); !errors.Is(err, errSummaryOverflow) {
 			t.Fatalf("expected range error, got %v", err)
 		}
+	}
+}
+
+func TestTransientConflictMapping(t *testing.T) {
+	for _, code := range []string{"40P01", "40001", "55P03"} {
+		if err := mapTransientConflict(&pgconn.PgError{Code: code}); !errors.Is(err, posting.ErrTransientConflict) {
+			t.Fatalf("SQLSTATE %s mapped to %v, want transient conflict", code, err)
+		}
+		if err := mapTransientConflict(fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: code})); !errors.Is(err, posting.ErrTransientConflict) {
+			t.Fatalf("wrapped SQLSTATE %s mapped to %v, want transient conflict", code, err)
+		}
+	}
+	other := &pgconn.PgError{Code: "23505"}
+	if got := mapTransientConflict(other); !errors.Is(got, other) || errors.Is(got, posting.ErrTransientConflict) {
+		t.Fatalf("unrelated PostgreSQL error changed to %v", got)
+	}
+	plain := errors.New("plain")
+	if got := mapTransientConflict(plain); !errors.Is(got, plain) || errors.Is(got, posting.ErrTransientConflict) {
+		t.Fatalf("plain error changed to %v", got)
+	}
+	if mapTransientConflict(nil) != nil {
+		t.Fatal("nil error must stay nil")
 	}
 }

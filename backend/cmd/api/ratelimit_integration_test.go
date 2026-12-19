@@ -306,6 +306,8 @@ func TestSameOriginRunsBeforeUserRateLimit(t *testing.T) {
 		{"receivable", "PATCH", f.user.path() + "/accounts/" + dummyID + "/receivable", "{}"},
 		{"receivable-collection", "POST", f.user.path() + "/accounts/" + dummyID + "/receivable/collections", "{}"},
 		{"receivable-lending", "POST", f.user.path() + "/accounts/" + dummyID + "/receivable/lendings", "{}"},
+		{"loan-payment", "POST", f.user.path() + "/obligation-occurrences/" + dummyID + "/loan-payment", "{}"},
+		{"card-payment", "POST", f.user.path() + "/obligation-occurrences/" + dummyID + "/card-payment", "{}"},
 	}
 	for _, tc := range routes {
 		t.Run(tc.name, func(t *testing.T) {

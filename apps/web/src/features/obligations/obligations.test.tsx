@@ -1129,10 +1129,10 @@ it("shows card installments due, a soft warning, and respects amount privacy", a
   expect(document.body.innerHTML).not.toContain("75.00");
   expect(document.body.innerHTML).not.toContain("40.00");
   expect(
-    screen.getByText(
+    screen.queryByText(
       "Your installments this month exceed the expected amount.",
     ),
-  ).toBeVisible();
+  ).not.toBeInTheDocument();
 });
 
 it("pays a card-linked occurrence with a prefilled card payment dialog", async () => {
