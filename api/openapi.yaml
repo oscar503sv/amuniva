@@ -1659,6 +1659,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1738,6 +1740,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1771,6 +1775,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1858,6 +1864,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1906,6 +1914,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1941,6 +1951,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1991,6 +2003,8 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -2030,6 +2044,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -2065,6 +2081,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -2077,9 +2095,12 @@ paths:
       operationId: listReminders
       summary: Listar recordatorios activos
       description: >-
-        Devuelve hasta 50 vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. `count` informa del total real y `truncated` indica si la lista quedó limitada a 50 elementos. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía con `count` en 0 y `truncated` en `false`.
+        Devuelve una página de hasta `pageSize` vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. Usa un cursor opaco keyset ligado al espacio y al día civil del perfil; un cursor manipulado, de otro espacio o de otro día devuelve 400 `VALIDATION_FAILED` en `cursor`. `count` informa del total real del filtro. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía con `count` en 0 y `nextCursor` en `null`.
       security:
         - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderCursor'
+        - $ref: '#/components/parameters/ReminderPageSize'
       responses:
         '200':
           description: Operación completada.
@@ -2137,6 +2158,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -2182,6 +2205,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -2208,6 +2233,23 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Uuid'
+    ReminderCursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+        pattern: '^[A-Za-z0-9_-]+$'
+    ReminderPageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
     ObligationCursor:
       name: cursor
       in: query
@@ -2547,7 +2589,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     TooManyRequests:
-      description: '`RATE_LIMITED`: cuota por IP, por sesión o global excedida.'
+      description: '`RATE_LIMITED`: cuota por IP, por sesión, por usuario o global excedida.'
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
@@ -2816,20 +2858,22 @@ components:
     ReminderList:
       type: object
       additionalProperties: false
-      required: [reminders, count, truncated]
+      required: [reminders, count, nextCursor]
       properties:
         reminders:
           type: array
-          maxItems: 50
+          maxItems: 100
           items:
             $ref: '#/components/schemas/Reminder'
         count:
           type: integer
           minimum: 0
-          description: Total real de recordatorios activos, aunque la lista se limite a 50.
-        truncated:
-          type: boolean
-          description: Verdadero cuando `count` supera la cantidad de elementos devueltos.
+          description: Total real de recordatorios activos del filtro.
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 128
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: Cursor opaco de la siguiente página o `null` si no hay más.
     SnoozeReminderRequest:
       type: object
       additionalProperties: false

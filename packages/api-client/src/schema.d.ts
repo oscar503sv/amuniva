@@ -929,7 +929,7 @@ export interface paths {
         };
         /**
          * Listar recordatorios activos
-         * @description Devuelve hasta 50 vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. `count` informa del total real y `truncated` indica si la lista quedó limitada a 50 elementos. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía con `count` en 0 y `truncated` en `false`.
+         * @description Devuelve una página de hasta `pageSize` vencimientos pendientes de obligaciones activas con recordatorio habilitado cuyo aviso ya corresponde según la zona horaria del perfil, con atrasados primero y luego por fecha. Usa un cursor opaco keyset ligado al espacio y al día civil del perfil; un cursor manipulado, de otro espacio o de otro día devuelve 400 `VALIDATION_FAILED` en `cursor`. `count` informa del total real del filtro. La respuesta deriva de los vencimientos y reutiliza su materialización perezosa; no usa outbox ni worker. Un vencimiento produce como máximo un recordatorio. Si la preferencia global `remindersEnabled` está desactivada devuelve la lista vacía con `count` en 0 y `nextCursor` en `null`.
          */
         get: operations["listReminders"];
         put?: never;
@@ -1089,10 +1089,10 @@ export interface components {
         };
         ReminderList: {
             reminders: components["schemas"]["Reminder"][];
-            /** @description Total real de recordatorios activos, aunque la lista se limite a 50. */
+            /** @description Total real de recordatorios activos del filtro. */
             count: number;
-            /** @description Verdadero cuando `count` supera la cantidad de elementos devueltos. */
-            truncated: boolean;
+            /** @description Cursor opaco de la siguiente página o `null` si no hay más. */
+            nextCursor: string | null;
         };
         SnoozeReminderRequest: {
             /** @description Días a partir de hoy; la fecha objetivo no puede superar `dueDate`. */
@@ -1521,7 +1521,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `RATE_LIMITED`: cuota por IP, por sesión o global excedida. */
+        /** @description `RATE_LIMITED`: cuota por IP, por sesión, por usuario o global excedida. */
         TooManyRequests: {
             headers: {
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -1559,6 +1559,8 @@ export interface components {
     parameters: {
         ObligationId: components["schemas"]["Uuid"];
         OccurrenceId: components["schemas"]["Uuid"];
+        ReminderCursor: string;
+        ReminderPageSize: number;
         ObligationCursor: components["schemas"]["Uuid"];
         OccurrenceFrom: components["schemas"]["DateOnly"];
         OccurrenceTo: components["schemas"]["DateOnly"];
@@ -3392,6 +3394,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3464,6 +3467,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3510,6 +3514,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3592,6 +3597,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3645,6 +3651,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3686,6 +3693,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3740,6 +3748,7 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3781,6 +3790,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3822,13 +3832,17 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
     listReminders: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: components["parameters"]["ReminderCursor"];
+                pageSize?: components["parameters"]["ReminderPageSize"];
+            };
             header?: never;
             path: {
                 /** @description UUID canónico en minúsculas del espacio. */
@@ -3893,6 +3907,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -3938,6 +3953,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };
