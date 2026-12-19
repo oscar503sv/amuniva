@@ -842,7 +842,7 @@ paths:
       operationId: updateAccount
       summary: Editar una cuenta financiera personal
       description: |
-        Requiere al menos un campo; los omitidos conservan su valor. `creditLimit`,
+        Requiere al menos un campo; los omitidos conservan su valor. `cardColor` es exclusivo de tarjetas. `creditLimit`,
         `statementDay` y `dueDay` solo aplican a tarjetas y admiten `null` para
         borrar el dato. Se rechazan campos inaplicables con 400
         `VALIDATION_FAILED`. También se permite editar cuentas archivadas.
@@ -3321,10 +3321,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Category'
+    CardColor:
+      type: string
+      enum: [green, sage, moss, clay, terracotta, sand, ocean, plum, charcoal]
     CreditCard:
       type: object
       additionalProperties: false
-      required: [limit, statementDay, paymentDueDay]
+      required: [limit, statementDay, paymentDueDay, color]
       properties:
         limit:
           oneOf:
@@ -3342,6 +3345,8 @@ components:
               minimum: 1
               maximum: 31
             - type: 'null'
+        color:
+          $ref: '#/components/schemas/CardColor'
     CreditCardInput:
       type: object
       additionalProperties: false
@@ -3357,6 +3362,9 @@ components:
           type: integer
           minimum: 1
           maximum: 31
+        color:
+          $ref: '#/components/schemas/CardColor'
+          description: Verde (`green`) si se omite.
     Account:
       type: object
       additionalProperties: false
@@ -3447,8 +3455,8 @@ components:
       minProperties: 1
       description: |
         Al menos un campo; los omitidos conservan su valor. Los campos de
-        tarjeta solo aplican a cuentas `CREDIT_CARD` y admiten `null` para
-        borrar el dato.
+        tarjeta solo aplican a cuentas `CREDIT_CARD`. Los importes y días
+        admiten `null` para borrar el dato; `cardColor` requiere un color.
       properties:
         name:
           type: string
@@ -3472,6 +3480,8 @@ components:
               minimum: 1
               maximum: 31
             - type: 'null'
+        cardColor:
+          $ref: '#/components/schemas/CardColor'
     MovementPatch:
       type: object
       additionalProperties: false

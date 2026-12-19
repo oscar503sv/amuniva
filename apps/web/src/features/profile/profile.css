@@ -69,15 +69,6 @@
   cursor: default;
 }
 
-.profile-swatch {
-  display: block;
-  border: 1px solid var(--color-border);
-  border-radius: 50%;
-  width: 2rem;
-  height: 2rem;
-  background: var(--avatar-bg);
-}
-
 .profile-zone {
   width: 100%;
   min-block-size: 2.75rem;

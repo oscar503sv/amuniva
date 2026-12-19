@@ -9,6 +9,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/skins"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
@@ -24,6 +25,7 @@ type AccountPatch struct {
 	CreditLimit       NullableChange[string]
 	StatementDay      NullableChange[int16]
 	DueDay            NullableChange[int16]
+	CardColor         *string
 }
 
 func (s *Accounts) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch AccountPatch) (Account, error) {
@@ -74,6 +76,13 @@ func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id 
 		if err != nil {
 			return Account{}, err
 		}
+		current, err := repository.GetAccount(ctx, tx, space, id)
+		if err != nil {
+			return Account{}, err
+		}
+		if !changesAccountMetadata(current, update) {
+			return accountFromRow(current)
+		}
 	}
 	update.Status = pgtype.Text{String: status, Valid: status != ""}
 	if err := repository.UpdateAccount(ctx, tx, space, id, account, update); err != nil {
@@ -95,9 +104,19 @@ func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id 
 	return result, nil
 }
 
+func changesAccountMetadata(current repository.AccountRow, update repository.AccountUpdate) bool {
+	card := update.Card
+	return (update.Name.Valid && update.Name.String != current.Name) ||
+		(update.Overview.Valid && update.Overview.Bool != current.IncludeInOverview) ||
+		(card.CardColor.Valid && card.CardColor != current.CardColor) ||
+		(card.SetLimit && card.CreditLimitMinor != current.CreditLimitMinor) ||
+		(card.SetStatement && card.StatementDay != current.StatementDay) ||
+		(card.SetDue && card.DueDay != current.DueDay)
+}
+
 func validatePatch(ctx context.Context, tx pgx.Tx, kind, currency string, patch AccountPatch) (repository.AccountUpdate, error) {
 	var update repository.AccountUpdate
-	hasCard := patch.CreditLimit.Set || patch.StatementDay.Set || patch.DueDay.Set
+	hasCard := patch.CreditLimit.Set || patch.StatementDay.Set || patch.DueDay.Set || patch.CardColor != nil
 	if patch.Name == nil && patch.IncludeInOverview == nil && !hasCard {
 		return update, ValidationError("body")
 	}
@@ -116,6 +135,13 @@ func validatePatch(ctx context.Context, tx pgx.Tx, kind, currency string, patch 
 	}
 	if kind != "CREDIT_CARD" {
 		return update, ValidationError("creditCard")
+	}
+
+	if patch.CardColor != nil {
+		if !skins.Valid(*patch.CardColor) {
+			return update, ValidationError("cardColor")
+		}
+		update.Card.CardColor = pgtype.Text{String: *patch.CardColor, Valid: true}
 	}
 
 	update.Card.SetLimit = patch.CreditLimit.Set

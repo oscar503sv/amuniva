@@ -3,12 +3,14 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait } from "../../lib/retry-wait";
 import type { useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Field, Select } from "@amuniva/ui";
+import { Alert, Button, Field, Select, SkinPicker } from "@amuniva/ui";
 import { useId, useRef, useState } from "react";
 import type { RefObject, FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import { usdMinor } from "../../lib/format";
 import { accountPath, accountsPath } from "../../lib/queries/accounts";
+
+import { CreditCardVisual } from "./credit-card-visual";
 
 export const accountTypes = [
   "CASH",
@@ -51,12 +53,26 @@ export function AccountForm({
   retryWait: ReturnType<typeof useRetryWait>;
   attempt?: RefObject<{ fingerprint: string; key: string } | undefined>;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const client = useQueryClient();
   const cardDayHelpFieldId = useId();
   const cardDayHelpId = `${cardDayHelpFieldId}-hint`;
   const [type, setType] = useState<ApiSchemas["Account"]["type"]>(
     account?.type ?? "CASH",
+  );
+  const [name, setName] = useState(account?.name ?? "");
+  const [balance, setBalance] = useState(account?.balance ?? "");
+  const [creditLimit, setCreditLimit] = useState(
+    account?.creditCard?.limit ?? "",
+  );
+  const [statementDay, setStatementDay] = useState(
+    String(account?.creditCard?.statementDay ?? ""),
+  );
+  const [dueDay, setDueDay] = useState(
+    String(account?.creditCard?.paymentDueDay ?? ""),
+  );
+  const [color, setColor] = useState<ApiSchemas["CardColor"]>(
+    account?.creditCard?.color ?? "green",
   );
   const [fields, setFields] = useState<string[]>([]);
   const localAttempt = useRef<{ fingerprint: string; key: string } | undefined>(
@@ -178,6 +194,8 @@ export function AccountForm({
         patch.includeInOverview = includeInOverview;
       }
       if (card) {
+        if (color !== (account.creditCard?.color ?? "green"))
+          patch.cardColor = color;
         const previousLimit = account.creditCard?.limit ?? null;
         if (
           limit
@@ -212,6 +230,7 @@ export function AccountForm({
             includeInOverview,
             ...(card && {
               creditCard: {
+                color: color === "green" ? undefined : color,
                 limit: limit || undefined,
                 statementDay: statement ? Number(statement) : undefined,
                 paymentDueDay: due ? Number(due) : undefined,
@@ -260,7 +279,8 @@ export function AccountForm({
         name="name"
         label={t.accountName}
         required
-        defaultValue={account?.name}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
         error={fieldError("name")}
       />
       {!account && (
@@ -291,7 +311,8 @@ export function AccountForm({
           required
           inputMode="decimal"
           label={t.openingBalance}
-          defaultValue={account?.balance}
+          value={balance}
+          onChange={(event) => setBalance(event.target.value)}
           error={fieldError("openingBalance")}
         />
       )}
@@ -308,14 +329,16 @@ export function AccountForm({
             name="creditLimit"
             label={t.creditLimit}
             inputMode="decimal"
-            defaultValue={account?.creditCard?.limit ?? ""}
+            value={creditLimit}
+            onChange={(event) => setCreditLimit(event.target.value)}
             error={fieldError("creditLimit", "creditCard.limit")}
           />
           <Field
             name="statementDay"
             label={t.statementDay}
             inputMode="numeric"
-            defaultValue={account?.creditCard?.statementDay ?? ""}
+            value={statementDay}
+            onChange={(event) => setStatementDay(event.target.value)}
             error={fieldError("statementDay", "creditCard.statementDay")}
             aria-describedby={cardDayHelpId}
           />
@@ -325,8 +348,36 @@ export function AccountForm({
             label={t.dueDay}
             inputMode="numeric"
             hint={t.cardDayHelp}
-            defaultValue={account?.creditCard?.paymentDueDay ?? ""}
+            value={dueDay}
+            onChange={(event) => setDueDay(event.target.value)}
             error={fieldError("dueDay", "creditCard.paymentDueDay")}
+          />
+          <SkinPicker
+            name="cardColor"
+            label={t.cardColor}
+            locale={locale}
+            value={color}
+            onChange={(selected) => setColor(selected ?? "green")}
+            error={fieldError("cardColor", "creditCard.color")}
+          />
+          <CreditCardVisual
+            name={name.trim()}
+            currency={account?.currency ?? "USD"}
+            color={color}
+            debt={
+              validAmount(balance) || (account && !openingEditable)
+                ? usdMinor(balance)
+                : null
+            }
+            limit={
+              creditLimit && validAmount(creditLimit)
+                ? usdMinor(creditLimit)
+                : null
+            }
+            statementDay={
+              cardDayPattern.test(statementDay) ? Number(statementDay) : null
+            }
+            paymentDueDay={cardDayPattern.test(dueDay) ? Number(dueDay) : null}
           />
         </>
       )}

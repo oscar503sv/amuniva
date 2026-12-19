@@ -564,18 +564,25 @@ it.each([
 );
 
 it.each([
-  ["-5.00", "$105.00", "$15.00"],
-  ["120.00", "-$20.00", "$140.00"],
+  ["-5.00", "$100.00", "$15.00", "0"],
+  ["120.00", "-$20.00", "$140.00", "100"],
+  ["1.50", "$98.50", "$21.50", "2"],
+  ["0.01", "$99.99", "$20.01", "1"],
 ])(
   "shows available credit and combined debt for a card balance of %s",
-  async (balance, available, debt) => {
+  async (balance, available, debt, utilization) => {
     const card = {
       ...account,
       name: "Card",
       type: "CREDIT_CARD",
       class: "LIABILITY",
       balance,
-      creditCard: { limit: "100.00", statementDay: 12, paymentDueDay: 24 },
+      creditCard: {
+        color: "green",
+        limit: "100.00",
+        statementDay: 12,
+        paymentDueDay: 24,
+      },
     };
     get.mockImplementation(async (path) => {
       if (path === "/api/v1/spaces")
@@ -606,7 +613,26 @@ it.each([
     show("/app/accounts");
     expect(await screen.findByText(debt)).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: /^Card\s*Credit card/ }));
-    expect(await screen.findByText(available)).toBeVisible();
+    const availableLabel = await screen.findByText("Available credit");
+    expect(availableLabel.nextElementSibling).toHaveTextContent(available);
+    expect(
+      screen.getByRole("meter", { name: "Credit utilization" }),
+    ).toHaveAttribute("value", utilization);
+
+    if (balance === "-5.00") {
+      const creditLabel = screen.getByText("Credit balance");
+      expect(creditLabel.nextElementSibling).toHaveTextContent("$5.00");
+      expect(screen.queryByText("Outstanding balance")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+      expect(creditLabel.nextElementSibling).toHaveTextContent("$••••");
+      expect(creditLabel.nextElementSibling).toHaveTextContent("Amount hidden");
+      expect(availableLabel.nextElementSibling).toHaveTextContent(
+        "Amount hidden",
+      );
+      expect(screen.queryByText("$5.00")).toBeNull();
+      expect(screen.queryByText("$100.00")).toBeNull();
+      expect(screen.queryByRole("meter")).toBeNull();
+    }
   },
 );
 
@@ -956,7 +982,12 @@ it("accepts credit card days up to 31 and explains the month-end rule", async ()
       name: "Card",
       type: "CREDIT_CARD",
       class: "LIABILITY",
-      creditCard: { limit: null, statementDay: 30, paymentDueDay: 31 },
+      creditCard: {
+        color: "green",
+        limit: null,
+        statementDay: 30,
+        paymentDueDay: 31,
+      },
     }) as Awaited<ReturnType<typeof post>>,
   );
   show("/app/accounts");
@@ -1068,4 +1099,103 @@ it("keeps overview, accounts, and movement details masked while navigating", asy
   });
   expect(await within(detail).findByText("Amount hidden")).toBeInTheDocument();
   expect(detail.outerHTML).not.toContain("10.00");
+});
+
+it("previews the default and selected card colors in the new account form", async () => {
+  show("/app/accounts");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Create account" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Create account" });
+  const editor = within(dialog);
+  expect(editor.queryByRole("group", { name: "Card color" })).toBeNull();
+  fireEvent.change(editor.getByLabelText("Account type"), {
+    target: { value: "CREDIT_CARD" },
+  });
+  const group = within(editor.getByRole("group", { name: "Card color" }));
+  expect(group.getByRole("radio", { name: "Brand green" })).toBeChecked();
+  const preview = dialog.querySelector(".credit-card-visual");
+  expect(preview).toHaveAttribute("data-card-color", "green");
+  expect(preview).toHaveTextContent("No limit set");
+  fireEvent.change(editor.getByLabelText("Name"), {
+    target: { value: "Travel card" },
+  });
+  expect(preview).toHaveTextContent("Travel card");
+  fireEvent.click(group.getByRole("radio", { name: "Plum" }));
+  expect(group.getByRole("radio", { name: "Plum" })).toBeChecked();
+  expect(preview).toHaveAttribute("data-card-color", "plum");
+  expect(preview).not.toHaveAttribute("style");
+  expect(preview?.querySelector("[style]")).toBeNull();
+  fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
+    target: { value: "0" },
+  });
+  post.mockResolvedValueOnce(
+    success(account) as Awaited<ReturnType<typeof post>>,
+  );
+  fireEvent.click(editor.getByRole("button", { name: "Create account" }));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(post).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/accounts",
+    expect.objectContaining({
+      body: expect.objectContaining({
+        creditCard: expect.objectContaining({ color: "plum" }),
+      }),
+    }),
+  );
+});
+
+it("renders a private card detail and sends color-only edits as metadata", async () => {
+  const card = {
+    ...account,
+    name: "Travel card",
+    type: "CREDIT_CARD",
+    class: "LIABILITY",
+    balance: "25.00",
+    creditCard: {
+      color: "ocean",
+      limit: "100.00",
+      statementDay: 12,
+      paymentDueDay: 24,
+    },
+  };
+  const baseGet = get.getMockImplementation();
+  get.mockImplementation((path, options) =>
+    path.endsWith("/accounts/{accountId}")
+      ? Promise.resolve(success(card))
+      : baseGet!(path, options),
+  );
+  show("/app/accounts/primary");
+  const debt = await screen.findByText("$25.00");
+  const visual = debt.closest(".credit-card-visual");
+  expect(visual).toHaveAttribute("data-card-color", "ocean");
+  expect(visual).toHaveTextContent("$75.00");
+  expect(visual).toHaveTextContent("$100.00");
+  expect(visual?.querySelector("meter")).toHaveAttribute("value", "25");
+  expect(visual).not.toHaveAttribute("style");
+  expect(visual?.querySelector("[style]")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(
+    within(visual as HTMLElement).getAllByText("Amount hidden"),
+  ).toHaveLength(3);
+  expect(visual).not.toHaveTextContent(/\$(25|75|100)\.00/);
+  expect(visual?.querySelector("meter")).toBeNull();
+  expect(screen.getByRole("link", { name: "Pay card" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Edit account" }));
+  const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
+  expect(editor.getByRole("radio", { name: "Ocean" })).toBeChecked();
+  fireEvent.click(editor.getByRole("radio", { name: "Plum" }));
+  patch.mockResolvedValueOnce(
+    success({
+      ...card,
+      creditCard: { ...card.creditCard, color: "plum" },
+    }) as Awaited<ReturnType<typeof post>>,
+  );
+  fireEvent.click(editor.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(patch).toHaveBeenCalledWith(
+      "/api/v1/spaces/{spaceId}/accounts/{accountId}",
+      expect.objectContaining({ body: { cardColor: "plum" } }),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Show amounts" }));
 });

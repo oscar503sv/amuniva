@@ -447,7 +447,7 @@ export interface paths {
         head?: never;
         /**
          * Editar una cuenta financiera personal
-         * @description Requiere al menos un campo; los omitidos conservan su valor. `creditLimit`,
+         * @description Requiere al menos un campo; los omitidos conservan su valor. `cardColor` es exclusivo de tarjetas. `creditLimit`,
          *     `statementDay` y `dueDay` solo aplican a tarjetas y admiten `null` para
          *     borrar el dato. Se rechazan campos inaplicables con 400
          *     `VALIDATION_FAILED`. También se permite editar cuentas archivadas.
@@ -1319,16 +1319,21 @@ export interface components {
         CategoryList: {
             categories: components["schemas"]["Category"][];
         };
+        /** @enum {string} */
+        CardColor: "green" | "sage" | "moss" | "clay" | "terracotta" | "sand" | "ocean" | "plum" | "charcoal";
         CreditCard: {
             limit: components["schemas"]["Money"] | null;
             statementDay: number | null;
             paymentDueDay: number | null;
+            color: components["schemas"]["CardColor"];
         };
         /** @description Exclusivo de cuentas `CREDIT_CARD`; todos los campos son opcionales. */
         CreditCardInput: {
             limit?: components["schemas"]["MoneyInputNonNegative"];
             statementDay?: number;
             paymentDueDay?: number;
+            /** @description Verde (`green`) si se omite. */
+            color?: components["schemas"]["CardColor"];
         };
         Account: {
             id: components["schemas"]["Uuid"];
@@ -1366,8 +1371,8 @@ export interface components {
         };
         /**
          * @description Al menos un campo; los omitidos conservan su valor. Los campos de
-         *     tarjeta solo aplican a cuentas `CREDIT_CARD` y admiten `null` para
-         *     borrar el dato.
+         *     tarjeta solo aplican a cuentas `CREDIT_CARD`. Los importes y días
+         *     admiten `null` para borrar el dato; `cardColor` requiere un color.
          */
         PatchAccountRequest: {
             name?: string;
@@ -1375,6 +1380,7 @@ export interface components {
             creditLimit?: components["schemas"]["MoneyInputNonNegative"] | null;
             statementDay?: number | null;
             dueDay?: number | null;
+            cardColor?: components["schemas"]["CardColor"];
         };
         MovementPatch: {
             categoryId?: components["schemas"]["Uuid"] | null;

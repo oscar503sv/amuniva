@@ -38,8 +38,8 @@ func (q *Queries) CorrectFinancialAccountOpening(ctx context.Context, arg Correc
 }
 
 const createCreditCardDetails = `-- name: CreateCreditCardDetails :exec
-INSERT INTO amuniva.credit_card_details (financial_account_id, credit_limit_minor, statement_day, due_day)
-VALUES ($1, $2, $3, $4)
+INSERT INTO amuniva.credit_card_details (financial_account_id, credit_limit_minor, statement_day, due_day, card_color)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type CreateCreditCardDetailsParams struct {
@@ -47,6 +47,7 @@ type CreateCreditCardDetailsParams struct {
 	CreditLimitMinor   pgtype.Int8
 	StatementDay       pgtype.Int2
 	DueDay             pgtype.Int2
+	CardColor          string
 }
 
 func (q *Queries) CreateCreditCardDetails(ctx context.Context, arg CreateCreditCardDetailsParams) error {
@@ -55,6 +56,7 @@ func (q *Queries) CreateCreditCardDetails(ctx context.Context, arg CreateCreditC
 		arg.CreditLimitMinor,
 		arg.StatementDay,
 		arg.DueDay,
+		arg.CardColor,
 	)
 	return err
 }
@@ -127,7 +129,7 @@ func (q *Queries) GetCurrencyExponent(ctx context.Context, code string) (int16, 
 const getUserFinancialAccount = `-- name: GetUserFinancialAccount :one
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
-       d.credit_limit_minor, d.statement_day, d.due_day,
+       d.credit_limit_minor, d.statement_day, d.due_day, d.card_color,
        (f.status = 'ACTIVE' AND NOT EXISTS (
            SELECT 1 FROM amuniva.financial_transactions AS t
            WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
@@ -159,6 +161,7 @@ type GetUserFinancialAccountRow struct {
 	CreditLimitMinor       pgtype.Int8
 	StatementDay           pgtype.Int2
 	DueDay                 pgtype.Int2
+	CardColor              pgtype.Text
 	OpeningBalanceEditable pgtype.Bool
 }
 
@@ -180,6 +183,7 @@ func (q *Queries) GetUserFinancialAccount(ctx context.Context, arg GetUserFinanc
 		&i.CreditLimitMinor,
 		&i.StatementDay,
 		&i.DueDay,
+		&i.CardColor,
 		&i.OpeningBalanceEditable,
 	)
 	return i, err
@@ -188,7 +192,7 @@ func (q *Queries) GetUserFinancialAccount(ctx context.Context, arg GetUserFinanc
 const listUserFinancialAccounts = `-- name: ListUserFinancialAccounts :many
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
-       d.credit_limit_minor, d.statement_day, d.due_day,
+       d.credit_limit_minor, d.statement_day, d.due_day, d.card_color,
        (f.status = 'ACTIVE' AND NOT EXISTS (
            SELECT 1 FROM amuniva.financial_transactions AS t
            WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
@@ -221,6 +225,7 @@ type ListUserFinancialAccountsRow struct {
 	CreditLimitMinor       pgtype.Int8
 	StatementDay           pgtype.Int2
 	DueDay                 pgtype.Int2
+	CardColor              pgtype.Text
 	OpeningBalanceEditable pgtype.Bool
 }
 
@@ -248,6 +253,7 @@ func (q *Queries) ListUserFinancialAccounts(ctx context.Context, arg ListUserFin
 			&i.CreditLimitMinor,
 			&i.StatementDay,
 			&i.DueDay,
+			&i.CardColor,
 			&i.OpeningBalanceEditable,
 		); err != nil {
 			return nil, err
@@ -312,7 +318,8 @@ const updateUserCreditCard = `-- name: UpdateUserCreditCard :execrows
 UPDATE amuniva.credit_card_details
 SET credit_limit_minor = CASE WHEN $2::boolean THEN $3 ELSE credit_limit_minor END,
     statement_day = CASE WHEN $4::boolean THEN $5 ELSE statement_day END,
-    due_day = CASE WHEN $6::boolean THEN $7 ELSE due_day END
+    due_day = CASE WHEN $6::boolean THEN $7 ELSE due_day END,
+    card_color = coalesce($8, card_color)
 WHERE financial_account_id = $1
 `
 
@@ -324,6 +331,7 @@ type UpdateUserCreditCardParams struct {
 	StatementDay       pgtype.Int2
 	SetDue             bool
 	DueDay             pgtype.Int2
+	CardColor          pgtype.Text
 }
 
 func (q *Queries) UpdateUserCreditCard(ctx context.Context, arg UpdateUserCreditCardParams) (int64, error) {
@@ -335,6 +343,7 @@ func (q *Queries) UpdateUserCreditCard(ctx context.Context, arg UpdateUserCredit
 		arg.StatementDay,
 		arg.SetDue,
 		arg.DueDay,
+		arg.CardColor,
 	)
 	if err != nil {
 		return 0, err

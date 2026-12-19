@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/oscar503sv/amuniva/backend/internal/skins"
 )
 
 func TestNormalizeAccountName(t *testing.T) {
@@ -54,17 +56,17 @@ func TestValidateAccount(t *testing.T) {
 	first, last, zero, negative, tooHigh := int16(1), int16(31), int16(0), int16(-1), int16(32)
 	badLimit := "-1.25"
 	for _, test := range []struct {
-		card  *CreditCard
+		card  *CreditCardInput
 		kind  AccountType
 		field ValidationError
 	}{
 		{nil, "BANK", ""},
-		{&CreditCard{}, "BANK", "creditCard"},
-		{&CreditCard{StatementDay: &first, PaymentDueDay: &last}, "CREDIT_CARD", ""},
-		{&CreditCard{StatementDay: &zero}, "CREDIT_CARD", "creditCard.statementDay"},
-		{&CreditCard{PaymentDueDay: &negative}, "CREDIT_CARD", "creditCard.paymentDueDay"},
-		{&CreditCard{PaymentDueDay: &tooHigh}, "CREDIT_CARD", "creditCard.paymentDueDay"},
-		{&CreditCard{Limit: &badLimit}, "CREDIT_CARD", "creditCard.limit"},
+		{&CreditCardInput{}, "BANK", "creditCard"},
+		{&CreditCardInput{CreditCardMetadata: CreditCardMetadata{StatementDay: &first, PaymentDueDay: &last}}, "CREDIT_CARD", ""},
+		{&CreditCardInput{CreditCardMetadata: CreditCardMetadata{StatementDay: &zero}}, "CREDIT_CARD", "creditCard.statementDay"},
+		{&CreditCardInput{CreditCardMetadata: CreditCardMetadata{PaymentDueDay: &negative}}, "CREDIT_CARD", "creditCard.paymentDueDay"},
+		{&CreditCardInput{CreditCardMetadata: CreditCardMetadata{PaymentDueDay: &tooHigh}}, "CREDIT_CARD", "creditCard.paymentDueDay"},
+		{&CreditCardInput{CreditCardMetadata: CreditCardMetadata{Limit: &badLimit}}, "CREDIT_CARD", "creditCard.limit"},
 	} {
 		input := base
 		input.Type, input.CreditCard = test.kind, test.card
@@ -76,5 +78,38 @@ func TestValidateAccount(t *testing.T) {
 		} else if err != nil || account.Opening != 1200 || !account.Overview {
 			t.Errorf("valid account was not normalized: %v", err)
 		}
+	}
+}
+
+func TestAccountCardColor(t *testing.T) {
+	input := CreateAccount{Name: "Card", Type: "CREDIT_CARD", OpeningBalance: "0"}
+	if account, err := validateAccount(input, "USD", 2); err != nil || account.Color != skins.Default {
+		t.Fatalf("omitted color = %q, %v", account.Color, err)
+	}
+	for _, color := range skins.Colors() {
+		input.CreditCard = &CreditCardInput{Color: &color}
+		if account, err := validateAccount(input, "USD", 2); err != nil || account.Color != color {
+			t.Fatalf("create color %q = %q, %v", color, account.Color, err)
+		}
+		if patch, err := validatePatch(t.Context(), nil, "CREDIT_CARD", "USD", AccountPatch{CardColor: &color}); err != nil || patch.Card.CardColor.String != color {
+			t.Fatalf("patch color %q = %v, %v", color, patch.Card.CardColor, err)
+		}
+	}
+	for _, color := range []string{"unknown", "GREEN", ""} {
+		input.CreditCard = &CreditCardInput{Color: &color}
+		if _, err := validateAccount(input, "USD", 2); !errors.Is(err, ValidationError("creditCard.color")) {
+			t.Errorf("create invalid color %q: %v", color, err)
+		}
+		if _, err := validatePatch(t.Context(), nil, "CREDIT_CARD", "USD", AccountPatch{CardColor: &color}); !errors.Is(err, ValidationError("cardColor")) {
+			t.Errorf("patch invalid color %q: %v", color, err)
+		}
+	}
+	color := skins.Default
+	input.Type, input.CreditCard = "BANK", &CreditCardInput{Color: &color}
+	if _, err := validateAccount(input, "USD", 2); !errors.Is(err, ValidationError("creditCard")) {
+		t.Errorf("create non-card with color: %v", err)
+	}
+	if _, err := validatePatch(t.Context(), nil, "BANK", "USD", AccountPatch{CardColor: &color}); !errors.Is(err, ValidationError("creditCard")) {
+		t.Errorf("patch non-card with color: %v", err)
 	}
 }

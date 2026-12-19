@@ -55,7 +55,12 @@ const cardAccount: ApiSchemas["Account"] = {
   type: "CREDIT_CARD",
   class: "LIABILITY",
   balance: "0.00",
-  creditCard: { limit: "1000.00", statementDay: 5, paymentDueDay: 20 },
+  creditCard: {
+    color: "green",
+    limit: "1000.00",
+    statementDay: 5,
+    paymentDueDay: 20,
+  },
 };
 const categories: ApiSchemas["Category"][] = [
   { id: food, name: "Food", kind: "EXPENSE", active: true },

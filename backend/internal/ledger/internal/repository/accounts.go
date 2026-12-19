@@ -32,6 +32,7 @@ func CurrencyExponent(ctx context.Context, tx pgx.Tx, currency string) (int, err
 
 type AccountInsert struct {
 	Currency, Name, Kind, Class string
+	Color                       string
 	Overview                    bool
 	Opening                     int64
 	Limit                       *int64
@@ -55,7 +56,7 @@ func InsertAccount(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace,
 		return pgtype.UUID{}, err
 	}
 	if input.Kind == "CREDIT_CARD" {
-		card := dbgen.CreateCreditCardDetailsParams{FinancialAccountID: id}
+		card := dbgen.CreateCreditCardDetailsParams{FinancialAccountID: id, CardColor: input.Color}
 		if input.Limit != nil {
 			card.CreditLimitMinor = pgtype.Int8{Int64: *input.Limit, Valid: true}
 		}

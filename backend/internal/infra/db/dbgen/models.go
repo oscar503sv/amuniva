@@ -62,6 +62,7 @@ type AmunivaCreditCardDetail struct {
 	CreditLimitMinor   pgtype.Int8
 	StatementDay       pgtype.Int2
 	DueDay             pgtype.Int2
+	CardColor          string
 }
 
 type AmunivaCurrency struct {

@@ -1,3 +1,4 @@
+export { SkinPicker } from "./skin-picker";
 import { Icon } from "./icon";
 import type { IconName } from "./icon";
 import { useEffect, useId, useRef, useState } from "react";

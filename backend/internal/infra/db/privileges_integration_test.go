@@ -29,9 +29,14 @@ func TestSchemaGrants(t *testing.T) {
 			want[grant{grantee: "app_runtime", table: table, privilege: "INSERT"}] = true
 		}
 	}
-	for _, table := range []string{"ledger_accounts", "financial_accounts", "credit_card_details"} {
+	for _, table := range []string{"ledger_accounts", "financial_accounts"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 		want[grant{grantee: "app_runtime", table: table, privilege: "INSERT"}] = true
+	}
+	for _, column := range []string{"financial_account_id", "account_kind", "credit_limit_minor", "statement_day", "due_day", "card_color"} {
+		for _, privilege := range []string{"SELECT", "INSERT"} {
+			want[grant{grantee: "app_runtime", table: "credit_card_details", column: column, privilege: privilege}] = true
+		}
 	}
 	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
@@ -80,7 +85,7 @@ func TestSchemaGrants(t *testing.T) {
 		"household_invitations":  {"status", "responded_at", "updated_at"},
 		"ledger_accounts":        {"name", "status"},
 		"financial_accounts":     {"name", "status", "include_in_overview", "updated_at"},
-		"credit_card_details":    {"credit_limit_minor", "statement_day", "due_day"},
+		"credit_card_details":    {"credit_limit_minor", "statement_day", "due_day", "card_color"},
 		"financial_transactions": {"category_id", "description"},
 	} {
 		for _, column := range columns {

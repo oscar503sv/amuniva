@@ -7,8 +7,8 @@ INSERT INTO amuniva.financial_accounts (space_id, currency_code, ledger_account_
 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id;
 
 -- name: CreateCreditCardDetails :exec
-INSERT INTO amuniva.credit_card_details (financial_account_id, credit_limit_minor, statement_day, due_day)
-VALUES ($1, $2, $3, $4);
+INSERT INTO amuniva.credit_card_details (financial_account_id, credit_limit_minor, statement_day, due_day, card_color)
+VALUES ($1, $2, $3, $4, $5);
 
 -- name: GetCurrencyExponent :one
 SELECT minor_units FROM amuniva.currencies WHERE code = $1;
@@ -21,7 +21,7 @@ SELECT amuniva.post_financial_account_opening(
 -- name: ListUserFinancialAccounts :many
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
-       d.credit_limit_minor, d.statement_day, d.due_day,
+       d.credit_limit_minor, d.statement_day, d.due_day, d.card_color,
        (f.status = 'ACTIVE' AND NOT EXISTS (
            SELECT 1 FROM amuniva.financial_transactions AS t
            WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
@@ -36,7 +36,7 @@ ORDER BY f.created_at, f.id;
 -- name: GetUserFinancialAccount :one
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
-       d.credit_limit_minor, d.statement_day, d.due_day,
+       d.credit_limit_minor, d.statement_day, d.due_day, d.card_color,
        (f.status = 'ACTIVE' AND NOT EXISTS (
            SELECT 1 FROM amuniva.financial_transactions AS t
            WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
@@ -70,7 +70,8 @@ WHERE space_id = $1 AND id = $2 AND system_key IS NULL;
 UPDATE amuniva.credit_card_details
 SET credit_limit_minor = CASE WHEN sqlc.arg(set_limit)::boolean THEN sqlc.narg(credit_limit_minor) ELSE credit_limit_minor END,
     statement_day = CASE WHEN sqlc.arg(set_statement)::boolean THEN sqlc.narg(statement_day) ELSE statement_day END,
-    due_day = CASE WHEN sqlc.arg(set_due)::boolean THEN sqlc.narg(due_day) ELSE due_day END
+    due_day = CASE WHEN sqlc.arg(set_due)::boolean THEN sqlc.narg(due_day) ELSE due_day END,
+    card_color = coalesce(sqlc.narg(card_color), card_color)
 WHERE financial_account_id = $1;
 
 -- name: CorrectFinancialAccountOpening :exec

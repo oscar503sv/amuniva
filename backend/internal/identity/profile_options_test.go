@@ -7,21 +7,25 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/oscar503sv/amuniva/backend/internal/skins"
 )
 
 func TestProfileOptionsMatchSQL(t *testing.T) {
-	migration, err := os.ReadFile("../../db/migrations/00025_user_profile.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, option := range []struct {
-		column string
-		values []string
+		migration string
+		column    string
+		values    []string
 	}{
-		{"avatar_icon", avatarIcons},
-		{"avatar_color", avatarColors},
-		{"week_start", weekStarts},
+		{"00025_user_profile.sql", "avatar_icon", avatarIcons},
+		{"00025_user_profile.sql", "avatar_color", skins.Colors()},
+		{"00026_credit_card_color.sql", "card_color", skins.Colors()},
+		{"00025_user_profile.sql", "week_start", weekStarts},
 	} {
+		migration, err := os.ReadFile("../../db/migrations/" + option.migration)
+		if err != nil {
+			t.Fatal(err)
+		}
 		check := regexp.MustCompile(`CHECK \(` + option.column + ` IN \(([^)]+)\)\)`)
 		matches := check.FindStringSubmatch(string(migration))
 		if len(matches) != 2 {
@@ -44,7 +48,7 @@ func TestValidateProfileOptions(t *testing.T) {
 		patch  func(*string) ProfilePatch
 	}{
 		{"avatarIcon", avatarIcons, func(v *string) ProfilePatch { return ProfilePatch{SetAvatarIcon: true, AvatarIcon: v} }},
-		{"avatarColor", avatarColors, func(v *string) ProfilePatch { return ProfilePatch{SetAvatarColor: true, AvatarColor: v} }},
+		{"avatarColor", skins.Colors(), func(v *string) ProfilePatch { return ProfilePatch{SetAvatarColor: true, AvatarColor: v} }},
 		{"weekStart", weekStarts, func(v *string) ProfilePatch { return ProfilePatch{WeekStart: v} }},
 	} {
 		for _, value := range option.values {
