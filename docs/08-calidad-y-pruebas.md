@@ -110,6 +110,8 @@ Las consultas usan los mismos estados en ES y EN. La red, los 5xx y los conflict
 | FIN-014 | Operaciones concurrentes | Invariantes contables se sostienen |
 | FIN-015 | Rebuild snapshot | Mismo saldo que ledger |
 | FIN-016 | Corrección tras liquidación | Flujo controlado; no UPDATE silencioso |
+
+Para EP-08, FIN-011 cubre la suma de asignaciones y financiación y FIN-016 cubre la anulación previa a la liquidación con confirmación por titular. El reembolso de FIN-012 y los casos de ajuste tras liquidación de FIN-016 corresponden a EP-09.
 | FIN-017 | Cross-space posting | FK/servicio rechaza |
 | FIN-018 | Cross-currency posting | FK/servicio rechaza |
 | FIN-019 | Insert posterior al posteo | Rechazado |

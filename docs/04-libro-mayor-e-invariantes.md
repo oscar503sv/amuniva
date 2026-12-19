@@ -199,6 +199,8 @@ Los filtros del historial operan sobre movimientos visibles: `accountId` coincid
 
 ### Política contable de gastos compartidos
 
+Los ADR-017 y ADR-049 proponen confirmación del pagador, aceptación individual y anulación coordinada por los titulares. Con pago externo solo se registra la financiación en el hogar. El libro personal de un participante registra su parte al aceptarla.
+
 Ejemplo $120 financiados por Ana: Ana paga 120, se asignan Ana 72 y Luis 48. Posición: `paid - allocated`; Ana +48, Luis -48. No derivar deuda exigible automáticamente cuando `settlement_policy = NO_REIMBURSEMENT`. Evitar mostrar el `source_account_id` de Ana en la API del hogar.
 
 ### ADR-021 (aprobado 2026-12-02): parte propia + cuenta por cobrar/pagar
@@ -231,7 +233,7 @@ El hogar guarda solo `shared_expenses`, asignaciones, pagos y liquidaciones. Su 
 - Cambios de reglas tras reembolsos o salida de miembros.
 - Reembolsos parcialmente confirmados / disputados y resolución del historial.
 - Al revertir un gasto o pago de tarjeta vinculado a un vencimiento personal, se desvincula el movimiento y el vencimiento vuelve a `PENDING`. El cambio, su auditoría y el asiento inverso confirman juntos (ADR-036).
-- Gastos compartidos (EP-08 / AMU-114): al incorporar el vínculo, bloquear la reversión hasta que exista un flujo de corrección coordinado (ADR-032).
+- Anulación coordinada y bloqueo de la reversión personal ordinaria de gastos compartidos (ADR-017, Propuesto).
 
 
 ### Archivo de cuentas financieras

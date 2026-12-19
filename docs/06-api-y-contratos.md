@@ -49,6 +49,8 @@ No existen todavía en el backend ni en `api/openapi.yaml`; se listan solo como 
 | GET | `/spaces/{spaceId}/dashboard` | Resumen seguro |
 | POST | `/households/{householdId}/shared-expenses` | Gasto compartido |
 | GET | `/households/{householdId}/shared-expenses` | Listado compartido |
+
+Los ADR-017 y ADR-049 proponen añadir confirmación del pagador, respuesta del participante, anulación coordinada, aportaciones, regla por defecto y bandeja personal. Cada mutación se acota al actor y al hogar.
 | POST | `/households/{householdId}/settlements` | Acuerdo de reembolso |
 
 El alta actual de ingresos, gastos, transferencias y pagos de tarjeta es un único `POST /api/v1/spaces/{spaceId}/transactions` con el campo `type`.

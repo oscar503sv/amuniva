@@ -363,6 +363,51 @@ type AmunivaReceivableDetail struct {
 	UpdatedAt          pgtype.Timestamptz
 }
 
+type AmunivaSharedExpense struct {
+	ID                   int64
+	PublicID             pgtype.UUID
+	SpaceID              pgtype.UUID
+	SpaceKind            string
+	CurrencyCode         string
+	RegisteredByUserID   pgtype.UUID
+	PayerUserID          pgtype.UUID
+	Description          string
+	ExpenseDate          pgtype.Date
+	TotalMinor           int64
+	SplitMethod          string
+	SettlementPolicy     string
+	Status               string
+	CreatedAt            pgtype.Timestamptz
+	CreatedInTransaction pgtype.Uint64
+}
+
+type AmunivaSharedExpenseAllocation struct {
+	ExpenseID      int64
+	SpaceID        pgtype.UUID
+	UserID         pgtype.UUID
+	MemberOrder    int16
+	SplitParameter int64
+	AmountMinor    int64
+	Status         string
+}
+
+type AmunivaSharedExpenseEvent struct {
+	ID          int64
+	ExpenseID   int64
+	SpaceID     pgtype.UUID
+	ActorUserID pgtype.UUID
+	EventType   string
+	CreatedAt   pgtype.Timestamptz
+}
+
+type AmunivaSharedExpensePayment struct {
+	ExpenseID   int64
+	SpaceID     pgtype.UUID
+	PayerUserID pgtype.UUID
+	AmountMinor int64
+	ConfirmedAt pgtype.Timestamptz
+}
+
 type AmunivaSpace struct {
 	ID                  pgtype.UUID
 	Kind                string

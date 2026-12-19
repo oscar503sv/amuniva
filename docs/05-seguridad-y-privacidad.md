@@ -130,7 +130,7 @@ previa usan la clave nueva.
 1. Usuario A no puede listar/crear/leer/editar cuentas o gastos de espacio B aunque conozca UUID.
 2. Admin del hogar no puede leer saldos/ingresos privados de un miembro.
 3. Usuario removido del hogar no puede usar token viejo para acciones ni listados.
-4. Payer de gasto compartido no puede vincular transacción bancaria privada ajena.
+4. El pagador de un gasto compartido solo puede elegir una cuenta propia. ADR-049 exige membresía activa y excluye de la proyección del hogar las cuentas, categorías, referencias a asientos y saldos personales.
 5. Cliente no puede pasar postings SQL ni balances calculados al backend.
 6. Exportación de hogar no incluye fuentes de pago privadas no autorizadas.
 7. Soporte no puede suplantar usuario y consultar cuentas por defecto.
