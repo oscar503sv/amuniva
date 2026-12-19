@@ -48,6 +48,14 @@ func RegisterSharedExpenseReads(mux httpx.Router, service *sharedexpenses.Servic
 		}
 		return err
 	}))
+	mux.Handle("GET "+path+"/contributions", wrap(func(w http.ResponseWriter, r *http.Request) error {
+		scope, _ := AuthorizedSpaceFromContext(r.Context())
+		contributions, err := service.Contributions(r.Context(), scope)
+		if err == nil {
+			writeJSONStatus(w, http.StatusOK, contributions)
+		}
+		return err
+	}))
 	mux.Handle("GET "+path+"/{expenseId}", wrap(func(w http.ResponseWriter, r *http.Request) error {
 		scope, _ := AuthorizedSpaceFromContext(r.Context())
 		var id pgtype.UUID

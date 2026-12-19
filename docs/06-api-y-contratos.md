@@ -32,6 +32,7 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | PATCH | `/spaces/{spaceId}/transactions/{transactionId}` | Editar metadatos de un movimiento |
 | POST | `/spaces/{spaceId}/transactions/{transactionId}/reversal` | Revertir un movimiento |
 | GET,POST | `/spaces/{spaceId}/accounts/{accountId}/installment-purchases` | Listar compras a cuotas / registrar compra a cuotas |
+| GET | `/spaces/{spaceId}/shared-expenses/contributions` | Consultar aportaciones por integrante |
 | GET,PUT | `/spaces/{spaceId}/shared-expenses/default-split` | Consultar y editar la regla de reparto |
 | GET,POST | `/spaces/{spaceId}/shared-expenses` | Listar y registrar gastos compartidos |
 | GET | `/spaces/{spaceId}/shared-expenses/{expenseId}` | Detalle de gasto compartido |
@@ -61,7 +62,9 @@ El listado admite `before` con el `nextCursor` de la página anterior y devuelve
 
 `expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva; un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
 
-La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. Las aportaciones y la bandeja personal siguen pendientes.
+La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. La bandeja personal sigue pendiente.
+
+Las aportaciones suman por integrante los gastos `CONFIRMED` y `DISPUTED` financiados. `paidMinor` suma los pagos confirmados, `allocatedMinor` suma el reparto y `netMinor` resta el segundo del primero. Se incluyen integrantes activos sin actividad e integrantes retirados con aportaciones históricas vigentes. Los gastos pendientes de confirmación, rechazados o con anulación iniciada quedan fuera del cálculo.
 
 La regla por defecto se consulta con membresía activa y solo un ADMIN puede reemplazarla. Comienza en `EQUAL` con pesos vacíos. `PERCENT` guarda pesos en puntos básicos que suman 10 000. Cuando un integrante incluido deja de estar activo, la consulta devuelve `EQUAL` mientras esa regla no sea aplicable. Editar la regla no modifica los gastos históricos.
 

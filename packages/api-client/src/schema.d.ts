@@ -415,6 +415,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/shared-expenses/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar aportaciones por integrante
+         * @description Devuelve pagado, asignado y neto en centavos de USD sobre gastos financiados y vigentes.
+         */
+        get: operations["listHouseholdSharedExpenseContributions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/shared-expenses/default-split": {
         parameters: {
             query?: never;
@@ -2205,6 +2228,14 @@ export interface components {
             weekStart?: components["schemas"]["WeekStart"];
             hideAmountsByDefault?: boolean;
         };
+        HouseholdSharedExpenseContribution: {
+            userId: components["schemas"]["Uuid"];
+            displayName: string | null;
+            paidMinor: string;
+            allocatedMinor: string;
+            /** @description Pagado menos asignado. */
+            netMinor: string;
+        };
         HouseholdSharedExpensePage: {
             items: components["schemas"]["HouseholdSharedExpense"][];
             /** Format: uuid */
@@ -3957,6 +3988,43 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listHouseholdSharedExpenseContributions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aportaciones derivadas del hogar. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdSharedExpenseContribution"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

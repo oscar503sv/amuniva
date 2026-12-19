@@ -150,6 +150,53 @@ func (q *Queries) PutHouseholdSplitRule(ctx context.Context, arg PutHouseholdSpl
 	return err
 }
 
+const readHouseholdContributions = `-- name: ReadHouseholdContributions :one
+WITH actor AS (
+    SELECT space_id FROM amuniva.space_memberships
+    WHERE space_id = $1::uuid AND user_id = $2::uuid
+      AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+), confirmed AS (
+    SELECT e.id FROM amuniva.shared_expenses AS e
+    JOIN actor ON actor.space_id = e.space_id
+    WHERE e.status IN ('CONFIRMED', 'DISPUTED')
+), activity AS (
+    SELECT p.payer_user_id AS user_id, p.amount_minor AS paid, 0::bigint AS allocated
+    FROM confirmed JOIN amuniva.shared_expense_payments AS p ON p.expense_id = confirmed.id
+    UNION ALL
+    SELECT a.user_id, 0::bigint AS paid, a.amount_minor AS allocated
+    FROM confirmed JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = confirmed.id
+), totals AS (
+    SELECT user_id, sum(paid) AS paid, sum(allocated) AS allocated
+    FROM activity GROUP BY user_id
+)
+SELECT coalesce((
+    SELECT jsonb_agg(jsonb_build_object(
+        'userId', member.user_id,
+        'displayName', u.display_name,
+        'paidMinor', coalesce(totals.paid, 0)::bigint::text,
+        'allocatedMinor', coalesce(totals.allocated, 0)::bigint::text,
+        'netMinor', (coalesce(totals.paid, 0) - coalesce(totals.allocated, 0))::bigint::text
+    ) ORDER BY member.joined_at, member.user_id)
+    FROM amuniva.space_memberships AS member
+    JOIN amuniva.users AS u ON u.id = member.user_id
+    LEFT JOIN totals ON totals.user_id = member.user_id
+    WHERE member.space_id = actor.space_id AND (member.status = 'ACTIVE' OR totals.user_id IS NOT NULL)
+), '[]'::jsonb)::jsonb AS contributions
+FROM actor
+`
+
+type ReadHouseholdContributionsParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) ReadHouseholdContributions(ctx context.Context, arg ReadHouseholdContributionsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readHouseholdContributions, arg.HouseholdID, arg.ActorID)
+	var contributions []byte
+	err := row.Scan(&contributions)
+	return contributions, err
+}
+
 const readHouseholdSharedExpenses = `-- name: ReadHouseholdSharedExpenses :one
 SELECT coalesce((
     SELECT jsonb_agg(jsonb_build_object(

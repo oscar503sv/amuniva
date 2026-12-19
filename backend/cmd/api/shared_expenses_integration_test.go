@@ -164,3 +164,45 @@ func TestHouseholdDefaultSplitRule(t *testing.T) {
 	f.check(f.send("GET", path, member.token, "", ""), 404, "NOT_FOUND")
 	get(admin, equal)
 }
+
+func TestHouseholdSharedExpenseContributions(t *testing.T) {
+	f := newBudgetFixture(t)
+	payer, member, outsider := f.register(), f.register(), f.register()
+	home := createHouseholdFixture(t, f, payer, "new-contributions-home", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, member.user, "MEMBER")
+	path := "/api/v1/spaces/" + home.ID + "/shared-expenses"
+	type line struct {
+		UserID         string `json:"userId"`
+		PaidMinor      string `json:"paidMinor"`
+		AllocatedMinor string `json:"allocatedMinor"`
+		NetMinor       string `json:"netMinor"`
+	}
+	check := func(expected ...line) {
+		t.Helper()
+		response := f.send("GET", path+"/contributions", member.token, "", "")
+		f.check(response, 200, "")
+		rows := decodeBudgetFixture[[]line](t, response)
+		if !slices.Equal(rows, expected) {
+			t.Fatalf("contributions = %+v, want %+v", rows, expected)
+		}
+	}
+	f.check(f.send("GET", path+"/contributions", outsider.token, "", ""), 404, "NOT_FOUND")
+	check(line{payer.user, "0", "0", "0"}, line{member.user, "0", "0", "0"})
+
+	register := func(actor budgetUser, key string, external string) string {
+		t.Helper()
+		body := fmt.Sprintf(`{"payerId":%q,%s"description":"Compra","expenseDate":"2026-11-30","totalMinor":"101","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`, payer.user, external, payer.user, member.user)
+		response := f.send("POST", path, actor.token, key, body)
+		f.check(response, 201, "")
+		return decodeBudgetFixture[struct{ ID string }](t, response).ID
+	}
+	id := register(payer, "confirmed", `"externalPayment":true,`)
+	register(member, "pending", "")
+	check(line{payer.user, "101", "51", "50"}, line{member.user, "0", "50", "-50"})
+
+	f.check(f.send("POST", path+"/"+id+"/commands", member.token, "dispute", `{"action":"REJECT"}`), 200, "")
+	check(line{payer.user, "101", "51", "50"}, line{member.user, "0", "50", "-50"})
+
+	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "void", `{"action":"VOID"}`), 200, "")
+	check(line{payer.user, "0", "0", "0"}, line{member.user, "0", "0", "0"})
+}
