@@ -484,14 +484,38 @@ func TestFinancialAccounts(t *testing.T) {
 		if snapshot() != before {
 			t.Fatal("color update changed journal entries, postings or balances")
 		}
-		var auditCount int
-		if err := runtime.QueryRow(t.Context(), `
-            SELECT count(*) FROM amuniva.audit_events
-            WHERE resource_id = $1 AND space_id = $2 AND actor_user_id = $3
-              AND action = 'FINANCIAL_ACCOUNT_UPDATED' AND resource_type = 'FINANCIAL_ACCOUNT'
-              AND request_id = 'account-fixture'
-        `, created.ID, spaceA, userA).Scan(&auditCount); err != nil || auditCount != 1 {
-			t.Fatalf("expected one scoped audit event, got %d: %v", auditCount, err)
+		auditAndTimestamp := func() (int, time.Time) {
+			t.Helper()
+			var count int
+			var updatedAt time.Time
+			if err := runtime.QueryRow(t.Context(), `
+				SELECT (SELECT count(*) FROM amuniva.audit_events
+				        WHERE resource_id = $1 AND space_id = $2 AND actor_user_id = $3
+				          AND action = 'FINANCIAL_ACCOUNT_UPDATED' AND resource_type = 'FINANCIAL_ACCOUNT'
+				          AND request_id = 'account-fixture'),
+				       updated_at
+				FROM amuniva.financial_accounts WHERE id = $1 AND space_id = $2
+			`, created.ID, spaceA, userA).Scan(&count, &updatedAt); err != nil {
+				t.Fatal(err)
+			}
+			return count, updatedAt
+		}
+		count, updatedAt := auditAndTimestamp()
+		if count != 1 {
+			t.Fatalf("expected one scoped audit event, got %d", count)
+		}
+		for _, body := range []string{
+			change, `{"name":"  Travel card  "}`,
+			`{"includeInOverview":true,"creditLimit":null,"statementDay":null,"dueDay":null}`,
+		} {
+			repeated := send("PATCH", target, tokenA, "", body, origin)
+			check(repeated, 200, "")
+			if repeated.Body.String() != updated.Body.String() {
+				t.Fatal("no-op patch changed the account response")
+			}
+			if count, timestamp := auditAndTimestamp(); count != 1 || !timestamp.Equal(updatedAt) {
+				t.Fatalf("no-op patch %s changed audit count or updated_at: %d, %v", body, count, timestamp)
+			}
 		}
 		detail := send("GET", target, tokenA, "", "", origin)
 		check(detail, 200, "")

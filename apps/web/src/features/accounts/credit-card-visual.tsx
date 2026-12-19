@@ -24,13 +24,14 @@ export function CreditCardVisual({
   const { hidden, renderMoney } = useMoneyFormat();
   const money = (minor: bigint | null) =>
     minor === null ? "—" : renderMoney(minor.toString(), locale, currency);
-  const available = limit !== null && debt !== null ? limit - debt : null;
-  const used =
-    limit !== null && limit > 0n && debt !== null
-      ? (100n * debt) / limit
-      : null;
+  const hasCreditBalance = debt !== null && debt < 0n;
+  const outstanding = hasCreditBalance ? 0n : debt;
+  const available =
+    limit !== null && outstanding !== null ? limit - outstanding : null;
   const utilization =
-    used === null ? null : used < 0n ? 0n : used > 100n ? 100n : used;
+    limit !== null && limit > 0n && outstanding !== null
+      ? creditUtilization(outstanding, limit)
+      : null;
 
   return (
     <div className="credit-card-visual" data-card-color={color}>
@@ -52,8 +53,8 @@ export function CreditCardVisual({
         </div>
         <dl className="credit-card-visual__details">
           <div className="credit-card-visual__debt">
-            <dt>{t.cardDebt}</dt>
-            <dd>{money(debt)}</dd>
+            <dt>{hasCreditBalance ? t.cardCreditBalance : t.cardDebt}</dt>
+            <dd>{money(hasCreditBalance ? -debt : debt)}</dd>
           </div>
           {limit === null ? (
             <div className="credit-card-visual__limit">
@@ -98,4 +99,11 @@ export function CreditCardVisual({
       </div>
     </div>
   );
+}
+
+function creditUtilization(outstanding: bigint, limit: bigint) {
+  if (outstanding === 0n) return 0n;
+  const rounded = (200n * outstanding + limit) / (2n * limit);
+  // Keep a visible fill for nonzero use that rounds below 1%.
+  return rounded === 0n ? 1n : rounded > 100n ? 100n : rounded;
 }

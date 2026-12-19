@@ -564,11 +564,13 @@ it.each([
 );
 
 it.each([
-  ["-5.00", "$105.00", "$15.00"],
-  ["120.00", "-$20.00", "$140.00"],
+  ["-5.00", "$100.00", "$15.00", "0"],
+  ["120.00", "-$20.00", "$140.00", "100"],
+  ["1.50", "$98.50", "$21.50", "2"],
+  ["0.01", "$99.99", "$20.01", "1"],
 ])(
   "shows available credit and combined debt for a card balance of %s",
-  async (balance, available, debt) => {
+  async (balance, available, debt, utilization) => {
     const card = {
       ...account,
       name: "Card",
@@ -611,7 +613,26 @@ it.each([
     show("/app/accounts");
     expect(await screen.findByText(debt)).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: /^Card\s*Credit card/ }));
-    expect(await screen.findByText(available)).toBeVisible();
+    const availableLabel = await screen.findByText("Available credit");
+    expect(availableLabel.nextElementSibling).toHaveTextContent(available);
+    expect(
+      screen.getByRole("meter", { name: "Credit utilization" }),
+    ).toHaveAttribute("value", utilization);
+
+    if (balance === "-5.00") {
+      const creditLabel = screen.getByText("Credit balance");
+      expect(creditLabel.nextElementSibling).toHaveTextContent("$5.00");
+      expect(screen.queryByText("Outstanding balance")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+      expect(creditLabel.nextElementSibling).toHaveTextContent("$••••");
+      expect(creditLabel.nextElementSibling).toHaveTextContent("Amount hidden");
+      expect(availableLabel.nextElementSibling).toHaveTextContent(
+        "Amount hidden",
+      );
+      expect(screen.queryByText("$5.00")).toBeNull();
+      expect(screen.queryByText("$100.00")).toBeNull();
+      expect(screen.queryByRole("meter")).toBeNull();
+    }
   },
 );
 
