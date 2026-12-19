@@ -398,7 +398,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Listar gastos del hogar
+         * @description Requiere membresía activa. Devuelve hasta 50 gastos en orden descendente por fecha y registro.
+         */
+        get: operations["listSharedExpenses"];
         put?: never;
         /**
          * Registrar un gasto compartido
@@ -431,6 +435,31 @@ export interface paths {
          * @description Requiere ser ADMIN activo. Cambia el prellenado de gastos futuros.
          */
         put: operations["putHouseholdDefaultSplit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar un gasto del hogar
+         * @description Requiere membresía activa en el hogar del gasto.
+         */
+        get: operations["getSharedExpense"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2176,6 +2205,31 @@ export interface components {
             weekStart?: components["schemas"]["WeekStart"];
             hideAmountsByDefault?: boolean;
         };
+        HouseholdSharedExpensePage: {
+            items: components["schemas"]["HouseholdSharedExpense"][];
+            /** Format: uuid */
+            nextCursor: string | null;
+        };
+        HouseholdSharedExpense: {
+            id: components["schemas"]["Uuid"];
+            description: string;
+            /** Format: date */
+            expenseDate: string;
+            totalMinor: string;
+            payerId: components["schemas"]["Uuid"];
+            payerName: string | null;
+            /** @enum {string} */
+            splitMethod: "EQUAL" | "PERCENT" | "AMOUNTS";
+            /** @enum {string} */
+            status: "PENDING_PAYER" | "CONFIRMED" | "DISPUTED" | "REJECTED" | "VOIDING" | "VOIDED";
+            allocations: {
+                userId: components["schemas"]["Uuid"];
+                displayName: string | null;
+                amountMinor: string;
+                /** @enum {string} */
+                status: "PENDING" | "PAYER" | "ACCEPTED" | "REJECTED" | "CLOSED" | "VOID_PENDING" | "VOIDED";
+            }[];
+        };
         HouseholdDefaultSplitRule: {
             /** @enum {string} */
             splitMethod: "EQUAL" | "PERCENT";
@@ -3803,6 +3857,47 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    listSharedExpenses: {
+        parameters: {
+            query?: {
+                /** @description Cursor devuelto por la página anterior. */
+                before?: components["schemas"]["Uuid"];
+            };
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Proyección de gastos del hogar. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdSharedExpensePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     registerSharedExpense: {
         parameters: {
             query?: never;
@@ -3949,6 +4044,46 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getSharedExpense: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Proyección de gastos del hogar. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdSharedExpense"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

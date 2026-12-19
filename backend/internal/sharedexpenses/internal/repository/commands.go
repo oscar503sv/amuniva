@@ -9,6 +9,7 @@ type (
 	ListSharedExpenseMemberOrderParams = dbgen.ListSharedExpenseMemberOrderParams
 	GetActiveHouseholdMemberParams     = dbgen.GetActiveHouseholdMemberParams
 	GetHouseholdSplitRuleParams        = dbgen.GetHouseholdSplitRuleParams
+	ReadHouseholdSharedExpensesParams  = dbgen.ReadHouseholdSharedExpensesParams
 	PutHouseholdSplitRuleParams        = dbgen.PutHouseholdSplitRuleParams
 )
 

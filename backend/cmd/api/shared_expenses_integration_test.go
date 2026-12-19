@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -69,6 +70,47 @@ func TestSharedExpenseDateUsesRegistrarProfileAndReplays(t *testing.T) {
 	if effectiveDate != "2026-12-01" {
 		t.Fatalf("posting date = %q, want stored expense date", effectiveDate)
 	}
+	f.exec("UPDATE amuniva.users SET display_name = $1 WHERE id = $2", "Pagador visible", payer.user)
+	detail := f.send("GET", path+"/"+id, payer.token, "", "")
+	f.check(detail, 200, "")
+	snapshot := decodeBudgetFixture[struct {
+		ID          string `json:"id"`
+		PayerName   string `json:"payerName"`
+		ExpenseDate string `json:"expenseDate"`
+		TotalMinor  string `json:"totalMinor"`
+		Status      string `json:"status"`
+		Allocations []struct {
+			Status string `json:"status"`
+		} `json:"allocations"`
+	}](t, detail)
+	if snapshot.ID != id || snapshot.PayerName != "Pagador visible" || snapshot.ExpenseDate != "2026-12-01" ||
+		snapshot.TotalMinor != "100" || snapshot.Status != "CONFIRMED" ||
+		len(snapshot.Allocations) != 1 || snapshot.Allocations[0].Status != "ACCEPTED" {
+		t.Fatalf("unexpected shared projection: %+v", snapshot)
+	}
+	list := f.send("GET", path, payer.token, "", "")
+	f.check(list, 200, "")
+	for _, response := range []string{detail.Body.String(), list.Body.String()} {
+		for _, private := range []string{categoryID, registrar.space, payer.space, "accountId", "journalEntryId", "balance"} {
+			if strings.Contains(response, private) {
+				t.Fatalf("shared projection exposed private value %q", private)
+			}
+		}
+	}
+	page := decodeBudgetFixture[struct {
+		Items      []struct{ ID string }
+		NextCursor *string
+	}](t, list)
+	if len(page.Items) != 3 || page.Items[0].ID != id || page.NextCursor != nil {
+		t.Fatalf("unexpected shared expenses page: %+v", page)
+	}
+
+	outsider := f.register()
+	other := createHouseholdFixture(t, f, outsider, "other-household", `{"name":"Otra casa"}`)
+	otherPath := "/api/v1/spaces/" + other.ID + "/shared-expenses"
+	f.check(f.send("GET", otherPath+"/"+id, outsider.token, "", ""), 404, "NOT_FOUND")
+	f.check(f.send("GET", path+"/"+id, outsider.token, "", ""), 404, "NOT_FOUND")
+
 }
 
 func TestHouseholdDefaultSplitRule(t *testing.T) {

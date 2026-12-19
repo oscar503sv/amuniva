@@ -769,6 +769,44 @@ paths:
   /api/v1/spaces/{spaceId}/shared-expenses:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: listSharedExpenses
+      summary: Listar gastos del hogar
+      description: Requiere membresía activa. Devuelve hasta 50 gastos en orden descendente por fecha y registro.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - in: query
+          name: before
+          description: Cursor devuelto por la página anterior.
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Proyección de gastos del hogar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdSharedExpensePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     post:
       tags: [Espacios]
       operationId: registerSharedExpense
@@ -894,6 +932,48 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    get:
+      tags: [Espacios]
+      operationId: getSharedExpense
+      summary: Consultar un gasto del hogar
+      description: Requiere membresía activa en el hogar del gasto.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Proyección de gastos del hogar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdSharedExpense'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -5460,6 +5540,61 @@ components:
           $ref: '#/components/schemas/WeekStart'
         hideAmountsByDefault:
           type: boolean
+    HouseholdSharedExpensePage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/HouseholdSharedExpense'
+        nextCursor:
+          type: [string, 'null']
+          format: uuid
+    HouseholdSharedExpense:
+      type: object
+      additionalProperties: false
+      required: [id, description, expenseDate, totalMinor, payerId, payerName, splitMethod, status, allocations]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        description:
+          type: string
+        expenseDate:
+          type: string
+          format: date
+        totalMinor:
+          type: string
+          pattern: '^[0-9]+$'
+        payerId:
+          $ref: '#/components/schemas/Uuid'
+        payerName:
+          type: [string, 'null']
+        splitMethod:
+          type: string
+          enum: [EQUAL, PERCENT, AMOUNTS]
+        status:
+          type: string
+          enum: [PENDING_PAYER, CONFIRMED, DISPUTED, REJECTED, VOIDING, VOIDED]
+        allocations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [userId, displayName, amountMinor, status]
+            properties:
+              userId:
+                $ref: '#/components/schemas/Uuid'
+              displayName:
+                type: [string, 'null']
+              amountMinor:
+                type: string
+                pattern: '^[0-9]+$'
+              status:
+                type: string
+                enum: [PENDING, PAYER, ACCEPTED, REJECTED, CLOSED, VOID_PENDING, VOIDED]
     HouseholdDefaultSplitRule:
       type: object
       additionalProperties: false

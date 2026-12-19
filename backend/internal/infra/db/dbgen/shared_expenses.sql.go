@@ -149,3 +149,64 @@ func (q *Queries) PutHouseholdSplitRule(ctx context.Context, arg PutHouseholdSpl
 	)
 	return err
 }
+
+const readHouseholdSharedExpenses = `-- name: ReadHouseholdSharedExpenses :one
+SELECT coalesce((
+    SELECT jsonb_agg(jsonb_build_object(
+        'id', expense.public_id,
+        'description', expense.description,
+        'expenseDate', to_char(expense.expense_date, 'YYYY-MM-DD'),
+        'totalMinor', expense.total_minor::text,
+        'payerId', expense.payer_user_id,
+        'payerName', payer.display_name,
+        'splitMethod', expense.split_method,
+        'status', expense.status,
+        'allocations', (
+            SELECT jsonb_agg(jsonb_build_object(
+                'userId', allocation.user_id,
+                'displayName', member.display_name,
+                'amountMinor', allocation.amount_minor::text,
+                'status', allocation.status
+            ) ORDER BY allocation.member_order)
+            FROM amuniva.shared_expense_allocations AS allocation
+            JOIN amuniva.users AS member ON member.id = allocation.user_id
+            WHERE allocation.expense_id = expense.id
+        )
+    ) ORDER BY expense.expense_date DESC, expense.id DESC)
+    FROM (
+        SELECT e.id, e.public_id, e.space_id, e.space_kind, e.currency_code, e.registered_by_user_id, e.payer_user_id, e.description, e.expense_date, e.total_minor, e.split_method, e.settlement_policy, e.status, e.created_at, e.created_in_transaction FROM amuniva.shared_expenses AS e
+        WHERE e.space_id = actor.space_id
+          AND ($1::uuid IS NULL OR e.public_id = $1::uuid)
+          AND ($2::uuid IS NULL OR (e.expense_date, e.id) < (
+              SELECT cursor_expense.expense_date, cursor_expense.id
+              FROM amuniva.shared_expenses AS cursor_expense
+              WHERE cursor_expense.space_id = actor.space_id AND cursor_expense.public_id = $2::uuid
+          ))
+        ORDER BY e.expense_date DESC, e.id DESC
+        LIMIT 51
+    ) AS expense
+    JOIN amuniva.users AS payer ON payer.id = expense.payer_user_id
+), '[]'::jsonb)::jsonb AS expenses
+FROM amuniva.space_memberships AS actor
+WHERE actor.space_id = $3::uuid AND actor.user_id = $4::uuid
+  AND actor.space_kind = 'HOUSEHOLD' AND actor.status = 'ACTIVE'
+`
+
+type ReadHouseholdSharedExpensesParams struct {
+	ExpenseID   pgtype.UUID
+	BeforeID    pgtype.UUID
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) ReadHouseholdSharedExpenses(ctx context.Context, arg ReadHouseholdSharedExpensesParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readHouseholdSharedExpenses,
+		arg.ExpenseID,
+		arg.BeforeID,
+		arg.HouseholdID,
+		arg.ActorID,
+	)
+	var expenses []byte
+	err := row.Scan(&expenses)
+	return expenses, err
+}

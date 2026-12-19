@@ -33,7 +33,8 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | POST | `/spaces/{spaceId}/transactions/{transactionId}/reversal` | Revertir un movimiento |
 | GET,POST | `/spaces/{spaceId}/accounts/{accountId}/installment-purchases` | Listar compras a cuotas / registrar compra a cuotas |
 | GET,PUT | `/spaces/{spaceId}/shared-expenses/default-split` | Consultar y editar la regla de reparto |
-| POST | `/spaces/{spaceId}/shared-expenses` | Registrar gasto compartido |
+| GET,POST | `/spaces/{spaceId}/shared-expenses` | Listar y registrar gastos compartidos |
+| GET | `/spaces/{spaceId}/shared-expenses/{expenseId}` | Detalle de gasto compartido |
 | POST | `/spaces/{spaceId}/shared-expenses/{expenseId}/commands` | Confirmar, responder o anular |
 | GET | `/health/live` | Sonda de vida (fuera de `/api/v1`) |
 | GET | `/health/ready` | Sonda de disponibilidad (fuera de `/api/v1`) |
@@ -50,12 +51,13 @@ No existen todavía en el backend ni en `api/openapi.yaml`; se listan solo como 
 | POST | `/spaces/{spaceId}/transactions/transfer` | Transferencia |
 | POST | `/spaces/{spaceId}/transactions/card-payment` | Pago TC |
 | GET | `/spaces/{spaceId}/dashboard` | Resumen seguro |
-| GET | `/spaces/{spaceId}/shared-expenses` | Listado compartido |
 | POST | `/households/{householdId}/settlements` | Acuerdo de reembolso |
 
 El alta actual de ingresos, gastos, transferencias y pagos de tarjeta es un único `POST /api/v1/spaces/{spaceId}/transactions` con el campo `type`.
 
-### Registro de gastos compartidos
+### Gastos compartidos
+
+El listado admite `before` con el `nextCursor` de la página anterior y devuelve hasta 50 gastos en orden descendente por fecha y registro. El detalle se acota al hogar de la ruta. Ambas respuestas se limitan a la descripción, fecha, total, método, estado, nombres visibles y asignaciones.
 
 `expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva; un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
 

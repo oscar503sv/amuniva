@@ -1,0 +1,63 @@
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	identityhttp "github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
+	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+)
+
+func RegisterSharedExpenseReads(mux httpx.Router, service *sharedexpenses.Service, authorizer Authorizer,
+	sessions identityhttp.SessionValidator, logger *slog.Logger,
+) {
+	wrap := func(read func(http.ResponseWriter, *http.Request) error) http.Handler {
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			scope, _ := AuthorizedSpaceFromContext(r.Context())
+			if scope.Kind() != spaces.KindHousehold {
+				writeNotFound(w)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			if err := read(w, r.WithContext(ctx)); err != nil {
+				writeSharedExpenseError(w, r, logger, err)
+			}
+		})
+		return identityhttp.RequireSession(sessions, logger, RequireSpace(authorizer, logger)(handler))
+	}
+
+	const path = "/api/v1/spaces/{spaceId}/shared-expenses"
+	mux.Handle("GET "+path, wrap(func(w http.ResponseWriter, r *http.Request) error {
+		scope, _ := AuthorizedSpaceFromContext(r.Context())
+		var before pgtype.UUID
+		if cursor := r.URL.Query().Get("before"); cursor != "" {
+			if err := before.Scan(cursor); err != nil || !before.Valid || before.String() != cursor {
+				invalidHouseholdField(w, "before")
+				return nil
+			}
+		}
+		page, err := service.List(r.Context(), scope, before)
+		if err == nil {
+			writeJSONStatus(w, http.StatusOK, page)
+		}
+		return err
+	}))
+	mux.Handle("GET "+path+"/{expenseId}", wrap(func(w http.ResponseWriter, r *http.Request) error {
+		scope, _ := AuthorizedSpaceFromContext(r.Context())
+		var id pgtype.UUID
+		if raw := r.PathValue("expenseId"); id.Scan(raw) != nil || !id.Valid || id.String() != raw {
+			return sharedexpenses.ErrUnavailable
+		}
+		expense, err := service.Detail(r.Context(), scope, id)
+		if err == nil {
+			writeJSONStatus(w, http.StatusOK, expense)
+		}
+		return err
+	}))
+}
