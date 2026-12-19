@@ -283,6 +283,33 @@ func (q *Queries) ListLedgerBalanceMismatches(ctx context.Context, spaceID pgtyp
 	return items, nil
 }
 
+const listPersonalSpaceIDs = `-- name: ListPersonalSpaceIDs :many
+SELECT id
+FROM amuniva.spaces
+WHERE kind = 'PERSONAL'
+ORDER BY id
+`
+
+func (q *Queries) ListPersonalSpaceIDs(ctx context.Context) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listPersonalSpaceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const postJournalEntry = `-- name: PostJournalEntry :one
 SELECT id::bigint AS id, public_id::uuid AS public_id
 FROM amuniva.post_journal_entry(
@@ -342,6 +369,35 @@ func (q *Queries) ProvisionSystemLedgerAccounts(ctx context.Context, spaceID pgt
 	return err
 }
 
+const rebuildLedgerBalances = `-- name: RebuildLedgerBalances :one
+SELECT run_id::uuid, spaces_processed::bigint, accounts_checked::bigint, accounts_repaired::bigint
+FROM amuniva.rebuild_ledger_balances($1::uuid, $2::boolean)
+`
+
+type RebuildLedgerBalancesParams struct {
+	SpaceID pgtype.UUID
+	DryRun  bool
+}
+
+type RebuildLedgerBalancesRow struct {
+	RunID            pgtype.UUID
+	SpacesProcessed  int64
+	AccountsChecked  int64
+	AccountsRepaired int64
+}
+
+func (q *Queries) RebuildLedgerBalances(ctx context.Context, arg RebuildLedgerBalancesParams) (RebuildLedgerBalancesRow, error) {
+	row := q.db.QueryRow(ctx, rebuildLedgerBalances, arg.SpaceID, arg.DryRun)
+	var i RebuildLedgerBalancesRow
+	err := row.Scan(
+		&i.RunID,
+		&i.SpacesProcessed,
+		&i.AccountsChecked,
+		&i.AccountsRepaired,
+	)
+	return i, err
+}
+
 const reverseJournalEntry = `-- name: ReverseJournalEntry :one
 SELECT id::bigint AS id, public_id::uuid AS public_id
 FROM amuniva.reverse_journal_entry(
@@ -370,5 +426,23 @@ func (q *Queries) ReverseJournalEntry(ctx context.Context, arg ReverseJournalEnt
 	)
 	var i ReverseJournalEntryRow
 	err := row.Scan(&i.ID, &i.PublicID)
+	return i, err
+}
+
+const verifyLedgerBalances = `-- name: VerifyLedgerBalances :one
+SELECT accounts_checked::bigint, mismatched_accounts::bigint, missing_balance_rows::bigint
+FROM amuniva.verify_ledger_balances()
+`
+
+type VerifyLedgerBalancesRow struct {
+	AccountsChecked    int64
+	MismatchedAccounts int64
+	MissingBalanceRows int64
+}
+
+func (q *Queries) VerifyLedgerBalances(ctx context.Context) (VerifyLedgerBalancesRow, error) {
+	row := q.db.QueryRow(ctx, verifyLedgerBalances)
+	var i VerifyLedgerBalancesRow
+	err := row.Scan(&i.AccountsChecked, &i.MismatchedAccounts, &i.MissingBalanceRows)
 	return i, err
 }

@@ -158,6 +158,7 @@ func TestSchemaGrants(t *testing.T) {
 		"journal_entries", "journal_postings", "ledger_account_balances",
 		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "obligations", "obligation_occurrences",
 		"loan_details", "loan_payment_details", "receivable_details", "receivable_collection_details", "card_installment_plans",
+		"ledger_balance_repairs",
 	} {
 		if scalar[bool](t, readonly, "SELECT has_any_column_privilege(current_user, $1, 'SELECT')", "amuniva."+table) {
 			t.Errorf("app_readonly tiene SELECT en %s", table)
@@ -182,8 +183,8 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events",
-		"record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
-		"validate_card_installment_plan", "validate_obligation_loan_account", "write_journal_entry",
+		"rebuild_ledger_balances", "record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
+		"validate_card_installment_plan", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
 	}) {
 		t.Fatalf("funciones de amuniva: %v", routines)
 	}
@@ -194,21 +195,23 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" ||
 			routine == "record_receivable_collection" || routine == "create_card_installment_plan"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_outbox_events", "retry_outbox_event",
-			"issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events"}, routine)
+			"issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "verify_ledger_balances"}, routine)
+		migratorExecutable := routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
-			routine == "post_journal_entry" || routine == "reverse_journal_entry"
+			routine == "post_journal_entry" || routine == "reverse_journal_entry" || routine == "rebuild_ledger_balances"
 		if !scalar[bool](t, conn, `
 			SELECT p.proowner = 'amuniva_owner'::regrole
 			    AND p.prosecdef = $2
 			    AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
 			    AND has_function_privilege('app_runtime', p.oid, 'EXECUTE') = $3
 			    AND has_function_privilege('app_worker', p.oid, 'EXECUTE') = $4
+			    AND has_function_privilege('app_migrator', p.oid, 'EXECUTE') = $5
                 AND NOT has_function_privilege('app_worker', p.oid, 'EXECUTE WITH GRANT OPTION')
                 AND NOT has_function_privilege('app_readonly', p.oid, 'EXECUTE')
 			    AND NOT has_function_privilege('public', p.oid, 'EXECUTE')
 			    AND NOT has_function_privilege('app_runtime', p.oid, 'EXECUTE WITH GRANT OPTION')
 			FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
-			WHERE n.nspname = 'amuniva' AND p.proname = $1`, routine, securityDefiner, runtimeExecutable, workerExecutable) {
+			WHERE n.nspname = 'amuniva' AND p.proname = $1`, routine, securityDefiner, runtimeExecutable, workerExecutable, migratorExecutable) {
 			t.Errorf("propietario, seguridad, search_path o grants incorrectos: %s", routine)
 		}
 	}
@@ -244,6 +247,12 @@ func TestRuntimeCannotWriteJournalOrBalances(t *testing.T) {
 		"INSERT INTO amuniva.ledger_account_balances DEFAULT VALUES",
 		"UPDATE amuniva.ledger_account_balances SET debit_total_minor = 1 WHERE false",
 		"DELETE FROM amuniva.ledger_account_balances WHERE false",
+		"SELECT * FROM amuniva.verify_ledger_balances()",
+		"SELECT * FROM amuniva.rebuild_ledger_balances(NULL, true)",
+		"SELECT * FROM amuniva.ledger_balance_repairs",
+		"INSERT INTO amuniva.ledger_balance_repairs DEFAULT VALUES",
+		"UPDATE amuniva.ledger_balance_repairs SET new_debit_total_minor = 1 WHERE false",
+		"DELETE FROM amuniva.ledger_balance_repairs WHERE false",
 	} {
 		requireRollbackSQLState(t, runtime, statement, insufficientPrivilege)
 	}

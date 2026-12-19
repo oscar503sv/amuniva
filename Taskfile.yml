@@ -127,6 +127,16 @@ tasks:
     cmds:
       - docker compose run --rm --build migrate
 
+  ops:ledger-verify:
+    desc: Verifica saldos materializados contra las partidas con app_migrator
+    cmds:
+      - docker compose run --rm --build migrate ledger-verify
+
+  ops:ledger-rebuild:
+    desc: "Reconstruye saldos desde las partidas (uso: task ops:ledger-rebuild -- [--space <uuid>] [--dry-run])"
+    cmds:
+      - docker compose run --rm --build migrate ledger-rebuild {{.CLI_ARGS}}
+
   app:down:
     desc: Retira los contenedores de la aplicación y conserva los datos
     cmds:

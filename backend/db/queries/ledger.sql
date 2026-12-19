@@ -59,6 +59,20 @@ FROM amuniva.journal_postings
 WHERE journal_entry_id = $1 AND space_id = $2
 ORDER BY id;
 
+-- name: VerifyLedgerBalances :one
+SELECT accounts_checked::bigint, mismatched_accounts::bigint, missing_balance_rows::bigint
+FROM amuniva.verify_ledger_balances();
+
+-- name: ListPersonalSpaceIDs :many
+SELECT id
+FROM amuniva.spaces
+WHERE kind = 'PERSONAL'
+ORDER BY id;
+
+-- name: RebuildLedgerBalances :one
+SELECT run_id::uuid, spaces_processed::bigint, accounts_checked::bigint, accounts_repaired::bigint
+FROM amuniva.rebuild_ledger_balances(sqlc.arg(space_id)::uuid, sqlc.arg(dry_run)::boolean);
+
 -- name: ListLedgerBalanceMismatches :many
 SELECT a.id AS ledger_account_id
 FROM amuniva.ledger_accounts AS a

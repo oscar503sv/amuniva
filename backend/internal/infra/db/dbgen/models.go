@@ -194,6 +194,18 @@ type AmunivaLedgerAccountBalance struct {
 	UpdatedAt        pgtype.Timestamptz
 }
 
+type AmunivaLedgerBalanceRepair struct {
+	ID                       int64
+	RunID                    pgtype.UUID
+	LedgerAccountID          int64
+	SpaceID                  pgtype.UUID
+	PreviousDebitTotalMinor  int64
+	PreviousCreditTotalMinor int64
+	NewDebitTotalMinor       int64
+	NewCreditTotalMinor      int64
+	RepairedAt               pgtype.Timestamptz
+}
+
 type AmunivaLoanDetail struct {
 	FinancialAccountID pgtype.UUID
 	SpaceID            pgtype.UUID

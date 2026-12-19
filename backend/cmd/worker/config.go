@@ -13,13 +13,14 @@ import (
 type lookupEnv func(string) (string, bool)
 
 type workerConfig struct {
-	options        outbox.Options
-	email          config.Email
-	databaseURL    string
-	heartbeatFile  string
-	emailTokenKey  [32]byte
-	webBaseURL     string
-	allowLocalHTTP bool
+	options              outbox.Options
+	email                config.Email
+	databaseURL          string
+	heartbeatFile        string
+	emailTokenKey        [32]byte
+	webBaseURL           string
+	allowLocalHTTP       bool
+	ledgerVerifyInterval time.Duration
 }
 
 func loadConfig(lookup lookupEnv) (workerConfig, error) {
@@ -61,6 +62,10 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 			*item.target = int32(size)
 		}
 	}
+	cfg.ledgerVerifyInterval, err = durationEnvAllowZero(lookup, "LEDGER_VERIFY_INTERVAL", 24*time.Hour)
+	if err != nil {
+		return cfg, err
+	}
 	cfg.email, err = config.LoadEmail(lookup)
 	if err != nil {
 		return cfg, err
@@ -93,6 +98,17 @@ func durationEnv(lookup lookupEnv, key string, fallback, limit time.Duration) (t
 	if value, set := lookup(key); set {
 		duration, err := time.ParseDuration(value)
 		if err != nil || duration <= 0 || (limit > 0 && duration > limit) {
+			return 0, errors.New(key + " is outside its allowed duration range")
+		}
+		return duration, nil
+	}
+	return fallback, nil
+}
+
+func durationEnvAllowZero(lookup lookupEnv, key string, fallback time.Duration) (time.Duration, error) {
+	if value, set := lookup(key); set {
+		duration, err := time.ParseDuration(value)
+		if err != nil || duration < 0 {
 			return 0, errors.New(key + " is outside its allowed duration range")
 		}
 		return duration, nil

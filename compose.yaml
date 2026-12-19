@@ -155,6 +155,7 @@ services:
       WORKER_LAG_LOG_INTERVAL: "${WORKER_LAG_LOG_INTERVAL:-60s}"
       WORKER_SESSION_PURGE_INTERVAL: "${WORKER_SESSION_PURGE_INTERVAL:-1h}"
       WORKER_HEARTBEAT_FILE: "${WORKER_HEARTBEAT_FILE:-/tmp/worker-heartbeat}"
+      LEDGER_VERIFY_INTERVAL: "${LEDGER_VERIFY_INTERVAL:-24h}"
     secrets:
       - app_worker_password
       - resend_api_key

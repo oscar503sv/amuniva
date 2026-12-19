@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -82,7 +83,15 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 	logger.Info("worker started", "shutdown_timeout", cfg.options.ShutdownTimeout.String())
 	store := db.NewOutboxStore(pool)
+	verifier := newLedgerVerifier(db.NewLedgerBalanceStore(pool), logger, cfg.ledgerVerifyInterval, 15*time.Second)
+	var verifyWG sync.WaitGroup
+	verifyWG.Add(1)
+	go func() {
+		defer verifyWG.Done()
+		verifier.Run(ctx)
+	}()
 	outbox.New(store, buildRegistry(store, sender, cfg, logger), logger, cfg.options).Run(ctx)
+	verifyWG.Wait()
 	logger.Info("worker stopped")
 	return nil
 }
