@@ -322,6 +322,30 @@ export function History({
                             ]
                               .filter(Boolean)
                               .join(" · ")}
+                            {movement.installmentPlan && (
+                              <>
+                                {(obligationPayment(movement) ||
+                                  summary(movement) ||
+                                  category(movement)) &&
+                                  " · "}
+                                <span className="finance-badge">
+                                  {t.installmentBadge
+                                    .replace(
+                                      "{paid}",
+                                      String(
+                                        movement.installmentPlan
+                                          .paidInstallments,
+                                      ),
+                                    )
+                                    .replace(
+                                      "{count}",
+                                      String(
+                                        movement.installmentPlan.installments,
+                                      ),
+                                    )}
+                                </span>
+                              </>
+                            )}
                           </small>
                         </span>
                       </span>
@@ -521,6 +545,33 @@ function MovementDetail({
             </time>
           </p>
           {movement.description && <p>{movement.description}</p>}
+          {movement.installmentPlan && (
+            <section
+              className="loan-breakdown"
+              aria-label={t.installmentPlanLabel}
+            >
+              <p className="loan-breakdown__title">{t.installmentPlanLabel}</p>
+              <p>
+                <span className="finance-badge">
+                  {t.installmentBadge
+                    .replace(
+                      "{paid}",
+                      String(movement.installmentPlan.paidInstallments),
+                    )
+                    .replace(
+                      "{count}",
+                      String(movement.installmentPlan.installments),
+                    )}
+                </span>{" "}
+                ·{" "}
+                {renderMoney(
+                  usdMinor(movement.installmentPlan.installment).toString(),
+                  locale,
+                  movement.currency,
+                )}
+              </p>
+            </section>
+          )}
           {movement.loanPayment && (
             <section
               className="receivable-breakdown"

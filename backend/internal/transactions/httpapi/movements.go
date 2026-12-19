@@ -31,6 +31,8 @@ type movementService interface {
 	List(context.Context, spaces.AuthorizedSpace, transactions.ListFilter, pgtype.UUID, int32) ([]transactions.Movement, error)
 	Get(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (transactions.Movement, error)
 	Create(context.Context, spaces.AuthorizedSpace, string, transactions.CreateMovement) (transactions.Movement, error)
+	CreateInstallmentPurchase(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.CreateInstallmentPurchase) (transactions.Movement, error)
+	ListInstallmentPurchases(context.Context, spaces.AuthorizedSpace, pgtype.UUID, int32, string) (transactions.InstallmentPurchaseList, error)
 	Update(context.Context, spaces.AuthorizedSpace, pgtype.UUID, transactions.MovementPatch) (transactions.Movement, error)
 	Reverse(context.Context, spaces.AuthorizedSpace, string, pgtype.UUID) (transactions.Movement, error)
 }
@@ -68,6 +70,8 @@ func RegisterMovements(mux httpx.Router, service movementService, authorizer spa
 	mux.Handle("PATCH "+movementsPath+"/{transactionId}", wrap(handlers.patch, true, generalGuard))
 	mux.Handle("POST "+movementsPath, wrap(handlers.create, true, ledgerGuard))
 	mux.Handle("POST "+movementsPath+"/{transactionId}/reversal", wrap(handlers.reverse, true, ledgerGuard))
+	mux.Handle("GET "+installmentPurchasesPath, wrap(handlers.listInstallmentPurchases, false, nil))
+	mux.Handle("POST "+installmentPurchasesPath, wrap(handlers.createInstallmentPurchase, true, ledgerGuard))
 	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment", wrap(handlers.adjustBalance, true, ledgerGuard))
 	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/payments", wrap(handlers.loanPayment, true, ledgerGuard))
 	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/disbursements", wrap(handlers.loanDisbursement, true, ledgerGuard))

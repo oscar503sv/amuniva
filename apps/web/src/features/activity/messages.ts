@@ -47,6 +47,9 @@ export const activityMessages = {
     unknownAccount: "Cuenta",
     unknownCategory: "Categoría",
     newMovement: "Nuevo movimiento",
+    installmentBadge: "Cuotas {paid}/{count}",
+    installmentPlanLabel: "Compra a cuotas",
+    installmentPlanSummary: "{installment} · {paid} de {count} cuotas",
   },
   en: {
     activity: "Activity",
@@ -96,5 +99,8 @@ export const activityMessages = {
     unknownAccount: "Account",
     unknownCategory: "Category",
     newMovement: "New transaction",
+    installmentBadge: "Installments {paid}/{count}",
+    installmentPlanLabel: "Installment purchase",
+    installmentPlanSummary: "{installment} · {paid} of {count} installments",
   },
 } as const;

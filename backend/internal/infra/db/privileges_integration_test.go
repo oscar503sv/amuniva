@@ -39,7 +39,7 @@ func TestSchemaGrants(t *testing.T) {
 			want[grant{grantee: "app_runtime", table: "credit_card_details", column: column, privilege: privilege}] = true
 		}
 	}
-	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details"} {
+	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 	}
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
@@ -157,7 +157,7 @@ func TestSchemaGrants(t *testing.T) {
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
 		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "obligations", "obligation_occurrences",
-		"loan_details", "loan_payment_details", "receivable_details", "receivable_collection_details",
+		"loan_details", "loan_payment_details", "receivable_details", "receivable_collection_details", "card_installment_plans",
 	} {
 		if scalar[bool](t, readonly, "SELECT has_any_column_privilege(current_user, $1, 'SELECT')", "amuniva."+table) {
 			t.Errorf("app_readonly tiene SELECT en %s", table)
@@ -177,13 +177,13 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_outbox_events", "correct_financial_account_opening", "initialize_ledger_account_balance", "issue_user_token",
+		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_outbox_events", "correct_financial_account_opening", "create_card_installment_plan", "initialize_ledger_account_balance", "issue_user_token",
 		"lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events",
 		"record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
-		"validate_obligation_loan_account", "write_journal_entry",
+		"validate_card_installment_plan", "validate_obligation_loan_account", "write_journal_entry",
 	}) {
 		t.Fatalf("funciones de amuniva: %v", routines)
 	}
@@ -191,7 +191,8 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 	for _, routine := range routines {
 		runtimeExecutable := routine == "record_financial_transaction" || routine == "reverse_financial_transaction" ||
 			routine == "post_financial_account_opening" || routine == "correct_financial_account_opening" ||
-			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" || routine == "record_receivable_collection"
+			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" ||
+			routine == "record_receivable_collection" || routine == "create_card_installment_plan"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_outbox_events", "retry_outbox_event",
 			"issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events"}, routine)
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||

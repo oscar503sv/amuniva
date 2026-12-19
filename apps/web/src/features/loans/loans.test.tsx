@@ -43,6 +43,7 @@ const account = (overrides: Partial<Account> = {}): Account => ({
   currency: "USD",
   includeInOverview: true,
   creditCard: null,
+  installments: null,
   createdAt: "2026-01-01T00:00:00Z",
   ...overrides,
 });
@@ -175,6 +176,7 @@ function movement(
     adjustment: null,
     loanPayment: null,
     receivableCollection: null,
+    installmentPlan: null,
     createdAt: "2026-12-15T12:00:00Z",
     ...overrides,
   };

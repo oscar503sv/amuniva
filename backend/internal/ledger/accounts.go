@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/loan"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
@@ -59,23 +61,31 @@ type CreditCard struct {
 	Color string `json:"color"`
 }
 
+type InstallmentSummary struct {
+	MonthlyDue          string `json:"monthlyDue"`
+	ActivePlans         int    `json:"activePlans"`
+	PendingAmount       string `json:"pendingAmount"`
+	PendingInstallments int    `json:"pendingInstallments"`
+}
+
 type CreditCardInput struct {
 	CreditCardMetadata
 	Color *string `json:"color"`
 }
 
 type Account struct {
-	ID                     string       `json:"id"`
-	Name                   string       `json:"name"`
-	Type                   AccountType  `json:"type"`
-	Class                  AccountClass `json:"class"`
-	Status                 string       `json:"status"`
-	IncludeInOverview      bool         `json:"includeInOverview"`
-	Currency               string       `json:"currency"`
-	Balance                string       `json:"balance"`
-	OpeningBalanceEditable bool         `json:"openingBalanceEditable"`
-	CreditCard             *CreditCard  `json:"creditCard"`
-	CreatedAt              time.Time    `json:"createdAt"`
+	ID                     string              `json:"id"`
+	Name                   string              `json:"name"`
+	Type                   AccountType         `json:"type"`
+	Class                  AccountClass        `json:"class"`
+	Status                 string              `json:"status"`
+	IncludeInOverview      bool                `json:"includeInOverview"`
+	Currency               string              `json:"currency"`
+	Balance                string              `json:"balance"`
+	OpeningBalanceEditable bool                `json:"openingBalanceEditable"`
+	CreditCard             *CreditCard         `json:"creditCard"`
+	Installments           *InstallmentSummary `json:"installments"`
+	CreatedAt              time.Time           `json:"createdAt"`
 }
 
 type CreateAccount struct {
@@ -139,10 +149,10 @@ func (s *Accounts) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgt
 	if !CanAccessAccounts(space) || !id.Valid {
 		return Account{}, ErrAccountNotFound
 	}
-	return getAccount(ctx, s.db, space, id)
+	return s.getAccount(ctx, s.db, space, id)
 }
 
-func getAccount(ctx context.Context, db repository.DB, space spaces.AuthorizedSpace, id pgtype.UUID) (Account, error) {
+func (s *Accounts) getAccount(ctx context.Context, db repository.DB, space spaces.AuthorizedSpace, id pgtype.UUID) (Account, error) {
 	row, err := repository.GetAccount(ctx, db, space, id)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -150,8 +160,67 @@ func getAccount(ctx context.Context, db repository.DB, space spaces.AuthorizedSp
 	case err != nil:
 		return Account{}, err
 	default:
-		return accountFromRow(row)
+		account, err := accountFromRow(row)
+		if err != nil || account.Type != "CREDIT_CARD" {
+			return account, err
+		}
+		summary, err := s.installmentSummary(ctx, db, space, id, int(row.MinorUnits))
+		if err != nil {
+			return Account{}, err
+		}
+		account.Installments = summary
+		return account, nil
 	}
+}
+
+func (s *Accounts) installmentSummary(ctx context.Context, db repository.DB, space spaces.AuthorizedSpace, cardID pgtype.UUID, exponent int) (*InstallmentSummary, error) {
+	today, err := s.todayFor(ctx, db, space)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := repository.ListCardInstallmentPlans(ctx, db, space, cardID)
+	if err != nil {
+		return nil, err
+	}
+	summary := &InstallmentSummary{}
+	var monthlyDue, pendingAmount int64
+	for _, row := range plans {
+		var rate *int32
+		if row.AnnualRateE4.Valid {
+			value := row.AnnualRateE4.Int32
+			rate = &value
+		}
+		plan := loan.InstallmentPlan{
+			Total: row.AmountMinor, Installment: row.InstallmentMinor,
+			Count: int(row.InstallmentCount), RateE4: rate,
+			FirstDate: row.FirstInstallmentDate.Time,
+		}
+		state := plan.Evaluate(today)
+		if state.Pending > 0 {
+			summary.ActivePlans++
+			summary.PendingInstallments += state.Pending
+			pendingAmount, err = addInstallmentMinor(pendingAmount, state.PendingMinor)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if due, ok := plan.DueInMonth(today.Year(), today.Month()); ok {
+			monthlyDue, err = addInstallmentMinor(monthlyDue, due)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	summary.MonthlyDue = money.Format(monthlyDue, exponent)
+	summary.PendingAmount = money.Format(pendingAmount, exponent)
+	return summary, nil
+}
+
+func addInstallmentMinor(total, value int64) (int64, error) {
+	if value > 0 && total > math.MaxInt64-value {
+		return 0, errors.New("installment summary overflow")
+	}
+	return total + value, nil
 }
 
 func accountFromRow(row repository.AccountRow) (Account, error) {
@@ -419,7 +488,7 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 			return Account{}, err
 		}
 	}
-	account, err := getAccount(ctx, tx, space, id)
+	account, err := s.getAccount(ctx, tx, space, id)
 	if err != nil {
 		return Account{}, err
 	}

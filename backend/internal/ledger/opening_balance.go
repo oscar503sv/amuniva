@@ -89,7 +89,7 @@ func (s *Accounts) correctOpeningBalance(ctx context.Context, space spaces.Autho
 		return Account{}, errors.New("invalid opening balance correction replay account")
 	}
 
-	account, err := getAccount(ctx, tx, space, id)
+	account, err := s.getAccount(ctx, tx, space, id)
 	if err != nil {
 		return Account{}, err
 	}

@@ -48,6 +48,7 @@ type Movement struct {
 	Adjustment           *Adjustment           `json:"adjustment"`
 	LoanPayment          *LoanPayment          `json:"loanPayment"`
 	ReceivableCollection *ReceivableCollection `json:"receivableCollection"`
+	InstallmentPlan      *InstallmentPlan      `json:"installmentPlan"`
 	CreatedAt            time.Time             `json:"createdAt"`
 }
 
@@ -141,7 +142,7 @@ func optionalID(id pgtype.UUID) *string {
 	return &value
 }
 
-func movement(row repository.MovementRow) Movement {
+func movement(row repository.MovementRow, today time.Time) Movement {
 	var description *string
 	if row.Description.Valid {
 		description = &row.Description.String
@@ -182,7 +183,8 @@ func movement(row repository.MovementRow) Movement {
 		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
 		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
 		ReversedBy: optionalID(row.ReversedByPublicID), ObligationPayment: obligationPayment, Adjustment: adjustment,
-		LoanPayment: loanPayment, ReceivableCollection: receivableCollection, CreatedAt: row.CreatedAt.Time.UTC(),
+		LoanPayment: loanPayment, ReceivableCollection: receivableCollection,
+		InstallmentPlan: installmentPlanFromRow(row, today), CreatedAt: row.CreatedAt.Time.UTC(),
 	}
 }
 
@@ -212,9 +214,13 @@ func (s *Movements) List(ctx context.Context, space spaces.AuthorizedSpace, filt
 	if err != nil {
 		return nil, err
 	}
+	today, err := s.todayFor(ctx, s.db, space)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]Movement, len(rows))
 	for i, row := range rows {
-		result[i] = movement(repository.MovementRow(row))
+		result[i] = movement(repository.MovementRow(row), today)
 	}
 	return result, nil
 }
@@ -227,7 +233,11 @@ func (s *Movements) Get(ctx context.Context, space spaces.AuthorizedSpace, id pg
 	if err != nil {
 		return Movement{}, err
 	}
-	return movement(row), nil
+	today, err := s.todayFor(ctx, s.db, space)
+	if err != nil {
+		return Movement{}, err
+	}
+	return movement(row, today), nil
 }
 
 func getMovement(ctx context.Context, db repository.DB, space spaces.AuthorizedSpace, id pgtype.UUID) (repository.MovementRow, error) {
@@ -497,7 +507,11 @@ func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace,
 	if err := tx.Commit(ctx); err != nil {
 		return Movement{}, err
 	}
-	result := movement(row)
+	todayDate, err := time.Parse(time.DateOnly, today)
+	if err != nil {
+		return Movement{}, err
+	}
+	result := movement(row, todayDate)
 	// A subsequent reversal must not change the original creation response.
 	result.ReversedBy = nil
 	return result, nil
@@ -517,6 +531,8 @@ func mapPostingError(err error) error {
 			return ErrAlreadyReversed
 		case "AM114":
 			return ValidationError("categoryId")
+		case "AM121":
+			return ValidationError("accountId")
 		case "40P01", "40001", "55P03":
 			return posting.ErrTransientConflict
 		}

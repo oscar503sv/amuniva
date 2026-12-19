@@ -204,6 +204,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 				{"POST", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/loan-payment"},
 				{"POST", "/api/v1/spaces/{spaceId}/transactions"},
 				{"POST", "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/installment-purchases"},
 			},
 		},
 		"general": {
@@ -299,6 +300,7 @@ func TestSameOriginRunsBeforeUserRateLimit(t *testing.T) {
 		{"profile", "PATCH", "/api/v1/me/profile", "{}"},
 		{"obligations", "POST", f.user.path() + "/obligations", "{}"},
 		{"transactions", "POST", f.user.path() + "/transactions", "{}"},
+		{"installment", "POST", f.user.path() + "/accounts/" + dummyID + "/installment-purchases", "{}"},
 		{"accounts", "PATCH", f.user.path() + "/accounts/" + dummyID, "{}"},
 		{"receivable", "PATCH", f.user.path() + "/accounts/" + dummyID + "/receivable", "{}"},
 		{"receivable-collection", "POST", f.user.path() + "/accounts/" + dummyID + "/receivable/collections", "{}"},

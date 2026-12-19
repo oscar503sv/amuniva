@@ -67,6 +67,30 @@ export const movementFormMessages = {
     accountTypeLoan: "Préstamo",
     accountTypeInformalDebt: "Deuda informal",
     accountTypeReceivable: "Me deben",
+    installmentsToggle: "Pagar en cuotas",
+    installmentsSection: "Compra a cuotas",
+    installmentsCount: "Número de cuotas",
+    installmentsCountHint: "Entre 2 y 60 cuotas.",
+    installmentsFirstDate: "Primera cuota (opcional)",
+    installmentsFirstDateHint:
+      "Si la omites, usamos la próxima fecha de pago de la tarjeta.",
+    installmentsAnnualRate: "Tasa anual % (opcional)",
+    installmentsAnnualRateHint: "Hasta 4 decimales; vacío o 0 es sin interés.",
+    installmentsInstallment: "Cuota (opcional)",
+    installmentsInstallmentHint:
+      "Sugerida editable; con tasa cero el resto va en la última cuota.",
+    installmentsSuggested: "Cuota sugerida",
+    installmentsPreviewTitle: "Calendario de cuotas",
+    installmentsPreviewNote:
+      "Vista previa informativa; los intereses reales se registran como cargos de la tarjeta.",
+    installmentsPreviewNumber: "Cuota {number}",
+    installmentsInvalid: "Escribe un número entero de cuotas entre 2 y 60.",
+    installmentsFirstDateInvalid: "Escribe una fecha válida.",
+    installmentsAnnualRateInvalid:
+      "Escribe una tasa válida entre 0 y 999.9999.",
+    installmentsInstallmentInvalid: "Escribe una cuota válida mayor que cero.",
+    installmentsPlanInvalid:
+      "Ajusta el importe o la cuota para que el plan de cuotas sea válido.",
   },
   en: {
     movementTitle: "New movement",
@@ -136,5 +160,31 @@ export const movementFormMessages = {
     accountTypeLoan: "Loan",
     accountTypeInformalDebt: "Informal debt",
     accountTypeReceivable: "Owed to me",
+    installmentsToggle: "Pay in installments",
+    installmentsSection: "Installment purchase",
+    installmentsCount: "Number of installments",
+    installmentsCountHint: "Between 2 and 60 installments.",
+    installmentsFirstDate: "First installment (optional)",
+    installmentsFirstDateHint:
+      "If omitted, we use the card's next payment date.",
+    installmentsAnnualRate: "Annual rate % (optional)",
+    installmentsAnnualRateHint:
+      "Up to 4 decimals; empty or 0 means no interest.",
+    installmentsInstallment: "Installment (optional)",
+    installmentsInstallmentHint:
+      "Editable suggestion; with zero interest the remainder goes on the last installment.",
+    installmentsSuggested: "Suggested installment",
+    installmentsPreviewTitle: "Installment schedule",
+    installmentsPreviewNote:
+      "Informational preview; actual interest is recorded as card charges.",
+    installmentsPreviewNumber: "Installment {number}",
+    installmentsInvalid:
+      "Enter a whole number of installments between 2 and 60.",
+    installmentsFirstDateInvalid: "Enter a valid date.",
+    installmentsAnnualRateInvalid: "Enter a valid rate between 0 and 999.9999.",
+    installmentsInstallmentInvalid:
+      "Enter a valid installment greater than zero.",
+    installmentsPlanInvalid:
+      "Adjust the amount or installment so the installment plan is valid.",
   },
 } as const;

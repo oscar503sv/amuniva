@@ -2,6 +2,8 @@ import type { ApiSchemas } from "@amuniva/api-client";
 
 export type MovementType = ApiSchemas["CreateMovementRequest"]["type"];
 export type CreateMovementRequest = ApiSchemas["CreateMovementRequest"];
+export type CreateInstallmentPurchaseRequest =
+  ApiSchemas["CreateInstallmentPurchaseRequest"];
 
 export const MOVEMENT_TYPES: readonly MovementType[] = [
   "EXPENSE",

@@ -93,3 +93,123 @@
     animation: ui-enter var(--motion-normal) var(--motion-enter);
   }
 }
+
+.movement-fieldset > .movement-installments {
+  grid-column: 1 / -1;
+}
+
+.movement-installments {
+  display: grid;
+  gap: var(--space-md);
+  min-inline-size: 0;
+  padding-block-start: var(--space-lg);
+  border-block-start: 1px solid var(--color-divider);
+}
+
+.movement-installments__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-block-size: 2.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.movement-installments__toggle input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  accent-color: var(--color-green);
+}
+
+.movement-installments__fields {
+  display: grid;
+  gap: var(--space-md);
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.movement-installments__fields legend {
+  margin-block-end: var(--space-sm);
+  padding: 0;
+  font-weight: 700;
+}
+
+.movement-installments__grid {
+  display: grid;
+  gap: var(--space-md);
+  min-inline-size: 0;
+}
+
+.movement-installments__suggested {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.movement-installments__preview {
+  display: grid;
+  gap: var(--space-sm);
+  min-inline-size: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control);
+}
+
+.movement-installments__preview-title {
+  margin: 0;
+  font-size: var(--font-body);
+}
+
+.movement-installments__note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.movement-installments__scroll {
+  overflow: auto;
+  max-block-size: 18rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.movement-installments__table {
+  inline-size: 100%;
+  min-inline-size: 18rem;
+  border-collapse: collapse;
+  font-size: var(--font-caption);
+}
+
+.movement-installments__table th,
+.movement-installments__table td {
+  padding: var(--space-sm) var(--space-md);
+  border-block-end: 1px solid var(--color-divider);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.movement-installments__table th:last-child,
+.movement-installments__table td:last-child {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.movement-installments__table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  color: var(--color-muted);
+  font-weight: 650;
+  background: var(--color-surface);
+}
+
+.movement-installments__table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+@container (min-width: 34rem) {
+  .movement-installments__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

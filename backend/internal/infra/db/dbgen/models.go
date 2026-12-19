@@ -56,6 +56,16 @@ type AmunivaBudgetAllocation struct {
 	Amount       int64
 }
 
+type AmunivaCardInstallmentPlan struct {
+	TransactionID        int64
+	SpaceID              pgtype.UUID
+	InstallmentCount     int16
+	InstallmentMinor     int64
+	FirstInstallmentDate pgtype.Date
+	AnnualRateE4         pgtype.Int4
+	CreatedAt            pgtype.Timestamptz
+}
+
 type AmunivaCreditCardDetail struct {
 	FinancialAccountID pgtype.UUID
 	AccountKind        string

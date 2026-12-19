@@ -61,7 +61,7 @@ func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id 
 		return Account{}, err
 	}
 	if status == account.Status {
-		return getAccount(ctx, tx, space, id)
+		return s.getAccount(ctx, tx, space, id)
 	}
 
 	var update repository.AccountUpdate
@@ -81,7 +81,7 @@ func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id 
 			return Account{}, err
 		}
 		if !changesAccountMetadata(current, update) {
-			return accountFromRow(current)
+			return s.getAccount(ctx, tx, space, id)
 		}
 	}
 	update.Status = pgtype.Text{String: status, Valid: status != ""}
@@ -94,7 +94,7 @@ func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id 
 	}); err != nil {
 		return Account{}, err
 	}
-	result, err := getAccount(ctx, tx, space, id)
+	result, err := s.getAccount(ctx, tx, space, id)
 	if err != nil {
 		return Account{}, err
 	}

@@ -120,6 +120,8 @@ beforeEach(() => {
         });
       case "/api/v1/spaces/{spaceId}/accounts/{accountId}":
         return success(account);
+      case "/api/v1/spaces/{spaceId}/accounts/{accountId}/installment-purchases":
+        return success({ installmentPurchases: [], nextCursor: null });
       case "/api/v1/spaces/{spaceId}/reminders":
         return success({ reminders: [], count: 0, nextCursor: null });
       case "/api/v1/spaces/{spaceId}/categories":
@@ -1394,4 +1396,125 @@ it("renders a private card detail and sends color-only edits as metadata", async
     ),
   );
   fireEvent.click(screen.getByRole("button", { name: "Show amounts" }));
+});
+
+it("renders card installment summary, purchase progress, and activity badge", async () => {
+  const baseGet = get.getMockImplementation();
+  const card = {
+    ...account,
+    name: "Visa",
+    type: "CREDIT_CARD",
+    class: "LIABILITY",
+    balance: "100.00",
+    creditCard: {
+      color: "green",
+      limit: "2000.00",
+      statementDay: 10,
+      paymentDueDay: 20,
+    },
+    installments: {
+      monthlyDue: "33.33",
+      activePlans: 1,
+      pendingAmount: "75.03",
+      pendingInstallments: 9,
+    },
+  };
+  const plan = {
+    installments: 12,
+    installment: "8.33",
+    firstInstallmentDate: "2026-12-20",
+    paidInstallments: 3,
+    annualRate: null,
+  };
+  const purchase = {
+    transactionId: "installment-purchase",
+    accountId: card.id,
+    amount: "100.00",
+    currency: "USD",
+    effectiveDate: "2026-12-17",
+    categoryId: "food",
+    description: "Laptop",
+    installments: 12,
+    installment: "8.33",
+    firstInstallmentDate: "2026-12-20",
+    annualRate: null,
+    paidInstallments: 3,
+    pendingInstallments: 9,
+    pendingAmount: "75.03",
+    nextInstallmentDate: "2027-01-20",
+    nextInstallmentAmount: "8.33",
+    createdAt: "2026-12-17T03:00:00Z",
+  };
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces")
+      return success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]);
+    if (path === "/api/v1/spaces/{spaceId}/accounts/{accountId}")
+      return success(card);
+    if (
+      path ===
+      "/api/v1/spaces/{spaceId}/accounts/{accountId}/installment-purchases"
+    )
+      return success({ installmentPurchases: [purchase], nextCursor: null });
+    if (path === "/api/v1/spaces/{spaceId}/transactions")
+      return success({
+        transactions: [
+          {
+            ...movement,
+            type: "EXPENSE",
+            accountId: card.id,
+            installmentPlan: plan,
+          },
+        ],
+        nextCursor: null,
+      });
+    if (path === "/api/v1/spaces/{spaceId}/accounts")
+      return success({ accounts: [card] });
+    return baseGet?.(path, options);
+  });
+  show("/app/accounts/primary");
+  expect(
+    await screen.findByRole("heading", { name: "Installment purchases" }),
+  ).toBeVisible();
+  expect(screen.getByText("Installments this month")).toBeVisible();
+  expect(screen.getByText("$33.33")).toBeVisible();
+  expect(await screen.findByText("Laptop")).toBeVisible();
+  const progress = screen.getByRole("progressbar", {
+    name: "Installment purchase progress: 3 of 12",
+  });
+  expect(progress).toHaveAttribute("max", "12");
+  expect(progress).toHaveAttribute("value", "3");
+  expect(screen.getByText("Pending: $75.03")).toBeVisible();
+  expect(
+    screen.getByText(/Next installment: Jan 20, 2027 · \$8\.33/),
+  ).toBeVisible();
+  expect(screen.getByText("Installments 3/12")).toBeVisible();
+});
+
+it("shows the installment badge for a purchase in activity", async () => {
+  const baseGet = get.getMockImplementation();
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces")
+      return success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]);
+    if (path === "/api/v1/spaces/{spaceId}/transactions")
+      return success({
+        transactions: [
+          {
+            ...movement,
+            type: "EXPENSE",
+            accountId: account.id,
+            installmentPlan: {
+              installments: 12,
+              installment: "8.33",
+              firstInstallmentDate: "2026-12-20",
+              paidInstallments: 3,
+              annualRate: null,
+            },
+          },
+        ],
+        nextCursor: null,
+      });
+    return baseGet?.(path, options);
+  });
+  show("/app/activity");
+  expect(await screen.findByText("Installments 3/12")).toBeVisible();
 });

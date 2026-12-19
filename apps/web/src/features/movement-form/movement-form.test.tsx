@@ -95,6 +95,7 @@ type RecordedCall = {
 type PostHandler = (
   body: string,
   headers: Headers,
+  path: string,
 ) => Response | Promise<Response>;
 
 function setupFetch(
@@ -141,6 +142,9 @@ function setupFetch(
       ) {
         return Response.json({ accounts });
       }
+      if (method === "GET" && url.pathname.endsWith("/installment-purchases")) {
+        return Response.json({ installmentPurchases: [], nextCursor: null });
+      }
       if (
         method === "GET" &&
         url.pathname.startsWith(`/api/v1/spaces/${SPACE_ID}/accounts/`)
@@ -183,8 +187,16 @@ function setupFetch(
         method === "POST" &&
         url.pathname === `/api/v1/spaces/${SPACE_ID}/transactions`
       ) {
-        if (options.post) return options.post(body, headers);
+        if (options.post) return options.post(body, headers, url.pathname);
         return createdResponse(body);
+      }
+      if (
+        method === "POST" &&
+        url.pathname ===
+          `/api/v1/spaces/${SPACE_ID}/accounts/${ACC_CARD}/installment-purchases`
+      ) {
+        if (options.post) return options.post(body, headers, url.pathname);
+        return installmentCreatedResponse(body);
       }
       return Response.json(
         {
@@ -201,6 +213,50 @@ function setupFetch(
   );
   setTestFetch(fetchMock as unknown as typeof fetch);
   return { calls, fetchMock };
+}
+
+function installmentCreatedResponse(
+  body: string,
+  responseHeaders?: HeadersInit,
+) {
+  const payload = JSON.parse(body) as {
+    amount?: string;
+    installments?: number;
+    installment?: string;
+    firstInstallmentDate?: string;
+    annualRate?: string | null;
+    categoryId?: string | null;
+    description?: string | null;
+    effectiveDate?: string;
+  };
+  return Response.json(
+    {
+      id: "0193d88a-9e4b-7ade-9856-a9c7ba23e6b1",
+      type: "EXPENSE",
+      accountId: ACC_CARD,
+      counterAccountId: null,
+      categoryId: payload.categoryId ?? null,
+      amount: payload.amount ?? "0.00",
+      currency: "USD",
+      effectiveDate:
+        payload.effectiveDate ?? todayInTimeZone(baseProfile.timeZone),
+      description: payload.description ?? null,
+      reversalOf: null,
+      reversedBy: null,
+      obligationPayment: null,
+      adjustment: null,
+      loanPayment: null,
+      installmentPlan: {
+        installments: payload.installments ?? 3,
+        installment: payload.installment ?? "0.00",
+        firstInstallmentDate: payload.firstInstallmentDate ?? "2027-01-15",
+        paidInstallments: 0,
+        annualRate: payload.annualRate ?? null,
+      },
+      createdAt: "2026-12-17T00:00:00Z",
+    },
+    { status: 201, headers: responseHeaders },
+  );
 }
 
 function createdResponse(body: string, responseHeaders?: HeadersInit) {
@@ -1085,4 +1141,172 @@ it("starts with the profile preference and masks account options but leaves the 
   expect(
     screen.queryByText("Formatted amount: $1,234.56"),
   ).not.toBeInTheDocument();
+});
+
+describe("installment purchases", () => {
+  it("offers pay in installments only for expense purchases on credit cards", async () => {
+    renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`);
+    await waitForForm();
+    expect(
+      screen.queryByLabelText("Pay in installments"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("submits an editable zero-rate installment plan with preview", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_CARD}`,
+    );
+    const accountSelect = await waitForForm();
+    expect(accountSelect).toHaveValue(ACC_CARD);
+    const toggle = screen.getByLabelText("Pay in installments");
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+
+    const count = screen.getByLabelText(
+      "Number of installments",
+    ) as HTMLInputElement;
+    expect(count).toHaveValue("3");
+    fireEvent.change(screen.getByLabelText("Amount"), {
+      target: { value: "100.00" },
+    });
+    const installmentInput = screen.getByLabelText(
+      "Installment (optional)",
+    ) as HTMLInputElement;
+    expect(installmentInput).toHaveValue("33.33");
+    expect(screen.getByText("Suggested installment: $33.33")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("First installment (optional)"), {
+      target: { value: "2027-01-15" },
+    });
+    const table = await screen.findByRole("table", {
+      name: "Installment schedule",
+    });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]!).getByText("Installment 1")).toBeVisible();
+    expect(within(rows[0]!).getByText("$33.33")).toBeVisible();
+    expect(within(rows[2]!).getByText("$33.34")).toBeVisible();
+    fireEvent.change(installmentInput, { target: { value: "30.00" } });
+    expect(within(rows[0]!).getByText("$30.00")).toBeVisible();
+    expect(within(rows[2]!).getByText("$40.00")).toBeVisible();
+
+    const category = screen.getByLabelText("Category") as HTMLSelectElement;
+    await waitFor(() => expect(category).toBeEnabled());
+    fireEvent.change(category, { target: { value: CAT_FOOD } });
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: "  Laptop  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.path).toBe(
+      `/api/v1/spaces/${SPACE_ID}/accounts/${ACC_CARD}/installment-purchases`,
+    );
+    expect(JSON.parse(posts[0]!.body)).toEqual({
+      amount: "100.00",
+      installments: 3,
+      firstInstallmentDate: "2027-01-15",
+      installment: "30.00",
+      categoryId: CAT_FOOD,
+      effectiveDate: todayInTimeZone(baseProfile.timeZone),
+      description: "Laptop",
+    });
+    expect(posts[0]!.headers.get("Idempotency-Key")).toBeTruthy();
+  });
+
+  it("suggests the informational French installment for a positive rate", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_CARD}`,
+    );
+    await waitForForm();
+    fireEvent.click(screen.getByLabelText("Pay in installments"));
+    fireEvent.change(screen.getByLabelText("Amount"), {
+      target: { value: "1200.00" },
+    });
+    fireEvent.change(screen.getByLabelText("Number of installments"), {
+      target: { value: "12" },
+    });
+    fireEvent.change(screen.getByLabelText("Annual rate % (optional)"), {
+      target: { value: "12.00" },
+    });
+    const installmentInput = screen.getByLabelText(
+      "Installment (optional)",
+    ) as HTMLInputElement;
+    expect(installmentInput).toHaveValue("106.62");
+    fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0]!.body)).toMatchObject({
+      amount: "1200.00",
+      installments: 12,
+      annualRate: "12",
+      installment: "106.62",
+      effectiveDate: todayInTimeZone(baseProfile.timeZone),
+    });
+  });
+
+  it("validates the installment count and invalid zero-rate overrides", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_CARD}`,
+    );
+    await waitForForm();
+    fireEvent.click(screen.getByLabelText("Pay in installments"));
+    fireEvent.change(screen.getByLabelText("Amount"), {
+      target: { value: "100.00" },
+    });
+    const count = screen.getByLabelText(
+      "Number of installments",
+    ) as HTMLInputElement;
+    fireEvent.change(count, { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
+    expect(
+      await screen.findByText(
+        "Enter a whole number of installments between 2 and 60.",
+      ),
+    ).toBeVisible();
+    expect(count).toHaveAttribute("aria-invalid", "true");
+    expect(count).toHaveFocus();
+    expect(postCalls(calls)).toHaveLength(0);
+
+    fireEvent.change(count, { target: { value: "3" } });
+    const installmentInput = screen.getByLabelText(
+      "Installment (optional)",
+    ) as HTMLInputElement;
+    fireEvent.change(installmentInput, { target: { value: "50.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
+    expect(
+      await screen.findByText(
+        "Adjust the amount or installment so the installment plan is valid.",
+      ),
+    ).toBeVisible();
+    expect(installmentInput).toHaveAttribute("aria-invalid", "true");
+    expect(installmentInput).toHaveFocus();
+    expect(postCalls(calls)).toHaveLength(0);
+  });
+
+  it("returns to a regular expense when installments are disabled", async () => {
+    const { calls } = renderAt(
+      `/app/movements/new?type=EXPENSE&accountId=${ACC_CARD}`,
+    );
+    await waitForForm();
+    const toggle = screen.getByLabelText("Pay in installments");
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText("Number of installments")).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(
+      screen.queryByLabelText("Number of installments"),
+    ).not.toBeInTheDocument();
+    await fillAmountAndSubmit("50.00");
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.path).toBe(`/api/v1/spaces/${SPACE_ID}/transactions`);
+    expect(JSON.parse(posts[0]!.body)).toMatchObject({
+      type: "EXPENSE",
+      accountId: ACC_CARD,
+      amount: "50.00",
+    });
+  });
 });
