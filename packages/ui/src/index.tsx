@@ -390,12 +390,15 @@ export function keepDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
   });
   const first = tabStops[0];
   const last = tabStops.at(-1);
-  const current = document.activeElement;
+  const current = event.target;
+  const boundary = event.shiftKey ? first : last;
+  const outside = event.shiftKey
+    ? Node.DOCUMENT_POSITION_FOLLOWING
+    : Node.DOCUMENT_POSITION_PRECEDING;
   if (
-    tabStops.length === 0 ||
-    (event.shiftKey
-      ? current === first || !tabStops.some((element) => element === current)
-      : current === last)
+    !boundary ||
+    current === boundary ||
+    (current.compareDocumentPosition(boundary) & outside) !== 0
   ) {
     event.preventDefault();
     (event.shiftKey ? last : first)?.focus();

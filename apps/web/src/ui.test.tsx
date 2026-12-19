@@ -8,6 +8,7 @@ import {
   EmptyState,
   Field,
   LoadingState,
+  keepDialogFocus,
   PasswordField,
   SegmentedControl,
   Select,
@@ -376,3 +377,37 @@ it("wraps dialog focus in both directions and returns it after Escape", () => {
   fireEvent(dialog, new Event("cancel", { cancelable: true }));
   expect(open).toHaveFocus();
 });
+
+it.each([
+  ["Before", true, "Last"],
+  ["Before", false, "Before"],
+  ["Between", true, "Between"],
+  ["Between", false, "Between"],
+  ["After", true, "After"],
+  ["After", false, "First"],
+] as const)(
+  "handles Tab from %s with Shift=%s according to DOM order",
+  (start, shiftKey, target) => {
+    render(
+      <dialog open onKeyDown={keepDialogFocus}>
+        <p tabIndex={-1}>Before</p>
+        <button type="button">First</button>
+        <p tabIndex={-1}>Between</p>
+        <button type="button">Last</button>
+        <p tabIndex={-1}>After</p>
+      </dialog>,
+    );
+    for (const button of screen.getAllByRole("button")) {
+      vi.spyOn(button, "getClientRects").mockReturnValue([
+        { width: 44 },
+      ] as unknown as DOMRectList);
+    }
+    const current = screen.getByText(start);
+    current.focus();
+    // JSDOM does not move focus on unhandled Tab events.
+    expect(fireEvent.keyDown(current, { key: "Tab", shiftKey })).toBe(
+      start === target,
+    );
+    expect(screen.getByText(target)).toHaveFocus();
+  },
+);

@@ -12,6 +12,24 @@ type Wait = {
   remaining: number;
 };
 
+export function getRetryDelay(
+  error: unknown,
+): { seconds: number; kind: Wait["kind"] } | undefined {
+  if (!(error instanceof ApiError || error instanceof ClientError)) return;
+  if (error.status !== 429 && error.status !== 503) return;
+  if (error.retryAfterSeconds === null) return;
+  const seconds = Math.min(error.retryAfterSeconds, MAX_RETRY_SECONDS);
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return;
+  if (error.status === 429) return { seconds, kind: "retryWait" };
+  return {
+    seconds,
+    kind:
+      error instanceof ClientError && error.code === "TRANSIENT_CONFLICT"
+        ? "conflictRetryWait"
+        : "serviceRetryWait",
+  };
+}
+
 export function useRetryWait() {
   const [wait, setWait] = useState<Wait>();
   const deadline = wait?.deadline;
@@ -43,21 +61,12 @@ export function useRetryWait() {
     blocked,
     clear: () => setWait(undefined),
     block(error: unknown) {
-      if (!(error instanceof ApiError || error instanceof ClientError)) return;
-      if (error.status !== 429 && error.status !== 503) return;
-      if (error.retryAfterSeconds === null) return;
-      const seconds = Math.min(error.retryAfterSeconds, MAX_RETRY_SECONDS);
-      if (!Number.isSafeInteger(seconds) || seconds <= 0) return;
-      const deadline = Date.now() + seconds * 1000;
+      const delay = getRetryDelay(error);
+      if (!delay) return;
+      const { seconds, kind } = delay;
       setWait({
-        kind:
-          error.status === 429
-            ? "retryWait"
-            : error instanceof ClientError &&
-                error.code === "TRANSIENT_CONFLICT"
-              ? "conflictRetryWait"
-              : "serviceRetryWait",
-        deadline,
+        kind,
+        deadline: Date.now() + seconds * 1000,
         initial: seconds,
         remaining: seconds,
       });

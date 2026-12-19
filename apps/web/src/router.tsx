@@ -359,29 +359,27 @@ function RouteTitle() {
   });
   useEffect(() => {
     document.documentElement.lang = locale;
-    const titles: Record<string, Message> = {
-      "/login": "login",
-      "/register": "register",
-      "/forgot-password": "forgotTitle",
-      "/verify-email": "verify",
-      "/reset-password": "reset",
-      "/app": "personal",
-      "/app/accounts": "accounts",
-      "/app/activity": "activity",
-      "/app/budgets": "budgets",
-      "/app/goals": "goals",
-      "/app/payments": "payments",
-      "/app/movements/new": "movementTitle",
-      "/app/settings/profile": "profileSettings",
-    };
+    const titles = new Map<string, Message>([
+      ["/login", "login"],
+      ["/register", "register"],
+      ["/forgot-password", "forgotTitle"],
+      ["/verify-email", "verify"],
+      ["/reset-password", "reset"],
+      ["/app", "personal"],
+      ["/app/accounts", "accounts"],
+      ["/app/activity", "activity"],
+      ["/app/budgets", "budgets"],
+      ["/app/goals", "goals"],
+      ["/app/payments", "payments"],
+      ["/app/movements/new", "movementTitle"],
+      ["/app/settings/profile", "profileSettings"],
+    ]);
     const title = pathname.startsWith("/app/accounts/")
       ? "accounts"
       : pathname.startsWith("/app/goals/")
         ? "goals"
-        : Object.hasOwn(titles, pathname)
-          ? titles[pathname]
-          : "notFound";
-    document.title = `${t[title ?? "notFound"]} · ${t.brand}`;
+        : (titles.get(pathname) ?? "notFound");
+    document.title = `${t[title]} · ${t.brand}`;
   }, [locale, pathname, t]);
   return null;
 }

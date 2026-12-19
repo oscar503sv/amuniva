@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent } from "react";
 import { errorMessage } from "./errors";
 import { useI18n } from "./i18n";
 import type { Message } from "./messages";
-import { RetryWait, useRetryWait } from "./retry-wait";
+import { getRetryDelay, RetryWait, useRetryWait } from "./retry-wait";
 
 export function RequestError({
   error,
@@ -18,6 +18,7 @@ export function RequestError({
 }) {
   const { t } = useI18n();
   const retry = useRetryWait();
+  const delay = getRetryDelay(error);
   const updateWait = useEffectEvent((failure: unknown) => {
     retry.clear();
     retry.block(failure);
@@ -28,16 +29,13 @@ export function RequestError({
 
   return (
     <ErrorState
-      message={retry.wait ? undefined : t[errorMessage(error, fallback)]}
+      message={delay ? undefined : t[errorMessage(error, fallback)]}
       retryLabel={t.retry}
       busy={busy}
-      retryDisabled={retry.blocked}
-      onRetry={() => {
-        retry.clear();
-        void onRetry();
-      }}
+      retryDisabled={Boolean(delay) && (!retry.wait || retry.blocked)}
+      onRetry={() => void onRetry()}
     >
-      <RetryWait wait={retry.wait} moveFocus={false} />
+      <RetryWait wait={delay ? retry.wait : undefined} moveFocus={false} />
     </ErrorState>
   );
 }

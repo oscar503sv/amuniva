@@ -193,11 +193,7 @@ export function AppNavigation({
   }, [href]);
 
   const sidebar = (
-    <aside
-      className="sidebar"
-      data-rail={rail || undefined}
-      aria-label={t.navigation}
-    >
+    <aside className="sidebar" data-rail={rail || undefined}>
       <header className="sidebar-brand">
         <Brand />
         {layout === "desktop" && (
