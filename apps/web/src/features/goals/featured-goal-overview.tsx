@@ -1,4 +1,4 @@
-import { Card, EmptyState } from "@amuniva/ui";
+import { Card, EmptyState, Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "../../lib/i18n";
 import { useGoals, type Goal } from "../../lib/queries/goals";
@@ -34,22 +34,28 @@ export function FeaturedGoalOverview({
 }) {
   const { t } = useI18n();
   const query = useGoals(spaceId, "ACTIVE");
-  const goal = query.isSuccess
-    ? featuredGoal(query.data, todayInTimeZone(timeZone))
-    : undefined;
+  const today = todayInTimeZone(timeZone);
+  const goal = query.isSuccess ? featuredGoal(query.data, today) : undefined;
   return (
     <Card className="goal-card">
       <h3>{t.goalFeatured}</h3>
       <QueryState query={query} />
       {goal ? (
         <>
-          <h4>
-            <Link to="/app/goals/$goalId" params={{ goalId: goal.id }}>
-              {goal.name}
-            </Link>
-          </h4>
+          <div className="goal-card__header">
+            <h4>
+              <Link to="/app/goals/$goalId" params={{ goalId: goal.id }}>
+                {goal.name}
+              </Link>
+            </h4>
+            {goal.featured && (
+              <span className="goal-feature-indicator" aria-hidden="true">
+                <Icon name="star" />
+              </span>
+            )}
+          </div>
           <p>{t.goalDeclaredProgress}</p>
-          <GoalProgress goal={goal} />
+          <GoalProgress goal={goal} today={today} />
         </>
       ) : query.isSuccess ? (
         <EmptyState

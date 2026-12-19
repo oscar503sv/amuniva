@@ -174,7 +174,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	transactionshttp.RegisterMovements(mux, transactions.NewMovements(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
 	planninghttp.Register(mux, planning.New(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	planninghttp.RegisterObligations(mux, planning.NewObligations(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
-	planninghttp.RegisterGoals(mux, planning.NewGoals(pool), spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
+	planninghttp.RegisterGoals(mux, planning.NewGoals(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	ledgerhttp.Register(mux, ledger.NewAccountsWithClock(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 }

@@ -81,8 +81,12 @@ export function goalError(error: Error): Message {
         return "goalArchivedError";
       case "IDEMPOTENCY_KEY_REUSED":
         return "goalIdempotency";
-      case "VALIDATION_FAILED":
+      case "VALIDATION_FAILED": {
+        const fields = error.details.fields;
+        if (Array.isArray(fields) && fields.includes("targetDate"))
+          return "goalTargetDatePast";
         return "invalidInput";
+      }
     }
   }
   return errorMessage(error);

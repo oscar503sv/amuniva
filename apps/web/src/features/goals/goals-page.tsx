@@ -1,6 +1,6 @@
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError } from "@amuniva/api-client";
-import { Alert, Button, Card, EmptyState, Select } from "@amuniva/ui";
+import { Alert, Button, Card, EmptyState, Icon, Select } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -18,6 +18,7 @@ import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { missingResource } from "../../lib/errors";
 import { PersonalSpace, QueryState, ResourceNotFound } from "../finance";
 import { moneyStringToMinor } from "../movement-form/amount";
+import { todayInTimeZone } from "../movement-form/date";
 import { formatCivilDate } from "../obligations/dates";
 import { goalError, writeGoal } from "./commands";
 import type { GoalCommand } from "./commands";
@@ -136,12 +137,14 @@ function GoalWorkspace({
 
   const error = mutation.isError ? goalError(mutation.error) : undefined;
   const retryNotice = <RetryWait wait={retry.wait} />;
+  const today = todayInTimeZone(timeZone);
   return (
     <>
       {goalId ? (
         <GoalDetail
           spaceId={spaceId}
           goalId={goalId}
+          today={today}
           open={open}
           toggleFeatured={toggleFeatured}
           busy={mutation.isPending || retry.blocked}
@@ -156,6 +159,7 @@ function GoalWorkspace({
       ) : (
         <GoalList
           spaceId={spaceId}
+          today={today}
           create={() => open({ kind: "create" })}
           toggleFeatured={toggleFeatured}
           busy={mutation.isPending || retry.blocked}
@@ -185,11 +189,13 @@ function GoalWorkspace({
 
 function GoalList({
   spaceId,
+  today,
   create,
   toggleFeatured,
   busy,
 }: {
   spaceId: string;
+  today: string;
   create: () => void;
   toggleFeatured: (goal: Goal) => void;
   busy: boolean;
@@ -199,7 +205,7 @@ function GoalList({
   const list = useGoals(spaceId, status);
   return (
     <>
-      <div className="goal-actions">
+      <div className="goal-actions goal-toolbar">
         <Button onClick={create}>{t.goalNew}</Button>
         <label>
           {t.goalStatus}{" "}
@@ -223,19 +229,24 @@ function GoalList({
             {list.data.map((goal) => (
               <li key={goal.id}>
                 <Card className="goal-card">
-                  <h2>
-                    <Link to="/app/goals/$goalId" params={{ goalId: goal.id }}>
-                      {goal.name}
-                    </Link>
-                  </h2>
-                  {goal.status === "ACTIVE" && (
-                    <FeatureGoalButton
-                      goal={goal}
-                      disabled={busy}
-                      onClick={() => toggleFeatured(goal)}
-                    />
-                  )}
-                  <GoalProgress goal={goal} />
+                  <header className="goal-card__header">
+                    <h2>
+                      <Link
+                        to="/app/goals/$goalId"
+                        params={{ goalId: goal.id }}
+                      >
+                        {goal.name}
+                      </Link>
+                    </h2>
+                    {goal.status === "ACTIVE" && (
+                      <FeatureGoalButton
+                        goal={goal}
+                        disabled={busy}
+                        onClick={() => toggleFeatured(goal)}
+                      />
+                    )}
+                  </header>
+                  <GoalProgress goal={goal} today={today} />
                 </Card>
               </li>
             ))}
@@ -274,62 +285,89 @@ function FeatureGoalButton({
   const { t } = useI18n();
   return (
     <Button
-      variant="secondary"
+      variant="quiet"
+      className="goal-feature-button"
       disabled={disabled}
       aria-pressed={goal.featured}
       aria-label={`${t.goalFeatured}: ${goal.name}`}
       onClick={onClick}
     >
-      <span aria-hidden="true">{goal.featured ? "★" : "☆"}</span>
+      <Icon name="star" />
     </Button>
   );
 }
 
-export function GoalProgress({ goal }: { goal: Goal }) {
+export function GoalProgress({ goal, today }: { goal: Goal; today: string }) {
   const { t, locale } = useI18n();
   const { hidden, renderMoney } = useMoneyFormat();
   const [before, afterProgress = ""] = t.goalProgressOf.split("{progress}");
   const [between, after] = afterProgress.split("{target}");
-  const percentage = Math.min(100, Number(goal.percentage));
+  const percentage = Math.min(100, Math.max(0, Number(goal.percentage) || 0));
+  const percentageLabel = formatPercentage(percentage, locale);
+  const overdue =
+    !goal.achieved && goal.targetDate !== null && goal.targetDate < today;
   return (
     <div className="goal-progress">
-      {goal.achieved && <span className="goal-achieved">{t.goalAchieved}</span>}
-      <div className="goal-progress-label">
-        <span>
-          {before}
-          {renderMoney(
-            moneyStringToMinor(goal.progress, goal.currency),
-            locale,
-            goal.currency,
+      <div className="goal-progress__summary">
+        <p className="goal-progress__amounts">
+          <strong className="goal-progress__current">
+            {before}
+            {renderMoney(
+              moneyStringToMinor(goal.progress, goal.currency),
+              locale,
+              goal.currency,
+            )}
+          </strong>
+          <span className="goal-progress__target">
+            {between}
+            {renderMoney(
+              moneyStringToMinor(goal.target, goal.currency),
+              locale,
+              goal.currency,
+            )}
+            {after}
+          </span>
+        </p>
+        <div className="goal-progress__meta">
+          {!hidden && (
+            <span className="goal-progress__percentage">{percentageLabel}</span>
           )}
-          {between}
-          {renderMoney(
-            moneyStringToMinor(goal.target, goal.currency),
-            locale,
-            goal.currency,
+          {goal.achieved && (
+            <span className="goal-achieved">{t.goalAchieved}</span>
           )}
-          {after}
-        </span>
-        {!hidden && <span>{formatPercentage(percentage, locale)}</span>}
+        </div>
       </div>
       {!hidden && (
         <progress
+          className="goal-progress__bar"
           aria-label={t.goalProgress}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percentage}
+          aria-valuetext={percentageLabel}
           value={percentage}
           max={100}
         />
       )}
       {goal.targetDate && (
-        <span>
-          {t.goalTargetDate}
-          {" · "}
-          <time dateTime={goal.targetDate}>
-            {formatCivilDate(goal.targetDate, locale)}
-          </time>
-        </span>
+        <p
+          className={`goal-target-date${overdue ? " goal-target-date--overdue" : ""}`}
+        >
+          <Icon name="calendar" />
+          <span>
+            {t.goalTargetDate}
+            {" · "}
+            <time dateTime={goal.targetDate}>
+              {formatCivilDate(goal.targetDate, locale)}
+            </time>
+          </span>
+          {overdue && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="goal-overdue">{t.goalOverdue}</span>
+            </>
+          )}
+        </p>
       )}
     </div>
   );
@@ -338,6 +376,7 @@ export function GoalProgress({ goal }: { goal: Goal }) {
 function GoalDetail({
   spaceId,
   goalId,
+  today,
   open,
   reactivate,
   toggleFeatured,
@@ -345,6 +384,7 @@ function GoalDetail({
 }: {
   spaceId: string;
   goalId: string;
+  today: string;
   open: (action: GoalDialogAction) => void;
   reactivate: (goal: Goal) => void;
   toggleFeatured: (goal: Goal) => void;
@@ -378,8 +418,17 @@ function GoalDetail({
       {goal && (
         <>
           <Card className="goal-card">
-            <h2>{goal.name}</h2>
-            <GoalProgress goal={goal} />
+            <header className="goal-card__header">
+              <h2>{goal.name}</h2>
+              {goal.status === "ACTIVE" && (
+                <FeatureGoalButton
+                  goal={goal}
+                  disabled={busy}
+                  onClick={() => toggleFeatured(goal)}
+                />
+              )}
+            </header>
+            <GoalProgress goal={goal} today={today} />
             {goal.note && <p>{goal.note}</p>}
             <div className="goal-actions">
               <Button
@@ -391,11 +440,6 @@ function GoalDetail({
               </Button>
               {goal.status === "ACTIVE" ? (
                 <>
-                  <FeatureGoalButton
-                    goal={goal}
-                    disabled={busy}
-                    onClick={() => toggleFeatured(goal)}
-                  />
                   <Button
                     onClick={() => open({ kind: "add", goal })}
                     disabled={busy}

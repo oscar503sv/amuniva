@@ -44,14 +44,14 @@ const contribution: ApiSchemas["GoalContribution"] = {
   voidedAt: null,
 };
 
-function failure(status: number, code: string) {
+function failure(status: number, code: string, details: unknown = {}) {
   return Response.json(
     {
       error: {
         code,
         message: "PRIVATE RAW ERROR",
         requestId: "test",
-        details: {},
+        details,
       },
     },
     { status },
@@ -63,6 +63,7 @@ function show({
   dashboard = false,
   path,
   rows = [goal],
+  detail = goal,
   hidden = false,
   write,
 }: {
@@ -70,6 +71,7 @@ function show({
   dashboard?: boolean;
   path?: string;
   rows?: ApiSchemas["Goal"][];
+  detail?: ApiSchemas["Goal"];
   hidden?: boolean;
   write?: (request: Request) => Response | Promise<Response>;
 } = {}) {
@@ -123,7 +125,7 @@ function show({
           goals: url.searchParams.get("status") === "ARCHIVED" ? [] : rows,
         });
       case detailPath:
-        return Response.json(goal);
+        return Response.json(detail);
       case contributionPath:
         return Response.json({
           contributions: [contribution],
@@ -173,10 +175,19 @@ it("renders an accessible progress bar and filters archived goals", async () => 
   expect(bar.getAttribute("aria-valuemin")).toBe("0");
   expect(bar.getAttribute("aria-valuemax")).toBe("100");
   expect(bar.getAttribute("aria-valuenow")).toBe("50.25");
-  expect(screen.getByText("$125.50 of $249.75")).toBeTruthy();
+  expect(bar.getAttribute("aria-valuetext")).toBe("50.25%");
+  expect(screen.getByText("$125.50")).toBeTruthy();
+  expect(screen.getByText("of $249.75")).toBeTruthy();
+  expect(screen.getByText("50.25%")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Trip" }).getAttribute("href")).toBe(
     `/app/goals/${goalId}`,
   );
+  const star = screen.getByRole("button", { name: "Featured goal: Trip" });
+  expect(star).toHaveAttribute("aria-pressed", "false");
+  expect(star.querySelector("svg.ui-icon path")).not.toBeNull();
+  expect(
+    document.querySelector(".goal-card")?.querySelector("[style]"),
+  ).toBeNull();
   fireEvent.change(screen.getByRole("combobox", { name: "Goal status" }), {
     target: { value: "ARCHIVED" },
   });
@@ -401,6 +412,7 @@ it("pins and unpins a goal with an accessible toggle and refreshes dashboard dat
   const star = await screen.findByRole("button", {
     name: "Featured goal: Trip",
   });
+  expect(star.querySelector("svg.ui-icon path")).not.toBeNull();
   const expectInvalidation = watchDashboardInvalidation(
     router.options.context.queryClient,
     spaceId,
@@ -439,4 +451,151 @@ it("refreshes dashboard data after voiding a progress record", async () => {
     }),
   );
   await expectInvalidation();
+});
+
+it("rejects a past target date when creating a goal", async () => {
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
+  const writes: unknown[] = [];
+  show({
+    list: true,
+    write: (request) => {
+      writes.push(request);
+      return Response.json(goal, { status: 201 });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Create goal" }));
+  const form = within(screen.getByRole("dialog", { name: "Create goal" }));
+  const date = form.getByLabelText("Target date") as HTMLInputElement;
+  expect(date.getAttribute("min")).toBe("2026-12-19");
+  fireEvent.change(form.getByLabelText("Goal name"), {
+    target: { value: "Trip" },
+  });
+  fireEvent.change(form.getByLabelText("Target amount (USD)"), {
+    target: { value: "100.00" },
+  });
+  fireEvent.change(date, { target: { value: "2026-12-18" } });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(
+    await form.findByText("The target date can't be in the past."),
+  ).toBeTruthy();
+  expect(writes).toHaveLength(0);
+});
+
+it("edits an expired goal without changing its target date", async () => {
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
+  const expired = { ...goal, targetDate: "2026-12-18" };
+  const writes: unknown[] = [];
+  show({
+    detail: expired,
+    write: async (request) => {
+      writes.push({ method: request.method, body: await request.json() });
+      return Response.json({ ...expired, name: "Renamed" });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Edit goal" }));
+  const form = within(screen.getByRole("dialog", { name: "Edit goal" }));
+  const date = form.getByLabelText("Target date") as HTMLInputElement;
+  expect(date.value).toBe("2026-12-18");
+  expect(date.getAttribute("min")).toBe("2026-12-19");
+  fireEvent.change(form.getByLabelText("Goal name"), {
+    target: { value: "Renamed" },
+  });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes).toEqual([
+    {
+      method: "PATCH",
+      body: {
+        name: "Renamed",
+        target: "249.75",
+        targetDate: "2026-12-18",
+        note: null,
+      },
+    },
+  ]);
+});
+
+it("maps a server target date validation error to the past-date message", async () => {
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
+  show({
+    write: () => failure(400, "VALIDATION_FAILED", { fields: ["targetDate"] }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Edit goal" }));
+  const form = within(screen.getByRole("dialog", { name: "Edit goal" }));
+  fireEvent.change(form.getByLabelText("Target date"), {
+    target: { value: "2027-04-01" },
+  });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(
+    await form.findByText("The target date can't be in the past."),
+  ).toBeTruthy();
+});
+
+it("accepts the profile's current date when the browser local date differs", async () => {
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
+  const writes: unknown[] = [];
+  show({
+    list: true,
+    write: async (request) => {
+      writes.push(await request.json());
+      return Response.json(goal, { status: 201 });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Create goal" }));
+  const form = within(screen.getByRole("dialog", { name: "Create goal" }));
+  const date = form.getByLabelText("Target date") as HTMLInputElement;
+  expect(date.getAttribute("min")).toBe("2026-12-19");
+  fireEvent.change(form.getByLabelText("Goal name"), {
+    target: { value: "Trip" },
+  });
+  fireEvent.change(form.getByLabelText("Target amount (USD)"), {
+    target: { value: "100.00" },
+  });
+  fireEvent.change(date, { target: { value: "2026-12-19" } });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes).toEqual([
+    { name: "Trip", target: "100.00", targetDate: "2026-12-19" },
+  ]);
+});
+
+it("highlights overdue goals and shows the achieved chip without marking achieved goals overdue", async () => {
+  vi.setSystemTime(new Date("2026-12-19T18:00:00Z"));
+  show({
+    list: true,
+    rows: [
+      {
+        ...goal,
+        id: "overdue",
+        name: "Overdue goal",
+        targetDate: "2026-12-18",
+      },
+      {
+        ...later,
+        id: "done",
+        name: "Done goal",
+        targetDate: "2026-12-18",
+        achieved: true,
+        percentage: "100.00",
+      },
+    ],
+  });
+  expect(await screen.findByText("Overdue")).toBeTruthy();
+  expect(screen.getAllByText("Overdue")).toHaveLength(1);
+  expect(screen.getByText("Achieved")).toBeTruthy();
+  expect(
+    screen.getAllByRole("progressbar", { name: "Goal progress" }),
+  ).toHaveLength(2);
+});
+
+it("uses the shared progress bar and feature star on the dashboard overview", async () => {
+  show({ dashboard: true, rows: [{ ...goal, featured: true }] });
+  const link = await screen.findByRole("link", { name: "Trip" });
+  const card = link.closest(".goal-card");
+  expect(
+    card?.querySelector(".goal-feature-indicator svg.ui-icon path"),
+  ).not.toBeNull();
+  expect(
+    screen.getByRole("progressbar", { name: "Goal progress" }),
+  ).toHaveAttribute("aria-valuenow", "50.25");
 });

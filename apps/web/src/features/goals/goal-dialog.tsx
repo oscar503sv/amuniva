@@ -52,6 +52,7 @@ export function GoalDialog({
   const contribution = action.kind === "add";
   const confirmation = action.kind === "void" || action.kind === "archive";
   const currency = goal?.currency ?? "USD";
+  const today = todayInTimeZone(timeZone);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -92,6 +93,16 @@ export function GoalDialog({
       [...note].length > 280
     ) {
       setLocalError("invalidInput");
+      return;
+    }
+    const savedTargetDate = action.kind === "edit" ? goal?.targetDate : null;
+    if (
+      !contribution &&
+      date &&
+      date !== (savedTargetDate ?? "") &&
+      date < todayInTimeZone(timeZone)
+    ) {
+      setLocalError("goalTargetDatePast");
       return;
     }
     if (action.kind === "add" && parsed.ok) {
@@ -144,6 +155,7 @@ export function GoalDialog({
     >
       <form
         className="finance-form"
+        noValidate
         onSubmit={submit}
         onChange={() => setLocalError(undefined)}
       >
@@ -194,7 +206,7 @@ export function GoalDialog({
               name="date"
               label={contribution ? t.goalContributionDate : t.goalTargetDate}
               type="date"
-              min="1900-01-01"
+              min={contribution ? "1900-01-01" : today}
               max="9999-12-31"
               defaultValue={
                 contribution
