@@ -1,4 +1,4 @@
-package planning
+package recurrence
 
 import "time"
 
@@ -10,13 +10,13 @@ type Recurrence struct {
 	MonthOfYear *int16 `json:"monthOfYear"`
 }
 
-type schedule struct {
+type Schedule struct {
 	Recurrence
-	start time.Time
-	end   time.Time
+	Start time.Time
+	End   time.Time
 }
 
-func (r Recurrence) valid() bool {
+func (r Recurrence) Valid() bool {
 	if r.Interval < 1 || r.Interval > 12 {
 		return false
 	}
@@ -37,9 +37,9 @@ func monthDays(year int, month time.Month) int {
 	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
 }
 
-// localDate selects a calendar day in the caller's zone. UTC is used only
+// LocalDate selects a calendar day in the caller's zone. UTC is used only
 // as a representation of a date, so iterating dates does not cross DST gaps.
-func localDate(now time.Time, zone *time.Location) time.Time {
+func LocalDate(now time.Time, zone *time.Location) time.Time {
 	year, month, day := now.In(zone).Date()
 	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
@@ -48,10 +48,10 @@ func isoWeekday(day time.Time) int {
 	return (int(day.Weekday())+6)%7 + 1
 }
 
-func (s schedule) dates(from, to time.Time) []time.Time {
-	from = latestDate(from, s.start)
-	if !s.end.IsZero() && s.end.Before(to) {
-		to = s.end
+func (s Schedule) Dates(from, to time.Time) []time.Time {
+	from = later(from, s.Start)
+	if !s.End.IsZero() && s.End.Before(to) {
+		to = s.End
 	}
 	var result []time.Time
 	for day := from; !day.After(to); day = day.AddDate(0, 0, 1) {
@@ -62,20 +62,13 @@ func (s schedule) dates(from, to time.Time) []time.Time {
 	return result
 }
 
-func latestDate(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return b
-	}
-	return a
-}
-
-func (s schedule) matches(day time.Time) bool {
+func (s Schedule) matches(day time.Time) bool {
 	year, month, date := day.Date()
-	startYear, startMonth, _ := s.start.Date()
+	startYear, startMonth, _ := s.Start.Date()
 	interval := int(s.Interval)
 	switch s.Frequency {
 	case "WEEKLY":
-		firstMonday := s.start.AddDate(0, 0, 1-isoWeekday(s.start))
+		firstMonday := s.Start.AddDate(0, 0, 1-isoWeekday(s.Start))
 		week := (day.Unix() - firstMonday.Unix()) / (7 * 24 * 60 * 60)
 		return week%int64(interval) == 0 && isoWeekday(day) == int(*s.DayOfWeek)
 	case "MONTHLY":
@@ -87,4 +80,28 @@ func (s schedule) matches(day time.Time) bool {
 	default:
 		return false
 	}
+}
+
+const (
+	HorizonDays  = 90
+	BackfillDays = 366
+)
+
+// Extension bounds an incremental materialization to the retained window.
+func (s Schedule) Extension(from, to, through time.Time) (time.Time, time.Time) {
+	from = later(from, s.Start)
+	if !through.IsZero() {
+		from = later(from, through.AddDate(0, 0, 1))
+	}
+	if !s.End.IsZero() && s.End.Before(to) {
+		to = s.End
+	}
+	return from, to
+}
+
+func later(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return b
+	}
+	return a
 }

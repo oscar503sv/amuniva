@@ -58,23 +58,33 @@ func (v *ledgerVerifier) Run(ctx context.Context) {
 		v.logger.Info("ledger balance verification disabled")
 		return
 	}
-	timer := time.NewTimer(v.initialDelay())
+	runPeriodic(ctx, v.interval, v.initialDelay(), v.check)
+}
+
+func runPeriodic(ctx context.Context, interval, delay time.Duration, check func(context.Context)) {
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return
 	case <-timer.C:
+		if ctx.Err() != nil {
+			return
+		}
+		check(ctx)
 	}
-	v.check(ctx)
 
-	ticker := time.NewTicker(v.interval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			v.check(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			check(ctx)
 		}
 	}
 }

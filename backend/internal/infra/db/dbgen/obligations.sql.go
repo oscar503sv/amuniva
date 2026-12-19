@@ -581,7 +581,7 @@ WHERE space_id = $1 AND status = 'ACTIVE' AND start_date <= $2::date
   AND (end_date IS NULL OR end_date >= $3::date)
   AND (materialized_through IS NULL OR (materialized_through < $2::date
       AND (end_date IS NULL OR materialized_through < end_date)))
-ORDER BY public_id
+ORDER BY id
 FOR NO KEY UPDATE
 `
 

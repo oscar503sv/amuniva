@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/recurrence"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/planning/internal/repository"
@@ -22,12 +23,14 @@ import (
 )
 
 const (
-	horizonDays  = 90
-	backfillDays = 366
+	horizonDays  = recurrence.HorizonDays
+	backfillDays = recurrence.BackfillDays
 	pageSize     = 100
 )
 
 var ErrObligationState = errors.New("operation conflicts with obligation or occurrence state")
+
+type Recurrence = recurrence.Recurrence
 
 type Obligation struct {
 	ID                 string     `json:"id"`
@@ -114,7 +117,10 @@ func datePointer(value pgtype.Date) *string {
 }
 
 func rule(frequency string, interval int16, day, weekday, month pgtype.Int2) Recurrence {
-	return Recurrence{frequency, interval, intPointer(day), intPointer(weekday), intPointer(month)}
+	return Recurrence{
+		Frequency: frequency, Interval: interval,
+		DayOfMonth: intPointer(day), DayOfWeek: intPointer(weekday), MonthOfYear: intPointer(month),
+	}
 }
 
 func parseDate(value, field string) (pgtype.Date, error) {
@@ -177,7 +183,7 @@ func (f ObligationFields) apply(values *repository.InsertObligationParams, expon
 		return ValidationError("expectedAmount")
 	}
 	if f.Recurrence.Present {
-		if f.Recurrence.Value == nil || !f.Recurrence.Value.valid() {
+		if f.Recurrence.Value == nil || !f.Recurrence.Value.Valid() {
 			return ValidationError("recurrence")
 		}
 		r := *f.Recurrence.Value
@@ -359,7 +365,7 @@ func (s *Obligations) today(ctx context.Context, tx pgx.Tx, space spaces.Authori
 	if err != nil {
 		return time.Time{}, err
 	}
-	return localDate(s.now(), location), nil
+	return recurrence.LocalDate(s.now(), location), nil
 }
 
 func (s *Obligations) Create(ctx context.Context, space spaces.AuthorizedSpace, key string, fields ObligationFields) (Obligation, error) {
@@ -547,12 +553,12 @@ func scheduleChanged(a, b repository.InsertObligationParams) bool {
 		a.StartDate != b.StartDate || a.EndDate != b.EndDate
 }
 
-func scheduleFor(v repository.InsertObligationParams) schedule {
-	return schedule{rule(v.Frequency, v.FrequencyInterval, v.DayOfMonth, v.DayOfWeek, v.MonthOfYear), v.StartDate.Time, v.EndDate.Time}
+func scheduleFor(v repository.InsertObligationParams) recurrence.Schedule {
+	return recurrence.Schedule{Recurrence: rule(v.Frequency, v.FrequencyInterval, v.DayOfMonth, v.DayOfWeek, v.MonthOfYear), Start: v.StartDate.Time, End: v.EndDate.Time}
 }
 
 func occurrenceDates(values repository.InsertObligationParams, from, to time.Time) []pgtype.Date {
-	dates := scheduleFor(values).dates(from, to)
+	dates := scheduleFor(values).Dates(from, to)
 	result := make([]pgtype.Date, len(dates))
 	for i, date := range dates {
 		result[i] = pgtype.Date{Time: date, Valid: true}
@@ -561,13 +567,7 @@ func occurrenceDates(values repository.InsertObligationParams, from, to time.Tim
 }
 
 func extendMaterialization(ctx context.Context, tx pgx.Tx, id int64, values repository.InsertObligationParams, through pgtype.Date, from, to time.Time) error {
-	from = latestDate(from, values.StartDate.Time)
-	if through.Valid {
-		from = latestDate(from, through.Time.AddDate(0, 0, 1))
-	}
-	if values.EndDate.Valid && values.EndDate.Time.Before(to) {
-		to = values.EndDate.Time
-	}
+	from, to = scheduleFor(values).Extension(from, to, through.Time)
 	if to.Before(from) {
 		return nil
 	}

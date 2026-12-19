@@ -13,14 +13,16 @@ import (
 type lookupEnv func(string) (string, bool)
 
 type workerConfig struct {
-	options              outbox.Options
-	email                config.Email
-	databaseURL          string
-	heartbeatFile        string
-	emailTokenKey        [32]byte
-	webBaseURL           string
-	allowLocalHTTP       bool
-	ledgerVerifyInterval time.Duration
+	options                        outbox.Options
+	email                          config.Email
+	databaseURL                    string
+	heartbeatFile                  string
+	emailTokenKey                  [32]byte
+	webBaseURL                     string
+	allowLocalHTTP                 bool
+	ledgerVerifyInterval           time.Duration
+	obligationMaterializeInterval  time.Duration
+	obligationMaterializeBatchSize int32
 }
 
 func loadConfig(lookup lookupEnv) (workerConfig, error) {
@@ -52,6 +54,7 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 	}{
 		{"WORKER_BATCH_SIZE", &cfg.options.BatchSize, 10, 100},
 		{"WORKER_CONCURRENCY", &cfg.options.Concurrency, 4, 16},
+		{"OBLIGATION_MATERIALIZE_BATCH_SIZE", &cfg.obligationMaterializeBatchSize, 50, 100},
 	} {
 		*item.target = item.fallback
 		if value, set := lookup(item.key); set {
@@ -63,6 +66,10 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 		}
 	}
 	cfg.ledgerVerifyInterval, err = durationEnvAllowZero(lookup, "LEDGER_VERIFY_INTERVAL", 24*time.Hour)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.obligationMaterializeInterval, err = durationEnvAllowZero(lookup, "OBLIGATION_MATERIALIZE_INTERVAL", time.Hour)
 	if err != nil {
 		return cfg, err
 	}

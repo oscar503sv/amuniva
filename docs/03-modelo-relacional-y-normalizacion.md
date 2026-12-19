@@ -140,7 +140,7 @@ erDiagram
 | `app_migrator` | Sí | Ejecuta goose; hace `SET ROLE amuniva_owner`. Solo en el job de migración; EXECUTE de `verify_ledger_balances`/`rebuild_ledger_balances` y SELECT de `ledger_balance_repairs` |
 | `app_runtime` | Sí | API. Solo DML concedido tabla por tabla; nunca dueño de objetos |
 | `app_readonly` | Sí | Diagnóstico y respaldos lógicos si hacen falta; sin acceso a tablas de auth ni auditoría |
-| `app_worker` | Sí | Ejecuta las funciones de reclamo, confirmación, reintento, purgas y EXECUTE de `verify_ledger_balances`. Carece de acceso directo a tablas y secuencias |
+| `app_worker` | Sí | Ejecuta las funciones de reclamo, confirmación, reintento, purgas y EXECUTE de `verify_ledger_balances`, `claim_obligation_schedules` y `materialize_obligation_occurrences`. Carece de acceso directo a tablas y secuencias |
 
 - `REVOKE ALL ON SCHEMA public FROM PUBLIC`; `REVOKE ALL ON DATABASE … FROM PUBLIC`; `app_runtime` solo `USAGE` sobre `amuniva`.
 - Grants **explícitos en cada migración**, sin `ALTER DEFAULT PRIVILEGES` amplios (evita conceder por accidente `UPDATE/DELETE` sobre tablas contables).
@@ -384,3 +384,7 @@ La fachada provisiona `BALANCE_ADJUSTMENT` como cuenta interna `EQUITY` por espa
 ## Migración 00030 — Compras a cuotas en tarjeta (AMUNI-143)
 
 `00030_card_installment_plans.sql` crea `amuniva.card_installment_plans` con PK `transaction_id`, FK compuesta `(transaction_id, space_id) → financial_transactions(id, space_id)` y CHECK de rango para cuotas, importe, fecha civil y tasa. Un trigger de inserción exige que el movimiento sea `EXPENSE` con cuenta primaria `CREDIT_CARD` del mismo espacio; los triggers de inmutabilidad reutilizan `prevent_event_mutation` para update, delete y truncate. La fachada `SECURITY DEFINER` `amuniva.create_card_installment_plan` valida titularidad y compra, inserta el plan y tiene `EXECUTE` solo para `app_runtime`, que conserva únicamente `SELECT` sobre la tabla. No modifica CHECK compartidos ni acciones de auditoría. El Down bloquea la tabla y aborta atómicamente si existe algún plan; en entornos con datos se corrige hacia adelante.
+
+## Migración 00033 — Materialización programada de vencimientos (AMUNI-146)
+
+Las dos funciones de ADR-045 son `SECURITY DEFINER` con `search_path` fijo y `EXECUTE` para `app_worker`. La selección devuelve identificadores de espacio y datos del calendario. La escritura solo opera sobre una obligación activa del espacio indicado y copia su moneda e importe esperado. Los grants de tablas se conservan. El Down elimina las funciones y conserva los vencimientos y sus marcadores.
