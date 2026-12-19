@@ -174,6 +174,7 @@ function movement(
     obligationPayment: null,
     adjustment: null,
     loanPayment: null,
+    receivableCollection: null,
     createdAt: "2026-12-15T12:00:00Z",
     ...overrides,
   };

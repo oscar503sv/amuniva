@@ -17,6 +17,8 @@ import { AccountForm } from "./account-form";
 import { CreditCardVisual } from "./credit-card-visual";
 import { LoanPanel } from "../loans/LoanPanel";
 import { isLoanAccountType } from "../loans/form";
+import { ReceivablePanel } from "../receivables/ReceivablePanel";
+import { isReceivableAccountType } from "../receivables/form";
 
 type Account = ApiSchemas["Account"];
 
@@ -275,7 +277,9 @@ function AccountDetail({
     <>
       <PageHeader
         actions={
-          archive && !isLoanAccountType(account.type) ? (
+          archive &&
+          !isLoanAccountType(account.type) &&
+          !isReceivableAccountType(account.type) ? (
             <Link
               className="ui-button ui-button--primary"
               to="/app/movements/new"
@@ -305,12 +309,19 @@ function AccountDetail({
           className={
             card
               ? "account-credit-card"
-              : isLoanAccountType(account.type)
+              : isLoanAccountType(account.type) ||
+                  isReceivableAccountType(account.type)
                 ? "account-loan"
                 : "account-detail"
           }
         >
-          {isLoanAccountType(account.type) ? (
+          {isReceivableAccountType(account.type) ? (
+            <ReceivablePanel
+              account={account}
+              spaceId={spaceId}
+              timeZone={timeZone}
+            />
+          ) : isLoanAccountType(account.type) ? (
             <LoanPanel
               account={account}
               spaceId={spaceId}
@@ -368,7 +379,8 @@ function AccountDetail({
               </Button>
               {archive &&
                 !account.openingBalanceEditable &&
-                !isLoanAccountType(account.type) && (
+                !isLoanAccountType(account.type) &&
+                !isReceivableAccountType(account.type) && (
                   <Button
                     variant="secondary"
                     onClick={() => {

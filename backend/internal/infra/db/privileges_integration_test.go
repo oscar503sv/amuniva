@@ -23,6 +23,7 @@ func TestSchemaGrants(t *testing.T) {
 		"currencies", "user_credentials", "user_sessions", "user_tokens",
 		"mfa_totp_factors", "mfa_recovery_codes", "auth_events", "audit_events", "spaces", "households",
 		"space_memberships", "space_membership_events", "household_invitations", "loan_details",
+		"receivable_details",
 	} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 		if table != "currencies" && table != "audit_events" {
@@ -38,7 +39,7 @@ func TestSchemaGrants(t *testing.T) {
 			want[grant{grantee: "app_runtime", table: "credit_card_details", column: column, privilege: privilege}] = true
 		}
 	}
-	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details"} {
+	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 	}
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
@@ -71,6 +72,7 @@ func TestSchemaGrants(t *testing.T) {
 		"obligation_occurrences": {"expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
 		"obligations":            {"name", "category_id", "suggested_account_id", "loan_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "updated_at"},
 		"loan_details":           {"creditor", "original_minor", "annual_rate_e4", "term_months", "installment_minor", "payment_day", "start_date", "updated_at"},
+		"receivable_details":     {"debtor", "original_minor", "expected_date", "note", "updated_at"},
 		"budget_allocations":     {"amount"},
 		"auth_login_throttles":   {"failed_attempts", "lock_level", "locked_until", "updated_at"},
 		"transaction_categories": {"name", "active"},
@@ -155,7 +157,7 @@ func TestSchemaGrants(t *testing.T) {
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
 		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "obligations", "obligation_occurrences",
-		"loan_details", "loan_payment_details",
+		"loan_details", "loan_payment_details", "receivable_details", "receivable_collection_details",
 	} {
 		if scalar[bool](t, readonly, "SELECT has_any_column_privilege(current_user, $1, 'SELECT')", "amuniva."+table) {
 			t.Errorf("app_readonly tiene SELECT en %s", table)
@@ -180,7 +182,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events",
-		"record_financial_transaction", "record_loan_movement", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
+		"record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
 		"validate_obligation_loan_account", "write_journal_entry",
 	}) {
 		t.Fatalf("funciones de amuniva: %v", routines)
@@ -189,7 +191,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 	for _, routine := range routines {
 		runtimeExecutable := routine == "record_financial_transaction" || routine == "reverse_financial_transaction" ||
 			routine == "post_financial_account_opening" || routine == "correct_financial_account_opening" ||
-			routine == "adjust_financial_account_balance" || routine == "record_loan_movement"
+			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" || routine == "record_receivable_collection"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_outbox_events", "retry_outbox_event",
 			"issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events"}, routine)
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||

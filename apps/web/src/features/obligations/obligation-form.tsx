@@ -38,6 +38,7 @@ import {
 } from "./dates";
 import { FieldFrame } from "./field-frame";
 import { isLoanAccountType } from "../loans/form";
+import { isReceivableAccountType } from "../receivables/form";
 
 type Account = ApiSchemas["Account"];
 type Frequency = ObligationRecurrence["frequency"];
@@ -251,7 +252,10 @@ export function ObligationFormDialog({
         account.id === obligation?.suggestedAccountId ||
         account.id === values.suggestedAccountId) &&
       (!isLoanAccountType(account.type) ||
-        account.id === obligation?.suggestedAccountId),
+        account.id === obligation?.suggestedAccountId) &&
+      (!isReceivableAccountType(account.type) ||
+        account.id === obligation?.suggestedAccountId ||
+        account.id === values.suggestedAccountId),
   );
   const loanOptions = accounts.filter(
     (account) =>

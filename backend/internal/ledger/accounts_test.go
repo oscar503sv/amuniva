@@ -24,7 +24,7 @@ func TestNormalizeAccountName(t *testing.T) {
 
 func TestAccountTypeClass(t *testing.T) {
 	for kind, class := range map[AccountType]AccountClass{
-		"CASH": ClassAsset, "BANK": ClassAsset, "OTHER_ASSET": ClassAsset,
+		"CASH": ClassAsset, "BANK": ClassAsset, "OTHER_ASSET": ClassAsset, "RECEIVABLE": ClassAsset,
 		"CREDIT_CARD": ClassLiability, "OTHER_LIABILITY": ClassLiability, "UNKNOWN": "",
 	} {
 		if got := kind.class(); got != class {

@@ -117,7 +117,10 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     loan_detail.principal_minor AS loan_principal_minor,
     loan_detail.interest_minor AS loan_interest_minor,
     loan_detail.fees_minor AS loan_fees_minor,
-    loan_category.public_id AS loan_category_public_id
+    loan_category.public_id AS loan_category_public_id,
+    receivable_detail.principal_minor AS receivable_principal_minor,
+    receivable_detail.interest_minor AS receivable_interest_minor,
+    receivable_category.public_id AS receivable_category_public_id
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -127,6 +130,10 @@ LEFT JOIN amuniva.loan_payment_details AS loan_detail
     ON loan_detail.transaction_id = COALESCE(original.id, t.id) AND loan_detail.space_id = t.space_id
 LEFT JOIN amuniva.transaction_categories AS loan_category
     ON loan_category.id = loan_detail.category_id AND loan_category.space_id = t.space_id
+LEFT JOIN amuniva.receivable_collection_details AS receivable_detail
+    ON receivable_detail.transaction_id = COALESCE(original.id, t.id) AND receivable_detail.space_id = t.space_id
+LEFT JOIN amuniva.transaction_categories AS receivable_category
+    ON receivable_category.id = receivable_detail.category_id AND receivable_category.space_id = t.space_id
 LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
     ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
 LEFT JOIN amuniva.obligations AS linked_obligation
@@ -166,6 +173,9 @@ type GetFinancialTransactionByPublicIDRow struct {
 	LoanInterestMinor            pgtype.Int8
 	LoanFeesMinor                pgtype.Int8
 	LoanCategoryPublicID         pgtype.UUID
+	ReceivablePrincipalMinor     pgtype.Int8
+	ReceivableInterestMinor      pgtype.Int8
+	ReceivableCategoryPublicID   pgtype.UUID
 }
 
 // Columnas explícitas: nunca se proyecta el id BIGINT interno; el recurso público
@@ -201,6 +211,9 @@ func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg Get
 		&i.LoanInterestMinor,
 		&i.LoanFeesMinor,
 		&i.LoanCategoryPublicID,
+		&i.ReceivablePrincipalMinor,
+		&i.ReceivableInterestMinor,
+		&i.ReceivableCategoryPublicID,
 	)
 	return i, err
 }
@@ -211,7 +224,7 @@ SELECT EXISTS (
     WHERE f.id = $1 AND f.space_id = $2
       AND f.status = 'ACTIVE'
       AND (
-          ($3::text = 'INCOME' AND f.ledger_class = 'ASSET')
+          ($3::text = 'INCOME' AND f.ledger_class = 'ASSET' AND f.kind <> 'RECEIVABLE')
           OR ($3::text = 'EXPENSE' AND f.ledger_class IN ('ASSET', 'LIABILITY'))
       )
 )
@@ -224,9 +237,9 @@ type IsMovementAccountAllowedParams struct {
 }
 
 // Validación de las rutas genéricas de movimientos: un EXPENSE sobre un
-// préstamo sigue admitido como cargo explícito (p.ej. interés capitalizado);
-// el SQL de contabilización no lo bloquea. INCOME y transferencias siguen
-// rechazando pasivos.
+// préstamo o una cuenta por cobrar sigue admitido (cargo explícito o
+// condonación); el SQL de contabilización no lo bloquea. INCOME rechaza
+// pasivos y cuentas por cobrar; las transferencias siguen rechazando pasivos.
 func (q *Queries) IsMovementAccountAllowed(ctx context.Context, arg IsMovementAccountAllowedParams) (bool, error) {
 	row := q.db.QueryRow(ctx, isMovementAccountAllowed, arg.AccountID, arg.SpaceID, arg.Kind)
 	var exists bool
@@ -272,7 +285,10 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     loan_detail.principal_minor AS loan_principal_minor,
     loan_detail.interest_minor AS loan_interest_minor,
     loan_detail.fees_minor AS loan_fees_minor,
-    loan_category.public_id AS loan_category_public_id
+    loan_category.public_id AS loan_category_public_id,
+    receivable_detail.principal_minor AS receivable_principal_minor,
+    receivable_detail.interest_minor AS receivable_interest_minor,
+    receivable_category.public_id AS receivable_category_public_id
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -282,6 +298,10 @@ LEFT JOIN amuniva.loan_payment_details AS loan_detail
     ON loan_detail.transaction_id = COALESCE(original.id, t.id) AND loan_detail.space_id = t.space_id
 LEFT JOIN amuniva.transaction_categories AS loan_category
     ON loan_category.id = loan_detail.category_id AND loan_category.space_id = t.space_id
+LEFT JOIN amuniva.receivable_collection_details AS receivable_detail
+    ON receivable_detail.transaction_id = COALESCE(original.id, t.id) AND receivable_detail.space_id = t.space_id
+LEFT JOIN amuniva.transaction_categories AS receivable_category
+    ON receivable_category.id = receivable_detail.category_id AND receivable_category.space_id = t.space_id
 LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
     ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
 LEFT JOIN amuniva.obligations AS linked_obligation
@@ -300,6 +320,15 @@ WHERE t.space_id = $1::uuid
            SELECT 1 FROM amuniva.loan_payment_details AS loan_filter
            WHERE loan_filter.transaction_id = t.id AND loan_filter.space_id = t.space_id
              AND loan_filter.category_id = (
+                 SELECT filtered_category.id FROM amuniva.transaction_categories AS filtered_category
+                 WHERE filtered_category.public_id = $3::uuid
+                   AND filtered_category.space_id = $1::uuid
+             )
+       ))
+       OR (t.kind = 'RECEIVABLE_COLLECTION' AND EXISTS (
+           SELECT 1 FROM amuniva.receivable_collection_details AS receivable_filter
+           WHERE receivable_filter.transaction_id = t.id AND receivable_filter.space_id = t.space_id
+             AND receivable_filter.category_id = (
                  SELECT filtered_category.id FROM amuniva.transaction_categories AS filtered_category
                  WHERE filtered_category.public_id = $3::uuid
                    AND filtered_category.space_id = $1::uuid
@@ -365,6 +394,9 @@ type ListFinancialTransactionsBySpaceRow struct {
 	LoanInterestMinor            pgtype.Int8
 	LoanFeesMinor                pgtype.Int8
 	LoanCategoryPublicID         pgtype.UUID
+	ReceivablePrincipalMinor     pgtype.Int8
+	ReceivableInterestMinor      pgtype.Int8
+	ReceivableCategoryPublicID   pgtype.UUID
 }
 
 // Historial paginado por cursor opaco construido con public_id. El id BIGINT
@@ -428,6 +460,9 @@ func (q *Queries) ListFinancialTransactionsBySpace(ctx context.Context, arg List
 			&i.LoanInterestMinor,
 			&i.LoanFeesMinor,
 			&i.LoanCategoryPublicID,
+			&i.ReceivablePrincipalMinor,
+			&i.ReceivableInterestMinor,
+			&i.ReceivableCategoryPublicID,
 		); err != nil {
 			return nil, err
 		}

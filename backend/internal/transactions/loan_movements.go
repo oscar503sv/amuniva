@@ -248,7 +248,7 @@ func validateLoanMovementAccounts(ctx context.Context, tx pgx.Tx, space spaces.A
 	if err != nil {
 		return err
 	}
-	if assetAccount.Status != "ACTIVE" || assetAccount.LedgerClass != "ASSET" {
+	if assetAccount.Status != "ACTIVE" || assetAccount.LedgerClass != "ASSET" || assetAccount.Kind == "RECEIVABLE" {
 		return ValidationError("accountId")
 	}
 	return nil

@@ -33,21 +33,22 @@ type ValidationError string
 func (e ValidationError) Error() string { return "invalid transaction field: " + string(e) }
 
 type Movement struct {
-	ID                string             `json:"id"`
-	Type              string             `json:"type"`
-	AccountID         string             `json:"accountId"`
-	CounterAccountID  *string            `json:"counterAccountId"`
-	CategoryID        *string            `json:"categoryId"`
-	Amount            string             `json:"amount"`
-	Currency          string             `json:"currency"`
-	EffectiveDate     string             `json:"effectiveDate"`
-	Description       *string            `json:"description"`
-	ReversalOf        *string            `json:"reversalOf"`
-	ReversedBy        *string            `json:"reversedBy"`
-	ObligationPayment *ObligationPayment `json:"obligationPayment"`
-	Adjustment        *Adjustment        `json:"adjustment"`
-	LoanPayment       *LoanPayment       `json:"loanPayment"`
-	CreatedAt         time.Time          `json:"createdAt"`
+	ID                   string                `json:"id"`
+	Type                 string                `json:"type"`
+	AccountID            string                `json:"accountId"`
+	CounterAccountID     *string               `json:"counterAccountId"`
+	CategoryID           *string               `json:"categoryId"`
+	Amount               string                `json:"amount"`
+	Currency             string                `json:"currency"`
+	EffectiveDate        string                `json:"effectiveDate"`
+	Description          *string               `json:"description"`
+	ReversalOf           *string               `json:"reversalOf"`
+	ReversedBy           *string               `json:"reversedBy"`
+	ObligationPayment    *ObligationPayment    `json:"obligationPayment"`
+	Adjustment           *Adjustment           `json:"adjustment"`
+	LoanPayment          *LoanPayment          `json:"loanPayment"`
+	ReceivableCollection *ReceivableCollection `json:"receivableCollection"`
+	CreatedAt            time.Time             `json:"createdAt"`
 }
 
 type Adjustment struct {
@@ -61,6 +62,12 @@ type LoanPayment struct {
 	CategoryID *string `json:"categoryId"`
 }
 
+type ReceivableCollection struct {
+	Principal  string  `json:"principal"`
+	Interest   string  `json:"interest"`
+	CategoryID *string `json:"categoryId"`
+}
+
 type ObligationPayment struct {
 	OccurrenceID   string `json:"occurrenceId"`
 	ObligationID   string `json:"obligationId"`
@@ -71,13 +78,14 @@ type ObligationPayment struct {
 type MovementKind string
 
 const (
-	MovementIncome            MovementKind = "INCOME"
-	MovementExpense           MovementKind = "EXPENSE"
-	MovementTransfer          MovementKind = "TRANSFER"
-	MovementCardPayment       MovementKind = "CARD_PAYMENT"
-	MovementBalanceAdjustment MovementKind = "ADJUSTMENT"
-	MovementLoanPayment       MovementKind = "LOAN_PAYMENT"
-	MovementLoanDisbursement  MovementKind = "LOAN_DISBURSEMENT"
+	MovementIncome               MovementKind = "INCOME"
+	MovementExpense              MovementKind = "EXPENSE"
+	MovementTransfer             MovementKind = "TRANSFER"
+	MovementCardPayment          MovementKind = "CARD_PAYMENT"
+	MovementBalanceAdjustment    MovementKind = "ADJUSTMENT"
+	MovementLoanPayment          MovementKind = "LOAN_PAYMENT"
+	MovementLoanDisbursement     MovementKind = "LOAN_DISBURSEMENT"
+	MovementReceivableCollection MovementKind = "RECEIVABLE_COLLECTION"
 )
 
 func (kind MovementKind) Valid() bool {
@@ -159,13 +167,22 @@ func movement(row repository.MovementRow) Movement {
 			CategoryID: optionalID(row.LoanCategoryPublicID),
 		}
 	}
+	var receivableCollection *ReceivableCollection
+	if row.ReceivablePrincipalMinor.Valid && row.ReceivableInterestMinor.Valid {
+		exponent := int(row.MinorUnits)
+		receivableCollection = &ReceivableCollection{
+			Principal:  money.Format(row.ReceivablePrincipalMinor.Int64, exponent),
+			Interest:   money.Format(row.ReceivableInterestMinor.Int64, exponent),
+			CategoryID: optionalID(row.ReceivableCategoryPublicID),
+		}
+	}
 	return Movement{
 		ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
 		CounterAccountID: optionalID(row.OtherAccountID), CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
 		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
 		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
 		ReversedBy: optionalID(row.ReversedByPublicID), ObligationPayment: obligationPayment, Adjustment: adjustment,
-		LoanPayment: loanPayment, CreatedAt: row.CreatedAt.Time.UTC(),
+		LoanPayment: loanPayment, ReceivableCollection: receivableCollection, CreatedAt: row.CreatedAt.Time.UTC(),
 	}
 }
 
@@ -348,7 +365,8 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 			return writeCommand{canonical: id.String(), run: func() (pgtype.UUID, error) {
 				kind := MovementKind(original.Kind)
 				if !kind.Valid() && kind != MovementBalanceAdjustment &&
-					kind != MovementLoanPayment && kind != MovementLoanDisbursement {
+					kind != MovementLoanPayment && kind != MovementLoanDisbursement &&
+					kind != MovementReceivableCollection {
 					return pgtype.UUID{}, ErrNotReversible
 				}
 				if original.ReversedByPublicID.Valid {
@@ -378,6 +396,10 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				if kind == MovementLoanPayment || kind == MovementLoanDisbursement {
 					movementID, err := repository.ReverseMovement(ctx, tx, space, id, pgtype.Date{Time: day, Valid: true})
 					return movementID, mapLoanMovementError(err)
+				}
+				if kind == MovementReceivableCollection {
+					movementID, err := repository.ReverseMovement(ctx, tx, space, id, pgtype.Date{Time: day, Valid: true})
+					return movementID, mapReceivableCollectionError(err)
 				}
 				// Reversal requires the original account to stay active and to
 				// match the original movement kind: assets for income, assets or

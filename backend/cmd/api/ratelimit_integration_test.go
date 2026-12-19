@@ -196,6 +196,9 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 				{"PATCH", "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan/payments"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan/disbursements"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/accounts/{accountId}/receivable"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/collections"},
+				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/lendings"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment"},
 				{"POST", "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/loan-payment"},
@@ -297,6 +300,9 @@ func TestSameOriginRunsBeforeUserRateLimit(t *testing.T) {
 		{"obligations", "POST", f.user.path() + "/obligations", "{}"},
 		{"transactions", "POST", f.user.path() + "/transactions", "{}"},
 		{"accounts", "PATCH", f.user.path() + "/accounts/" + dummyID, "{}"},
+		{"receivable", "PATCH", f.user.path() + "/accounts/" + dummyID + "/receivable", "{}"},
+		{"receivable-collection", "POST", f.user.path() + "/accounts/" + dummyID + "/receivable/collections", "{}"},
+		{"receivable-lending", "POST", f.user.path() + "/accounts/" + dummyID + "/receivable/lendings", "{}"},
 	}
 	for _, tc := range routes {
 		t.Run(tc.name, func(t *testing.T) {

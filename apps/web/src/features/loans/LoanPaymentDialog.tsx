@@ -24,6 +24,7 @@ import {
   invalidateLoanFinance,
 } from "./commands";
 import { loanActionError } from "./errors";
+import { isReceivableAccountType } from "../receivables/form";
 
 type Account = ApiSchemas["Account"];
 type BreakdownField =
@@ -93,7 +94,10 @@ export function LoanPaymentDialog({
   const retryWait = useRetryWait();
   const suggestion = useLoanSuggestion(spaceId, loanAccountId, today, true);
   const activeAssets = accounts.filter(
-    (account) => account.status === "ACTIVE" && account.class === "ASSET",
+    (account) =>
+      account.status === "ACTIVE" &&
+      account.class === "ASSET" &&
+      !isReceivableAccountType(account.type),
   );
   const expenseCategories = categories.filter(
     (category) => category.kind === "EXPENSE" && category.active,
@@ -105,7 +109,8 @@ export function LoanPaymentDialog({
         (account) =>
           account.id === preferredAccountId &&
           account.status === "ACTIVE" &&
-          account.class === "ASSET",
+          account.class === "ASSET" &&
+          !isReceivableAccountType(account.type),
       )
         ? preferredAccountId
         : "",

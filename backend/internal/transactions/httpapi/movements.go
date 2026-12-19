@@ -26,6 +26,8 @@ type movementService interface {
 	AdjustBalance(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.BalanceAdjustment) (transactions.Movement, error)
 	RecordLoanPayment(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.LoanPaymentInput) (transactions.Movement, error)
 	RecordLoanDisbursement(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.LoanDisbursementInput) (transactions.Movement, error)
+	RecordReceivableCollection(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.ReceivableCollectionInput) (transactions.Movement, error)
+	RecordReceivableLending(context.Context, spaces.AuthorizedSpace, pgtype.UUID, string, transactions.ReceivableLendingInput) (transactions.Movement, error)
 	List(context.Context, spaces.AuthorizedSpace, transactions.ListFilter, pgtype.UUID, int32) ([]transactions.Movement, error)
 	Get(context.Context, spaces.AuthorizedSpace, pgtype.UUID) (transactions.Movement, error)
 	Create(context.Context, spaces.AuthorizedSpace, string, transactions.CreateMovement) (transactions.Movement, error)
@@ -69,6 +71,8 @@ func RegisterMovements(mux httpx.Router, service movementService, authorizer spa
 	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment", wrap(handlers.adjustBalance, true, ledgerGuard))
 	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/payments", wrap(handlers.loanPayment, true, ledgerGuard))
 	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/disbursements", wrap(handlers.loanDisbursement, true, ledgerGuard))
+	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/collections", wrap(handlers.receivableCollection, true, ledgerGuard))
+	mux.Handle("POST /api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/lendings", wrap(handlers.receivableLending, true, ledgerGuard))
 }
 
 type movementHandlers struct {
@@ -295,6 +299,46 @@ func (h movementHandlers) loanDisbursement(w http.ResponseWriter, r *http.Reques
 	h.created(w, r, space, item, err)
 }
 
+func (h movementHandlers) receivableCollection(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
+	id := transactions.ParseID(r.PathValue("accountId"))
+	if !id.Valid {
+		h.writeError(w, r, spaces.ErrSpaceNotFound)
+		return
+	}
+	key, err := movementKey(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	var input transactions.ReceivableCollectionInput
+	if err := httpx.DecodeStrictNullableJSON(w, r, &input); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	item, err := h.service.RecordReceivableCollection(r.Context(), space, id, key, input)
+	h.created(w, r, space, item, err)
+}
+
+func (h movementHandlers) receivableLending(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
+	id := transactions.ParseID(r.PathValue("accountId"))
+	if !id.Valid {
+		h.writeError(w, r, spaces.ErrSpaceNotFound)
+		return
+	}
+	key, err := movementKey(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	var input transactions.ReceivableLendingInput
+	if err := httpx.DecodeStrictNullableJSON(w, r, &input); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	item, err := h.service.RecordReceivableLending(r.Context(), space, id, key, input)
+	h.created(w, r, space, item, err)
+}
+
 func (h movementHandlers) reverse(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) {
 	id := transactions.ParseID(r.PathValue("transactionId"))
 	if !id.Valid {
@@ -361,6 +405,8 @@ func (h movementHandlers) writeError(w http.ResponseWriter, r *http.Request, err
 		httpx.WriteError(w, http.StatusConflict, "NOT_REVERSIBLE", "El movimiento no admite reversión.", nil)
 	case errors.Is(err, transactions.ErrNotEditable):
 		httpx.WriteError(w, http.StatusConflict, "MOVEMENT_NOT_EDITABLE", "El movimiento no admite edición.", nil)
+	case errors.Is(err, transactions.ErrReceivableOverpayment):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "RECEIVABLE_OVERPAYMENT", "El capital supera el saldo pendiente de la cuenta por cobrar.", nil)
 	case errors.Is(err, posting.ErrInsufficientCash):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
 	case errors.As(err, &tooLarge):

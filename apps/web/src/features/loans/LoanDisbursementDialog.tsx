@@ -17,6 +17,7 @@ import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
 import { FieldFrame } from "../obligations/field-frame";
 import { invalidateLoanFinance, recordLoanDisbursement } from "./commands";
 import { loanActionError } from "./errors";
+import { isReceivableAccountType } from "../receivables/form";
 
 type Account = ApiSchemas["Account"];
 type FieldName = "accountId" | "amount" | "effectiveDate" | "description";
@@ -55,7 +56,10 @@ export function LoanDisbursementDialog({
   const today = todayInTimeZone(timeZone);
   const retryWait = useRetryWait();
   const activeAssets = accounts.filter(
-    (account) => account.status === "ACTIVE" && account.class === "ASSET",
+    (account) =>
+      account.status === "ACTIVE" &&
+      account.class === "ASSET" &&
+      !isReceivableAccountType(account.type),
   );
   const [values, setValues] = useState({
     accountId: "",

@@ -1444,6 +1444,236 @@ paths:
           $ref: '#/components/responses/TransientConflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/receivable:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [Cuentas]
+      operationId: getReceivable
+      summary: Consultar los detalles y el resumen de una cuenta por cobrar
+      description: |
+        Solo para cuentas `RECEIVABLE` del espacio personal. Una cuenta ajena,
+        inexistente, de otro tipo o un identificador malformado devuelve 404
+        `NOT_FOUND`. Incluye saldo pendiente del libro mayor, porcentaje
+        cobrado acotado a 0–100, totales cobrados de capital e interés (cobros
+        no revertidos), monto condonado como gastos no revertidos y la fecha
+        esperada de cobro.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Detalles y resumen de la cuenta por cobrar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receivable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Cuentas]
+      operationId: updateReceivable
+      summary: Editar los metadatos de una cuenta por cobrar
+      description: |
+        Al menos un campo; los omitidos conservan su valor. Solo aplica a
+        cuentas `RECEIVABLE`. `debtor` y `originalAmount` nunca admiten `null`;
+        `expectedDate` y `note` admiten `null` para borrar el dato. Un cambio
+        efectivo registra `RECEIVABLE_DETAILS_UPDATED` sin valores; una
+        repetición idéntica devuelve el estado actual sin auditar de nuevo.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan claves desconocidas o duplicadas.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchReceivableRequest'
+      responses:
+        '200':
+          description: Cuenta por cobrar actualizada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receivable'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/collections:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [Cuentas]
+      operationId: recordReceivableCollection
+      summary: Registrar un cobro de cuenta por cobrar
+      description: |
+        Contabiliza un `RECEIVABLE_COLLECTION`: debita la cuenta activa que
+        recibe el dinero por el total, acredita la cuenta por cobrar por el
+        capital y acredita la cuenta de sistema `INCOME` por el interés,
+        omitiendo las piernas en cero. El capital nunca es ingreso; el interés
+        sí, con la categoría `INCOME` opcional del detalle. Rechaza con 422
+        `RECEIVABLE_OVERPAYMENT` un capital mayor que el saldo pendiente.
+        Exige `Idempotency-Key`; repetir la misma solicitud normalizada
+        devuelve el 201 original y otra solicitud con la misma clave devuelve
+        409 `IDEMPOTENCY_KEY_REUSED`. Un conflicto transitorio de concurrencia
+        devuelve 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`. La cuenta
+        receptora, la cuenta por cobrar o la categoría de otro espacio
+        devuelven 404.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceivableCollectionRequest'
+      responses:
+        '201':
+          description: Cobro contabilizado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/lendings:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      tags: [Cuentas]
+      operationId: recordReceivableLending
+      summary: Registrar un préstamo adicional a la cuenta por cobrar
+      description: |
+        Contabiliza un `TRANSFER` desde la cuenta activa de origen (activo no
+        `RECEIVABLE`) hacia la cuenta por cobrar por el importe indicado. No es
+        ingreso ni gasto. Exige `Idempotency-Key`; un conflicto transitorio de
+        concurrencia devuelve 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceivableLendingRequest'
+      responses:
+        '201':
+          description: Préstamo adicional contabilizado.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/spaces/{spaceId}/transactions:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -2891,7 +3121,7 @@ components:
         como conjunto para la huella del cursor.
       schema:
         type: string
-        pattern: '^(INCOME|EXPENSE|TRANSFER|CARD_PAYMENT|ADJUSTMENT|REVERSAL)(,(INCOME|EXPENSE|TRANSFER|CARD_PAYMENT|ADJUSTMENT|REVERSAL))*$'
+        pattern: '^(INCOME|EXPENSE|TRANSFER|CARD_PAYMENT|ADJUSTMENT|LOAN_PAYMENT|LOAN_DISBURSEMENT|RECEIVABLE_COLLECTION|REVERSAL)(,(INCOME|EXPENSE|TRANSFER|CARD_PAYMENT|ADJUSTMENT|LOAN_PAYMENT|LOAN_DISBURSEMENT|RECEIVABLE_COLLECTION|REVERSAL))*$'
     TransactionFromQuery:
       name: from
       in: query
@@ -3048,7 +3278,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     UnprocessableEntity:
-      description: '`INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo.'
+      description: '`INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el capital del cobro supera el saldo pendiente de la cuenta por cobrar.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -3871,7 +4101,7 @@ components:
           maxLength: 60
         type:
           type: string
-          enum: [CASH, BANK, OTHER_ASSET, CREDIT_CARD, OTHER_LIABILITY, LOAN, INFORMAL_DEBT]
+          enum: [CASH, BANK, OTHER_ASSET, RECEIVABLE, CREDIT_CARD, OTHER_LIABILITY, LOAN, INFORMAL_DEBT]
         class:
           type: string
           enum: [ASSET, LIABILITY]
@@ -3942,6 +4172,33 @@ components:
         disbursementAccountId:
           $ref: '#/components/schemas/Uuid'
           description: Cuenta activa que recibe el desembolso; si se envía, `openingBalance` debe ser cero y se contabiliza un `LOAN_DISBURSEMENT` por `originalAmount`.
+    ReceivableInput:
+      type: object
+      additionalProperties: false
+      description: |
+        Exclusivo de cuentas `RECEIVABLE`. `openingBalance` representa lo que ya
+        se debía al crear la cuenta y no puede superar `originalAmount`. Si se
+        envía `sourceAccountId`, `openingBalance` debe ser cero y se registra un
+        `TRANSFER` por `originalAmount` desde esa cuenta en la misma transacción.
+      required: [debtor, originalAmount]
+      properties:
+        debtor:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Deudor normalizado a NFC y recortado, 1 a 120 caracteres gráficos Unicode.
+        originalAmount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        expectedDate:
+          $ref: '#/components/schemas/DateOnly'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Nota opcional normalizada a NFC y recortada, 1 a 500 caracteres gráficos Unicode.
+        sourceAccountId:
+          $ref: '#/components/schemas/Uuid'
+          description: Cuenta activa de clase `ASSET` distinta de `RECEIVABLE` desde la que salió el dinero prestado.
     CreateAccountRequest:
       type: object
       additionalProperties: false
@@ -3954,7 +4211,7 @@ components:
           description: Normalizado a NFC y recortado; 1 a 60 caracteres gráficos Unicode.
         type:
           type: string
-          enum: [CASH, BANK, OTHER_ASSET, CREDIT_CARD, OTHER_LIABILITY, LOAN, INFORMAL_DEBT]
+          enum: [CASH, BANK, OTHER_ASSET, RECEIVABLE, CREDIT_CARD, OTHER_LIABILITY, LOAN, INFORMAL_DEBT]
         openingBalance:
           $ref: '#/components/schemas/MoneyInputNonNegative'
         includeInOverview:
@@ -3964,6 +4221,8 @@ components:
           $ref: '#/components/schemas/CreditCardInput'
         loan:
           $ref: '#/components/schemas/LoanInput'
+        receivable:
+          $ref: '#/components/schemas/ReceivableInput'
     CorrectOpeningBalanceRequest:
       type: object
       additionalProperties: false
@@ -4186,6 +4445,133 @@ components:
           minLength: 1
           maxLength: 500
           description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode.
+    Receivable:
+      type: object
+      additionalProperties: false
+      required:
+        - accountId
+        - name
+        - type
+        - currency
+        - status
+        - debtor
+        - originalAmount
+        - expectedDate
+        - note
+        - pendingBalance
+        - collectedPercentage
+        - principalCollected
+        - interestCollected
+        - forgivenAmount
+        - updatedAt
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        name:
+          type: string
+        type:
+          type: string
+          enum: [RECEIVABLE]
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        status:
+          type: string
+          enum: [ACTIVE, ARCHIVED]
+        debtor:
+          type: string
+        originalAmount:
+          $ref: '#/components/schemas/Money'
+        expectedDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        note:
+          type: [string, 'null']
+          maxLength: 500
+        pendingBalance:
+          $ref: '#/components/schemas/Money'
+        collectedPercentage:
+          type: string
+          pattern: '^[0-9]{1,3}\.[0-9]{2}$'
+          description: Porcentaje cobrado (original − pendiente)/original con dos decimales, acotado a 0.00–100.00.
+        principalCollected:
+          $ref: '#/components/schemas/Money'
+        interestCollected:
+          $ref: '#/components/schemas/Money'
+        forgivenAmount:
+          $ref: '#/components/schemas/Money'
+        updatedAt:
+          type: string
+          format: date-time
+    PatchReceivableRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: |
+        Al menos un campo; los omitidos conservan su valor. `debtor` y
+        `originalAmount` nunca admiten `null`; `expectedDate` y `note` admiten
+        `null` para borrar el dato.
+      properties:
+        debtor:
+          type: string
+          minLength: 1
+          maxLength: 120
+        originalAmount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        expectedDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        note:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 500
+            - type: 'null'
+    ReceivableCollectionRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, principal, interest]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+          description: Cuenta activa de clase `ASSET` distinta de `RECEIVABLE` que recibe el cobro.
+        principal:
+          $ref: '#/components/schemas/MoneyInputNonNegative'
+        interest:
+          $ref: '#/components/schemas/MoneyInputNonNegative'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Categoría `INCOME` activa del espacio para el interés cobrado.
+        effectiveDate:
+          $ref: '#/components/schemas/DateOnly'
+          description: Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy.
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode.
+    ReceivableLendingRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, amount]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+          description: Cuenta activa de clase `ASSET` distinta de `RECEIVABLE` desde la que sale el dinero prestado.
+        amount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        effectiveDate:
+          $ref: '#/components/schemas/DateOnly'
+          description: Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy.
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode.
     BalanceAdjustmentRequest:
       type: object
       additionalProperties: false
@@ -4279,6 +4665,19 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
+    ReceivableCollection:
+      type: object
+      additionalProperties: false
+      required: [principal, interest, categoryId]
+      properties:
+        principal:
+          $ref: '#/components/schemas/Money'
+        interest:
+          $ref: '#/components/schemas/Money'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
     Movement:
       type: object
       additionalProperties: false
@@ -4297,13 +4696,14 @@ components:
         - obligationPayment
         - adjustment
         - loanPayment
+        - receivableCollection
         - createdAt
       properties:
         id:
           $ref: '#/components/schemas/Uuid'
         type:
           type: string
-          enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT, ADJUSTMENT, LOAN_PAYMENT, LOAN_DISBURSEMENT, REVERSAL]
+          enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT, ADJUSTMENT, LOAN_PAYMENT, LOAN_DISBURSEMENT, RECEIVABLE_COLLECTION, REVERSAL]
         accountId:
           $ref: '#/components/schemas/Uuid'
         counterAccountId:
@@ -4350,6 +4750,11 @@ components:
             - $ref: '#/components/schemas/LoanPayment'
             - type: 'null'
           description: Desglose de capital, interés y cargos de un pago de préstamo o de su reversión.
+        receivableCollection:
+          oneOf:
+            - $ref: '#/components/schemas/ReceivableCollection'
+            - type: 'null'
+          description: Desglose de capital e interés de un cobro de cuenta por cobrar o de su reversión.
         createdAt:
           type: string
           format: date-time
@@ -4416,6 +4821,7 @@ components:
         - OBLIGATION_STATE_CONFLICT
         - PAYLOAD_TOO_LARGE
         - INSUFFICIENT_CASH
+        - RECEIVABLE_OVERPAYMENT
         - RATE_LIMITED
         - INTERNAL_ERROR
         - NOT_READY
@@ -4427,7 +4833,7 @@ components:
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
         `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
-        `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+        `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:
       type: object

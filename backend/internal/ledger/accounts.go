@@ -38,7 +38,7 @@ type AccountType string
 
 func (t AccountType) class() AccountClass {
 	switch t {
-	case "CASH", "BANK", "OTHER_ASSET":
+	case "CASH", "BANK", "OTHER_ASSET", "RECEIVABLE":
 		return ClassAsset
 	case "CREDIT_CARD", "OTHER_LIABILITY", "LOAN", "INFORMAL_DEBT":
 		return ClassLiability
@@ -84,6 +84,7 @@ type CreateAccount struct {
 	IncludeInOverview *bool            `json:"includeInOverview"`
 	CreditCard        *CreditCardInput `json:"creditCard"`
 	Loan              *LoanInput       `json:"loan"`
+	Receivable        *ReceivableInput `json:"receivable"`
 }
 
 type AccountDB interface {
@@ -219,6 +220,9 @@ func validateAccount(input CreateAccount, currency string, exponent int) (reposi
 		if input.CreditCard != nil {
 			return repository.AccountInsert{}, ValidationError("creditCard")
 		}
+		if input.Receivable != nil {
+			return repository.AccountInsert{}, ValidationError("receivable")
+		}
 		if input.Loan == nil {
 			return repository.AccountInsert{}, ValidationError("loan")
 		}
@@ -227,8 +231,26 @@ func validateAccount(input CreateAccount, currency string, exponent int) (reposi
 		}
 		return account, nil
 	}
+	if input.Type == "RECEIVABLE" {
+		if input.CreditCard != nil {
+			return repository.AccountInsert{}, ValidationError("creditCard")
+		}
+		if input.Loan != nil {
+			return repository.AccountInsert{}, ValidationError("loan")
+		}
+		if input.Receivable == nil {
+			return repository.AccountInsert{}, ValidationError("receivable")
+		}
+		if err := validateReceivableInput(input, &account, exponent); err != nil {
+			return repository.AccountInsert{}, err
+		}
+		return account, nil
+	}
 	if input.Loan != nil {
 		return repository.AccountInsert{}, ValidationError("loan")
+	}
+	if input.Receivable != nil {
+		return repository.AccountInsert{}, ValidationError("receivable")
 	}
 	if input.Type == "CREDIT_CARD" {
 		account.Color = skins.Default
@@ -331,12 +353,14 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		OpeningBalance string
 		Overview       bool
 		CreditCardMetadata
-		Color string                `json:"color,omitempty"`
-		Loan  *loanRequestCanonical `json:"loan,omitempty"`
+		Color      string                      `json:"color,omitempty"`
+		Loan       *loanRequestCanonical       `json:"loan,omitempty"`
+		Receivable *receivableRequestCanonical `json:"receivable,omitempty"`
 	}{
 		SpaceID: space.SpaceID().String(), Name: validated.Name, Type: validated.Kind,
 		OpeningBalance: money.Format(validated.Opening, exponent), Overview: validated.Overview,
 		CreditCardMetadata: cardMetadata, Color: color, Loan: canonicalLoan(validated, exponent),
+		Receivable: canonicalReceivable(validated, exponent),
 	})
 	if err != nil {
 		return Account{}, err
@@ -353,6 +377,17 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 				return Account{}, ErrAccountNotFound
 			} else if err != nil {
 				return Account{}, err
+			}
+		}
+		if validated.SourceAccountID != nil && validated.SourceAccountID.Valid {
+			source, err := repository.FindSpaceFinancialAccount(ctx, tx, space, *validated.SourceAccountID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return Account{}, ErrAccountNotFound
+			} else if err != nil {
+				return Account{}, err
+			}
+			if source.Kind == "RECEIVABLE" {
+				return Account{}, ValidationError("receivable.sourceAccountId")
 			}
 		}
 		id, err = repository.InsertAccount(ctx, tx, space, validated)
@@ -374,6 +409,11 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 				return Account{}, err
 			}
 		}
+		if validated.SourceAccountID != nil && validated.SourceAccountID.Valid && validated.Receivable != nil {
+			if err := s.recordAccountLending(ctx, tx, space, id, *validated.SourceAccountID, *validated.Receivable); err != nil {
+				return Account{}, err
+			}
+		}
 		if err := repository.CompleteAccountCreation(ctx, tx, space, reservation, id); err != nil {
 			return Account{}, err
 		}
@@ -387,11 +427,14 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		// supplies the creation timestamp and proves the resource still exists.
 		account.Name = validated.Name
 		account.Status = "ACTIVE"
-		account.OpeningBalanceEditable = validated.DisbursementAccountID == nil
+		account.OpeningBalanceEditable = validated.DisbursementAccountID == nil && validated.SourceAccountID == nil
 		account.IncludeInOverview = validated.Overview
 		account.Balance = money.Format(validated.Opening, exponent)
 		if validated.Loan != nil && validated.DisbursementAccountID != nil && validated.DisbursementAccountID.Valid {
 			account.Balance = money.Format(validated.Loan.OriginalMinor, exponent)
+		}
+		if validated.Receivable != nil && validated.SourceAccountID != nil && validated.SourceAccountID.Valid {
+			account.Balance = money.Format(validated.Receivable.OriginalMinor, exponent)
 		}
 		if account.Type == "CREDIT_CARD" {
 			account.CreditCard = &CreditCard{CreditCardMetadata: cardMetadata, Color: validated.Color}
