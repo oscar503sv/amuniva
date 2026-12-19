@@ -135,6 +135,10 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 - Una suma que supera el rango de `int64` devuelve un error interno en lugar de truncar el importe. El gasto neto es no negativo y el disponible puede quedar bajo cero.
 - La migración 00019 impide deshacer el esquema con datos o auditoría presupuestaria. Si fuese necesario revertir la aplicación, conservar el esquema y aplicar una corrección hacia adelante.
 
-## Confirmaciones de anulación pendientes tras un retiro
+## Política y confirmaciones pendientes en hogares
+
+EP-09 resolverá la política `NO_REIMBURSEMENT`. EP-08 registra exclusivamente `REIMBURSE`.
+
+### Confirmaciones de anulación pendientes tras un retiro
 
 Una parte pendiente queda bloqueada mientras su integrante esté inactivo. Un gasto con una anulación que espere la confirmación de un integrante retirado permanece en `VOIDING`. EP-09 decidirá cómo resolver ese pendiente con autorización del titular y conservar la trazabilidad de sus asientos.

@@ -48,6 +48,23 @@ func TestSharedExpenseDateUsesRegistrarProfileAndReplays(t *testing.T) {
 	f.check(f.send("POST", path, registrar.token, "zone-boundary", body("2026-11-30")), 409, "IDEMPOTENCY_KEY_REUSED")
 
 	id := decodeBudgetFixture[struct{ ID string }](t, created).ID
+	var auditCount, outboxCount int
+	if err := f.owner.QueryRow(t.Context(), `
+		SELECT
+		    (SELECT count(*) FROM amuniva.audit_events
+		     WHERE resource_id = $1 AND space_id = $2 AND actor_user_id = $3
+		       AND action = 'SHARED_EXPENSE_REGISTERED' AND resource_type = 'SHARED_EXPENSE'),
+		    (SELECT count(*) FROM amuniva.outbox_events
+		     WHERE aggregate_public_id = $1 AND aggregate_type = 'shared_expense'
+		       AND event_type = 'household.shared_expense.changed'
+		       AND payload = jsonb_build_object('expense_id', $1::uuid, 'household_id', $2::uuid))`,
+		id, home.ID, registrar.user).Scan(&auditCount, &outboxCount); err != nil {
+		t.Fatal(err)
+	}
+	if auditCount != 1 || outboxCount != 1 {
+		t.Fatalf("registration and replay produced %d audit records and %d outbox events", auditCount, outboxCount)
+	}
+
 	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "confirm-external",
 		`{"action":"CONFIRM_PAYER","externalPayment":true}`), 200, "")
 	var categoryID string

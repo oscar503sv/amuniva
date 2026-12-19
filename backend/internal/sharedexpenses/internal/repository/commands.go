@@ -3,6 +3,7 @@ package repository
 import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 
 type (
+	InsertOutboxEventParams            = dbgen.InsertOutboxEventParams
 	DB                                 = dbgen.DBTX
 	Queries                            = dbgen.Queries
 	CommandSharedExpenseParams         = dbgen.CommandSharedExpenseParams

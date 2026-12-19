@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/split"
 	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses/internal/repository"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
@@ -59,5 +60,13 @@ func (s *Service) PutDefaultSplit(ctx context.Context, scope spaces.AuthorizedSp
 		params.MemberIds = append(params.MemberIds, weight.UserID)
 		params.BasisPoints = append(params.BasisPoints, weight.BasisPoints)
 	}
-	return mapDatabaseError(repository.New(s.db).PutHouseholdSplitRule(ctx, params))
+	return mapDatabaseError(pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := repository.New(tx).PutHouseholdSplitRule(ctx, params); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{
+			Action: audit.ActionHouseholdDefaultSplitUpdated, ResourceType: audit.ResourceHousehold,
+			ResourceID: scope.SpaceID(), SpaceID: scope.SpaceID(), ActorUserID: scope.ActorUserID(),
+		})
+	}))
 }

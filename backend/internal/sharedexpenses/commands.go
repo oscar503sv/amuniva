@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/split"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
@@ -146,6 +147,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		return pgtype.UUID{}, err
 	}
 
+	if err := recordChange(ctx, tx, command.Action, scope, id); err != nil {
+		return pgtype.UUID{}, err
+	}
 	if err := idempotency.Complete(ctx, tx, scope.ActorUserID(), resource, reservation, id, status); err != nil {
 		return pgtype.UUID{}, err
 	}
@@ -283,4 +287,30 @@ func (s *Service) validateExpenseDate(ctx context.Context, tx pgx.Tx, actor pgty
 		return ErrExpenseDate
 	}
 	return nil
+}
+
+func recordChange(ctx context.Context, tx pgx.Tx, action Action, scope spaces.AuthorizedSpace, id pgtype.UUID) error {
+	actions := map[Action]audit.Action{
+		Register: audit.ActionSharedExpenseRegistered, ConfirmPayer: audit.ActionSharedExpensePayerConfirmed,
+		RejectPayer: audit.ActionSharedExpensePayerRejected, Accept: audit.ActionSharedExpenseAllocationAccepted,
+		Reject: audit.ActionSharedExpenseAllocationRejected, Void: audit.ActionSharedExpenseVoidRequested,
+		ConfirmVoid: audit.ActionSharedExpenseAllocationVoidConfirmed,
+	}
+	if err := audit.Record(ctx, tx, audit.Event{
+		Action: actions[action], ResourceType: audit.ResourceSharedExpense, ResourceID: id,
+		ActorUserID: scope.ActorUserID(), SpaceID: scope.SpaceID(),
+	}); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(struct {
+		ExpenseID   string `json:"expense_id"`
+		HouseholdID string `json:"household_id"`
+	}{id.String(), scope.SpaceID().String()})
+	if err != nil {
+		return err
+	}
+	return repository.New(tx).InsertOutboxEvent(ctx, repository.InsertOutboxEventParams{
+		EventType: "household.shared_expense.changed", AggregateType: "shared_expense",
+		AggregatePublicID: id, Payload: payload,
+	})
 }
