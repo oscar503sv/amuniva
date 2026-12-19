@@ -9,6 +9,9 @@ export function useMyHouseholdInvitations(emailVerified: boolean) {
   return useQuery({
     queryKey: myHouseholdInvitationsKey,
     retry: false,
+    // Accepting or declining invalidates this key, so a short staleTime only
+    // avoids redundant refetches from the several components that read it.
+    staleTime: 30_000,
     enabled: emailVerified,
     queryFn: emailVerified
       ? async ({ signal }) =>

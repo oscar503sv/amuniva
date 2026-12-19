@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
+import { AnchorHeading } from "./anchor-heading";
 import {
   myHouseholdInvitationsKey,
   useMyHouseholdInvitations,
@@ -75,7 +76,9 @@ export function AdminInvitations({ spaceId }: { spaceId: string }) {
     <div id={adminInvitationsAnchor}>
       <Card className="household-invitations">
         <div className="household-row">
-          <h3>{t.invitationSection}</h3>
+          <AnchorHeading anchor={adminInvitationsAnchor}>
+            {t.invitationSection}
+          </AnchorHeading>
           <Button
             variant="secondary"
             onClick={() => setEditor({ kind: "invite" })}
@@ -354,7 +357,9 @@ export function MyInvitationsSection({
     <div id={myInvitationsAnchor}>
       <Card className="household-invitations">
         <p role="status">{t.myInvitationsNotice}</p>
-        <h3>{t.myInvitations}</h3>
+        <AnchorHeading anchor={myInvitationsAnchor}>
+          {t.myInvitations}
+        </AnchorHeading>
         {result && (
           <Alert tone="success">
             {

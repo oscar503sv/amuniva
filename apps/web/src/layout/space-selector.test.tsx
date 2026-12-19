@@ -1,8 +1,16 @@
 import { setTestFetch } from "../features/movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { focusManager } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { spaceContextForPath } from "../lib/space-context";
 import { makeRouter } from "../router";
 
@@ -35,6 +43,7 @@ function show({
   home?: ApiSchemas["Space"];
   pending?: number;
 } = {}) {
+  let currentHome = home;
   setTestFetch(async (input, init) => {
     const request =
       typeof input === "string" ? new Request(input, init) : (input as Request);
@@ -51,7 +60,9 @@ function show({
             emailVerified: true,
           });
         case "/api/v1/spaces":
-          return Response.json(home ? [personal, home] : [personal]);
+          return Response.json(
+            currentHome ? [personal, currentHome] : [personal],
+          );
         case "/api/v1/household-invitations":
           return Response.json(
             Array.from({ length: pending }, (_, index) => ({
@@ -85,7 +96,12 @@ function show({
     createMemoryHistory({ initialEntries: [path] }),
   );
   render(<RouterProvider router={router} />);
-  return router;
+  return {
+    router,
+    leaveHousehold() {
+      currentHome = undefined;
+    },
+  };
 }
 
 const selector = () => screen.findByRole("navigation", { name: "Space" });
@@ -160,7 +176,10 @@ describe("space selector", () => {
   });
 
   it("navigates between spaces from the selector", async () => {
-    const router = show({ path: "/app/accounts", home: household("ADMIN") });
+    const { router } = show({
+      path: "/app/accounts",
+      home: household("ADMIN"),
+    });
     fireEvent.click(
       within(await selector()).getByRole("link", { name: "Our household" }),
     );
@@ -211,35 +230,51 @@ describe("space selector", () => {
     ).toHaveAccessibleName("My space");
   });
 
-  it("uses the singular label and lists invitations for invitees", async () => {
+  it("links the received-invitations counter to the received list", async () => {
     show({ path: "/app/household", pending: 1 });
     expect(
       await within(await selector()).findByRole("link", {
         name: /Our household.*1 pending invitation$/,
       }),
     ).toBeVisible();
-    const invitations = await within(await menu()).findByRole("link", {
-      name: /Invitations.*1 pending invitation/,
+    const items = within(await menu());
+    const received = await items.findByRole("link", {
+      name: /Pending invitations.*1 pending invitation/,
     });
-    expect(invitations).toHaveAttribute(
-      "href",
-      "/app/household#my-invitations",
-    );
+    expect(received).toHaveAttribute("href", "/app/household#my-invitations");
+    expect(items.queryByRole("link", { name: "Invite members" })).toBeNull();
   });
 
-  it("offers the invitations entry to admins and marks no indicator without pending", async () => {
+  it("gives admins a separate entry for sent invitations without the received counter", async () => {
     show({ path: "/app/household", home: household("ADMIN") });
-    const invitations = await within(await menu()).findByRole("link", {
-      name: "Invitations",
+    const invite = await within(await menu()).findByRole("link", {
+      name: "Invite members",
     });
-    expect(invitations).toHaveAttribute(
+    expect(invite).toHaveAttribute(
       "href",
       "/app/household#household-invitations",
     );
+    expect(invite).toHaveAccessibleName("Invite members");
     expect(
-      within(await selector()).getByRole("link", { name: "Our household" }),
-    ).toHaveAccessibleName("Our household");
+      within(await menu()).queryByRole("link", { name: /Pending invitations/ }),
+    ).toBeNull();
     expect(document.querySelector(".space-selector__dot")).toBeNull();
+  });
+
+  it("keeps the counter on the received entry when an admin also has pending invitations", async () => {
+    show({ path: "/app/household", home: household("ADMIN"), pending: 2 });
+    const items = within(await menu());
+    expect(
+      await items.findByRole("link", {
+        name: /Pending invitations.*2 pending invitations/,
+      }),
+    ).toHaveAttribute("href", "/app/household#my-invitations");
+    const invite = items.getByRole("link", { name: "Invite members" });
+    expect(invite).toHaveAttribute(
+      "href",
+      "/app/household#household-invitations",
+    );
+    expect(invite.querySelector(".sidebar-count")).toBeNull();
   });
 
   it("localizes the selector and the context header", async () => {
@@ -282,5 +317,149 @@ describe("movement entry context", () => {
     show({ path: "/app/movements/new", locale: "es" });
     expect(await screen.findByText("Mi espacio · Privado")).toBeVisible();
     expect(screen.getByText("Solo tú ves este movimiento.")).toBeVisible();
+  });
+});
+
+describe("anchor focus", () => {
+  beforeEach(() => {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = true;
+        },
+      },
+      close: {
+        configurable: true,
+        value(this: HTMLDialogElement) {
+          this.open = false;
+        },
+      },
+    });
+  });
+
+  it("moves focus to the received-invitations heading", async () => {
+    show({ path: "/app/household", home: household("ADMIN"), pending: 1 });
+    fireEvent.click(
+      await within(await menu()).findByRole("link", {
+        name: /Pending invitations/,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Pending invitations" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("moves focus to the sent-invitations heading", async () => {
+    show({ path: "/app/household", home: household("ADMIN") });
+    fireEvent.click(
+      await within(await menu()).findByRole("link", {
+        name: "Invite members",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Invitations" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("focuses the heading when the page opens with the hash and the section loads later", async () => {
+    show({
+      path: "/app/household#my-invitations",
+      home: household("ADMIN"),
+      pending: 1,
+    });
+    expect(
+      await screen.findByRole("heading", {
+        level: 3,
+        name: "Pending invitations",
+      }),
+    ).toHaveFocus();
+  });
+
+  it("closes the mobile drawer and focuses the target instead of the menu button", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === "(width < 768px)",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    show({ path: "/app/household", home: household("ADMIN") });
+    const trigger = await screen.findByRole("button", {
+      name: "Open navigation",
+    });
+    fireEvent.click(trigger);
+    const drawer = screen.getByRole("dialog", { name: "Main navigation" });
+    fireEvent.click(
+      await within(drawer).findByRole("link", { name: "Invite members" }),
+    );
+    expect(drawer).not.toHaveAttribute("open");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Invitations" }),
+      ).toHaveFocus(),
+    );
+    expect(trigger).not.toHaveFocus();
+  });
+});
+
+describe("household membership refresh", () => {
+  it("revalidates spaces only in the household context", async () => {
+    const { router } = show({ path: "/app", home: household("ADMIN") });
+    const spaces = () =>
+      router.options.context.queryClient
+        .getQueryCache()
+        .find({ queryKey: ["spaces"] })
+        ?.observers.map((observer) => observer.options.refetchInterval);
+    await within(await selector()).findByRole("link", { name: "My space" });
+    expect(spaces()).not.toContain(60_000);
+    fireEvent.click(
+      within(await selector()).getByRole("link", { name: "Our household" }),
+    );
+    await within(await menu()).findByRole("link", {
+      name: "Household overview",
+    });
+    expect(spaces()).toContain(60_000);
+  });
+
+  it("falls back to the no-household state when the next response drops the household", async () => {
+    const { leaveHousehold } = show({
+      path: "/app/household",
+      home: household("ADMIN"),
+    });
+    const items = within(await menu());
+    expect(
+      await items.findByRole("link", { name: "Household overview" }),
+    ).toBeVisible();
+    expect(items.getByRole("link", { name: "Invite members" })).toBeVisible();
+    expect(
+      await screen.findByText("Casa Luna", { selector: ".page-header__space" }),
+    ).toBeVisible();
+
+    leaveHousehold();
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    expect(
+      await items.findByRole("link", { name: "Create or join a household" }),
+    ).toBeVisible();
+    expect(items.queryByRole("link", { name: "Invite members" })).toBeNull();
+    expect(
+      items.queryByRole("link", { name: "Household overview" }),
+    ).toBeNull();
+    expect(
+      await screen.findByText("You don’t belong to a household yet."),
+    ).toBeVisible();
+    expect(screen.queryByText("Casa Luna")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Rename household" }),
+    ).toBeNull();
   });
 });

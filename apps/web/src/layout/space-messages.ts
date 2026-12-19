@@ -7,6 +7,7 @@ export const spaceMessages = {
     spaceHouseholdInvitations: "{count} invitaciones pendientes",
     householdOverview: "Resumen del hogar",
     householdStart: "Crear o unirme a un hogar",
+    householdInviteMembers: "Invitar integrantes",
   },
   en: {
     spaceSelector: "Space",
@@ -16,5 +17,6 @@ export const spaceMessages = {
     spaceHouseholdInvitations: "{count} pending invitations",
     householdOverview: "Household overview",
     householdStart: "Create or join a household",
+    householdInviteMembers: "Invite members",
   },
 } as const;

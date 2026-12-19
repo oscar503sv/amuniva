@@ -188,7 +188,9 @@ export function AppNavigation({
   });
   const context = spaceContextForPath(pathname);
   const space = usePersonalSpace();
-  const household = useHouseholdSpace();
+  const household = useHouseholdSpace({
+    revalidate: context === "household",
+  });
   const invitations = useMyHouseholdInvitations(emailVerified);
   const pendingInvitations = invitations.data?.length ?? 0;
   const { count, overdue } = useReminderSummary(
@@ -211,12 +213,7 @@ export function AppNavigation({
         ? (household.data?.name ?? t.household)
         : t.spacePersonal,
   };
-  const invitationsAnchor =
-    household.data?.role === "ADMIN"
-      ? adminInvitationsAnchor
-      : myInvitationsAnchor;
-  const showInvitations =
-    household.data?.role === "ADMIN" || pendingInvitations > 0;
+  const isAdmin = household.data?.role === "ADMIN";
 
   function closeDrawer() {
     if (!drawer.current?.open) return;
@@ -276,28 +273,35 @@ export function AppNavigation({
               icon="home"
               onClick={closeDrawer}
             />
-            {showInvitations && (
+            {pendingInvitations > 0 && (
               <NavItem
                 to="/app/household"
-                hash={invitationsAnchor}
-                label={t.invitationSection}
+                hash={myInvitationsAnchor}
+                label={t.myInvitations}
                 icon="mail"
                 onClick={closeDrawer}
               >
-                {pendingInvitations > 0 && (
-                  <span className="sidebar-count">
-                    <span className="visually-hidden">
-                      {(pendingInvitations === 1
-                        ? t.spaceHouseholdInvitation
-                        : t.spaceHouseholdInvitations
-                      ).replace("{count}", String(pendingInvitations))}
-                    </span>
-                    <span aria-hidden="true">
-                      {pendingInvitations > 99 ? "99+" : pendingInvitations}
-                    </span>
+                <span className="sidebar-count">
+                  <span className="visually-hidden">
+                    {(pendingInvitations === 1
+                      ? t.spaceHouseholdInvitation
+                      : t.spaceHouseholdInvitations
+                    ).replace("{count}", String(pendingInvitations))}
                   </span>
-                )}
+                  <span aria-hidden="true">
+                    {pendingInvitations > 99 ? "99+" : pendingInvitations}
+                  </span>
+                </span>
               </NavItem>
+            )}
+            {isAdmin && (
+              <NavItem
+                to="/app/household"
+                hash={adminInvitationsAnchor}
+                label={t.householdInviteMembers}
+                icon="mail"
+                onClick={closeDrawer}
+              />
             )}
           </ul>
         ) : (
