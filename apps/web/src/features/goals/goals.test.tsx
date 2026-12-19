@@ -44,14 +44,14 @@ const contribution: ApiSchemas["GoalContribution"] = {
   voidedAt: null,
 };
 
-function failure(status: number, code: string) {
+function failure(status: number, code: string, details: unknown = {}) {
   return Response.json(
     {
       error: {
         code,
         message: "PRIVATE RAW ERROR",
         requestId: "test",
-        details: {},
+        details,
       },
     },
     { status },
@@ -63,6 +63,7 @@ function show({
   dashboard = false,
   path,
   rows = [goal],
+  detail = goal,
   hidden = false,
   write,
 }: {
@@ -70,6 +71,7 @@ function show({
   dashboard?: boolean;
   path?: string;
   rows?: ApiSchemas["Goal"][];
+  detail?: ApiSchemas["Goal"];
   hidden?: boolean;
   write?: (request: Request) => Response | Promise<Response>;
 } = {}) {
@@ -123,7 +125,7 @@ function show({
           goals: url.searchParams.get("status") === "ARCHIVED" ? [] : rows,
         });
       case detailPath:
-        return Response.json(goal);
+        return Response.json(detail);
       case contributionPath:
         return Response.json({
           contributions: [contribution],
@@ -439,4 +441,82 @@ it("refreshes dashboard data after voiding a progress record", async () => {
     }),
   );
   await expectInvalidation();
+});
+
+it("rejects a past target date when creating a goal", async () => {
+  vi.setSystemTime(new Date(2026, 11, 19, 12, 0, 0));
+  const writes: unknown[] = [];
+  show({
+    list: true,
+    write: (request) => {
+      writes.push(request);
+      return Response.json(goal, { status: 201 });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Create goal" }));
+  const form = within(screen.getByRole("dialog", { name: "Create goal" }));
+  const date = form.getByLabelText("Target date") as HTMLInputElement;
+  expect(date.getAttribute("min")).toBe("2026-12-19");
+  fireEvent.change(form.getByLabelText("Goal name"), {
+    target: { value: "Trip" },
+  });
+  fireEvent.change(form.getByLabelText("Target amount (USD)"), {
+    target: { value: "100.00" },
+  });
+  fireEvent.change(date, { target: { value: "2026-12-18" } });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(
+    await form.findByText("The target date can't be in the past."),
+  ).toBeTruthy();
+  expect(writes).toHaveLength(0);
+});
+
+it("edits an expired goal without changing its target date", async () => {
+  vi.setSystemTime(new Date(2026, 11, 19, 12, 0, 0));
+  const expired = { ...goal, targetDate: "2026-12-18" };
+  const writes: unknown[] = [];
+  show({
+    detail: expired,
+    write: async (request) => {
+      writes.push({ method: request.method, body: await request.json() });
+      return Response.json({ ...expired, name: "Renamed" });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Edit goal" }));
+  const form = within(screen.getByRole("dialog", { name: "Edit goal" }));
+  const date = form.getByLabelText("Target date") as HTMLInputElement;
+  expect(date.value).toBe("2026-12-18");
+  expect(date.getAttribute("min")).toBe("2026-12-19");
+  fireEvent.change(form.getByLabelText("Goal name"), {
+    target: { value: "Renamed" },
+  });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes).toEqual([
+    {
+      method: "PATCH",
+      body: {
+        name: "Renamed",
+        target: "249.75",
+        targetDate: "2026-12-18",
+        note: null,
+      },
+    },
+  ]);
+});
+
+it("maps a server target date validation error to the past-date message", async () => {
+  vi.setSystemTime(new Date(2026, 11, 19, 12, 0, 0));
+  show({
+    write: () => failure(400, "VALIDATION_FAILED", { fields: ["targetDate"] }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Edit goal" }));
+  const form = within(screen.getByRole("dialog", { name: "Edit goal" }));
+  fireEvent.change(form.getByLabelText("Target date"), {
+    target: { value: "2027-04-01" },
+  });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  expect(
+    await form.findByText("The target date can't be in the past."),
+  ).toBeTruthy();
 });
