@@ -1,5 +1,8 @@
 export const MAX_MINOR_UNITS = 100000000000000n;
 
+export const FORBIDDEN_DESCRIPTION_RE =
+  /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
+
 export type AmountParseError = "empty" | "format" | "zero" | "tooLarge";
 
 export type AmountParseResult =
@@ -11,7 +14,7 @@ const GROUPED_RE = /^[1-9][0-9]{0,2}([.,])[0-9]{3}(?:\1[0-9]{3})*$/;
 const FRACTION_RE = /^[0-9]{1,2}$/;
 
 // The last punctuation mark is decimal only when followed by one or two digits.
-export function parseAmountToMinor(input: string): AmountParseResult {
+function parseAmount(input: string, allowZero: boolean): AmountParseResult {
   if (input === "") return { ok: false, reason: "empty" };
   if (/[^0-9.,]/.test(input)) return { ok: false, reason: "format" };
 
@@ -36,14 +39,32 @@ export function parseAmountToMinor(input: string): AmountParseResult {
   const fraction = BigInt(fractionPart.padEnd(2, "0"));
   const minor = whole * 100n + fraction;
 
-  if (minor === 0n) return { ok: false, reason: "zero" };
+  if (minor === 0n && !allowZero) return { ok: false, reason: "zero" };
   if (minor > MAX_MINOR_UNITS) return { ok: false, reason: "tooLarge" };
 
   return {
     ok: true,
     minor,
-    canonical: `${minor / 100n}.${(minor % 100n).toString().padStart(2, "0")}`,
+    canonical: formatMinorToDecimal(minor),
   };
+}
+
+export function parseAmountToMinor(input: string): AmountParseResult {
+  return parseAmount(input, false);
+}
+
+export function parseNonNegativeAmountToMinor(
+  input: string,
+): AmountParseResult {
+  return parseAmount(input, true);
+}
+
+export function formatMinorToDecimal(minor: bigint): string {
+  const negative = minor < 0n;
+  const absolute = negative ? -minor : minor;
+  return `${negative ? "-" : ""}${absolute / 100n}.${(absolute % 100n)
+    .toString()
+    .padStart(2, "0")}`;
 }
 
 function currencyExponent(currency: string): number {

@@ -90,7 +90,8 @@ const es = {
   paymentsLinkTitle: "Vincular movimiento",
   paymentsLinkSearch: "Buscar movimiento",
   paymentsLinkSearchHint: "Busca por descripción, cuenta, categoría o importe.",
-  paymentsLinkEmpty: "No hay gastos ni pagos de tarjeta recientes disponibles.",
+  paymentsLinkEmpty:
+    "No hay gastos, pagos de tarjeta ni pagos de préstamo recientes disponibles.",
   paymentsLinkSelectFirst: "Selecciona un movimiento.",
   paymentsLinkLoading: "Cargando movimientos…",
   paymentsLinkError: "No pudimos cargar los movimientos.",
@@ -178,6 +179,12 @@ const es = {
   obligationsNoCategory: "Sin categoría",
   obligationsSuggestedAccount: "Cuenta sugerida (opcional)",
   obligationsNoSuggestedAccount: "Sin cuenta sugerida",
+  obligationsLoanAccount: "Préstamo vinculado (opcional)",
+  obligationsNoLoanAccount: "Sin préstamo vinculado",
+  obligationsLoanHint:
+    "Al pagar esta obligación se usará el pago de préstamo y su desglose.",
+  obligationsInvalidLoan:
+    "El préstamo seleccionado no es válido o no está activo.",
   obligationsReminder: "Recordatorio",
   obligationsReminderEnabled: "Activar recordatorio",
   obligationsReminderDays: "Días de antelación",
@@ -328,7 +335,8 @@ const en: Record<keyof typeof es, string> = {
   paymentsLinkSearch: "Search movements",
   paymentsLinkSearchHint:
     "Search by description, account, category, or amount.",
-  paymentsLinkEmpty: "There are no recent expenses or card payments available.",
+  paymentsLinkEmpty:
+    "There are no recent expenses, card payments, or loan payments available.",
   paymentsLinkSelectFirst: "Select a movement.",
   paymentsLinkLoading: "Loading movements…",
   paymentsLinkError: "We couldn't load movements.",
@@ -413,6 +421,11 @@ const en: Record<keyof typeof es, string> = {
   obligationsNoCategory: "No category",
   obligationsSuggestedAccount: "Suggested account (optional)",
   obligationsNoSuggestedAccount: "No suggested account",
+  obligationsLoanAccount: "Linked loan (optional)",
+  obligationsNoLoanAccount: "No linked loan",
+  obligationsLoanHint:
+    "Paying this obligation will use the loan payment flow and its breakdown.",
+  obligationsInvalidLoan: "The selected loan isn't valid or isn't active.",
   obligationsReminder: "Reminder",
   obligationsReminderEnabled: "Enable reminder",
   obligationsReminderDays: "Days before",

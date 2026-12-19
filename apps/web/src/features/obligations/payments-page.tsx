@@ -35,6 +35,7 @@ import type {
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { PersonalSpace } from "../finance";
+import { isLoanAccountType } from "../loans/form";
 import { moneyStringToMinor } from "../movement-form/amount";
 import { todayInTimeZone } from "../movement-form/date";
 import {
@@ -322,7 +323,8 @@ function UpcomingPaymentsView({
   const activeAccounts = accounts.filter(
     (account) =>
       account.status === "ACTIVE" &&
-      (account.class === "ASSET" || account.class === "LIABILITY"),
+      (account.class === "ASSET" || account.class === "LIABILITY") &&
+      !isLoanAccountType(account.type),
   );
   const activeCategories = categories.filter(
     (category) => category.kind === "EXPENSE" && category.active,

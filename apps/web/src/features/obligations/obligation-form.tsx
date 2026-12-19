@@ -37,6 +37,7 @@ import {
   validRecurrence,
 } from "./dates";
 import { FieldFrame } from "./field-frame";
+import { isLoanAccountType } from "../loans/form";
 
 type Account = ApiSchemas["Account"];
 type Frequency = ObligationRecurrence["frequency"];
@@ -57,6 +58,7 @@ type FormValues = {
   endDate: string;
   categoryId: string;
   suggestedAccountId: string;
+  loanAccountId: string;
   reminderEnabled: boolean;
   reminderDays: string;
 };
@@ -72,6 +74,7 @@ type FieldName =
   | "endDate"
   | "categoryId"
   | "suggestedAccountId"
+  | "loanAccountId"
   | "reminderDays";
 
 type FieldErrors = Partial<Record<FieldName, Message>>;
@@ -87,6 +90,7 @@ const FIELD_ORDER: readonly FieldName[] = [
   "endDate",
   "categoryId",
   "suggestedAccountId",
+  "loanAccountId",
   "reminderDays",
 ];
 
@@ -157,6 +161,8 @@ function buildUpdatePayload(
     diff.categoryId = full.categoryId ?? null;
   if ((full.suggestedAccountId ?? null) !== obligation.suggestedAccountId)
     diff.suggestedAccountId = full.suggestedAccountId ?? null;
+  if ((full.loanAccountId ?? null) !== obligation.loanAccountId)
+    diff.loanAccountId = full.loanAccountId ?? null;
   if (
     JSON.stringify(normalizeRecurrence(full.recurrence)) !==
     JSON.stringify(normalizeRecurrence(obligation.recurrence))
@@ -213,6 +219,7 @@ export function ObligationFormDialog({
     endDate: obligation?.endDate ?? "",
     categoryId: obligation?.categoryId ?? "",
     suggestedAccountId: obligation?.suggestedAccountId ?? "",
+    loanAccountId: obligation?.loanAccountId ?? "",
     reminderEnabled: obligation?.reminderEnabled ?? false,
     reminderDays:
       obligation?.reminderDays != null ? String(obligation.reminderDays) : "0",
@@ -240,9 +247,18 @@ export function ObligationFormDialog({
   );
   const accountOptions = accounts.filter(
     (account) =>
-      (account.status === "ACTIVE" && account.currency === currency) ||
-      account.id === obligation?.suggestedAccountId ||
-      account.id === values.suggestedAccountId,
+      ((account.status === "ACTIVE" && account.currency === currency) ||
+        account.id === obligation?.suggestedAccountId ||
+        account.id === values.suggestedAccountId) &&
+      (!isLoanAccountType(account.type) ||
+        account.id === obligation?.suggestedAccountId),
+  );
+  const loanOptions = accounts.filter(
+    (account) =>
+      isLoanAccountType(account.type) &&
+      ((account.status === "ACTIVE" && account.currency === currency) ||
+        account.id === obligation?.loanAccountId ||
+        account.id === values.loanAccountId),
   );
 
   const mutation = useMutation({
@@ -352,6 +368,12 @@ export function ObligationFormDialog({
       values.suggestedAccountId !== obligation?.suggestedAccountId
     )
       next.suggestedAccountId = "paymentsInvalidAccount";
+    if (
+      values.loanAccountId &&
+      !loanOptions.some((account) => account.id === values.loanAccountId) &&
+      values.loanAccountId !== obligation?.loanAccountId
+    )
+      next.loanAccountId = "obligationsInvalidLoan";
 
     if (values.reminderEnabled) {
       const days = parseInteger(values.reminderDays);
@@ -379,6 +401,7 @@ export function ObligationFormDialog({
         expectedAmount: parsed.canonical,
         categoryId: values.categoryId || null,
         suggestedAccountId: values.suggestedAccountId || null,
+        loanAccountId: values.loanAccountId || null,
         recurrence,
         startDate: values.startDate,
         endDate: values.endDate || null,
@@ -456,6 +479,8 @@ export function ObligationFormDialog({
                 mapped.categoryId = "paymentsInvalidCategory";
               if (field === "suggestedAccountId")
                 mapped.suggestedAccountId = "paymentsInvalidAccount";
+              if (field === "loanAccountId")
+                mapped.loanAccountId = "obligationsInvalidLoan";
               if (field === "reminderDays")
                 mapped.reminderDays = "obligationsReminderDaysError";
               if (field === "recurrence") {
@@ -776,11 +801,42 @@ export function ObligationFormDialog({
               </Select>
             )}
           </FieldFrame>
+          <FieldFrame
+            id={id("loanAccountId")}
+            label={t.obligationsLoanAccount}
+            error={errors.loanAccountId ? t[errors.loanAccountId] : undefined}
+            hint={t.obligationsLoanHint}
+          >
+            {({ describedBy, invalid }) => (
+              <Select
+                id={id("loanAccountId")}
+                value={values.loanAccountId}
+                aria-invalid={invalid || undefined}
+                aria-describedby={describedBy}
+                onChange={(event) =>
+                  update("loanAccountId", event.target.value)
+                }
+              >
+                <option value="">{t.obligationsNoLoanAccount}</option>
+                {loanOptions.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+                {values.loanAccountId &&
+                  !loanOptions.some(
+                    (account) => account.id === values.loanAccountId,
+                  ) && (
+                    <option value={values.loanAccountId}>
+                      {t.paymentsUnknownAccount}
+                    </option>
+                  )}
+              </Select>
+            )}
+          </FieldFrame>
           <fieldset className="payments-reminder">
             <legend>{t.obligationsReminder}</legend>
-            <p className="payments-dialog-hint">
-              {t.obligationsReminderHint}
-            </p>
+            <p className="payments-dialog-hint">{t.obligationsReminderHint}</p>
             <label className="finance-checkbox">
               <input
                 id={id("reminderEnabled")}

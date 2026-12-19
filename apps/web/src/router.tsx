@@ -188,9 +188,11 @@ const accounts = createRoute({
   component: function AccountsRoute() {
     const { status } = accounts.useSearch();
     const navigate = accounts.useNavigate();
+    const { timeZone } = useCurrentProfile();
     return (
       <AccountsPage
         archived={status === "ARCHIVED"}
+        timeZone={timeZone}
         onStatus={(archived) =>
           void navigate({
             search: { status: archived ? "ARCHIVED" : undefined },
