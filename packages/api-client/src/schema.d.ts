@@ -1454,6 +1454,11 @@ export interface components {
             reversedBy: components["schemas"]["Uuid"] | null;
             /** @description Vencimiento vinculado cuando el movimiento paga una obligación recurrente del mismo espacio. */
             obligationPayment: components["schemas"]["ObligationPayment"] | null;
+            /** @description Efecto sobre el saldo de la cuenta para un ajuste o su reversión. Nulo en otros movimientos. */
+            adjustment: {
+                /** @enum {string} */
+                direction: "INCREASE" | "DECREASE";
+            } | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -1482,10 +1487,10 @@ export interface components {
          *     405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
          *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
          *     `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
-         *     `NOT_READY`, `AUTH_UNAVAILABLE`.
+         *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -1612,6 +1617,18 @@ export interface components {
         /** @description `INTERNAL_ERROR`: fallo interno sin detalles sensibles. */
         InternalServerError: {
             headers: {
+                "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                "X-Request-ID": components["headers"]["XRequestID"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description `TRANSIENT_CONFLICT` si PostgreSQL aborta por un conflicto transitorio de concurrencia, o `AUTH_UNAVAILABLE` si falla la sesión o autorización. */
+        BalanceAdjustmentUnavailable: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -2772,7 +2789,7 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
-            503: components["responses"]["ServiceUnavailable"];
+            503: components["responses"]["BalanceAdjustmentUnavailable"];
         };
     };
     archiveAccount: {

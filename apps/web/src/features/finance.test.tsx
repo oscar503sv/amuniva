@@ -722,6 +722,7 @@ function mockBalanceAdjustment(accountState: Partial<typeof account> = {}) {
     id: "adjustment",
     type: "ADJUSTMENT",
     amount: "17.50",
+    adjustment: { direction: "INCREASE" },
   };
   get.mockImplementation((path, options) => {
     switch (path) {
@@ -831,6 +832,67 @@ it("honors Retry-After and keeps the adjustment key when a request is retried", 
   expect(post).toHaveBeenCalledTimes(2);
   expect(post.mock.calls[1]?.[1]).toEqual(post.mock.calls[0]?.[1]);
 });
+
+it.each([
+  [
+    "ADJUSTMENT",
+    "INCREASE",
+    "Balance adjustment",
+    "+$17.50",
+    "finance-increase",
+    "+$••••",
+  ],
+  [
+    "ADJUSTMENT",
+    "DECREASE",
+    "Balance adjustment",
+    "-$17.50",
+    "finance-decrease",
+    "-$••••",
+  ],
+  ["REVERSAL", "DECREASE", "Reversal", "-$17.50", "finance-decrease", "-$••••"],
+  ["REVERSAL", "INCREASE", "Reversal", "+$17.50", "finance-increase", "+$••••"],
+])(
+  "shows signed private amounts for %s %s without the original in the page",
+  async (type, direction, label, signed, color, masked) => {
+    const read = get.getMockImplementation()!;
+    const item = {
+      ...movement,
+      type,
+      amount: "17.50",
+      adjustment: { direction },
+      reversalOf: type === "REVERSAL" ? "another-page" : null,
+    };
+    get.mockImplementation((path, options) => {
+      if (path === "/api/v1/spaces/{spaceId}/transactions") {
+        return Promise.resolve(
+          success({ transactions: [item], nextCursor: null }),
+        );
+      }
+      if (path === "/api/v1/spaces/{spaceId}/transactions/{transactionId}") {
+        return Promise.resolve(success(item));
+      }
+      return read(path, options);
+    });
+    show("/app/activity");
+    const row = await screen.findByRole("button", { name: new RegExp(label) });
+    expect(within(row).getByText(signed)).toHaveClass(color);
+    fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+    expect(within(row).getByText(masked)).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(within(row).queryByText(signed)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show amounts" }));
+    fireEvent.click(row);
+    const detail = within(
+      await screen.findByRole("dialog", { name: "Transaction details" }),
+    );
+    expect(
+      await detail.findByRole("heading", { name: `${label} · ${signed}` }),
+    ).toHaveClass(color);
+  },
+);
 
 it("masks the saved balance and live adjustment in privacy mode", async () => {
   mockBalanceAdjustment();

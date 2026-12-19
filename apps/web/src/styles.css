@@ -559,10 +559,12 @@ a {
   flex-shrink: 0;
   max-inline-size: 50%;
 }
-.finance-income {
+.finance-income,
+.finance-increase {
   color: var(--color-green);
 }
-.finance-expense {
+.finance-expense,
+.finance-decrease {
   color: var(--color-danger);
 }
 .dashboard .finance-date {

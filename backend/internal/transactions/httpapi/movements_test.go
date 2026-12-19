@@ -165,6 +165,16 @@ func TestMovementStrictJSON(t *testing.T) {
 	}
 }
 
+func TestAdjustmentTransientConflictResponse(t *testing.T) {
+	h := movementHandlers{logger: slog.New(slog.DiscardHandler)}
+	w := httptest.NewRecorder()
+	h.writeError(w, httptest.NewRequest(http.MethodPost, "/", nil), transactions.ErrTransientAdjustmentConflict)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "1" ||
+		!strings.Contains(w.Body.String(), `"code":"TRANSIENT_CONFLICT"`) {
+		t.Fatalf("unexpected response: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+}
+
 func TestMovementHTTPResponses(t *testing.T) {
 	h := movementHandlers{logger: slog.New(slog.DiscardHandler)}
 	req := httptest.NewRequest(http.MethodPost, "/", nil)

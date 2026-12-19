@@ -25,6 +25,8 @@ import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
 import { EditMovement, movementDetailPath } from "./edit-movement";
 
 type Movement = ApiSchemas["Movement"];
+type MovementEffect =
+  Movement["type"] | NonNullable<Movement["adjustment"]>["direction"];
 const symbols = {
   INCOME: "income",
   EXPENSE: "expense",
@@ -141,7 +143,8 @@ export function History({
       page.transactions.map(({ id, type }) => [id, type] as const),
     ),
   );
-  const effect = (movement: Movement) => {
+  const effect = (movement: Movement): MovementEffect => {
+    if (movement.adjustment) return movement.adjustment.direction;
     if (movement.type !== "REVERSAL" || !movement.reversalOf)
       return movement.type;
     const originalId = movement.reversalOf;
@@ -161,10 +164,13 @@ export function History({
     const direction = effect(movement);
     const units = usdMinor(movement.amount);
     return renderMoney(
-      (direction === "EXPENSE" ? -units : units).toString(),
+      (direction === "EXPENSE" || direction === "DECREASE"
+        ? -units
+        : units
+      ).toString(),
       locale,
       movement.currency,
-      direction === "INCOME",
+      direction === "INCOME" || direction === "INCREASE",
     );
   };
   // effectiveDate is already a civil date. Only actual instants use the profile zone.
@@ -383,7 +389,7 @@ function MovementDetail({
   categories: ApiSchemas["Category"][] | undefined;
   isAccountActive: (id: string) => boolean;
   amount: (movement: Movement) => ReactNode;
-  effect: (movement: Movement) => Movement["type"];
+  effect: (movement: Movement) => MovementEffect;
   onSelect: (id: string) => void;
   onReversed: () => void;
   retryWait: ReturnType<typeof useRetryWait>;

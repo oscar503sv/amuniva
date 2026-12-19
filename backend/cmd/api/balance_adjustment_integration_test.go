@@ -3,6 +3,10 @@
 package main
 
 import (
+	"context"
+	"strconv"
+	"time"
+
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -106,7 +110,7 @@ func TestBalanceAdjustment(t *testing.T) {
 	w := f.send("POST", path(a, bank), a.token, "adjust-bank", payload)
 	f.check(w, 201, "")
 	bankAdjustment := decodeBudgetFixture[transactions.Movement](t, w)
-	if bankAdjustment.Type != "ADJUSTMENT" || bankAdjustment.Amount != "15.00" ||
+	if bankAdjustment.Type != "ADJUSTMENT" || bankAdjustment.Adjustment == nil || bankAdjustment.Adjustment.Direction != "INCREASE" || bankAdjustment.Amount != "15.00" ||
 		bankAdjustment.EffectiveDate != date || bankAdjustment.AccountID != bank ||
 		bankAdjustment.CounterAccountID != nil || bankAdjustment.CategoryID != nil ||
 		bankAdjustment.Description == nil || *bankAdjustment.Description != "Bank reconciliation" ||
@@ -121,13 +125,17 @@ func TestBalanceAdjustment(t *testing.T) {
 	f.check(adjust(bank, "adjust-bank", "126"), 409, "IDEMPOTENCY_KEY_REUSED")
 	expectBalance(bank, "125.00")
 
-	for _, tc := range []struct{ target, want, debit, credit string }{
-		{"55", "55.00", "0", "1500"},
-		{"-2", "-2.00", "5700", "0"},
+	for _, tc := range []struct{ target, want, debit, credit, direction string }{
+		{"55", "55.00", "0", "1500", "INCREASE"},
+		{"-2", "-2.00", "5700", "0", "DECREASE"},
 	} {
 		result := adjust(card, "card-to-"+tc.target, tc.target)
 		f.check(result, 201, "")
-		id := decodeBudgetFixture[transactions.Movement](t, result).ID
+		item := decodeBudgetFixture[transactions.Movement](t, result)
+		if item.Adjustment == nil || item.Adjustment.Direction != tc.direction {
+			t.Fatalf("card adjustment direction: %+v, want %s", item.Adjustment, tc.direction)
+		}
+		id := item.ID
 		var debit, credit string
 		err := f.runtime.QueryRow(t.Context(), `
 			SELECT p.debit_minor::text, p.credit_minor::text FROM amuniva.journal_postings p
@@ -170,8 +178,8 @@ func TestBalanceAdjustment(t *testing.T) {
 	reversal := f.send("POST", w.Header().Get("Location")+"/reversal", a.token, "reverse-adjustment", "")
 	f.check(reversal, 201, "")
 	reversed := decodeBudgetFixture[transactions.Movement](t, reversal)
-	if reversed.ReversalOf == nil || *reversed.ReversalOf != bankAdjustment.ID {
-		t.Fatal("reversal did not link to adjustment")
+	if reversed.ReversalOf == nil || *reversed.ReversalOf != bankAdjustment.ID || reversed.Adjustment == nil || reversed.Adjustment.Direction != "DECREASE" {
+		t.Fatal("reversal did not link to adjustment with the opposite direction")
 	}
 	expectBalance(bank, "110.00")
 	replay := f.send("POST", path(a, bank), a.token, "adjust-bank", payload)
@@ -239,5 +247,142 @@ func TestBalanceAdjustmentRateLimit(t *testing.T) {
 	f.check(rejected, 429, "RATE_LIMITED")
 	if strings.TrimSpace(rejected.Header().Get("Retry-After")) == "" {
 		t.Fatal("missing Retry-After")
+	}
+}
+
+func TestBalanceAdjustmentLockOrder(t *testing.T) {
+	clock := time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC)
+	f := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	user := f.register()
+	const date = "2026-11-30"
+	adjust := func(id, key, target string) *httptest.ResponseRecorder {
+		return f.send("POST", user.path()+"/accounts/"+id+"/balance-adjustment", user.token, key,
+			fmt.Sprintf(`{"actualBalance":%q}`, target))
+	}
+	seed := f.account(user, "BANK", "100")
+	f.movement(user, "seed-income", "INCOME", seed, "", "", "10", date)
+	f.check(adjust(seed, "seed-adjustment", "120"), 201, "")
+	account := f.account(user, "OTHER_ASSET", "90")
+	f.movement(user, "account-income", "INCOME", account, "", "", "10", date)
+	previous := adjust(account, "previous", "110")
+	f.check(previous, 201, "")
+
+	var equityID, accountID int64
+	err := f.owner.QueryRow(t.Context(), `
+		SELECT equity.id, a.ledger_account_id
+		FROM amuniva.ledger_accounts equity
+		JOIN amuniva.financial_accounts a ON a.space_id = equity.space_id
+		WHERE a.id = $1 AND equity.system_key = 'BALANCE_ADJUSTMENT'
+	`, account).Scan(&equityID, &accountID)
+	if err != nil || equityID >= accountID {
+		t.Fatalf("expected equity row before financial balance: %d, %d (%v)", equityID, accountID, err)
+	}
+	assertAdjustmentWaitsForEquity(t, f, user, account, equityID, accountID)
+	f.check(f.send("POST", previous.Header().Get("Location")+"/reversal", user.token, "reverse-previous", ""), 201, "")
+
+	const iterations = 100
+	for i := range iterations {
+		// Each pair overlaps in one ledger window. Advance after both requests finish.
+		clock = clock.Add(time.Minute)
+		current := f.send("GET", user.path()+"/accounts/"+account, user.token, "", "")
+		f.check(current, 200, "")
+		base, _, _ := strings.Cut(decodeBudgetFixture[ledger.Account](t, current).Balance, ".")
+		value, err := strconv.Atoi(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prior := adjust(account, fmt.Sprintf("prior-%d", i), strconv.Itoa(value+10))
+		f.check(prior, 201, "")
+		target := value + 30
+		start := make(chan struct{})
+		results := make(chan *httptest.ResponseRecorder, 2)
+		go func() {
+			<-start
+			results <- adjust(account, fmt.Sprintf("adjust-%d", i), strconv.Itoa(target))
+		}()
+		go func() {
+			<-start
+			results <- f.send("POST", prior.Header().Get("Location")+"/reversal", user.token, fmt.Sprintf("reverse-%d", i), "")
+		}()
+		close(start)
+		first, second := <-results, <-results
+		f.check(first, 201, "")
+		f.check(second, 201, "")
+		actual := f.send("GET", user.path()+"/accounts/"+account, user.token, "", "")
+		f.check(actual, 200, "")
+		if got := decodeBudgetFixture[ledger.Account](t, actual).Balance; got != fmt.Sprintf("%d.00", target) &&
+			got != fmt.Sprintf("%d.00", target-10) {
+			t.Fatalf("iteration %d: unexpected final balance %s", i, got)
+		}
+	}
+}
+
+func assertAdjustmentWaitsForEquity(t *testing.T, f budgetFixture, user budgetUser, account string, equityID, accountID int64) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	blocker, err := f.owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blocker.Rollback(context.Background()) }()
+	var blockerPID int32
+	if err := blocker.QueryRow(ctx, `SELECT pg_backend_pid() FROM amuniva.ledger_account_balances
+		WHERE ledger_account_id = $1 FOR UPDATE`, equityID).Scan(&blockerPID); err != nil {
+		t.Fatal(err)
+	}
+	adjuster, err := f.runtime.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int32
+	if err := adjuster.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+		adjuster.Release()
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		defer adjuster.Release()
+		tx, err := adjuster.Begin(ctx)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		_, err = tx.Exec(ctx, `SELECT * FROM amuniva.adjust_financial_account_balance(
+			$1, $2, $3, 13000, DATE '2026-11-30', NULL)`, user.space, user.user, account)
+		done <- err
+	}()
+
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var waiting bool
+		err := blocker.QueryRow(ctx, "SELECT $1::int = ANY(pg_blocking_pids($2))", blockerPID, pid).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("adjustment did not wait on equity: %v", err)
+		case <-ctx.Done():
+			t.Fatal("adjustment never waited on the equity row")
+		case <-tick.C:
+		}
+	}
+
+	// While the adjustment waits on the lower ID, it cannot own the higher balance lock.
+	if _, err := blocker.Exec(ctx, `SELECT 1 FROM amuniva.ledger_account_balances
+		WHERE ledger_account_id = $1 FOR UPDATE NOWAIT`, accountID); err != nil {
+		t.Fatalf("adjustment acquired the financial balance before equity: %v", err)
+	}
+	if err := blocker.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

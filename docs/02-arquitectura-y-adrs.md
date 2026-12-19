@@ -233,7 +233,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | `reminders` | 30/min | `POST .../reminders/{occurrenceId}/dismiss`; `POST .../reminders/{occurrenceId}/snooze` |
 
 - Los grupos se comparten entre módulos mediante un registro por proceso que inyecta `registerRoutes`; así todas las rutas del mismo grupo consumen la misma cuota por usuario. Los límites por IP de identidad siguen protegiendo las rutas anónimas (registro, login, recuperación y verificación) y sus cuotas por sesión; la ruta autenticada de reenvío de verificación conserva su limitador de identidad existente. Todas las rutas autenticadas que declaran 429 en el contrato tienen limitador real, y un test de contrato exige 429 en toda mutación con `sessionCookie`.
-- Las mutaciones de libro mayor cubren cualquier ruta que pueda escribir asientos: alta de movimiento, reversión, creación de cuenta con apertura corrección de saldo inicial y ajuste de saldo. Las mutaciones generales cubren cuentas sin asiento, presupuestos, perfil, metadatos de movimiento, cierre de todas las sesiones y las rutas equivalentes del resto de módulos.
+- Las mutaciones de libro mayor cubren cualquier ruta que pueda escribir asientos: alta de movimiento, reversión, creación de cuenta con apertura, corrección de saldo inicial y ajuste de saldo. Las mutaciones generales cubren cuentas sin asiento, presupuestos, perfil, metadatos de movimiento, cierre de todas las sesiones y las rutas equivalentes del resto de módulos.
 
 ## ADR-039 — Perfil personal y avatar genérico (AMUNI-139)
 
@@ -246,13 +246,13 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 
 ## ADR-040 — Ajuste de saldo (conciliación) (AMUNI-136)
 
-**Estado:** Aprobado 2026-12-19.
+**Estado:** Aprobado 2026-12-18.
 
 - El titular del espacio personal indica el saldo real de una cuenta activa que ya tiene movimientos. ADR-035 sigue rigiendo las cuentas sin movimientos visibles. Una cuenta archivada requiere reactivación y devuelve 409 `ACCOUNT_ARCHIVED`.
 - Para activos, el saldo expresa fondos y un saldo negativo indica sobregiro cuando ADR-016 lo permite. Para tarjetas y otros pasivos, el valor positivo expresa deuda y el negativo expresa crédito a favor. El efectivo exige saldo no negativo.
-- La fachada `adjust_financial_account_balance` bloquea primero la cuenta financiera y después el saldo materializado. Calcula saldo real menos saldo vigente según la clase. Si coincide devuelve 409 `BALANCE_UNCHANGED`. La contrapartida `BALANCE_ADJUSTMENT` es patrimonio interno separado de `OPENING_EQUITY`. Se crea perezosamente al primer ajuste válido por espacio, con el índice único de cuentas de sistema y sin backfill.
-- El tipo visible `ADJUSTMENT` usa el tipo homónimo del libro mayor. El movimiento guarda la magnitud del ajuste y una nota opcional como descripción. Aparece en Actividad, admite reversión auditada y queda fuera de presupuestos y de los totales de ingresos y gastos. La auditoría del alta registra identificadores sin importes ni nota.
-- La reserva idempotente, el asiento, el movimiento y su auditoría confirman juntos. El Down de 00027 se protege ante datos de ajuste y en ese caso se corrige hacia adelante.
+- La fachada `adjust_financial_account_balance` bloquea primero la cuenta financiera con `FOR NO KEY UPDATE`, asegura la contrapartida y bloquea ambos saldos materializados con `FOR UPDATE` en orden ascendente de ID, el mismo orden de contabilización y reversión. Calcula saldo real menos saldo vigente según la clase. Si coincide devuelve 409 `BALANCE_UNCHANGED`. La contrapartida `BALANCE_ADJUSTMENT` es patrimonio interno separado de `OPENING_EQUITY`. Se crea perezosamente al primer ajuste válido por espacio, con el índice único de cuentas de sistema y sin backfill.
+- El tipo visible `ADJUSTMENT` usa el tipo homónimo del libro mayor. El movimiento guarda la magnitud del ajuste y una nota opcional como descripción. La API deriva `adjustment.direction` de la partida inmutable de la cuenta y de su clase. El contraasiento presenta la dirección opuesta. Aparece en Actividad, admite reversión auditada y queda fuera de presupuestos y de los totales de ingresos y gastos. La auditoría del alta registra identificadores sin importes ni nota.
+- La reserva idempotente, el asiento, el movimiento y su auditoría confirman juntos. Omitir la fecha deja un valor distinto en la huella que enviarla explícitamente, incluso si coincide con hoy. El patrón de OpenAPI conserva hasta dos decimales para USD. El Down de 00027 se protege ante datos de ajuste y en ese caso se corrige hacia adelante.
 
 ## Registro ADR
 
@@ -297,7 +297,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 037 | Recordatorios in-app derivados de vencimientos, estado en el vencimiento, snooze acotado y preferencia global | Aprobado 2026-12-18 |
 | 038 | Rate limit en memoria por usuario en todas las mutaciones autenticadas, con grupos `ledger`, `general`, `obligations` y `reminders`, CSRF antes del limitador y relación con los límites por IP | Aprobado 2026-12-18 |
 | 039 | Perfil personal, paleta por nombres y avatar genérico | Aprobado 2026-12-18 |
-| 040 | Ajuste de saldo en cuentas con movimientos (AMUNI-136) | Aprobado 2026-12-19 |
+| 040 | Ajuste de saldo en cuentas con movimientos (AMUNI-136) | Aprobado 2026-12-18 |
 
 ## Herramientas Go (fijadas en DB-01)
 

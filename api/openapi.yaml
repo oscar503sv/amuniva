@@ -1015,7 +1015,7 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/BalanceAdjustmentUnavailable'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -2710,6 +2710,19 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
+    BalanceAdjustmentUnavailable:
+      description: '`TRANSIENT_CONFLICT` si PostgreSQL aborta por un conflicto transitorio de concurrencia, o `AUTH_UNAVAILABLE` si falla la sesión o autorización.'
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
     ServiceUnavailable:
       description: '`AUTH_UNAVAILABLE` si falla la sesión o autorización, o `NOT_READY` si PostgreSQL no responde.'
       headers:
@@ -3613,6 +3626,7 @@ components:
         - reversalOf
         - reversedBy
         - obligationPayment
+        - adjustment
         - createdAt
       properties:
         id:
@@ -3652,6 +3666,15 @@ components:
             - $ref: '#/components/schemas/ObligationPayment'
             - type: 'null'
           description: Vencimiento vinculado cuando el movimiento paga una obligación recurrente del mismo espacio.
+        adjustment:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [direction]
+          description: Efecto sobre el saldo de la cuenta para un ajuste o su reversión. Nulo en otros movimientos.
+          properties:
+            direction:
+              type: string
+              enum: [INCREASE, DECREASE]
         createdAt:
           type: string
           format: date-time
@@ -3722,6 +3745,7 @@ components:
         - INTERNAL_ERROR
         - NOT_READY
         - AUTH_UNAVAILABLE
+        - TRANSIENT_CONFLICT
       description: |
         Catálogo estable de códigos. Estados: 400 `INVALID_REQUEST`,
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
@@ -3729,7 +3753,7 @@ components:
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
         `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
-        `NOT_READY`, `AUTH_UNAVAILABLE`.
+        `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:
       type: object
       additionalProperties: false

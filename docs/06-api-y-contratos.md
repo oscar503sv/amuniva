@@ -177,7 +177,7 @@ Una sesión ausente o inválida devuelve 401 `UNAUTHENTICATED`. Un POST autoriza
 
 El cuerpo JSON de hasta 8 KiB exige `actualBalance` como string decimal firmado, con la escala de la moneda y rango `int64` en unidades menores. En pasivos, positivo expresa deuda y negativo crédito a favor. `effectiveDate` admite una fecha entre 1970-01-01 y hoy en la zona del perfil y aplica hoy cuando se omite. `note` es opcional y sigue la validación de la descripción de movimientos. La diferencia absoluta del movimiento admite hasta 10¹⁴ unidades menores. El efectivo negativo devuelve 422 `INSUFFICIENT_CASH`.
 
-Los conflictos son 409 `ACCOUNT_ARCHIVED`, `BALANCE_ADJUSTMENT_UNAVAILABLE` si faltan movimientos visibles y `BALANCE_UNCHANGED` si no hay diferencia. La misma clave con un comando normalizado equivalente devuelve el 201 original. Si cambia el comando, devuelve 409 `IDEMPOTENCY_KEY_REUSED`. El ajuste aparece en Actividad y usa la ruta de reversión existente.
+Los conflictos son 409 `ACCOUNT_ARCHIVED`, `BALANCE_ADJUSTMENT_UNAVAILABLE` si faltan movimientos visibles y `BALANCE_UNCHANGED` si no hay diferencia. La misma clave con un comando normalizado equivalente devuelve el 201 original. Si cambia el comando, devuelve 409 `IDEMPOTENCY_KEY_REUSED`. El ajuste aparece en Actividad y usa la ruta de reversión existente. El ajuste y su reversión exponen `adjustment.direction` (`INCREASE` o `DECREASE`) respecto al saldo de la cuenta, con signos opuestos. Los conflictos transitorios de PostgreSQL (40P01, 40001 o 55P03) devuelven 503 `TRANSIENT_CONFLICT` con `Retry-After: 1`; el cliente puede repetir la solicitud con la misma clave.
 
 ## Categorías personales
 

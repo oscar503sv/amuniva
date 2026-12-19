@@ -302,6 +302,9 @@ func (h movementHandlers) writeError(w http.ResponseWriter, r *http.Request, err
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
 	case errors.Is(err, idempotency.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "La clave ya se usó con otra solicitud.", nil)
+	case errors.Is(err, transactions.ErrTransientAdjustmentConflict):
+		w.Header().Set("Retry-After", "1")
+		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
 	case errors.Is(err, transactions.ErrAdjustmentAccountArchived):
 		httpx.WriteError(w, http.StatusConflict, "ACCOUNT_ARCHIVED", "Reactiva la cuenta para continuar.", nil)
 	case errors.Is(err, transactions.ErrBalanceUnchanged):

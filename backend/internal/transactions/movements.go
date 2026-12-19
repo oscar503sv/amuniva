@@ -45,7 +45,12 @@ type Movement struct {
 	ReversalOf        *string            `json:"reversalOf"`
 	ReversedBy        *string            `json:"reversedBy"`
 	ObligationPayment *ObligationPayment `json:"obligationPayment"`
+	Adjustment        *Adjustment        `json:"adjustment"`
 	CreatedAt         time.Time          `json:"createdAt"`
+}
+
+type Adjustment struct {
+	Direction string `json:"direction"`
 }
 
 type ObligationPayment struct {
@@ -130,12 +135,16 @@ func movement(row repository.MovementRow) Movement {
 			ObligationName: row.ObligationName.String, DueDate: row.ObligationDueDate.Time.Format(time.DateOnly),
 		}
 	}
+	var adjustment *Adjustment
+	if row.AdjustmentDirection != "" {
+		adjustment = &Adjustment{Direction: row.AdjustmentDirection}
+	}
 	return Movement{
 		ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
 		CounterAccountID: optionalID(row.OtherAccountID), CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
 		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
 		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
-		ReversedBy: optionalID(row.ReversedByPublicID), ObligationPayment: obligationPayment,
+		ReversedBy: optionalID(row.ReversedByPublicID), ObligationPayment: obligationPayment, Adjustment: adjustment,
 		CreatedAt: row.CreatedAt.Time.UTC(),
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"math"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestParseActualBalance(t *testing.T) {
@@ -58,5 +60,18 @@ func TestValidateBalanceAdjustment(t *testing.T) {
 		if _, err := validateAdjustment(account, BalanceAdjustment{ActualBalance: "12", Note: &bad}, 2); !errors.Is(err, ValidationError("note")) {
 			t.Errorf("note %q: %v", bad, err)
 		}
+	}
+}
+
+func TestMapAdjustmentRetryError(t *testing.T) {
+	for _, code := range []string{"40P01", "40001", "55P03"} {
+		err := mapAdjustmentRetryError(&pgconn.PgError{Code: code})
+		if !errors.Is(err, ErrTransientAdjustmentConflict) {
+			t.Errorf("SQLSTATE %s: got %v", code, err)
+		}
+	}
+	unexpected := &pgconn.PgError{Code: "22000"}
+	if err := mapAdjustmentRetryError(unexpected); !errors.Is(err, unexpected) {
+		t.Errorf("unexpected SQLSTATE changed: %v", err)
 	}
 }

@@ -101,10 +101,23 @@ BEGIN
         RAISE EXCEPTION 'El saldo de efectivo no puede quedar negativo' USING ERRCODE = 'AM117';
     END IF;
 
+    INSERT INTO amuniva.ledger_accounts (space_id, currency_code, name, class, system_key)
+    VALUES (p_space_id, account.currency_code, 'Ajustes de saldo', 'EQUITY', 'BALANCE_ADJUSTMENT')
+    ON CONFLICT (space_id, system_key, counterparty_space_id) WHERE system_key IS NOT NULL DO NOTHING;
+    SELECT a.id INTO STRICT equity_id
+    FROM amuniva.ledger_accounts AS a
+    WHERE a.space_id = p_space_id AND a.system_key = 'BALANCE_ADJUSTMENT';
+
+    -- Acquire both balance locks in the same order as posting and reversal.
+    PERFORM b.ledger_account_id
+    FROM amuniva.ledger_account_balances AS b
+    WHERE b.ledger_account_id IN (account.ledger_account_id, equity_id)
+    ORDER BY b.ledger_account_id
+    FOR UPDATE;
+
     SELECT b.* INTO STRICT balance
     FROM amuniva.ledger_account_balances AS b
-    WHERE b.ledger_account_id = account.ledger_account_id
-    FOR UPDATE;
+    WHERE b.ledger_account_id = account.ledger_account_id;
     -- Both totals are nonnegative bigint; their difference fits bigint.
     current_balance := CASE WHEN account.ledger_class = 'LIABILITY'
         THEN balance.credit_total_minor - balance.debit_total_minor
@@ -124,13 +137,6 @@ BEGIN
         debit := 0;
         credit := amount;
     END IF;
-
-    INSERT INTO amuniva.ledger_accounts (space_id, currency_code, name, class, system_key)
-    VALUES (p_space_id, account.currency_code, 'Ajustes de saldo', 'EQUITY', 'BALANCE_ADJUSTMENT')
-    ON CONFLICT (space_id, system_key, counterparty_space_id) WHERE system_key IS NOT NULL DO NOTHING;
-    SELECT a.id INTO STRICT equity_id
-    FROM amuniva.ledger_accounts AS a
-    WHERE a.space_id = p_space_id AND a.system_key = 'BALANCE_ADJUSTMENT';
 
     SELECT e.id INTO STRICT entry_id FROM amuniva.post_journal_entry(
         p_space_id, account.currency_code, 'ADJUSTMENT', p_effective_date, p_actor_user_id,
