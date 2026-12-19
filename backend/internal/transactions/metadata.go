@@ -32,6 +32,10 @@ func (s *Movements) Update(ctx context.Context, space spaces.AuthorizedSpace, id
 	if _, err := space.LockPersonalOwner(ctx, tx); err != nil {
 		return Movement{}, err
 	}
+	today, err := s.todayFor(ctx, tx, space)
+	if err != nil {
+		return Movement{}, err
+	}
 	row, err := getMovement(ctx, tx, space, id)
 	if err != nil {
 		return Movement{}, err
@@ -68,7 +72,7 @@ func (s *Movements) Update(ctx context.Context, space spaces.AuthorizedSpace, id
 	categoryChanged := patch.SetCategory && category != row.CategoryID
 	descriptionChanged := description.Valid && description != row.Description
 	if !categoryChanged && !descriptionChanged {
-		return movement(row), nil
+		return movement(row, today), nil
 	}
 	if err := repository.UpdateMetadata(ctx, tx, space, id, categoryChanged, category, description); err != nil {
 		return Movement{}, err
@@ -93,7 +97,7 @@ func (s *Movements) Update(ctx context.Context, space spaces.AuthorizedSpace, id
 	if err := tx.Commit(ctx); err != nil {
 		return Movement{}, err
 	}
-	return movement(row), nil
+	return movement(row, today), nil
 }
 
 func validateMetadata(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, kind string, patch MovementPatch) (pgtype.Int8, pgtype.Text, error) {

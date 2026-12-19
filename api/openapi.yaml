@@ -1131,6 +1131,128 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/accounts/{accountId}/installment-purchases:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [Movimientos]
+      operationId: listInstallmentPurchases
+      summary: Listar compras a cuotas de una tarjeta
+      description: |
+        Solo cuentas `CREDIT_CARD` del espacio personal. Una cuenta ajena,
+        inexistente o de otro tipo devuelve 404 `NOT_FOUND`. Ordena por fecha
+        efectiva descendente y luego por inserción descendente; excluye compras
+        revertidas. El cursor es opaco, versionado, base64url sin relleno y de
+        hasta 128 caracteres; los importes derivados usan como hoy la fecha
+        civil del perfil.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: Cursor opaco de la página anterior.
+          schema:
+            type: string
+            maxLength: 128
+            pattern: '^[A-Za-z0-9_-]+$'
+        - name: pageSize
+          in: query
+          required: false
+          description: Tamaño de página (1 a 100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Página de compras a cuotas.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstallmentPurchaseList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Movimientos]
+      operationId: createInstallmentPurchase
+      summary: Registrar una compra a cuotas en tarjeta
+      description: |
+        Registra un `EXPENSE` por el importe total en una cuenta `CREDIT_CARD`
+        activa y su plan de cuotas inmutable en la misma transacción, con
+        idempotencia. `firstInstallmentDate` usa por defecto la próxima fecha
+        de pago de la tarjeta o el mismo día del mes siguiente; `installment`
+        usa por defecto la cuota sugerida (resto en la última con tasa cero o
+        fórmula francesa informativa con tasa). La fecha efectiva no puede ser
+        futura. Requiere control de origen y `Idempotency-Key`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan claves desconocidas, duplicadas o valores `null`.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInstallmentPurchaseRequest'
+      responses:
+        '201':
+          description: Compra a cuotas registrada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Location:
+              $ref: '#/components/headers/Location'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/spaces/{spaceId}/accounts/{accountId}/loan:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -4093,6 +4215,7 @@ components:
         - balance
         - openingBalanceEditable
         - creditCard
+        - installments
         - createdAt
       properties:
         id:
@@ -4124,9 +4247,32 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CreditCard'
             - type: 'null'
+        installments:
+          oneOf:
+            - $ref: '#/components/schemas/InstallmentSummary'
+            - type: 'null'
+          description: Resumen derivado de compras a cuotas para tarjetas de crédito; nulo en otros tipos.
         createdAt:
           type: string
           format: date-time
+    InstallmentSummary:
+      type: object
+      additionalProperties: false
+      required: [monthlyDue, activePlans, pendingAmount, pendingInstallments]
+      properties:
+        monthlyDue:
+          $ref: '#/components/schemas/Money'
+          description: Suma de cuotas de planes activos que vencen en el mes en curso.
+        activePlans:
+          type: integer
+          minimum: 0
+          description: Planes con cuotas pendientes; excluye compras revertidas.
+        pendingAmount:
+          $ref: '#/components/schemas/Money'
+          description: Importe pendiente derivado de los planes activos.
+        pendingInstallments:
+          type: integer
+          minimum: 0
     AccountList:
       type: object
       additionalProperties: false
@@ -4680,6 +4826,142 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
+    InstallmentPlan:
+      type: object
+      additionalProperties: false
+      required: [installments, installment, firstInstallmentDate, paidInstallments, annualRate]
+      properties:
+        installments:
+          type: integer
+          minimum: 2
+          maximum: 60
+        installment:
+          $ref: '#/components/schemas/Money'
+        firstInstallmentDate:
+          $ref: '#/components/schemas/DateOnly'
+        paidInstallments:
+          type: integer
+          minimum: 0
+          maximum: 60
+        annualRate:
+          oneOf:
+            - $ref: '#/components/schemas/LoanRate'
+            - type: 'null'
+    CreateInstallmentPurchaseRequest:
+      type: object
+      additionalProperties: false
+      required: [amount, installments]
+      properties:
+        amount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        installments:
+          type: integer
+          minimum: 2
+          maximum: 60
+        firstInstallmentDate:
+          $ref: '#/components/schemas/DateOnly'
+          description: Si se omite usa la próxima fecha de pago de la tarjeta o el mismo día del mes siguiente.
+        annualRate:
+          $ref: '#/components/schemas/LoanRate'
+          description: Tasa anual porcentual; omitir o cero significa tasa cero.
+        installment:
+          $ref: '#/components/schemas/MoneyInputPositive'
+          description: Cuota fija; si se omite usa la sugerida (piso con tasa cero o francesa informativa con tasa).
+        categoryId:
+          $ref: '#/components/schemas/Uuid'
+        effectiveDate:
+          $ref: '#/components/schemas/DateOnly'
+          description: Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite usa hoy.
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode.
+    InstallmentPurchase:
+      type: object
+      additionalProperties: false
+      required:
+        - transactionId
+        - accountId
+        - amount
+        - currency
+        - effectiveDate
+        - categoryId
+        - description
+        - installments
+        - installment
+        - firstInstallmentDate
+        - annualRate
+        - paidInstallments
+        - pendingInstallments
+        - pendingAmount
+        - nextInstallmentDate
+        - nextInstallmentAmount
+        - createdAt
+      properties:
+        transactionId:
+          $ref: '#/components/schemas/Uuid'
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        amount:
+          $ref: '#/components/schemas/Money'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        effectiveDate:
+          $ref: '#/components/schemas/DateOnly'
+        categoryId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        description:
+          type: [string, 'null']
+        installments:
+          type: integer
+          minimum: 2
+          maximum: 60
+        installment:
+          $ref: '#/components/schemas/Money'
+        firstInstallmentDate:
+          $ref: '#/components/schemas/DateOnly'
+        annualRate:
+          oneOf:
+            - $ref: '#/components/schemas/LoanRate'
+            - type: 'null'
+        paidInstallments:
+          type: integer
+          minimum: 0
+          maximum: 60
+        pendingInstallments:
+          type: integer
+          minimum: 0
+          maximum: 60
+        pendingAmount:
+          $ref: '#/components/schemas/Money'
+        nextInstallmentDate:
+          oneOf:
+            - $ref: '#/components/schemas/DateOnly'
+            - type: 'null'
+        nextInstallmentAmount:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+    InstallmentPurchaseList:
+      type: object
+      additionalProperties: false
+      required: [installmentPurchases, nextCursor]
+      properties:
+        installmentPurchases:
+          type: array
+          items:
+            $ref: '#/components/schemas/InstallmentPurchase'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 128
+          pattern: '^[A-Za-z0-9_-]+$'
     Movement:
       type: object
       additionalProperties: false
@@ -4699,6 +4981,7 @@ components:
         - adjustment
         - loanPayment
         - receivableCollection
+        - installmentPlan
         - createdAt
       properties:
         id:
@@ -4757,6 +5040,11 @@ components:
             - $ref: '#/components/schemas/ReceivableCollection'
             - type: 'null'
           description: Desglose de capital e interés de un cobro de cuenta por cobrar o de su reversión.
+        installmentPlan:
+          oneOf:
+            - $ref: '#/components/schemas/InstallmentPlan'
+            - type: 'null'
+          description: Plan de la compra a cuotas; nulo en movimientos sin plan.
         createdAt:
           type: string
           format: date-time

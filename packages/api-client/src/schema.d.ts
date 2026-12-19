@@ -575,6 +575,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/accounts/{accountId}/installment-purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Listar compras a cuotas de una tarjeta
+         * @description Solo cuentas `CREDIT_CARD` del espacio personal. Una cuenta ajena,
+         *     inexistente o de otro tipo devuelve 404 `NOT_FOUND`. Ordena por fecha
+         *     efectiva descendente y luego por inserción descendente; excluye compras
+         *     revertidas. El cursor es opaco, versionado, base64url sin relleno y de
+         *     hasta 128 caracteres; los importes derivados usan como hoy la fecha
+         *     civil del perfil.
+         */
+        get: operations["listInstallmentPurchases"];
+        put?: never;
+        /**
+         * Registrar una compra a cuotas en tarjeta
+         * @description Registra un `EXPENSE` por el importe total en una cuenta `CREDIT_CARD`
+         *     activa y su plan de cuotas inmutable en la misma transacción, con
+         *     idempotencia. `firstInstallmentDate` usa por defecto la próxima fecha
+         *     de pago de la tarjeta o el mismo día del mes siguiente; `installment`
+         *     usa por defecto la cuota sugerida (resto en la última con tasa cero o
+         *     fórmula francesa informativa con tasa). La fecha efectiva no puede ser
+         *     futura. Requiere control de origen y `Idempotency-Key`.
+         */
+        post: operations["createInstallmentPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/accounts/{accountId}/loan": {
         parameters: {
             query?: never;
@@ -1676,8 +1716,19 @@ export interface components {
             /** @description La cuenta está activa y no tiene movimientos visibles. En ese caso, balance es el saldo inicial vigente. */
             openingBalanceEditable: boolean;
             creditCard: components["schemas"]["CreditCard"] | null;
+            /** @description Resumen derivado de compras a cuotas para tarjetas de crédito; nulo en otros tipos. */
+            installments: components["schemas"]["InstallmentSummary"] | null;
             /** Format: date-time */
             createdAt: string;
+        };
+        InstallmentSummary: {
+            /** @description Suma de cuotas de planes activos que vencen en el mes en curso. */
+            monthlyDue: components["schemas"]["Money"];
+            /** @description Planes con cuotas pendientes; excluye compras revertidas. */
+            activePlans: number;
+            /** @description Importe pendiente derivado de los planes activos. */
+            pendingAmount: components["schemas"]["Money"];
+            pendingInstallments: number;
         };
         AccountList: {
             accounts: components["schemas"]["Account"][];
@@ -1915,6 +1966,52 @@ export interface components {
             interest: components["schemas"]["Money"];
             categoryId: components["schemas"]["Uuid"] | null;
         };
+        InstallmentPlan: {
+            installments: number;
+            installment: components["schemas"]["Money"];
+            firstInstallmentDate: components["schemas"]["DateOnly"];
+            paidInstallments: number;
+            annualRate: components["schemas"]["LoanRate"] | null;
+        };
+        CreateInstallmentPurchaseRequest: {
+            amount: components["schemas"]["MoneyInputPositive"];
+            installments: number;
+            /** @description Si se omite usa la próxima fecha de pago de la tarjeta o el mismo día del mes siguiente. */
+            firstInstallmentDate?: components["schemas"]["DateOnly"];
+            /** @description Tasa anual porcentual; omitir o cero significa tasa cero. */
+            annualRate?: components["schemas"]["LoanRate"];
+            /** @description Cuota fija; si se omite usa la sugerida (piso con tasa cero o francesa informativa con tasa). */
+            installment?: components["schemas"]["MoneyInputPositive"];
+            categoryId?: components["schemas"]["Uuid"];
+            /** @description Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite usa hoy. */
+            effectiveDate?: components["schemas"]["DateOnly"];
+            /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. */
+            description?: string;
+        };
+        InstallmentPurchase: {
+            transactionId: components["schemas"]["Uuid"];
+            accountId: components["schemas"]["Uuid"];
+            amount: components["schemas"]["Money"];
+            currency: string;
+            effectiveDate: components["schemas"]["DateOnly"];
+            categoryId: components["schemas"]["Uuid"] | null;
+            description: string | null;
+            installments: number;
+            installment: components["schemas"]["Money"];
+            firstInstallmentDate: components["schemas"]["DateOnly"];
+            annualRate: components["schemas"]["LoanRate"] | null;
+            paidInstallments: number;
+            pendingInstallments: number;
+            pendingAmount: components["schemas"]["Money"];
+            nextInstallmentDate: components["schemas"]["DateOnly"] | null;
+            nextInstallmentAmount: components["schemas"]["Money"] | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        InstallmentPurchaseList: {
+            installmentPurchases: components["schemas"]["InstallmentPurchase"][];
+            nextCursor: string | null;
+        };
         Movement: {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
@@ -1939,6 +2036,8 @@ export interface components {
             loanPayment: components["schemas"]["LoanPayment"] | null;
             /** @description Desglose de capital e interés de un cobro de cuenta por cobrar o de su reversión. */
             receivableCollection: components["schemas"]["ReceivableCollection"] | null;
+            /** @description Plan de la compra a cuotas; nulo en movimientos sin plan. */
+            installmentPlan: components["schemas"]["InstallmentPlan"] | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -3394,6 +3493,117 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listInstallmentPurchases: {
+        parameters: {
+            query?: {
+                /** @description Cursor opaco de la página anterior. */
+                cursor?: string;
+                /** @description Tamaño de página (1 a 100). */
+                pageSize?: number;
+            };
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de compras a cuotas. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentPurchaseList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createInstallmentPurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description UUID canónico en minúsculas de la cuenta financiera. */
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. Se rechazan claves desconocidas, duplicadas o valores `null`. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInstallmentPurchaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Compra a cuotas registrada. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    Location: components["headers"]["Location"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Movement"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
         };
     };
     getLoan: {

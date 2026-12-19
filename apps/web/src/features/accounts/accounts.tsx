@@ -15,6 +15,7 @@ import { History } from "../activity/activity";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
 import { CreditCardVisual } from "./credit-card-visual";
+import { CardInstallmentsPanel } from "./card-installments";
 import { LoanPanel } from "../loans/LoanPanel";
 import { isLoanAccountType } from "../loans/form";
 import { ReceivablePanel } from "../receivables/ReceivablePanel";
@@ -403,6 +404,9 @@ function AccountDetail({
               </Button>
             </div>
           </div>
+          {card && (
+            <CardInstallmentsPanel account={account} spaceId={spaceId} />
+          )}
         </Card>
         <Card>
           <h2>{t.activity}</h2>

@@ -1,0 +1,131 @@
+.card-installments {
+  display: grid;
+  gap: var(--space-md);
+  min-inline-size: 0;
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--color-divider);
+}
+
+.card-installments__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.card-installments__header h3 {
+  margin: 0;
+  font-size: var(--font-subtitle);
+}
+
+.card-installments__monthly {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  text-align: end;
+}
+
+.card-installments__monthly span,
+.card-installments__identity small,
+.card-installments__progress-label,
+.card-installments__next {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.card-installments__monthly strong {
+  font-size: var(--font-subtitle);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-installments__list {
+  margin: 0;
+}
+
+.card-installments__item {
+  display: grid;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+  border-block-end: 1px solid var(--color-divider);
+}
+
+.card-installments__item:last-child {
+  border-block-end: 0;
+}
+
+.card-installments__item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.card-installments__identity {
+  display: grid;
+  gap: var(--space-xs);
+  min-inline-size: 0;
+}
+
+.card-installments__identity strong,
+.card-installments__item-head > strong {
+  overflow-wrap: anywhere;
+}
+
+.card-installments__progress {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.card-installments__progress-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-installments progress {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 0.5rem;
+  border: 0 solid;
+  border-radius: var(--radius-pill);
+  overflow: clip;
+  background: var(--color-ivory);
+  color: var(--color-green);
+}
+
+.card-installments progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.card-installments progress::-webkit-progress-value {
+  background: var(--color-green);
+  border-radius: var(--radius-pill);
+}
+
+.card-installments progress::-moz-progress-bar {
+  background: var(--color-green);
+  border-radius: var(--radius-pill);
+}
+
+.card-installments__next {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.card-installments__next svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+}
+
+@media (forced-colors: active) {
+  .card-installments progress {
+    appearance: auto;
+  }
+}

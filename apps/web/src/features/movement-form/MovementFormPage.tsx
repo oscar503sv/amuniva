@@ -25,19 +25,32 @@ import { usePersonalSpace } from "../../lib/queries/spaces";
 import { isLoanAccountType } from "../loans/form";
 import { isReceivableAccountType } from "../receivables/form";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { moneyStringToMinor, parseAmountToMinor } from "./amount";
-import { createMovement } from "./api";
+import {
+  formatMinorToDecimal,
+  moneyStringToMinor,
+  parseAmountToMinor,
+} from "./amount";
+import { createInstallmentPurchase, createMovement } from "./api";
 import { todayInTimeZone, validateEffectiveDate } from "./date";
+import {
+  buildInstallmentPreview,
+  nextCardInstallmentDate,
+  normalizeRateE4,
+  parseInstallmentCount,
+  parseRateE4,
+} from "./installment";
 import {
   buildMovementPayload,
   isMovementType,
   MOVEMENT_TYPES,
 } from "./payload";
 import type {
+  CreateInstallmentPurchaseRequest,
   CreateMovementRequest,
   MovementType,
   MovementValues,
 } from "./payload";
+import { formatCivilDate, isCivilDate } from "../obligations/dates";
 import "./movement-form.css";
 
 type Account = ApiSchemas["Account"];
@@ -52,9 +65,22 @@ type FieldName =
   | "effectiveDate"
   | "description";
 
-type FieldErrors = Partial<Record<FieldName, Message>>;
+type InstallmentFieldName =
+  "installments" | "firstInstallmentDate" | "annualRate" | "installment";
 
-const FIELD_ORDER: readonly FieldName[] = [
+type AnyFieldName = FieldName | InstallmentFieldName;
+
+type FieldErrors = Partial<Record<AnyFieldName, Message>>;
+
+type Submission =
+  | { kind: "movement"; payload: CreateMovementRequest }
+  | {
+      kind: "installment";
+      cardId: string;
+      payload: CreateInstallmentPurchaseRequest;
+    };
+
+const FIELD_ORDER: readonly AnyFieldName[] = [
   "type",
   "accountId",
   "counterAccountId",
@@ -62,6 +88,10 @@ const FIELD_ORDER: readonly FieldName[] = [
   "amount",
   "effectiveDate",
   "description",
+  "installments",
+  "firstInstallmentDate",
+  "annualRate",
+  "installment",
 ];
 
 // Mirrors validateCreate in backend/internal/transactions/movements.go: the
@@ -88,7 +118,7 @@ const ACCOUNT_TYPE_MESSAGES: Record<Account["type"], Message> = {
   RECEIVABLE: "accountTypeReceivable",
 };
 
-const SERVER_FIELD_MESSAGES: Record<FieldName, Message> = {
+const SERVER_FIELD_MESSAGES: Record<AnyFieldName, Message> = {
   type: "invalidType",
   accountId: "invalidAccount",
   counterAccountId: "invalidDestination",
@@ -96,9 +126,13 @@ const SERVER_FIELD_MESSAGES: Record<FieldName, Message> = {
   amount: "amountInvalid",
   effectiveDate: "dateInvalid",
   description: "descriptionInvalid",
+  installments: "installmentsInvalid",
+  firstInstallmentDate: "installmentsFirstDateInvalid",
+  annualRate: "installmentsAnnualRateInvalid",
+  installment: "installmentsInstallmentInvalid",
 };
 
-function isFieldName(value: string): value is FieldName {
+function isFieldName(value: string): value is AnyFieldName {
   return (FIELD_ORDER as readonly string[]).includes(value);
 }
 
@@ -332,11 +366,17 @@ function MovementFormContent({
   const [retryable, setRetryable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<"form" | "success">("form");
+  const [installmentsEnabled, setInstallmentsEnabled] = useState(false);
+  const [installmentCount, setInstallmentCount] = useState("3");
+  const [firstInstallmentDate, setFirstInstallmentDate] = useState("");
+  const [annualRate, setAnnualRate] = useState("");
+  const [installmentAmount, setInstallmentAmount] = useState("");
+  const [installmentTouched, setInstallmentTouched] = useState(false);
 
   const inFlight = useRef(false);
   const idempotencyKey = useRef<string | null>(null);
   const focusAmountOnReset = useRef(false);
-  const pendingFocus = useRef<FieldName | null>(null);
+  const pendingFocus = useRef<AnyFieldName | null>(null);
 
   const formRef = useRef<HTMLFormElement>(null);
   const accountRef = useRef<HTMLSelectElement>(null);
@@ -345,15 +385,27 @@ function MovementFormContent({
   const amountRef = useRef<HTMLInputElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const installmentsRef = useRef<HTMLInputElement>(null);
+  const firstInstallmentDateRef = useRef<HTMLInputElement>(null);
+  const annualRateRef = useRef<HTMLInputElement>(null);
+  const installmentAmountRef = useRef<HTMLInputElement>(null);
 
   const mutation = useMutation({
     mutationFn: ({
-      payload,
+      submission,
       key,
     }: {
-      payload: CreateMovementRequest;
+      submission: Submission;
       key: string;
-    }) => createMovement(space.id, payload, key),
+    }) =>
+      submission.kind === "installment"
+        ? createInstallmentPurchase(
+            space.id,
+            submission.cardId,
+            submission.payload,
+            key,
+          )
+        : createMovement(space.id, submission.payload, key),
   });
 
   const today = todayInTimeZone(profile.timeZone);
@@ -410,7 +462,58 @@ function MovementFormContent({
       )
     : undefined;
 
-  const focusField = useCallback((field: FieldName) => {
+  const installmentEligible =
+    values.type === "EXPENSE" && sourceAccount?.type === "CREDIT_CARD";
+  const installmentRate = parseRateE4(annualRate);
+  const installmentCountValue = parseInstallmentCount(installmentCount.trim());
+  const previewFirstDate =
+    firstInstallmentDate.trim() !== "" &&
+    isCivilDate(firstInstallmentDate.trim())
+      ? firstInstallmentDate.trim()
+      : nextCardInstallmentDate(
+          today,
+          sourceAccount?.creditCard?.paymentDueDay ?? null,
+        );
+  const suggestedMinor =
+    parsedAmount.ok && installmentRate.ok && installmentCountValue !== undefined
+      ? buildInstallmentPreview({
+          totalMinor: parsedAmount.minor,
+          count: installmentCountValue,
+          rateE4: installmentRate.value,
+          installmentMinor: null,
+          firstDate: previewFirstDate,
+        })?.installment
+      : undefined;
+  const displayedInstallment = installmentTouched
+    ? installmentAmount
+    : suggestedMinor !== undefined
+      ? formatMinorToDecimal(suggestedMinor)
+      : "";
+  const parsedInstallmentInput = parseAmountToMinor(
+    displayedInstallment.trim(),
+  );
+  const installmentPreview =
+    installmentsEnabled &&
+    installmentEligible &&
+    parsedAmount.ok &&
+    installmentRate.ok &&
+    installmentCountValue !== undefined &&
+    (firstInstallmentDate.trim() === "" ||
+      isCivilDate(firstInstallmentDate.trim())) &&
+    isCivilDate(previewFirstDate)
+      ? buildInstallmentPreview({
+          totalMinor: parsedAmount.minor,
+          count: installmentCountValue,
+          rateE4: installmentRate.value,
+          installmentMinor:
+            displayedInstallment.trim() !== "" && parsedInstallmentInput.ok
+              ? parsedInstallmentInput.minor
+              : null,
+          firstDate: previewFirstDate,
+        })
+      : undefined;
+
+  const focusField = useCallback((field: AnyFieldName) => {
     switch (field) {
       case "type":
         formRef.current
@@ -436,6 +539,18 @@ function MovementFormContent({
         return;
       case "description":
         descriptionRef.current?.focus();
+        return;
+      case "installments":
+        installmentsRef.current?.focus();
+        return;
+      case "firstInstallmentDate":
+        firstInstallmentDateRef.current?.focus();
+        return;
+      case "annualRate":
+        annualRateRef.current?.focus();
+        return;
+      case "installment":
+        installmentAmountRef.current?.focus();
         return;
     }
   }, []);
@@ -486,10 +601,78 @@ function MovementFormContent({
       }
       return next;
     });
+    if (field === "accountId") {
+      const nextAccount = activeAccounts.find(
+        (account) => account.id === value,
+      );
+      if (nextAccount?.type !== "CREDIT_CARD") {
+        setInstallmentsEnabled(false);
+        setInstallmentTouched(false);
+      }
+    }
     setErrors((previous) => {
       const next = { ...previous };
       delete next[field];
-      if (field === "accountId") delete next.counterAccountId;
+      if (field === "accountId") {
+        delete next.counterAccountId;
+        if (
+          activeAccounts.find((account) => account.id === value)?.type !==
+          "CREDIT_CARD"
+        ) {
+          delete next.installments;
+          delete next.firstInstallmentDate;
+          delete next.annualRate;
+          delete next.installment;
+        }
+      }
+      return next;
+    });
+    setFormError(undefined);
+    setRetryable(false);
+  }
+
+  function clearInstallmentErrors() {
+    setErrors((previous) => {
+      const next = { ...previous };
+      delete next.installments;
+      delete next.firstInstallmentDate;
+      delete next.annualRate;
+      delete next.installment;
+      return next;
+    });
+  }
+
+  function toggleInstallments(enabled: boolean) {
+    if (inFlight.current) return;
+    releaseKeyOnChange();
+    setInstallmentsEnabled(enabled);
+    if (!enabled) setInstallmentTouched(false);
+    clearInstallmentErrors();
+    setFormError(undefined);
+    setRetryable(false);
+  }
+
+  function updateInstallmentField(field: InstallmentFieldName, value: string) {
+    if (inFlight.current) return;
+    releaseKeyOnChange();
+    switch (field) {
+      case "installments":
+        setInstallmentCount(value);
+        break;
+      case "firstInstallmentDate":
+        setFirstInstallmentDate(value);
+        break;
+      case "annualRate":
+        setAnnualRate(value);
+        break;
+      case "installment":
+        setInstallmentTouched(true);
+        setInstallmentAmount(value);
+        break;
+    }
+    setErrors((previous) => {
+      const next = { ...previous };
+      delete next[field];
       return next;
     });
     setFormError(undefined);
@@ -499,6 +682,11 @@ function MovementFormContent({
   function changeType(nextType: MovementType) {
     if (inFlight.current) return;
     releaseKeyOnChange();
+    if (nextType !== "EXPENSE") {
+      setInstallmentsEnabled(false);
+      setInstallmentTouched(false);
+      clearInstallmentErrors();
+    }
     setValues((previous) => {
       const accountStillAllowed = activeAccounts.some(
         (account) =>
@@ -518,8 +706,7 @@ function MovementFormContent({
   }
 
   function validate():
-    | { ok: true; payload: CreateMovementRequest }
-    | { ok: false; errors: FieldErrors } {
+    { ok: true; submission: Submission } | { ok: false; errors: FieldErrors } {
     const next: FieldErrors = {};
 
     if (!values.accountId) {
@@ -578,13 +765,93 @@ function MovementFormContent({
       next.description = "descriptionInvalid";
     }
 
+    let installmentPayload: CreateInstallmentPurchaseRequest | undefined;
+    if (installmentsEnabled && installmentEligible) {
+      const firstDateTrimmed = firstInstallmentDate.trim();
+      if (installmentCountValue === undefined) {
+        next.installments = "installmentsInvalid";
+      }
+      if (!installmentRate.ok) {
+        next.annualRate = "installmentsAnnualRateInvalid";
+      }
+      if (firstDateTrimmed !== "" && !isCivilDate(firstDateTrimmed)) {
+        next.firstInstallmentDate = "installmentsFirstDateInvalid";
+      }
+      const installmentRaw = displayedInstallment.trim();
+      const parsedInstallment = parseAmountToMinor(installmentRaw);
+      if (installmentRaw !== "" && !parsedInstallment.ok) {
+        next.installment = "installmentsInstallmentInvalid";
+      }
+      const installmentFieldsValid =
+        !next.installments &&
+        !next.annualRate &&
+        !next.firstInstallmentDate &&
+        !next.installment;
+      if (
+        parsed.ok &&
+        installmentRate.ok &&
+        installmentCountValue !== undefined &&
+        installmentFieldsValid
+      ) {
+        const preview = buildInstallmentPreview({
+          totalMinor: parsed.minor,
+          count: installmentCountValue,
+          rateE4: installmentRate.value,
+          installmentMinor:
+            installmentRaw !== "" && parsedInstallment.ok
+              ? parsedInstallment.minor
+              : null,
+          firstDate:
+            firstDateTrimmed !== ""
+              ? firstDateTrimmed
+              : nextCardInstallmentDate(
+                  today,
+                  sourceAccount?.creditCard?.paymentDueDay ?? null,
+                ),
+        });
+        if (!preview) {
+          next.installment = "installmentsPlanInvalid";
+        } else {
+          installmentPayload = {
+            amount: parsed.canonical,
+            installments: installmentCountValue,
+            effectiveDate: values.effectiveDate,
+            ...(firstDateTrimmed !== ""
+              ? { firstInstallmentDate: firstDateTrimmed }
+              : {}),
+            ...(installmentRate.value !== null
+              ? { annualRate: normalizeRateE4(installmentRate.value) }
+              : {}),
+            ...(installmentRaw !== ""
+              ? { installment: formatMinorToDecimal(preview.installment) }
+              : {}),
+            ...(values.categoryId ? { categoryId: values.categoryId } : {}),
+            ...(description !== "" ? { description } : {}),
+          };
+        }
+      }
+    }
+
     if (Object.keys(next).length > 0 || !parsed.ok) {
       return { ok: false, errors: next };
     }
 
+    if (installmentPayload) {
+      return {
+        ok: true,
+        submission: {
+          kind: "installment",
+          cardId: values.accountId,
+          payload: installmentPayload,
+        },
+      };
+    }
     return {
       ok: true,
-      payload: buildMovementPayload(values, parsed.canonical),
+      submission: {
+        kind: "movement",
+        payload: buildMovementPayload(values, parsed.canonical),
+      },
     };
   }
 
@@ -681,7 +948,7 @@ function MovementFormContent({
     idempotencyKey.current = key;
 
     try {
-      await mutation.mutateAsync({ payload: result.payload, key });
+      await mutation.mutateAsync({ submission: result.submission, key });
       idempotencyKey.current = null;
       setStatus("success");
       void queryClient.invalidateQueries({
@@ -697,6 +964,7 @@ function MovementFormContent({
 
   function recordAnother() {
     idempotencyKey.current = null;
+    resetInstallmentState();
     setValues((previous) => ({
       ...previous,
       amount: "",
@@ -710,6 +978,15 @@ function MovementFormContent({
     setRetryable(false);
     focusAmountOnReset.current = true;
     setStatus("form");
+  }
+
+  function resetInstallmentState() {
+    setInstallmentsEnabled(false);
+    setInstallmentCount("3");
+    setFirstInstallmentDate("");
+    setAnnualRate("");
+    setInstallmentAmount("");
+    setInstallmentTouched(false);
   }
 
   if (status === "success") {
@@ -735,6 +1012,10 @@ function MovementFormContent({
   const amountFieldId = `${baseId}-amount`;
   const dateFieldId = `${baseId}-date`;
   const descriptionFieldId = `${baseId}-description`;
+  const installmentsFieldId = `${baseId}-installments`;
+  const firstInstallmentDateFieldId = `${baseId}-first-installment-date`;
+  const annualRateFieldId = `${baseId}-annual-rate`;
+  const installmentAmountFieldId = `${baseId}-installment-amount`;
 
   return (
     <Card className="movement-card">
@@ -973,6 +1254,208 @@ function MovementFormContent({
               />
             )}
           </FieldFrame>
+
+          {installmentEligible && (
+            <div className="movement-installments">
+              <label className="movement-installments__toggle">
+                <input
+                  id={`${baseId}-installments-enabled`}
+                  type="checkbox"
+                  name="installmentsEnabled"
+                  checked={installmentsEnabled}
+                  onChange={(event) => toggleInstallments(event.target.checked)}
+                />
+                <span>{t.installmentsToggle}</span>
+              </label>
+              {installmentsEnabled && (
+                <fieldset className="movement-installments__fields">
+                  <legend>{t.installmentsSection}</legend>
+                  <div className="movement-installments__grid">
+                    <FieldFrame
+                      id={installmentsFieldId}
+                      label={t.installmentsCount}
+                      hint={t.installmentsCountHint}
+                      error={
+                        errors.installments ? t[errors.installments] : undefined
+                      }
+                    >
+                      {({ describedBy, invalid }) => (
+                        <input
+                          id={installmentsFieldId}
+                          ref={installmentsRef}
+                          name="installments"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="off"
+                          value={installmentCount}
+                          aria-invalid={invalid || undefined}
+                          aria-describedby={describedBy}
+                          onChange={(event) =>
+                            updateInstallmentField(
+                              "installments",
+                              event.target.value,
+                            )
+                          }
+                        />
+                      )}
+                    </FieldFrame>
+                    <FieldFrame
+                      id={firstInstallmentDateFieldId}
+                      label={t.installmentsFirstDate}
+                      hint={t.installmentsFirstDateHint}
+                      error={
+                        errors.firstInstallmentDate
+                          ? t[errors.firstInstallmentDate]
+                          : undefined
+                      }
+                    >
+                      {({ describedBy, invalid }) => (
+                        <DateInput
+                          id={firstInstallmentDateFieldId}
+                          ref={firstInstallmentDateRef}
+                          name="firstInstallmentDate"
+                          min="1900-01-01"
+                          value={firstInstallmentDate}
+                          aria-invalid={invalid || undefined}
+                          aria-describedby={describedBy}
+                          onChange={(event) =>
+                            updateInstallmentField(
+                              "firstInstallmentDate",
+                              event.target.value,
+                            )
+                          }
+                        />
+                      )}
+                    </FieldFrame>
+                    <FieldFrame
+                      id={annualRateFieldId}
+                      label={t.installmentsAnnualRate}
+                      hint={t.installmentsAnnualRateHint}
+                      error={
+                        errors.annualRate ? t[errors.annualRate] : undefined
+                      }
+                    >
+                      {({ describedBy, invalid }) => (
+                        <input
+                          id={annualRateFieldId}
+                          ref={annualRateRef}
+                          name="annualRate"
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={annualRate}
+                          aria-invalid={invalid || undefined}
+                          aria-describedby={describedBy}
+                          onChange={(event) =>
+                            updateInstallmentField(
+                              "annualRate",
+                              event.target.value,
+                            )
+                          }
+                        />
+                      )}
+                    </FieldFrame>
+                    <FieldFrame
+                      id={installmentAmountFieldId}
+                      label={t.installmentsInstallment}
+                      hint={t.installmentsInstallmentHint}
+                      error={
+                        errors.installment ? t[errors.installment] : undefined
+                      }
+                    >
+                      {({ describedBy, invalid }) => (
+                        <input
+                          id={installmentAmountFieldId}
+                          ref={installmentAmountRef}
+                          name="installment"
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={displayedInstallment}
+                          aria-invalid={invalid || undefined}
+                          aria-describedby={describedBy}
+                          onChange={(event) =>
+                            updateInstallmentField(
+                              "installment",
+                              event.target.value,
+                            )
+                          }
+                        />
+                      )}
+                    </FieldFrame>
+                  </div>
+                  {suggestedMinor !== undefined && (
+                    <p
+                      className="movement-installments__suggested"
+                      aria-live="polite"
+                    >
+                      {t.installmentsSuggested}:{" "}
+                      {renderMoney(
+                        suggestedMinor.toString(),
+                        locale,
+                        space.currencyCode || "USD",
+                      )}
+                    </p>
+                  )}
+                  {installmentPreview && (
+                    <section
+                      className="movement-installments__preview"
+                      aria-labelledby={`${baseId}-installments-preview-title`}
+                    >
+                      <h2
+                        id={`${baseId}-installments-preview-title`}
+                        className="movement-installments__preview-title"
+                      >
+                        {t.installmentsPreviewTitle}
+                      </h2>
+                      <p className="movement-installments__note">
+                        {t.installmentsPreviewNote}
+                      </p>
+                      <div className="movement-installments__scroll">
+                        <table className="movement-installments__table">
+                          <caption className="visually-hidden">
+                            {t.installmentsPreviewTitle}
+                          </caption>
+                          <thead>
+                            <tr>
+                              <th scope="col">
+                                {t.installmentsPreviewNumber.replace(
+                                  "{number}",
+                                  "#",
+                                )}
+                              </th>
+                              <th scope="col">{t.effectiveDate}</th>
+                              <th scope="col">{t.amount}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {installmentPreview.rows.map((row) => (
+                              <tr key={row.number}>
+                                <td>
+                                  {t.installmentsPreviewNumber.replace(
+                                    "{number}",
+                                    String(row.number),
+                                  )}
+                                </td>
+                                <td>{formatCivilDate(row.date, locale)}</td>
+                                <td className="finance-money">
+                                  {renderMoney(
+                                    row.amount.toString(),
+                                    locale,
+                                    space.currencyCode || "USD",
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  )}
+                </fieldset>
+              )}
+            </div>
+          )}
         </fieldset>
 
         <div className="movement-actions">

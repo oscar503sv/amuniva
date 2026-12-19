@@ -39,7 +39,11 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     loan_category.public_id AS loan_category_public_id,
     receivable_detail.principal_minor AS receivable_principal_minor,
     receivable_detail.interest_minor AS receivable_interest_minor,
-    receivable_category.public_id AS receivable_category_public_id
+    receivable_category.public_id AS receivable_category_public_id,
+    card_plan.installment_count AS installment_count,
+    card_plan.installment_minor AS installment_minor,
+    card_plan.first_installment_date AS first_installment_date,
+    card_plan.annual_rate_e4 AS installment_annual_rate_e4
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -53,6 +57,8 @@ LEFT JOIN amuniva.receivable_collection_details AS receivable_detail
     ON receivable_detail.transaction_id = COALESCE(original.id, t.id) AND receivable_detail.space_id = t.space_id
 LEFT JOIN amuniva.transaction_categories AS receivable_category
     ON receivable_category.id = receivable_detail.category_id AND receivable_category.space_id = t.space_id
+LEFT JOIN amuniva.card_installment_plans AS card_plan
+    ON card_plan.transaction_id = t.id AND card_plan.space_id = t.space_id
 LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
     ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
 LEFT JOIN amuniva.obligations AS linked_obligation
@@ -99,7 +105,11 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     loan_category.public_id AS loan_category_public_id,
     receivable_detail.principal_minor AS receivable_principal_minor,
     receivable_detail.interest_minor AS receivable_interest_minor,
-    receivable_category.public_id AS receivable_category_public_id
+    receivable_category.public_id AS receivable_category_public_id,
+    card_plan.installment_count AS installment_count,
+    card_plan.installment_minor AS installment_minor,
+    card_plan.first_installment_date AS first_installment_date,
+    card_plan.annual_rate_e4 AS installment_annual_rate_e4
 FROM amuniva.financial_transactions AS t
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
@@ -113,6 +123,8 @@ LEFT JOIN amuniva.receivable_collection_details AS receivable_detail
     ON receivable_detail.transaction_id = COALESCE(original.id, t.id) AND receivable_detail.space_id = t.space_id
 LEFT JOIN amuniva.transaction_categories AS receivable_category
     ON receivable_category.id = receivable_detail.category_id AND receivable_category.space_id = t.space_id
+LEFT JOIN amuniva.card_installment_plans AS card_plan
+    ON card_plan.transaction_id = t.id AND card_plan.space_id = t.space_id
 LEFT JOIN amuniva.obligation_occurrences AS linked_occurrence
     ON linked_occurrence.financial_transaction_id = t.id AND linked_occurrence.space_id = t.space_id
 LEFT JOIN amuniva.obligations AS linked_obligation

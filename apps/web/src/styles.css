@@ -545,6 +545,17 @@ a {
 .finance-icon[data-type="EXPENSE"] {
   background: var(--color-peach);
 }
+.finance-badge {
+  display: inline-block;
+  padding: 0.0625rem var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--color-sage);
+  color: var(--color-ink);
+  font-size: var(--font-caption);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
 .finance-total,
 .finance-money {
   font-variant-numeric: tabular-nums;
