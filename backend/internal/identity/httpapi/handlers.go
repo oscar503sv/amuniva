@@ -12,7 +12,6 @@ import (
 	"mime"
 	"net/http"
 	"net/netip"
-	"strconv"
 	"time"
 
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
@@ -54,7 +53,7 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 				retry = global.attempt(now)
 			}
 			if retry > 0 {
-				writeRateLimit(w, retry)
+				httpx.WriteRateLimit(w, retry)
 				return
 			}
 			input, ok := readCredentials(w, r)
@@ -152,11 +151,6 @@ func decodeStringFields(decoder *json.Decoder, fields map[string]*string) bool {
 	}
 	_, err := decoder.Token()
 	return err == io.EOF
-}
-
-func writeRateLimit(w http.ResponseWriter, retry time.Duration) {
-	w.Header().Set("Retry-After", strconv.FormatInt(int64((retry-1)/time.Second+1), 10))
-	httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED", "Demasiadas solicitudes.", nil)
 }
 
 func writeValidation(w http.ResponseWriter, fields []string) {
