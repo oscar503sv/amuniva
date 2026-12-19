@@ -1766,6 +1766,8 @@ export interface components {
             creditCard: components["schemas"]["CreditCard"] | null;
             /** @description Resumen derivado de compras a cuotas para tarjetas de crédito; nulo en otros tipos. */
             installments: components["schemas"]["InstallmentSummary"] | null;
+            /** @description En el detalle de una cuenta `CREDIT_CARD`, identificador de la obligación `ACTIVE` ligada a esa tarjeta; si hay varias, la de menor id interno. Es `null` en otros tipos, en el listado o si no hay una obligación activa ligada. */
+            paymentObligationId: components["schemas"]["Uuid"] | null;
             /** Format: date-time */
             createdAt: string;
         };

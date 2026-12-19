@@ -85,6 +85,7 @@ type Account struct {
 	OpeningBalanceEditable bool                `json:"openingBalanceEditable"`
 	CreditCard             *CreditCard         `json:"creditCard"`
 	Installments           *InstallmentSummary `json:"installments"`
+	PaymentObligationID    *string             `json:"paymentObligationId"`
 	CreatedAt              time.Time           `json:"createdAt"`
 }
 
@@ -169,6 +170,14 @@ func (s *Accounts) getAccount(ctx context.Context, db repository.DB, space space
 			return Account{}, err
 		}
 		account.Installments = summary
+		obligationID, err := repository.FindActiveCardPaymentObligation(ctx, db, space, id)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Account{}, err
+		}
+		if err == nil && obligationID.Valid {
+			value := obligationID.String()
+			account.PaymentObligationID = &value
+		}
 		return account, nil
 	}
 }

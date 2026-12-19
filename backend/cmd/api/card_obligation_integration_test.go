@@ -91,6 +91,12 @@ func TestCardObligationInstallmentsDueByMonthAndValidation(t *testing.T) {
 	if got := decodeBudgetFixture[planning.Obligation](t, detail); got.CardAccountID == nil || *got.CardAccountID != card.ID {
 		t.Fatalf("obligation detail lost card link: %+v", got)
 	}
+	if got := f.cardAccount(a, card.ID).PaymentObligationID; got == nil || *got != obligation.ID {
+		t.Fatalf("card paymentObligationId = %v, want %s", got, obligation.ID)
+	}
+	if got := f.cardAccount(a, cash).PaymentObligationID; got != nil {
+		t.Fatalf("non-card account exposed paymentObligationId = %s", *got)
+	}
 
 	occurrences := f.listOccurrencesFor(a, "2026-11-01", "2027-03-31")
 	if len(occurrences) != 5 {
@@ -167,12 +173,25 @@ func TestCardObligationInstallmentsDueByMonthAndValidation(t *testing.T) {
 	patch := f.send("PATCH", a.path()+"/obligations/"+obligation.ID, a.token, "", fmt.Sprintf(`{"loanAccountId":%q}`, loan.ID))
 	f.check(patch, 400, "VALIDATION_FAILED")
 	assertField(patch, "cardAccountId")
+	// A second active obligation on the same card keeps the first by internal ID.
+	second := f.cardObligation(a, "obligation-card-2", fmt.Sprintf(`{"name":"Tarjeta segunda","expectedAmount":"20","cardAccountId":%q,"recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":10},"startDate":"2026-12-10"}`, card.ID))
+	if got := f.cardAccount(a, card.ID).PaymentObligationID; got == nil || *got != obligation.ID {
+		t.Fatalf("multiple obligations paymentObligationId = %v, want first %s", got, obligation.ID)
+	}
 	patch = f.send("PATCH", a.path()+"/obligations/"+obligation.ID, a.token, "", `{"cardAccountId":null}`)
 	f.check(patch, 204, "")
 	detail = f.send("GET", a.path()+"/obligations/"+obligation.ID, a.token, "", "")
 	f.check(detail, 200, "")
 	if got := decodeBudgetFixture[planning.Obligation](t, detail); got.CardAccountID != nil {
 		t.Fatalf("PATCH did not clear cardAccountId: %+v", got)
+	}
+	if got := f.cardAccount(a, card.ID).PaymentObligationID; got == nil || *got != second.ID {
+		t.Fatalf("paymentObligationId after clearing first = %v, want %s", got, second.ID)
+	}
+	// Only ACTIVE obligations count; pausing the last one clears the field.
+	f.check(f.send("PATCH", a.path()+"/obligations/"+second.ID, a.token, "", `{"status":"PAUSED"}`), 204, "")
+	if got := f.cardAccount(a, card.ID).PaymentObligationID; got != nil {
+		t.Fatalf("paused obligation still exposed as paymentObligationId = %s", *got)
 	}
 	// After clearing the card, occurrences no longer expose installments.
 	occurrences = f.listOccurrencesFor(a, "2026-12-01", "2026-12-31")

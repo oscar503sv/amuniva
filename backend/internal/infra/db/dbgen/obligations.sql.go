@@ -147,6 +147,28 @@ func (q *Queries) FindObligationCategory(ctx context.Context, arg FindObligation
 	return id, err
 }
 
+const getActiveCardPaymentObligation = `-- name: GetActiveCardPaymentObligation :one
+SELECT public_id
+FROM amuniva.obligations
+WHERE space_id = $1::uuid
+  AND card_account_id = $2::uuid
+  AND status = 'ACTIVE'
+ORDER BY id
+LIMIT 1
+`
+
+type GetActiveCardPaymentObligationParams struct {
+	SpaceID       pgtype.UUID
+	CardAccountID pgtype.UUID
+}
+
+func (q *Queries) GetActiveCardPaymentObligation(ctx context.Context, arg GetActiveCardPaymentObligationParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getActiveCardPaymentObligation, arg.SpaceID, arg.CardAccountID)
+	var public_id pgtype.UUID
+	err := row.Scan(&public_id)
+	return public_id, err
+}
+
 const getObligation = `-- name: GetObligation :one
 SELECT o.public_id, o.name, o.currency_code, o.expected_minor, o.frequency, o.frequency_interval,
        o.day_of_month, o.day_of_week, o.month_of_year, o.start_date, o.end_date, o.status,

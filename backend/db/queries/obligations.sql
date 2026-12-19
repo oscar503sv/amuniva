@@ -214,3 +214,12 @@ FROM amuniva.obligation_occurrences AS v
 JOIN amuniva.obligations AS o ON o.id = v.obligation_id AND o.space_id = v.space_id
 WHERE v.space_id = sqlc.arg(space_id)::uuid AND v.public_id = sqlc.arg(public_id)::uuid
 FOR NO KEY UPDATE OF v;
+
+-- name: GetActiveCardPaymentObligation :one
+SELECT public_id
+FROM amuniva.obligations
+WHERE space_id = sqlc.arg(space_id)::uuid
+  AND card_account_id = sqlc.arg(card_account_id)::uuid
+  AND status = 'ACTIVE'
+ORDER BY id
+LIMIT 1;

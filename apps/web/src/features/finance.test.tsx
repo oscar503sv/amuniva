@@ -1545,6 +1545,7 @@ it("creates a payment obligation from an active card prefilled with the card and
       paymentDueDay: 20,
     },
     installments: null,
+    paymentObligationId: null,
   };
   const baseGet = get.getMockImplementation();
   get.mockImplementation(async (path, options) => {
@@ -1554,8 +1555,6 @@ it("creates a payment obligation from an active card prefilled with the card and
       ]);
     if (path === "/api/v1/spaces/{spaceId}/accounts/{accountId}")
       return success(card);
-    if (path === "/api/v1/spaces/{spaceId}/obligations")
-      return success({ obligations: [], nextCursor: null });
     if (path === "/api/v1/spaces/{spaceId}/accounts")
       return success({ accounts: [card, account] });
     return baseGet?.(path, options);
@@ -1612,6 +1611,7 @@ it("hides the create payment obligation action when the card already has one", a
       paymentDueDay: 20,
     },
     installments: null,
+    paymentObligationId: "obligation-linked",
   };
   const baseGet = get.getMockImplementation();
   get.mockImplementation(async (path, options) => {
@@ -1621,30 +1621,6 @@ it("hides the create payment obligation action when the card already has one", a
       ]);
     if (path === "/api/v1/spaces/{spaceId}/accounts/{accountId}")
       return success(card);
-    if (path === "/api/v1/spaces/{spaceId}/obligations")
-      return success({
-        obligations: [
-          {
-            id: "obligation-linked",
-            name: "Card bill",
-            currency: "USD",
-            expectedAmount: "50.00",
-            categoryId: null,
-            suggestedAccountId: null,
-            loanAccountId: null,
-            cardAccountId: "card",
-            recurrence: { frequency: "MONTHLY", interval: 1, dayOfMonth: 20 },
-            startDate: "2026-12-20",
-            endDate: null,
-            status: "ACTIVE",
-            reminderEnabled: false,
-            reminderDays: null,
-            createdAt: "2026-12-01T00:00:00Z",
-            updatedAt: "2026-12-01T00:00:00Z",
-          },
-        ],
-        nextCursor: null,
-      });
     return baseGet?.(path, options);
   });
   show("/app/accounts/primary");

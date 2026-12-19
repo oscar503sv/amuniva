@@ -10,7 +10,6 @@ import { useRef, useState } from "react";
 import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
-import { useObligations } from "../../lib/queries/obligations";
 import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
 import { History } from "../activity/activity";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
@@ -238,14 +237,6 @@ function AccountDetail({
   const account = result.data;
   const isActiveCard =
     account?.type === "CREDIT_CARD" && account?.status === "ACTIVE";
-  const obligationsQuery = useObligations(spaceId, isActiveCard);
-  const currentAccountId = account?.id ?? accountId;
-  const hasLinkedCard =
-    obligationsQuery.data?.pages.some((page) =>
-      page.obligations?.some(
-        (obligation) => obligation.cardAccountId === currentAccountId,
-      ),
-    ) ?? false;
   const client = useQueryClient();
   const [panel, setPanel] = useState<"edit" | "status" | "adjust">();
   const [saved, setSaved] = useState<"account" | "adjustment">();
@@ -436,9 +427,7 @@ function AccountDetail({
                             {t.payCard}
                           </span>
                         </Link>,
-                        ...(isActiveCard &&
-                        obligationsQuery.isSuccess &&
-                        !hasLinkedCard
+                        ...(isActiveCard && !account.paymentObligationId
                           ? [
                               <Button
                                 key="create-obligation"

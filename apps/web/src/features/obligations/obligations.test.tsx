@@ -51,6 +51,7 @@ const account: ApiSchemas["Account"] = {
   includeInOverview: true,
   creditCard: null,
   installments: null,
+  paymentObligationId: null,
   createdAt: "2026-01-01T00:00:00Z",
 };
 const cardAccount: ApiSchemas["Account"] = {
