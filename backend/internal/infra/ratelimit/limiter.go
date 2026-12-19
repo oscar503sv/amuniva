@@ -30,6 +30,9 @@ type Limiter[K comparable] struct {
 // New creates a limiter allowing limit attempts per window for each key and
 // holding at most capacity live keys. A nil clock uses time.Now.
 func New[K comparable](limit int, window time.Duration, capacity int, now func() time.Time) *Limiter[K] {
+	if limit <= 0 || window <= 0 || capacity <= 0 {
+		panic("ratelimit: limit, window and capacity must be positive")
+	}
 	if now == nil {
 		now = time.Now
 	}

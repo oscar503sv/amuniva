@@ -63,3 +63,30 @@ func TestLimiterCapacityAndExpiration(t *testing.T) {
 		t.Fatalf("new key shared an expired bucket: %v", delay)
 	}
 }
+
+func TestNewRejectsInvalidConfiguration(t *testing.T) {
+	now := func() time.Time { return time.Unix(0, 0) }
+	for _, tc := range []struct {
+		name     string
+		limit    int
+		window   time.Duration
+		capacity int
+	}{
+		{"zero limit", 0, time.Second, 1},
+		{"negative limit", -1, time.Second, 1},
+		{"zero window", 1, 0, 1},
+		{"negative window", 1, -time.Second, 1},
+		{"zero capacity", 1, time.Second, 0},
+		{"negative capacity", 1, time.Second, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				recovered := recover()
+				if recovered == nil || recovered != "ratelimit: limit, window and capacity must be positive" {
+					t.Fatalf("panic = %v, want clear validation message", recovered)
+				}
+			}()
+			_ = New[string](tc.limit, tc.window, tc.capacity, now)
+		})
+	}
+}
