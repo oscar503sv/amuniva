@@ -112,7 +112,7 @@ export function HouseholdPage({
       <MyInvitationsSection emailVerified={emailVerified} />
       {household.isSuccess && !space && (
         <EmptyState
-          icon="home"
+          icon="household"
           title={t.householdEmpty}
           action={
             <Button onClick={() => setEditor({ kind: "create" })}>

@@ -74,8 +74,8 @@ export function SpaceSelector({
           <SpaceOption
             to="/app/household"
             current={context === "household"}
-            icon="home"
-            label={t.household}
+            icon="household"
+            label={t.spaceHousehold}
             onNavigate={onNavigate}
           >
             {pendingInvitations > 0 && (
