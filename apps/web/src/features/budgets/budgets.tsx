@@ -1,3 +1,4 @@
+import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +8,7 @@ import { useI18n } from "../../lib/i18n";
 import { budgetKeys, useBudgetMonth } from "../../lib/queries/budgets";
 import { useCategories } from "../../lib/queries/categories";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceHeading, PersonalSpace, QueryState } from "../finance";
+import { PersonalSpace, QueryState } from "../finance";
 import { BudgetDialog } from "./budget-dialog";
 import type { BudgetEdit } from "./budget-dialog";
 import { budgetMoney, BudgetProgress, BudgetSummary } from "./budget-summary";
@@ -20,7 +21,7 @@ export function BudgetsPage({ timeZone }: { timeZone: string }) {
   const { t } = useI18n();
   return (
     <div className="budget-page">
-      <FinanceHeading>{t.budgets}</FinanceHeading>
+      <PageHeader>{t.budgets}</PageHeader>
       <PersonalSpace>
         {(spaceId, currency) => (
           <BudgetMonth

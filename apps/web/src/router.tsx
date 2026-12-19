@@ -8,7 +8,8 @@ import {
   validOccurrenceRange,
 } from "./features/obligations/dates";
 import { PaymentsPage } from "./features/obligations/payments-page";
-import { RemindersBell } from "./features/obligations/reminders-bell";
+import { AppNavigation } from "./layout/app-navigation";
+import { PageHeader } from "./layout/page-header";
 import type {
   PaymentsFilters,
   PaymentsTab,
@@ -40,17 +41,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  Alert,
-  AppShell,
-  Avatar,
-  Button,
-  Card,
-  Icon,
-  LoadingState,
-} from "@amuniva/ui";
-import { useEffect, useRef, useState } from "react";
-import { AuthPage, Brand, LanguageControl, PublicLayout } from "./auth";
+import { Alert, Avatar, Button, Card, Icon, LoadingState } from "@amuniva/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AuthPage, LanguageControl, PublicLayout } from "./auth";
 import { MovementFormPage } from "./features/movement-form/MovementFormPage";
 import { postAuth, updatePreferredLocale } from "./lib/api";
 import type { Profile } from "./lib/api";
@@ -351,6 +344,7 @@ function RouteTitle() {
       "/app/budgets": "budgets",
       "/app/payments": "payments",
       "/app/movements/new": "movementTitle",
+      "/app/settings/profile": "profileSettings",
     };
     const title = pathname.startsWith("/app/accounts/")
       ? "accounts"
@@ -423,24 +417,24 @@ function ProfilePage() {
   const profile = useCurrentProfile();
   const editingProfile = useIsMutating({ mutationKey: profileEditKey }) > 0;
   const accountMenu = useRef<HTMLDetailsElement>(null);
-  const accountTrigger = useRef<HTMLElement>(null);
+  const attachAccountMenu = useCallback((menu: HTMLDetailsElement | null) => {
+    accountMenu.current = menu;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !menu?.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    }
+    menu?.addEventListener("keydown", closeOnEscape);
+    return () => menu?.removeEventListener("keydown", closeOnEscape);
+  }, []);
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
   useEffect(() => {
     if (accountMenu.current) accountMenu.current.open = false;
   }, [pathname]);
-  useEffect(() => {
-    const menu = accountMenu.current;
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === "Escape" && menu?.open) {
-        menu.open = false;
-        accountTrigger.current?.focus();
-      }
-    }
-    menu?.addEventListener("keydown", closeOnEscape);
-    return () => menu?.removeEventListener("keydown", closeOnEscape);
-  }, []);
   const userName = profile.displayName ?? profile.email;
   const localeWait = useRetryWait();
   const logoutWait = useRetryWait();
@@ -508,127 +502,63 @@ function ProfilePage() {
   return (
     <I18n initial={locale}>
       <RouteTitle />
-      <AppShell
-        brand={<Brand />}
-        navigationLabel={t.navigation}
-        skipLabel={t.skip}
-        navigation={
-          <>
-            <Link
-              to="/app"
-              activeOptions={{ exact: true }}
-              className="home-link"
-            >
-              <Icon name="home" />
-              {t.home}
-            </Link>
-            <Link
-              to="/app/accounts"
-              search={{ status: undefined }}
-              activeOptions={{ includeSearch: false }}
-              className="home-link"
-            >
-              <Icon name="wallet" />
-              {t.accounts}
-            </Link>
-            <Link
-              to="/app/activity"
-              search={{ categoryId: undefined, from: undefined, to: undefined }}
-              activeOptions={{ includeSearch: false }}
-              className="home-link"
-            >
-              <Icon name="activity" />
-              {t.activity}
-            </Link>
-            <Link to="/app/budgets" className="home-link">
-              <Icon name="budget" />
-              {t.budgets}
-            </Link>
-            <Link
-              to="/app/payments"
-              search={{
-                tab: undefined,
-                status: undefined,
-                showClosed: undefined,
-                from: undefined,
-                to: undefined,
-              }}
-              activeOptions={{ includeSearch: false }}
-              className="home-link"
-            >
-              <Icon name="payments" />
-              {t.payments}
-            </Link>
-            <Link
-              to="/app/movements/new"
-              className="home-link new-movement-link"
-            >
-              <Icon name="plus" />
-              {t.newMovement}
-            </Link>
-          </>
-        }
-        actions={
-          <div className="header-actions">
-            <RemindersBell
-              timeZone={profile.timeZone}
-              remindersEnabled={profile.remindersEnabled !== false}
-            />
-            <details className="account-menu" ref={accountMenu}>
-              <summary
-                ref={accountTrigger}
-                aria-label={`${t.accountMenu}: ${userName}`}
+      <AppNavigation
+        timeZone={profile.timeZone}
+        remindersEnabled={profile.remindersEnabled !== false}
+        userMenu={
+          <details className="account-menu" ref={attachAccountMenu}>
+            <summary aria-label={`${t.accountMenu}: ${userName}`}>
+              <Avatar
+                size="sm"
+                displayName={profile.displayName}
+                email={profile.email}
+                icon={profile.avatarIcon}
+                color={profile.avatarColor}
+              />
+              <span className="account-menu-identity">
+                <strong>{userName}</strong>
+                <span>{profile.email}</span>
+              </span>
+              <Icon name="chevronDown" />
+            </summary>
+            <div className="account-menu-items">
+              <Link
+                className="account-menu-link"
+                to="/app/settings/profile"
+                onClick={(event) => {
+                  if (accountMenu.current) accountMenu.current.open = false;
+                  event.currentTarget.closest("dialog")?.close();
+                }}
               >
-                <Avatar
-                  size="sm"
-                  displayName={profile.displayName}
-                  email={profile.email}
-                  icon={profile.avatarIcon}
-                  color={profile.avatarColor}
-                />
-                <span className="account-menu-name">{userName}</span>
-                <Icon name="chevronDown" />
-              </summary>
-              <div className="account-menu-items">
-                <Link
-                  className="home-link"
-                  to="/app/settings/profile"
-                  onClick={() => {
-                    if (accountMenu.current) accountMenu.current.open = false;
-                  }}
-                >
-                  <Icon name="profile" />
-                  {t.profileSettings}
-                </Link>
-                <LanguageControl
-                  onChange={changeLocale}
-                  disabled={
-                    busy ||
-                    editingProfile ||
-                    localeUpdate.isPending ||
-                    localeWait.blocked
-                  }
-                />
-                <Button
-                  variant="quiet"
-                  icon="logout"
-                  aria-label={t.logout}
-                  busy={busy}
-                  disabled={
-                    editingProfile ||
-                    localeUpdate.isPending ||
-                    logoutWait.blocked
-                  }
-                  onClick={() => void logout()}
-                >
-                  {t.logout}
-                </Button>
-              </div>
-            </details>
-          </div>
+                <Icon name="profile" />
+                {t.profileSettings}
+              </Link>
+              <LanguageControl
+                onChange={changeLocale}
+                disabled={
+                  busy ||
+                  editingProfile ||
+                  localeUpdate.isPending ||
+                  localeWait.blocked
+                }
+              />
+              <Button
+                variant="quiet"
+                icon="logout"
+                aria-label={t.logout}
+                busy={busy}
+                disabled={
+                  editingProfile || localeUpdate.isPending || logoutWait.blocked
+                }
+                onClick={() => void logout()}
+              >
+                {t.logout}
+              </Button>
+            </div>
+          </details>
         }
       >
-        <div className="dashboard route-enter">
+        <div className="dashboard">
           <Alert>{failure && !logoutWait.wait ? t[failure] : undefined}</Alert>
           <RetryWait wait={logoutWait.wait} />
           <div role="status">
@@ -641,7 +571,7 @@ function ProfilePage() {
           <RetryWait wait={localeWait.wait} />
           <Outlet />
         </div>
-      </AppShell>
+      </AppNavigation>
     </I18n>
   );
 }
@@ -649,17 +579,13 @@ function ProfilePage() {
 function Dashboard() {
   const profile = useCurrentProfile();
   const { t } = useI18n();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-  }, []);
   return (
     <>
-      <h1 ref={heading} tabIndex={-1}>
+      <PageHeader>
         {profile.displayName
           ? t.profileGreeting.replace("{name}", () => profile.displayName ?? "")
           : t.personal}
-      </h1>
+      </PageHeader>
       <div className="dashboard-grid">
         <Card className="overview-card">
           <h2>{t.overview}</h2>

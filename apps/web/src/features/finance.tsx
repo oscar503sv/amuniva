@@ -1,18 +1,31 @@
 import { Alert, Button, Dialog, LoadingState } from "@amuniva/ui";
-import { useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
 import { usePersonalSpace } from "../lib/queries/spaces";
 
 export function PersonalSpace({
   children,
+  fallback,
 }: {
   children: (spaceId: string, currency: string) => ReactNode;
+  fallback?: ReactNode;
 }) {
   const space = usePersonalSpace();
   const { t } = useI18n();
-  if (space.isPending || space.isError) return <QueryState query={space} />;
-  if (!space.data) return <Alert>{t.noPersonalSpace}</Alert>;
+  if (space.isPending || space.isError)
+    return (
+      <>
+        {fallback}
+        <QueryState query={space} />
+      </>
+    );
+  if (!space.data)
+    return (
+      <>
+        {fallback}
+        <Alert>{t.noPersonalSpace}</Alert>
+      </>
+    );
   return children(space.data.id, space.data.currencyCode);
 }
 
@@ -31,18 +44,6 @@ export function QueryState({
         {t.retry}
       </Button>
     </>
-  );
-}
-
-export function FinanceHeading({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    ref.current?.focus({ preventScroll: true });
-  }, []);
-  return (
-    <h1 tabIndex={-1} ref={ref}>
-      {children}
-    </h1>
   );
 }
 

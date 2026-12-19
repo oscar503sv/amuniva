@@ -1,3 +1,4 @@
+import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useNavigate } from "@tanstack/react-router";
@@ -14,7 +15,6 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { formatMoney } from "../../lib/format";
-import { FinanceHeading } from "../finance";
 import { useI18n } from "../../lib/i18n";
 import type { Locale, Message } from "../../lib/messages";
 import type { Profile } from "../../lib/api";
@@ -174,7 +174,7 @@ function MovementPageFrame({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="movement-page">
-      <FinanceHeading>{t.movementTitle}</FinanceHeading>
+      <PageHeader actions={null}>{t.movementTitle}</PageHeader>
       <p className="page-description">{t.movementIntro}</p>
       {children}
     </div>

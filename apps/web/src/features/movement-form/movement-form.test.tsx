@@ -924,15 +924,11 @@ describe("success flow", () => {
 });
 
 describe("contextual entry points", () => {
-  it("exposes the new movement link in activity and the shell", async () => {
+  it("exposes one new movement link in the Activity page header", async () => {
     renderAt("/app/activity");
-    const links = await screen.findAllByRole("link", {
-      name: "New transaction",
-    });
-    expect(links.length).toBeGreaterThanOrEqual(2);
-    for (const link of links) {
-      expect(link).toHaveAttribute("href", "/app/movements/new");
-    }
+    const link = await screen.findByRole("link", { name: "New transaction" });
+    expect(link).toHaveAttribute("href", "/app/movements/new");
+    expect(link.closest(".page-header")).toBeInTheDocument();
   });
 
   it("opens the form pre-selected from an account detail", async () => {

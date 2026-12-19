@@ -1,5 +1,7 @@
 // Decorative line icons. The containing control or adjacent text supplies the name.
 const paths = {
+  menu: "M4 6h16M4 12h16M4 18h16",
+  close: "m6 6 12 12M18 6 6 18",
   home: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
   wallet:
     "M20 9V7H5a2 2 0 0 1-.5-4H17v4M3 5v13a2 2 0 0 0 2 2h15v-5m1-5h-5a2.5 2.5 0 0 0 0 5h5zM16 12.5h.1",

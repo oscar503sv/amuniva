@@ -1,3 +1,4 @@
+import { PageHeader } from "../../layout/page-header";
 import { skins } from "@amuniva/design-tokens";
 import {
   Alert,
@@ -10,7 +11,7 @@ import {
 } from "@amuniva/ui";
 import type { AvatarIcon } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { VerificationResend } from "../../auth";
 import { updateProfile } from "../../lib/api";
@@ -188,8 +189,6 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
   const queryClient = useQueryClient();
   const retry = useRetryWait();
   const sending = useRef(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const [draft, setDraft] = useState<ProfilePatch>({});
   const [nameInvalid, setNameInvalid] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -262,9 +261,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
 
   return (
     <form className="profile-settings" onSubmit={submit}>
-      <h1 ref={heading} tabIndex={-1}>
-        {t.profileSettings}
-      </h1>
+      <PageHeader>{t.profileSettings}</PageHeader>
       <Card className="profile-section">
         <fieldset
           disabled={save.isPending}

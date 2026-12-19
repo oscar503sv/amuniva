@@ -1,8 +1,8 @@
+import { PageHeader } from "../../layout/page-header";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import {
   Alert,
   Button,
@@ -19,12 +19,7 @@ import { useI18n } from "../../lib/i18n";
 import { useAccounts } from "../../lib/queries/accounts";
 import { useTransactions } from "../../lib/queries/transactions";
 import type { TransactionFilters } from "../../lib/queries/transactions";
-import {
-  FinanceDialog,
-  FinanceHeading,
-  PersonalSpace,
-  QueryState,
-} from "../finance";
+import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
 
 import { EditMovement, movementDetailPath } from "./edit-movement";
 
@@ -47,13 +42,7 @@ export function ActivityPage({
   const { t } = useI18n();
   return (
     <>
-      <div className="activity-heading">
-        <FinanceHeading>{t.activity}</FinanceHeading>
-        <Link to="/app/movements/new">
-          <Icon name="plus" />
-          {t.newMovement}
-        </Link>
-      </div>
+      <PageHeader>{t.activity}</PageHeader>
       <PersonalSpace>
         {(spaceId) => (
           <Card>

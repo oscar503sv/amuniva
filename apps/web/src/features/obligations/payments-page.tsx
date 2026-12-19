@@ -1,3 +1,4 @@
+import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -33,7 +34,7 @@ import type {
   OccurrenceStatus,
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceHeading, PersonalSpace } from "../finance";
+import { PersonalSpace } from "../finance";
 import { moneyStringToMinor } from "../movement-form/amount";
 import { todayInTimeZone } from "../movement-form/date";
 import {
@@ -112,7 +113,7 @@ export function PaymentsPage({
   const { t } = useI18n();
   return (
     <div className="payments-page">
-      <FinanceHeading>{t.payments}</FinanceHeading>
+      <PageHeader>{t.payments}</PageHeader>
       <p className="page-description">{t.paymentsIntro}</p>
       <PersonalSpace>
         {(spaceId, currency) => (

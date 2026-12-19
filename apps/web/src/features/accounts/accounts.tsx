@@ -1,3 +1,4 @@
+import { PageHeader } from "../../layout/page-header";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
@@ -8,12 +9,7 @@ import { useRef, useState } from "react";
 import { formatMoney, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
-import {
-  FinanceDialog,
-  FinanceHeading,
-  PersonalSpace,
-  QueryState,
-} from "../finance";
+import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
 import { History } from "../activity/activity";
 import { AccountForm } from "./account-form";
 
@@ -41,19 +37,18 @@ export function AccountsPage({
 }) {
   const { t } = useI18n();
   return (
-    <>
-      <FinanceHeading>{t.accounts}</FinanceHeading>
-      <PersonalSpace>
-        {(spaceId, currency) => (
-          <AccountsList
-            spaceId={spaceId}
-            currency={currency}
-            archived={archived}
-            onStatus={onStatus}
-          />
-        )}
-      </PersonalSpace>
-    </>
+    <PersonalSpace
+      fallback={<PageHeader actions={null}>{t.accounts}</PageHeader>}
+    >
+      {(spaceId, currency) => (
+        <AccountsList
+          spaceId={spaceId}
+          currency={currency}
+          archived={archived}
+          onStatus={onStatus}
+        />
+      )}
+    </PersonalSpace>
   );
 }
 
@@ -79,6 +74,21 @@ function AccountsList({
   );
   return (
     <>
+      <PageHeader
+        actions={
+          <Button
+            icon="plus"
+            onClick={() => {
+              setSaved(false);
+              setCreating(true);
+            }}
+          >
+            {t.createAccount}
+          </Button>
+        }
+      >
+        {t.accounts}
+      </PageHeader>
       <div className="finance-toolbar account-controls">
         <label>
           {t.accountStatus}
@@ -90,15 +100,6 @@ function AccountsList({
             <option value="ARCHIVED">{t.archived}</option>
           </Select>
         </label>
-        <Button
-          icon="plus"
-          onClick={() => {
-            setSaved(false);
-            setCreating(true);
-          }}
-        >
-          {t.createAccount}
-        </Button>
       </div>
       <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
       <QueryState query={result} />
@@ -187,8 +188,9 @@ export function AccountPage({
   accountId: string;
   timeZone: string;
 }) {
+  const { t } = useI18n();
   return (
-    <PersonalSpace>
+    <PersonalSpace fallback={<PageHeader>{t.accounts}</PageHeader>}>
       {(spaceId) => (
         <AccountDetail
           key={accountId}
@@ -242,7 +244,7 @@ function AccountDetail({
   if (!account)
     return (
       <>
-        <FinanceHeading>{t.accounts}</FinanceHeading>
+        <PageHeader>{t.accounts}</PageHeader>
         <QueryState query={result} />
       </>
     );
@@ -253,15 +255,29 @@ function AccountDetail({
   const statusAction = archive ? t.archive : t.reactivate;
   return (
     <>
-      <Link
-        className="account-back"
-        to="/app/accounts"
-        search={{ status: undefined }}
+      <PageHeader
+        actions={
+          archive ? (
+            <Link
+              className="ui-button ui-button--primary"
+              to="/app/movements/new"
+              search={{ accountId: account.id }}
+            >
+              <span className="ui-button__label">
+                <Icon name="plus" />
+                {t.newMovement}
+              </span>
+            </Link>
+          ) : null
+        }
+        breadcrumb={
+          <Link to="/app/accounts" search={{ status: undefined }}>
+            {t.accounts}
+          </Link>
+        }
       >
-        <Icon name="previous" />
-        {t.accounts}
-      </Link>
-      <FinanceHeading>{account.name}</FinanceHeading>
+        {account.name}
+      </PageHeader>
       <QueryState query={result} />
       <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
       <div className="finance-grid">
@@ -299,27 +315,18 @@ function AccountDetail({
             )}
           </dl>
           <div className="account-actions">
-            {archive && (
+            {archive && account.type === "CREDIT_CARD" && (
               <div className="account-action-row">
                 <Link
-                  className="ui-button ui-button--primary"
+                  className="ui-button ui-button--secondary"
                   to="/app/movements/new"
-                  search={{ accountId: account.id }}
+                  search={{ type: "CARD_PAYMENT", accountId: account.id }}
                 >
-                  {t.newMovement}
+                  <span className="ui-button__label">
+                    <Icon name="card" />
+                    {t.payCard}
+                  </span>
                 </Link>
-                {account.type === "CREDIT_CARD" && (
-                  <Link
-                    className="ui-button ui-button--secondary"
-                    to="/app/movements/new"
-                    search={{ type: "CARD_PAYMENT", accountId: account.id }}
-                  >
-                    <span className="ui-button__label">
-                      <Icon name="card" />
-                      {t.payCard}
-                    </span>
-                  </Link>
-                )}
               </div>
             )}
             <div className="account-action-row account-management">
