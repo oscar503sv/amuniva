@@ -32,14 +32,15 @@ const (
 )
 
 type Reminder struct {
-	OccurrenceID   string `json:"occurrenceId"`
-	ObligationID   string `json:"obligationId"`
-	ObligationName string `json:"obligationName"`
-	DueDate        string `json:"dueDate"`
-	ExpectedAmount string `json:"expectedAmount"`
-	Currency       string `json:"currency"`
-	Overdue        bool   `json:"overdue"`
-	DaysUntilDue   int    `json:"daysUntilDue"`
+	OccurrenceID        string  `json:"occurrenceId"`
+	ObligationID        string  `json:"obligationId"`
+	ObligationName      string  `json:"obligationName"`
+	DueDate             string  `json:"dueDate"`
+	ExpectedAmount      string  `json:"expectedAmount"`
+	Currency            string  `json:"currency"`
+	Overdue             bool    `json:"overdue"`
+	DaysUntilDue        int     `json:"daysUntilDue"`
+	CardInstallmentsDue *string `json:"cardInstallmentsDue"`
 }
 
 type ReminderList struct {
@@ -168,14 +169,26 @@ func (s *Obligations) ListReminders(ctx context.Context, space spaces.Authorized
 			result.NextCursor = &next
 			rows = rows[:limit]
 		}
+		cards := make([]pgtype.UUID, 0, len(rows))
+		for _, row := range rows {
+			cards = append(cards, row.CardAccountID)
+		}
+		plans, err := loadCardInstallmentPlans(ctx, tx, space, cards)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
 			due := row.DueDate.Time
 			days := daysUntilDue(today, due)
+			cardDue, err := cardInstallmentsDue(plans, row.CardAccountID, due, exponent)
+			if err != nil {
+				return err
+			}
 			result.Reminders = append(result.Reminders, Reminder{
 				OccurrenceID: row.OccurrenceID.String(), ObligationID: row.ObligationID.String(),
 				ObligationName: row.ObligationName, DueDate: due.Format(time.DateOnly),
 				ExpectedAmount: money.Format(row.ExpectedMinor, int(exponent)), Currency: row.CurrencyCode,
-				Overdue: days < 0, DaysUntilDue: days,
+				Overdue: days < 0, DaysUntilDue: days, CardInstallmentsDue: cardDue,
 			})
 		}
 		return nil

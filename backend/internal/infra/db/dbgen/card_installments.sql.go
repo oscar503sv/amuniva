@@ -134,6 +134,62 @@ func (q *Queries) ListCardInstallmentPlans(ctx context.Context, arg ListCardInst
 	return items, nil
 }
 
+const listCardInstallmentPlansByCards = `-- name: ListCardInstallmentPlansByCards :many
+SELECT t.primary_account_id AS card_account_id, t.amount_minor, p.installment_count,
+       p.installment_minor, p.first_installment_date, p.annual_rate_e4
+FROM amuniva.card_installment_plans AS p
+JOIN amuniva.financial_transactions AS t ON t.id = p.transaction_id AND t.space_id = p.space_id
+WHERE p.space_id = $1::uuid
+  AND t.primary_account_id = ANY($2::uuid[])
+  AND t.kind = 'EXPENSE'
+  AND NOT EXISTS (
+      SELECT 1 FROM amuniva.financial_transactions AS r
+      WHERE r.reversal_of_transaction_id = t.id AND r.space_id = t.space_id
+  )
+ORDER BY t.primary_account_id, t.effective_date DESC, t.id DESC
+`
+
+type ListCardInstallmentPlansByCardsParams struct {
+	SpaceID pgtype.UUID
+	CardIds []pgtype.UUID
+}
+
+type ListCardInstallmentPlansByCardsRow struct {
+	CardAccountID        pgtype.UUID
+	AmountMinor          int64
+	InstallmentCount     int16
+	InstallmentMinor     int64
+	FirstInstallmentDate pgtype.Date
+	AnnualRateE4         pgtype.Int4
+}
+
+func (q *Queries) ListCardInstallmentPlansByCards(ctx context.Context, arg ListCardInstallmentPlansByCardsParams) ([]ListCardInstallmentPlansByCardsRow, error) {
+	rows, err := q.db.Query(ctx, listCardInstallmentPlansByCards, arg.SpaceID, arg.CardIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCardInstallmentPlansByCardsRow
+	for rows.Next() {
+		var i ListCardInstallmentPlansByCardsRow
+		if err := rows.Scan(
+			&i.CardAccountID,
+			&i.AmountMinor,
+			&i.InstallmentCount,
+			&i.InstallmentMinor,
+			&i.FirstInstallmentDate,
+			&i.AnnualRateE4,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCardInstallmentPurchases = `-- name: ListCardInstallmentPurchases :many
 SELECT t.public_id, t.primary_account_id, t.currency_code, t.amount_minor, t.effective_date,
        t.created_at, c.minor_units, t.description,

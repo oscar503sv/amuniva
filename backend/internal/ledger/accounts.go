@@ -85,6 +85,7 @@ type Account struct {
 	OpeningBalanceEditable bool                `json:"openingBalanceEditable"`
 	CreditCard             *CreditCard         `json:"creditCard"`
 	Installments           *InstallmentSummary `json:"installments"`
+	PaymentObligationID    *string             `json:"paymentObligationId"`
 	CreatedAt              time.Time           `json:"createdAt"`
 }
 
@@ -169,6 +170,14 @@ func (s *Accounts) getAccount(ctx context.Context, db repository.DB, space space
 			return Account{}, err
 		}
 		account.Installments = summary
+		obligationID, err := repository.FindActiveCardPaymentObligation(ctx, db, space, id)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return Account{}, err
+		}
+		if err == nil && obligationID.Valid {
+			value := obligationID.String()
+			account.PaymentObligationID = &value
+		}
 		return account, nil
 	}
 }
@@ -183,7 +192,8 @@ func (s *Accounts) installmentSummary(ctx context.Context, db repository.DB, spa
 		return nil, err
 	}
 	summary := &InstallmentSummary{}
-	var monthlyDue, pendingAmount int64
+	var pendingAmount int64
+	installmentPlans := make([]loan.InstallmentPlan, 0, len(plans))
 	for _, row := range plans {
 		var rate *int32
 		if row.AnnualRateE4.Valid {
@@ -195,6 +205,7 @@ func (s *Accounts) installmentSummary(ctx context.Context, db repository.DB, spa
 			Count: int(row.InstallmentCount), RateE4: rate,
 			FirstDate: row.FirstInstallmentDate.Time,
 		}
+		installmentPlans = append(installmentPlans, plan)
 		state := plan.Evaluate(today)
 		if state.Pending > 0 {
 			summary.ActivePlans++
@@ -204,12 +215,10 @@ func (s *Accounts) installmentSummary(ctx context.Context, db repository.DB, spa
 				return nil, err
 			}
 		}
-		if due, ok := plan.DueInMonth(today.Year(), today.Month()); ok {
-			monthlyDue, err = addInstallmentMinor(monthlyDue, due)
-			if err != nil {
-				return nil, err
-			}
-		}
+	}
+	monthlyDue, _, err := loan.SumDueInMonth(installmentPlans, today.Year(), today.Month())
+	if err != nil {
+		return nil, err
 	}
 	summary.MonthlyDue = money.Format(monthlyDue, exponent)
 	summary.PendingAmount = money.Format(pendingAmount, exponent)

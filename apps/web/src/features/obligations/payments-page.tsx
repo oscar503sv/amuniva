@@ -53,6 +53,7 @@ import {
   validOccurrenceRange,
 } from "./dates";
 import type { RecurrenceGroupKey } from "./dates";
+import { CardInstallmentsDueNote } from "./card-installments-due";
 import { ObligationsView } from "./obligations-view";
 import {
   AdjustOccurrenceDialog,
@@ -469,6 +470,7 @@ function UpcomingPaymentsView({
               </small>
             )}
           </div>
+          <CardInstallmentsDueNote occurrence={occurrence} />
         </div>
         <div className="payments-row__actions">
           {status === "PENDING" && (

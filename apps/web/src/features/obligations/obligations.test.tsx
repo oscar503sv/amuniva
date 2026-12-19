@@ -30,6 +30,10 @@ const occMonth = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c4";
 const occLater = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c5";
 const occPaid = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c6";
 const occSkipped = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c7";
+const coCard = "0193d88a-9e4b-7ade-9856-a9c7ba23e6d8";
+const coCard2 = "0193d88a-9e4b-7ade-9856-a9c7ba23e6d9";
+const occCardDue = "0193d88a-9e4b-7ade-9856-a9c7ba23e6ca";
+const occCardPlans = "0193d88a-9e4b-7ade-9856-a9c7ba23e6cb";
 const base = `/api/v1/spaces/${spaceId}`;
 const today = "2026-12-17";
 const defaultFrom = addDays(today, -275);
@@ -47,6 +51,7 @@ const account: ApiSchemas["Account"] = {
   includeInOverview: true,
   creditCard: null,
   installments: null,
+  paymentObligationId: null,
   createdAt: "2026-01-01T00:00:00Z",
 };
 const cardAccount: ApiSchemas["Account"] = {
@@ -81,6 +86,7 @@ function obligation(
     categoryId: food,
     suggestedAccountId: wallet,
     loanAccountId: null,
+    cardAccountId: null,
     recurrence: { frequency: "MONTHLY", interval: 1, dayOfMonth: 17 },
     startDate: "2026-01-01",
     endDate: null,
@@ -110,6 +116,7 @@ function occurrence(
     transactionId: null,
     paidAmount: null,
     paidAt: null,
+    cardInstallmentsDue: null,
     ...overrides,
   };
 }
@@ -346,6 +353,7 @@ function show(
         categoryId: body.categoryId ?? null,
         suggestedAccountId: body.suggestedAccountId ?? null,
         loanAccountId: body.loanAccountId ?? null,
+        cardAccountId: body.cardAccountId ?? null,
         recurrence: body.recurrence,
         startDate: body.startDate,
         endDate: body.endDate ?? null,
@@ -388,6 +396,15 @@ function show(
         item.transactionId = "tx-new";
         item.paidAmount = (
           call.body as ApiSchemas["PayOccurrenceRequest"]
+        ).amount;
+        item.paidAt = "2026-12-17T12:00:00Z";
+        return new Response(null, { status: 204 });
+      }
+      if (call.method === "POST" && action === "card-payment" && item) {
+        item.status = "PAID";
+        item.transactionId = "tx-card-new";
+        item.paidAmount = (
+          call.body as ApiSchemas["CardPaymentRequest"]
         ).amount;
         item.paidAt = "2026-12-17T12:00:00Z";
         return new Response(null, { status: 204 });
@@ -1069,4 +1086,126 @@ it("masks payment summary and occurrence amounts", async () => {
   expect(within(summary).getByText("Amount hidden")).toBeInTheDocument();
   expect(document.body.innerHTML).not.toContain("$975.50");
   expect(screen.getAllByText("$••••").length).toBeGreaterThan(1);
+});
+
+it("shows card installments due, a soft warning, and respects amount privacy", async () => {
+  const cardObligation = obligation(coCard, "Card bill", "50.00", {
+    cardAccountId: card,
+  });
+  const otherCardObligation = obligation(coCard2, "Card plans", "100.00", {
+    cardAccountId: card,
+  });
+  show({
+    obligations: [cardObligation, otherCardObligation],
+    occurrences: [
+      occurrence(occCardDue, coCard, today, "50.00", {
+        cardInstallmentsDue: "75.00",
+      }),
+      occurrence(occCardPlans, coCard2, "2026-12-20", "100.00", {
+        cardInstallmentsDue: "40.00",
+      }),
+      occurrence(
+        "0193d88a-9e4b-7ade-9856-a9c7ba23e6c9",
+        coCard,
+        "2027-01-17",
+        "50.00",
+      ),
+    ],
+  });
+  expect(await screen.findAllByText("Card bill")).not.toHaveLength(0);
+  expect(screen.getByText("$75.00")).toBeVisible();
+  expect(screen.getByText("$40.00")).toBeVisible();
+  expect(
+    screen.getByText(
+      "Your installments this month exceed the expected amount.",
+    ),
+  ).toBeVisible();
+  expect(screen.getAllByText(/Includes installments this month:/)).toHaveLength(
+    2,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(screen.getAllByText("Amount hidden").length).toBeGreaterThan(0);
+  expect(document.body.innerHTML).not.toContain("75.00");
+  expect(document.body.innerHTML).not.toContain("40.00");
+  expect(
+    screen.queryByText(
+      "Your installments this month exceed the expected amount.",
+    ),
+  ).not.toBeInTheDocument();
+});
+
+it("pays a card-linked occurrence with a prefilled card payment dialog", async () => {
+  const cardObligation = obligation(coCard, "Card bill", "50.00", {
+    cardAccountId: card,
+    suggestedAccountId: wallet,
+  });
+  const { calls } = show({
+    obligations: [cardObligation],
+    occurrences: [
+      occurrence(occCardDue, coCard, today, "50.00", {
+        cardInstallmentsDue: "75.00",
+      }),
+    ],
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Pay · Card bill" }),
+  );
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Pay · Card bill" }),
+  );
+  expect(dialog.getByText("Card", { selector: "strong" })).toBeVisible();
+  expect(
+    dialog.queryByRole("option", { name: "Card" }),
+  ).not.toBeInTheDocument();
+  const account = dialog.getByLabelText("Account");
+  expect(account).toHaveValue(wallet);
+  expect(dialog.getByLabelText("Amount (USD)")).toHaveValue("50.00");
+  expect(dialog.getByLabelText("Effective date")).toHaveValue(today);
+  expect(dialog.getByText("Includes installments this month:")).toBeVisible();
+  fireEvent.change(dialog.getByLabelText("Description (optional)"), {
+    target: { value: "Card payment" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Pay" }));
+  expect(await screen.findByText("Payment recorded.")).toBeVisible();
+  const payment = calls.find((call) =>
+    call.path.endsWith(`/obligation-occurrences/${occCardDue}/card-payment`),
+  );
+  expect(payment).toBeDefined();
+  expect(payment?.key).toMatch(/^[0-9a-f-]{36}$/);
+  expect(payment?.body).toEqual({
+    accountId: wallet,
+    amount: "50.00",
+    effectiveDate: today,
+    description: "Card payment",
+  });
+});
+
+it("links a card when creating an obligation", async () => {
+  const { calls } = show({
+    path: "/app/payments?tab=obligations",
+    obligations: [],
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "New obligation" }),
+  );
+  const dialog = within(screen.getByRole("dialog", { name: "New obligation" }));
+  fireEvent.change(dialog.getByLabelText("Name"), {
+    target: { value: "Card bill" },
+  });
+  fireEvent.change(dialog.getByLabelText("Expected amount (USD)"), {
+    target: { value: "50" },
+  });
+  fireEvent.change(
+    dialog.getByLabelText("Card paid by this obligation (optional)"),
+    { target: { value: card } },
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Save obligation" }));
+  expect(await screen.findByText("Obligation saved.")).toBeVisible();
+  const create = calls.find(
+    (call) => call.method === "POST" && call.path === base + "/obligations",
+  );
+  const body = create?.body as ApiSchemas["CreateObligationRequest"];
+  expect(body.cardAccountId).toBe(card);
+  expect(body.loanAccountId).toBeNull();
 });

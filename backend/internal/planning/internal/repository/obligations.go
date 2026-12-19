@@ -12,8 +12,14 @@ type (
 	FindObligationCategoryParams           = dbgen.FindObligationCategoryParams
 	FindObligationLoanAccountParams        = dbgen.FindObligationLoanAccountParams
 	FindObligationLoanAccountRow           = dbgen.FindObligationLoanAccountRow
+	FindObligationCardAccountParams        = dbgen.FindObligationCardAccountParams
+	FindObligationCardAccountRow           = dbgen.FindObligationCardAccountRow
 	LockOccurrenceForLoanPaymentParams     = dbgen.LockOccurrenceForLoanPaymentParams
 	LockOccurrenceForLoanPaymentRow        = dbgen.LockOccurrenceForLoanPaymentRow
+	LockOccurrenceForCardPaymentParams     = dbgen.LockOccurrenceForCardPaymentParams
+	LockOccurrenceForCardPaymentRow        = dbgen.LockOccurrenceForCardPaymentRow
+	ListCardInstallmentPlansByCardsParams  = dbgen.ListCardInstallmentPlansByCardsParams
+	ListCardInstallmentPlansByCardsRow     = dbgen.ListCardInstallmentPlansByCardsRow
 	GetObligationParams                    = dbgen.GetObligationParams
 	GetObligationRow                       = dbgen.GetObligationRow
 	InsertObligationParams                 = dbgen.InsertObligationParams

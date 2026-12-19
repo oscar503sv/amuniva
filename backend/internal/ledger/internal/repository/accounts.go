@@ -16,6 +16,12 @@ func GetAccount(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pgt
 	return dbgen.New(db).GetUserFinancialAccount(ctx, dbgen.GetUserFinancialAccountParams{SpaceID: space.SpaceID(), ID: id})
 }
 
+func FindActiveCardPaymentObligation(ctx context.Context, db DB, space spaces.AuthorizedSpace, cardID pgtype.UUID) (pgtype.UUID, error) {
+	return dbgen.New(db).GetActiveCardPaymentObligation(ctx, dbgen.GetActiveCardPaymentObligationParams{
+		SpaceID: space.SpaceID(), CardAccountID: cardID,
+	})
+}
+
 func ListAccounts(ctx context.Context, db DB, space spaces.AuthorizedSpace, status string) ([]AccountRow, error) {
 	rows, err := dbgen.New(db).ListUserFinancialAccounts(ctx, dbgen.ListUserFinancialAccountsParams{SpaceID: space.SpaceID(), StatusFilter: status})
 	result := make([]AccountRow, len(rows))

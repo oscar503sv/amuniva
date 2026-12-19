@@ -2833,6 +2833,66 @@ paths:
           $ref: '#/components/responses/TransientConflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/card-payment:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/OccurrenceId'
+    post:
+      tags: [Obligaciones]
+      operationId: payObligationOccurrenceCard
+      summary: Pagar un vencimiento con la tarjeta de la obligación
+      description: |
+        Contabiliza un `CARD_PAYMENT` desde una cuenta activa de clase `ASSET`
+        hacia la tarjeta configurada en la obligación (`cardAccountId`) y marca
+        el vencimiento pagado en la misma transacción e idempotencia. Si la
+        obligación no tiene tarjeta asociada devuelve 400 `VALIDATION_FAILED`.
+        Exige `Idempotency-Key`; un conflicto transitorio devuelve 503
+        `TRANSIENT_CONFLICT` con `Retry-After: 1`. Revertir el pago reabre el
+        vencimiento.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardPaymentRequest'
+      responses:
+        '204':
+          description: Pago de tarjeta contabilizado y vencimiento pagado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -3530,7 +3590,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
-          description: Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio.
+          description: Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio. Excluyente con `cardAccountId`.
+        cardAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Opcional; solo una cuenta `CREDIT_CARD` activa del mismo espacio. Excluyente con `loanAccountId`.
         recurrence:
           $ref: '#/components/schemas/ObligationRecurrence'
         startDate:
@@ -3571,7 +3636,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
-          description: Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio.
+          description: Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio. Excluyente con `cardAccountId`.
+        cardAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Opcional; solo una cuenta `CREDIT_CARD` activa del mismo espacio. Excluyente con `loanAccountId`.
         recurrence:
           $ref: '#/components/schemas/ObligationRecurrence'
         startDate:
@@ -3592,7 +3662,7 @@ components:
     Obligation:
       type: object
       additionalProperties: false
-      required: [name, expectedAmount, categoryId, suggestedAccountId, loanAccountId, recurrence, startDate, endDate, status, reminderDays, reminderEnabled, id, currency, createdAt, updatedAt]
+      required: [name, expectedAmount, categoryId, suggestedAccountId, loanAccountId, cardAccountId, recurrence, startDate, endDate, status, reminderDays, reminderEnabled, id, currency, createdAt, updatedAt]
       properties:
         name:
           type: string
@@ -3609,6 +3679,10 @@ components:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
         loanAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+        cardAccountId:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
             - type: 'null'
@@ -3656,7 +3730,7 @@ components:
     ObligationOccurrence:
       type: object
       additionalProperties: false
-      required: [id, obligationId, dueDate, expectedAmount, currency, status, transactionId, paidAmount, paidAt]
+      required: [id, obligationId, dueDate, expectedAmount, currency, status, transactionId, paidAmount, paidAt, cardInstallmentsDue]
       properties:
         id:
           $ref: '#/components/schemas/Uuid'
@@ -3682,6 +3756,11 @@ components:
         paidAt:
           type: [string, 'null']
           format: date-time
+        cardInstallmentsDue:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+          description: Suma de cuotas no revertidas de la tarjeta ligada a la obligación que vencen en el mismo mes civil que `dueDate`; `null` si no hay tarjeta ligada o no hay cuotas ese mes.
     ObligationOccurrencePage:
       type: object
       additionalProperties: false
@@ -3698,7 +3777,7 @@ components:
     Reminder:
       type: object
       additionalProperties: false
-      required: [occurrenceId, obligationId, obligationName, dueDate, expectedAmount, currency, overdue, daysUntilDue]
+      required: [occurrenceId, obligationId, obligationName, dueDate, expectedAmount, currency, overdue, daysUntilDue, cardInstallmentsDue]
       properties:
         occurrenceId:
           $ref: '#/components/schemas/Uuid'
@@ -3719,6 +3798,11 @@ components:
         daysUntilDue:
           type: integer
           description: Días civiles desde hoy hasta `dueDate`; negativo si está atrasado.
+        cardInstallmentsDue:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+          description: Suma de cuotas no revertidas de la tarjeta ligada a la obligación que vencen en el mismo mes civil que `dueDate`; `null` si no aplica.
     ReminderList:
       type: object
       additionalProperties: false
@@ -3775,6 +3859,24 @@ components:
           minLength: 1
           maxLength: 500
           description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. Si se omite, el gasto usa el nombre de la obligación.
+    CardPaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, amount]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+          description: Cuenta activa de clase `ASSET` (no pasivo) que paga la tarjeta.
+        amount:
+          $ref: '#/components/schemas/MoneyInputPositive'
+        effectiveDate:
+          $ref: '#/components/schemas/DateOnly'
+          description: Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy.
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. Si se omite, usa el nombre de la obligación.
     AdjustOccurrenceRequest:
       type: object
       additionalProperties: false
@@ -4216,6 +4318,7 @@ components:
         - openingBalanceEditable
         - creditCard
         - installments
+        - paymentObligationId
         - createdAt
       properties:
         id:
@@ -4252,6 +4355,15 @@ components:
             - $ref: '#/components/schemas/InstallmentSummary'
             - type: 'null'
           description: Resumen derivado de compras a cuotas para tarjetas de crédito; nulo en otros tipos.
+        paymentObligationId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: >-
+            En el detalle de una cuenta `CREDIT_CARD`, identificador de la
+            obligación `ACTIVE` ligada a esa tarjeta; si hay varias, la de menor
+            id interno. Es `null` en otros tipos, en el listado o si no hay una
+            obligación activa ligada.
         createdAt:
           type: string
           format: date-time

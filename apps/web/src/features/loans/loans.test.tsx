@@ -44,6 +44,7 @@ const account = (overrides: Partial<Account> = {}): Account => ({
   includeInOverview: true,
   creditCard: null,
   installments: null,
+  paymentObligationId: null,
   createdAt: "2026-01-01T00:00:00Z",
   ...overrides,
 });
@@ -125,6 +126,7 @@ function obligation(overrides: Partial<Obligation> = {}): Obligation {
     categoryId: foodId,
     suggestedAccountId: bankId,
     loanAccountId: loanId,
+    cardAccountId: null,
     recurrence: { frequency: "MONTHLY", interval: 1, dayOfMonth: 17 },
     startDate: "2026-01-01",
     endDate: null,
@@ -150,6 +152,7 @@ function occurrence(
     transactionId: null,
     paidAmount: null,
     paidAt: null,
+    cardInstallmentsDue: null,
     ...overrides,
   };
 }
@@ -884,6 +887,7 @@ it("links a loan account when creating an obligation and keeps loans out of the 
             name: body.name,
             expectedAmount: body.expectedAmount,
             loanAccountId: body.loanAccountId ?? null,
+            cardAccountId: body.cardAccountId ?? null,
             recurrence: body.recurrence,
             startDate: body.startDate,
             categoryId: body.categoryId ?? null,

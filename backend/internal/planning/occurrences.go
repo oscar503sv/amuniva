@@ -17,15 +17,16 @@ import (
 )
 
 type Occurrence struct {
-	ID             string     `json:"id"`
-	ObligationID   string     `json:"obligationId"`
-	DueDate        string     `json:"dueDate"`
-	ExpectedAmount string     `json:"expectedAmount"`
-	Currency       string     `json:"currency"`
-	Status         string     `json:"status"`
-	TransactionID  *string    `json:"transactionId"`
-	PaidAmount     *string    `json:"paidAmount"`
-	PaidAt         *time.Time `json:"paidAt"`
+	ID                  string     `json:"id"`
+	ObligationID        string     `json:"obligationId"`
+	DueDate             string     `json:"dueDate"`
+	ExpectedAmount      string     `json:"expectedAmount"`
+	Currency            string     `json:"currency"`
+	Status              string     `json:"status"`
+	TransactionID       *string    `json:"transactionId"`
+	PaidAmount          *string    `json:"paidAmount"`
+	PaidAt              *time.Time `json:"paidAt"`
+	CardInstallmentsDue *string    `json:"cardInstallmentsDue"`
 }
 
 type OccurrencePage struct {
@@ -33,11 +34,11 @@ type OccurrencePage struct {
 	NextCursor  *string      `json:"nextCursor"`
 }
 
-func occurrence(row repository.ListOccurrencesRow, exponent int16) Occurrence {
+func occurrence(row repository.ListOccurrencesRow, exponent int16, cardDue *string) Occurrence {
 	item := Occurrence{
 		ID: row.PublicID.String(), ObligationID: row.ObligationPublicID.String(), DueDate: row.DueDate.Time.Format(time.DateOnly),
 		ExpectedAmount: money.Format(row.ExpectedMinor, int(exponent)), Currency: row.CurrencyCode, Status: row.Status,
-		TransactionID: idPointer(row.TransactionPublicID),
+		TransactionID: idPointer(row.TransactionPublicID), CardInstallmentsDue: cardDue,
 	}
 	if row.PaidMinor.Valid {
 		amount := money.Format(row.PaidMinor.Int64, int(exponent))
@@ -103,8 +104,21 @@ func (s *Obligations) ListOccurrences(ctx context.Context, space spaces.Authoriz
 		if err != nil {
 			return err
 		}
-		for _, row := range rows[:min(len(rows), pageSize)] {
-			result.Occurrences = append(result.Occurrences, occurrence(row, exponent))
+		shown := rows[:min(len(rows), pageSize)]
+		cards := make([]pgtype.UUID, 0, len(shown))
+		for _, row := range shown {
+			cards = append(cards, row.CardAccountID)
+		}
+		plans, err := loadCardInstallmentPlans(ctx, tx, space, cards)
+		if err != nil {
+			return err
+		}
+		for _, row := range shown {
+			due, err := cardInstallmentsDue(plans, row.CardAccountID, row.DueDate.Time, exponent)
+			if err != nil {
+				return err
+			}
+			result.Occurrences = append(result.Occurrences, occurrence(row, exponent, due))
 		}
 		if len(rows) > pageSize {
 			last := result.Occurrences[pageSize-1]

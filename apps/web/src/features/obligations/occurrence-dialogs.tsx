@@ -38,8 +38,10 @@ import {
   linkOccurrence,
   obligationError,
   payOccurrence,
+  payOccurrenceCard,
   unlinkOccurrence,
 } from "./commands";
+import { CardInstallmentsDueNote } from "./card-installments-due";
 import { addDays, formatCivilDate } from "./dates";
 import { FieldFrame } from "./field-frame";
 
@@ -69,6 +71,345 @@ function useMutationError() {
     retryable: boolean;
   }>();
   return { retryWait, error, setError };
+}
+
+export function CardPaymentDialog({
+  spaceId,
+  occurrence,
+  cardName,
+  currency,
+  timeZone,
+  accounts,
+  preferredAccountId,
+  title,
+  successMessage = "paymentsPaidSuccess",
+  onClose,
+  onDone,
+}: {
+  spaceId: string;
+  occurrence: ObligationOccurrence;
+  cardName?: string;
+  currency: string;
+  timeZone: string;
+  accounts: Account[];
+  preferredAccountId?: string;
+  title: string;
+  successMessage?: Message;
+  onClose: () => void;
+  onDone: (message: Message) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
+  const queryClient = useQueryClient();
+  const baseId = useId();
+  const today = todayInTimeZone(timeZone);
+  const { retryWait, error, setError } = useMutationError();
+  const activeAssets = accounts.filter(
+    (account) =>
+      account.status === "ACTIVE" &&
+      account.class === "ASSET" &&
+      !isLoanAccountType(account.type) &&
+      !isReceivableAccountType(account.type),
+  );
+  const [values, setValues] = useState(() => ({
+    accountId:
+      preferredAccountId &&
+      activeAssets.some((account) => account.id === preferredAccountId)
+        ? preferredAccountId
+        : "",
+    amount: occurrence.expectedAmount,
+    effectiveDate: today,
+    description: "",
+  }));
+  const [errors, setErrors] = useState<
+    Partial<
+      Record<"accountId" | "amount" | "effectiveDate" | "description", Message>
+    >
+  >({});
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const idempotencyKey = useRef<string | null>(null);
+  const pendingFocus = useRef<string | null>(null);
+
+  useEffect(() => {
+    const field = pendingFocus.current;
+    if (!field) return;
+    pendingFocus.current = null;
+    document.getElementById(field)?.focus();
+  }, [errors, busy]);
+
+  const mutation = useMutation({
+    mutationFn: (input: {
+      body: ApiSchemas["CardPaymentRequest"];
+      key: string;
+    }) => payOccurrenceCard(spaceId, occurrence.id, input.body, input.key),
+    retry: false,
+  });
+
+  function update(
+    field: "accountId" | "amount" | "effectiveDate" | "description",
+    value: string,
+  ) {
+    if (inFlight.current || values[field] === value) return;
+    idempotencyKey.current = null;
+    setValues((previous) => ({ ...previous, [field]: value }));
+    setErrors((previous) => {
+      const next = { ...previous };
+      delete next[field];
+      return next;
+    });
+    setError(undefined);
+  }
+
+  function validate():
+    { ok: true; body: ApiSchemas["CardPaymentRequest"] } | { ok: false } {
+    const next: Partial<
+      Record<"accountId" | "amount" | "effectiveDate" | "description", Message>
+    > = {};
+    if (!values.accountId) {
+      next.accountId = "paymentsSelectAccountError";
+    } else if (
+      !activeAssets.some((account) => account.id === values.accountId)
+    ) {
+      next.accountId = "paymentsInvalidAccount";
+    }
+    const parsed = parseAmountToMinor(values.amount.trim());
+    const amountError = amountErrorMessage(parsed);
+    if (amountError) next.amount = amountError;
+    const dateError = validateEffectiveDate(values.effectiveDate, today);
+    if (dateError) {
+      next.effectiveDate =
+        dateError === "empty"
+          ? "paymentsDateRequired"
+          : dateError === "future"
+            ? "paymentsDateFuture"
+            : dateError === "tooOld"
+              ? "paymentsDateTooOld"
+              : "paymentsDateInvalid";
+    }
+    const rawDescription = values.description.trim();
+    const description = rawDescription.normalize("NFC");
+    if (
+      description &&
+      ([...description].length > 500 ||
+        FORBIDDEN_DESCRIPTION_RE.test(rawDescription))
+    ) {
+      next.description = "paymentsDescriptionInvalid";
+    }
+    if (Object.keys(next).length > 0 || !parsed.ok) {
+      setErrors(next);
+      const first = (
+        ["accountId", "amount", "effectiveDate", "description"] as const
+      ).find((field) => next[field]);
+      if (first) pendingFocus.current = `${baseId}-${first}`;
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      body: {
+        accountId: values.accountId,
+        amount: parsed.canonical,
+        effectiveDate: values.effectiveDate,
+        ...(description ? { description } : {}),
+      },
+    };
+  }
+
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
+    if (inFlight.current || retryWait.blocked) return;
+    retryWait.clear();
+    const result = validate();
+    if (!result.ok) {
+      setError(undefined);
+      return;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    setErrors({});
+    setError(undefined);
+    const key = idempotencyKey.current ?? crypto.randomUUID();
+    idempotencyKey.current = key;
+    try {
+      await mutation.mutateAsync({ body: result.body, key });
+      idempotencyKey.current = null;
+      await invalidateObligationFinance(queryClient, spaceId);
+      onDone(successMessage);
+    } catch (failure) {
+      if (failure instanceof ApiError) {
+        if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
+          idempotencyKey.current = null;
+          const mapped: typeof errors = {};
+          const fields = failure.details.fields;
+          let cardUnavailable = false;
+          if (Array.isArray(fields)) {
+            for (const field of fields) {
+              if (field === "accountId")
+                mapped.accountId = "paymentsInvalidAccount";
+              if (field === "amount") mapped.amount = "paymentsAmountInvalid";
+              if (field === "effectiveDate")
+                mapped.effectiveDate = "paymentsDateInvalid";
+              if (field === "description")
+                mapped.description = "paymentsDescriptionInvalid";
+              if (field === "cardAccountId" || field === "counterAccountId")
+                cardUnavailable = true;
+            }
+          }
+          setErrors(mapped);
+          setError(
+            cardUnavailable
+              ? { message: "paymentsCardUnavailable", retryable: false }
+              : { message: "invalidInput", retryable: false },
+          );
+          const first = (
+            ["accountId", "amount", "effectiveDate", "description"] as const
+          ).find((field) => mapped[field]);
+          if (first) pendingFocus.current = `${baseId}-${first}`;
+        } else if (
+          failure.status === 422 ||
+          failure.code === "INSUFFICIENT_CASH"
+        ) {
+          idempotencyKey.current = null;
+          setErrors({ accountId: "paymentsInsufficientCash" });
+          setError(undefined);
+          pendingFocus.current = `${baseId}-accountId`;
+        } else if (failure.status === 409) {
+          idempotencyKey.current = null;
+          const message: Message =
+            failure.code === "IDEMPOTENCY_KEY_REUSED"
+              ? "paymentsKeyConflict"
+              : failure.code === "ALREADY_REVERSED"
+                ? "paymentsAlreadyReversed"
+                : "paymentsStateConflict";
+          setErrors({});
+          setError({ message, retryable: false });
+          if (failure.code === "OBLIGATION_STATE_CONFLICT")
+            void invalidateObligationFinance(queryClient, spaceId);
+        } else if (failure.status === 429) {
+          retryWait.block(failure);
+          setError({ message: "rateLimited", retryable: true });
+        } else if (failure.status === 401) {
+          setError(undefined);
+        } else if (failure.status >= 500) {
+          setError({ message: "paymentsActionError", retryable: true });
+        } else {
+          idempotencyKey.current = null;
+          setError({ message: obligationError(failure), retryable: false });
+        }
+      } else {
+        setError({ message: "obligationsNetworkError", retryable: true });
+      }
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <FinanceDialog
+      title={title}
+      focusKey={title}
+      onClose={onClose}
+      closeDisabled={busy}
+    >
+      <form
+        className="finance-form"
+        noValidate
+        onSubmit={(event) => void submit(event)}
+      >
+        <p className="payments-dialog-target">
+          <span>{t.paymentsCardDestination}: </span>
+          <strong>{cardName ?? t.paymentsUnknownAccount}</strong>
+        </p>
+        <Alert>{error && !retryWait.wait ? t[error.message] : undefined}</Alert>
+        <RetryWait wait={retryWait.wait} />
+        {error?.retryable && (
+          <Button
+            variant="secondary"
+            busy={busy}
+            disabled={retryWait.blocked}
+            onClick={() => void submit()}
+          >
+            {t.retry}
+          </Button>
+        )}
+        <fieldset disabled={busy} className="payments-fieldset">
+          <legend className="visually-hidden">{title}</legend>
+          <FieldFrame
+            id={`${baseId}-accountId`}
+            label={t.paymentsAccount}
+            error={errors.accountId ? t[errors.accountId] : undefined}
+          >
+            {({ describedBy, invalid }) => (
+              <Select
+                id={`${baseId}-accountId`}
+                value={values.accountId}
+                aria-invalid={invalid || undefined}
+                aria-describedby={describedBy}
+                onChange={(event) => update("accountId", event.target.value)}
+              >
+                <option value="">{t.paymentsSelectAccount}</option>
+                {activeAssets.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </FieldFrame>
+          <Field
+            id={`${baseId}-amount`}
+            label={`${t.paymentsPayAmount} (${currency})`}
+            inputMode="decimal"
+            autoComplete="off"
+            value={values.amount}
+            error={errors.amount ? t[errors.amount] : undefined}
+            hint={t.paymentsAmountHint}
+            onChange={(event) => update("amount", event.target.value)}
+          />
+          <FieldFrame
+            id={`${baseId}-effectiveDate`}
+            label={t.paymentsEffectiveDate}
+            error={errors.effectiveDate ? t[errors.effectiveDate] : undefined}
+          >
+            {({ describedBy, invalid }) => (
+              <DateInput
+                id={`${baseId}-effectiveDate`}
+                min="1970-01-01"
+                max={today}
+                value={values.effectiveDate}
+                aria-invalid={invalid || undefined}
+                aria-describedby={describedBy}
+                onChange={(event) =>
+                  update("effectiveDate", event.target.value)
+                }
+              />
+            )}
+          </FieldFrame>
+          <Field
+            id={`${baseId}-description`}
+            label={t.paymentsDescription}
+            autoComplete="off"
+            value={values.description}
+            error={errors.description ? t[errors.description] : undefined}
+            onChange={(event) => update("description", event.target.value)}
+          />
+        </fieldset>
+        <p className="payments-dialog-hint">
+          {t.paymentsExpected}:{" "}
+          {renderMoney(
+            moneyStringToMinor(occurrence.expectedAmount, occurrence.currency),
+            locale,
+            occurrence.currency,
+          )}
+        </p>
+        <CardInstallmentsDueNote occurrence={occurrence} />
+        <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+          {t.paymentsPay}
+        </Button>
+      </form>
+    </FinanceDialog>
+  );
 }
 
 export function PayOccurrenceDialog({
@@ -313,6 +654,27 @@ export function PayOccurrenceDialog({
     obligation?.name ?? t.paymentsUnknownObligation,
   );
 
+  if (obligation?.cardAccountId) {
+    const cardName = ordinaryAccounts.find(
+      (account) => account.id === obligation.cardAccountId,
+    )?.name;
+    return (
+      <CardPaymentDialog
+        spaceId={spaceId}
+        occurrence={occurrence}
+        cardName={cardName}
+        currency={occurrence.currency}
+        timeZone={timeZone}
+        accounts={accounts}
+        preferredAccountId={obligation.suggestedAccountId ?? undefined}
+        title={title}
+        successMessage="paymentsPaidSuccess"
+        onClose={onClose}
+        onDone={onDone}
+      />
+    );
+  }
+
   if (obligation?.loanAccountId) {
     return (
       <LoanPaymentDialog
@@ -448,6 +810,7 @@ export function PayOccurrenceDialog({
             occurrence.currency,
           )}
         </p>
+        <CardInstallmentsDueNote occurrence={occurrence} />
         <Button type="submit" busy={busy} disabled={retryWait.blocked}>
           {t.paymentsPay}
         </Button>

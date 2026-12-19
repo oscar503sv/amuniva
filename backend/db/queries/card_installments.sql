@@ -58,3 +58,17 @@ WHERE p.space_id = sqlc.arg(space_id)::uuid
       WHERE r.reversal_of_transaction_id = t.id AND r.space_id = t.space_id
   )
 ORDER BY t.effective_date DESC, t.id DESC;
+
+-- name: ListCardInstallmentPlansByCards :many
+SELECT t.primary_account_id AS card_account_id, t.amount_minor, p.installment_count,
+       p.installment_minor, p.first_installment_date, p.annual_rate_e4
+FROM amuniva.card_installment_plans AS p
+JOIN amuniva.financial_transactions AS t ON t.id = p.transaction_id AND t.space_id = p.space_id
+WHERE p.space_id = sqlc.arg(space_id)::uuid
+  AND t.primary_account_id = ANY(sqlc.arg(card_ids)::uuid[])
+  AND t.kind = 'EXPENSE'
+  AND NOT EXISTS (
+      SELECT 1 FROM amuniva.financial_transactions AS r
+      WHERE r.reversal_of_transaction_id = t.id AND r.space_id = t.space_id
+  )
+ORDER BY t.primary_account_id, t.effective_date DESC, t.id DESC;
