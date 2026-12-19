@@ -59,12 +59,6 @@
   overflow: auto;
 }
 
-.reminders-truncated {
-  margin: 0;
-  color: var(--color-muted);
-  font-size: var(--font-caption);
-}
-
 .reminders-item {
   display: grid;
   gap: var(--space-sm);

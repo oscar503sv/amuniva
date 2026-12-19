@@ -809,7 +809,9 @@ export function UpcomingPaymentsOverview({
     ),
   );
   const reminderIds = new Set(
-    (reminders.data?.reminders ?? []).map((reminder) => reminder.occurrenceId),
+    (reminders.data?.pages ?? []).flatMap((page) =>
+      page.reminders.map((reminder) => reminder.occurrenceId),
+    ),
   );
   return (
     <section className="payments-overview">

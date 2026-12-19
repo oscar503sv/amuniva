@@ -8,7 +8,7 @@ import {
   Icon,
   LoadingState,
 } from "@amuniva/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { updateRemindersEnabled } from "../../lib/api";
 import type { Profile } from "../../lib/api";
 import { formatMoney } from "../../lib/format";
@@ -80,9 +80,21 @@ function RemindersBellContent({
   const [payReminder, setPayReminder] = useState<Reminder>();
   const [actionError, setActionError] = useState<Message>();
   const [announcement, setAnnouncement] = useState<Message>();
+  const [loadedMore, setLoadedMore] = useState(0);
+  const focusIndex = useRef<number | undefined>(undefined);
+  const listRef = useRef<HTMLUListElement>(null);
   const remindersQuery = useReminders(spaceId, remindersEnabled);
-  const reminders = remindersQuery.data?.reminders ?? [];
-  const count = remindersQuery.data?.count ?? reminders.length;
+  const reminders =
+    remindersQuery.data?.pages.flatMap((page) => page.reminders) ?? [];
+  const count = remindersQuery.data?.pages[0]?.count ?? reminders.length;
+  useEffect(() => {
+    const index = focusIndex.current;
+    if (index === undefined) return;
+    focusIndex.current = undefined;
+    const items =
+      listRef.current?.querySelectorAll<HTMLElement>("[data-reminder-item]");
+    items?.[index]?.focus({ preventScroll: true });
+  }, [reminders.length]);
   const action = useMutation({
     mutationFn: async (input: {
       kind: "dismiss" | "snooze";
@@ -161,6 +173,44 @@ function RemindersBellContent({
     }
   }
 
+  async function loadMore() {
+    if (remindersQuery.isFetchingNextPage || retryWait.blocked) return;
+    retryWait.clear();
+    setActionError(undefined);
+    const previousCount = reminders.length;
+    try {
+      const result = await remindersQuery.fetchNextPage();
+      if (result.isError) throw result.error;
+      const added = result.data?.pages.at(-1)?.reminders.length ?? 0;
+      if (added > 0) {
+        setLoadedMore(added);
+        focusIndex.current = previousCount;
+      }
+    } catch (error) {
+      retryWait.block(error);
+      if (error instanceof ApiError && error.status === 401) return;
+      if (
+        error instanceof ApiError &&
+        error.status === 400 &&
+        Array.isArray(error.details.fields) &&
+        error.details.fields.includes("cursor")
+      ) {
+        await queryClient.resetQueries({
+          queryKey: reminderKeys.all(spaceId),
+        });
+        setActionError("remindersCursorReset");
+        return;
+      }
+      setActionError(obligationError(error));
+      if (
+        error instanceof ApiError &&
+        (error.status === 404 || error.status === 409)
+      ) {
+        await invalidateObligationFinance(queryClient, spaceId);
+      }
+    }
+  }
+
   return (
     <div className="reminders-bell-wrap">
       <button
@@ -187,7 +237,11 @@ function RemindersBellContent({
         )}
       </button>
       <span className="visually-hidden" role="status">
-        {announcement ? t[announcement] : ""}
+        {announcement
+          ? t[announcement]
+          : loadedMore > 0
+            ? t.remindersLoadedMore.replace("{n}", String(loadedMore))
+            : ""}
       </span>
       {open && (
         <FinanceDialog
@@ -207,7 +261,7 @@ function RemindersBellContent({
               <p className="reminders-disabled">{t.remindersDisabledHint}</p>
             ) : remindersQuery.isPending ? (
               <LoadingState label={t.remindersLoading} />
-            ) : remindersQuery.isError ? (
+            ) : remindersQuery.isError && reminders.length === 0 ? (
               <ObligationQueryError
                 error={remindersQuery.error}
                 message="remindersLoadError"
@@ -220,7 +274,7 @@ function RemindersBellContent({
               </EmptyState>
             ) : (
               <>
-                <ul className="ui-list reminders-list">
+                <ul ref={listRef} className="ui-list reminders-list">
                   {reminders.map((reminder) => {
                   const name =
                     reminder.obligationName || t.paymentsUnknownObligation;
@@ -242,7 +296,9 @@ function RemindersBellContent({
                     <li
                       key={reminder.occurrenceId}
                       className="reminders-item"
+                      data-reminder-item
                       data-overdue={reminder.overdue || undefined}
+                      tabIndex={-1}
                     >
                       <div className="reminders-item__body">
                         <strong>{name}</strong>
@@ -288,25 +344,15 @@ function RemindersBellContent({
                     );
                   })}
                 </ul>
-                {remindersQuery.data?.truncated && (
-                  <p className="reminders-truncated">
-                    {t.remindersTruncated
-                      .replace("{shown}", String(reminders.length))
-                      .replace("{total}", String(count))}{" "}
-                    <Link
-                      to="/app/payments"
-                      search={{
-                        tab: undefined,
-                        status: undefined,
-                        showClosed: undefined,
-                        from: undefined,
-                        to: undefined,
-                      }}
-                      onClick={() => setOpen(false)}
-                    >
-                      {t.paymentsViewAll}
-                    </Link>
-                  </p>
+                {remindersQuery.hasNextPage && (
+                  <Button
+                    variant="secondary"
+                    busy={remindersQuery.isFetchingNextPage}
+                    disabled={action.isPending || retryWait.blocked}
+                    onClick={() => void loadMore()}
+                  >
+                    {t.remindersLoadMore}
+                  </Button>
                 )}
               </>
             )}

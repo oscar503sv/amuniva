@@ -206,7 +206,10 @@ const es = {
   remindersLoadError: "No pudimos cargar los recordatorios. Inténtalo de nuevo.",
   remindersEmpty: "No tienes recordatorios pendientes.",
   remindersEmptyHint: "Te avisaremos aquí cuando se acerque un vencimiento.",
-  remindersTruncated: "Mostrando {shown} de {total}",
+  remindersLoadMore: "Cargar más",
+  remindersLoadedMore: "Se cargaron {n} recordatorios más.",
+  remindersCursorReset:
+    "La lista se reinició porque cambió el día. Inténtalo de nuevo.",
   remindersOverdueOne: "Atrasado 1 día",
   remindersOverdueMany: "Atrasado {n} días",
   remindersDueToday: "Vence hoy",
@@ -434,7 +437,10 @@ const en: Record<keyof typeof es, string> = {
   remindersLoadError: "We couldn't load reminders. Try again.",
   remindersEmpty: "You have no pending reminders.",
   remindersEmptyHint: "We'll let you know here when a due date approaches.",
-  remindersTruncated: "Showing {shown} of {total}",
+  remindersLoadMore: "Load more",
+  remindersLoadedMore: "Loaded {n} more reminders.",
+  remindersCursorReset:
+    "The list was refreshed because the day changed. Try again.",
   remindersOverdueOne: "Overdue by 1 day",
   remindersOverdueMany: "Overdue by {n} days",
   remindersDueToday: "Due today",

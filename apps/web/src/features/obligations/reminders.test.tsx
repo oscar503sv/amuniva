@@ -83,6 +83,7 @@ function reminders(): ApiSchemas["Reminder"][] {
 type Call = {
   method: string;
   path: string;
+  query: Record<string, string>;
   body: unknown;
 };
 
@@ -105,17 +106,15 @@ function show(
     reminders?: ApiSchemas["Reminder"][];
     remindersEnabled?: boolean;
     failReminders?: boolean;
-    truncated?: boolean;
-    total?: number;
+    pageSize?: number;
   } = {},
 ) {
   const state = {
     reminders: options.reminders ?? reminders(),
     remindersEnabled: options.remindersEnabled ?? true,
     failReminders: options.failReminders ?? false,
-    truncated: options.truncated ?? false,
-    total: options.total,
   };
+  const pageSize = options.pageSize ?? Math.max(1, state.reminders.length);
   const calls: Call[] = [];
   setTestFetch(async (input, init) => {
     const request =
@@ -126,6 +125,7 @@ function show(
     const call: Call = {
       method: request.method,
       path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
       body:
         request.method === "GET"
           ? undefined
@@ -155,19 +155,25 @@ function show(
               currencyCode: "USD",
             },
           ]);
-        case base + "/reminders":
+        case base + "/reminders": {
           if (state.failReminders) return failure(503, "AUTH_UNAVAILABLE");
-          return Response.json(
-            state.remindersEnabled
-              ? {
-                  reminders: state.reminders,
-                  count: state.truncated
-                    ? (state.total ?? state.reminders.length)
-                    : state.reminders.length,
-                  truncated: state.truncated,
-                }
-              : { reminders: [], count: 0, truncated: false },
-          );
+          if (!state.remindersEnabled) {
+            return Response.json({
+              reminders: [],
+              count: 0,
+              nextCursor: null,
+            });
+          }
+          const offset = Number(call.query.cursor ?? 0);
+          const page = state.reminders.slice(offset, offset + pageSize);
+          const nextOffset = offset + page.length;
+          return Response.json({
+            reminders: page,
+            count: state.reminders.length,
+            nextCursor:
+              nextOffset < state.reminders.length ? String(nextOffset) : null,
+          });
+        }
         case base + "/obligations":
           return Response.json({ obligations, nextCursor: null });
         case base + "/accounts":
@@ -420,27 +426,44 @@ it("toggles the global preference from the popover", async () => {
 });
 
 
-it("shows a truncation notice with a link to payments", async () => {
-  const many = Array.from({ length: 50 }, (_, index) => ({
-    occurrenceId: `0193d88a-9e4b-7ade-9856-a9c7ba23${String(7000 + index)}`,
-    obligationId: internetId,
-    obligationName: "Internet",
-    dueDate: "2026-12-19",
-    expectedAmount: "45.50",
-    currency: "USD",
-    overdue: false,
-    daysUntilDue: 1,
-  }));
-  show({ reminders: many, truncated: true, total: 60 });
+it("loads more reminders with an accessible announcement and focus", async () => {
+  const many = [
+    ...reminders(),
+    {
+      occurrenceId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6c3",
+      obligationId: rentId,
+      obligationName: "Gym",
+      dueDate: "2026-12-20",
+      expectedAmount: "30.00",
+      currency: "USD",
+      overdue: false,
+      daysUntilDue: 2,
+    },
+  ];
+  const { calls } = show({ reminders: many, pageSize: 2 });
   const bell = await screen.findByRole("button", {
-    name: "Reminders, 60 pending",
+    name: "Reminders, 3 pending",
   });
   fireEvent.click(bell);
   const dialog = screen.getByRole("dialog", { name: "Reminders" });
+  expect(await within(dialog).findByText("Rent")).toBeVisible();
+  expect(within(dialog).queryByText("Gym")).not.toBeInTheDocument();
+  const loadMore = within(dialog).getByRole("button", { name: "Load more" });
+  fireEvent.click(loadMore);
+  expect(await within(dialog).findByText("Gym")).toBeVisible();
   expect(
-    await within(dialog).findByText(/Showing 50 of 60/),
-  ).toBeVisible();
+    await screen.findByText("Loaded 1 more reminders."),
+  ).toBeInTheDocument();
   expect(
-    within(dialog).getAllByRole("link", { name: "View all payments" })[0],
-  ).toHaveAttribute("href", "/app/payments");
+    within(dialog).getByText("Gym").closest("li"),
+  ).toHaveFocus();
+  expect(
+    within(dialog).queryByRole("button", { name: "Load more" }),
+  ).not.toBeInTheDocument();
+  expect(
+    calls.some(
+      (call) =>
+        call.path === base + "/reminders" && call.query.cursor === "2",
+    ),
+  ).toBe(true);
 });

@@ -319,7 +319,7 @@ function show(
           return Response.json({
             reminders: [],
             count: 0,
-            truncated: false,
+            nextCursor: null,
           });
       }
     }
