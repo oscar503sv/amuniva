@@ -408,6 +408,17 @@ type AmunivaSharedExpensePayment struct {
 	ConfirmedAt pgtype.Timestamptz
 }
 
+type AmunivaSharedExpensePosting struct {
+	ExpenseID       int64
+	HouseholdID     pgtype.UUID
+	ActorUserID     pgtype.UUID
+	PersonalSpaceID pgtype.UUID
+	CurrencyCode    string
+	JournalEntryID  int64
+	CategoryID      pgtype.Int8
+	CategoryKind    string
+}
+
 type AmunivaSpace struct {
 	ID                  pgtype.UUID
 	Kind                string

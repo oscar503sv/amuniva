@@ -1,0 +1,253 @@
+package sharedexpenses
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/split"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+)
+
+type Action string
+
+const (
+	Register     Action = "REGISTER"
+	ConfirmPayer Action = "CONFIRM_PAYER"
+	RejectPayer  Action = "REJECT_PAYER"
+	Accept       Action = "ACCEPT"
+	Reject       Action = "REJECT"
+	Void         Action = "VOID"
+	ConfirmVoid  Action = "CONFIRM_VOID"
+
+	resource = "SHARED_EXPENSE"
+)
+
+var (
+	ErrUnavailable = errors.New("shared expense unavailable")
+	ErrCommand     = errors.New("invalid shared expense command")
+	ErrState       = errors.New("shared expense action unavailable in current state")
+	ErrAccount     = errors.New("funding account unavailable")
+	ErrCategory    = errors.New("expense category unavailable")
+)
+
+type MemberParameter struct {
+	UserID pgtype.UUID
+	Value  int64
+}
+
+type Command struct {
+	Action          Action
+	ExpenseID       pgtype.UUID
+	AccountID       pgtype.UUID
+	CategoryID      pgtype.UUID
+	ExternalPayment *bool
+	PayerID         pgtype.UUID
+	Description     string
+	Date            string
+	TotalMinor      int64
+	Method          split.Method
+	Members         []MemberParameter
+}
+
+type DB interface {
+	repository.DB
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}
+
+type Service struct {
+	db DB
+}
+
+func New(db DB) *Service { return &Service{db: db} }
+
+func (s *Service) Execute(ctx context.Context, scope spaces.AuthorizedSpace, key string, command Command) (pgtype.UUID, error) {
+	if scope.Kind() != spaces.KindHousehold || !scope.ActorUserID().Valid {
+		return pgtype.UUID{}, ErrUnavailable
+	}
+	if !idempotency.ValidKey(key) {
+		return pgtype.UUID{}, ErrCommand
+	}
+	date, err := command.normalize()
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+
+	fingerprint, err := json.Marshal(struct {
+		Household, Actor pgtype.UUID
+		Command          Command
+	}{scope.SpaceID(), scope.ActorUserID(), command})
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	hash := sha256.Sum256(fingerprint)
+
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	q := repository.New(tx)
+	if err := lockMembership(ctx, q, scope); err != nil {
+		return pgtype.UUID{}, err
+	}
+
+	status := int16(200)
+	if command.Action == Register {
+		status = 201
+	}
+	operation := "shared_expense." + string(command.Action)
+	reservation, replay, err := idempotency.Reserve(ctx, tx, scope.ActorUserID(), operation, resource, key, hash[:], status)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	if replay.Valid {
+		return replay, tx.Commit(ctx)
+	}
+
+	params := repository.CommandSharedExpenseParams{
+		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), Action: string(command.Action),
+		ExpenseID: command.ExpenseID, AccountID: command.AccountID, CategoryID: command.CategoryID,
+	}
+	if command.ExternalPayment != nil {
+		params.ExternalPayment = pgtype.Bool{Bool: *command.ExternalPayment, Valid: true}
+	}
+	if command.Action == Register {
+		if err := command.allocate(ctx, q, date, &params); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	id, err := q.CommandSharedExpense(ctx, params)
+	if err != nil {
+		return pgtype.UUID{}, mapDatabaseError(err)
+	}
+
+	if err := idempotency.Complete(ctx, tx, scope.ActorUserID(), resource, reservation, id, status); err != nil {
+		return pgtype.UUID{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return pgtype.UUID{}, mapDatabaseError(err)
+	}
+	return id, nil
+}
+
+func lockMembership(ctx context.Context, q *repository.Queries, scope spaces.AuthorizedSpace) error {
+	id, err := q.LockHousehold(ctx, scope.SpaceID())
+	if err != nil {
+		return err
+	}
+	if !id.Valid {
+		return ErrUnavailable
+	}
+	_, err = q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMemberParams{
+		SpaceID: scope.SpaceID(), UserID: scope.ActorUserID(),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUnavailable
+	}
+	return err
+}
+
+func (c *Command) normalize() (time.Time, error) {
+	switch c.Action {
+	case Register:
+		if c.ExpenseID.Valid || !c.PayerID.Valid || len(c.Members) < 1 ||
+			len(c.Members) > spaces.MaxActiveHouseholdMembers || !utf8.ValidString(c.Description) {
+			return time.Time{}, ErrCommand
+		}
+		c.Description = strings.TrimSpace(c.Description)
+		if c.Description == "" || utf8.RuneCountInString(c.Description) > 500 || strings.ContainsRune(c.Description, 0) {
+			return time.Time{}, ErrCommand
+		}
+		day, err := time.Parse(time.DateOnly, c.Date)
+		if err != nil || day.Year() < 1900 || day.Year() > 9999 {
+			return time.Time{}, ErrCommand
+		}
+		c.Members = slices.Clone(c.Members)
+		slices.SortFunc(c.Members, func(a, b MemberParameter) int {
+			return bytes.Compare(a.UserID.Bytes[:], b.UserID.Bytes[:])
+		})
+		for index, member := range c.Members {
+			if !member.UserID.Valid || (index > 0 && member.UserID == c.Members[index-1].UserID) {
+				return time.Time{}, ErrCommand
+			}
+		}
+		return day, nil
+	case ConfirmPayer, RejectPayer, Accept, Reject, Void, ConfirmVoid:
+		if c.ExpenseID.Valid {
+			return time.Time{}, nil
+		}
+	}
+	return time.Time{}, ErrCommand
+}
+
+func (c Command) allocate(ctx context.Context, q *repository.Queries, date time.Time, p *repository.CommandSharedExpenseParams) error {
+	values := make(map[pgtype.UUID]int64, len(c.Members))
+	ids := make([]pgtype.UUID, 0, len(c.Members))
+	for _, member := range c.Members {
+		values[member.UserID] = member.Value
+		ids = append(ids, member.UserID)
+	}
+	ordered, err := q.ListSharedExpenseMemberOrder(ctx, repository.ListSharedExpenseMemberOrderParams{SpaceID: p.HouseholdID, MemberIds: ids})
+	if err != nil {
+		return err
+	}
+	if len(ordered) != len(ids) {
+		return ErrCommand
+	}
+
+	payerIndex := -1
+	weights := make([]int64, len(ordered))
+	for index, id := range ordered {
+		if id == c.PayerID {
+			payerIndex = index
+		}
+		weights[index] = values[id]
+	}
+
+	allocations, err := split.Allocate(c.TotalMinor, c.Method, weights, payerIndex)
+	if err != nil {
+		return ErrCommand
+	}
+
+	p.PayerID = c.PayerID
+	p.Description = pgtype.Text{String: c.Description, Valid: true}
+	p.ExpenseDate = pgtype.Date{Time: date, Valid: true}
+	p.TotalMinor = pgtype.Int8{Int64: c.TotalMinor, Valid: true}
+	p.SplitMethod = pgtype.Text{String: string(c.Method), Valid: true}
+	p.MemberIds, p.SplitParameters, p.Allocations = ordered, weights, allocations
+	return nil
+}
+
+func mapDatabaseError(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return err
+	}
+	switch pgErr.Code {
+	case "AM107", "AM130":
+		return ErrUnavailable
+	case "AM106", "AM113":
+		return ErrAccount
+	case "AM114":
+		return ErrCategory
+	case "AM132":
+		return ErrCommand
+	case "AM131", "AM133":
+		return ErrState
+	default:
+		return err
+	}
+}

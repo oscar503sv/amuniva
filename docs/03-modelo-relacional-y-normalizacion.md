@@ -60,7 +60,7 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `idempotency_records` | bigint | `UNIQUE(actor_user_id, operation, idempotency_key)`, `request_hash bytea` (SHA-256), referencia al recurso creado; sin estados IN_PROGRESS/FAILED (doc 04); `expires_at` + purga |
 | `outbox_events` | bigint | `event_id uuid` único para deduplicar en consumidores; `available_at`, `attempts`, `last_error` saneado, `processed_at`; payload solo con IDs |
 
-La migración 00040 preserva una instantánea histórica del reparto de cada gasto. Verifica al confirmar la transacción la suma de las asignaciones y la financiación única por el total. El runtime solo puede leer hechos compartidos. La futura fachada de comandos controla las transiciones y guarda las referencias contables fuera de esta proyección. El `Down` bloquea las tablas y aborta si encuentra historia. En entornos con datos, corregir hacia adelante.
+La migración 00040 preserva una instantánea histórica del reparto de cada gasto. Verifica al confirmar la transacción la suma de las asignaciones y la financiación única por el total. El runtime solo puede leer hechos compartidos. La migración 00041 incorpora la fachada de comandos y guarda las referencias contables en `shared_expense_postings`, sin permisos de lectura para el runtime. Los eventos de comandos registran identificadores y quedan fuera de la proyección del hogar. El `Down` bloquea las tablas y aborta si encuentra historia. En entornos con datos, corregir hacia adelante.
 
 ## ER núcleo simplificado
 
