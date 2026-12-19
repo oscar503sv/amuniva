@@ -84,6 +84,26 @@ const es = {
   retryReady: "Ya puedes reintentar.",
   localeSaveFailed: "No pudimos guardar el idioma. Inténtalo de nuevo.",
   genericError: "No pudimos completar la solicitud. Inténtalo de nuevo.",
+  requestNetworkError:
+    "No pudimos conectarnos. Comprueba tu conexión e inténtalo de nuevo.",
+  requestServerError:
+    "El servicio tiene un problema temporal. Inténtalo de nuevo en unos momentos.",
+  permissionError: "No tienes acceso a esta sección.",
+  sessionExpired: "Tu sesión ha vencido. Inicia sesión de nuevo.",
+  transientConflict:
+    "La información cambió mientras trabajabas. Vuelve a intentarlo.",
+  serviceRetryWait:
+    "El servicio no está disponible. Inténtalo de nuevo en {seconds} s.",
+  conflictRetryWait:
+    "La información cambió mientras trabajabas. Inténtalo de nuevo en {seconds} s.",
+  createFirstAccount: "Crear tu primera cuenta",
+  accountsEmptyHint:
+    "Agrega una cuenta para registrar tus ingresos, gastos y transferencias.",
+  activityEmptyHint:
+    "Los ingresos, gastos y transferencias que registres aparecerán aquí.",
+  goalEmptyHint: "Define cuánto quieres ahorrar y sigue tu progreso.",
+  resourceMissing: "Comprueba la dirección o vuelve a la lista.",
+  archivedEmptyHint: "Los elementos que archives aparecerán aquí.",
   rateLimited:
     "Hay demasiadas solicitudes. Espera un momento e inténtalo de nuevo.",
   unavailable:
@@ -197,6 +217,24 @@ const en: Record<keyof typeof es, string> = {
   retryReady: "You can try again now.",
   localeSaveFailed: "We couldn’t save your language. Try again.",
   genericError: "We couldn’t complete the request. Try again.",
+  requestNetworkError:
+    "We couldn’t connect. Check your connection and try again.",
+  requestServerError:
+    "The service is having a temporary problem. Try again in a moment.",
+  permissionError: "You don’t have access to this section.",
+  sessionExpired: "Your session has expired. Sign in again.",
+  transientConflict:
+    "The information changed while you were working. Try again.",
+  serviceRetryWait: "The service is unavailable. Try again in {seconds} s.",
+  conflictRetryWait:
+    "The information changed while you were working. Try again in {seconds} s.",
+  createFirstAccount: "Create your first account",
+  accountsEmptyHint: "Add an account to track income, expenses, and transfers.",
+  activityEmptyHint:
+    "The income, expenses, and transfers you record will appear here.",
+  goalEmptyHint: "Set a savings target and track your progress.",
+  resourceMissing: "Check the address or return to the list.",
+  archivedEmptyHint: "Items you archive will appear here.",
   rateLimited: "There are too many requests. Wait a moment and try again.",
   unavailable: "The service is currently unavailable. Try again.",
   logout: "Sign out",

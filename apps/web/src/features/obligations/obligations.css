@@ -272,7 +272,7 @@
   padding-block-start: var(--space-xl);
 }
 
-.payments-overview h2 {
+.payments-overview h3 {
   margin: 0;
 }
 
@@ -344,6 +344,10 @@
 
 .payments-link-row[aria-pressed="true"] {
   background: var(--color-sage);
+}
+
+.payments-link-row[aria-pressed="true"] small {
+  color: var(--color-ink);
 }
 
 .payments-link-row:disabled {

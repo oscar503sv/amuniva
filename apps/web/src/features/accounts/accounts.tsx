@@ -11,7 +11,13 @@ import { useRef, useState } from "react";
 import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
-import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
+import { missingResource } from "../../lib/errors";
+import {
+  FinanceDialog,
+  PersonalSpace,
+  QueryState,
+  ResourceNotFound,
+} from "../finance";
 import { History } from "../activity/activity";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
@@ -121,11 +127,29 @@ function AccountsList({
       </div>
       <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
       <QueryState query={result} />
-      {result.data?.length === 0 && (
+      {result.isSuccess && result.data.length === 0 && (
         <Card>
-          <EmptyState icon="wallet">
-            <p>{archived ? t.noArchived : t.noAccounts}</p>
-          </EmptyState>
+          <EmptyState
+            icon="wallet"
+            title={archived ? t.noArchived : t.noAccounts}
+            description={archived ? t.archivedEmptyHint : t.accountsEmptyHint}
+            action={
+              archived ? (
+                <Button variant="secondary" onClick={() => onStatus(false)}>
+                  {t.active}
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => {
+                    setSaved(false);
+                    setCreating(true);
+                  }}
+                >
+                  {t.createFirstAccount}
+                </Button>
+              )
+            }
+          />
         </Card>
       )}
       {!!result.data?.length && (
@@ -270,6 +294,20 @@ function AccountDetail({
       setSaved("account");
     },
   });
+  if (missingResource(result.error))
+    return (
+      <ResourceNotFound
+        back={
+          <Link
+            className="ui-button ui-button--secondary"
+            to="/app/accounts"
+            search={{ status: undefined }}
+          >
+            {t.accounts}
+          </Link>
+        }
+      />
+    );
   if (!account)
     return (
       <>

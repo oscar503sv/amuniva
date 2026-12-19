@@ -1048,9 +1048,7 @@ export function LinkOccurrenceDialog({
         ) : transactions.isPending ? (
           <LoadingState label={t.paymentsLinkLoading} />
         ) : candidates.length === 0 ? (
-          <EmptyState icon="link">
-            <p>{t.paymentsLinkEmpty}</p>
-          </EmptyState>
+          <EmptyState icon="link" title={t.paymentsLinkEmpty} />
         ) : (
           <div
             ref={pickerRef}

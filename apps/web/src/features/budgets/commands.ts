@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { Message } from "../../lib/messages";
 import {
@@ -61,7 +62,7 @@ export function budgetError(error: unknown): {
   message: Message;
   field?: "amount" | "category";
 } {
-  if (!(error instanceof ApiError)) return { message: "genericError" };
+  if (!(error instanceof ApiError)) return { message: errorMessage(error) };
   if (error.status === 404) return { message: "budgetMissing" };
   if (error.status === 429) return { message: "rateLimited" };
   if (error.status === 409) {
@@ -82,5 +83,5 @@ export function budgetError(error: unknown): {
     }
     return { message: "invalidInput" };
   }
-  return { message: "genericError" };
+  return { message: errorMessage(error) };
 }

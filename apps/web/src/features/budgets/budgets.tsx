@@ -6,7 +6,7 @@ import { ApiError } from "@amuniva/api-client";
 import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { useBudgetMonth } from "../../lib/queries/budgets";
 import { useCategories } from "../../lib/queries/categories";
@@ -186,7 +186,7 @@ function BudgetMonth({
         </>
       )}
       <Alert tone="success">{saved ? t.budgetSaved : undefined}</Alert>
-      <BudgetQueryState query={month} />
+      <QueryState query={month} />
       {month.isSuccess && month.data === null && (
         <Card className="budget-empty">
           <EmptyState icon="budget">
@@ -212,8 +212,9 @@ function BudgetMonth({
         </Card>
       )}
       {month.isSuccess && month.data && (
-        <BudgetQueryState
+        <QueryState
           query={detail}
+          fallback={budgetError(detail.error).message}
           refetch={async () => {
             const refreshed = await month.refetch();
             if (refreshed.data?.id === month.data?.id) await detail.refetch();
@@ -222,7 +223,7 @@ function BudgetMonth({
       )}
       {budget && (
         <>
-          <BudgetQueryState query={categories} />
+          <QueryState query={categories} />
           {categories.data && (
             <BudgetSummary
               budget={budget}
@@ -259,43 +260,6 @@ function BudgetMonth({
   );
 }
 
-function BudgetQueryState({
-  query,
-  refetch = query.refetch,
-}: {
-  query: {
-    isPending: boolean;
-    isError: boolean;
-    error: unknown;
-    refetch: () => unknown;
-  };
-  refetch?: () => unknown;
-}) {
-  const { t } = useI18n();
-  const { wait, blocked, block, clear } = useRetryWait();
-  const blockForError = useEffectEvent(block);
-  useEffect(() => {
-    if (query.isError) blockForError(query.error);
-  }, [query.error, query.isError]);
-  if (!query.isError) return <QueryState query={query} />;
-  return (
-    <div className="budget-query-error">
-      <Alert>{!wait ? t[budgetError(query.error).message] : undefined}</Alert>
-      <RetryWait wait={wait} />
-      <Button
-        variant="secondary"
-        disabled={blocked}
-        onClick={() => {
-          clear();
-          void refetch();
-        }}
-      >
-        {t.retry}
-      </Button>
-    </div>
-  );
-}
-
 export function BudgetOverview({
   spaceId,
   timeZone,
@@ -313,7 +277,7 @@ export function BudgetOverview({
 
   return (
     <section className="budget-overview">
-      <h2>{t.budgetMonthStatus}</h2>
+      <h3>{t.budgetMonthStatus}</h3>
       <QueryState query={month} />
       {month.isSuccess && month.data && <QueryState query={detail} />}
       {budget && (
@@ -333,7 +297,13 @@ export function BudgetOverview({
       {budget?.totals.available != null && (
         <p>{t.budgetOverviewAvailableHelp}</p>
       )}
-      {month.isSuccess && month.data === null && <p>{t.budgetOverviewEmpty}</p>}
+      {month.isSuccess && month.data === null && (
+        <EmptyState
+          icon="budget"
+          title={t.budgetOverviewEmpty}
+          description={t.budgetEmptyHint}
+        />
+      )}
       {budget &&
         (budget.totalLimit === null ? (
           <p>{t.budgetNoLimit}</p>

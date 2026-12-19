@@ -24,7 +24,7 @@ const get = apiClient.GET as unknown as ReturnType<
   typeof vi.fn<
     (
       path: string,
-      options?: { params?: { query?: { cursor?: string } } },
+      options?: { params?: { query?: { cursor?: string; status?: string } } },
     ) => Promise<unknown>
   >
 >;
@@ -463,9 +463,13 @@ it("does not request history for an account denied by the server", async () => {
     return defaultGet?.(path, options);
   });
   show("/app/accounts/foreign");
+  const heading = await screen.findByRole("heading", {
+    name: "Page not found",
+  });
+  expect(heading).toHaveFocus();
   expect(
-    await screen.findByRole("button", { name: /retry|try again/i }),
-  ).toBeVisible();
+    within(screen.getByRole("main")).getByRole("link", { name: "Accounts" }),
+  ).toHaveAttribute("href", "/app/accounts");
   expect(
     get.mock.calls
       .map(([path]) => path)
@@ -1646,4 +1650,111 @@ it("hides the create payment obligation action when the card already has one", a
       screen.queryByRole("button", { name: "Create payment obligation" }),
     ).not.toBeInTheDocument(),
   );
+});
+
+it.each([
+  ["network", 0, "We couldn’t connect. Check your connection and try again."],
+  [
+    "server",
+    500,
+    "The service is having a temporary problem. Try again in a moment.",
+  ],
+  ["permission", 403, "You don’t have access to this section."],
+  [
+    "conflict",
+    409,
+    "The information changed while you were working. Try again.",
+  ],
+] as const)(
+  "explains a %s error on accounts and recovers on retry",
+  async (kind, status, message) => {
+    const defaultGet = get.getMockImplementation();
+    let failed = false;
+    get.mockImplementation(async (path, options) => {
+      if (!failed && path.endsWith("/accounts")) {
+        failed = true;
+        if (kind === "network") throw new TypeError("technical failure");
+        return failure(status, "UNEXPECTED_ERROR");
+      }
+      return defaultGet?.(path, options);
+    });
+    show("/app/accounts");
+    expect(await screen.findByText(message)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Wallet")).toBeVisible();
+  },
+);
+
+it.each([429, 503])(
+  "honors Retry-After for a %i query response",
+  async (status) => {
+    const defaultGet = get.getMockImplementation();
+    get.mockImplementation(async (path, options) =>
+      path.endsWith("/accounts")
+        ? {
+            response: new Response(null, {
+              status,
+              headers: { "Retry-After": "30" },
+            }),
+          }
+        : defaultGet?.(path, options),
+    );
+    show("/app/accounts");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled(),
+    );
+    expect(screen.getAllByText(/try again in 30 s/i).length).toBeGreaterThan(0);
+    expect(
+      get.mock.calls.filter(([path]) => path.endsWith("/accounts")),
+    ).toHaveLength(1);
+  },
+);
+
+it("keeps the other dashboard sections usable when accounts fail", async () => {
+  const defaultGet = get.getMockImplementation();
+  get.mockImplementation(async (path, options) => {
+    if (
+      path.endsWith("/accounts") &&
+      options?.params?.query?.status === "ACTIVE"
+    )
+      return failure(500, "UNEXPECTED_ERROR");
+    if (path.endsWith("/budgets")) return success({ budgets: [] });
+    if (path.endsWith("/goals")) return success({ goals: [] });
+    if (path.endsWith("/obligation-occurrences"))
+      return success({ occurrences: [] });
+    return defaultGet?.(path, options);
+  });
+  show("/app");
+  expect(
+    await screen.findByText("You don't have a budget for this month yet."),
+  ).toBeVisible();
+  expect(
+    await screen.findByText("There are no goals with this status."),
+  ).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Recent transactions" }),
+  ).toBeVisible();
+  expect(
+    await screen.findByText(
+      "The service is having a temporary problem. Try again in a moment.",
+    ),
+  ).toBeVisible();
+});
+
+it("treats a forbidden goal deep link like a missing goal", async () => {
+  const defaultGet = get.getMockImplementation();
+  get.mockImplementation(async (path, options) =>
+    path.endsWith("/goals/{goalId}")
+      ? failure(403, "FORBIDDEN")
+      : defaultGet?.(path, options),
+  );
+  show("/app/goals/foreign");
+  expect(
+    await screen.findByRole("heading", { name: "Page not found" }),
+  ).toHaveFocus();
+  expect(
+    within(screen.getByRole("main")).getByRole("link", {
+      name: "Back to goals",
+    }),
+  ).toHaveAttribute("href", "/app/goals");
 });

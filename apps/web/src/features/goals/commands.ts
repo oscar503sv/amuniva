@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { Message } from "../../lib/messages";
@@ -84,5 +85,5 @@ export function goalError(error: Error): Message {
         return "invalidInput";
     }
   }
-  return "genericError";
+  return errorMessage(error);
 }

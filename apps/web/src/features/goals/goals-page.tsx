@@ -15,7 +15,8 @@ import {
 } from "../../lib/queries/goals";
 import type { Goal, GoalStatus } from "../../lib/queries/goals";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { PersonalSpace, QueryState } from "../finance";
+import { missingResource } from "../../lib/errors";
+import { PersonalSpace, QueryState, ResourceNotFound } from "../finance";
 import { moneyStringToMinor } from "../movement-form/amount";
 import { formatCivilDate } from "../obligations/dates";
 import { goalError, writeGoal } from "./commands";
@@ -36,9 +37,15 @@ export function GoalsPage({
   const { t } = useI18n();
   return (
     <div className="goals-page">
-      <PageHeader>{t.goals}</PageHeader>
-      <p>{t.goalDeclared}</p>
-      <PersonalSpace>
+      {!goalId && (
+        <>
+          <PageHeader>{t.goals}</PageHeader>
+          <p>{t.goalDeclared}</p>
+        </>
+      )}
+      <PersonalSpace
+        fallback={goalId ? <PageHeader>{t.goals}</PageHeader> : undefined}
+      >
         {(spaceId) => (
           <GoalWorkspace
             key={`${spaceId}/${goalId ?? ""}/${create ?? false}`}
@@ -234,7 +241,22 @@ function GoalList({
             ))}
           </ul>
         ) : (
-          <EmptyState icon="check">{t.goalEmpty}</EmptyState>
+          <EmptyState
+            icon="check"
+            title={t.goalEmpty}
+            description={
+              status === "ARCHIVED" ? t.archivedEmptyHint : t.goalEmptyHint
+            }
+            action={
+              status === "ARCHIVED" ? (
+                <Button variant="secondary" onClick={() => setStatus("ACTIVE")}>
+                  {t.goalActive}
+                </Button>
+              ) : (
+                <Button onClick={create}>{t.goalNew}</Button>
+              )
+            }
+          />
         ))}
     </>
   );
@@ -331,8 +353,24 @@ function GoalDetail({
   const { t } = useI18n();
   const query = useGoal(spaceId, goalId);
   const goal = query.data;
+  if (missingResource(query.error))
+    return (
+      <ResourceNotFound
+        back={
+          <Link
+            className="ui-button ui-button--secondary"
+            to="/app/goals"
+            search={{ create: undefined }}
+          >
+            {t.goalBack}
+          </Link>
+        }
+      />
+    );
   return (
     <>
+      <PageHeader>{t.goals}</PageHeader>
+      <p>{t.goalDeclared}</p>
       <Link to="/app/goals" search={{ create: undefined }}>
         {t.goalBack}
       </Link>

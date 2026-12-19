@@ -1,4 +1,5 @@
-import { Icon } from "@amuniva/ui";
+import { Link } from "@tanstack/react-router";
+import { EmptyState, Icon } from "@amuniva/ui";
 import { useI18n } from "../lib/i18n";
 import { useMoneyFormat } from "../lib/privacy";
 import { useAccounts } from "../lib/queries/accounts";
@@ -50,7 +51,21 @@ function OverviewContent({
   return (
     <>
       <QueryState query={result} />
-      {accounts?.length === 0 && <p>{t.overviewNoAccounts}</p>}
+      {result.isSuccess && accounts?.length === 0 && (
+        <EmptyState
+          icon="wallet"
+          title={t.overviewNoAccounts}
+          action={
+            <Link
+              className="ui-button ui-button--secondary"
+              to="/app/accounts"
+              search={{ status: undefined }}
+            >
+              {t.accounts}
+            </Link>
+          }
+        />
+      )}
       {!!accounts?.length && (
         <dl className="overview-totals">
           <div>
@@ -90,8 +105,13 @@ function OverviewContent({
       />
       <FeaturedGoalOverview spaceId={spaceId} timeZone={timeZone} />
       <section className="overview-history">
-        <h2>{t.recent}</h2>
-        <History spaceId={spaceId} timeZone={timeZone} limit={5} />
+        <h3>{t.recent}</h3>
+        <History
+          spaceId={spaceId}
+          timeZone={timeZone}
+          limit={5}
+          dateHeading="h4"
+        />
       </section>
     </>
   );

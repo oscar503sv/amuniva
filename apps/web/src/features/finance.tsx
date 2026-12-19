@@ -1,6 +1,9 @@
-import { Alert, Button, Dialog, LoadingState } from "@amuniva/ui";
+import { Alert, Dialog, LoadingState } from "@amuniva/ui";
+import { PageHeader } from "../layout/page-header";
 import type { ComponentProps, ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
+import { RequestError } from "../lib/request-error";
+import type { Message } from "../lib/messages";
 import { usePersonalSpace } from "../lib/queries/spaces";
 
 export function PersonalSpace({
@@ -31,18 +34,42 @@ export function PersonalSpace({
 
 export function QueryState({
   query,
+  loadingLabel,
+  fallback,
+  refetch = query.refetch,
 }: {
-  query: { isPending: boolean; isError: boolean; refetch: () => unknown };
+  query: {
+    isPending: boolean;
+    isError: boolean;
+    isFetching?: boolean;
+    error?: unknown;
+    refetch: () => unknown;
+  };
+  loadingLabel?: string;
+  fallback?: Message;
+  refetch?: () => unknown;
 }) {
   const { t } = useI18n();
-  if (query.isPending) return <LoadingState label={t.loading} />;
+  if (query.isPending)
+    return <LoadingState label={loadingLabel ?? t.loading} />;
   if (!query.isError) return null;
   return (
+    <RequestError
+      error={query.error}
+      fallback={fallback}
+      busy={query.isFetching}
+      onRetry={refetch}
+    />
+  );
+}
+
+export function ResourceNotFound({ back }: { back: ReactNode }) {
+  const { t } = useI18n();
+  return (
     <>
-      <Alert>{t.genericError}</Alert>
-      <Button variant="secondary" onClick={() => void query.refetch()}>
-        {t.retry}
-      </Button>
+      <PageHeader actions={null}>{t.notFound}</PageHeader>
+      <p>{t.resourceMissing}</p>
+      {back}
     </>
   );
 }

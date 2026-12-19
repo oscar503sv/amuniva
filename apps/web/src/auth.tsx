@@ -11,6 +11,8 @@ import {
   Card,
   Field,
   Icon,
+  LoadingState,
+  SkipLink,
   PasswordField,
   SegmentedControl,
 } from "@amuniva/ui";
@@ -19,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Landscape } from "./landscape";
 import { hasSession, postAuth } from "./lib/api";
+import { RequestError } from "./lib/request-error";
 import { errorMessage } from "./lib/errors";
 import { useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
@@ -64,11 +67,12 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   return (
     <div className="public-layout">
+      <SkipLink label={t.skip} />
       <header className="public-header">
         <Brand />
         <LanguageControl />
       </header>
-      <main className="public-main">
+      <main className="public-main" id="main-content" tabIndex={-1}>
         <div className="public-intro">
           <p className="tagline">{t.tagline}</p>
           <p>{t.intro}</p>
@@ -581,18 +585,15 @@ export function VerificationResend({
     }
   }
 
-  if (!authenticated && session.isLoading) return null;
+  if (!authenticated && session.isLoading)
+    return <LoadingState label={t.loading} />;
   if (!authenticated && session.isError)
     return (
-      <>
-        <Button variant="secondary" onClick={() => void session.refetch()}>
-          {t.retry}
-        </Button>
-        <Alert>
-          {!retryWait.wait ? t[errorMessage(session.error)] : undefined}
-        </Alert>
-        <RetryWait wait={retryWait.wait} />
-      </>
+      <RequestError
+        error={session.error}
+        busy={session.isFetching}
+        onRetry={session.refetch}
+      />
     );
   if (!authenticated && !session.data) return <VerificationRequestForm />;
 

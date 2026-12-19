@@ -1,3 +1,4 @@
+import { ApiError as ClientError } from "@amuniva/api-client";
 import { ApiError } from "./api";
 import type { Message } from "./messages";
 
@@ -9,11 +10,40 @@ const errorMessages: Record<string, Message | undefined> = {
   AUTH_UNAVAILABLE: "unavailable",
 };
 
-export function errorMessage(error: unknown): Message {
+export function errorStatus(error: unknown): number | undefined {
+  if (error instanceof ApiError || error instanceof ClientError)
+    return error.status;
+}
+
+export function missingResource(error: unknown) {
+  const status = errorStatus(error);
+  return status === 404 || status === 403;
+}
+
+export function errorMessage(
+  error: unknown,
+  fallback: Message = "genericError",
+): Message {
   if (error instanceof ApiError) {
     const code = error.envelope?.code;
     if (code && Object.hasOwn(errorMessages, code))
       return errorMessages[code] ?? "genericError";
   }
-  return "genericError";
+  const status = errorStatus(error);
+  if (status === 401) return "sessionExpired";
+  if (status === 403) return "permissionError";
+  if (status === 404)
+    return fallback === "genericError" ? "notFound" : fallback;
+  if (
+    status === 409 ||
+    (status === 503 &&
+      error instanceof ClientError &&
+      error.code === "TRANSIENT_CONFLICT")
+  )
+    return "transientConflict";
+  if (status === 429) return "rateLimited";
+  if (status !== undefined && status >= 500)
+    return fallback === "genericError" ? "requestServerError" : fallback;
+  if (error instanceof TypeError) return "requestNetworkError";
+  return fallback;
 }

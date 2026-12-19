@@ -47,9 +47,7 @@ export function CardInstallmentsPanel({
       </header>
       <QueryState query={query} />
       {query.isSuccess && items.length === 0 && (
-        <EmptyState icon="card">
-          <p>{t.cardInstallmentsEmpty}</p>
-        </EmptyState>
+        <EmptyState icon="card" title={t.cardInstallmentsEmpty} />
       )}
       {items.length > 0 && (
         <ul className="ui-list card-installments__list">
