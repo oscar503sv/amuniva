@@ -159,7 +159,19 @@ WHERE v.space_id = sqlc.arg(space_id)
   AND v.due_date <= sqlc.arg(today)::date + o.reminder_days::integer
   AND v.reminder_dismissed_at IS NULL
   AND (v.reminder_snoozed_until IS NULL OR v.reminder_snoozed_until <= sqlc.arg(today)::date)
-ORDER BY (v.due_date < sqlc.arg(today)::date) DESC, v.due_date, v.public_id
+  AND (
+    sqlc.narg(after_due)::date IS NULL
+    OR (
+      CASE WHEN v.due_date < sqlc.arg(today)::date THEN 0 ELSE 1 END,
+      v.due_date,
+      v.public_id
+    ) > (
+      CASE WHEN sqlc.narg(after_due)::date < sqlc.arg(today)::date THEN 0 ELSE 1 END,
+      sqlc.narg(after_due)::date,
+      sqlc.narg(after_id)::uuid
+    )
+  )
+ORDER BY CASE WHEN v.due_date < sqlc.arg(today)::date THEN 0 ELSE 1 END, v.due_date, v.public_id
 LIMIT sqlc.arg(page_size);
 
 -- name: CountReminders :one

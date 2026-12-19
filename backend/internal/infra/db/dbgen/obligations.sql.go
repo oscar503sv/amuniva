@@ -442,13 +442,27 @@ WHERE v.space_id = $1
   AND v.due_date <= $2::date + o.reminder_days::integer
   AND v.reminder_dismissed_at IS NULL
   AND (v.reminder_snoozed_until IS NULL OR v.reminder_snoozed_until <= $2::date)
-ORDER BY (v.due_date < $2::date) DESC, v.due_date, v.public_id
-LIMIT $3
+  AND (
+    $3::date IS NULL
+    OR (
+      CASE WHEN v.due_date < $2::date THEN 0 ELSE 1 END,
+      v.due_date,
+      v.public_id
+    ) > (
+      CASE WHEN $3::date < $2::date THEN 0 ELSE 1 END,
+      $3::date,
+      $4::uuid
+    )
+  )
+ORDER BY CASE WHEN v.due_date < $2::date THEN 0 ELSE 1 END, v.due_date, v.public_id
+LIMIT $5
 `
 
 type ListRemindersParams struct {
 	SpaceID  pgtype.UUID
 	Today    pgtype.Date
+	AfterDue pgtype.Date
+	AfterID  pgtype.UUID
 	PageSize int32
 }
 
@@ -462,7 +476,13 @@ type ListRemindersRow struct {
 }
 
 func (q *Queries) ListReminders(ctx context.Context, arg ListRemindersParams) ([]ListRemindersRow, error) {
-	rows, err := q.db.Query(ctx, listReminders, arg.SpaceID, arg.Today, arg.PageSize)
+	rows, err := q.db.Query(ctx, listReminders,
+		arg.SpaceID,
+		arg.Today,
+		arg.AfterDue,
+		arg.AfterID,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
