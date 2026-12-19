@@ -161,7 +161,7 @@ function RemindersBellContent({
     try {
       const profile = await toggle.mutateAsync(next);
       queryClient.setQueryData<Profile>(profileKey, (current) =>
-        current ? { ...current, ...profile } : profile,
+        current && { ...current, remindersEnabled: profile.remindersEnabled },
       );
       if (next) {
         await queryClient.invalidateQueries({

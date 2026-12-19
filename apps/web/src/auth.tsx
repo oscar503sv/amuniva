@@ -361,10 +361,6 @@ export function AuthPage({
       <div className="auth-links">
         {mode === "login" ? (
           <>
-            <Link to="/verify-email">
-              <Icon name="mail" />
-              {t.resendVerificationEmail}
-            </Link>
             <Link to="/forgot-password">
               <Icon name="lock" />
               {t.forgot}
@@ -547,10 +543,15 @@ function VerificationRequestForm() {
   );
 }
 
-function VerificationResend() {
+export function VerificationResend({
+  authenticated = false,
+}: {
+  authenticated?: boolean;
+}) {
   const { t } = useI18n();
   const session = useQuery({
     queryKey: ["session", "verification-resend"],
+    enabled: !authenticated,
     queryFn: ({ signal }) => hasSession(signal),
     retry: false,
     gcTime: 0,
@@ -573,15 +574,15 @@ function VerificationResend() {
     } catch (error) {
       retryWait.block(error);
       setFailure(errorMessage(error));
-      if (isUnauthenticated(error)) await session.refetch();
+      if (isUnauthenticated(error) && !authenticated) await session.refetch();
     } finally {
       sending.current = false;
       setBusy(false);
     }
   }
 
-  if (session.isLoading) return null;
-  if (session.isError)
+  if (!authenticated && session.isLoading) return null;
+  if (!authenticated && session.isError)
     return (
       <>
         <Button variant="secondary" onClick={() => void session.refetch()}>
@@ -593,7 +594,7 @@ function VerificationResend() {
         <RetryWait wait={retryWait.wait} />
       </>
     );
-  if (!session.data) return <VerificationRequestForm />;
+  if (!authenticated && !session.data) return <VerificationRequestForm />;
 
   return (
     <>
@@ -604,7 +605,7 @@ function VerificationResend() {
           disabled={retryWait.blocked}
           onClick={() => void resend()}
         >
-          {t.resendVerification}
+          {authenticated ? t.resendVerificationEmail : t.resendVerification}
         </Button>
       )}
       <Alert>{!retryWait.wait && (failure ? t[failure] : undefined)}</Alert>

@@ -1260,7 +1260,27 @@ export interface components {
             timeZone: string;
             /** @description Preferencia global de recordatorios dentro de la app; por defecto `true`. */
             remindersEnabled: boolean;
+            avatarIcon: components["schemas"]["AvatarIcon"];
+            avatarColor: components["schemas"]["AvatarColor"];
+            weekStart: components["schemas"]["WeekStart"];
+            /** @default false */
+            hideAmountsByDefault: boolean;
         };
+        /**
+         * @description Null usa iniciales.
+         * @enum {string|null}
+         */
+        AvatarIcon: "leaf" | "sprout" | "mountain" | "sun" | "moon" | "wave" | "cactus" | "bird" | "fish" | "cat" | "fox" | "owl" | "hummingbird" | "pineapple" | "coffee" | null;
+        /**
+         * @description Null usa el verde de marca.
+         * @enum {string|null}
+         */
+        AvatarColor: "green" | "sage" | "moss" | "clay" | "terracotta" | "sand" | "ocean" | "plum" | "charcoal" | null;
+        /**
+         * @default MONDAY
+         * @enum {string}
+         */
+        WeekStart: "MONDAY" | "SUNDAY";
         /** @description Al menos un campo; los omitidos conservan su valor. Se rechazan claves duplicadas o desconocidas. */
         ProfilePatch: {
             /**
@@ -1275,6 +1295,10 @@ export interface components {
             timeZone?: string;
             /** @description Activa o desactiva los recordatorios dentro de la app para el usuario. */
             remindersEnabled?: boolean;
+            avatarIcon?: components["schemas"]["AvatarIcon"];
+            avatarColor?: components["schemas"]["AvatarColor"];
+            weekStart?: components["schemas"]["WeekStart"];
+            hideAmountsByDefault?: boolean;
         };
         Space: {
             id: components["schemas"]["Uuid"];

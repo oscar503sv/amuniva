@@ -56,7 +56,9 @@ func decodeProfilePatch(decoder *json.Decoder) (identity.ProfilePatch, string) {
 	}
 	remaining := map[string]bool{
 		"displayName": true, "preferredLocale": true, "timeZone": true, "remindersEnabled": true,
+		"avatarIcon": true, "avatarColor": true, "weekStart": true, "hideAmountsByDefault": true,
 	}
+	fieldCount := len(remaining)
 	for decoder.More() {
 		token, err := decoder.Token()
 		key, isString := token.(string)
@@ -70,6 +72,24 @@ func decodeProfilePatch(decoder *json.Decoder) (identity.ProfilePatch, string) {
 				return patch, key
 			}
 			patch.SetDisplayName = true
+		case "avatarIcon":
+			if err := decoder.Decode(&patch.AvatarIcon); err != nil {
+				return patch, key
+			}
+			patch.SetAvatarIcon = true
+		case "avatarColor":
+			if err := decoder.Decode(&patch.AvatarColor); err != nil {
+				return patch, key
+			}
+			patch.SetAvatarColor = true
+		case "weekStart":
+			if err := decoder.Decode(&patch.WeekStart); err != nil || patch.WeekStart == nil {
+				return patch, key
+			}
+		case "hideAmountsByDefault":
+			if err := decoder.Decode(&patch.HideAmountsByDefault); err != nil || patch.HideAmountsByDefault == nil {
+				return patch, key
+			}
 		case "preferredLocale":
 			if err := decoder.Decode(&patch.PreferredLocale); err != nil || patch.PreferredLocale == nil {
 				return patch, key
@@ -87,7 +107,7 @@ func decodeProfilePatch(decoder *json.Decoder) (identity.ProfilePatch, string) {
 	if closeToken, err := decoder.Token(); err != nil || closeToken != json.Delim('}') {
 		return patch, "body"
 	}
-	if _, err := decoder.Token(); err != io.EOF || len(remaining) == 4 {
+	if _, err := decoder.Token(); err != io.EOF || len(remaining) == fieldCount {
 		return patch, "body"
 	}
 	return patch, ""
@@ -103,12 +123,16 @@ func writeProfile(ctx context.Context, logger *slog.Logger, w http.ResponseWrite
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_ = json.NewEncoder(w).Encode(struct {
-			Email            string  `json:"email"`
-			DisplayName      *string `json:"displayName"`
-			PreferredLocale  string  `json:"preferredLocale"`
-			TimeZone         string  `json:"timeZone"`
-			RemindersEnabled bool    `json:"remindersEnabled"`
-			EmailVerified    bool    `json:"emailVerified"`
+			Email                string  `json:"email"`
+			DisplayName          *string `json:"displayName"`
+			PreferredLocale      string  `json:"preferredLocale"`
+			TimeZone             string  `json:"timeZone"`
+			RemindersEnabled     bool    `json:"remindersEnabled"`
+			EmailVerified        bool    `json:"emailVerified"`
+			AvatarIcon           *string `json:"avatarIcon"`
+			AvatarColor          *string `json:"avatarColor"`
+			WeekStart            string  `json:"weekStart"`
+			HideAmountsByDefault bool    `json:"hideAmountsByDefault"`
 		}(profile))
 	}
 }

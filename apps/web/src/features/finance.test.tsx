@@ -185,6 +185,7 @@ it("reads only from the personal space, sums precisely, switches status and clea
       params: { path: { spaceId }, query: { status: "ARCHIVED" } },
     }),
   );
+  fireEvent.click(screen.getByLabelText(/Account menu/));
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await waitFor(() =>
     expect(

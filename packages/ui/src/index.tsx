@@ -8,6 +8,7 @@ import type {
   ReactNode,
 } from "react";
 
+export { Avatar, type AvatarIcon } from "./avatar";
 export { Icon, type IconName } from "./icon";
 
 export function Spinner() {

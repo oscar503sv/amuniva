@@ -140,13 +140,13 @@ SET failed_attempts = EXCLUDED.failed_attempts, lock_level = EXCLUDED.lock_level
     locked_until = EXCLUDED.locked_until, updated_at = clock_timestamp();
 
 -- name: GetUserProfile :one
-SELECT email, display_name, preferred_locale, time_zone, reminders_enabled,
+SELECT email, display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
        (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE';
 
 -- name: LockUserProfile :one
-SELECT display_name, preferred_locale, time_zone, reminders_enabled
+SELECT display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 FOR NO KEY UPDATE;
@@ -157,9 +157,13 @@ SET display_name = CASE WHEN sqlc.arg(set_display_name)::boolean THEN sqlc.narg(
     preferred_locale = coalesce(sqlc.narg(preferred_locale)::text, preferred_locale),
     time_zone = coalesce(sqlc.narg(time_zone)::text, time_zone),
     reminders_enabled = coalesce(sqlc.narg(reminders_enabled)::boolean, reminders_enabled),
+    avatar_icon = CASE WHEN sqlc.arg(set_avatar_icon)::boolean THEN sqlc.narg(avatar_icon)::text ELSE avatar_icon END,
+    avatar_color = CASE WHEN sqlc.arg(set_avatar_color)::boolean THEN sqlc.narg(avatar_color)::text ELSE avatar_color END,
+    week_start = coalesce(sqlc.narg(week_start)::text, week_start),
+    hide_amounts_by_default = coalesce(sqlc.narg(hide_amounts_by_default)::boolean, hide_amounts_by_default),
     updated_at = statement_timestamp()
 WHERE id = sqlc.arg(user_id) AND status = 'ACTIVE'
-RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled,
+RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
           (email_verified_at IS NOT NULL)::boolean AS email_verified;
 
 -- name: GetRemindersEnabled :one

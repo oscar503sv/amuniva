@@ -1,3 +1,4 @@
+import type { ApiSchemas } from "@amuniva/api-client";
 type ErrorEnvelope = {
   code: string;
   message: string;
@@ -81,38 +82,29 @@ type AuthPath =
   | "password-reset/request"
   | "password-reset/confirm";
 
-export type Profile = {
-  email: string;
-  displayName: string | null;
-  preferredLocale: "es" | "en";
-  timeZone: string;
-  remindersEnabled: boolean;
-  emailVerified: boolean;
-};
+export type Profile = ApiSchemas["Profile"];
+export type ProfilePatch = ApiSchemas["ProfilePatch"];
 
 export async function getProfile(signal: AbortSignal): Promise<Profile> {
   const response = await request("/me/profile", { method: "GET", signal });
   return response.json();
 }
 
-export async function updatePreferredLocale(
+export function updatePreferredLocale(
   preferredLocale: Profile["preferredLocale"],
-): Promise<Profile> {
-  const response = await request("/me/profile", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ preferredLocale }),
-  });
-  return response.json();
+) {
+  return updateProfile({ preferredLocale });
 }
 
-export async function updateRemindersEnabled(
-  remindersEnabled: boolean,
-): Promise<Profile> {
+export function updateRemindersEnabled(remindersEnabled: boolean) {
+  return updateProfile({ remindersEnabled });
+}
+
+export async function updateProfile(patch: ProfilePatch): Promise<Profile> {
   const response = await request("/me/profile", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ remindersEnabled }),
+    body: JSON.stringify(patch),
   });
   return response.json();
 }

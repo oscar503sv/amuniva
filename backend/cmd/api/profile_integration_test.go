@@ -91,7 +91,9 @@ func TestProfileRoutes(t *testing.T) {
 		t.Helper()
 		var got identity.Profile
 		var fields map[string]json.RawMessage
-		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 6 || string(fields["emailVerified"]) != "false" ||
+		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 10 || string(fields["emailVerified"]) != "false" ||
+			string(fields["avatarIcon"]) != "null" || string(fields["avatarColor"]) != "null" ||
+			string(fields["weekStart"]) != `"MONDAY"` || string(fields["hideAmountsByDefault"]) != "false" ||
 			fields["displayName"] == nil || fields["remindersEnabled"] == nil ||
 			string(fields["remindersEnabled"]) != "true" || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 			t.Fatal("unexpected profile shape")
@@ -118,19 +120,56 @@ func TestProfileRoutes(t *testing.T) {
 	}
 	request("PATCH", tokenA, origin, `{"remindersEnabled":null}`, 400, "VALIDATION_FAILED")
 	request("PATCH", tokenA, origin, `{"remindersEnabled":"yes"}`, 400, "VALIDATION_FAILED")
-	var reminderAudits int
-	if err := runtime.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.audit_events
-		WHERE actor_user_id = $1 AND action = 'PROFILE_REMINDERS_CHANGED'`, a).Scan(&reminderAudits); err != nil || reminderAudits != 1 {
-		t.Fatalf("reminder preference audit = %d, %v", reminderAudits, err)
+	var audits int
+	countAudits := func() int {
+		t.Helper()
+		if err := runtime.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.audit_events
+		WHERE actor_user_id = $1 AND action = 'PROFILE_CHANGED'`, a).Scan(&audits); err != nil {
+			t.Fatal(err)
+		}
+		return audits
+	}
+	beforeReEnable := countAudits()
+	if beforeReEnable != 5 {
+		t.Fatalf("profile audits = %d, want 5", beforeReEnable)
 	}
 	reEnabled := request("PATCH", tokenA, origin, `{"remindersEnabled":true}`, 200, "")
 	if json.Unmarshal(reEnabled.Body.Bytes(), &prefFields) != nil || string(prefFields["remindersEnabled"]) != "true" {
 		t.Fatal("remindersEnabled was not re-enabled")
 	}
-	if err := runtime.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.audit_events
-		WHERE actor_user_id = $1 AND action = 'PROFILE_REMINDERS_CHANGED'`, a).Scan(&reminderAudits); err != nil || reminderAudits != 2 {
-		t.Fatalf("reminder preference audit after re-enable = %d, %v", reminderAudits, err)
+	if countAudits() != beforeReEnable+1 {
+		t.Fatal("expected one event after enabling reminders")
 	}
+
+	const preferences = `{"avatarIcon":"owl","avatarColor":"plum","weekStart":"SUNDAY","hideAmountsByDefault":true}`
+	checkPreferences := func(w *httptest.ResponseRecorder) {
+		t.Helper()
+		var got identity.Profile
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.AvatarIcon == nil || *got.AvatarIcon != "owl" || got.AvatarColor == nil ||
+			*got.AvatarColor != "plum" || got.WeekStart != "SUNDAY" || !got.HideAmountsByDefault {
+			t.Fatal("expected saved profile preferences")
+		}
+	}
+	beforePreferences := countAudits()
+	checkPreferences(request("PATCH", tokenA, origin, preferences, 200, ""))
+	checkPreferences(request("GET", tokenA, "", "", 200, ""))
+	checkPreferences(request("PATCH", tokenA, origin, preferences, 200, ""))
+	for _, field := range []string{"avatarIcon", "avatarColor", "weekStart"} {
+		w := request("PATCH", tokenA, origin, fmt.Sprintf(`{%q:"invalid"}`, field), 400, "VALIDATION_FAILED")
+		if !strings.Contains(w.Body.String(), fmt.Sprintf(`"fields":[%q]`, field)) {
+			t.Fatalf("expected validation field %s", field)
+		}
+	}
+	if countAudits() != beforePreferences+1 {
+		t.Fatal("expected one event for a change across multiple fields")
+	}
+	checkProfile(request("PATCH", tokenA, origin,
+		`{"avatarIcon":null,"avatarColor":null,"weekStart":"MONDAY","hideAmountsByDefault":false}`,
+		200, ""), emailA, "en", "Europe/Madrid", nil)
+
 	request("PATCH", tokenA, "https://other.example.test", `{"preferredLocale":"es"}`, 403, "FORBIDDEN_ORIGIN")
 	request("PATCH", tokenA, origin, fmt.Sprintf(`{"userId":%q,"preferredLocale":"es"}`, b), 400, "VALIDATION_FAILED")
 	checkProfile(request("GET", tokenB, "", "", 200, ""), emailB, "es", defaultZone, nil)

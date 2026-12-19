@@ -114,9 +114,9 @@ instancia de `API_PASSWORD_RESET_GLOBAL_LIMIT` solicitudes por 15 minutos
 `RATE_LIMITED` incluye `Retry-After`. Una sesión inválida o ausente al reenviar
 devuelve 401 `UNAUTHENTICATED`.
 
-## Perfil y preferencias regionales
+## Perfil, avatar y preferencias
 
-`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale`, `timeZone` y `remindersEnabled` (booleano, `true` por defecto). Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías.
+`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale`, `timeZone`, `remindersEnabled` (booleano, `true` por defecto), `avatarIcon`, `avatarColor`, `weekStart` y `hideAmountsByDefault`. Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías. Se registra un único `PROFILE_CHANGED` por PATCH efectivo, sin valores.
 
 El PATCH exige el mismo origen y un único objeto `application/json` de hasta 8 KiB, con al menos uno de los campos siguientes. Los campos omitidos conservan su valor.
 
@@ -124,6 +124,9 @@ El PATCH exige el mismo origen y un único objeto `application/json` de hasta 8 
 - `preferredLocale` admite exactamente `es` o `en`.
 - `timeZone` admite nombres IANA ASCII de hasta 64 bytes que `time.LoadLocation` pueda resolver. Se excluye `Local`. La API incorpora `time/tzdata` para resolver zonas en la imagen distroless.
 - `remindersEnabled` es booleano; desactiva o activa los recordatorios in-app del usuario. No admite `null`.
+- `avatarIcon` y `avatarColor` usan los nombres enumerados en OpenAPI. Ambos admiten `null`. Con icono nulo se muestran iniciales sobre verde de marca. Con icono y color nulo se muestra el icono en verde de marca.
+- `weekStart` admite `MONDAY` (predeterminado) o `SUNDAY`.
+- `hideAmountsByDefault` es booleano y su valor inicial es `false`. Su efecto visual se implementará en AMUNI-140.
 
 El `PATCH` pertenece al grupo `general`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038); superar la cuota devuelve 429 `RATE_LIMITED` con `Retry-After`. Una sesión ausente, vencida o revocada devuelve 401 `UNAUTHENTICATED`. Un origen rechazado en un PATCH autenticado devuelve 403 `FORBIDDEN_ORIGIN`. Campos desconocidos o duplicados, tipos incorrectos, un objeto vacío o valores inválidos devuelven 400 `VALIDATION_FAILED` con `error.details.fields`.
 

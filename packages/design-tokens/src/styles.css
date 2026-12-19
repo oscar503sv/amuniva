@@ -1,4 +1,22 @@
 :root {
+  --skin-green-bg: #275e4c;
+  --skin-green-fg: #fffdf8;
+  --skin-sage-bg: #d2e5d5;
+  --skin-sage-fg: #233b32;
+  --skin-moss-bg: #dce1bb;
+  --skin-moss-fg: #353e24;
+  --skin-clay-bg: #ecd4c9;
+  --skin-clay-fg: #563c32;
+  --skin-terracotta-bg: #9e4835;
+  --skin-terracotta-fg: #fffdf8;
+  --skin-sand-bg: #f1e1ba;
+  --skin-sand-fg: #4d412b;
+  --skin-ocean-bg: #315b6c;
+  --skin-ocean-fg: #fffdf8;
+  --skin-plum-bg: #694663;
+  --skin-plum-fg: #fffdf8;
+  --skin-charcoal-bg: #3e4645;
+  --skin-charcoal-fg: #fffdf8;
   --color-green: #275e4c;
   --color-sage: #a7ccb1;
   --color-ivory: #f6f3ea;

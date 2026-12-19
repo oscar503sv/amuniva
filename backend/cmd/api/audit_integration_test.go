@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +124,7 @@ func TestAuditEventsForProfileChanges(t *testing.T) {
 			t.Fatalf("eventos = %d, want 1: %+v", len(events), events)
 		}
 		got := events[0]
-		if got.action != "PROFILE_DISPLAY_NAME_CHANGED" || got.resourceType != "USER" ||
+		if got.action != "PROFILE_CHANGED" || got.resourceType != "USER" ||
 			got.actorID != userID || got.resourceID != userID || got.spaceID != "" ||
 			got.requestID != requestID || got.occurredAt.IsZero() {
 			t.Fatalf("evento inesperado: %+v", got)
@@ -140,7 +139,7 @@ func TestAuditEventsForProfileChanges(t *testing.T) {
 		if w := env.patch(t, token, `{"displayName":"`+stored+`"}`, ""); w.Code != http.StatusOK {
 			t.Fatalf("status = %d, body = %s", w.Code, w.Body)
 		}
-		if events := env.events(t, userID); len(events) != 1 || events[0].action != "PROFILE_DISPLAY_NAME_CHANGED" {
+		if events := env.events(t, userID); len(events) != 1 || events[0].action != "PROFILE_CHANGED" {
 			t.Fatalf("eventos tras asignar nombre = %+v", events)
 		}
 
@@ -148,7 +147,7 @@ func TestAuditEventsForProfileChanges(t *testing.T) {
 			t.Fatalf("status = %d, body = %s", w.Code, w.Body)
 		}
 		events := env.events(t, userID)
-		if len(events) != 2 || events[1].action != "PROFILE_DISPLAY_NAME_CHANGED" {
+		if len(events) != 2 || events[1].action != "PROFILE_CHANGED" {
 			t.Fatalf("eventos tras borrar nombre = %+v", events)
 		}
 
@@ -174,21 +173,14 @@ func TestAuditEventsForProfileChanges(t *testing.T) {
 		}
 		requestID := w.Header().Get("X-Request-ID")
 		events := env.events(t, userID)
-		if len(events) != 3 {
-			t.Fatalf("eventos = %d, want 3: %+v", len(events), events)
+		if len(events) != 1 {
+			t.Fatalf("eventos = %d, want 1: %+v", len(events), events)
 		}
-		var actions []string
-		for _, event := range events {
-			actions = append(actions, event.action)
-			if event.resourceType != "USER" || event.actorID != userID || event.resourceID != userID ||
-				event.spaceID != "" || event.requestID != requestID {
-				t.Fatalf("evento inesperado: %+v", event)
-			}
-		}
-		slices.Sort(actions)
-		want := []string{"PROFILE_DISPLAY_NAME_CHANGED", "PROFILE_LOCALE_CHANGED", "PROFILE_TIME_ZONE_CHANGED"}
-		if !slices.Equal(actions, want) {
-			t.Fatalf("acciones = %v, want %v", actions, want)
+		event := events[0]
+		if event.action != "PROFILE_CHANGED" || event.resourceType != "USER" ||
+			event.actorID != userID || event.resourceID != userID ||
+			event.spaceID != "" || event.requestID != requestID {
+			t.Fatalf("evento inesperado: %+v", event)
 		}
 
 		// Marcador: ningún valor del perfil (nombre, zona o email) aparece en

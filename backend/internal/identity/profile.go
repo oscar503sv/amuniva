@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -13,13 +14,13 @@ import (
 
 type Profile = repository.Profile
 
-type ProfilePatch struct {
-	SetDisplayName   bool
-	DisplayName      *string
-	PreferredLocale  *string
-	TimeZone         *string
-	RemindersEnabled *bool
-}
+type ProfilePatch = repository.ProfilePatch
+
+var (
+	avatarIcons  = []string{"leaf", "sprout", "mountain", "sun", "moon", "wave", "cactus", "bird", "fish", "cat", "fox", "owl", "hummingbird", "pineapple", "coffee"}
+	avatarColors = []string{"green", "sage", "moss", "clay", "terracotta", "sand", "ocean", "plum", "charcoal"}
+	weekStarts   = []string{"MONDAY", "SUNDAY"}
+)
 
 func (s *Service) GetProfile(ctx context.Context, actor Principal) (Profile, error) {
 	if !actor.userID.Valid {
@@ -37,14 +38,14 @@ func (s *Service) UpdateProfile(ctx context.Context, actor Principal, patch Prof
 	if err != nil {
 		return Profile{}, err
 	}
-	profile, err := repository.UpdateProfile(ctx, s.db, actor.userID, patch.SetDisplayName,
-		patch.DisplayName, patch.PreferredLocale, patch.TimeZone, patch.RemindersEnabled)
+	profile, err := repository.UpdateProfile(ctx, s.db, actor.userID, patch)
 	return profile, sessionError(err)
 }
 
 func validateProfilePatch(patch ProfilePatch) (ProfilePatch, error) {
 	var fields []string
-	if !patch.SetDisplayName && patch.PreferredLocale == nil && patch.TimeZone == nil && patch.RemindersEnabled == nil {
+	if !patch.SetDisplayName && patch.PreferredLocale == nil && patch.TimeZone == nil && patch.RemindersEnabled == nil &&
+		!patch.SetAvatarIcon && !patch.SetAvatarColor && patch.WeekStart == nil && patch.HideAmountsByDefault == nil {
 		return ProfilePatch{}, &ValidationError{Fields: []string{"body"}}
 	}
 	if patch.SetDisplayName && patch.DisplayName != nil {
@@ -59,6 +60,19 @@ func validateProfilePatch(patch ProfilePatch) (ProfilePatch, error) {
 	}
 	if patch.TimeZone != nil && !validProfileTimeZone(*patch.TimeZone) {
 		fields = append(fields, "timeZone")
+	}
+	for _, option := range []struct {
+		field   string
+		value   *string
+		allowed []string
+	}{
+		{"avatarIcon", patch.AvatarIcon, avatarIcons},
+		{"avatarColor", patch.AvatarColor, avatarColors},
+		{"weekStart", patch.WeekStart, weekStarts},
+	} {
+		if option.value != nil && !slices.Contains(option.allowed, *option.value) {
+			fields = append(fields, option.field)
+		}
 	}
 	if len(fields) > 0 {
 		return ProfilePatch{}, &ValidationError{Fields: fields}
