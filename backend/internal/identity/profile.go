@@ -14,10 +14,11 @@ import (
 type Profile = repository.Profile
 
 type ProfilePatch struct {
-	SetDisplayName  bool
-	DisplayName     *string
-	PreferredLocale *string
-	TimeZone        *string
+	SetDisplayName   bool
+	DisplayName      *string
+	PreferredLocale  *string
+	TimeZone         *string
+	RemindersEnabled *bool
 }
 
 func (s *Service) GetProfile(ctx context.Context, actor Principal) (Profile, error) {
@@ -37,13 +38,13 @@ func (s *Service) UpdateProfile(ctx context.Context, actor Principal, patch Prof
 		return Profile{}, err
 	}
 	profile, err := repository.UpdateProfile(ctx, s.db, actor.userID, patch.SetDisplayName,
-		patch.DisplayName, patch.PreferredLocale, patch.TimeZone)
+		patch.DisplayName, patch.PreferredLocale, patch.TimeZone, patch.RemindersEnabled)
 	return profile, sessionError(err)
 }
 
 func validateProfilePatch(patch ProfilePatch) (ProfilePatch, error) {
 	var fields []string
-	if !patch.SetDisplayName && patch.PreferredLocale == nil && patch.TimeZone == nil {
+	if !patch.SetDisplayName && patch.PreferredLocale == nil && patch.TimeZone == nil && patch.RemindersEnabled == nil {
 		return ProfilePatch{}, &ValidationError{Fields: []string{"body"}}
 	}
 	if patch.SetDisplayName && patch.DisplayName != nil {

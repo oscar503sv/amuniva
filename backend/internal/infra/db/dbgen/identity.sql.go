@@ -94,7 +94,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (C
 const createUser = `-- name: CreateUser :one
 INSERT INTO amuniva.users (email)
 VALUES ($1)
-RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name
+RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name, reminders_enabled
 `
 
 func (q *Queries) CreateUser(ctx context.Context, email string) (AmunivaUser, error) {
@@ -110,6 +110,7 @@ func (q *Queries) CreateUser(ctx context.Context, email string) (AmunivaUser, er
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DisplayName,
+		&i.RemindersEnabled,
 	)
 	return i, err
 }
@@ -304,15 +305,40 @@ func (q *Queries) GetPasswordHashByUserID(ctx context.Context, userID pgtype.UUI
 	return password_hash, err
 }
 
+const getRemindersEnabled = `-- name: GetRemindersEnabled :one
+SELECT reminders_enabled
+FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE'
+`
+
+func (q *Queries) GetRemindersEnabled(ctx context.Context, id pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getRemindersEnabled, id)
+	var reminders_enabled bool
+	err := row.Scan(&reminders_enabled)
+	return reminders_enabled, err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name
 FROM amuniva.users
 WHERE email = $1
 `
 
-func (q *Queries) GetUserByEmail(ctx context.Context, email string) (AmunivaUser, error) {
+type GetUserByEmailRow struct {
+	ID              pgtype.UUID
+	Email           string
+	EmailVerifiedAt pgtype.Timestamptz
+	PreferredLocale string
+	TimeZone        string
+	Status          string
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	DisplayName     pgtype.Text
+}
+
+func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error) {
 	row := q.db.QueryRow(ctx, getUserByEmail, email)
-	var i AmunivaUser
+	var i GetUserByEmailRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
@@ -333,9 +359,21 @@ FROM amuniva.users
 WHERE id = $1
 `
 
-func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (AmunivaUser, error) {
+type GetUserByIDRow struct {
+	ID              pgtype.UUID
+	Email           string
+	EmailVerifiedAt pgtype.Timestamptz
+	PreferredLocale string
+	TimeZone        string
+	Status          string
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+	DisplayName     pgtype.Text
+}
+
+func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (GetUserByIDRow, error) {
 	row := q.db.QueryRow(ctx, getUserByID, id)
-	var i AmunivaUser
+	var i GetUserByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
@@ -351,17 +389,19 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (AmunivaUser,
 }
 
 const getUserProfile = `-- name: GetUserProfile :one
-SELECT email, display_name, preferred_locale, time_zone, (email_verified_at IS NOT NULL)::boolean AS email_verified
+SELECT email, display_name, preferred_locale, time_zone, reminders_enabled,
+       (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 `
 
 type GetUserProfileRow struct {
-	Email           string
-	DisplayName     pgtype.Text
-	PreferredLocale string
-	TimeZone        string
-	EmailVerified   bool
+	Email            string
+	DisplayName      pgtype.Text
+	PreferredLocale  string
+	TimeZone         string
+	RemindersEnabled bool
+	EmailVerified    bool
 }
 
 func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserProfileRow, error) {
@@ -372,6 +412,7 @@ func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserPr
 		&i.DisplayName,
 		&i.PreferredLocale,
 		&i.TimeZone,
+		&i.RemindersEnabled,
 		&i.EmailVerified,
 	)
 	return i, err
@@ -536,22 +577,28 @@ func (q *Queries) LockUserForToken(ctx context.Context, arg LockUserForTokenPara
 }
 
 const lockUserProfile = `-- name: LockUserProfile :one
-SELECT display_name, preferred_locale, time_zone
+SELECT display_name, preferred_locale, time_zone, reminders_enabled
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 FOR NO KEY UPDATE
 `
 
 type LockUserProfileRow struct {
-	DisplayName     pgtype.Text
-	PreferredLocale string
-	TimeZone        string
+	DisplayName      pgtype.Text
+	PreferredLocale  string
+	TimeZone         string
+	RemindersEnabled bool
 }
 
 func (q *Queries) LockUserProfile(ctx context.Context, id pgtype.UUID) (LockUserProfileRow, error) {
 	row := q.db.QueryRow(ctx, lockUserProfile, id)
 	var i LockUserProfileRow
-	err := row.Scan(&i.DisplayName, &i.PreferredLocale, &i.TimeZone)
+	err := row.Scan(
+		&i.DisplayName,
+		&i.PreferredLocale,
+		&i.TimeZone,
+		&i.RemindersEnabled,
+	)
 	return i, err
 }
 
@@ -690,25 +737,29 @@ UPDATE amuniva.users
 SET display_name = CASE WHEN $1::boolean THEN $2::text ELSE display_name END,
     preferred_locale = coalesce($3::text, preferred_locale),
     time_zone = coalesce($4::text, time_zone),
+    reminders_enabled = coalesce($5::boolean, reminders_enabled),
     updated_at = statement_timestamp()
-WHERE id = $5 AND status = 'ACTIVE'
-RETURNING email, display_name, preferred_locale, time_zone, (email_verified_at IS NOT NULL)::boolean AS email_verified
+WHERE id = $6 AND status = 'ACTIVE'
+RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled,
+          (email_verified_at IS NOT NULL)::boolean AS email_verified
 `
 
 type UpdateUserProfileParams struct {
-	SetDisplayName  bool
-	DisplayName     pgtype.Text
-	PreferredLocale pgtype.Text
-	TimeZone        pgtype.Text
-	UserID          pgtype.UUID
+	SetDisplayName   bool
+	DisplayName      pgtype.Text
+	PreferredLocale  pgtype.Text
+	TimeZone         pgtype.Text
+	RemindersEnabled pgtype.Bool
+	UserID           pgtype.UUID
 }
 
 type UpdateUserProfileRow struct {
-	Email           string
-	DisplayName     pgtype.Text
-	PreferredLocale string
-	TimeZone        string
-	EmailVerified   bool
+	Email            string
+	DisplayName      pgtype.Text
+	PreferredLocale  string
+	TimeZone         string
+	RemindersEnabled bool
+	EmailVerified    bool
 }
 
 func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
@@ -717,6 +768,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		arg.DisplayName,
 		arg.PreferredLocale,
 		arg.TimeZone,
+		arg.RemindersEnabled,
 		arg.UserID,
 	)
 	var i UpdateUserProfileRow
@@ -725,6 +777,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.DisplayName,
 		&i.PreferredLocale,
 		&i.TimeZone,
+		&i.RemindersEnabled,
 		&i.EmailVerified,
 	)
 	return i, err

@@ -1,0 +1,120 @@
+.reminders-bell-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.reminders-bell {
+  position: relative;
+  padding: var(--space-sm);
+}
+
+.reminders-bell[data-disabled] {
+  color: var(--color-muted);
+}
+
+.reminders-bell__badge {
+  position: absolute;
+  inset-block-start: 0.125rem;
+  inset-inline-end: 0.125rem;
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.25rem;
+  min-block-size: 1.25rem;
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--color-danger);
+  color: var(--color-surface);
+  font-size: 0.75rem;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reminders-bell__badge {
+    animation: reminders-badge-pop var(--motion-normal) var(--motion-enter);
+  }
+}
+
+@keyframes reminders-badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+}
+
+.reminders-dialog {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.reminders-disabled {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.reminders-list {
+  max-block-size: 24rem;
+  overflow: auto;
+}
+
+.reminders-item {
+  display: grid;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+}
+
+.reminders-item__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.reminders-item__body .finance-money {
+  margin-inline-start: auto;
+}
+
+.reminders-item__due {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-weight: 650;
+}
+
+.reminders-item[data-overdue="true"] .reminders-item__due {
+  color: var(--color-danger);
+}
+
+.reminders-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.reminders-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--color-divider);
+}
+
+.reminders-active-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--color-sage);
+  color: var(--color-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.reminders-active-tag .ui-icon {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+}

@@ -65,7 +65,7 @@ func TestUpdateProfileRollsBackAuditWithChange(t *testing.T) {
 
 	name := "Rollback Name"
 	locale := "en"
-	_, err = UpdateProfile(t.Context(), failAuditDB{Pool: pool}, actor, true, &name, &locale, nil)
+	_, err = UpdateProfile(t.Context(), failAuditDB{Pool: pool}, actor, true, &name, &locale, nil, nil)
 	if !errors.Is(err, errInjectedAuditFailure) {
 		t.Fatalf("UpdateProfile error = %v, want injected failure", err)
 	}

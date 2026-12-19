@@ -62,13 +62,13 @@ func TestSchemaGrants(t *testing.T) {
 	}
 	for table, columns := range map[string][]string{
 		"budgets":                {"total_limit", "updated_at"},
-		"obligation_occurrences": {"expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at"},
+		"obligation_occurrences": {"expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
 		"obligations":            {"name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "updated_at"},
 		"budget_allocations":     {"amount"},
 		"auth_login_throttles":   {"failed_attempts", "lock_level", "locked_until", "updated_at"},
 		"transaction_categories": {"name", "active"},
 		"idempotency_records":    {"resource_type", "resource_public_id", "response_code"},
-		"users":                  {"email", "email_verified_at", "display_name", "preferred_locale", "time_zone", "status", "updated_at"},
+		"users":                  {"email", "email_verified_at", "display_name", "preferred_locale", "time_zone", "reminders_enabled", "status", "updated_at"},
 		"user_credentials":       {"password_hash", "updated_at"},
 		"user_sessions":          {"last_seen_at", "idle_expires_at", "mfa_verified_at", "revoked_at"},
 		"user_tokens":            {"consumed_at"},
@@ -88,7 +88,7 @@ func TestSchemaGrants(t *testing.T) {
 	}
 
 	for table, columns := range map[string][]string{
-		"obligation_occurrences": {"id", "public_id", "obligation_id", "space_id", "currency_code", "due_date", "expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at"},
+		"obligation_occurrences": {"id", "public_id", "obligation_id", "space_id", "currency_code", "due_date", "expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
 		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},

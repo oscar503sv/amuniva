@@ -37,7 +37,7 @@ func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Lo
 			if sessionRequired {
 				actor, _ := PrincipalFromContext(r.Context())
 				if retry := sessionLimit.attempt(actor.SessionID(), time.Now()); retry > 0 {
-					writeRateLimit(w, retry)
+					httpx.WriteRateLimit(w, retry)
 					return
 				}
 			}
@@ -72,7 +72,7 @@ func RegisterRecovery(mux httpx.Router, service recoveryService, logger *slog.Lo
 				retry = global.attempt(now)
 			}
 			if retry > 0 {
-				writeRateLimit(w, retry)
+				httpx.WriteRateLimit(w, retry)
 				return
 			}
 			handler.ServeHTTP(w, r)

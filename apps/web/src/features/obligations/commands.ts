@@ -147,6 +147,36 @@ export async function unskipOccurrence(
   );
 }
 
+export async function dismissReminder(
+  spaceId: string,
+  occurrenceId: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.POST(
+      "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/dismiss",
+      {
+        params: { path: { spaceId, occurrenceId } },
+      },
+    ),
+  );
+}
+
+export async function snoozeReminder(
+  spaceId: string,
+  occurrenceId: string,
+  days: number,
+): Promise<void> {
+  await unwrap(
+    await apiClient.POST(
+      "/api/v1/spaces/{spaceId}/reminders/{occurrenceId}/snooze",
+      {
+        params: { path: { spaceId, occurrenceId } },
+        body: { days },
+      },
+    ),
+  );
+}
+
 export function invalidateObligationFinance(
   queryClient: QueryClient,
   spaceId: string,

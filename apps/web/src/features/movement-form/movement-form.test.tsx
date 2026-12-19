@@ -30,6 +30,7 @@ const baseProfile: Profile = {
   email: "user@example.test",
   preferredLocale: "en",
   timeZone: "America/El_Salvador",
+  remindersEnabled: true,
   emailVerified: true,
 };
 

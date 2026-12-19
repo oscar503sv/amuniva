@@ -60,6 +60,7 @@ const movement = {
 const profile = {
   preferredLocale: "en",
   timeZone: "America/El_Salvador",
+  remindersEnabled: true,
   email: "test@example.test",
 };
 
@@ -119,6 +120,8 @@ beforeEach(() => {
         });
       case "/api/v1/spaces/{spaceId}/accounts/{accountId}":
         return success(account);
+      case "/api/v1/spaces/{spaceId}/reminders":
+        return success({ reminders: [], count: 0, nextCursor: null });
       case "/api/v1/spaces/{spaceId}/categories":
         return success({
           categories: [
@@ -376,11 +379,14 @@ it.each([
 ])(
   "confirms a status change from %s and refreshes the account",
   async (status, label, action) => {
-    get
-      .mockImplementationOnce(async () =>
-        success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]),
-      )
-      .mockImplementationOnce(async () => success({ ...account, status }));
+    const defaultGet = get.getMockImplementation();
+    get.mockImplementation(async (path, options) => {
+      if (path === "/api/v1/spaces")
+        return success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]);
+      if (path === "/api/v1/spaces/{spaceId}/accounts/{accountId}")
+        return success({ ...account, status });
+      return defaultGet?.(path, options);
+    });
     post.mockResolvedValueOnce(success(account));
     show("/app/accounts/primary");
     fireEvent.click(await screen.findByRole("button", { name: label }));
@@ -432,16 +438,23 @@ it("shows loading, an empty list and recovery from a read error", async () => {
 });
 
 it("does not request history for an account denied by the server", async () => {
-  get
-    .mockResolvedValueOnce(
-      success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]),
-    )
-    .mockResolvedValueOnce(failure(404, "NOT_FOUND"));
+  const defaultGet = get.getMockImplementation();
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces")
+      return success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }]);
+    if (path === "/api/v1/spaces/{spaceId}/accounts/{accountId}")
+      return failure(404, "NOT_FOUND");
+    return defaultGet?.(path, options);
+  });
   show("/app/accounts/foreign");
   expect(
     await screen.findByRole("button", { name: /retry|try again/i }),
   ).toBeVisible();
-  expect(get.mock.calls.map(([path]) => path)).toEqual([
+  expect(
+    get.mock.calls
+      .map(([path]) => path)
+      .filter((path) => path !== "/api/v1/spaces/{spaceId}/reminders"),
+  ).toEqual([
     "/api/v1/spaces",
     "/api/v1/spaces/{spaceId}/accounts/{accountId}",
   ]);

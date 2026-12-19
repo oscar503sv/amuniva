@@ -24,6 +24,9 @@ func TestDecodeProfilePatch(t *testing.T) {
 		{label: "null zone", body: `{"timeZone":null}`, invalid: "timeZone"},
 		{label: "trailing JSON", body: `{"displayName":null}{}`, invalid: "body"},
 		{label: "lone surrogate", body: `{"displayName":"\uD800"}`, invalid: "body"},
+		{label: "reminders disabled", body: `{"remindersEnabled":false}`},
+		{label: "null reminders", body: `{"remindersEnabled":null}`, invalid: "remindersEnabled"},
+		{label: "wrong reminders type", body: `{"remindersEnabled":1}`, invalid: "remindersEnabled"},
 	} {
 		t.Run(tt.label, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPatch, "/api/v1/me/profile", strings.NewReader(tt.body))

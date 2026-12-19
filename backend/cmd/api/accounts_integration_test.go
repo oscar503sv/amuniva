@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -26,7 +28,14 @@ func TestFinancialAccounts(t *testing.T) {
 	const origin = "https://amuniva.example.test"
 	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
 	migrator := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
-	handler := newServer(config.API{MaxBodyBytes: 1 << 20, AllowedOrigin: origin}, slog.New(slog.DiscardHandler), runtime).Handler
+	var clockMu sync.Mutex
+	clock := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	now := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clock
+	}
+	handler := newServerWithMovementClock(config.API{MaxBodyBytes: 1 << 20, AllowedOrigin: origin}, slog.New(slog.DiscardHandler), runtime, now).Handler
 	sessions := identity.New(runtime, 0)
 	register := func() (user, personal, token string) {
 		t.Helper()
@@ -54,6 +63,11 @@ func TestFinancialAccounts(t *testing.T) {
 
 	path := func(space string) string { return "/api/v1/spaces/" + space + "/accounts" }
 	send := func(method, url, token, key, body, requestOrigin string) *httptest.ResponseRecorder {
+		if method != "GET" {
+			clockMu.Lock()
+			clock = clock.Add(61 * time.Second)
+			clockMu.Unlock()
+		}
 		req := httptest.NewRequest(method, url, strings.NewReader(body))
 		req.Header.Set("X-Request-ID", "account-fixture")
 		req.Header.Set("Origin", requestOrigin)

@@ -188,7 +188,7 @@ func TestMovementHTTPResponses(t *testing.T) {
 		t.Fatal("missing creation status or Location")
 	}
 	mux := http.NewServeMux()
-	RegisterMovements(mux, nil, nil, nil, h.logger, "")
+	RegisterMovements(mux, nil, nil, nil, h.logger, "", nil)
 	for _, route := range []struct{ method, path string }{
 		{"GET", ""}, {"POST", ""}, {"GET", "/invalid"}, {"POST", "/invalid/reversal"},
 	} {

@@ -91,8 +91,9 @@ func TestProfileRoutes(t *testing.T) {
 		t.Helper()
 		var got identity.Profile
 		var fields map[string]json.RawMessage
-		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 5 || string(fields["emailVerified"]) != "false" ||
-			fields["displayName"] == nil || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 6 || string(fields["emailVerified"]) != "false" ||
+			fields["displayName"] == nil || fields["remindersEnabled"] == nil ||
+			string(fields["remindersEnabled"]) != "true" || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 			t.Fatal("unexpected profile shape")
 		}
 		if got.Email != email || got.PreferredLocale != locale || got.TimeZone != zone ||
@@ -110,6 +111,26 @@ func TestProfileRoutes(t *testing.T) {
 	checkProfile(request("PATCH", tokenA, origin, `{"timeZone":"Europe/Madrid"}`, 200, ""), emailA, "en", "Europe/Madrid", &name)
 	checkProfile(request("GET", tokenA, "", "", 200, ""), emailA, "en", "Europe/Madrid", &name)
 	checkProfile(request("PATCH", tokenA, origin, `{"displayName":null}`, 200, ""), emailA, "en", "Europe/Madrid", nil)
+	disabled := request("PATCH", tokenA, origin, `{"remindersEnabled":false}`, 200, "")
+	var prefFields map[string]json.RawMessage
+	if json.Unmarshal(disabled.Body.Bytes(), &prefFields) != nil || string(prefFields["remindersEnabled"]) != "false" {
+		t.Fatal("remindersEnabled was not disabled")
+	}
+	request("PATCH", tokenA, origin, `{"remindersEnabled":null}`, 400, "VALIDATION_FAILED")
+	request("PATCH", tokenA, origin, `{"remindersEnabled":"yes"}`, 400, "VALIDATION_FAILED")
+	var reminderAudits int
+	if err := runtime.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.audit_events
+		WHERE actor_user_id = $1 AND action = 'PROFILE_REMINDERS_CHANGED'`, a).Scan(&reminderAudits); err != nil || reminderAudits != 1 {
+		t.Fatalf("reminder preference audit = %d, %v", reminderAudits, err)
+	}
+	reEnabled := request("PATCH", tokenA, origin, `{"remindersEnabled":true}`, 200, "")
+	if json.Unmarshal(reEnabled.Body.Bytes(), &prefFields) != nil || string(prefFields["remindersEnabled"]) != "true" {
+		t.Fatal("remindersEnabled was not re-enabled")
+	}
+	if err := runtime.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.audit_events
+		WHERE actor_user_id = $1 AND action = 'PROFILE_REMINDERS_CHANGED'`, a).Scan(&reminderAudits); err != nil || reminderAudits != 2 {
+		t.Fatalf("reminder preference audit after re-enable = %d, %v", reminderAudits, err)
+	}
 	request("PATCH", tokenA, "https://other.example.test", `{"preferredLocale":"es"}`, 403, "FORBIDDEN_ORIGIN")
 	request("PATCH", tokenA, origin, fmt.Sprintf(`{"userId":%q,"preferredLocale":"es"}`, b), 400, "VALIDATION_FAILED")
 	checkProfile(request("GET", tokenB, "", "", 200, ""), emailB, "es", defaultZone, nil)

@@ -778,6 +778,9 @@ export function ObligationFormDialog({
           </FieldFrame>
           <fieldset className="payments-reminder">
             <legend>{t.obligationsReminder}</legend>
+            <p className="payments-dialog-hint">
+              {t.obligationsReminderHint}
+            </p>
             <label className="finance-checkbox">
               <input
                 id={id("reminderEnabled")}

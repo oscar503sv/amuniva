@@ -25,9 +25,11 @@ type handlers struct {
 	logger  *slog.Logger
 }
 
-func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
+func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, limits ...*identityhttp.UserRateLimiters) {
 	h := handlers{service: service, logger: logger}
-	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError)
+	rateLimits := identityhttp.ResolveUserRateLimiters(limits, nil)
+	generalGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupGeneral, identityhttp.UserMutationLimit, logger)
+	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard)
 	item := path + "/{budgetId}"
 	allocation := item + "/allocations/{categoryId}"
 	mux.Handle("GET "+path, wrap(h.list, false))
@@ -40,7 +42,7 @@ func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp
 }
 
 func ownerHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string,
-	writeError func(http.ResponseWriter, *http.Request, error)) func(ownerHandler, bool) http.Handler {
+	writeError func(http.ResponseWriter, *http.Request, error), guard func(http.Handler) http.Handler) func(ownerHandler, bool) http.Handler {
 	return func(fn ownerHandler, write bool) http.Handler {
 		var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
@@ -54,10 +56,14 @@ func ownerHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.Sessi
 				writeError(w, r, err)
 			}
 		})
+		if guard != nil && write {
+			handler = guard(handler)
+		}
 		if write {
 			handler = httpx.RequireSameOrigin(origin, handler)
 		}
-		return identityhttp.RequireSession(sessions, logger, spaceshttp.RequireSpace(authorizer, logger)(handler))
+		handler = spaceshttp.RequireSpace(authorizer, logger)(handler)
+		return identityhttp.RequireSession(sessions, logger, handler)
 	}
 }
 

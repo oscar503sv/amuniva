@@ -8,6 +8,7 @@ import {
   validOccurrenceRange,
 } from "./features/obligations/dates";
 import { PaymentsPage } from "./features/obligations/payments-page";
+import { RemindersBell } from "./features/obligations/reminders-bell";
 import type {
   PaymentsFilters,
   PaymentsTab,
@@ -514,6 +515,10 @@ function ProfilePage() {
         }
         actions={
           <div className="header-actions">
+            <RemindersBell
+              timeZone={profile.timeZone}
+              remindersEnabled={profile.remindersEnabled !== false}
+            />
             <LanguageControl
               onChange={changeLocale}
               disabled={busy || localeUpdate.isPending || localeWait.blocked}
@@ -564,7 +569,10 @@ function Dashboard() {
       <div className="dashboard-grid">
         <Card className="overview-card">
           <h2>{t.overview}</h2>
-          <Overview timeZone={profile.timeZone} />
+          <Overview
+            timeZone={profile.timeZone}
+            remindersEnabled={profile.remindersEnabled !== false}
+          />
         </Card>
         <Card className="profile-card">
           <h2>

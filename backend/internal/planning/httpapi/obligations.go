@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	identityhttp "github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
@@ -21,29 +23,39 @@ import (
 
 const obligationsPath = "/api/v1/spaces/{spaceId}/obligations"
 const occurrencesPath = "/api/v1/spaces/{spaceId}/obligation-occurrences"
+const remindersPath = "/api/v1/spaces/{spaceId}/reminders"
 
 type obligationHandlers struct {
 	service *planning.Obligations
 	logger  *slog.Logger
 }
 
-func RegisterObligations(mux httpx.Router, service *planning.Obligations, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
+func RegisterObligations(mux httpx.Router, service *planning.Obligations, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, now func() time.Time, limits ...*identityhttp.UserRateLimiters) {
 	h := obligationHandlers{service: service, logger: logger}
-	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError)
+	rateLimits := identityhttp.ResolveUserRateLimiters(limits, now)
+	obligationGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupObligations, identityhttp.UserMutationLimit, logger)
+	reminderGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupReminders, identityhttp.UserReminderLimit, logger)
+	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, nil)
+	wrapWrite := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, obligationGuard)
+	wrapReminder := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, reminderGuard)
 	item := obligationsPath + "/{obligationId}"
 	occurrence := occurrencesPath + "/{occurrenceId}"
+	reminder := remindersPath + "/{occurrenceId}"
 	mux.Handle("GET "+obligationsPath, wrap(h.list, false))
-	mux.Handle("POST "+obligationsPath, wrap(h.create, true))
+	mux.Handle("POST "+obligationsPath, wrapWrite(h.create, true))
 	mux.Handle("GET "+item, wrap(h.get, false))
-	mux.Handle("PATCH "+item, wrap(h.patch, true))
-	mux.Handle("DELETE "+item, wrap(h.archive, true))
+	mux.Handle("PATCH "+item, wrapWrite(h.patch, true))
+	mux.Handle("DELETE "+item, wrapWrite(h.archive, true))
 	mux.Handle("GET "+occurrencesPath, wrap(h.listOccurrences, false))
-	mux.Handle("POST "+occurrence+"/link", wrap(h.link, true))
-	mux.Handle("DELETE "+occurrence+"/link", wrap(occurrenceTransition(service.Unlink), true))
-	mux.Handle("POST "+occurrence+"/pay", wrap(h.pay, true))
-	mux.Handle("POST "+occurrence+"/skip", wrap(occurrenceTransition(service.Skip), true))
-	mux.Handle("DELETE "+occurrence+"/skip", wrap(occurrenceTransition(service.Unskip), true))
-	mux.Handle("PATCH "+occurrence, wrap(h.adjustEstimate, true))
+	mux.Handle("POST "+occurrence+"/link", wrapWrite(h.link, true))
+	mux.Handle("DELETE "+occurrence+"/link", wrapWrite(occurrenceTransition(service.Unlink), true))
+	mux.Handle("POST "+occurrence+"/pay", wrapWrite(h.pay, true))
+	mux.Handle("POST "+occurrence+"/skip", wrapWrite(occurrenceTransition(service.Skip), true))
+	mux.Handle("DELETE "+occurrence+"/skip", wrapWrite(occurrenceTransition(service.Unskip), true))
+	mux.Handle("PATCH "+occurrence, wrapWrite(h.adjustEstimate, true))
+	mux.Handle("GET "+remindersPath, wrap(h.listReminders, false))
+	mux.Handle("POST "+reminder+"/dismiss", wrapReminder(h.dismissReminder, true))
+	mux.Handle("POST "+reminder+"/snooze", wrapReminder(h.snoozeReminder, true))
 }
 
 func readQuery(raw string, allowed ...string) (url.Values, error) {
@@ -164,6 +176,50 @@ func (h obligationHandlers) adjustEstimate(w http.ResponseWriter, r *http.Reques
 		return err
 	}
 	return noContent(w, h.service.AdjustEstimate(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId")), input.ExpectedAmount))
+}
+
+func (h obligationHandlers) listReminders(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return planning.ValidationError("query")
+	}
+	for name, values := range query {
+		switch name {
+		case "cursor", "pageSize":
+			if len(values) != 1 || values[0] == "" {
+				return planning.ValidationError(name)
+			}
+		default:
+			return planning.ValidationError("query")
+		}
+	}
+	pageSize := planning.DefaultReminderPageSize
+	if values, ok := query["pageSize"]; ok {
+		value, err := strconv.ParseUint(values[0], 10, 16)
+		if err != nil || value < 1 || value > uint64(planning.MaxReminderPageSize) {
+			return planning.ValidationError("pageSize")
+		}
+		pageSize = int32(value)
+	}
+	page, err := h.service.ListReminders(r.Context(), space, pageSize, query.Get("cursor"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, page)
+	}
+	return err
+}
+
+func (h obligationHandlers) dismissReminder(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	return noContent(w, h.service.DismissReminder(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId"))))
+}
+
+func (h obligationHandlers) snoozeReminder(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	var input struct {
+		Days int `json:"days"`
+	}
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		return err
+	}
+	return noContent(w, h.service.SnoozeReminder(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId")), input.Days))
 }
 
 func occurrenceTransition(run func(context.Context, spaces.AuthorizedSpace, pgtype.UUID) error) ownerHandler {

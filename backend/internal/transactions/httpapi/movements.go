@@ -32,9 +32,12 @@ type movementService interface {
 
 const movementsPath = "/api/v1/spaces/{spaceId}/transactions"
 
-func RegisterMovements(mux httpx.Router, service movementService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
+func RegisterMovements(mux httpx.Router, service movementService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, now func() time.Time, limits ...*identityhttp.UserRateLimiters) {
 	handlers := movementHandlers{service: service, logger: logger}
-	wrap := func(fn func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace), write bool) http.Handler {
+	rateLimits := identityhttp.ResolveUserRateLimiters(limits, now)
+	generalGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupGeneral, identityhttp.UserMutationLimit, logger)
+	ledgerGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupLedger, identityhttp.UserMutationLimit, logger)
+	wrap := func(fn func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace), write bool, guard func(http.Handler) http.Handler) http.Handler {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
 			if !ok || !space.IsPersonalOwner() {
@@ -46,16 +49,20 @@ func RegisterMovements(mux httpx.Router, service movementService, authorizer spa
 			fn(w, r.WithContext(ctx), space)
 		})
 		var guarded http.Handler = handler
-		if write {
-			guarded = httpx.RequireSameOrigin(origin, handler)
+		if guard != nil && write {
+			guarded = guard(guarded)
 		}
-		return identityhttp.RequireSession(sessions, logger, spaceshttp.RequireSpace(authorizer, logger)(guarded))
+		if write {
+			guarded = httpx.RequireSameOrigin(origin, guarded)
+		}
+		guarded = spaceshttp.RequireSpace(authorizer, logger)(guarded)
+		return identityhttp.RequireSession(sessions, logger, guarded)
 	}
-	mux.Handle("GET "+movementsPath, wrap(handlers.list, false))
-	mux.Handle("GET "+movementsPath+"/{transactionId}", wrap(handlers.get, false))
-	mux.Handle("PATCH "+movementsPath+"/{transactionId}", wrap(handlers.patch, true))
-	mux.Handle("POST "+movementsPath, wrap(handlers.create, true))
-	mux.Handle("POST "+movementsPath+"/{transactionId}/reversal", wrap(handlers.reverse, true))
+	mux.Handle("GET "+movementsPath, wrap(handlers.list, false, nil))
+	mux.Handle("GET "+movementsPath+"/{transactionId}", wrap(handlers.get, false, nil))
+	mux.Handle("PATCH "+movementsPath+"/{transactionId}", wrap(handlers.patch, true, generalGuard))
+	mux.Handle("POST "+movementsPath, wrap(handlers.create, true, ledgerGuard))
+	mux.Handle("POST "+movementsPath+"/{transactionId}/reversal", wrap(handlers.reverse, true, ledgerGuard))
 }
 
 type movementHandlers struct {

@@ -8,7 +8,13 @@ import { History } from "./activity/activity";
 import { PersonalSpace, QueryState } from "./finance";
 import { UpcomingPaymentsOverview } from "./obligations/payments-page";
 
-export function Overview({ timeZone }: { timeZone: string }) {
+export function Overview({
+  timeZone,
+  remindersEnabled,
+}: {
+  timeZone: string;
+  remindersEnabled: boolean;
+}) {
   return (
     <PersonalSpace>
       {(spaceId, currency) => (
@@ -16,6 +22,7 @@ export function Overview({ timeZone }: { timeZone: string }) {
           spaceId={spaceId}
           currency={currency}
           timeZone={timeZone}
+          remindersEnabled={remindersEnabled}
         />
       )}
     </PersonalSpace>
@@ -26,10 +33,12 @@ function OverviewContent({
   spaceId,
   currency,
   timeZone,
+  remindersEnabled,
 }: {
   spaceId: string;
   currency: string;
   timeZone: string;
+  remindersEnabled: boolean;
 }) {
   const { t, locale } = useI18n();
   const result = useAccounts(spaceId);
@@ -74,6 +83,7 @@ function OverviewContent({
         spaceId={spaceId}
         timeZone={timeZone}
         currency={currency}
+        remindersEnabled={remindersEnabled}
       />
       <section className="overview-history">
         <h2>{t.recent}</h2>

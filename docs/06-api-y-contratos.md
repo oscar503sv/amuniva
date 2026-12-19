@@ -116,15 +116,16 @@ devuelve 401 `UNAUTHENTICATED`.
 
 ## Perfil y preferencias regionales
 
-`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale` y `timeZone`. Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías.
+`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale`, `timeZone` y `remindersEnabled` (booleano, `true` por defecto). Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías.
 
 El PATCH exige el mismo origen y un único objeto `application/json` de hasta 8 KiB, con al menos uno de los campos siguientes. Los campos omitidos conservan su valor.
 
 - `displayName` admite `null` para borrar el nombre. Los strings se normalizan a NFC y se recortan los espacios de los extremos. El nombre resultante admite de 1 a 60 caracteres Unicode y hasta 240 bytes. Se rechazan las categorías Cc, Cf, Cn, Co, Cs, Zl y Zp, incluso en los extremos. Un nombre compuesto solo por espacios es inválido.
 - `preferredLocale` admite exactamente `es` o `en`.
 - `timeZone` admite nombres IANA ASCII de hasta 64 bytes que `time.LoadLocation` pueda resolver. Se excluye `Local`. La API incorpora `time/tzdata` para resolver zonas en la imagen distroless.
+- `remindersEnabled` es booleano; desactiva o activa los recordatorios in-app del usuario. No admite `null`.
 
-Una sesión ausente, vencida o revocada devuelve 401 `UNAUTHENTICATED`. Un origen rechazado en un PATCH autenticado devuelve 403 `FORBIDDEN_ORIGIN`. Campos desconocidos o duplicados, tipos incorrectos, un objeto vacío o valores inválidos devuelven 400 `VALIDATION_FAILED` con `error.details.fields`.
+El `PATCH` pertenece al grupo `general`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038); superar la cuota devuelve 429 `RATE_LIMITED` con `Retry-After`. Una sesión ausente, vencida o revocada devuelve 401 `UNAUTHENTICATED`. Un origen rechazado en un PATCH autenticado devuelve 403 `FORBIDDEN_ORIGIN`. Campos desconocidos o duplicados, tipos incorrectos, un objeto vacío o valores inválidos devuelven 400 `VALIDATION_FAILED` con `error.details.fields`.
 
 ## Espacios
 
@@ -157,11 +158,11 @@ Una sesión ausente o inválida devuelve 401 `UNAUTHENTICATED`. Un POST autoriza
 
 - `PATCH /api/v1/spaces/{spaceId}/accounts/{accountId}` devuelve 200 con la cuenta actualizada. Requiere un objeto `application/json` de hasta 8 KiB con al menos un campo. `name` sigue las reglas de creación e `includeInOverview` admite un booleano. En tarjetas, `creditLimit` admite un string decimal con las reglas de `openingBalance`, y `statementDay` y `dueDay` admiten enteros del 1 al 31. Esos tres campos admiten `null` para borrar el dato. La respuesta conserva los nombres `creditCard.limit`, `creditCard.statementDay` y `creditCard.paymentDueDay`. Los campos omitidos conservan su valor. Se rechazan campos duplicados, desconocidos o inaplicables con 400 `VALIDATION_FAILED`.
 - `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/archive` y `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/reactivate` aceptan cuerpo vacío o `{}` con tipo `application/json` cuando se envía el objeto. Devuelven 200 con la cuenta y son idempotentes. Repetir el estado solicitado devuelve la cuenta actual sin otro evento de auditoría. Se puede archivar con cualquier saldo. El saldo y el historial siguen disponibles.
-- Las tres escrituras requieren mismo origen. La edición también se permite en cuentas archivadas. En una edición concurrente del mismo campo se aplica el último cambio según el orden de bloqueo. Las cuentas de sistema quedan fuera de estas rutas.
+- Las tres escrituras requieren mismo origen y pertenecen al grupo `general`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038). La edición también se permite en cuentas archivadas. En una edición concurrente del mismo campo se aplica el último cambio según el orden de bloqueo. Las cuentas de sistema quedan fuera de estas rutas.
 
 ### Corrección del saldo inicial (AMUNI-135)
 
-`POST /api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction` devuelve 200 con la cuenta actualizada. Exige mismo origen, `Content-Type: application/json`, una cabecera `Idempotency-Key` y un único objeto de hasta 8 KiB con `openingBalance`, un string con las mismas reglas del alta. Por ejemplo, `{"openingBalance":"123.45"}`.
+`POST /api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction` devuelve 200 con la cuenta actualizada. Exige mismo origen, `Content-Type: application/json`, una cabecera `Idempotency-Key` y un único objeto de hasta 8 KiB con `openingBalance`, un string con las mismas reglas del alta. Por ejemplo, `{"openingBalance":"123.45"}`. El alta de cuenta y la corrección de saldo inicial pertenecen al grupo `ledger`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038).
 
 - `400 VALIDATION_FAILED` para una clave, cuerpo o importe inválido. `404 NOT_FOUND` para una cuenta o un espacio no accesible.
 - `409 OPENING_BALANCE_NOT_EDITABLE` si la cuenta está archivada, tiene movimientos visibles o el importe equivale al saldo inicial vigente.
@@ -177,7 +178,7 @@ Cada nuevo espacio personal recibe diez categorías de gasto y cuatro de ingreso
 
 ## Ingresos, gastos, transferencias y reversiones (AMU-026, AMU-028 y AMU-030)
 
-Todas las rutas requieren sesión válida y membresía activa como titular del espacio PERSONAL. Un identificador de ruta malformado, un UUID con representación no canónica, un espacio HOUSEHOLD y un movimiento o espacio inexistente o ajeno devuelven el mismo 404 `NOT_FOUND`. Las respuestas usan JSON y `Cache-Control: no-store`. Los POST exigen mismo origen y exactamente una cabecera `Idempotency-Key` con la sintaxis y retención de las cuentas.
+Todas las rutas requieren sesión válida y membresía activa como titular del espacio PERSONAL. Un identificador de ruta malformado, un UUID con representación no canónica, un espacio HOUSEHOLD y un movimiento o espacio inexistente o ajeno devuelven el mismo 404 `NOT_FOUND`. Las respuestas usan JSON y `Cache-Control: no-store`. Los POST exigen mismo origen y exactamente una cabecera `Idempotency-Key` con la sintaxis y retención de las cuentas. El alta y la reversión pertenecen al grupo `ledger`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038).
 
 | Método | Ruta relativa a `/api/v1/spaces/{spaceId}` | Respuesta |
 |---|---|---|
@@ -225,7 +226,7 @@ Para seguir, se envía el `nextCursor` anterior en `cursor`. El cursor es opaco 
 
 El importe, la fecha efectiva, las cuentas y el tipo se corrigen revirtiendo el movimiento confirmado y registrando uno nuevo. La reversión aparece en el historial con `type=REVERSAL` y `reversalOf` apuntando al original. El original muestra `reversedBy`.
 
-`PATCH /api/v1/spaces/{spaceId}/transactions/{transactionId}` edita los metadatos según ADR-032 y devuelve 200 con el mismo objeto del GET. Requiere sesión del titular del espacio personal, mismo origen y el tipo de contenido `application/json`. Un espacio o movimiento ajeno, inexistente o malformado devuelve 404 uniforme.
+`PATCH /api/v1/spaces/{spaceId}/transactions/{transactionId}` edita los metadatos según ADR-032 y devuelve 200 con el mismo objeto del GET. Requiere sesión del titular del espacio personal, mismo origen y el tipo de contenido `application/json`. Un espacio o movimiento ajeno, inexistente o malformado devuelve 404 uniforme. La ruta pertenece al grupo `general`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038); superar la cuota devuelve 429 `RATE_LIMITED` con `Retry-After` antes de leer el cuerpo, y el control de origen se evalúa antes del limitador.
 
 - El cuerpo debe contener al menos un campo. Se rechazan campos duplicados o desconocidos con 400 `VALIDATION_FAILED`.
 - `categoryId` solo se admite en ingresos y gastos. Acepta un UUID público de categoría activa del mismo espacio y tipo, o `null` para quitarla. Una categoría ajena, inexistente, archivada o incompatible devuelve 400.
@@ -312,7 +313,7 @@ negocio):
 
 Rutas bajo `/api/v1/spaces/{spaceId}/budgets`. Requieren sesión del titular del espacio personal. Las escrituras requieren mismo origen. El ID de un presupuesto o categoría ajena se trata como inexistente (404).
 
-La API Go no aplica limitación de frecuencia a estas rutas. Los limitadores de registro, inicio de sesión y recuperación se ejecutan en sus rutas de identidad. Los presupuestos validan la sesión existente y la titularidad del espacio, y omiten `429` y `Retry-After` de su contrato.
+Las mutaciones de presupuestos están limitadas a 60 solicitudes por minuto por usuario autenticado en el grupo `general` (ADR-038) y declaran 429 `RATE_LIMITED` con `Retry-After`; las lecturas omiten 429. Los límites de identidad siguen aplicándose en sus propias rutas.
 
 | Método y sufijo | Resultado |
 |---|---|
@@ -332,7 +333,7 @@ Los importes de entrada son cadenas decimales positivas de hasta 10¹⁴ unidade
 
 ## Obligaciones recurrentes (AMU-037/038/039)
 
-Las rutas cuelgan de `/api/v1/spaces/{spaceId}`. Requieren sesión y titularidad activa del espacio personal. Las escrituras exigen mismo origen. Un espacio del hogar o recurso ajeno devuelve 404.
+Las rutas cuelgan de `/api/v1/spaces/{spaceId}`. Requieren sesión y titularidad activa del espacio personal. Las escrituras exigen mismo origen. Un espacio del hogar o recurso ajeno devuelve 404. Las mutaciones comparten un límite de 60 solicitudes por minuto por usuario autenticado (ADR-038) y devuelven 429 `RATE_LIMITED` con `Retry-After` al superarlo.
 
 | Método y sufijo | Resultado |
 |---|---|
@@ -358,3 +359,15 @@ La misma clave y comando devuelven la respuesta de éxito correspondiente durant
 El pago directo admite `description` opcional con la validación de la descripción de movimientos: caracteres gráficos, NFC, extremos recortados y de 1 a 500 caracteres; si falta, el gasto usa el nombre de la obligación. La descripción normalizada forma parte del hash de idempotencia: la misma clave con otra descripción devuelve 409 `IDEMPOTENCY_KEY_REUSED`. La descripción nunca se escribe en logs. Al pagar o vincular, el movimiento expone `obligationPayment` en el listado y el detalle de actividad; al desvincular o revertir, el campo vuelve a `null`. El vínculo y el objeto solo son visibles para el titular del espacio al que pertenecen.
 
 Se puede vincular un movimiento vigente aunque su cuenta esté archivada. El vínculo conserva intacto el libro mayor. Para revertir el movimiento hay que reactivar sus cuentas archivadas según ADR-030. Una reversión rechazada conserva el vínculo.
+
+## Recordatorios de obligaciones (AMU-041)
+
+Las rutas cuelgan de `/api/v1/spaces/{spaceId}`. Requieren sesión y titularidad activa del espacio personal; un hogar, espacio ajeno, vencimiento ajeno o UUID malformado devuelven 404. Las escrituras exigen mismo origen y no requieren `Idempotency-Key`.
+
+| Método y sufijo | Resultado |
+|---|---|
+| `GET /reminders?pageSize=…&cursor=…` | 200 con `reminders`, `count` y `nextCursor`. Página keyset de hasta `pageSize` (20 por defecto, máximo 100) vencimientos `PENDING` de obligaciones `ACTIVE` con recordatorio habilitado cuando hoy (zona IANA del perfil) es igual o posterior a `dueDate - reminderDays`. Ordena atrasados primero, luego `dueDate` y `occurrenceId`. `nextCursor` es opaco y está ligado al espacio y al día civil del perfil; un cursor manipulado, de otro espacio o de otro día devuelve 400 `VALIDATION_FAILED` en `cursor`. `count` es el total real del filtro. Cada elemento contiene `occurrenceId`, `obligationId`, `obligationName`, `dueDate`, `expectedAmount`, `currency`, `overdue` y `daysUntilDue`. Si `remindersEnabled` está desactivado devuelve la lista vacía, `count: 0` y `nextCursor: null`. |
+| `POST /reminders/{occurrenceId}/dismiss` | 204. Marca el recordatorio como descartado de forma idempotente mientras la ocurrencia siga pendiente; una reversión que la reabre lo reinicia. Solo acepta una ocurrencia pendiente de obligación activa con recordatorio habilitado y preferencia global activa; si no, 404 `NOT_FOUND`. Límite: 30 solicitudes por minuto por usuario (429 `RATE_LIMITED` con `Retry-After`). |
+| `POST /reminders/{occurrenceId}/snooze` | 204 con `{"days":1..7}`. Pospone hasta hoy más días en la zona del perfil; la fecha objetivo no puede superar `dueDate` (400 `VALIDATION_FAILED` en `days`). Repetir con los mismos días deja el mismo estado. Posponer un descartado no lo revive. Solo acepta una ocurrencia pendiente de obligación activa con recordatorio habilitado y preferencia global activa; si no, 404 `NOT_FOUND` antes de validar los días. Límite: 30 solicitudes por minuto por usuario (429 `RATE_LIMITED` con `Retry-After`). |
+
+Un vencimiento produce como máximo un recordatorio. La lectura materializa perezosamente los vencimientos activos (piso de 366 días, horizonte de 30 días) y no escribe en el libro mayor. Pagar u omitir el vencimiento lo saca de la lista; deshacer la omisión lo devuelve si sigue en ventana. Editar la regla que regenera el vencimiento elimina el estado de recordatorio anterior. Descartar y posponer sobre una ocurrencia que no cumple las condiciones de elegibilidad devuelven 404 `NOT_FOUND` sin auditoría. Una reversión que reabre el vencimiento limpia el descarte y el posponer, por lo que el recordatorio vuelve a aparecer.

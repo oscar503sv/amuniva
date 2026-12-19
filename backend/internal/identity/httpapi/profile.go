@@ -19,7 +19,9 @@ type profileService interface {
 	UpdateProfile(context.Context, identity.Principal, identity.ProfilePatch) (identity.Profile, error)
 }
 
-func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logger, origin string) {
+func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logger, origin string, limits ...*UserRateLimiters) {
+	rateLimits := ResolveUserRateLimiters(limits, nil)
+	profileGuard := rateLimits.Guard(UserRateLimitGroupGeneral, UserMutationLimit, logger)
 	mux.Handle("GET /api/v1/me/profile", RequireSession(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
@@ -28,7 +30,7 @@ func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logg
 		writeProfile(ctx, logger, w, profile, err)
 	})))
 
-	patch := RequireSession(service, logger, httpx.RequireSameOrigin(origin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	patch := RequireSession(service, logger, httpx.RequireSameOrigin(origin, profileGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		decoder := readJSONBody(w, r)
 		if decoder == nil {
 			return
@@ -43,7 +45,7 @@ func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logg
 		actor, _ := PrincipalFromContext(ctx)
 		profile, err := service.UpdateProfile(ctx, actor, input)
 		writeProfile(ctx, logger, w, profile, err)
-	})))
+	}))))
 	mux.Handle("PATCH /api/v1/me/profile", patch)
 }
 
@@ -52,26 +54,40 @@ func decodeProfilePatch(decoder *json.Decoder) (identity.ProfilePatch, string) {
 	if open, err := decoder.Token(); err != nil || open != json.Delim('{') {
 		return patch, "body"
 	}
-	fields := map[string]**string{
-		"displayName": &patch.DisplayName, "preferredLocale": &patch.PreferredLocale, "timeZone": &patch.TimeZone,
+	remaining := map[string]bool{
+		"displayName": true, "preferredLocale": true, "timeZone": true, "remindersEnabled": true,
 	}
 	for decoder.More() {
 		token, err := decoder.Token()
-		key, _ := token.(string)
-		field, remaining := fields[key]
-		if err != nil || !remaining {
+		key, isString := token.(string)
+		if err != nil || !isString || !remaining[key] {
 			return patch, "body"
 		}
-		if err := decoder.Decode(field); err != nil || (*field == nil && key != "displayName") {
-			return patch, key
+		delete(remaining, key)
+		switch key {
+		case "displayName":
+			if err := decoder.Decode(&patch.DisplayName); err != nil {
+				return patch, key
+			}
+			patch.SetDisplayName = true
+		case "preferredLocale":
+			if err := decoder.Decode(&patch.PreferredLocale); err != nil || patch.PreferredLocale == nil {
+				return patch, key
+			}
+		case "timeZone":
+			if err := decoder.Decode(&patch.TimeZone); err != nil || patch.TimeZone == nil {
+				return patch, key
+			}
+		case "remindersEnabled":
+			if err := decoder.Decode(&patch.RemindersEnabled); err != nil || patch.RemindersEnabled == nil {
+				return patch, key
+			}
 		}
-		patch.SetDisplayName = patch.SetDisplayName || key == "displayName"
-		delete(fields, key)
 	}
 	if closeToken, err := decoder.Token(); err != nil || closeToken != json.Delim('}') {
 		return patch, "body"
 	}
-	if _, err := decoder.Token(); err != io.EOF || len(fields) == 3 {
+	if _, err := decoder.Token(); err != io.EOF || len(remaining) == 4 {
 		return patch, "body"
 	}
 	return patch, ""
@@ -87,11 +103,12 @@ func writeProfile(ctx context.Context, logger *slog.Logger, w http.ResponseWrite
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_ = json.NewEncoder(w).Encode(struct {
-			Email           string  `json:"email"`
-			DisplayName     *string `json:"displayName"`
-			PreferredLocale string  `json:"preferredLocale"`
-			TimeZone        string  `json:"timeZone"`
-			EmailVerified   bool    `json:"emailVerified"`
+			Email            string  `json:"email"`
+			DisplayName      *string `json:"displayName"`
+			PreferredLocale  string  `json:"preferredLocale"`
+			TimeZone         string  `json:"timeZone"`
+			RemindersEnabled bool    `json:"remindersEnabled"`
+			EmailVerified    bool    `json:"emailVerified"`
 		}(profile))
 	}
 }
