@@ -32,6 +32,7 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | PATCH | `/spaces/{spaceId}/transactions/{transactionId}` | Editar metadatos de un movimiento |
 | POST | `/spaces/{spaceId}/transactions/{transactionId}/reversal` | Revertir un movimiento |
 | GET,POST | `/spaces/{spaceId}/accounts/{accountId}/installment-purchases` | Listar compras a cuotas / registrar compra a cuotas |
+| GET,PUT | `/spaces/{spaceId}/shared-expenses/default-split` | Consultar y editar la regla de reparto |
 | POST | `/spaces/{spaceId}/shared-expenses` | Registrar gasto compartido |
 | POST | `/spaces/{spaceId}/shared-expenses/{expenseId}/commands` | Confirmar, responder o anular |
 | GET | `/health/live` | Sonda de vida (fuera de `/api/v1`) |
@@ -58,7 +59,9 @@ El alta actual de ingresos, gastos, transferencias y pagos de tarjeta es un úni
 
 `expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva; un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
 
-La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. Las aportaciones, la regla por defecto y la bandeja personal siguen pendientes.
+La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. Las aportaciones y la bandeja personal siguen pendientes.
+
+La regla por defecto se consulta con membresía activa y solo un ADMIN puede reemplazarla. Comienza en `EQUAL` con pesos vacíos. `PERCENT` guarda pesos en puntos básicos que suman 10 000. Cuando un integrante incluido deja de estar activo, la consulta devuelve `EQUAL` mientras esa regla no sea aplicable. Editar la regla no modifica los gastos históricos.
 
 ## Registro e inicio de sesión
 

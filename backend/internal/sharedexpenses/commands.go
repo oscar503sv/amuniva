@@ -257,6 +257,8 @@ func mapDatabaseError(err error) error {
 		return ErrAccount
 	case "AM114":
 		return ErrCategory
+	case "AM134":
+		return spaces.ErrHouseholdForbidden
 	case "AM132":
 		return ErrCommand
 	case "AM131", "AM133":

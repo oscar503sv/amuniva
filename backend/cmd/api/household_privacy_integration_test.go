@@ -27,9 +27,11 @@ const (
 
 // Keep this inventory in sync with the contract and the matrix in docs/08.
 var privacyRoutes = map[string]privacyScope{
-	"GET ":                  both,
-	"PATCH ":                household,
-	"POST /shared-expenses": household,
+	"GET /shared-expenses/default-split": household,
+	"PUT /shared-expenses/default-split": household,
+	"GET ":                               both,
+	"PATCH ":                             household,
+	"POST /shared-expenses":              household,
 	"POST /shared-expenses/{expenseId}/commands": household,
 	"GET /members":                household,
 	"PATCH /members/{memberId}":   household,
@@ -184,6 +186,8 @@ func privacyBody(route string) string {
 		return `{"totalLimit":"123"}`
 	case "PATCH /members/{memberId}":
 		return `{"role":"MEMBER"}`
+	case "PUT /shared-expenses/default-split":
+		return `{"splitMethod":"EQUAL","weights":[]}`
 	case "POST /shared-expenses":
 		return `{}`
 	case "POST /shared-expenses/{expenseId}/commands":
@@ -339,6 +343,10 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					if route == "GET /members" && (!strings.Contains(w.Body.String(), "Member Alpha") || !strings.Contains(w.Body.String(), "Member Bravo")) {
 						t.Error("member listing did not expose the fixture display names")
 					}
+				case "GET /shared-expenses/default-split":
+					w := send(b.user, home.ID, privacySuffix(path, a.ids))
+					f.check(w, 200, "")
+					checkPrivacySentinels(t, w, private)
 				case "POST /shared-expenses":
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
 				case "POST /shared-expenses/{expenseId}/commands":

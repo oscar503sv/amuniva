@@ -62,6 +62,37 @@ func (q *Queries) CommandSharedExpense(ctx context.Context, arg CommandSharedExp
 	return column_1, err
 }
 
+const getHouseholdSplitRule = `-- name: GetHouseholdSplitRule :one
+SELECT coalesce(array_agg(w.user_id ORDER BY member.joined_at, w.user_id)
+           FILTER (WHERE w.user_id IS NOT NULL AND member.status = 'ACTIVE'), '{}'::uuid[])::uuid[] AS member_ids,
+       coalesce(array_agg(w.basis_points ORDER BY member.joined_at, w.user_id)
+           FILTER (WHERE w.user_id IS NOT NULL AND member.status = 'ACTIVE'), '{}'::integer[])::integer[] AS basis_points,
+       coalesce(bool_and(member.status = 'ACTIVE'), true)::boolean AS members_active
+FROM amuniva.space_memberships AS actor
+LEFT JOIN amuniva.household_split_rule_weights AS w ON w.space_id = actor.space_id
+LEFT JOIN amuniva.space_memberships AS member ON member.space_id = w.space_id AND member.user_id = w.user_id
+WHERE actor.space_id = $1 AND actor.user_id = $2 AND actor.space_kind = 'HOUSEHOLD' AND actor.status = 'ACTIVE'
+GROUP BY actor.space_id
+`
+
+type GetHouseholdSplitRuleParams struct {
+	SpaceID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+type GetHouseholdSplitRuleRow struct {
+	MemberIds     []pgtype.UUID
+	BasisPoints   []int32
+	MembersActive bool
+}
+
+func (q *Queries) GetHouseholdSplitRule(ctx context.Context, arg GetHouseholdSplitRuleParams) (GetHouseholdSplitRuleRow, error) {
+	row := q.db.QueryRow(ctx, getHouseholdSplitRule, arg.SpaceID, arg.UserID)
+	var i GetHouseholdSplitRuleRow
+	err := row.Scan(&i.MemberIds, &i.BasisPoints, &i.MembersActive)
+	return i, err
+}
+
 const listSharedExpenseMemberOrder = `-- name: ListSharedExpenseMemberOrder :many
 SELECT user_id FROM amuniva.space_memberships
 WHERE space_id = $1 AND status = 'ACTIVE' AND user_id = ANY($2::uuid[])
@@ -91,4 +122,30 @@ func (q *Queries) ListSharedExpenseMemberOrder(ctx context.Context, arg ListShar
 		return nil, err
 	}
 	return items, nil
+}
+
+const putHouseholdSplitRule = `-- name: PutHouseholdSplitRule :exec
+SELECT amuniva.put_household_split_rule(
+    $1::uuid, $2::uuid, $3::text,
+    $4::uuid[], $5::integer[]
+)
+`
+
+type PutHouseholdSplitRuleParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+	SplitMethod string
+	MemberIds   []pgtype.UUID
+	BasisPoints []int32
+}
+
+func (q *Queries) PutHouseholdSplitRule(ctx context.Context, arg PutHouseholdSplitRuleParams) error {
+	_, err := q.db.Exec(ctx, putHouseholdSplitRule,
+		arg.HouseholdID,
+		arg.ActorID,
+		arg.SplitMethod,
+		arg.MemberIds,
+		arg.BasisPoints,
+	)
+	return err
 }

@@ -41,7 +41,7 @@ func TestSchemaGrants(t *testing.T) {
 			want[grant{grantee: "app_runtime", table: "credit_card_details", column: column, privilege: privilege}] = true
 		}
 	}
-	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans", "shared_expenses", "shared_expense_allocations", "shared_expense_payments"} {
+	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans", "shared_expenses", "shared_expense_allocations", "shared_expense_payments", "household_split_rule_weights"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 	}
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
@@ -214,7 +214,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		"lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",
-		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events",
+		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "put_household_split_rule",
 		"rebuild_ledger_balances", "record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
 		"shared_expense_has_reimbursement", "shared_expense_post", "shared_expense_reverse",
 		"validate_card_installment_plan", "validate_obligation_card_account", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
@@ -226,7 +226,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		runtimeExecutable := routine == "record_financial_transaction" || routine == "reverse_financial_transaction" ||
 			routine == "post_financial_account_opening" || routine == "correct_financial_account_opening" ||
 			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" ||
-			routine == "record_receivable_collection" || routine == "create_card_installment_plan" || routine == "lock_household" || routine == "command_shared_expense"
+			routine == "record_receivable_collection" || routine == "create_card_installment_plan" || routine == "lock_household" || routine == "command_shared_expense" || routine == "put_household_split_rule"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "materialize_obligation_occurrences", "retry_outbox_event",
 			"issue_household_invitation", "issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "verify_ledger_balances"}, routine)
 		migratorExecutable := routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
@@ -270,6 +270,7 @@ func TestRuntimeCannotWriteJournalOrBalances(t *testing.T) {
 		"INSERT INTO amuniva.shared_expense_payments DEFAULT VALUES",
 		"INSERT INTO amuniva.shared_expense_events DEFAULT VALUES",
 		"INSERT INTO amuniva.shared_expense_postings DEFAULT VALUES",
+		"INSERT INTO amuniva.household_split_rule_weights DEFAULT VALUES",
 		"UPDATE amuniva.shared_expenses SET status = 'VOIDED' WHERE false",
 		"UPDATE amuniva.shared_expense_allocations SET status = 'CLOSED' WHERE false",
 		"SELECT amuniva.post_journal_entry(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",

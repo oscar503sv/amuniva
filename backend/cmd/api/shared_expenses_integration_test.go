@@ -70,3 +70,55 @@ func TestSharedExpenseDateUsesRegistrarProfileAndReplays(t *testing.T) {
 		t.Fatalf("posting date = %q, want stored expense date", effectiveDate)
 	}
 }
+
+func TestHouseholdDefaultSplitRule(t *testing.T) {
+	f := newBudgetFixture(t)
+	admin, member, outsider := f.register(), f.register(), f.register()
+	home := createHouseholdFixture(t, f, admin, "new-household", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, member.user, "MEMBER")
+	expenses := "/api/v1/spaces/" + home.ID + "/shared-expenses"
+	path := expenses + "/default-split"
+	get := func(user budgetUser, want string) {
+		t.Helper()
+		response := f.send("GET", path, user.token, "", "")
+		f.check(response, 200, "")
+		if got := response.Body.String(); got != want+"\n" {
+			t.Fatalf("rule = %s, want %s", got, want)
+		}
+	}
+	const equal = `{"splitMethod":"EQUAL","weights":[]}`
+	get(member, equal)
+	f.check(f.send("GET", path, outsider.token, "", ""), 404, "NOT_FOUND")
+	f.check(f.send("PUT", path, outsider.token, "", equal), 404, "NOT_FOUND")
+	f.check(f.send("PUT", path, member.token, "", equal), 403, "FORBIDDEN")
+
+	registered := f.send("POST", expenses, admin.token, "before-rule",
+		fmt.Sprintf(`{"payerId":%q,"externalPayment":true,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`, admin.user, admin.user, member.user))
+	f.check(registered, 201, "")
+	id := decodeBudgetFixture[struct{ ID string }](t, registered).ID
+
+	weights := func(user string, basis int) string {
+		return fmt.Sprintf(`{"splitMethod":"PERCENT","weights":[{"userId":%q,"basisPoints":%d}]}`, user, basis)
+	}
+	f.check(f.send("PUT", path, admin.token, "", weights(member.user, 9999)), 400, "VALIDATION_FAILED")
+	f.check(f.send("PUT", path, admin.token, "", weights(outsider.user, 10000)), 400, "VALIDATION_FAILED")
+	valid := weights(member.user, 10000)
+	f.check(f.send("PUT", path, admin.token, "", valid), 204, "")
+	get(member, valid)
+
+	var method string
+	var amounts []int64
+	if err := f.runtime.QueryRow(t.Context(), `
+		SELECT e.split_method, array_agg(a.amount_minor ORDER BY a.member_order)
+		FROM amuniva.shared_expenses AS e
+		JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+		WHERE e.public_id = $1 GROUP BY e.id`, id).Scan(&method, &amounts); err != nil {
+		t.Fatal(err)
+	}
+	if method != "EQUAL" || !slices.Equal(amounts, []int64{50, 50}) {
+		t.Fatalf("rule update changed past expense: %s %v", method, amounts)
+	}
+	f.check(f.send("DELETE", "/api/v1/spaces/"+home.ID+"/members/"+member.user, admin.token, "", ""), 204, "")
+	f.check(f.send("GET", path, member.token, "", ""), 404, "NOT_FOUND")
+	get(admin, equal)
+}

@@ -164,6 +164,12 @@ type AmunivaHouseholdInvitation struct {
 	UpdatedAt        pgtype.Timestamptz
 }
 
+type AmunivaHouseholdSplitRuleWeight struct {
+	SpaceID     pgtype.UUID
+	UserID      pgtype.UUID
+	BasisPoints int32
+}
+
 type AmunivaIdempotencyRecord struct {
 	ID               int64
 	ActorUserID      pgtype.UUID

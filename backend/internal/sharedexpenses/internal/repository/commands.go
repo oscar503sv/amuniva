@@ -8,6 +8,8 @@ type (
 	CommandSharedExpenseParams         = dbgen.CommandSharedExpenseParams
 	ListSharedExpenseMemberOrderParams = dbgen.ListSharedExpenseMemberOrderParams
 	GetActiveHouseholdMemberParams     = dbgen.GetActiveHouseholdMemberParams
+	GetHouseholdSplitRuleParams        = dbgen.GetHouseholdSplitRuleParams
+	PutHouseholdSplitRuleParams        = dbgen.PutHouseholdSplitRuleParams
 )
 
 func New(db DB) *Queries { return dbgen.New(db) }

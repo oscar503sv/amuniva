@@ -216,6 +216,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 				{"POST", "/api/v1/auth/logout-all"},
 				{"PATCH", "/api/v1/me/profile"},
 				{"POST", "/api/v1/households"},
+				{"PUT", "/api/v1/spaces/{spaceId}/shared-expenses/default-split"},
 				{"PATCH", "/api/v1/spaces/{spaceId}"},
 				{"PATCH", "/api/v1/spaces/{spaceId}/members/{memberId}"},
 				{"DELETE", "/api/v1/spaces/{spaceId}/members/{memberId}"},
