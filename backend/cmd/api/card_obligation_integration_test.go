@@ -416,19 +416,20 @@ func TestCardObligationConcurrentPaymentAndReversal(t *testing.T) {
 		}
 		prior := f.movement(user, fmt.Sprintf("race-prior-%d", i), "CARD_PAYMENT", bank, card.ID, "", "1", "2026-12-17")
 		start := make(chan struct{})
-		results := make(chan *httptest.ResponseRecorder, 2)
+		payResults := make(chan *httptest.ResponseRecorder, 1)
+		revResults := make(chan *httptest.ResponseRecorder, 1)
 		go func() {
 			<-start
-			results <- f.send("POST", user.path()+"/obligation-occurrences/"+target.ID+"/card-payment", user.token,
+			payResults <- f.send("POST", user.path()+"/obligation-occurrences/"+target.ID+"/card-payment", user.token,
 				fmt.Sprintf("race-pay-%d", i), fmt.Sprintf(`{"accountId":%q,"amount":"2","effectiveDate":"2026-12-17"}`, bank))
 		}()
 		go func() {
 			<-start
-			results <- f.send("POST", user.path()+"/transactions/"+prior.ID+"/reversal", user.token,
+			revResults <- f.send("POST", user.path()+"/transactions/"+prior.ID+"/reversal", user.token,
 				fmt.Sprintf("race-rev-%d", i), "")
 		}()
 		close(start)
-		payResult, revResult := <-results, <-results
+		payResult, revResult := <-payResults, <-revResults
 		checkRace(payResult, 204)
 		checkRace(revResult, 201)
 	}
