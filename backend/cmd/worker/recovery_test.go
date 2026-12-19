@@ -38,6 +38,11 @@ func (s *tokenStoreFixture) IssueUserToken(context.Context, pgtype.UUID, pgtype.
 	return "person@example.test", "en", s.expiresAt, s.sends, nil
 }
 
+func (s *tokenStoreFixture) IssueHouseholdInvitation(context.Context, pgtype.UUID, pgtype.UUID, []byte) (string, string, time.Time, string, string, bool, error) {
+	s.calls++
+	return "person@example.test", "en", s.expiresAt, "Casa", "Alex", s.sends, nil
+}
+
 type tokenSenderFixture struct {
 	messages []email.Message
 	keys     []string
@@ -104,6 +109,54 @@ func TestTokenEmailHandler(t *testing.T) {
 		!strings.Contains(first.HTML, "/verify-email#token=") ||
 		!strings.Contains(first.Text, "1440 min.") || !strings.Contains(retry.Text, "1 min.") {
 		t.Fatal("retry should preserve the link and key and show the remaining minutes")
+	}
+}
+
+func TestHouseholdInvitationEmailHandler(t *testing.T) {
+	now := time.Unix(1000, 0)
+	store := &tokenStoreFixture{expiresAt: now.Add(7 * 24 * time.Hour)}
+	sender := &tokenSenderFixture{}
+	event := outbox.Event{
+		Type: "household.invitation.requested", EventID: "01900000-1234-7000-8000-123456781234",
+		AggregateType: "household_invitation", AggregateID: "01900000-1234-7000-8000-123456781235",
+		Payload: `{"invitation_id":"01900000-1234-7000-8000-123456781235"}`,
+	}
+	handler := householdInvitationEmailHandler{
+		store: store, sender: sender, origin: "https://amuniva.example.test",
+		logger: slog.New(slog.DiscardHandler), key: [32]byte{1}, now: func() time.Time { return now },
+	}
+	for _, payload := range []string{
+		`null`, `{}`, `{"invitation_id":"broken"}`,
+		`{"invitation_id":"01900000-1234-7000-8000-123456781234"}`,
+		`{"invitation_id":"01900000-1234-7000-8000-123456781235","extra_id":"x"}`,
+		`{"invitation_id":"01900000-1234-7000-8000-123456781235","invitation_id":"01900000-1234-7000-8000-123456781235"}`,
+	} {
+		bad := event
+		bad.Payload = payload
+		if err := handler.Handle(t.Context(), bad); err == nil {
+			t.Fatal("accepted invalid household invitation payload")
+		}
+	}
+	if store.calls != 0 {
+		t.Fatal("invalid payload called store")
+	}
+	if err := handler.Handle(t.Context(), event); err != nil || len(sender.messages) != 0 {
+		t.Fatal("skipped issuance should acknowledge without sending")
+	}
+	store.sends = true
+	if err := handler.Handle(t.Context(), event); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.messages) != 1 || sender.keys[0] != event.EventID ||
+		!strings.Contains(sender.messages[0].HTML, "/household-invitations#token=") ||
+		!strings.Contains(sender.messages[0].Text, "Casa") ||
+		!strings.Contains(sender.messages[0].Text, "Alex") ||
+		!strings.Contains(sender.messages[0].Text, "7") {
+		t.Fatal("household invitation email is missing link or data")
+	}
+	now = store.expiresAt
+	if err := handler.Handle(t.Context(), event); err != nil || len(sender.messages) != 1 {
+		t.Fatal("expired invitation should acknowledge without sending")
 	}
 }
 

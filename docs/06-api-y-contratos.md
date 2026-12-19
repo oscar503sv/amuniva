@@ -294,6 +294,23 @@ Además de los errores comunes, la API responde con los siguientes códigos.
 | 422 | `INSUFFICIENT_CASH` | El asiento de alta o reversión dejaría el efectivo por debajo de cero |
 | 422 | `RECEIVABLE_OVERPAYMENT` | El asiento, ajuste, cobro, condonación, transferencia o reversión dejaría una cuenta por cobrar por debajo de cero |
 
+## Invitaciones de hogar (AMU-052/053)
+
+Las rutas de administración cuelgan de `/api/v1/spaces/{spaceId}/invitations` y exigen rol ADMIN activo; un MEMBER recibe 403 y un espacio ajeno o personal 404. Las rutas del invitado cuelgan de `/api/v1/household-invitations` y exigen sesión con correo verificado; un correo sin verificar recibe 403 `EMAIL_NOT_VERIFIED` y un token o invitación inválida, vencida, usada o de otro correo recibe el mismo 404 `NOT_FOUND`. Las escrituras exigen mismo origen. Las rutas de token (`preview`, `accept` y `decline` por token) comparten el grupo autenticado más estricto existente (`reminders`, 30/min); el resto de mutaciones usa el grupo `general` (60/min) y declara 429 con `Retry-After`.
+
+| Método y ruta | Resultado |
+|---|---|
+| `GET /api/v1/spaces/{spaceId}/invitations` | 200 con invitaciones PENDING vigentes (`id`, `email`, `createdAt`, `expiresAt`). Las vencidas no aparecen. |
+| `POST /api/v1/spaces/{spaceId}/invitations` | 201 con la invitación creada; cuerpo `{email}`, requiere `Idempotency-Key`. La huella idempotente incluye el hogar, por lo que reutilizar la misma clave en otro hogar devuelve 409 `IDEMPOTENCY_KEY_REUSED`. Caducidad de 7 días. Rechaza integrantes activos con 409 `HOUSEHOLD_MEMBER_EXISTS`, capacidad `activos + PENDING vigentes >= 6` con 409 `HOUSEHOLD_FULL`, PENDING vigente duplicada con 409 `INVITATION_ALREADY_PENDING`, enfriamiento de 60 s por hogar y correo o más de 5 envíos por hogar en una hora con 429 y `Retry-After`. Si la invitación PENDING previa del mismo correo estaba vencida, la marca `EXPIRED` e inserta otra. |
+| `POST /api/v1/spaces/{spaceId}/invitations/{invitationId}/resend` | 201 con la nueva invitación. En la misma transacción pasa la anterior a `REVOKED` (o `EXPIRED` si estaba vencida) e inserta otra con token y vencimiento nuevos. Aplica los mismos límites con 429 sin modificar la invitación si se rechaza; una invitación no PENDING devuelve 409 `INVITATION_STATE_CONFLICT`. |
+| `DELETE /api/v1/spaces/{spaceId}/invitations/{invitationId}` | 204 al pasar una PENDING a `REVOKED`. Una ya respondida o revocada devuelve 409 `INVITATION_STATE_CONFLICT`. |
+| `GET /api/v1/household-invitations` | 200 con invitaciones PENDING vigentes para el correo verificado del actor (`id`, `householdName`, `inviterName`, `expiresAt`). |
+| `POST /api/v1/household-invitations/preview` | 200 con `{householdName, inviterName, expiresAt}` para el token vigente del correo verificado; si no, 404 uniforme. El token viaja en el cuerpo. |
+| `POST /api/v1/household-invitations/accept` y `/decline` | 204. Cuerpo `{token}`. Aceptar bloquea el hogar y la invitación, revalida capacidad y que el actor no tenga otro hogar activo (409 `HOUSEHOLD_LIMIT_REACHED`), crea o reactiva la membresía `MEMBER` y registra el evento; rechazar pasa a `DECLINED`. |
+| `POST /api/v1/household-invitations/{invitationId}/accept` y `/decline` | 204. Misma semántica por identificador para las invitaciones del correo verificado del actor. |
+
+El token nunca se devuelve en las respuestas: el worker deriva 32 bytes por HMAC-SHA256, guarda solo el SHA-256 y envía el enlace con el token en el fragmento `#token=`. Aceptar o rechazar por ID una invitación dirigida a otro correo devuelve el mismo 404 byte a byte que un ID inexistente. Retirar a un integrante (`DELETE /api/v1/spaces/{spaceId}/members/{memberId}`) revoca en la misma transacción las invitaciones PENDING del hogar dirigidas a su correo. Los errores nuevos del contrato son `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`, `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT` y `EMAIL_NOT_VERIFIED`.
+
 ## Errores
 
 ```json

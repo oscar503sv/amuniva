@@ -14,6 +14,11 @@ import { useI18n } from "../../lib/i18n";
 import { spacesKey, useHouseholdSpace } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import { FinanceDialog, QueryState } from "../finance";
+import {
+  AdminInvitations,
+  householdMembersKey,
+  MyInvitationsSection,
+} from "./invitations";
 import "./household.css";
 
 type Member = ApiSchemas["HouseholdMember"];
@@ -70,16 +75,20 @@ async function saveHousehold(command: Command) {
   }
 }
 
-const memberKeys = ["household-members"] as const;
-
-export function HouseholdPage({ timeZone }: { timeZone: string }) {
+export function HouseholdPage({
+  timeZone,
+  emailVerified,
+}: {
+  timeZone: string;
+  emailVerified: boolean;
+}) {
   const { t, locale } = useI18n();
   const household = useHouseholdSpace();
   const [editor, setEditor] = useState<Editor>();
   const createRequest = useRef<{ name: string; key: string }>(undefined);
   const space = household.data;
   const members = useQuery({
-    queryKey: [...memberKeys, space?.id],
+    queryKey: [...householdMembersKey, space?.id],
     retry: false,
     queryFn: space
       ? async ({ signal }) =>
@@ -100,6 +109,7 @@ export function HouseholdPage({ timeZone }: { timeZone: string }) {
     <>
       <PageHeader actions={null}>{t.household}</PageHeader>
       <QueryState query={household} />
+      <MyInvitationsSection emailVerified={emailVerified} />
       {household.isSuccess && !space && (
         <EmptyState
           icon="home"
@@ -132,6 +142,11 @@ export function HouseholdPage({ timeZone }: { timeZone: string }) {
           </div>
           <h3>{t.householdMembers}</h3>
           <QueryState query={members} />
+          {members.isSuccess && (
+            <p>
+              {t.householdSlots.replace("{used}", String(members.data.length))}
+            </p>
+          )}
           {members.isSuccess && (
             <ul className="household-members">
               {members.data.map((member) => {
@@ -195,6 +210,7 @@ export function HouseholdPage({ timeZone }: { timeZone: string }) {
           )}
         </Card>
       )}
+      {admin && space && <AdminInvitations spaceId={space.id} />}
       {editor && (
         <HouseholdEditor
           editor={editor}
@@ -238,7 +254,7 @@ function HouseholdEditor({
       if (command.kind === "role" || command.kind === "remove") {
         invalidations.push(
           client.invalidateQueries({
-            queryKey: [...memberKeys, command.spaceId],
+            queryKey: [...householdMembersKey, command.spaceId],
           }),
         );
       }

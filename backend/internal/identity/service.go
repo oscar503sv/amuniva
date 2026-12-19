@@ -47,7 +47,9 @@ func New(db repository.DB, registerMinDuration time.Duration) *Service {
 
 var emailDomainLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
-func normalizeEmail(email string) (string, bool) {
+// NormalizeEmail validates and canonicalizes a user or invitation email using
+// the same rules as registration and login.
+func NormalizeEmail(email string) (string, bool) {
 	if !utf8.ValidString(email) {
 		return "", false
 	}
@@ -77,6 +79,8 @@ func normalizeEmail(email string) (string, bool) {
 	email = norm.NFC.String(strings.ToLower(local)) + "@" + domain
 	return email, utf8.RuneCountInString(email) <= 254
 }
+
+func normalizeEmail(email string) (string, bool) { return NormalizeEmail(email) }
 
 const registrationMinRunes = 12
 

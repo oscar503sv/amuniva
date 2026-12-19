@@ -81,6 +81,147 @@ WHERE space_id = $1 AND user_id = $2 AND space_kind = 'HOUSEHOLD' AND status = '
 UPDATE amuniva.space_memberships SET status = 'REMOVED', left_at = now(), updated_at = now()
 WHERE space_id = $1 AND user_id = $2 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE';
 
+-- name: RevokePendingHouseholdInvitationsForUserEmail :many
+UPDATE amuniva.household_invitations AS i
+SET status = 'REVOKED', responded_at = statement_timestamp(), updated_at = statement_timestamp()
+FROM amuniva.users AS u
+WHERE u.id = $2
+  AND i.household_space_id = $1
+  AND i.status = 'PENDING'
+  AND i.email = u.email
+RETURNING i.id;
+
 -- name: InsertHouseholdMembershipEvent :exec
 INSERT INTO amuniva.space_membership_events (membership_id, space_id, user_id, actor_user_id, event_type)
 VALUES ($1, $2, $3, $4, $5);
+
+-- name: InsertHouseholdInvitation :one
+INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, expires_at)
+VALUES ($1, $2, $3, statement_timestamp() + interval '7 days')
+RETURNING id, email, created_at, expires_at;
+
+-- name: InsertHouseholdInvitationEvent :exec
+INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload)
+VALUES ('household.invitation.requested', 'household_invitation', sqlc.arg(invitation_id)::uuid,
+        jsonb_build_object('invitation_id', (sqlc.arg(invitation_id)::uuid)::text));
+
+-- name: GetHouseholdInvitationInSpace :one
+SELECT id, email, created_at, expires_at
+FROM amuniva.household_invitations
+WHERE id = $1 AND household_space_id = $2;
+
+-- name: ListPendingHouseholdInvitations :many
+SELECT id, email, created_at, expires_at
+FROM amuniva.household_invitations
+WHERE household_space_id = $1 AND status = 'PENDING' AND expires_at > statement_timestamp()
+ORDER BY created_at, id;
+
+-- name: LockHouseholdInvitation :one
+SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at, responded_at, updated_at
+FROM amuniva.household_invitations
+WHERE id = $1 AND household_space_id = $2
+FOR UPDATE;
+
+-- name: LockPendingHouseholdInvitationByEmail :one
+SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at, responded_at, updated_at
+FROM amuniva.household_invitations
+WHERE household_space_id = $1 AND email = $2 AND status = 'PENDING'
+FOR UPDATE;
+
+-- name: ExpireHouseholdInvitation :execrows
+UPDATE amuniva.household_invitations
+SET status = 'EXPIRED', updated_at = statement_timestamp()
+WHERE id = $1 AND household_space_id = $2 AND status = 'PENDING';
+
+-- name: RevokeHouseholdInvitation :execrows
+UPDATE amuniva.household_invitations
+SET status = 'REVOKED', responded_at = statement_timestamp(), updated_at = statement_timestamp()
+WHERE id = $1 AND household_space_id = $2 AND status = 'PENDING';
+
+-- name: RespondHouseholdInvitation :execrows
+UPDATE amuniva.household_invitations
+SET status = $3, responded_at = statement_timestamp(), updated_at = statement_timestamp()
+WHERE id = $1 AND household_space_id = $2 AND status = 'PENDING'
+  AND expires_at > statement_timestamp();
+
+-- name: HouseholdHasActiveMemberEmail :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.space_memberships AS m
+    JOIN amuniva.users AS u ON u.id = m.user_id
+    WHERE m.space_id = $1 AND m.space_kind = 'HOUSEHOLD' AND m.status = 'ACTIVE'
+      AND u.email = $2
+)::boolean AS exists;
+
+-- name: HouseholdInvitationUsage :one
+SELECT
+    (SELECT count(*)::integer FROM amuniva.space_memberships
+     WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE') AS active_count,
+    (SELECT count(*)::integer FROM amuniva.household_invitations
+     WHERE household_space_id = $1 AND status = 'PENDING' AND expires_at > statement_timestamp()
+       AND id IS DISTINCT FROM sqlc.narg(exclude_invitation_id)::uuid) AS pending_count;
+
+-- name: HouseholdInvitationSendState :one
+WITH state AS (
+    SELECT
+        count(*) FILTER (WHERE i.created_at > statement_timestamp() - interval '1 hour') AS recent_count,
+        max(i.created_at) FILTER (WHERE i.email = sqlc.arg(email)) AS latest_email_at,
+        min(i.created_at) FILTER (WHERE i.created_at > statement_timestamp() - interval '1 hour') AS oldest_recent_at
+    FROM amuniva.household_invitations AS i
+    WHERE i.household_space_id = sqlc.arg(space_id)
+      AND (i.created_at > statement_timestamp() - interval '1 hour' OR i.email = sqlc.arg(email))
+)
+SELECT
+    recent_count::integer AS recent_count,
+    greatest(0, ceil(extract(epoch from (
+        coalesce(latest_email_at, statement_timestamp() - interval '1 hour')
+            + interval '60 seconds' - statement_timestamp()
+    ))))::integer AS email_retry_after,
+    greatest(0, ceil(extract(epoch from (
+        coalesce(oldest_recent_at, statement_timestamp() - interval '1 hour')
+            + interval '1 hour' - statement_timestamp()
+    ))))::integer AS hourly_retry_after
+FROM state;
+
+-- name: GetPendingInvitationForEmailByID :one
+SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at
+FROM amuniva.household_invitations
+WHERE id = $1 AND email = $2 AND status = 'PENDING' AND expires_at > statement_timestamp();
+
+-- name: ListPendingInvitationsForEmail :many
+SELECT i.id, s.name AS household_name, u.display_name AS inviter_name, i.created_at, i.expires_at
+FROM amuniva.household_invitations AS i
+JOIN amuniva.spaces AS s ON s.id = i.household_space_id AND s.kind = 'HOUSEHOLD'
+JOIN amuniva.users AS u ON u.id = i.invited_by_user_id
+WHERE i.email = $1 AND i.status = 'PENDING' AND i.expires_at > statement_timestamp()
+ORDER BY i.created_at, i.id;
+
+-- name: PreviewHouseholdInvitationByTokenHash :one
+SELECT s.name AS household_name, u.display_name AS inviter_name, i.expires_at
+FROM amuniva.household_invitations AS i
+JOIN amuniva.spaces AS s ON s.id = i.household_space_id AND s.kind = 'HOUSEHOLD'
+JOIN amuniva.users AS u ON u.id = i.invited_by_user_id
+WHERE i.token_hash = $1 AND i.email = $2 AND i.status = 'PENDING'
+  AND i.expires_at > statement_timestamp();
+
+-- name: GetInvitationActorEmail :one
+SELECT email, (email_verified_at IS NOT NULL)::boolean AS email_verified
+FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE';
+
+-- name: GetOtherActiveHouseholdMembershipForUser :one
+SELECT id, space_id
+FROM amuniva.space_memberships
+WHERE user_id = $1 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+  AND space_id <> $2;
+
+-- name: LockHouseholdMembershipForUser :one
+SELECT id, status, role
+FROM amuniva.space_memberships
+WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND user_id = $2
+FOR NO KEY UPDATE;
+
+-- name: ReactivateHouseholdMembership :one
+UPDATE amuniva.space_memberships
+SET status = 'ACTIVE', role = 'MEMBER', left_at = NULL, updated_at = statement_timestamp()
+WHERE id = $1 AND space_id = $2 AND space_kind = 'HOUSEHOLD' AND status <> 'ACTIVE'
+RETURNING id;

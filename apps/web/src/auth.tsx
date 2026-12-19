@@ -159,10 +159,12 @@ export function AuthPage({
   mode,
   getToken,
   clearToken,
+  redirectTo,
 }: {
   mode: Mode;
   getToken?: () => string | undefined;
   clearToken?: () => void;
+  redirectTo?: "/household-invitations";
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -243,7 +245,8 @@ export function AuthPage({
         await clearSessionCache(queryClient);
         router.clearCache();
       }
-      if (mode === "login") await navigate({ to: "/app", replace: true });
+      if (mode === "login")
+        await navigate({ to: redirectTo ?? "/app", replace: true });
       else setDone(true);
     } catch (error) {
       retryWait.block(error);

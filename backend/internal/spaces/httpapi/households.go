@@ -153,13 +153,26 @@ func (h householdHandlers) remove(w http.ResponseWriter, r *http.Request) error 
 func (h householdHandlers) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid spaces.InvalidHouseholdField
 	var tooLarge *http.MaxBytesError
+	var throttled spaces.InvitationThrottled
 	switch {
 	case errors.Is(err, spaces.ErrSpaceNotFound):
 		writeNotFound(w)
+	case errors.Is(err, spaces.ErrEmailNotVerified):
+		httpx.WriteError(w, http.StatusForbidden, "EMAIL_NOT_VERIFIED", "Verifica tu correo electrónico primero.", nil)
 	case errors.Is(err, spaces.ErrHouseholdForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "FORBIDDEN", "Operación no permitida.", nil)
 	case errors.Is(err, spaces.ErrHouseholdLimit):
 		httpx.WriteError(w, http.StatusConflict, "HOUSEHOLD_LIMIT_REACHED", "Ya perteneces a un hogar activo.", nil)
+	case errors.Is(err, spaces.ErrHouseholdFull):
+		httpx.WriteError(w, http.StatusConflict, "HOUSEHOLD_FULL", "El hogar está completo.", nil)
+	case errors.Is(err, spaces.ErrHouseholdMemberExists):
+		httpx.WriteError(w, http.StatusConflict, "HOUSEHOLD_MEMBER_EXISTS", "La persona ya es integrante activa del hogar.", nil)
+	case errors.Is(err, spaces.ErrInvitationAlreadyPending):
+		httpx.WriteError(w, http.StatusConflict, "INVITATION_ALREADY_PENDING", "Ya existe una invitación pendiente para ese correo.", nil)
+	case errors.Is(err, spaces.ErrInvitationState):
+		httpx.WriteError(w, http.StatusConflict, "INVITATION_STATE_CONFLICT", "La invitación ya no está pendiente.", nil)
+	case errors.As(err, &throttled):
+		httpx.WriteRateLimit(w, throttled.RetryAfter)
 	case errors.Is(err, spaces.ErrLastAdmin):
 		httpx.WriteError(w, http.StatusConflict, "LAST_ADMIN", "El hogar necesita al menos un administrador.", nil)
 	case errors.Is(err, spaces.ErrSelfRemoval):

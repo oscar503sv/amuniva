@@ -1,4 +1,8 @@
 import { HouseholdPage } from "./features/household/household-page";
+import {
+  HouseholdInvitationPage,
+  invitationTokenStorageKey,
+} from "./features/household/invitation-page";
 import { GoalsPage } from "./features/goals/goals-page";
 import { PrivacyProvider } from "./lib/privacy";
 import { ApiError as ClientError } from "@amuniva/api-client";
@@ -108,7 +112,62 @@ const publicRoutes = createRoute({
 const login = createRoute({
   getParentRoute: () => publicRoutes,
   path: "/login",
-  component: () => <AuthPage key="login" mode="login" />,
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    redirect?: "/household-invitations";
+  } => ({
+    redirect:
+      search.redirect === "/household-invitations"
+        ? "/household-invitations"
+        : undefined,
+  }),
+  component: function Login() {
+    const { redirect } = login.useSearch();
+    return <AuthPage key="login" mode="login" redirectTo={redirect} />;
+  },
+});
+
+const householdInvitation = createRoute({
+  getParentRoute: () => publicRoutes,
+  path: "/household-invitations",
+  loader: async ({ context: { queryClient, getToken } }): Promise<Profile> => {
+    try {
+      return await queryClient.fetchQuery(profileQuery);
+    } catch (error) {
+      if (isUnauthenticated(error)) {
+        const token = getToken();
+        if (token) {
+          try {
+            window.sessionStorage.setItem(invitationTokenStorageKey, token);
+          } catch {
+            // Ignore storage failures; the link remains unusable without a session.
+          }
+        }
+        throw redirect({
+          to: "/login",
+          search: { redirect: "/household-invitations" },
+          replace: true,
+        });
+      }
+      throw error;
+    }
+  },
+  errorComponent: function InvitationError({ error }) {
+    const router = useRouter();
+    return <RequestError error={error} onRetry={() => router.invalidate()} />;
+  },
+  component: function HouseholdInvitationRoute() {
+    const { getToken, clearToken } = householdInvitation.useRouteContext();
+    const profile = householdInvitation.useLoaderData();
+    return (
+      <HouseholdInvitationPage
+        profile={profile}
+        getToken={getToken}
+        clearToken={clearToken}
+      />
+    );
+  },
 });
 
 const register = createRoute({
@@ -263,7 +322,12 @@ const household = createRoute({
   path: "household",
   component: function HouseholdRoute() {
     const profile = useCurrentProfile();
-    return <HouseholdPage timeZone={profile.timeZone} />;
+    return (
+      <HouseholdPage
+        timeZone={profile.timeZone}
+        emailVerified={profile.emailVerified}
+      />
+    );
   },
 });
 
@@ -375,6 +439,7 @@ function RouteTitle() {
       ["/forgot-password", "forgotTitle"],
       ["/verify-email", "verify"],
       ["/reset-password", "reset"],
+      ["/household-invitations", "invitationPreviewTitle"],
       ["/app", "personal"],
       ["/app/accounts", "accounts"],
       ["/app/activity", "activity"],
@@ -693,7 +758,14 @@ function MovementNewPage() {
 
 const routeTree = root.addChildren([
   index,
-  publicRoutes.addChildren([login, register, forgot, verify, reset]),
+  publicRoutes.addChildren([
+    login,
+    register,
+    forgot,
+    verify,
+    reset,
+    householdInvitation,
+  ]),
   app.addChildren([
     overview,
     accounts,

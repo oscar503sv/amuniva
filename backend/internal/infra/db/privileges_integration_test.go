@@ -5,6 +5,8 @@ package db_test
 import (
 	"slices"
 	"testing"
+
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
 
 type grant struct {
@@ -26,7 +28,7 @@ func TestSchemaGrants(t *testing.T) {
 		"receivable_details",
 	} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
-		if table != "currencies" && table != "audit_events" {
+		if table != "currencies" && table != "audit_events" && table != "household_invitations" {
 			want[grant{grantee: "app_runtime", table: table, privilege: "INSERT"}] = true
 		}
 	}
@@ -60,6 +62,7 @@ func TestSchemaGrants(t *testing.T) {
 		"goals":                  {"space_id", "name", "target_minor", "target_date", "note"},
 		"goal_contributions":     {"goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note"},
 		"idempotency_records":    {"actor_user_id", "operation", "idempotency_key", "request_hash"},
+		"household_invitations":  {"household_space_id", "email", "invited_by_user_id", "expires_at"},
 		"audit_events":           {"actor_user_id", "action", "resource_type", "resource_id", "space_id", "request_id", "related_transaction_public_id"},
 	} {
 		for _, column := range columns {
@@ -177,6 +180,29 @@ func TestSchemaGrants(t *testing.T) {
 	}
 }
 
+func TestHouseholdInvitationInsertPrivileges(t *testing.T) {
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	q := dbgen.New(runtime)
+	user := createTestUser(t, q)
+	household := createTestHousehold(t, runtime, user.ID)
+	const insertWithHash = `
+		INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, token_hash, expires_at)
+		VALUES ($1, $2, $3, $4, now() + interval '1 hour')`
+	requireRollbackSQLState(t, runtime, insertWithHash, insufficientPrivilege,
+		household, user.Email, user.ID, testHash())
+	mustExec(t, runtime, `
+		INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, expires_at)
+		VALUES ($1, $2, $3, now() + interval '1 hour')`, household, user.Email, user.ID)
+	var defaultsOK bool
+	if err := runtime.QueryRow(t.Context(), `
+		SELECT id IS NOT NULL AND token_hash IS NULL AND status = 'PENDING'
+		       AND created_at IS NOT NULL AND responded_at IS NULL AND updated_at IS NOT NULL
+		FROM amuniva.household_invitations
+		WHERE household_space_id = $1 AND email = $2`, household, user.Email).Scan(&defaultsOK); err != nil || !defaultsOK {
+		t.Fatalf("insert without token_hash did not preserve defaults: %v", err)
+	}
+}
+
 func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 	conn := connect(t, "DB_TEST_MIGRATE_URL")
 	routines := scalar[[]string](t, conn, `
@@ -184,9 +210,9 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_obligation_schedules", "claim_outbox_events", "correct_financial_account_opening", "create_card_installment_plan", "guard_goal_contribution_void", "initialize_ledger_account_balance", "issue_user_token",
+		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "claim_obligation_schedules", "claim_outbox_events", "correct_financial_account_opening", "create_card_installment_plan", "guard_goal_contribution_void", "initialize_ledger_account_balance", "issue_household_invitation", "issue_user_token",
 		"lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
-		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation",
+		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events",
 		"rebuild_ledger_balances", "record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
@@ -201,7 +227,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" ||
 			routine == "record_receivable_collection" || routine == "create_card_installment_plan" || routine == "lock_household"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "materialize_obligation_occurrences", "retry_outbox_event",
-			"issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "verify_ledger_balances"}, routine)
+			"issue_household_invitation", "issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "verify_ledger_balances"}, routine)
 		migratorExecutable := routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
 			routine == "post_journal_entry" || routine == "reverse_journal_entry" || routine == "rebuild_ledger_balances"

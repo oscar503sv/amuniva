@@ -134,6 +134,25 @@ func (q *Queries) CreatePersonalSpace(ctx context.Context, arg CreatePersonalSpa
 	return i, err
 }
 
+const expireHouseholdInvitation = `-- name: ExpireHouseholdInvitation :execrows
+UPDATE amuniva.household_invitations
+SET status = 'EXPIRED', updated_at = statement_timestamp()
+WHERE id = $1 AND household_space_id = $2 AND status = 'PENDING'
+`
+
+type ExpireHouseholdInvitationParams struct {
+	ID               pgtype.UUID
+	HouseholdSpaceID pgtype.UUID
+}
+
+func (q *Queries) ExpireHouseholdInvitation(ctx context.Context, arg ExpireHouseholdInvitationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireHouseholdInvitation, arg.ID, arg.HouseholdSpaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getActiveHouseholdMember = `-- name: GetActiveHouseholdMember :one
 SELECT m.id, m.role FROM amuniva.space_memberships AS m
 WHERE m.space_id = $1 AND m.user_id = $2 AND m.space_kind = 'HOUSEHOLD' AND m.status = 'ACTIVE'
@@ -189,6 +208,78 @@ func (q *Queries) GetActiveMembershipForSpace(ctx context.Context, arg GetActive
 	return i, err
 }
 
+const getHouseholdInvitationInSpace = `-- name: GetHouseholdInvitationInSpace :one
+SELECT id, email, created_at, expires_at
+FROM amuniva.household_invitations
+WHERE id = $1 AND household_space_id = $2
+`
+
+type GetHouseholdInvitationInSpaceParams struct {
+	ID               pgtype.UUID
+	HouseholdSpaceID pgtype.UUID
+}
+
+type GetHouseholdInvitationInSpaceRow struct {
+	ID        pgtype.UUID
+	Email     string
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) GetHouseholdInvitationInSpace(ctx context.Context, arg GetHouseholdInvitationInSpaceParams) (GetHouseholdInvitationInSpaceRow, error) {
+	row := q.db.QueryRow(ctx, getHouseholdInvitationInSpace, arg.ID, arg.HouseholdSpaceID)
+	var i GetHouseholdInvitationInSpaceRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const getInvitationActorEmail = `-- name: GetInvitationActorEmail :one
+SELECT email, (email_verified_at IS NOT NULL)::boolean AS email_verified
+FROM amuniva.users
+WHERE id = $1 AND status = 'ACTIVE'
+`
+
+type GetInvitationActorEmailRow struct {
+	Email         string
+	EmailVerified bool
+}
+
+func (q *Queries) GetInvitationActorEmail(ctx context.Context, id pgtype.UUID) (GetInvitationActorEmailRow, error) {
+	row := q.db.QueryRow(ctx, getInvitationActorEmail, id)
+	var i GetInvitationActorEmailRow
+	err := row.Scan(&i.Email, &i.EmailVerified)
+	return i, err
+}
+
+const getOtherActiveHouseholdMembershipForUser = `-- name: GetOtherActiveHouseholdMembershipForUser :one
+SELECT id, space_id
+FROM amuniva.space_memberships
+WHERE user_id = $1 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+  AND space_id <> $2
+`
+
+type GetOtherActiveHouseholdMembershipForUserParams struct {
+	UserID  pgtype.UUID
+	SpaceID pgtype.UUID
+}
+
+type GetOtherActiveHouseholdMembershipForUserRow struct {
+	ID      int64
+	SpaceID pgtype.UUID
+}
+
+func (q *Queries) GetOtherActiveHouseholdMembershipForUser(ctx context.Context, arg GetOtherActiveHouseholdMembershipForUserParams) (GetOtherActiveHouseholdMembershipForUserRow, error) {
+	row := q.db.QueryRow(ctx, getOtherActiveHouseholdMembershipForUser, arg.UserID, arg.SpaceID)
+	var i GetOtherActiveHouseholdMembershipForUserRow
+	err := row.Scan(&i.ID, &i.SpaceID)
+	return i, err
+}
+
 const getPendingInvitationByTokenHash = `-- name: GetPendingInvitationByTokenHash :one
 SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at, responded_at, updated_at
 FROM amuniva.household_invitations
@@ -224,6 +315,42 @@ func (q *Queries) GetPendingInvitationByTokenHash(ctx context.Context, tokenHash
 	return i, err
 }
 
+const getPendingInvitationForEmailByID = `-- name: GetPendingInvitationForEmailByID :one
+SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at
+FROM amuniva.household_invitations
+WHERE id = $1 AND email = $2 AND status = 'PENDING' AND expires_at > statement_timestamp()
+`
+
+type GetPendingInvitationForEmailByIDParams struct {
+	ID    pgtype.UUID
+	Email string
+}
+
+type GetPendingInvitationForEmailByIDRow struct {
+	ID               pgtype.UUID
+	HouseholdSpaceID pgtype.UUID
+	Email            string
+	InvitedByUserID  pgtype.UUID
+	Status           string
+	CreatedAt        pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
+}
+
+func (q *Queries) GetPendingInvitationForEmailByID(ctx context.Context, arg GetPendingInvitationForEmailByIDParams) (GetPendingInvitationForEmailByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPendingInvitationForEmailByID, arg.ID, arg.Email)
+	var i GetPendingInvitationForEmailByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.HouseholdSpaceID,
+		&i.Email,
+		&i.InvitedByUserID,
+		&i.Status,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
 const getPersonalCurrencyForHousehold = `-- name: GetPersonalCurrencyForHousehold :one
 SELECT s.currency_code FROM amuniva.spaces AS s
 JOIN amuniva.space_memberships AS m ON m.space_id = s.id AND m.space_kind = s.kind
@@ -237,6 +364,136 @@ func (q *Queries) GetPersonalCurrencyForHousehold(ctx context.Context, personalO
 	var currency_code string
 	err := row.Scan(&currency_code)
 	return currency_code, err
+}
+
+const householdHasActiveMemberEmail = `-- name: HouseholdHasActiveMemberEmail :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.space_memberships AS m
+    JOIN amuniva.users AS u ON u.id = m.user_id
+    WHERE m.space_id = $1 AND m.space_kind = 'HOUSEHOLD' AND m.status = 'ACTIVE'
+      AND u.email = $2
+)::boolean AS exists
+`
+
+type HouseholdHasActiveMemberEmailParams struct {
+	SpaceID pgtype.UUID
+	Email   string
+}
+
+func (q *Queries) HouseholdHasActiveMemberEmail(ctx context.Context, arg HouseholdHasActiveMemberEmailParams) (bool, error) {
+	row := q.db.QueryRow(ctx, householdHasActiveMemberEmail, arg.SpaceID, arg.Email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const householdInvitationSendState = `-- name: HouseholdInvitationSendState :one
+WITH state AS (
+    SELECT
+        count(*) FILTER (WHERE i.created_at > statement_timestamp() - interval '1 hour') AS recent_count,
+        max(i.created_at) FILTER (WHERE i.email = $1) AS latest_email_at,
+        min(i.created_at) FILTER (WHERE i.created_at > statement_timestamp() - interval '1 hour') AS oldest_recent_at
+    FROM amuniva.household_invitations AS i
+    WHERE i.household_space_id = $2
+      AND (i.created_at > statement_timestamp() - interval '1 hour' OR i.email = $1)
+)
+SELECT
+    recent_count::integer AS recent_count,
+    greatest(0, ceil(extract(epoch from (
+        coalesce(latest_email_at, statement_timestamp() - interval '1 hour')
+            + interval '60 seconds' - statement_timestamp()
+    ))))::integer AS email_retry_after,
+    greatest(0, ceil(extract(epoch from (
+        coalesce(oldest_recent_at, statement_timestamp() - interval '1 hour')
+            + interval '1 hour' - statement_timestamp()
+    ))))::integer AS hourly_retry_after
+FROM state
+`
+
+type HouseholdInvitationSendStateParams struct {
+	Email   string
+	SpaceID pgtype.UUID
+}
+
+type HouseholdInvitationSendStateRow struct {
+	RecentCount      int32
+	EmailRetryAfter  int32
+	HourlyRetryAfter int32
+}
+
+func (q *Queries) HouseholdInvitationSendState(ctx context.Context, arg HouseholdInvitationSendStateParams) (HouseholdInvitationSendStateRow, error) {
+	row := q.db.QueryRow(ctx, householdInvitationSendState, arg.Email, arg.SpaceID)
+	var i HouseholdInvitationSendStateRow
+	err := row.Scan(&i.RecentCount, &i.EmailRetryAfter, &i.HourlyRetryAfter)
+	return i, err
+}
+
+const householdInvitationUsage = `-- name: HouseholdInvitationUsage :one
+SELECT
+    (SELECT count(*)::integer FROM amuniva.space_memberships
+     WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE') AS active_count,
+    (SELECT count(*)::integer FROM amuniva.household_invitations
+     WHERE household_space_id = $1 AND status = 'PENDING' AND expires_at > statement_timestamp()
+       AND id IS DISTINCT FROM $2::uuid) AS pending_count
+`
+
+type HouseholdInvitationUsageParams struct {
+	SpaceID             pgtype.UUID
+	ExcludeInvitationID pgtype.UUID
+}
+
+type HouseholdInvitationUsageRow struct {
+	ActiveCount  int32
+	PendingCount int32
+}
+
+func (q *Queries) HouseholdInvitationUsage(ctx context.Context, arg HouseholdInvitationUsageParams) (HouseholdInvitationUsageRow, error) {
+	row := q.db.QueryRow(ctx, householdInvitationUsage, arg.SpaceID, arg.ExcludeInvitationID)
+	var i HouseholdInvitationUsageRow
+	err := row.Scan(&i.ActiveCount, &i.PendingCount)
+	return i, err
+}
+
+const insertHouseholdInvitation = `-- name: InsertHouseholdInvitation :one
+INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, expires_at)
+VALUES ($1, $2, $3, statement_timestamp() + interval '7 days')
+RETURNING id, email, created_at, expires_at
+`
+
+type InsertHouseholdInvitationParams struct {
+	HouseholdSpaceID pgtype.UUID
+	Email            string
+	InvitedByUserID  pgtype.UUID
+}
+
+type InsertHouseholdInvitationRow struct {
+	ID        pgtype.UUID
+	Email     string
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertHouseholdInvitation(ctx context.Context, arg InsertHouseholdInvitationParams) (InsertHouseholdInvitationRow, error) {
+	row := q.db.QueryRow(ctx, insertHouseholdInvitation, arg.HouseholdSpaceID, arg.Email, arg.InvitedByUserID)
+	var i InsertHouseholdInvitationRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const insertHouseholdInvitationEvent = `-- name: InsertHouseholdInvitationEvent :exec
+INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload)
+VALUES ('household.invitation.requested', 'household_invitation', $1::uuid,
+        jsonb_build_object('invitation_id', ($1::uuid)::text))
+`
+
+func (q *Queries) InsertHouseholdInvitationEvent(ctx context.Context, invitationID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, insertHouseholdInvitationEvent, invitationID)
+	return err
 }
 
 const insertHouseholdMembershipEvent = `-- name: InsertHouseholdMembershipEvent :exec
@@ -299,6 +556,88 @@ func (q *Queries) ListHouseholdMembers(ctx context.Context, arg ListHouseholdMem
 			&i.DisplayName,
 			&i.Role,
 			&i.JoinedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingHouseholdInvitations = `-- name: ListPendingHouseholdInvitations :many
+SELECT id, email, created_at, expires_at
+FROM amuniva.household_invitations
+WHERE household_space_id = $1 AND status = 'PENDING' AND expires_at > statement_timestamp()
+ORDER BY created_at, id
+`
+
+type ListPendingHouseholdInvitationsRow struct {
+	ID        pgtype.UUID
+	Email     string
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListPendingHouseholdInvitations(ctx context.Context, householdSpaceID pgtype.UUID) ([]ListPendingHouseholdInvitationsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingHouseholdInvitations, householdSpaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingHouseholdInvitationsRow
+	for rows.Next() {
+		var i ListPendingHouseholdInvitationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingInvitationsForEmail = `-- name: ListPendingInvitationsForEmail :many
+SELECT i.id, s.name AS household_name, u.display_name AS inviter_name, i.created_at, i.expires_at
+FROM amuniva.household_invitations AS i
+JOIN amuniva.spaces AS s ON s.id = i.household_space_id AND s.kind = 'HOUSEHOLD'
+JOIN amuniva.users AS u ON u.id = i.invited_by_user_id
+WHERE i.email = $1 AND i.status = 'PENDING' AND i.expires_at > statement_timestamp()
+ORDER BY i.created_at, i.id
+`
+
+type ListPendingInvitationsForEmailRow struct {
+	ID            pgtype.UUID
+	HouseholdName string
+	InviterName   pgtype.Text
+	CreatedAt     pgtype.Timestamptz
+	ExpiresAt     pgtype.Timestamptz
+}
+
+func (q *Queries) ListPendingInvitationsForEmail(ctx context.Context, email string) ([]ListPendingInvitationsForEmailRow, error) {
+	rows, err := q.db.Query(ctx, listPendingInvitationsForEmail, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingInvitationsForEmailRow
+	for rows.Next() {
+		var i ListPendingInvitationsForEmailRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HouseholdName,
+			&i.InviterName,
+			&i.CreatedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -384,6 +723,159 @@ func (q *Queries) LockHousehold(ctx context.Context, spaceID pgtype.UUID) (pgtyp
 	return column_1, err
 }
 
+const lockHouseholdInvitation = `-- name: LockHouseholdInvitation :one
+SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at, responded_at, updated_at
+FROM amuniva.household_invitations
+WHERE id = $1 AND household_space_id = $2
+FOR UPDATE
+`
+
+type LockHouseholdInvitationParams struct {
+	ID               pgtype.UUID
+	HouseholdSpaceID pgtype.UUID
+}
+
+type LockHouseholdInvitationRow struct {
+	ID               pgtype.UUID
+	HouseholdSpaceID pgtype.UUID
+	Email            string
+	InvitedByUserID  pgtype.UUID
+	Status           string
+	CreatedAt        pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
+	RespondedAt      pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) LockHouseholdInvitation(ctx context.Context, arg LockHouseholdInvitationParams) (LockHouseholdInvitationRow, error) {
+	row := q.db.QueryRow(ctx, lockHouseholdInvitation, arg.ID, arg.HouseholdSpaceID)
+	var i LockHouseholdInvitationRow
+	err := row.Scan(
+		&i.ID,
+		&i.HouseholdSpaceID,
+		&i.Email,
+		&i.InvitedByUserID,
+		&i.Status,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.RespondedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockHouseholdMembershipForUser = `-- name: LockHouseholdMembershipForUser :one
+SELECT id, status, role
+FROM amuniva.space_memberships
+WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND user_id = $2
+FOR NO KEY UPDATE
+`
+
+type LockHouseholdMembershipForUserParams struct {
+	SpaceID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+type LockHouseholdMembershipForUserRow struct {
+	ID     int64
+	Status string
+	Role   string
+}
+
+func (q *Queries) LockHouseholdMembershipForUser(ctx context.Context, arg LockHouseholdMembershipForUserParams) (LockHouseholdMembershipForUserRow, error) {
+	row := q.db.QueryRow(ctx, lockHouseholdMembershipForUser, arg.SpaceID, arg.UserID)
+	var i LockHouseholdMembershipForUserRow
+	err := row.Scan(&i.ID, &i.Status, &i.Role)
+	return i, err
+}
+
+const lockPendingHouseholdInvitationByEmail = `-- name: LockPendingHouseholdInvitationByEmail :one
+SELECT id, household_space_id, email, invited_by_user_id, status, created_at, expires_at, responded_at, updated_at
+FROM amuniva.household_invitations
+WHERE household_space_id = $1 AND email = $2 AND status = 'PENDING'
+FOR UPDATE
+`
+
+type LockPendingHouseholdInvitationByEmailParams struct {
+	HouseholdSpaceID pgtype.UUID
+	Email            string
+}
+
+type LockPendingHouseholdInvitationByEmailRow struct {
+	ID               pgtype.UUID
+	HouseholdSpaceID pgtype.UUID
+	Email            string
+	InvitedByUserID  pgtype.UUID
+	Status           string
+	CreatedAt        pgtype.Timestamptz
+	ExpiresAt        pgtype.Timestamptz
+	RespondedAt      pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
+func (q *Queries) LockPendingHouseholdInvitationByEmail(ctx context.Context, arg LockPendingHouseholdInvitationByEmailParams) (LockPendingHouseholdInvitationByEmailRow, error) {
+	row := q.db.QueryRow(ctx, lockPendingHouseholdInvitationByEmail, arg.HouseholdSpaceID, arg.Email)
+	var i LockPendingHouseholdInvitationByEmailRow
+	err := row.Scan(
+		&i.ID,
+		&i.HouseholdSpaceID,
+		&i.Email,
+		&i.InvitedByUserID,
+		&i.Status,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.RespondedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const previewHouseholdInvitationByTokenHash = `-- name: PreviewHouseholdInvitationByTokenHash :one
+SELECT s.name AS household_name, u.display_name AS inviter_name, i.expires_at
+FROM amuniva.household_invitations AS i
+JOIN amuniva.spaces AS s ON s.id = i.household_space_id AND s.kind = 'HOUSEHOLD'
+JOIN amuniva.users AS u ON u.id = i.invited_by_user_id
+WHERE i.token_hash = $1 AND i.email = $2 AND i.status = 'PENDING'
+  AND i.expires_at > statement_timestamp()
+`
+
+type PreviewHouseholdInvitationByTokenHashParams struct {
+	TokenHash []byte
+	Email     string
+}
+
+type PreviewHouseholdInvitationByTokenHashRow struct {
+	HouseholdName string
+	InviterName   pgtype.Text
+	ExpiresAt     pgtype.Timestamptz
+}
+
+func (q *Queries) PreviewHouseholdInvitationByTokenHash(ctx context.Context, arg PreviewHouseholdInvitationByTokenHashParams) (PreviewHouseholdInvitationByTokenHashRow, error) {
+	row := q.db.QueryRow(ctx, previewHouseholdInvitationByTokenHash, arg.TokenHash, arg.Email)
+	var i PreviewHouseholdInvitationByTokenHashRow
+	err := row.Scan(&i.HouseholdName, &i.InviterName, &i.ExpiresAt)
+	return i, err
+}
+
+const reactivateHouseholdMembership = `-- name: ReactivateHouseholdMembership :one
+UPDATE amuniva.space_memberships
+SET status = 'ACTIVE', role = 'MEMBER', left_at = NULL, updated_at = statement_timestamp()
+WHERE id = $1 AND space_id = $2 AND space_kind = 'HOUSEHOLD' AND status <> 'ACTIVE'
+RETURNING id
+`
+
+type ReactivateHouseholdMembershipParams struct {
+	ID      int64
+	SpaceID pgtype.UUID
+}
+
+func (q *Queries) ReactivateHouseholdMembership(ctx context.Context, arg ReactivateHouseholdMembershipParams) (int64, error) {
+	row := q.db.QueryRow(ctx, reactivateHouseholdMembership, arg.ID, arg.SpaceID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const removeHouseholdMember = `-- name: RemoveHouseholdMember :exec
 UPDATE amuniva.space_memberships SET status = 'REMOVED', left_at = now(), updated_at = now()
 WHERE space_id = $1 AND user_id = $2 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
@@ -415,6 +907,82 @@ func (q *Queries) RenameHouseholdSpace(ctx context.Context, arg RenameHouseholdS
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const respondHouseholdInvitation = `-- name: RespondHouseholdInvitation :execrows
+UPDATE amuniva.household_invitations
+SET status = $3, responded_at = statement_timestamp(), updated_at = statement_timestamp()
+WHERE id = $1 AND household_space_id = $2 AND status = 'PENDING'
+  AND expires_at > statement_timestamp()
+`
+
+type RespondHouseholdInvitationParams struct {
+	ID               pgtype.UUID
+	HouseholdSpaceID pgtype.UUID
+	Status           string
+}
+
+func (q *Queries) RespondHouseholdInvitation(ctx context.Context, arg RespondHouseholdInvitationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, respondHouseholdInvitation, arg.ID, arg.HouseholdSpaceID, arg.Status)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeHouseholdInvitation = `-- name: RevokeHouseholdInvitation :execrows
+UPDATE amuniva.household_invitations
+SET status = 'REVOKED', responded_at = statement_timestamp(), updated_at = statement_timestamp()
+WHERE id = $1 AND household_space_id = $2 AND status = 'PENDING'
+`
+
+type RevokeHouseholdInvitationParams struct {
+	ID               pgtype.UUID
+	HouseholdSpaceID pgtype.UUID
+}
+
+func (q *Queries) RevokeHouseholdInvitation(ctx context.Context, arg RevokeHouseholdInvitationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeHouseholdInvitation, arg.ID, arg.HouseholdSpaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokePendingHouseholdInvitationsForUserEmail = `-- name: RevokePendingHouseholdInvitationsForUserEmail :many
+UPDATE amuniva.household_invitations AS i
+SET status = 'REVOKED', responded_at = statement_timestamp(), updated_at = statement_timestamp()
+FROM amuniva.users AS u
+WHERE u.id = $2
+  AND i.household_space_id = $1
+  AND i.status = 'PENDING'
+  AND i.email = u.email
+RETURNING i.id
+`
+
+type RevokePendingHouseholdInvitationsForUserEmailParams struct {
+	HouseholdSpaceID pgtype.UUID
+	ID               pgtype.UUID
+}
+
+func (q *Queries) RevokePendingHouseholdInvitationsForUserEmail(ctx context.Context, arg RevokePendingHouseholdInvitationsForUserEmailParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, revokePendingHouseholdInvitationsForUserEmail, arg.HouseholdSpaceID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateHouseholdMemberRole = `-- name: UpdateHouseholdMemberRole :exec

@@ -348,7 +348,7 @@ func TestImmutableIdentityAndSpaceData(t *testing.T) {
 	token := scalar[int64](t, runtime, `
 		INSERT INTO amuniva.user_tokens (user_id, purpose, token_hash, expires_at)
 		VALUES ($1, 'EMAIL_VERIFY', $2, now() + interval '1 hour') RETURNING id`, user.ID, testHash())
-	invitation := scalar[pgtype.UUID](t, runtime, `
+	invitation := scalar[pgtype.UUID](t, owner, `
 		INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, token_hash, expires_at)
 		VALUES ($1, $2, $3, $4, now() + interval '1 hour') RETURNING id`, household, user.Email, user.ID, testHash())
 	authEvent, err := q.InsertAuthEvent(t.Context(), dbgen.InsertAuthEventParams{UserID: user.ID, EventType: "LOGIN_SUCCEEDED"})
@@ -433,6 +433,7 @@ func TestMFAConstraints(t *testing.T) {
 
 func TestIdentityAndMembershipConstraints(t *testing.T) {
 	conn := connect(t, "DB_TEST_RUNTIME_URL")
+	owner := connect(t, "DB_TEST_MIGRATE_URL")
 	q := dbgen.New(conn)
 	user := createTestUser(t, q)
 	household := createTestHousehold(t, conn, user.ID)
@@ -452,9 +453,9 @@ func TestIdentityAndMembershipConstraints(t *testing.T) {
 		INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, token_hash, expires_at)
 		VALUES ($1, $2, $3, $4, now() + interval '1 hour')`
 	hash := testHash()
-	mustExec(t, conn, insertInvitation, household, user.Email, user.ID, hash)
-	requireSQLState(t, conn, insertInvitation, uniqueViolation, household, user.Email, user.ID, testHash())
-	requireSQLState(t, conn, insertInvitation, checkViolation, household, " "+user.Email, user.ID, testHash())
+	mustExec(t, owner, insertInvitation, household, user.Email, user.ID, hash)
+	requireSQLState(t, owner, insertInvitation, uniqueViolation, household, user.Email, user.ID, testHash())
+	requireSQLState(t, owner, insertInvitation, checkViolation, household, " "+user.Email, user.ID, testHash())
 
 	invitation, err := q.GetPendingInvitationByTokenHash(t.Context(), hash)
 	if err != nil || invitation.HouseholdSpaceID != household || invitation.Email != user.Email {
@@ -468,5 +469,5 @@ func TestIdentityAndMembershipConstraints(t *testing.T) {
 	if _, err := q.GetPendingInvitationByTokenHash(t.Context(), hash); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("una invitación expirada no debe devolver una fila: %v", err)
 	}
-	mustExec(t, conn, insertInvitation, household, user.Email, user.ID, testHash())
+	mustExec(t, owner, insertInvitation, household, user.Email, user.ID, testHash())
 }

@@ -29,5 +29,12 @@ SELECT coalesce(recipient, '')::text AS recipient, coalesce(locale, '')::text AS
 FROM amuniva.issue_user_token(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid,
     sqlc.arg(purpose)::text, sqlc.arg(token_hash)::bytea);
 
+-- name: IssueHouseholdInvitation :one
+SELECT coalesce(recipient, '')::text AS recipient, coalesce(locale, '')::text AS locale,
+    expires_at::timestamptz, coalesce(household_name, '')::text AS household_name,
+    coalesce(inviter_name, '')::text AS inviter_name, should_send::boolean
+FROM amuniva.issue_household_invitation(sqlc.arg(event_id)::uuid,
+    sqlc.arg(invitation_id)::uuid, sqlc.arg(token_hash)::bytea);
+
 -- name: PurgeExpiredUserTokens :one
 SELECT amuniva.purge_expired_user_tokens(sqlc.arg(batch_size)::integer)::bigint;
