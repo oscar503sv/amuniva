@@ -84,6 +84,10 @@ function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
           return Response.json({ reminders: [], count: 0, nextCursor: null });
         case root + "/members":
           return Response.json(members);
+        case root + "/invitations":
+          return Response.json([]);
+        case "/api/v1/household-invitations":
+          return Response.json([]);
       }
     }
     const key = request.headers.get("Idempotency-Key");

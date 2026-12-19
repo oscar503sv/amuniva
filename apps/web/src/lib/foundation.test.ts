@@ -90,7 +90,7 @@ describe("API errors", () => {
 });
 
 describe("email link tokens", () => {
-  it.each(["/verify-email", "/reset-password"])(
+  it.each(["/verify-email", "/reset-password", "/household-invitations"])(
     "reads the fragment and replaces the URL for %s",
     (path) => {
       window.history.replaceState(

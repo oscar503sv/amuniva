@@ -12,6 +12,11 @@ const errorMessages: Record<string, Message | undefined> = {
 
 const householdErrors: Record<string, Message | undefined> = {
   HOUSEHOLD_LIMIT_REACHED: "householdLimit",
+  HOUSEHOLD_FULL: "householdFull",
+  HOUSEHOLD_MEMBER_EXISTS: "householdMemberExists",
+  INVITATION_ALREADY_PENDING: "invitationAlreadyPending",
+  INVITATION_STATE_CONFLICT: "invitationStateConflict",
+  EMAIL_NOT_VERIFIED: "invitationEmailNotVerified",
   LAST_ADMIN: "householdLastAdmin",
   HOUSEHOLD_SELF_REMOVAL: "householdSelfRemoval",
 };
