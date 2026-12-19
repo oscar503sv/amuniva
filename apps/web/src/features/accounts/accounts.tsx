@@ -1,3 +1,4 @@
+import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -6,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, Card, EmptyState, Icon, Select } from "@amuniva/ui";
 import { useRef, useState } from "react";
-import { formatMoney, usdMinor } from "../../lib/format";
+import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
 import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
@@ -64,6 +65,7 @@ function AccountsList({
   onStatus: (archived: boolean) => void;
 }) {
   const { locale, t } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const result = useAccounts(spaceId, archived ? "ARCHIVED" : "ACTIVE");
   const [creating, setCreating] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -123,7 +125,7 @@ function AccountsList({
                   {classification === "ASSET" ? t.assets : t.debts}
                 </h2>
                 <p className="finance-total">
-                  {formatMoney(
+                  {renderMoney(
                     accountTotal(group, classification).toString(),
                     locale,
                     currency,
@@ -142,7 +144,7 @@ function AccountsList({
                           <small>{t[account.type]}</small>
                         </span>
                         <strong className="finance-money">
-                          {formatMoney(
+                          {renderMoney(
                             usdMinor(account.balance).toString(),
                             locale,
                             account.currency,
@@ -213,6 +215,7 @@ function AccountDetail({
   timeZone: string;
 }) {
   const { locale, t } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const result = useAccount(spaceId, accountId);
   const account = result.data;
   const client = useQueryClient();
@@ -249,7 +252,7 @@ function AccountDetail({
       </>
     );
   const money = (decimal: string) =>
-    formatMoney(usdMinor(decimal).toString(), locale, account.currency);
+    renderMoney(usdMinor(decimal).toString(), locale, account.currency);
   const card = account.creditCard;
   const archive = account.status === "ACTIVE";
   const statusAction = archive ? t.archive : t.reactivate;
@@ -297,7 +300,7 @@ function AccountDetail({
                   <>
                     <dt>{t.available}</dt>
                     <dd>
-                      {formatMoney(
+                      {renderMoney(
                         (
                           usdMinor(card.limit) - usdMinor(account.balance)
                         ).toString(),

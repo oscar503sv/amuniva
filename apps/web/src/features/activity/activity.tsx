@@ -1,3 +1,4 @@
+import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -13,8 +14,8 @@ import {
   Select,
 } from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
-import type { RefObject } from "react";
-import { formatDate, formatMoney, usdMinor } from "../../lib/format";
+import type { ReactNode, RefObject } from "react";
+import { formatDate, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccounts } from "../../lib/queries/accounts";
 import { useTransactions } from "../../lib/queries/transactions";
@@ -75,6 +76,7 @@ export function History({
   limit?: number;
 }) {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const accounts = useAccounts(spaceId, "ALL");
   const categories = useQuery({
     queryKey: ["finance", spaceId, "activity-categories"],
@@ -157,13 +159,11 @@ export function History({
   const amount = (movement: Movement) => {
     const direction = effect(movement);
     const units = usdMinor(movement.amount);
-    return (
-      (direction === "INCOME" ? "+" : "") +
-      formatMoney(
-        (direction === "EXPENSE" ? -units : units).toString(),
-        locale,
-        movement.currency,
-      )
+    return renderMoney(
+      (direction === "EXPENSE" ? -units : units).toString(),
+      locale,
+      movement.currency,
+      direction === "INCOME",
     );
   };
   // effectiveDate is already a civil date. Only actual instants use the profile zone.
@@ -381,7 +381,7 @@ function MovementDetail({
   obligationPayment: (movement: Movement) => string | undefined;
   categories: ApiSchemas["Category"][] | undefined;
   isAccountActive: (id: string) => boolean;
-  amount: (movement: Movement) => string;
+  amount: (movement: Movement) => ReactNode;
   effect: (movement: Movement) => Movement["type"];
   onSelect: (id: string) => void;
   onReversed: () => void;

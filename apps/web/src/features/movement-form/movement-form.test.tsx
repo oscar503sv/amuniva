@@ -1065,3 +1065,24 @@ describe("security review regressions", () => {
     expect(postCalls(calls)).toHaveLength(0);
   });
 });
+
+it("starts with the profile preference and masks account options but leaves the amount editable", async () => {
+  renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`, {
+    profile: { hideAmountsByDefault: true },
+  });
+  const accounts = await waitForForm();
+  expect(
+    screen.getByRole("button", { name: "Show amounts", pressed: true }),
+  ).toBeVisible();
+  const option = within(accounts).getAllByRole("option", {
+    name: /Amount hidden/,
+  })[0];
+  expect(option).toHaveTextContent("$••••");
+  expect(accounts.outerHTML).not.toContain("250.50");
+  const input = screen.getByLabelText("Amount");
+  fireEvent.change(input, { target: { value: "1.234,56" } });
+  expect(input).toHaveValue("1.234,56");
+  expect(
+    screen.queryByText("Formatted amount: $1,234.56"),
+  ).not.toBeInTheDocument();
+});

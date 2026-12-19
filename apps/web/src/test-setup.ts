@@ -6,5 +6,6 @@ beforeEach(() => vi.stubGlobal("scrollTo", vi.fn()));
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
 });

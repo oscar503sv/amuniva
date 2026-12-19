@@ -1,3 +1,4 @@
+import { PrivacyToggle } from "./privacy-toggle";
 import { Icon } from "@amuniva/ui";
 import type { IconName } from "@amuniva/ui";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -64,7 +65,6 @@ function NavItem({
   to,
   label,
   icon,
-  skin,
   children,
   onClick,
 }: {
@@ -77,7 +77,6 @@ function NavItem({
     | "/app/settings/profile";
   label: string;
   icon: IconName;
-  skin: string;
   children?: ReactNode;
   onClick?: () => void;
 }) {
@@ -89,9 +88,7 @@ function NavItem({
         activeOptions={{ exact: to === "/app", includeSearch: false }}
         className="sidebar-item"
       >
-        <span className="sidebar-chip" data-skin={skin}>
-          <Icon name={icon} />
-        </span>
+        <Icon name={icon} />
         <span className="sidebar-label">{label}</span>
         {children}
         <span className="sidebar-tooltip" aria-hidden="true">
@@ -223,26 +220,18 @@ export function AppNavigation({
       </div>
       <nav id={navId} className="sidebar-nav" aria-label={t.navigation}>
         <ul>
-          <NavItem
-            to="/app"
-            label={t.home}
-            icon="home"
-            skin="sage"
-            onClick={closeDrawer}
-          />
+          <NavItem to="/app" label={t.home} icon="home" onClick={closeDrawer} />
           <NavGroup label={t.moneyNavigation} name="money" rail={rail}>
             <NavItem
               to="/app/activity"
               label={t.activity}
               icon="activity"
-              skin="ocean"
               onClick={closeDrawer}
             />
             <NavItem
               to="/app/accounts"
               label={t.accounts}
               icon="wallet"
-              skin="moss"
               onClick={closeDrawer}
             />
           </NavGroup>
@@ -251,14 +240,12 @@ export function AppNavigation({
               to="/app/budgets"
               label={t.budgets}
               icon="budget"
-              skin="plum"
               onClick={closeDrawer}
             />
             <NavItem
               to="/app/payments"
               label={t.payments}
               icon="payments"
-              skin="sand"
               onClick={closeDrawer}
             >
               {count > 0 && (
@@ -286,7 +273,6 @@ export function AppNavigation({
             to="/app/settings/profile"
             label={t.settingsNavigation}
             icon="profile"
-            skin="clay"
             onClick={closeDrawer}
           />
         </ul>
@@ -330,7 +316,7 @@ export function AppNavigation({
                 <Icon name="menu" />
               </button>
               <Brand />
-              <span data-privacy-slot />
+              <PrivacyToggle />
               {bell}
             </header>
             <dialog

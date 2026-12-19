@@ -961,9 +961,7 @@ it("shows a retryable error state and recovers", async () => {
 it("does not poll reminders on the overview when the global preference is disabled", async () => {
   const { calls } = show({ path: "/app", remindersEnabled: false });
   await screen.findByRole("link", { name: /View all payments/ });
-  expect(
-    calls.some((call) => call.path === base + "/reminders"),
-  ).toBe(false);
+  expect(calls.some((call) => call.path === base + "/reminders")).toBe(false);
   expect(
     await screen.findByRole("button", { name: "Reminders disabled" }),
   ).toBeVisible();
@@ -1048,4 +1046,15 @@ it("registers every obligation and payment message in both locales", () => {
   for (const value of Object.values(obligationMessages.en)) {
     expect(value.trim()).not.toBe("");
   }
+});
+
+it("masks payment summary and occurrence amounts", async () => {
+  show();
+  await screen.findByText("$975.50");
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  const summary = screen.getByRole("region", { name: "Payment summary" });
+  expect(within(summary).getByText("$••••")).toBeVisible();
+  expect(within(summary).getByText("Amount hidden")).toBeInTheDocument();
+  expect(document.body.innerHTML).not.toContain("$975.50");
+  expect(screen.getAllByText("$••••").length).toBeGreaterThan(1);
 });

@@ -14,9 +14,9 @@ import {
 } from "@amuniva/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { formatMoney } from "../../lib/format";
+import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
-import type { Locale, Message } from "../../lib/messages";
+import type { Message } from "../../lib/messages";
 import type { Profile } from "../../lib/api";
 import { useAccounts } from "../../lib/queries/accounts";
 import { useCategories } from "../../lib/queries/categories";
@@ -136,22 +136,6 @@ function FieldFrame({
       </div>
     </div>
   );
-}
-
-function accountBalance(account: Account, locale: Locale): string {
-  return formatMoney(
-    moneyStringToMinor(account.balance, account.currency),
-    locale,
-    account.currency,
-  );
-}
-
-function accountLabel(
-  account: Account,
-  locale: Locale,
-  t: Record<Message, string>,
-): string {
-  return `${account.name} · ${t[ACCOUNT_TYPE_MESSAGES[account.type]]} · ${accountBalance(account, locale)}`;
 }
 
 function isDestinationType(type: MovementType): boolean {
@@ -288,6 +272,7 @@ function MovementFormContent({
   initialAccountId?: string;
 }) {
   const { t, locale } = useI18n();
+  const { hidden, renderMoney, visualMoney } = useMoneyFormat();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const baseId = useId();
@@ -375,9 +360,27 @@ function MovementFormContent({
     (category: Category) => category.active && category.kind === categoryKind,
   );
 
+  function accountOption(account: Account) {
+    const name = `${account.name} · ${t[ACCOUNT_TYPE_MESSAGES[account.type]]}`;
+    const balance = visualMoney(
+      moneyStringToMinor(account.balance, account.currency),
+      locale,
+      account.currency,
+    );
+    return (
+      <option
+        key={account.id}
+        value={account.id}
+        aria-label={hidden ? `${name} · ${t.amountHidden}` : undefined}
+      >
+        {name} · {balance}
+      </option>
+    );
+  }
+
   const parsedAmount = parseAmountToMinor(values.amount);
   const amountPreview = parsedAmount.ok
-    ? formatMoney(
+    ? renderMoney(
         parsedAmount.minor.toString(),
         locale,
         space.currencyCode || "USD",
@@ -779,11 +782,7 @@ function MovementFormContent({
                   }
                 >
                   <option value="">{t.accountPlaceholder}</option>
-                  {sourceOptions.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {accountLabel(account, locale, t)}
-                    </option>
-                  ))}
+                  {sourceOptions.map(accountOption)}
                 </Select>
               )}
             </FieldFrame>
@@ -810,11 +809,7 @@ function MovementFormContent({
                     }
                   >
                     <option value="">{t.accountPlaceholder}</option>
-                    {destinationOptions.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {accountLabel(account, locale, t)}
-                      </option>
-                    ))}
+                    {destinationOptions.map(accountOption)}
                   </Select>
                 )}
               </FieldFrame>
@@ -842,11 +837,7 @@ function MovementFormContent({
                     }
                   >
                     <option value="">{t.accountPlaceholder}</option>
-                    {destinationOptions.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {accountLabel(account, locale, t)}
-                      </option>
-                    ))}
+                    {destinationOptions.map(accountOption)}
                   </Select>
                 )}
               </FieldFrame>
@@ -912,7 +903,7 @@ function MovementFormContent({
                     className="movement-amount-preview"
                     aria-live="polite"
                   >
-                    {`${t.amountPreview} ${amountPreview}`}
+                    {t.amountPreview} {amountPreview}
                   </output>
                 )}
               </>

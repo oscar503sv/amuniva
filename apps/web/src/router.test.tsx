@@ -818,6 +818,33 @@ it("shows a friendly error when the password is too short", async () => {
   );
 });
 
+it.each([
+  { avatarIcon: "owl", avatarColor: "plum" },
+  { avatarIcon: null, avatarColor: null },
+])("renders the profile card avatar for $avatarIcon", async (choice) => {
+  const fetch = vi.fn(async () => Response.json({ ...profile, ...choice }));
+  show("/app", fetch);
+
+  const heading = await screen.findByRole("heading", { name: "Your profile" });
+  const avatar = heading.querySelector(".ui-avatar");
+  expect(avatar).toHaveAttribute(
+    "data-avatar-color",
+    choice.avatarColor ?? "green",
+  );
+  if (choice.avatarIcon) {
+    const sidebarAvatar = screen
+      .getByLabelText(/Account menu/)
+      .querySelector(".ui-avatar path");
+    expect(sidebarAvatar).toBeInTheDocument();
+    expect(avatar?.querySelector("path")).toHaveAttribute(
+      "d",
+      sidebarAvatar?.getAttribute("d"),
+    );
+  } else {
+    expect(avatar).toHaveTextContent("A");
+  }
+});
+
 it("opens the avatar menu, closes it with Escape and links to profile settings", async () => {
   const fetch = vi
     .fn()
@@ -938,4 +965,37 @@ it("uses an email initial and resends verification from the signed-in profile", 
     "/api/v1/auth/email-verification/resend",
     expect.objectContaining({ method: "POST", credentials: "same-origin" }),
   );
+});
+
+it("lets the per-tab privacy override take precedence over the profile after remount", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({ ...profile, hideAmountsByDefault: true }),
+    ),
+  );
+  const atProfile = () =>
+    render(
+      <RouterProvider
+        router={makeRouter(
+          "en",
+          createMemoryHistory({ initialEntries: ["/app/settings/profile"] }),
+        )}
+      />,
+    );
+  const first = atProfile();
+  const toggle = await screen.findByRole("button", {
+    name: "Show amounts",
+    pressed: true,
+  });
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAccessibleName("Hide amounts");
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(sessionStorage.getItem("amuniva:hide-amounts")).toBe("false");
+
+  first.unmount();
+  atProfile();
+  expect(
+    await screen.findByRole("button", { name: "Hide amounts", pressed: false }),
+  ).toBeVisible();
 });

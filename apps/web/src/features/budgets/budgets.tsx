@@ -1,3 +1,5 @@
+import { useMoneyFormat } from "../../lib/privacy";
+import { moneyStringToMinor } from "../movement-form/amount";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
@@ -11,7 +13,7 @@ import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { PersonalSpace, QueryState } from "../finance";
 import { BudgetDialog } from "./budget-dialog";
 import type { BudgetEdit } from "./budget-dialog";
-import { budgetMoney, BudgetProgress, BudgetSummary } from "./budget-summary";
+import { BudgetProgress, BudgetSummary } from "./budget-summary";
 import { budgetError, writeBudget } from "./commands";
 import type { BudgetCommand } from "./commands";
 import { currentPeriod, shiftPeriod } from "./period";
@@ -302,6 +304,9 @@ export function BudgetOverview({
   timeZone: string;
 }) {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
+  const money = (amount: string, currency: string) =>
+    renderMoney(moneyStringToMinor(amount, currency), locale, currency);
   const { month, detail } = useBudgetMonth(spaceId, currentPeriod(timeZone));
   const budget =
     month.isSuccess && month.data && detail.isSuccess ? detail.data : undefined;
@@ -314,14 +319,12 @@ export function BudgetOverview({
         <dl className="budget-metrics">
           <div>
             <dt>{t.budgetSpent}</dt>
-            <dd>{budgetMoney(budget.totals.spent, locale, budget.currency)}</dd>
+            <dd>{money(budget.totals.spent, budget.currency)}</dd>
           </div>
           {budget.totals.available !== null && (
             <div>
               <dt>{t.budgetAvailable}</dt>
-              <dd>
-                {budgetMoney(budget.totals.available, locale, budget.currency)}
-              </dd>
+              <dd>{money(budget.totals.available, budget.currency)}</dd>
             </div>
           )}
         </dl>

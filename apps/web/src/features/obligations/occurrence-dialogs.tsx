@@ -12,7 +12,7 @@ import {
 } from "@amuniva/ui";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { formatMoney } from "../../lib/format";
+import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
@@ -88,6 +88,7 @@ export function PayOccurrenceDialog({
   onDone: (message: Message) => void;
 }) {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
   const baseId = useId();
   const today = todayInTimeZone(timeZone);
@@ -411,7 +412,7 @@ export function PayOccurrenceDialog({
         </fieldset>
         <p className="payments-dialog-hint">
           {t.paymentsExpected}:{" "}
-          {formatMoney(
+          {renderMoney(
             moneyStringToMinor(occurrence.expectedAmount, occurrence.currency),
             locale,
             occurrence.currency,
@@ -447,6 +448,7 @@ export function LinkOccurrenceDialog({
   onDone: (message: Message) => void;
 }) {
   const { t, locale } = useI18n();
+  const { hidden, moneyText, renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
   const baseId = useId();
   const { retryWait, error, setError } = useMutationError();
@@ -500,11 +502,13 @@ export function LinkOccurrenceDialog({
     )
     .filter((movement) => {
       if (!normalizedSearch) return true;
-      const amount = formatMoney(
-        moneyStringToMinor(movement.amount, movement.currency),
-        locale,
-        movement.currency,
-      );
+      const amount = hidden
+        ? ""
+        : moneyText(
+            moneyStringToMinor(movement.amount, movement.currency),
+            locale,
+            movement.currency,
+          );
       const haystack = [
         movement.description ?? "",
         movement.effectiveDate,
@@ -661,7 +665,7 @@ export function LinkOccurrenceDialog({
           >
             <ul className="ui-list payments-link-list">
               {candidates.map((movement) => {
-                const amount = formatMoney(
+                const amount = renderMoney(
                   moneyStringToMinor(movement.amount, movement.currency),
                   locale,
                   movement.currency,

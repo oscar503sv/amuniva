@@ -693,3 +693,20 @@ it("resets the infinite query when an automatic refetch cursor is rejected", asy
     focusManager.setFocused(undefined);
   }
 });
+
+it("masks reminder amounts in the bell without exposing the original in the DOM", async () => {
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Hide amounts" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reminders, 2 pending" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Reminders" });
+  expect(within(dialog).getAllByText("$••••")[0]).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  expect(within(dialog).getAllByText("Amount hidden")[0]).toHaveClass(
+    "visually-hidden",
+  );
+  expect(dialog.outerHTML).not.toContain("900.00");
+});
