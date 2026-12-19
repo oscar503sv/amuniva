@@ -217,10 +217,19 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 
 **Estado:** Aprobado 2026-12-18 (petición del usuario).
 
-- El limitador genérico de ventana fija vive en `internal/infra/ratelimit`, con límite, ventana, capacidad y reloj inyectable. Los límites de identidad conservan sus constantes y comportamiento (20 intentos por IP y 15 minutos, capacidad 4096, límites globales configurables); solo reutilizan el algoritmo y el helper común `httpx.WriteRateLimit`, que responde 429 `RATE_LIMITED` con `Retry-After`.
-- Las mutaciones autenticadas se limitan por usuario tras `RequireSession` y antes de leer el cuerpo: clave = UUID interno del principal + grupo de ruta. Un usuario no consume la cuota de otro ni comparte cubos entre grupos. Los límites son 60 por minuto por usuario para las mutaciones del módulo de obligaciones y para el `PATCH` de metadatos de movimiento, y 30 por minuto por usuario para descartar y posponer recordatorios. El rechazo ocurre antes de la autorización de espacio, la lectura del cuerpo y cualquier escritura o auditoría; no se registran identificadores de usuario en logs.
+- El limitador genérico de ventana fija vive en `internal/infra/ratelimit`, con límite, ventana, capacidad y reloj inyectables. `ratelimit.New` valida que límite, ventana y capacidad sean positivos y falla al construirse ante configuración inválida. Los límites de identidad conservan sus constantes y comportamiento (20 intentos por IP y 15 minutos, capacidad 4096, límites globales configurables); solo reutilizan el algoritmo y el helper común `httpx.WriteRateLimit`, que responde 429 `RATE_LIMITED` con `Retry-After`.
+- Las mutaciones autenticadas se limitan por usuario tras `RequireSession` y antes de leer el cuerpo: clave = UUID interno del principal + grupo de ruta. `RequireSameOrigin` se ejecuta antes del limitador en todas las cadenas, de modo que una petición cross-origin no consume la cuota de la víctima. Un usuario no consume la cuota de otro ni comparte cubos entre grupos. El rechazo no escribe auditoría ni datos de dominio y no registra identificadores de usuario en logs.
 - El limitador es en memoria y por proceso: se reinicia al desplegar y no se comparte entre réplicas. En el MVP hay un único proceso API en el VPS, por lo que el límite protege por instancia; si se escala horizontalmente habrá que revisar esta decisión o usar un almacén compartido.
-- Los límites por IP de identidad siguen protegiendo rutas sin sesión (registro, login, recuperación y verificación) y sus cuotas por sesión; estos límites por usuario cubren mutaciones autenticadas que antes no tenían respaldo. Las rutas autenticadas que declaran 429 en el contrato tienen limitador real: las siete rutas de identidad con IP/sesión/global, el `PATCH` de metadatos de movimiento, las mutaciones de obligaciones y las mutaciones de recordatorios.
+
+| Grupo | Límite | Rutas autenticadas |
+|---|---|---|
+| `ledger` | 60/min | `POST /api/v1/spaces/{spaceId}/transactions`; `POST /api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal`; `POST /api/v1/spaces/{spaceId}/accounts`; `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction` |
+| `general` | 60/min | `POST /api/v1/auth/logout-all`; `PATCH /api/v1/me/profile`; `PATCH /api/v1/spaces/{spaceId}/accounts/{accountId}`; `POST .../accounts/{accountId}/archive`; `POST .../accounts/{accountId}/reactivate`; `PATCH /api/v1/spaces/{spaceId}/transactions/{transactionId}`; `POST/PATCH/DELETE /api/v1/spaces/{spaceId}/budgets...` y `PUT/DELETE .../budgets/{budgetId}/allocations/{categoryId}` |
+| `obligations` | 60/min | `POST/PATCH/DELETE /api/v1/spaces/{spaceId}/obligations...`; `PATCH .../obligation-occurrences/{occurrenceId}`; `POST/DELETE .../link`; `POST .../pay`; `POST/DELETE .../skip` |
+| `reminders` | 30/min | `POST .../reminders/{occurrenceId}/dismiss`; `POST .../reminders/{occurrenceId}/snooze` |
+
+- Los grupos se comparten entre módulos mediante un registro por proceso que inyecta `registerRoutes`; así todas las rutas del mismo grupo consumen la misma cuota por usuario. Los límites por IP de identidad siguen protegiendo las rutas anónimas (registro, login, recuperación y verificación) y sus cuotas por sesión; la ruta autenticada de reenvío de verificación conserva su limitador de identidad existente. Todas las rutas autenticadas que declaran 429 en el contrato tienen limitador real, y un test de contrato exige 429 en toda mutación con `sessionCookie`.
+- Las mutaciones de libro mayor cubren cualquier ruta que pueda escribir asientos: alta de movimiento, reversión, creación de cuenta con apertura y corrección de saldo inicial. Las mutaciones generales cubren cuentas sin asiento, presupuestos, perfil, metadatos de movimiento, cierre de todas las sesiones y las rutas equivalentes del resto de módulos.
 
 ## Registro ADR
 
@@ -263,7 +272,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 | 035 | Corrección auditada del saldo inicial de cuentas activas sin movimientos | Aprobado 2026-12-18 |
 | 036 | Obligaciones recurrentes y vínculo con movimientos | Aprobado 2026-12-18 |
 | 037 | Recordatorios in-app derivados de vencimientos, estado en el vencimiento, snooze acotado y preferencia global | Aprobado 2026-12-18 |
-| 038 | Rate limit en memoria por usuario en mutaciones autenticadas, con límites por grupo y relación con los límites por IP | Aprobado 2026-12-18 |
+| 038 | Rate limit en memoria por usuario en todas las mutaciones autenticadas, con grupos `ledger`, `general`, `obligations` y `reminders`, CSRF antes del limitador y relación con los límites por IP | Aprobado 2026-12-18 |
 
 ## Herramientas Go (fijadas en DB-01)
 

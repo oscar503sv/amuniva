@@ -125,7 +125,7 @@ El PATCH exige el mismo origen y un único objeto `application/json` de hasta 8 
 - `timeZone` admite nombres IANA ASCII de hasta 64 bytes que `time.LoadLocation` pueda resolver. Se excluye `Local`. La API incorpora `time/tzdata` para resolver zonas en la imagen distroless.
 - `remindersEnabled` es booleano; desactiva o activa los recordatorios in-app del usuario. No admite `null`.
 
-Una sesión ausente, vencida o revocada devuelve 401 `UNAUTHENTICATED`. Un origen rechazado en un PATCH autenticado devuelve 403 `FORBIDDEN_ORIGIN`. Campos desconocidos o duplicados, tipos incorrectos, un objeto vacío o valores inválidos devuelven 400 `VALIDATION_FAILED` con `error.details.fields`.
+El `PATCH` pertenece al grupo `general`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038); superar la cuota devuelve 429 `RATE_LIMITED` con `Retry-After`. Una sesión ausente, vencida o revocada devuelve 401 `UNAUTHENTICATED`. Un origen rechazado en un PATCH autenticado devuelve 403 `FORBIDDEN_ORIGIN`. Campos desconocidos o duplicados, tipos incorrectos, un objeto vacío o valores inválidos devuelven 400 `VALIDATION_FAILED` con `error.details.fields`.
 
 ## Espacios
 
@@ -158,11 +158,11 @@ Una sesión ausente o inválida devuelve 401 `UNAUTHENTICATED`. Un POST autoriza
 
 - `PATCH /api/v1/spaces/{spaceId}/accounts/{accountId}` devuelve 200 con la cuenta actualizada. Requiere un objeto `application/json` de hasta 8 KiB con al menos un campo. `name` sigue las reglas de creación e `includeInOverview` admite un booleano. En tarjetas, `creditLimit` admite un string decimal con las reglas de `openingBalance`, y `statementDay` y `dueDay` admiten enteros del 1 al 31. Esos tres campos admiten `null` para borrar el dato. La respuesta conserva los nombres `creditCard.limit`, `creditCard.statementDay` y `creditCard.paymentDueDay`. Los campos omitidos conservan su valor. Se rechazan campos duplicados, desconocidos o inaplicables con 400 `VALIDATION_FAILED`.
 - `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/archive` y `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/reactivate` aceptan cuerpo vacío o `{}` con tipo `application/json` cuando se envía el objeto. Devuelven 200 con la cuenta y son idempotentes. Repetir el estado solicitado devuelve la cuenta actual sin otro evento de auditoría. Se puede archivar con cualquier saldo. El saldo y el historial siguen disponibles.
-- Las tres escrituras requieren mismo origen. La edición también se permite en cuentas archivadas. En una edición concurrente del mismo campo se aplica el último cambio según el orden de bloqueo. Las cuentas de sistema quedan fuera de estas rutas.
+- Las tres escrituras requieren mismo origen y pertenecen al grupo `general`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038). La edición también se permite en cuentas archivadas. En una edición concurrente del mismo campo se aplica el último cambio según el orden de bloqueo. Las cuentas de sistema quedan fuera de estas rutas.
 
 ### Corrección del saldo inicial (AMUNI-135)
 
-`POST /api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction` devuelve 200 con la cuenta actualizada. Exige mismo origen, `Content-Type: application/json`, una cabecera `Idempotency-Key` y un único objeto de hasta 8 KiB con `openingBalance`, un string con las mismas reglas del alta. Por ejemplo, `{"openingBalance":"123.45"}`.
+`POST /api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction` devuelve 200 con la cuenta actualizada. Exige mismo origen, `Content-Type: application/json`, una cabecera `Idempotency-Key` y un único objeto de hasta 8 KiB con `openingBalance`, un string con las mismas reglas del alta. Por ejemplo, `{"openingBalance":"123.45"}`. El alta de cuenta y la corrección de saldo inicial pertenecen al grupo `ledger`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038).
 
 - `400 VALIDATION_FAILED` para una clave, cuerpo o importe inválido. `404 NOT_FOUND` para una cuenta o un espacio no accesible.
 - `409 OPENING_BALANCE_NOT_EDITABLE` si la cuenta está archivada, tiene movimientos visibles o el importe equivale al saldo inicial vigente.
@@ -178,7 +178,7 @@ Cada nuevo espacio personal recibe diez categorías de gasto y cuatro de ingreso
 
 ## Ingresos, gastos, transferencias y reversiones (AMU-026, AMU-028 y AMU-030)
 
-Todas las rutas requieren sesión válida y membresía activa como titular del espacio PERSONAL. Un identificador de ruta malformado, un UUID con representación no canónica, un espacio HOUSEHOLD y un movimiento o espacio inexistente o ajeno devuelven el mismo 404 `NOT_FOUND`. Las respuestas usan JSON y `Cache-Control: no-store`. Los POST exigen mismo origen y exactamente una cabecera `Idempotency-Key` con la sintaxis y retención de las cuentas.
+Todas las rutas requieren sesión válida y membresía activa como titular del espacio PERSONAL. Un identificador de ruta malformado, un UUID con representación no canónica, un espacio HOUSEHOLD y un movimiento o espacio inexistente o ajeno devuelven el mismo 404 `NOT_FOUND`. Las respuestas usan JSON y `Cache-Control: no-store`. Los POST exigen mismo origen y exactamente una cabecera `Idempotency-Key` con la sintaxis y retención de las cuentas. El alta y la reversión pertenecen al grupo `ledger`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038).
 
 | Método | Ruta relativa a `/api/v1/spaces/{spaceId}` | Respuesta |
 |---|---|---|
@@ -226,7 +226,7 @@ Para seguir, se envía el `nextCursor` anterior en `cursor`. El cursor es opaco 
 
 El importe, la fecha efectiva, las cuentas y el tipo se corrigen revirtiendo el movimiento confirmado y registrando uno nuevo. La reversión aparece en el historial con `type=REVERSAL` y `reversalOf` apuntando al original. El original muestra `reversedBy`.
 
-`PATCH /api/v1/spaces/{spaceId}/transactions/{transactionId}` edita los metadatos según ADR-032 y devuelve 200 con el mismo objeto del GET. Requiere sesión del titular del espacio personal, mismo origen y el tipo de contenido `application/json`. Un espacio o movimiento ajeno, inexistente o malformado devuelve 404 uniforme. La ruta está limitada a 60 solicitudes por minuto por usuario autenticado (ADR-038); superar la cuota devuelve 429 `RATE_LIMITED` con `Retry-After` antes de leer el cuerpo.
+`PATCH /api/v1/spaces/{spaceId}/transactions/{transactionId}` edita los metadatos según ADR-032 y devuelve 200 con el mismo objeto del GET. Requiere sesión del titular del espacio personal, mismo origen y el tipo de contenido `application/json`. Un espacio o movimiento ajeno, inexistente o malformado devuelve 404 uniforme. La ruta pertenece al grupo `general`, limitado a 60 solicitudes por minuto por usuario autenticado (ADR-038); superar la cuota devuelve 429 `RATE_LIMITED` con `Retry-After` antes de leer el cuerpo, y el control de origen se evalúa antes del limitador.
 
 - El cuerpo debe contener al menos un campo. Se rechazan campos duplicados o desconocidos con 400 `VALIDATION_FAILED`.
 - `categoryId` solo se admite en ingresos y gastos. Acepta un UUID público de categoría activa del mismo espacio y tipo, o `null` para quitarla. Una categoría ajena, inexistente, archivada o incompatible devuelve 400.
@@ -313,7 +313,7 @@ negocio):
 
 Rutas bajo `/api/v1/spaces/{spaceId}/budgets`. Requieren sesión del titular del espacio personal. Las escrituras requieren mismo origen. El ID de un presupuesto o categoría ajena se trata como inexistente (404).
 
-La API Go no aplica limitación de frecuencia a estas rutas. Los limitadores de registro, inicio de sesión y recuperación se ejecutan en sus rutas de identidad. Los presupuestos validan la sesión existente y la titularidad del espacio, y omiten `429` y `Retry-After` de su contrato.
+Las mutaciones de presupuestos están limitadas a 60 solicitudes por minuto por usuario autenticado en el grupo `general` (ADR-038) y declaran 429 `RATE_LIMITED` con `Retry-After`; las lecturas omiten 429. Los límites de identidad siguen aplicándose en sus propias rutas.
 
 | Método y sufijo | Resultado |
 |---|---|

@@ -184,3 +184,92 @@ func yamlScalar(node *yaml.Node, key string) string {
 	}
 	return ""
 }
+
+type openAPISessionMutation struct {
+	Method string
+	Path   string
+}
+
+func yamlChild(node *yaml.Node, key string) *yaml.Node {
+	if node == nil || node.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			return node.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func operationUsesSession(operation *yaml.Node) bool {
+	security := yamlChild(operation, "security")
+	if security == nil || security.Kind != yaml.SequenceNode {
+		return false
+	}
+	for _, entry := range security.Content {
+		if yamlChild(entry, "sessionCookie") != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// readOpenAPISessionMutations returns every POST/PUT/PATCH/DELETE operation
+// that requires the session cookie and verifies it declares 429 when asked.
+func readOpenAPISessionMutations(t testing.TB, requireRateLimit bool) []openAPISessionMutation {
+	t.Helper()
+	data, err := os.ReadFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatalf("read api/openapi.yaml: %v", err)
+	}
+	var document struct {
+		OpenAPI string               `yaml:"openapi"`
+		Paths   map[string]yaml.Node `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatalf("parse api/openapi.yaml: %v", err)
+	}
+	var routes []openAPISessionMutation
+	var missing []string
+	for path, pathItem := range document.Paths {
+		if pathItem.Kind != yaml.MappingNode {
+			t.Fatalf("invalid path item %q", path)
+		}
+		for i := 0; i+1 < len(pathItem.Content); i += 2 {
+			method := strings.ToLower(pathItem.Content[i].Value)
+			switch method {
+			case "post", "put", "patch", "delete":
+			default:
+				continue
+			}
+			operation := pathItem.Content[i+1]
+			if !operationUsesSession(operation) {
+				continue
+			}
+			routes = append(routes, openAPISessionMutation{Method: strings.ToUpper(method), Path: path})
+			responses := yamlChild(operation, "responses")
+			if requireRateLimit && yamlChild(responses, "429") == nil {
+				missing = append(missing, strings.ToUpper(method)+" "+path)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		t.Fatalf("authenticated mutations without 429 in api/openapi.yaml: %v", missing)
+	}
+	slices.SortFunc(routes, func(a, b openAPISessionMutation) int {
+		if a.Path == b.Path {
+			return strings.Compare(a.Method, b.Method)
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
+	return routes
+}
+
+func TestAuthenticatedMutationsDeclareRateLimit(t *testing.T) {
+	routes := readOpenAPISessionMutations(t, true)
+	if len(routes) == 0 {
+		t.Fatal("expected authenticated mutation routes in the contract")
+	}
+}
