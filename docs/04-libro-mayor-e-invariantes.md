@@ -130,6 +130,19 @@ Una conciliación toma `FOR NO KEY UPDATE` sobre la cuenta financiera y `FOR UPD
 
 `ADJUSTMENT` es visible en el historial y reversible por la ruta normal. El importe del movimiento es la magnitud de la diferencia. Los nuevos asientos conservan la doble partida y la inmutabilidad. Revertir invierte el efecto del ajuste, sujeto a las reglas de reversiones y al saldo resultante de efectivo. Los ajustes quedan fuera del gasto presupuestario y de los totales de ingresos y gastos.
 
+### Préstamos y otras deudas (ADR-041)
+
+Las cuentas `LOAN` e `INFORMAL_DEBT` son pasivos (`LIABILITY`) con saldo deudor positivo y saldo a favor negativo según ADR-016. Su detalle 1:1 `loan_details` exige `creditor` y `original_minor`; `LOAN` exige además tasa, plazo, día de pago y fecha de inicio, mientras `INFORMAL_DEBT` admite los opcionales en `NULL`. Un alta con `disbursementAccountId` no crea apertura y registra un `LOAN_DISBURSEMENT` en la misma transacción; sin esa cuenta, la apertura `OPENING` representa la deuda vigente.
+
+| Movimiento | Débito | Crédito | Gasto de consumo |
+|---|---|---|---|
+| `LOAN_PAYMENT` con capital, interés y cargos | Pasivo préstamo por capital; cuenta `EXPENSE` por interés + cargos (se omite la pierna en cero) | Cuenta activa pagadora por el total | Solo interés + cargos, según la categoría de `loan_payment_details` |
+| `LOAN_DISBURSEMENT` | Cuenta activa que recibe | Pasivo préstamo | No |
+
+`record_loan_movement` es la única ruta de contabilización de estos movimientos: valida titularidad, cuentas activas del espacio (activo pagador/receptor y pasivo préstamo), categoría `EXPENSE` activa cuando corresponde y total en `1..10^14` calculado en `numeric`; bloquea las cuentas `FOR SHARE` en orden ascendente y delega en `write_journal_entry` con el orden de bloqueo de saldos existente. `loan_payment_details` es inmutable, solo `app_runtime` la lee y la escritura ocurre en la fachada. La reversión completa invierte todas las líneas, conserva el enlace y el desglose visible en `Movement.loanPayment`, y reabre el vencimiento vinculado si existía. Un pago puede dejar el préstamo con saldo a favor (no se rechaza capital mayor que la deuda vigente).
+
+Solo el interés y los cargos de `LOAN_PAYMENT` no revertidos, con la categoría del detalle, cuentan en los presupuestos y agregaciones de gasto; el capital y los desembolsos no son gasto ni ingreso. El historial por categoría encuentra `LOAN_PAYMENT` por la categoría del detalle. Las sugerencias y la tabla de amortización (máximo 600 filas) se calculan con `math/big` (tasa, interés mensual con redondeo half-up, cuota francesa o configurada) y no escriben en el libro mayor. `obligations.loan_account_id` opcional limita el pago de vencimientos a préstamos del mismo espacio; `POST .../occurrence/{id}/loan-payment` contabiliza y marca pagado en la misma transacción e idempotencia, y la reversión reabre el vencimiento.
+
 ### Ingresos y gastos personales (AMU-026, AMU-030)
 
 El titular registra ingresos y gastos en cuentas activas. Los ingresos solo admiten activos CASH, BANK u OTHER_ASSET. Los gastos admiten además pasivos CREDIT_CARD y OTHER_LIABILITY: una compra con tarjeta debita EXPENSE y acredita la cuenta pasivo, por lo que la deuda aumenta como saldo positivo y el gasto se registra una sola vez. Un ingreso a un pasivo se rechaza con `VALIDATION_FAILED`. La API autoriza de nuevo la membresía dentro de la transacción, valida cuenta y categoría en el mismo espacio y delega las partidas a las dos fachadas SQL. Un ingreso debita el activo y acredita INCOME. Un gasto debita EXPENSE y acredita la cuenta financiera correspondiente (activo o pasivo). La categoría opcional solo clasifica el movimiento.
@@ -211,7 +224,7 @@ El archivo cambia el estado de la cuenta financiera y su cuenta contable en una 
 
 ## Gasto presupuestario mensual (ADR-034)
 
-El resumen es una lectura derivada de `financial_transactions` y las asignaciones. Toma los `EXPENSE` del espacio con fecha efectiva desde el primer día civil del mes hasta el primer día del mes siguiente, exclusivo. Una reversión completa excluye su gasto original en ese mismo mes. La categoría vigente atribuye el gasto incluso si se archivó después de asignarla. Compras con tarjeta cuentan en la fecha de compra. Aperturas, ingresos, transferencias, pagos de tarjeta y ajustes de saldo quedan fuera.
+El resumen es una lectura derivada de `financial_transactions` y las asignaciones. Toma los `EXPENSE` del espacio con fecha efectiva desde el primer día civil del mes hasta el primer día del mes siguiente, exclusivo. También suma `interest_minor + fees_minor` de los `LOAN_PAYMENT` no revertidos con la categoría de `loan_payment_details` (ADR-041). Una reversión completa excluye su gasto original en ese mismo mes. La categoría vigente atribuye el gasto incluso si se archivó después de asignarla. Compras con tarjeta cuentan en la fecha de compra. Aperturas, ingresos, transferencias, pagos de tarjeta, capital y desembolsos de préstamo y ajustes de saldo quedan fuera.
 
 Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQL suma por categoría en `numeric` y verifica el rango al convertir a `bigint`. Go comprueba las sumas entre categorías en `int64`. El disponible del tope mensual incluye el gasto sin asignación. Este cálculo solo lee movimientos y deja la contabilización en las rutas del libro mayor.
 
