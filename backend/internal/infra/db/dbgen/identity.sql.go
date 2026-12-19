@@ -240,17 +240,6 @@ func (q *Queries) EmailVerificationRequestState(ctx context.Context, aggregatePu
 	return i, err
 }
 
-const findActiveResetAccount = `-- name: FindActiveResetAccount :one
-SELECT id FROM amuniva.users WHERE email = $1 AND status = 'ACTIVE'
-`
-
-func (q *Queries) FindActiveResetAccount(ctx context.Context, email string) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, findActiveResetAccount, email)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
-}
-
 const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one
 SELECT s.id, s.user_id, s.absolute_expires_at,
        (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due
@@ -485,6 +474,19 @@ func (q *Queries) IsEmailVerified(ctx context.Context, id pgtype.UUID) (bool, er
 	return email_verified, err
 }
 
+const lockActiveResetAccountByEmail = `-- name: LockActiveResetAccountByEmail :one
+SELECT id FROM amuniva.users
+WHERE email = $1 AND status = 'ACTIVE'
+FOR NO KEY UPDATE SKIP LOCKED
+`
+
+func (q *Queries) LockActiveResetAccountByEmail(ctx context.Context, email string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockActiveResetAccountByEmail, email)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockActiveSessionUser = `-- name: LockActiveSessionUser :one
 SELECT id FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
@@ -628,6 +630,33 @@ func (q *Queries) LockUserProfile(ctx context.Context, id pgtype.UUID) (LockUser
 		&i.WeekStart,
 		&i.HideAmountsByDefault,
 	)
+	return i, err
+}
+
+const passwordResetRequestState = `-- name: PasswordResetRequestState :one
+SELECT count(*)::integer AS recent_count,
+       coalesce(bool_or(created_at > statement_timestamp() - make_interval(secs => $1::integer)), false)::boolean AS cooling_down
+FROM amuniva.outbox_events
+WHERE event_type = 'identity.password_reset.requested'
+  AND aggregate_type = 'user'
+  AND aggregate_public_id = $2
+  AND created_at > statement_timestamp() - interval '1 hour'
+`
+
+type PasswordResetRequestStateParams struct {
+	CooldownSeconds int32
+	UserID          pgtype.UUID
+}
+
+type PasswordResetRequestStateRow struct {
+	RecentCount int32
+	CoolingDown bool
+}
+
+func (q *Queries) PasswordResetRequestState(ctx context.Context, arg PasswordResetRequestStateParams) (PasswordResetRequestStateRow, error) {
+	row := q.db.QueryRow(ctx, passwordResetRequestState, arg.CooldownSeconds, arg.UserID)
+	var i PasswordResetRequestStateRow
+	err := row.Scan(&i.RecentCount, &i.CoolingDown)
 	return i, err
 }
 

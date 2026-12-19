@@ -171,8 +171,10 @@ SELECT reminders_enabled
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE';
 
--- name: FindActiveResetAccount :one
-SELECT id FROM amuniva.users WHERE email = $1 AND status = 'ACTIVE';
+-- name: LockActiveResetAccountByEmail :one
+SELECT id FROM amuniva.users
+WHERE email = $1 AND status = 'ACTIVE'
+FOR NO KEY UPDATE SKIP LOCKED;
 
 -- name: LockUnverifiedActiveAccountByEmail :one
 SELECT id FROM amuniva.users
@@ -191,6 +193,15 @@ FROM amuniva.outbox_events
 WHERE event_type = 'identity.email_verification.requested'
   AND aggregate_type = 'user'
   AND aggregate_public_id = $1;
+
+-- name: PasswordResetRequestState :one
+SELECT count(*)::integer AS recent_count,
+       coalesce(bool_or(created_at > statement_timestamp() - make_interval(secs => sqlc.arg(cooldown_seconds)::integer)), false)::boolean AS cooling_down
+FROM amuniva.outbox_events
+WHERE event_type = 'identity.password_reset.requested'
+  AND aggregate_type = 'user'
+  AND aggregate_public_id = sqlc.arg(user_id)
+  AND created_at > statement_timestamp() - interval '1 hour';
 
 -- name: IsEmailVerified :one
 SELECT (email_verified_at IS NOT NULL)::boolean AS email_verified
