@@ -43,22 +43,29 @@ func (m *obligationMaterializer) sweep(ctx context.Context) {
 	spaces, err := m.store.PendingSpaces(ctx, m.batchSize)
 	if err != nil {
 		if ctx.Err() == nil {
-			m.logger.Error("obligation materialization discovery failed", "duration", time.Since(started))
+			m.logger.Error("obligation materialization discovery failed",
+				"failure_codes", map[string]int{materializationFailureCode(err): 1}, "duration", time.Since(started))
 		}
 		return
 	}
 	var counts db.ObligationMaterializeCounts
 	var processed, transient, failed int
+	failureCodes := make(map[string]int)
 	for _, space := range spaces {
 		if ctx.Err() != nil {
 			return
 		}
 		result, err := m.store.MaterializeSpace(ctx, space)
 		if err != nil {
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001" || pgErr.Code == "55P03") {
+			if ctx.Err() != nil {
+				return
+			}
+			code := materializationFailureCode(err)
+			failureCodes[code]++
+			switch code {
+			case "40P01", "40001", "55P03", "57014", "deadline":
 				transient++
-			} else {
+			default:
 				failed++
 			}
 			continue
@@ -81,5 +88,21 @@ func (m *obligationMaterializer) sweep(ctx context.Context) {
 	}
 	m.logger.Log(ctx, level, "obligation materialization sweep",
 		"spaces", processed, "obligations", counts.Obligations, "occurrences_inserted", counts.Inserted,
-		"transient_failures", transient, "failures", failed, "duration", time.Since(started))
+		"transient_failures", transient, "failures", failed, "failure_codes", failureCodes, "duration", time.Since(started))
+}
+
+func materializationFailureCode(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && len(pgErr.Code) == 5 {
+		for _, char := range pgErr.Code {
+			if (char < 'A' || char > 'Z') && (char < '0' || char > '9') {
+				return "other"
+			}
+		}
+		return pgErr.Code
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "deadline"
+	}
+	return "other"
 }

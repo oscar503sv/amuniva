@@ -18,14 +18,13 @@ SELECT id::bigint, frequency::text, frequency_interval::smallint,
        coalesce(month_of_year, 0)::smallint AS month_of_year,
        start_date::date, end_date::date, materialized_through::date, today::date
 FROM amuniva.claim_obligation_schedules(
-    1, $1::integer, $2::integer, $3::uuid
+    1, $1::integer, $2::uuid
 ) AS schedules(id, space_id, frequency, frequency_interval, day_of_month, day_of_week, month_of_year,
                start_date, end_date, materialized_through, today)
 `
 
 type ClaimObligationSchedulesParams struct {
 	HorizonDays int32
-	MarginDays  int32
 	SpaceID     pgtype.UUID
 }
 
@@ -43,7 +42,7 @@ type ClaimObligationSchedulesRow struct {
 }
 
 func (q *Queries) ClaimObligationSchedules(ctx context.Context, arg ClaimObligationSchedulesParams) ([]ClaimObligationSchedulesRow, error) {
-	rows, err := q.db.Query(ctx, claimObligationSchedules, arg.HorizonDays, arg.MarginDays, arg.SpaceID)
+	rows, err := q.db.Query(ctx, claimObligationSchedules, arg.HorizonDays, arg.SpaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -75,18 +74,17 @@ func (q *Queries) ClaimObligationSchedules(ctx context.Context, arg ClaimObligat
 
 const listPendingObligationSpaces = `-- name: ListPendingObligationSpaces :many
 SELECT space_id::uuid FROM amuniva.claim_obligation_schedules(
-    $1::integer, $2::integer, $3::integer, NULL::uuid
+    $1::integer, $2::integer, NULL::uuid
 ) AS schedules(id, space_id)
 `
 
 type ListPendingObligationSpacesParams struct {
 	SpaceLimit  int32
 	HorizonDays int32
-	MarginDays  int32
 }
 
 func (q *Queries) ListPendingObligationSpaces(ctx context.Context, arg ListPendingObligationSpacesParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listPendingObligationSpaces, arg.SpaceLimit, arg.HorizonDays, arg.MarginDays)
+	rows, err := q.db.Query(ctx, listPendingObligationSpaces, arg.SpaceLimit, arg.HorizonDays)
 	if err != nil {
 		return nil, err
 	}

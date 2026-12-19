@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/recurrence"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
@@ -219,4 +220,31 @@ func TestObligationMaterializerSkipsLockedAndRacesEdits(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestObligationMaterializerPrioritizesOldestSpace(t *testing.T) {
+	base := newBudgetFixture(t)
+	first := obligationFixture{base, base.register()}
+	last := obligationFixture{base, base.register()}
+	if first.user.space >= last.user.space {
+		first, last = last, first
+	}
+	start := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
+	newer, _ := first.seedSchedule("ACTIVE", start, nil, 1)
+	older, _ := last.seedSchedule("ACTIVE", start, nil, 1)
+	defer base.exec("UPDATE amuniva.obligations SET status='ARCHIVED' WHERE id IN ($1,$2)", newer, older)
+	base.exec("UPDATE amuniva.obligations SET materialized_through='2021-01-01' WHERE id=$1", newer)
+	base.exec("UPDATE amuniva.obligations SET materialized_through='2020-02-01' WHERE id=$1", older)
+
+	store := db.NewObligationMaterializerStore(spaceTestPool(t, "DB_TEST_WORKER_URL"))
+	assertFirst := func(space string) {
+		t.Helper()
+		got, err := store.PendingSpaces(t.Context(), 1)
+		if err != nil || !slices.Equal(got, []pgtype.UUID{planning.ParseID(space)}) {
+			t.Fatalf("batch of one did not select the space with oldest coverage: %v", err)
+		}
+	}
+	assertFirst(last.user.space)
+	base.exec("UPDATE amuniva.obligations SET materialized_through=NULL WHERE id=$1", newer)
+	assertFirst(first.user.space)
 }

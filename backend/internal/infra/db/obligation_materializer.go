@@ -11,7 +11,10 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
 
-const obligationMaterializeTimeout = 5 * time.Second
+const (
+	obligationDiscoveryTimeout   = 5 * time.Second
+	obligationMaterializeTimeout = 2 * time.Second
+)
 
 type ObligationMaterializerStore struct {
 	pool *pgxpool.Pool
@@ -27,7 +30,7 @@ func NewObligationMaterializerStore(pool *pgxpool.Pool) *ObligationMaterializerS
 }
 
 func (s *ObligationMaterializerStore) PendingSpaces(ctx context.Context, limit int32) ([]pgtype.UUID, error) {
-	ctx, cancel := context.WithTimeout(ctx, obligationMaterializeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, obligationDiscoveryTimeout)
 	defer cancel()
 	return dbgen.New(s.pool).ListPendingObligationSpaces(ctx, dbgen.ListPendingObligationSpacesParams{
 		SpaceLimit: limit, HorizonDays: recurrence.HorizonDays,
@@ -42,7 +45,7 @@ func (s *ObligationMaterializerStore) MaterializeSpace(ctx context.Context, spac
 	// A stable snapshot keeps the owner's profile zone consistent between claim
 	// and insert, even when the profile is updated in another transaction.
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '250ms'; SET LOCAL statement_timeout = '3s'"); err != nil {
+		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '250ms'; SET LOCAL statement_timeout = '1500ms'"); err != nil {
 			return err
 		}
 		queries := dbgen.New(tx)

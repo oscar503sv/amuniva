@@ -1,11 +1,11 @@
 -- +goose Up
-SET LOCAL lock_timeout = '5s';
+SET lock_timeout = '5s';
 
 -- A null space discovers candidates without row locks. A concrete space
 -- rechecks eligibility and locks only that space in the caller's transaction.
 -- +goose StatementBegin
 CREATE FUNCTION amuniva.claim_obligation_schedules(
-    p_space_limit integer, p_horizon_days integer, p_margin_days integer, p_space_id uuid
+    p_space_limit integer, p_horizon_days integer, p_space_id uuid
 )
 RETURNS TABLE (
     id bigint, space_id uuid, frequency text, frequency_interval smallint,
@@ -16,8 +16,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
     IF p_space_limit IS NULL OR p_space_limit NOT BETWEEN 1 AND 100
-       OR p_horizon_days IS NULL OR p_horizon_days NOT BETWEEN 1 AND 90
-       OR p_margin_days IS NULL OR p_margin_days NOT BETWEEN 0 AND p_horizon_days THEN
+       OR p_horizon_days IS NULL OR p_horizon_days NOT BETWEEN 1 AND 90 THEN
         RAISE EXCEPTION 'invalid materializer bounds' USING ERRCODE = '22023';
     END IF;
 
@@ -28,18 +27,19 @@ BEGIN
                NULL::date, NULL::date, NULL::date, local_day.today
         FROM amuniva.spaces AS s
         JOIN amuniva.users AS u ON u.id = s.personal_owner_user_id
+        JOIN amuniva.obligations AS o ON o.space_id = s.id
         CROSS JOIN LATERAL (SELECT (statement_timestamp() AT TIME ZONE u.time_zone)::date AS today) AS local_day
-        WHERE s.kind = 'PERSONAL' AND EXISTS (
-            SELECT 1 FROM amuniva.obligations AS o
-            WHERE o.space_id = s.id AND o.status = 'ACTIVE'
-              AND o.start_date <= local_day.today + p_horizon_days
-              AND (o.end_date IS NULL OR o.end_date >= local_day.today)
-              AND (o.materialized_through IS NULL OR (
-                  o.materialized_through < local_day.today + p_horizon_days - p_margin_days
-                  AND (o.end_date IS NULL OR o.materialized_through < o.end_date)
-              ))
-        )
-        ORDER BY s.id
+        WHERE s.kind = 'PERSONAL' AND o.status = 'ACTIVE'
+          AND o.start_date <= local_day.today + p_horizon_days
+          AND (o.end_date IS NULL OR o.end_date >= local_day.today)
+          AND (o.materialized_through IS NULL OR (
+              o.materialized_through < local_day.today + p_horizon_days
+              AND (o.end_date IS NULL OR o.materialized_through < o.end_date)
+          ))
+        GROUP BY s.id, local_day.today
+        -- A never-materialized calendar is older than every covered calendar.
+        ORDER BY CASE WHEN count(o.materialized_through) = count(*) THEN min(o.materialized_through) END NULLS FIRST,
+                 s.id
         LIMIT p_space_limit;
         RETURN;
     END IF;
@@ -56,7 +56,7 @@ BEGIN
       AND o.start_date <= local_day.today + p_horizon_days
       AND (o.end_date IS NULL OR o.end_date >= local_day.today)
       AND (o.materialized_through IS NULL OR (
-          o.materialized_through < local_day.today + p_horizon_days - p_margin_days
+          o.materialized_through < local_day.today + p_horizon_days
           AND (o.end_date IS NULL OR o.materialized_through < o.end_date)
       ))
     ORDER BY o.id
@@ -118,12 +118,12 @@ END;
 $$;
 -- +goose StatementEnd
 
-REVOKE ALL ON FUNCTION amuniva.claim_obligation_schedules(integer, integer, integer, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION amuniva.claim_obligation_schedules(integer, integer, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION amuniva.materialize_obligation_occurrences(bigint, uuid, date[], date) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION amuniva.claim_obligation_schedules(integer, integer, integer, uuid) TO app_worker;
+GRANT EXECUTE ON FUNCTION amuniva.claim_obligation_schedules(integer, integer, uuid) TO app_worker;
 GRANT EXECUTE ON FUNCTION amuniva.materialize_obligation_occurrences(bigint, uuid, date[], date) TO app_worker;
 
 -- +goose Down
-SET LOCAL lock_timeout = '5s';
+SET lock_timeout = '5s';
 DROP FUNCTION amuniva.materialize_obligation_occurrences(bigint, uuid, date[], date);
-DROP FUNCTION amuniva.claim_obligation_schedules(integer, integer, integer, uuid);
+DROP FUNCTION amuniva.claim_obligation_schedules(integer, integer, uuid);

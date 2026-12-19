@@ -248,7 +248,7 @@ func TestRuntimeCannotWriteJournalOrBalances(t *testing.T) {
 		"UPDATE amuniva.ledger_account_balances SET debit_total_minor = 1 WHERE false",
 		"DELETE FROM amuniva.ledger_account_balances WHERE false",
 		"SELECT * FROM amuniva.verify_ledger_balances()",
-		"SELECT * FROM amuniva.claim_obligation_schedules(1, 90, 0, NULL)",
+		"SELECT * FROM amuniva.claim_obligation_schedules(1, 90, NULL)",
 		"SELECT amuniva.materialize_obligation_occurrences(NULL, NULL, ARRAY[]::date[], CURRENT_DATE)",
 		"SELECT * FROM amuniva.rebuild_ledger_balances(NULL, true)",
 		"SELECT * FROM amuniva.ledger_balance_repairs",
