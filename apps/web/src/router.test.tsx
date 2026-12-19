@@ -818,6 +818,33 @@ it("shows a friendly error when the password is too short", async () => {
   );
 });
 
+it.each([
+  { avatarIcon: "owl", avatarColor: "plum" },
+  { avatarIcon: null, avatarColor: null },
+])("renders the profile card avatar for $avatarIcon", async (choice) => {
+  const fetch = vi.fn(async () => Response.json({ ...profile, ...choice }));
+  show("/app", fetch);
+
+  const heading = await screen.findByRole("heading", { name: "Your profile" });
+  const avatar = heading.querySelector(".ui-avatar");
+  expect(avatar).toHaveAttribute(
+    "data-avatar-color",
+    choice.avatarColor ?? "green",
+  );
+  if (choice.avatarIcon) {
+    const sidebarAvatar = screen
+      .getByLabelText(/Account menu/)
+      .querySelector(".ui-avatar path");
+    expect(sidebarAvatar).toBeInTheDocument();
+    expect(avatar?.querySelector("path")).toHaveAttribute(
+      "d",
+      sidebarAvatar?.getAttribute("d"),
+    );
+  } else {
+    expect(avatar).toHaveTextContent("A");
+  }
+});
+
 it("opens the avatar menu, closes it with Escape and links to profile settings", async () => {
   const fetch = vi
     .fn()

@@ -313,8 +313,7 @@ a {
   font-size: var(--font-caption);
   font-weight: 650;
 }
-.overview-totals .ui-icon,
-.profile-card h2 .ui-icon {
+.overview-totals .ui-icon {
   box-sizing: content-box;
   padding: var(--space-sm);
   border-radius: var(--radius-control);

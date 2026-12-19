@@ -603,7 +603,12 @@ function Dashboard() {
         </Card>
         <Card className="profile-card">
           <h2>
-            <Icon name="profile" />
+            <Avatar
+              displayName={profile.displayName}
+              email={profile.email}
+              icon={profile.avatarIcon}
+              color={profile.avatarColor}
+            />
             {t.profile}
           </h2>
           {profile.displayName && (
