@@ -1,3 +1,4 @@
+import { PrivacyToggle } from "./privacy-toggle";
 import { Icon } from "@amuniva/ui";
 import type { IconName } from "@amuniva/ui";
 import { Link, useRouterState } from "@tanstack/react-router";
@@ -330,7 +331,7 @@ export function AppNavigation({
                 <Icon name="menu" />
               </button>
               <Brand />
-              <span data-privacy-slot />
+              <PrivacyToggle />
               {bell}
             </header>
             <dialog

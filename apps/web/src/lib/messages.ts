@@ -5,6 +5,9 @@ import { movementFormMessages } from "../features/movement-form/messages";
 import { obligationMessages } from "../features/obligations/messages";
 
 const es = {
+  hideAmounts: "Ocultar cifras",
+  showAmounts: "Mostrar cifras",
+  amountHidden: "Importe oculto",
   ...accountMessages.es,
   ...activityMessages.es,
   ...budgetMessages.es,
@@ -111,6 +114,9 @@ const es = {
 };
 
 const en: Record<keyof typeof es, string> = {
+  hideAmounts: "Hide amounts",
+  showAmounts: "Show amounts",
+  amountHidden: "Amount hidden",
   ...accountMessages.en,
   ...activityMessages.en,
   ...budgetMessages.en,

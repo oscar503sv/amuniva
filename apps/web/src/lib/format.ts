@@ -6,13 +6,25 @@ export function formatMoney(
   minorUnits: string,
   locale: Locale,
   currency = "USD",
+  { hidden = false, showPlus = false } = {},
 ): string {
   const formatter = new Intl.NumberFormat(regionalLocale[locale], {
     style: "currency",
     currency,
+    signDisplay: showPlus ? "always" : "auto",
   });
   const exponent = formatter.resolvedOptions().maximumFractionDigits ?? 0;
   const units = BigInt(minorUnits);
+  if (hidden) {
+    return formatter
+      .formatToParts(units < 0n ? -0 : 0)
+      .map(({ type, value }) => {
+        if (type === "integer") return "••••";
+        if (type === "decimal" || type === "fraction") return "";
+        return value;
+      })
+      .join("");
+  }
   if (exponent === 0) return formatter.format(units);
 
   const divisor = 10n ** BigInt(exponent);

@@ -1,3 +1,4 @@
+import { PrivacyProvider } from "./lib/privacy";
 import { ApiError as ClientError } from "@amuniva/api-client";
 import { AccountPage, AccountsPage } from "./features/accounts/accounts";
 import { ActivityPage } from "./features/activity/activity";
@@ -502,76 +503,82 @@ function ProfilePage() {
   return (
     <I18n initial={locale}>
       <RouteTitle />
-      <AppNavigation
-        timeZone={profile.timeZone}
-        remindersEnabled={profile.remindersEnabled !== false}
-        userMenu={
-          <details className="account-menu" ref={attachAccountMenu}>
-            <summary aria-label={`${t.accountMenu}: ${userName}`}>
-              <Avatar
-                size="sm"
-                displayName={profile.displayName}
-                email={profile.email}
-                icon={profile.avatarIcon}
-                color={profile.avatarColor}
-              />
-              <span className="account-menu-identity">
-                <strong>{userName}</strong>
-                <span>{profile.email}</span>
-              </span>
-              <Icon name="chevronDown" />
-            </summary>
-            <div className="account-menu-items">
-              <Link
-                className="account-menu-link"
-                to="/app/settings/profile"
-                onClick={(event) => {
-                  if (accountMenu.current) accountMenu.current.open = false;
-                  event.currentTarget.closest("dialog")?.close();
-                }}
-              >
-                <Icon name="profile" />
-                {t.profileSettings}
-              </Link>
-              <LanguageControl
-                onChange={changeLocale}
-                disabled={
-                  busy ||
-                  editingProfile ||
-                  localeUpdate.isPending ||
-                  localeWait.blocked
-                }
-              />
-              <Button
-                variant="quiet"
-                icon="logout"
-                aria-label={t.logout}
-                busy={busy}
-                disabled={
-                  editingProfile || localeUpdate.isPending || logoutWait.blocked
-                }
-                onClick={() => void logout()}
-              >
-                {t.logout}
-              </Button>
+      <PrivacyProvider defaultHidden={profile.hideAmountsByDefault ?? false}>
+        <AppNavigation
+          timeZone={profile.timeZone}
+          remindersEnabled={profile.remindersEnabled !== false}
+          userMenu={
+            <details className="account-menu" ref={attachAccountMenu}>
+              <summary aria-label={`${t.accountMenu}: ${userName}`}>
+                <Avatar
+                  size="sm"
+                  displayName={profile.displayName}
+                  email={profile.email}
+                  icon={profile.avatarIcon}
+                  color={profile.avatarColor}
+                />
+                <span className="account-menu-identity">
+                  <strong>{userName}</strong>
+                  <span>{profile.email}</span>
+                </span>
+                <Icon name="chevronDown" />
+              </summary>
+              <div className="account-menu-items">
+                <Link
+                  className="account-menu-link"
+                  to="/app/settings/profile"
+                  onClick={(event) => {
+                    if (accountMenu.current) accountMenu.current.open = false;
+                    event.currentTarget.closest("dialog")?.close();
+                  }}
+                >
+                  <Icon name="profile" />
+                  {t.profileSettings}
+                </Link>
+                <LanguageControl
+                  onChange={changeLocale}
+                  disabled={
+                    busy ||
+                    editingProfile ||
+                    localeUpdate.isPending ||
+                    localeWait.blocked
+                  }
+                />
+                <Button
+                  variant="quiet"
+                  icon="logout"
+                  aria-label={t.logout}
+                  busy={busy}
+                  disabled={
+                    editingProfile ||
+                    localeUpdate.isPending ||
+                    logoutWait.blocked
+                  }
+                  onClick={() => void logout()}
+                >
+                  {t.logout}
+                </Button>
+              </div>
+            </details>
+          }
+        >
+          <div className="dashboard">
+            <Alert>
+              {failure && !logoutWait.wait ? t[failure] : undefined}
+            </Alert>
+            <RetryWait wait={logoutWait.wait} />
+            <div role="status">
+              {localeUpdate.isError &&
+                !isUnauthenticated(localeUpdate.error) &&
+                !localeWait.wait && (
+                  <p className="page-description">{t.localeSaveFailed}</p>
+                )}
             </div>
-          </details>
-        }
-      >
-        <div className="dashboard">
-          <Alert>{failure && !logoutWait.wait ? t[failure] : undefined}</Alert>
-          <RetryWait wait={logoutWait.wait} />
-          <div role="status">
-            {localeUpdate.isError &&
-              !isUnauthenticated(localeUpdate.error) &&
-              !localeWait.wait && (
-                <p className="page-description">{t.localeSaveFailed}</p>
-              )}
+            <RetryWait wait={localeWait.wait} />
+            <Outlet />
           </div>
-          <RetryWait wait={localeWait.wait} />
-          <Outlet />
-        </div>
-      </AppNavigation>
+        </AppNavigation>
+      </PrivacyProvider>
     </I18n>
   );
 }

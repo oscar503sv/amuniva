@@ -1,17 +1,12 @@
 import type { ApiSchemas } from "@amuniva/api-client";
 import { Button, Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
-import { formatMoney } from "../../lib/format";
+import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
-import type { Locale } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
 import { moneyStringToMinor } from "../movement-form/amount";
 import type { BudgetEdit } from "./budget-dialog";
 import { periodDates } from "./period";
-
-export function budgetMoney(amount: string, locale: Locale, currency: string) {
-  return formatMoney(moneyStringToMinor(amount, currency), locale, currency);
-}
 
 export function BudgetProgress({
   label,
@@ -25,6 +20,7 @@ export function BudgetProgress({
   currency: string;
 }) {
   const { t, locale } = useI18n();
+  const { moneyText } = useMoneyFormat();
   const usage = BigInt(moneyStringToMinor(spent, currency));
   const cap = BigInt(moneyStringToMinor(limit, currency));
   const status =
@@ -38,8 +34,8 @@ export function BudgetProgress({
     normal: t.budgetNormal,
   }[status];
   const description = t.budgetProgress
-    .replace("{spent}", budgetMoney(spent, locale, currency))
-    .replace("{limit}", budgetMoney(limit, locale, currency))
+    .replace("{spent}", moneyText(usage.toString(), locale, currency))
+    .replace("{limit}", moneyText(cap.toString(), locale, currency))
     .replace("{status}", statusText);
   return (
     <div className="budget-progress" data-status={status}>
@@ -69,7 +65,9 @@ export function BudgetSummary({
 }) {
   const { t, locale } = useI18n();
   const { totals, totalLimit, currency, id: budgetId, period } = budget;
-  const money = (amount: string) => budgetMoney(amount, locale, currency);
+  const { renderMoney } = useMoneyFormat();
+  const money = (amount: string) =>
+    renderMoney(moneyStringToMinor(amount, currency), locale, currency);
   const names = new Map(categories.map(({ id, name }) => [id, name]));
   const range = periodDates(period);
   const editLimit = () =>

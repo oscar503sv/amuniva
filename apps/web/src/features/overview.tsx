@@ -1,6 +1,6 @@
 import { Icon } from "@amuniva/ui";
 import { useI18n } from "../lib/i18n";
-import { formatMoney } from "../lib/format";
+import { useMoneyFormat } from "../lib/privacy";
 import { useAccounts } from "../lib/queries/accounts";
 import { accountTotal } from "./accounts/accounts";
 import { BudgetOverview } from "./budgets/budgets";
@@ -41,6 +41,7 @@ function OverviewContent({
   remindersEnabled: boolean;
 }) {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const result = useAccounts(spaceId);
   const accounts = result.data?.filter(
     ({ includeInOverview }) => includeInOverview,
@@ -56,7 +57,7 @@ function OverviewContent({
               {t.overviewAssets}
             </dt>
             <dd className="finance-total">
-              {formatMoney(
+              {renderMoney(
                 accountTotal(accounts, "ASSET").toString(),
                 locale,
                 currency,
@@ -69,7 +70,7 @@ function OverviewContent({
               {t.overviewDebts}
             </dt>
             <dd className="finance-total">
-              {formatMoney(
+              {renderMoney(
                 accountTotal(accounts, "LIABILITY").toString(),
                 locale,
                 currency,

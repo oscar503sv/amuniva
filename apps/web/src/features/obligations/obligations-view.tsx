@@ -3,7 +3,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
 import { useState } from "react";
-import { formatMoney } from "../../lib/format";
+import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
@@ -72,6 +72,7 @@ export function ObligationsView({
   onAnnounce: (message: Message) => void;
 }) {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
   const retryWait = useRetryWait();
   const [editing, setEditing] = useState<Obligation>();
@@ -181,7 +182,7 @@ export function ObligationsView({
           <RetryWait wait={retryWait.wait} />
           <ul className="ui-list payments-obligations-list">
             {obligations.map((obligation) => {
-              const amount = formatMoney(
+              const amount = renderMoney(
                 moneyStringToMinor(
                   obligation.expectedAmount,
                   obligation.currency,

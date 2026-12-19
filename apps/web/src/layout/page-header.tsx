@@ -1,3 +1,4 @@
+import { PrivacyToggle } from "./privacy-toggle";
 import { Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { createContext, use, useEffect, useRef } from "react";
@@ -47,7 +48,7 @@ export function PageHeader({
         )}
         {chrome && !chrome.mobile && (
           <>
-            <span data-privacy-slot />
+            <PrivacyToggle />
             {chrome.bell}
           </>
         )}

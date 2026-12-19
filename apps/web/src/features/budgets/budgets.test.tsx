@@ -650,3 +650,18 @@ it("renders Spanish and keeps both sets of budget translations", async () => {
     to: "2100-02-28",
   });
 });
+
+it("hides budget totals and progress descriptions while retaining the ratio", async () => {
+  show({ budget: sample() });
+  const progress = await screen.findByRole("progressbar", {
+    name: "Monthly spending",
+  });
+  const ratio = (progress as HTMLProgressElement).value;
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(progress).toHaveValue(ratio);
+  expect(progress).toHaveAttribute(
+    "aria-valuetext",
+    "Amount hidden of Amount hidden. Over limit.",
+  );
+  expect(document.body.innerHTML).not.toContain("$68.25");
+});

@@ -155,3 +155,13 @@ describe("regional formatting", () => {
     );
   });
 });
+
+it("masks money with a constant-length placeholder and preserves its sign", () => {
+  const hidden = { hidden: true };
+  expect(formatMoney("1", "en", "USD", hidden)).toBe("$••••");
+  expect(formatMoney("9223372036854775807", "en", "USD", hidden)).toBe("$••••");
+  expect(formatMoney("-1", "en", "USD", hidden)).toBe("-$••••");
+  expect(formatMoney("150", "en", "JPY", { ...hidden, showPlus: true })).toBe(
+    "+¥••••",
+  );
+});

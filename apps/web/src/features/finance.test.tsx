@@ -960,10 +960,10 @@ it("accepts credit card days up to 31 and explains the month-end rule", async ()
     }) as Awaited<ReturnType<typeof post>>,
   );
   show("/app/accounts");
-  fireEvent.click(await screen.findByRole("button", { name: "Create account" }));
-  const editor = within(
-    screen.getByRole("dialog", { name: "Create account" }),
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Create account" }),
   );
+  const editor = within(screen.getByRole("dialog", { name: "Create account" }));
   fireEvent.change(editor.getByLabelText("Name"), {
     target: { value: "Card" },
   });
@@ -1031,3 +1031,41 @@ it.each(["Statement day", "Payment due day"])(
     ).not.toBeInTheDocument();
   },
 );
+
+it("keeps overview, accounts, and movement details masked while navigating", async () => {
+  const router = show("/app");
+  expect(await screen.findByText("$100,000,000,000,000.01")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(screen.getAllByText("$••••").length).toBeGreaterThan(0);
+  expect(document.body).not.toHaveTextContent("100,000,000,000,000.01");
+
+  await act(() =>
+    router.navigate({ to: "/app/accounts", search: { status: undefined } }),
+  );
+  const wallet = await screen.findByRole("link", { name: /Wallet/ });
+  expect(wallet).toHaveAccessibleName(/Amount hidden/);
+  expect(wallet).not.toHaveTextContent("99,999,999,999,999.99");
+  fireEvent.click(wallet);
+  expect(await screen.findByRole("heading", { name: "Wallet" })).toBeVisible();
+  expect(screen.getAllByText("Amount hidden").length).toBeGreaterThan(0);
+
+  await act(() =>
+    router.navigate({
+      to: "/app/activity",
+      search: { categoryId: undefined, from: undefined, to: undefined },
+    }),
+  );
+  const movement = await screen.findByRole("button", {
+    name: /Income.*Amount hidden/i,
+  });
+  expect(within(movement).getByText("+$••••")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  fireEvent.click(movement);
+  const detail = await screen.findByRole("dialog", {
+    name: "Transaction details",
+  });
+  expect(await within(detail).findByText("Amount hidden")).toBeInTheDocument();
+  expect(detail.outerHTML).not.toContain("10.00");
+});

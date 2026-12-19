@@ -17,7 +17,7 @@ import {
 } from "@amuniva/ui";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { formatMoney } from "../../lib/format";
+import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { useAccounts } from "../../lib/queries/accounts";
@@ -255,6 +255,7 @@ function UpcomingPaymentsView({
   onCreateFirst: () => void;
 }) {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
   const retryWait = useRetryWait();
   const [skipFailure, setSkipFailure] = useState<Message>();
@@ -405,14 +406,14 @@ function UpcomingPaymentsView({
     const name = obligation?.name ?? t.paymentsUnknownObligation;
     const displayStatus = statusFor(occurrence);
     const status = displayStatus === "OVERDUE" ? "PENDING" : displayStatus;
-    const expected = formatMoney(
+    const expected = renderMoney(
       moneyStringToMinor(occurrence.expectedAmount, occurrence.currency),
       locale,
       occurrence.currency,
     );
     const paid =
       occurrence.paidAmount !== null
-        ? formatMoney(
+        ? renderMoney(
             moneyStringToMinor(occurrence.paidAmount, occurrence.currency),
             locale,
             occurrence.currency,
@@ -451,7 +452,9 @@ function UpcomingPaymentsView({
             {occurrence.status === "PAID" &&
               paid &&
               occurrence.paidAmount !== occurrence.expectedAmount && (
-                <small>{t.paymentsPaidAmount.replace("{amount}", paid)}</small>
+                <small>
+                  {t.paymentsPaidAmount} {paid}
+                </small>
               )}
             {suggestedAccount && (
               <small>
@@ -733,6 +736,7 @@ function PaymentsSummary({
   currency: string;
 }) {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   if (query.isPending) {
     return (
       <section className="payments-summary" aria-label={t.paymentsSummaryLabel}>
@@ -759,7 +763,7 @@ function PaymentsSummary({
         <div>
           <dt>{t.paymentsSummaryMonth}</dt>
           <dd className="finance-money">
-            {formatMoney(query.data.monthPendingMinor, locale, currency)}
+            {renderMoney(query.data.monthPendingMinor, locale, currency)}
           </dd>
         </div>
         <div>
@@ -783,6 +787,7 @@ export function UpcomingPaymentsOverview({
   remindersEnabled: boolean;
 }): ReactNode {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const today = todayInTimeZone(timeZone);
   const occurrences = useOccurrences(spaceId, {
     from: today,
@@ -838,7 +843,7 @@ export function UpcomingPaymentsOverview({
               </small>
             </span>
             <strong className="finance-money">
-              {formatMoney(
+              {renderMoney(
                 moneyStringToMinor(
                   occurrence.expectedAmount,
                   occurrence.currency,

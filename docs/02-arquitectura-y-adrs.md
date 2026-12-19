@@ -68,6 +68,8 @@ Sin sesión, la SPA parte del idioma del navegador y conserva la selección manu
 
 AMUNI-141 organiza la navegación autenticada en «Dinero» y «Planificación». En escritorio usa una barra lateral fija y una cabecera contextual por página. Entre 768 y 1023 px presenta un riel de iconos. En móvil la cabecera compacta abre un `dialog` modal para la navegación. Las preferencias de colapso y apertura de grupos se guardan localmente como booleanos. El contador de Pagos observa la misma caché que la campana sin realizar consultas ni refrescos propios.
 
+AMUNI-140 aplica el modo privacidad en la cabecera de escritorio y en la barra compacta móvil. El ajuste de `sessionStorage` prevalece sobre `hideAmountsByDefault` del perfil durante la sesión de la pestaña. El formateador común conserva el signo y la moneda y reemplaza la magnitud por cuatro puntos. Las barras de presupuesto conservan la proporción y el estado, mientras sus descripciones accesibles ocultan los importes. Es una ocultación visual. La API sigue enviando las cifras y los campos editables las conservan.
+
 ## Reglas de capas
 
 `handler (net/http) -> application service -> domain -> repository (sqlc/pgx)`. Validación y autorización en servidor; ningún endpoint permite construir partidas arbitrarias. `transactions` coordina con `ledger` para registrar asientos dentro de la misma transacción `pgx.Tx`. `sharedexpenses` no lee sin autorización cuentas personales. El manejo de transacciones DB vive en la capa de aplicación, no en los handlers.
@@ -239,7 +241,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH, incluidas 
 
 - El avatar usa un icono SVG local opcional o las iniciales sobre verde de marca. El perfil prescinde de fotos y de la captura, almacenamiento o tratamiento de datos biométricos.
 - El icono y el color se persisten por nombre validado en Go y PostgreSQL. Los colores de la paleta `skin` comparten tokens de fondo y primer plano con contraste AA y quedan disponibles para la tarjeta virtual (AMUNI-137).
-- Se conservan idioma, zona IANA y recordatorios globales. El usuario puede guardar lunes o domingo como inicio de semana y una preferencia para ocultar importes al abrir. AMUNI-140 aplicará el ocultamiento.
+- Se conservan idioma, zona IANA y recordatorios globales. El usuario puede guardar lunes o domingo como inicio de semana y una preferencia para ocultar importes al abrir. AMUNI-140 aplica la preferencia al abrir la web.
 - Cada PATCH efectivo registra un único `PROFILE_CHANGED` en la misma transacción, sin valores de perfil. Los eventos por campo anteriores se conservan como historial.
 
 ## Registro ADR

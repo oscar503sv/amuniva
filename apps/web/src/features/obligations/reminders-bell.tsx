@@ -5,7 +5,7 @@ import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import { updateRemindersEnabled } from "../../lib/api";
 import type { Profile } from "../../lib/api";
-import { formatMoney } from "../../lib/format";
+import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { profileKey } from "../../lib/profile";
@@ -83,6 +83,7 @@ function RemindersBellContent({
   remindersEnabled: boolean;
 }) {
   const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
   const retryWait = useRetryWait();
   const [open, setOpen] = useState(false);
@@ -284,7 +285,7 @@ function RemindersBellContent({
                     const name =
                       reminder.obligationName || t.paymentsUnknownObligation;
                     const disabled = action.isPending || retryWait.blocked;
-                    const amount = formatMoney(
+                    const amount = renderMoney(
                       moneyStringToMinor(
                         reminder.expectedAmount,
                         reminder.currency,

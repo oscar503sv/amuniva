@@ -939,3 +939,36 @@ it("uses an email initial and resends verification from the signed-in profile", 
     expect.objectContaining({ method: "POST", credentials: "same-origin" }),
   );
 });
+
+it("lets the per-tab privacy override take precedence over the profile after remount", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({ ...profile, hideAmountsByDefault: true }),
+    ),
+  );
+  const atProfile = () =>
+    render(
+      <RouterProvider
+        router={makeRouter(
+          "en",
+          createMemoryHistory({ initialEntries: ["/app/settings/profile"] }),
+        )}
+      />,
+    );
+  const first = atProfile();
+  const toggle = await screen.findByRole("button", {
+    name: "Show amounts",
+    pressed: true,
+  });
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAccessibleName("Hide amounts");
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(sessionStorage.getItem("amuniva:hide-amounts")).toBe("false");
+
+  first.unmount();
+  atProfile();
+  expect(
+    await screen.findByRole("button", { name: "Hide amounts", pressed: false }),
+  ).toBeVisible();
+});
