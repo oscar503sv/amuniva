@@ -193,6 +193,9 @@ func auditGoal(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, res
 }
 
 func (s *Goals) Create(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateGoal) (Goal, error) {
+	if !idempotency.ValidKey(key) {
+		return Goal{}, ValidationError("Idempotency-Key")
+	}
 	values := repository.CreateGoal{SpaceID: space.SpaceID()}
 	var err error
 	if values.Name, err = validateGoalName(input.Name); err != nil {

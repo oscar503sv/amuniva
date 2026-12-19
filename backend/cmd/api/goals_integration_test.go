@@ -127,6 +127,7 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 	checkProgress("4.00", "100.00", true)
 	f.check(f.send("POST", history, a.token, "archived", goalContributionBody("CONTRIBUTION", "1")), 409, "GOAL_STATE_CONFLICT")
 	f.check(f.send("POST", firstVoid, a.token, "", ""), 409, "GOAL_STATE_CONFLICT")
+	f.check(f.send("POST", withdrawalVoid, a.token, "", ""), 409, "GOAL_STATE_CONFLICT")
 	f.check(f.send("POST", history+"/"+goal.ID+"/void", a.token, "", ""), 404, "NOT_FOUND")
 	for _, filter := range []struct {
 		query string
@@ -143,6 +144,17 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 	f.check(f.send("POST", firstVoid, a.token, "", ""), 204, "")
 	checkProgress("3.00", "75.00", false)
 
+	var householdID string
+	if err := f.owner.QueryRow(t.Context(), `
+		INSERT INTO amuniva.spaces (kind, currency_code, name)
+		VALUES ('HOUSEHOLD', 'USD', 'Goal fixture household') RETURNING id::text`).Scan(&householdID); err != nil {
+		t.Fatal(err)
+	}
+	f.exec("INSERT INTO amuniva.households (space_id, created_by_user_id) VALUES ($1, $2)", householdID, a.user)
+	f.exec(`INSERT INTO amuniva.space_memberships (space_id, space_kind, user_id, role)
+		VALUES ($1, 'HOUSEHOLD', $2, 'ADMIN')`, householdID, a.user)
+	household := budgetUser{space: householdID, token: a.token}
+
 	for _, operation := range []struct{ method, path, body string }{
 		{"GET", "/goals", ""}, {"POST", "/goals", createBody},
 		{"GET", "/goals/" + goal.ID, ""}, {"PATCH", "/goals/" + goal.ID, `{"name":"Forbidden"}`},
@@ -151,11 +163,13 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 		{"POST", "/goals/" + goal.ID + "/contributions/" + first.ID + "/void", ""},
 	} {
 		f.check(f.send(operation.method, a.path()+operation.path, b.token, "cross", operation.body), 404, "NOT_FOUND")
+		f.check(f.send(operation.method, household.path()+operation.path, household.token, "cross", operation.body), 404, "NOT_FOUND")
 		if operation.path != "/goals" {
 			f.check(f.send(operation.method, b.path()+operation.path, b.token, "cross", operation.body), 404, "NOT_FOUND")
 		}
 	}
 	_, otherPath := createTestGoal(t, f, a, "other", `{"name":"Other","target":"1"}`)
+	f.check(f.send("POST", otherPath+"/contributions", a.token, "first", goalContributionBody("CONTRIBUTION", "1")), 409, "IDEMPOTENCY_KEY_REUSED")
 	f.check(f.send("POST", otherPath+"/contributions/"+first.ID+"/void", a.token, "", ""), 404, "NOT_FOUND")
 	f.check(f.send("GET", otherPath+"/contributions?cursor="+*page.NextCursor, a.token, "", ""), 400, "VALIDATION_FAILED")
 

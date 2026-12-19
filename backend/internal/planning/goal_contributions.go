@@ -84,6 +84,9 @@ func contributionValues(input CreateGoalContribution) (repository.CreateGoalCont
 }
 
 func (s *Goals) AddContribution(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, key string, input CreateGoalContribution) (GoalContribution, error) {
+	if !idempotency.ValidKey(key) {
+		return GoalContribution{}, ValidationError("Idempotency-Key")
+	}
 	var result GoalContribution
 	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
 		row, err := lockGoal(ctx, tx, space, id)
