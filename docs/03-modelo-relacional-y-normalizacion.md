@@ -219,6 +219,7 @@ La auditoría DB-10 no encontró hallazgos críticos ni altos. `00005_audit_hard
 - `00005_audit_hardening` renombra constraints automáticas, completa AM001 (membresías, credenciales y MFA) y añade índices de retención (auditoría DB-10).
 - `shared_finances`: gastos, pagos, asignaciones y liquidaciones.
 - `planning`: presupuestos, ocurrencias y metas.
+- `00039_personal_budget_space_kind.sql` exige `space_kind = PERSONAL` en `budgets`; su Down retira solo ese CHECK y conserva filas, FK y permisos.
 - `commercial_platform`: planes, suscripciones, administración.
 - `operations`: auditoría y extensiones operativas.
 

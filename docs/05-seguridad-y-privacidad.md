@@ -118,6 +118,7 @@ previa usan la clave nueva.
 ## Autorización de espacios (ADR-028)
 
 - Las rutas de espacios validan primero la sesión. El listado solo incluye membresías activas del actor y el detalle comprueba en una sola consulta el par espacio–actor y el estado activo. Un hogar compartido no concede acceso al espacio personal de otro miembro.
+- Cuentas, movimientos, presupuestos, metas, obligaciones y demás operaciones financieras requieren al titular activo de su espacio PERSONAL. El resumen personal usa esas lecturas y cada total se calcula dentro de ese espacio. El hogar carece de libro mayor y sus respuestas de gestión omiten cuentas, saldos, ingresos, movimientos y correos de integrantes. El listado de invitaciones solo expone al ADMIN los correos que se proporcionaron al invitar.
 - El middleware propaga un `AuthorizedSpace` verificado. Las rutas que exijan permisos adicionales pueden declarar una lista explícita de roles permitidos. El rechazo por rol devuelve 403 solo después de comprobar la membresía. `AuthorizedSpace` refleja la membresía y el rol en el momento de la consulta. A partir de AMU-016, las rutas que modifican datos deben volver a validar la membresía activa y el rol dentro de la transacción de escritura para evitar carreras con revocaciones o reducciones de permisos.
 - Los rechazos por identificador malformado, espacio inexistente o falta de membresía activa comparten la respuesta 404. Las respuestas llevan `Cache-Control: no-store`.
 
