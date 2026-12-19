@@ -251,35 +251,6 @@ func (q *Queries) IsMovementReversed(ctx context.Context, arg IsMovementReversed
 	return exists, err
 }
 
-const isTransactionAccountAllowed = `-- name: IsTransactionAccountAllowed :one
-SELECT EXISTS (
-    SELECT 1 FROM amuniva.financial_accounts AS f
-    WHERE f.id = $1 AND f.space_id = $2
-      AND f.status = 'ACTIVE'
-      AND (
-          ($3::text = 'INCOME' AND f.ledger_class = 'ASSET')
-          OR ($3::text = 'EXPENSE' AND f.ledger_class IN ('ASSET', 'LIABILITY')
-              AND f.kind NOT IN ('LOAN', 'INFORMAL_DEBT'))
-      )
-)
-`
-
-type IsTransactionAccountAllowedParams struct {
-	AccountID pgtype.UUID
-	SpaceID   pgtype.UUID
-	Kind      string
-}
-
-// Catálogo de cuentas elegibles para gastos e ingresos (ADR-041): los
-// préstamos y deudas informales no se ofrecen como cuenta de un EXPENSE
-// ordinario; sus movimientos usan las rutas de préstamo.
-func (q *Queries) IsTransactionAccountAllowed(ctx context.Context, arg IsTransactionAccountAllowedParams) (bool, error) {
-	row := q.db.QueryRow(ctx, isTransactionAccountAllowed, arg.AccountID, arg.SpaceID, arg.Kind)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const listFinancialTransactionsBySpace = `-- name: ListFinancialTransactionsBySpace :many
 SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,

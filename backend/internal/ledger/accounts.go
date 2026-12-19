@@ -303,6 +303,16 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 	if err != nil {
 		return Account{}, err
 	}
+	if validated.DisbursementAccountID != nil && validated.Loan != nil &&
+		validated.Loan.StartDate != nil && validated.Loan.StartDate.Valid {
+		today, err := s.todayFor(ctx, tx, space)
+		if err != nil {
+			return Account{}, err
+		}
+		if validated.Loan.StartDate.Time.Format(time.DateOnly) > today.Format(time.DateOnly) {
+			return Account{}, ValidationError("loan.startDate")
+		}
+	}
 	var limit *string
 	if validated.Limit != nil {
 		formatted := money.Format(*validated.Limit, exponent)

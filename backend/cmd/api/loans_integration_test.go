@@ -346,6 +346,7 @@ func TestLoanValidationIsolationAndIdempotency(t *testing.T) {
 		{"day low", loanAccountBody("LOAN", "0", "A", "10", `"annualRate":"1","termMonths":12,"paymentDay":0,"startDate":"2026-12-01"`), 400},
 		{"day high", loanAccountBody("LOAN", "0", "A", "10", `"annualRate":"1","termMonths":12,"paymentDay":32,"startDate":"2026-12-01"`), 400},
 		{"start date", loanAccountBody("LOAN", "0", "A", "10", `"annualRate":"1","termMonths":12,"paymentDay":15,"startDate":"2026-02-30"`), 400},
+		{"disbursement future start", loanAccountBody("LOAN", "0", "A", "10", `"annualRate":"12.75","termMonths":12,"paymentDay":15,"startDate":"2026-12-18"`+fmt.Sprintf(`,"disbursementAccountId":%q`, bank)), 400},
 		{"disbursement with opening", loanAccountBody("LOAN", "1", "A", "10", validLoanFields+fmt.Sprintf(`,"disbursementAccountId":%q`, bank)), 400},
 		{"foreign disbursement", loanAccountBody("LOAN", "0", "A", "10", validLoanFields+fmt.Sprintf(`,"disbursementAccountId":%q`, foreignBank)), 404},
 		{"malformed disbursement", loanAccountBody("LOAN", "0", "A", "10", validLoanFields+`,"disbursementAccountId":"bad"`), 400},

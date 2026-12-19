@@ -199,7 +199,7 @@ func TestLoanFacadeInvariantsAndValidation(t *testing.T) {
 		{"income category", space, "LOAN_PAYMENT", bank, loanAccount, 100, 0, 0, incomePublic, "AM114"},
 		{"foreign category", space, "LOAN_PAYMENT", bank, loanAccount, 100, 0, 0, foreignCategory, "AM114"},
 		{"cash loan account", space, "LOAN_PAYMENT", bank, cash, 100, 0, 0, pgtype.UUID{}, "AM113"},
-		{"liability asset", space, "LOAN_PAYMENT", loanAccount, loanAccount, 100, 0, 0, pgtype.UUID{}, "AM113"},
+		{"asset equals loan", space, "LOAN_PAYMENT", loanAccount, loanAccount, 100, 0, 0, pgtype.UUID{}, "AM113"},
 		{"foreign asset", space, "LOAN_PAYMENT", otherBank, loanAccount, 100, 0, 0, pgtype.UUID{}, "AM104"},
 		{"foreign loan", space, "LOAN_PAYMENT", bank, otherLoan, 100, 0, 0, pgtype.UUID{}, "AM104"},
 		{"cash insufficient", space, "LOAN_PAYMENT", cash, loanAccount, 100, 0, 0, pgtype.UUID{}, "AM117"},

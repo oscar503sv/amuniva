@@ -157,21 +157,6 @@ ORDER BY kind, id;
 -- name: ArchiveTransactionCategory :execrows
 UPDATE amuniva.transaction_categories SET active = false WHERE public_id = $1 AND space_id = $2 AND active;
 
--- name: IsTransactionAccountAllowed :one
--- Catálogo de cuentas elegibles para gastos e ingresos (ADR-041): los
--- préstamos y deudas informales no se ofrecen como cuenta de un EXPENSE
--- ordinario; sus movimientos usan las rutas de préstamo.
-SELECT EXISTS (
-    SELECT 1 FROM amuniva.financial_accounts AS f
-    WHERE f.id = sqlc.arg(account_id) AND f.space_id = sqlc.arg(space_id)
-      AND f.status = 'ACTIVE'
-      AND (
-          (sqlc.arg(kind)::text = 'INCOME' AND f.ledger_class = 'ASSET')
-          OR (sqlc.arg(kind)::text = 'EXPENSE' AND f.ledger_class IN ('ASSET', 'LIABILITY')
-              AND f.kind NOT IN ('LOAN', 'INFORMAL_DEBT'))
-      )
-);
-
 -- name: IsMovementAccountAllowed :one
 -- Validación de las rutas genéricas de movimientos: un EXPENSE sobre un
 -- préstamo sigue admitido como cargo explícito (p.ej. interés capitalizado);
