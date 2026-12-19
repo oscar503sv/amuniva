@@ -75,6 +75,7 @@ Consecuencias para el diseño:
 - **Pagos:** confirmar con Wompi los puntos abiertos de arriba; tratamiento contable/fiscal local.
 - **Operación:** backup externo, recuperación real, observabilidad, seguridad de VPS único.
 - **Performance:** benchmark ids BIGINT/UUIDv7 con índices representativos, no asumir que ID determina rendimiento de consultas.
+- **Privacidad:** el listado de integrantes expone `users.id`, cuyo UUIDv7 revela la fecha de alta. Usar en el futuro un identificador público de membresía.
 - **Frontend:** accesibilidad, ES/EN, UX móvil; Figma es referencia visual no fuente automática de reglas de negocio.
 - **Landing pública y SEO:** una SPA no indexa bien. La página comercial se publica aparte como HTML estático (o prerenderizado) servido por el proxy; la app autenticada no necesita SEO.
 
