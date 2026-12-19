@@ -173,6 +173,11 @@ erDiagram
 - Los roles reciben grants explícitos. `app_runtime` solo actualiza las columnas concedidas. Los triggers protegen las columnas inmutables (`AM001`), los eventos append-only (`AM002`) y las marcas definitivas (`AM003`). Sus funciones son `SECURITY INVOKER` con `search_path` fijo. Los roles de aplicación y `PUBLIC` carecen de `EXECUTE`. `app_readonly` tiene `SELECT` únicamente en monedas, espacios, hogares, membresías y eventos de membresía; tampoco lee `auth_events` ni `audit_events`. El runtime inserta valores de identidad por defecto sin grants sobre las secuencias.
 - Las consultas sqlc proyectan columnas explícitas, aíslan el hash de contraseña en la consulta de credenciales, distinguen la clase de sesión, consumen tokens en un solo `UPDATE … RETURNING` y listan espacios mediante membresías `ACTIVE`. Los permisos por actor y operación corresponden a los servicios (ADR-025).
 
+### Hogares (ADR-048)
+
+- La migración 00037 aplica la unicidad parcial por `user_id` para `space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'`. Conserva las filas de membresías inactivas y sus eventos. Si existen membresías activas duplicadas, la migración falla completa.
+- `app_runtime` bloquea una fila mediante `amuniva.lock_household(uuid)` sin ampliar sus grants de escritura sobre `households`. El servicio conserva el último ADMIN y registra los cambios efectivos en `space_membership_events` y `audit_events` dentro de la transacción. Para ampliar el límite de hogares se elimina el índice en una migración futura que conserve la auditoría.
+
 ## Decisiones DB-04 (aprobadas por el titular 2026-12-08)
 
 - `00002_ledger_accounts.sql` crea las seis tablas de cuentas, saldos y asientos. Las cuentas financieras usan UUIDv7. El ledger, los asientos y las partidas usan `BIGINT GENERATED ALWAYS AS IDENTITY`. Los asientos también tienen un `public_id` UUIDv7. En desarrollo y CI, el `Down` elimina las tablas, el trigger con su función y exactamente las monedas añadidas por DB-04. En producción se corrige con otra migración hacia adelante y se ensaya la restauración en un entorno aislado.

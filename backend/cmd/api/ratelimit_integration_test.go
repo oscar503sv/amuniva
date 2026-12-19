@@ -177,7 +177,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 	const dummyID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1"
 	render := func(pattern string) string {
 		path := strings.ReplaceAll(pattern, "{spaceId}", f.user.space)
-		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}"} {
+		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}", "{memberId}"} {
 			path = strings.ReplaceAll(path, placeholder, dummyID)
 		}
 		return path
@@ -213,6 +213,10 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 			routes: []route{
 				{"POST", "/api/v1/auth/logout-all"},
 				{"PATCH", "/api/v1/me/profile"},
+				{"POST", "/api/v1/households"},
+				{"PATCH", "/api/v1/spaces/{spaceId}"},
+				{"PATCH", "/api/v1/spaces/{spaceId}/members/{memberId}"},
+				{"DELETE", "/api/v1/spaces/{spaceId}/members/{memberId}"},
 				{"PATCH", "/api/v1/spaces/{spaceId}/accounts/{accountId}"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/archive"},
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/reactivate"},
@@ -303,6 +307,8 @@ func TestSameOriginRunsBeforeUserRateLimit(t *testing.T) {
 		name, method, path, body string
 	}{
 		{"profile", "PATCH", "/api/v1/me/profile", "{}"},
+		{"household", "POST", "/api/v1/households", "{}"},
+		{"household rename", "PATCH", f.user.path(), "{}"},
 		{"obligations", "POST", f.user.path() + "/obligations", "{}"},
 		{"transactions", "POST", f.user.path() + "/transactions", "{}"},
 		{"installment", "POST", f.user.path() + "/accounts/" + dummyID + "/installment-purchases", "{}"},

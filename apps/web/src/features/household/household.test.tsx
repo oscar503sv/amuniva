@@ -1,0 +1,254 @@
+import { setTestFetch } from "../movement-form/test-request";
+import type { ApiSchemas } from "@amuniva/api-client";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { beforeEach, expect, it } from "vitest";
+import { makeRouter } from "../../router";
+
+const spaceId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
+const personalId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
+const adminId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2";
+const memberId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a3";
+const root = `/api/v1/spaces/${spaceId}`;
+const household: ApiSchemas["Space"] = {
+  id: spaceId,
+  kind: "HOUSEHOLD",
+  currencyCode: "USD",
+  role: "ADMIN",
+  name: "My home",
+};
+const initialMembers: ApiSchemas["HouseholdMember"][] = [
+  {
+    id: adminId,
+    displayName: "Alex",
+    role: "ADMIN",
+    joinedAt: "2026-12-01T00:00:00Z",
+    isSelf: true,
+  },
+  {
+    id: memberId,
+    displayName: "Sam",
+    role: "MEMBER",
+    joinedAt: "2026-12-02T00:00:00Z",
+    isSelf: false,
+  },
+];
+
+type Write = {
+  method: string;
+  path: string;
+  key: string | null;
+  body?: unknown;
+};
+
+function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
+  let current = start;
+  let members = initialMembers.map((member) => ({
+    ...member,
+    isSelf: member.id === (start?.role === "MEMBER" ? memberId : adminId),
+  }));
+  const writes: Write[] = [];
+  setTestFetch(async (input, init) => {
+    const request =
+      typeof input === "string" ? new Request(input, init) : (input as Request);
+    const { pathname } = new URL(request.url);
+    if (request.method === "GET") {
+      switch (pathname) {
+        case "/api/v1/me/profile":
+          return Response.json({
+            email: "fixture@example.test",
+            displayName: null,
+            preferredLocale: "en",
+            timeZone: "America/El_Salvador",
+            remindersEnabled: true,
+            emailVerified: true,
+          });
+        case "/api/v1/spaces":
+          return Response.json([
+            {
+              id: personalId,
+              kind: "PERSONAL",
+              role: "OWNER",
+              currencyCode: "USD",
+              name: "Personal",
+            },
+            ...(current ? [current] : []),
+          ]);
+        case `/api/v1/spaces/${personalId}/reminders`:
+          return Response.json({ reminders: [], count: 0, nextCursor: null });
+        case root + "/members":
+          return Response.json(members);
+      }
+    }
+    const key = request.headers.get("Idempotency-Key");
+    switch (request.method + " " + pathname) {
+      case "POST /api/v1/households": {
+        const body = (await request.json()) as { name: string };
+        writes.push({ method: "POST", path: pathname, key, body });
+        if (failFirstCreate && writes.length === 1) {
+          return Response.json(
+            {
+              error: {
+                code: "TRANSIENT_CONFLICT",
+                requestId: "test",
+                message: "PRIVATE RAW ERROR",
+                details: {},
+              },
+            },
+            { status: 503 },
+          );
+        }
+        current = { ...household, name: body.name };
+        return Response.json(current, { status: 201 });
+      }
+      case "PATCH " + root: {
+        const body = (await request.json()) as { name: string };
+        writes.push({ method: "PATCH", path: pathname, key, body });
+        current = { ...household, name: body.name };
+        return Response.json(current);
+      }
+      case "PATCH " + root + "/members/" + memberId: {
+        const body = (await request.json()) as { role: "ADMIN" | "MEMBER" };
+        writes.push({ method: "PATCH", path: pathname, key, body });
+        members = members.map((member) =>
+          member.id === memberId ? { ...member, role: body.role } : member,
+        );
+        return new Response(null, { status: 204 });
+      }
+      case "DELETE " + root + "/members/" + memberId:
+        writes.push({ method: "DELETE", path: pathname, key });
+        members = members.filter((member) => member.id !== memberId);
+        return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected request ${request.method} ${pathname}`);
+  });
+
+  const router = makeRouter(
+    "en",
+    createMemoryHistory({ initialEntries: ["/app/household"] }),
+  );
+  render(<RouterProvider router={router} />);
+  return writes;
+}
+
+beforeEach(() => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+});
+
+it("creates from the empty state and retries the same normalized name with the original key", async () => {
+  const writes = show(undefined, true);
+  expect(
+    await screen.findByRole("link", { name: "Our household" }),
+  ).toHaveAttribute("href", "/app/household");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Create household" }),
+  );
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Create household" }),
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Create household" }));
+  expect(dialog.getByRole("alert")).toHaveTextContent(
+    "Enter a name of 1 to 80 characters.",
+  );
+  expect(writes).toHaveLength(0);
+  fireEvent.change(dialog.getByRole("textbox", { name: "Household name" }), {
+    target: { value: "  Casa nueva  " },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Create household" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByRole("heading", { name: "Casa nueva" }),
+  ).toBeVisible();
+  expect(await screen.findByText("Sam")).toBeVisible();
+  expect(screen.queryByText("PRIVATE RAW ERROR")).toBeNull();
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toEqual({
+    method: "POST",
+    path: "/api/v1/households",
+    key: expect.any(String),
+    body: { name: "Casa nueva" },
+  });
+  expect(writes[1]).toEqual(writes[0]);
+});
+
+it("lets admins rename, change a role and confirm removal", async () => {
+  const writes = show(household);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Rename household" }),
+  );
+  const rename = within(
+    screen.getByRole("dialog", { name: "Rename household" }),
+  );
+  fireEvent.change(rename.getByRole("textbox", { name: "Household name" }), {
+    target: { value: "New name" },
+  });
+  fireEvent.click(rename.getByRole("button", { name: "Save name" }));
+  expect(
+    await screen.findByRole("heading", { name: "New name" }),
+  ).toBeVisible();
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Make admin · Sam" }),
+  );
+  const role = within(screen.getByRole("dialog", { name: "Make admin" }));
+  fireEvent.click(role.getByRole("button", { name: "Make admin" }));
+  expect(
+    await screen.findByRole("button", { name: "Change to member · Sam" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Remove · Alex" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove · Sam" }));
+  const remove = within(screen.getByRole("dialog", { name: "Remove member" }));
+  expect(
+    remove.getByText(
+      "Remove Sam from the household? They will lose access to it.",
+    ),
+  ).toBeVisible();
+  expect(writes).toHaveLength(2);
+  fireEvent.click(remove.getByRole("button", { name: "Remove" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Remove · Sam" })).toBeNull(),
+  );
+  expect(writes).toEqual([
+    { method: "PATCH", path: root, key: null, body: { name: "New name" } },
+    {
+      method: "PATCH",
+      path: root + "/members/" + memberId,
+      key: null,
+      body: { role: "ADMIN" },
+    },
+    { method: "DELETE", path: root + "/members/" + memberId, key: null },
+  ]);
+});
+
+it("shows the member list without administrative controls to members", async () => {
+  const writes = show({ ...household, role: "MEMBER" });
+  expect(await screen.findByText("Sam")).toBeVisible();
+  expect(screen.getByText("Admin")).toBeVisible();
+  expect(screen.getByText("Member")).toBeVisible();
+  expect(
+    screen.queryByRole("button", {
+      name: /rename household|make admin|change to member|remove/i,
+    }),
+  ).toBeNull();
+  expect(writes).toHaveLength(0);
+});

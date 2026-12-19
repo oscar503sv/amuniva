@@ -93,6 +93,10 @@ Se ejecuta contra PostgreSQL 19 real en el servicio `postgres_test` de Docker Co
 **Antes de beta hogares:** FIN-011,012,016,020 verdes + ejercicios de salida de hogar.  
 **Antes de lanzamiento:** restauración exitosa, pruebas de carga, cobros/cancelaciones, WCAG 2.2 AA, ES/EN, documentación legal revisada.
 
+## Gestión de hogares (AMU-051/054/056)
+
+En PostgreSQL 19, `TestHouseholdRoutesAndPermissions` verifica el alta y el replay idempotente, accesos cruzados y roles, revocación inmediata, proyección pública del listado y auditoría. `TestHouseholdConcurrentCreation` exige exactamente un alta para el mismo actor. `TestHouseholdConcurrentAdminDemotions` exige conservar un ADMIN activo después de dos cambios simultáneos. `TestHouseholdCapacityAndLockPrivileges` verifica el límite de seis integrantes activos y los permisos del bloqueo. En web se prueban el alta con reintento, el renombrado, los roles y la confirmación de retiro.
+
 ## Integración continua (CI)
 
 El workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) se ejecuta en cada PR hacia `main` y en cada push a `main`. El token del workflow es de solo lectura (`contents: read`); las acciones de terceros (`actions/checkout`, `actions/setup-go`) están fijadas por SHA de commit y el resto de herramientas (`task`, `sqlc`, `golangci-lint`, `govulncheck`…) salen de `backend/tools/go.mod`, sin instaladores adicionales. Un push nuevo sobre una PR cancela la ejecución anterior.

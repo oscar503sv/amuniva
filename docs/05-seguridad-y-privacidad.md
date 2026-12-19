@@ -121,6 +121,8 @@ previa usan la clave nueva.
 - El middleware propaga un `AuthorizedSpace` verificado. Las rutas que exijan permisos adicionales pueden declarar una lista explícita de roles permitidos. El rechazo por rol devuelve 403 solo después de comprobar la membresía. `AuthorizedSpace` refleja la membresía y el rol en el momento de la consulta. A partir de AMU-016, las rutas que modifican datos deben volver a validar la membresía activa y el rol dentro de la transacción de escritura para evitar carreras con revocaciones o reducciones de permisos.
 - Los rechazos por identificador malformado, espacio inexistente o falta de membresía activa comparten la respuesta 404. Las respuestas llevan `Cache-Control: no-store`.
 
+- Un integrante activo puede listar integrantes del mismo hogar. La lista proyecta UUID público, nombre visible, rol, fecha de ingreso y una marca para la fila del actor. Las mutaciones requieren ADMIN y revalidan su membresía después del bloqueo del hogar. Una degradación o retiro se refleja en la siguiente comprobación de autorización. La auditoría conserva identificadores y acciones, y los logs omiten nombres, correos y cuerpos.
+
 ## Pruebas negativas imprescindibles
 
 1. Usuario A no puede listar/crear/leer/editar cuentas o gastos de espacio B aunque conozca UUID.

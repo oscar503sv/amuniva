@@ -74,6 +74,7 @@ function NavItem({
     | "/app/accounts"
     | "/app/budgets"
     | "/app/goals"
+    | "/app/household"
     | "/app/payments"
     | "/app/settings/profile";
   label: string;
@@ -274,6 +275,12 @@ export function AppNavigation({
               )}
             </NavItem>
           </NavGroup>
+          <NavItem
+            to="/app/household"
+            label={t.household}
+            icon="profile"
+            onClick={closeDrawer}
+          />
         </ul>
         <ul className="sidebar-settings">
           <NavItem

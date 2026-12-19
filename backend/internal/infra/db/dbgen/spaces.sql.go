@@ -11,6 +11,55 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveHouseholdMembers = `-- name: CountActiveHouseholdMembers :one
+SELECT count(*) FILTER (WHERE role = 'ADMIN') AS admins, count(*) AS total
+FROM amuniva.space_memberships WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+`
+
+type CountActiveHouseholdMembersRow struct {
+	Admins int64
+	Total  int64
+}
+
+func (q *Queries) CountActiveHouseholdMembers(ctx context.Context, spaceID pgtype.UUID) (CountActiveHouseholdMembersRow, error) {
+	row := q.db.QueryRow(ctx, countActiveHouseholdMembers, spaceID)
+	var i CountActiveHouseholdMembersRow
+	err := row.Scan(&i.Admins, &i.Total)
+	return i, err
+}
+
+const createHousehold = `-- name: CreateHousehold :exec
+INSERT INTO amuniva.households (space_id, created_by_user_id) VALUES ($1, $2)
+`
+
+type CreateHouseholdParams struct {
+	SpaceID         pgtype.UUID
+	CreatedByUserID pgtype.UUID
+}
+
+func (q *Queries) CreateHousehold(ctx context.Context, arg CreateHouseholdParams) error {
+	_, err := q.db.Exec(ctx, createHousehold, arg.SpaceID, arg.CreatedByUserID)
+	return err
+}
+
+const createHouseholdSpace = `-- name: CreateHouseholdSpace :one
+INSERT INTO amuniva.spaces (kind, currency_code, name)
+VALUES ('HOUSEHOLD', $1, $2)
+RETURNING id
+`
+
+type CreateHouseholdSpaceParams struct {
+	CurrencyCode string
+	Name         string
+}
+
+func (q *Queries) CreateHouseholdSpace(ctx context.Context, arg CreateHouseholdSpaceParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, createHouseholdSpace, arg.CurrencyCode, arg.Name)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createMembership = `-- name: CreateMembership :one
 INSERT INTO amuniva.space_memberships (space_id, space_kind, user_id, role)
 VALUES ($1, $2, $3, $4)
@@ -85,6 +134,28 @@ func (q *Queries) CreatePersonalSpace(ctx context.Context, arg CreatePersonalSpa
 	return i, err
 }
 
+const getActiveHouseholdMember = `-- name: GetActiveHouseholdMember :one
+SELECT m.id, m.role FROM amuniva.space_memberships AS m
+WHERE m.space_id = $1 AND m.user_id = $2 AND m.space_kind = 'HOUSEHOLD' AND m.status = 'ACTIVE'
+`
+
+type GetActiveHouseholdMemberParams struct {
+	SpaceID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+type GetActiveHouseholdMemberRow struct {
+	ID   int64
+	Role string
+}
+
+func (q *Queries) GetActiveHouseholdMember(ctx context.Context, arg GetActiveHouseholdMemberParams) (GetActiveHouseholdMemberRow, error) {
+	row := q.db.QueryRow(ctx, getActiveHouseholdMember, arg.SpaceID, arg.UserID)
+	var i GetActiveHouseholdMemberRow
+	err := row.Scan(&i.ID, &i.Role)
+	return i, err
+}
+
 const getActiveMembershipForSpace = `-- name: GetActiveMembershipForSpace :one
 SELECT s.id, s.kind, s.currency_code, s.name, m.role
 FROM amuniva.space_memberships AS m
@@ -153,6 +224,92 @@ func (q *Queries) GetPendingInvitationByTokenHash(ctx context.Context, tokenHash
 	return i, err
 }
 
+const getPersonalCurrencyForHousehold = `-- name: GetPersonalCurrencyForHousehold :one
+SELECT s.currency_code FROM amuniva.spaces AS s
+JOIN amuniva.space_memberships AS m ON m.space_id = s.id AND m.space_kind = s.kind
+WHERE s.kind = 'PERSONAL' AND s.personal_owner_user_id = $1
+  AND m.user_id = $1 AND m.role = 'OWNER' AND m.status = 'ACTIVE'
+FOR SHARE OF m
+`
+
+func (q *Queries) GetPersonalCurrencyForHousehold(ctx context.Context, personalOwnerUserID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getPersonalCurrencyForHousehold, personalOwnerUserID)
+	var currency_code string
+	err := row.Scan(&currency_code)
+	return currency_code, err
+}
+
+const insertHouseholdMembershipEvent = `-- name: InsertHouseholdMembershipEvent :exec
+INSERT INTO amuniva.space_membership_events (membership_id, space_id, user_id, actor_user_id, event_type)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertHouseholdMembershipEventParams struct {
+	MembershipID int64
+	SpaceID      pgtype.UUID
+	UserID       pgtype.UUID
+	ActorUserID  pgtype.UUID
+	EventType    string
+}
+
+func (q *Queries) InsertHouseholdMembershipEvent(ctx context.Context, arg InsertHouseholdMembershipEventParams) error {
+	_, err := q.db.Exec(ctx, insertHouseholdMembershipEvent,
+		arg.MembershipID,
+		arg.SpaceID,
+		arg.UserID,
+		arg.ActorUserID,
+		arg.EventType,
+	)
+	return err
+}
+
+const listHouseholdMembers = `-- name: ListHouseholdMembers :many
+SELECT m.user_id, u.display_name, m.role, m.joined_at
+FROM amuniva.households AS h
+JOIN amuniva.space_memberships AS actor ON actor.space_id = h.space_id AND actor.space_kind = 'HOUSEHOLD'
+JOIN amuniva.space_memberships AS m ON m.space_id = h.space_id AND m.space_kind = 'HOUSEHOLD'
+JOIN amuniva.users AS u ON u.id = m.user_id
+WHERE h.space_id = $1 AND actor.user_id = $2 AND actor.status = 'ACTIVE' AND m.status = 'ACTIVE'
+ORDER BY m.joined_at, m.id
+`
+
+type ListHouseholdMembersParams struct {
+	SpaceID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+type ListHouseholdMembersRow struct {
+	UserID      pgtype.UUID
+	DisplayName pgtype.Text
+	Role        string
+	JoinedAt    pgtype.Timestamptz
+}
+
+func (q *Queries) ListHouseholdMembers(ctx context.Context, arg ListHouseholdMembersParams) ([]ListHouseholdMembersRow, error) {
+	rows, err := q.db.Query(ctx, listHouseholdMembers, arg.SpaceID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHouseholdMembersRow
+	for rows.Next() {
+		var i ListHouseholdMembersRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.DisplayName,
+			&i.Role,
+			&i.JoinedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSpacesForUser = `-- name: ListSpacesForUser :many
 SELECT s.id, s.kind, s.currency_code, s.name, m.role
 FROM amuniva.space_memberships AS m
@@ -214,4 +371,64 @@ func (q *Queries) LockActivePersonalOwner(ctx context.Context, arg LockActivePer
 	var currency_code string
 	err := row.Scan(&currency_code)
 	return currency_code, err
+}
+
+const lockHousehold = `-- name: LockHousehold :one
+SELECT amuniva.lock_household($1::uuid)::uuid
+`
+
+func (q *Queries) LockHousehold(ctx context.Context, spaceID pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockHousehold, spaceID)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const removeHouseholdMember = `-- name: RemoveHouseholdMember :exec
+UPDATE amuniva.space_memberships SET status = 'REMOVED', left_at = now(), updated_at = now()
+WHERE space_id = $1 AND user_id = $2 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+`
+
+type RemoveHouseholdMemberParams struct {
+	SpaceID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+func (q *Queries) RemoveHouseholdMember(ctx context.Context, arg RemoveHouseholdMemberParams) error {
+	_, err := q.db.Exec(ctx, removeHouseholdMember, arg.SpaceID, arg.UserID)
+	return err
+}
+
+const renameHouseholdSpace = `-- name: RenameHouseholdSpace :execrows
+UPDATE amuniva.spaces SET name = $2, updated_at = now()
+WHERE id = $1 AND kind = 'HOUSEHOLD' AND name <> $2
+`
+
+type RenameHouseholdSpaceParams struct {
+	ID   pgtype.UUID
+	Name string
+}
+
+func (q *Queries) RenameHouseholdSpace(ctx context.Context, arg RenameHouseholdSpaceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renameHouseholdSpace, arg.ID, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateHouseholdMemberRole = `-- name: UpdateHouseholdMemberRole :exec
+UPDATE amuniva.space_memberships SET role = $3, updated_at = now()
+WHERE space_id = $1 AND user_id = $2 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+`
+
+type UpdateHouseholdMemberRoleParams struct {
+	SpaceID pgtype.UUID
+	UserID  pgtype.UUID
+	Role    string
+}
+
+func (q *Queries) UpdateHouseholdMemberRole(ctx context.Context, arg UpdateHouseholdMemberRoleParams) error {
+	_, err := q.db.Exec(ctx, updateHouseholdMemberRole, arg.SpaceID, arg.UserID, arg.Role)
+	return err
 }

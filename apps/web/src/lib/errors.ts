@@ -10,6 +10,12 @@ const errorMessages: Record<string, Message | undefined> = {
   AUTH_UNAVAILABLE: "unavailable",
 };
 
+const householdErrors: Record<string, Message | undefined> = {
+  HOUSEHOLD_LIMIT_REACHED: "householdLimit",
+  LAST_ADMIN: "householdLastAdmin",
+  HOUSEHOLD_SELF_REMOVAL: "householdSelfRemoval",
+};
+
 export function errorStatus(error: unknown): number | undefined {
   if (error instanceof ApiError || error instanceof ClientError)
     return error.status;
@@ -24,6 +30,10 @@ export function errorMessage(
   error: unknown,
   fallback: Message = "genericError",
 ): Message {
+  if (error instanceof ClientError) {
+    const message = householdErrors[error.code];
+    if (message) return message;
+  }
   if (error instanceof ApiError) {
     const code = error.envelope?.code;
     if (code && Object.hasOwn(errorMessages, code))

@@ -20,6 +20,10 @@ import (
 type Action string
 
 const (
+	ActionHouseholdCreated                                  Action = "HOUSEHOLD_CREATED"
+	ActionHouseholdRenamed                                  Action = "HOUSEHOLD_RENAMED"
+	ActionHouseholdMemberRoleChanged                        Action = "HOUSEHOLD_MEMBER_ROLE_CHANGED"
+	ActionHouseholdMemberRemoved                            Action = "HOUSEHOLD_MEMBER_REMOVED"
 	ActionGoalCreated                                       Action = "GOAL_CREATED"
 	ActionGoalUpdated                                       Action = "GOAL_UPDATED"
 	ActionGoalArchived                                      Action = "GOAL_ARCHIVED"
@@ -65,6 +69,8 @@ const (
 type ResourceType string
 
 const (
+	ResourceHousehold            ResourceType = "HOUSEHOLD"
+	ResourceHouseholdMember      ResourceType = "HOUSEHOLD_MEMBER"
 	ResourceGoal                 ResourceType = "GOAL"
 	ResourceGoalContribution     ResourceType = "GOAL_CONTRIBUTION"
 	ResourceObligation           ResourceType = "OBLIGATION"
@@ -98,6 +104,7 @@ type Querier interface {
 
 func (e Event) validate() error {
 	switch e.Action {
+	case ActionHouseholdCreated, ActionHouseholdRenamed, ActionHouseholdMemberRoleChanged, ActionHouseholdMemberRemoved:
 	case ActionGoalCreated, ActionGoalUpdated, ActionGoalArchived, ActionGoalReactivated, ActionGoalContributionVoided:
 	case ActionObligationCreated, ActionObligationUpdated, ActionObligationArchived,
 		ActionOccurrenceLinked, ActionOccurrenceUnlinked, ActionOccurrencePaid,
@@ -116,7 +123,7 @@ func (e Event) validate() error {
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}
 	switch e.ResourceType {
-	case ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
+	case ResourceHousehold, ResourceHouseholdMember, ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
 	default:
 		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
 	}
