@@ -7,7 +7,7 @@ import { usePrivacy } from "../../lib/privacy";
 import type { Goal } from "../../lib/queries/goals";
 import { FinanceDialog } from "../finance";
 import { parseAmountToMinor } from "../movement-form/amount";
-import { todayInTimeZone, todayLocal } from "../movement-form/date";
+import { todayInTimeZone } from "../movement-form/date";
 import { isCivilDate } from "../obligations/dates";
 import type { GoalCommand } from "./commands";
 
@@ -52,7 +52,7 @@ export function GoalDialog({
   const contribution = action.kind === "add";
   const confirmation = action.kind === "void" || action.kind === "archive";
   const currency = goal?.currency ?? "USD";
-  const today = todayLocal();
+  const today = todayInTimeZone(timeZone);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,7 +100,7 @@ export function GoalDialog({
       !contribution &&
       date &&
       date !== (savedTargetDate ?? "") &&
-      date < todayLocal()
+      date < todayInTimeZone(timeZone)
     ) {
       setLocalError("goalTargetDatePast");
       return;

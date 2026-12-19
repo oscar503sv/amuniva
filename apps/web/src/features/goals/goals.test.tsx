@@ -444,7 +444,7 @@ it("refreshes dashboard data after voiding a progress record", async () => {
 });
 
 it("rejects a past target date when creating a goal", async () => {
-  vi.setSystemTime(new Date(2026, 11, 19, 12, 0, 0));
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
   const writes: unknown[] = [];
   show({
     list: true,
@@ -472,7 +472,7 @@ it("rejects a past target date when creating a goal", async () => {
 });
 
 it("edits an expired goal without changing its target date", async () => {
-  vi.setSystemTime(new Date(2026, 11, 19, 12, 0, 0));
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
   const expired = { ...goal, targetDate: "2026-12-18" };
   const writes: unknown[] = [];
   show({
@@ -506,7 +506,7 @@ it("edits an expired goal without changing its target date", async () => {
 });
 
 it("maps a server target date validation error to the past-date message", async () => {
-  vi.setSystemTime(new Date(2026, 11, 19, 12, 0, 0));
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
   show({
     write: () => failure(400, "VALIDATION_FAILED", { fields: ["targetDate"] }),
   });
@@ -519,4 +519,32 @@ it("maps a server target date validation error to the past-date message", async 
   expect(
     await form.findByText("The target date can't be in the past."),
   ).toBeTruthy();
+});
+
+it("accepts the profile's current date when the browser local date differs", async () => {
+  vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
+  const writes: unknown[] = [];
+  show({
+    list: true,
+    write: async (request) => {
+      writes.push(await request.json());
+      return Response.json(goal, { status: 201 });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Create goal" }));
+  const form = within(screen.getByRole("dialog", { name: "Create goal" }));
+  const date = form.getByLabelText("Target date") as HTMLInputElement;
+  expect(date.getAttribute("min")).toBe("2026-12-19");
+  fireEvent.change(form.getByLabelText("Goal name"), {
+    target: { value: "Trip" },
+  });
+  fireEvent.change(form.getByLabelText("Target amount (USD)"), {
+    target: { value: "100.00" },
+  });
+  fireEvent.change(date, { target: { value: "2026-12-19" } });
+  fireEvent.click(form.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes).toEqual([
+    { name: "Trip", target: "100.00", targetDate: "2026-12-19" },
+  ]);
 });
