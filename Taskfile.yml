@@ -17,6 +17,11 @@ env:
   GOOSE_DBSTRING: "{{.DB_MIGRATE_URL}}"
 
 tasks:
+  coolify:validate:
+    desc: Valida el Compose de producción sin arrancar contenedores
+    cmds:
+      - bash infrastructure/scripts/test-coolify-compose.sh
+
   default:
     desc: Lista los comandos disponibles
     cmds:

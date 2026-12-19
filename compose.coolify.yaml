@@ -1,0 +1,217 @@
+# Compose asigna un proyecto distinto a cada recurso de Coolify.
+x-app: &app
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  depends_on:
+    postgres:
+      condition: service_healthy
+  networks:
+    - amuniva
+
+x-postgres: &postgres
+  restart: unless-stopped
+  command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+  environment:
+    POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+    POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+    POSTGRES_DB: amuniva
+    # scram-sha-256 también en socket local y loopback (sin `trust`).
+    POSTGRES_INITDB_ARGS: "--auth=scram-sha-256"
+  secrets:
+    - postgres_admin_password
+    - app_migrator_password
+    - app_runtime_password
+    - app_readonly_password
+    - app_worker_password
+  shm_size: 256mb
+  security_opt:
+    - no-new-privileges:true
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d amuniva"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 10s
+  networks:
+    - amuniva
+
+services:
+  api:
+    <<: *app
+    user: "65532:65532"
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    stop_grace_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      API_LISTEN_ADDR: "0.0.0.0:8080"
+      API_ALLOWED_ORIGIN: "${API_ALLOWED_ORIGIN:?indica el origen público HTTPS}"
+      API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
+      API_REGISTER_GLOBAL_LIMIT: "${API_REGISTER_GLOBAL_LIMIT:-100}"
+      API_PASSWORD_RESET_GLOBAL_LIMIT: "${API_PASSWORD_RESET_GLOBAL_LIMIT:-100}"
+      API_EMAIL_VERIFICATION_GLOBAL_LIMIT: "${API_EMAIL_VERIFICATION_GLOBAL_LIMIT:-100}"
+      API_MAX_BODY_BYTES: "${API_MAX_BODY_BYTES:-1048576}"
+      API_TRUSTED_PROXY_CIDRS: "${API_TRUSTED_PROXY_CIDRS:?indica los CIDR de proxy_api y Traefik}"
+      API_SHUTDOWN_TIMEOUT: 10s
+      DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
+      DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password
+    secrets:
+      - app_runtime_password
+    networks:
+      amuniva: {}
+      proxy_api:
+        aliases:
+          - api-coolify
+    healthcheck:
+      test: ["CMD", "/api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  # Caddy sirve la SPA y reenvía /api/* detrás de Traefik.
+  proxy:
+    build:
+      context: .
+      target: proxy
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 128
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      PROXY_MAX_BODY_BYTES: "${API_MAX_BODY_BYTES:-1048576}"
+      # Solo lo usa Caddyfile.prod: CIDR(s) de la red del recurso (Traefik), separados por espacio.
+      PROXY_TRUSTED_PROXY_CIDRS: "${PROXY_TRUSTED_PROXY_CIDRS:?indica los CIDR de la red del recurso}"
+    command: ["run", "--config", "/etc/caddy/Caddyfile.prod", "--adapter", "caddyfile"]
+    volumes:
+      - caddy_data:/data
+    tmpfs:
+      - /tmp:mode=1777
+      - /config:mode=1777
+    networks:
+      proxy_api: {}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  worker:
+    <<: *app
+    user: "${WORKER_UID:-65532}:${WORKER_GID:-65532}"
+    build:
+      context: .
+      target: worker
+    restart: unless-stopped
+    stop_grace_period: "${WORKER_STOP_GRACE_PERIOD:-40s}"
+    networks:
+      - amuniva
+      - egress
+    tmpfs:
+      - /tmp:mode=1777
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: "${APP_ENV:-production}"
+      WEB_BASE_URL: "${WEB_BASE_URL:?indica la URL pública HTTPS}"
+      EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
+      EMAIL_DRIVER: "${EMAIL_DRIVER:-resend}"
+      EMAIL_FROM: "${EMAIL_FROM:?indica el remitente verificado}"
+      SMTP_ADDR: "${SMTP_ADDR:-}"
+      RESEND_API_KEY_FILE: /run/secrets/resend_api_key
+      DB_WORKER_URL: "postgres://app_worker@postgres:5432/amuniva?sslmode=disable"
+      DB_WORKER_PASSWORD_FILE: /run/secrets/app_worker_password
+      WORKER_POLL_INTERVAL: "${WORKER_POLL_INTERVAL:-1s}"
+      WORKER_BATCH_SIZE: "${WORKER_BATCH_SIZE:-10}"
+      WORKER_CONCURRENCY: "${WORKER_CONCURRENCY:-4}"
+      WORKER_HANDLER_TIMEOUT: "${WORKER_HANDLER_TIMEOUT:-2m}"
+      WORKER_SHUTDOWN_TIMEOUT: "${WORKER_SHUTDOWN_TIMEOUT:-30s}"
+      WORKER_LAG_LOG_INTERVAL: "${WORKER_LAG_LOG_INTERVAL:-60s}"
+      WORKER_SESSION_PURGE_INTERVAL: "${WORKER_SESSION_PURGE_INTERVAL:-1h}"
+      WORKER_HEARTBEAT_FILE: "${WORKER_HEARTBEAT_FILE:-/tmp/worker-heartbeat}"
+      LEDGER_VERIFY_INTERVAL: "${LEDGER_VERIFY_INTERVAL:-24h}"
+      OBLIGATION_MATERIALIZE_INTERVAL: "${OBLIGATION_MATERIALIZE_INTERVAL:-1h}"
+      OBLIGATION_MATERIALIZE_BATCH_SIZE: "${OBLIGATION_MATERIALIZE_BATCH_SIZE:-50}"
+    secrets:
+      - app_worker_password
+      - resend_api_key
+      - email_token_key
+    healthcheck:
+      test: ["CMD", "/worker", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+  # Job de una sola ejecución. Su código de salida indica éxito o fallo.
+  migrate:
+    <<: *app
+    user: "65532:65532"
+    # Las comillas conservan la cadena "no" que Coolify compara al excluir el job.
+    restart: "no"
+    build:
+      context: .
+      target: migrate
+    environment:
+      DB_MIGRATE_URL: "postgres://app_migrator@postgres:5432/amuniva?sslmode=disable"
+      DB_MIGRATE_PASSWORD_FILE: /run/secrets/app_migrator_password
+    secrets:
+      - app_migrator_password
+
+  postgres:
+    <<: *postgres
+    build:
+      context: .
+      target: postgres
+    volumes:
+      # PG18+: el volumen se monta en /var/lib/postgresql (PGDATA = /var/lib/postgresql/19/docker).
+      - pgdata:/var/lib/postgresql
+
+# El directorio absoluto del host se aprovisiona fuera del checkout.
+secrets:
+  postgres_admin_password:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/postgres_admin_password"
+  app_migrator_password:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/app_migrator_password"
+  app_runtime_password:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/app_runtime_password"
+  app_readonly_password:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/app_readonly_password"
+  app_worker_password:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/app_worker_password"
+  resend_api_key:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/resend_api_key"
+  email_token_key:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/email_token_key"
+
+volumes:
+  caddy_data:
+  pgdata:
+
+networks:
+  amuniva:
+    internal: true
+  proxy_api:
+    internal: true
+    ipam:
+      config:
+        - subnet: "${PROXY_API_SUBNET:-172.30.111.0/24}"
+  egress:

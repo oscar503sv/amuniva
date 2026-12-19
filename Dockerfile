@@ -53,3 +53,8 @@ ENV HOME=/tmp
 EXPOSE 8080
 ENTRYPOINT ["caddy"]
 CMD ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+
+# AMUNI-148: Coolify no necesita conservar el checkout para iniciar PostgreSQL.
+FROM postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e AS postgres
+COPY infrastructure/docker/postgres/postgresql.conf /etc/postgresql/postgresql.conf
+COPY infrastructure/docker/postgres/init/ /docker-entrypoint-initdb.d/
