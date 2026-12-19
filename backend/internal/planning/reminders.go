@@ -1,7 +1,10 @@
 package planning
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,9 +16,19 @@ import (
 )
 
 const (
+	DefaultReminderPageSize int32 = 20
+	MaxReminderPageSize     int32 = 100
+
 	reminderHorizonDays = 30
-	reminderPageSize    = 50
 	maxReminderSnooze   = 7
+)
+
+const (
+	reminderCursorVersion      byte = 1
+	reminderCursorDateSize          = 10 // YYYY-MM-DD
+	reminderCursorPayloadSize       = 1 + 16 + reminderCursorDateSize + reminderCursorDateSize + 16
+	reminderCursorChecksumSize      = 16
+	reminderCursorSize              = reminderCursorPayloadSize + reminderCursorChecksumSize
 )
 
 type Reminder struct {
@@ -30,9 +43,9 @@ type Reminder struct {
 }
 
 type ReminderList struct {
-	Reminders []Reminder `json:"reminders"`
-	Count     int        `json:"count"`
-	Truncated bool       `json:"truncated"`
+	Reminders  []Reminder `json:"reminders"`
+	Count      int        `json:"count"`
+	NextCursor *string    `json:"nextCursor"`
 }
 
 // daysUntilDue compares civil dates stored as UTC midnights. Keeping the
@@ -43,7 +56,60 @@ func daysUntilDue(today, due time.Time) int {
 	return int(to.Sub(from) / (24 * time.Hour))
 }
 
-func (s *Obligations) ListReminders(ctx context.Context, space spaces.AuthorizedSpace) (ReminderList, error) {
+func encodeReminderCursor(spaceID pgtype.UUID, today, due time.Time, id pgtype.UUID) string {
+	var payload [reminderCursorPayloadSize]byte
+	payload[0] = reminderCursorVersion
+	copy(payload[1:17], spaceID.Bytes[:])
+	copy(payload[17:17+reminderCursorDateSize], today.Format(time.DateOnly))
+	copy(payload[27:27+reminderCursorDateSize], due.Format(time.DateOnly))
+	copy(payload[37:53], id.Bytes[:])
+	sum := sha256.Sum256(payload[:])
+	var encoded [reminderCursorSize]byte
+	copy(encoded[:], payload[:])
+	copy(encoded[reminderCursorPayloadSize:], sum[:reminderCursorChecksumSize])
+	return base64.RawURLEncoding.EncodeToString(encoded[:])
+}
+
+// decodeReminderCursor validates the opaque keyset cursor against the
+// authorized space and the current civil day. Changing day invalidates the
+// cursor so the client restarts from the first page.
+func decodeReminderCursor(value string, spaceID pgtype.UUID, today time.Time) (pgtype.Date, pgtype.UUID, bool) {
+	var due pgtype.Date
+	var id pgtype.UUID
+	if value == "" || len(value) > 128 {
+		return due, id, false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	if err != nil || len(raw) != reminderCursorSize || raw[0] != reminderCursorVersion {
+		return due, id, false
+	}
+	payload := raw[:reminderCursorPayloadSize]
+	sum := sha256.Sum256(payload)
+	if !bytes.Equal(raw[reminderCursorPayloadSize:], sum[:reminderCursorChecksumSize]) {
+		return due, id, false
+	}
+	if !bytes.Equal(payload[1:17], spaceID.Bytes[:]) {
+		return due, id, false
+	}
+	if string(payload[17:27]) != today.Format(time.DateOnly) {
+		return due, id, false
+	}
+	parsedDue, err := parseDate(string(payload[27:37]), "cursor")
+	if err != nil {
+		return due, id, false
+	}
+	copy(id.Bytes[:], payload[37:53])
+	if id.Bytes == [16]byte{} {
+		return due, id, false
+	}
+	id.Valid = true
+	return parsedDue, id, true
+}
+
+func (s *Obligations) ListReminders(ctx context.Context, space spaces.AuthorizedSpace, pageSize int32, cursor string) (ReminderList, error) {
+	if pageSize < 1 || pageSize > MaxReminderPageSize {
+		return ReminderList{}, ValidationError("pageSize")
+	}
 	result := ReminderList{Reminders: []Reminder{}}
 	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
 		q := repository.New(tx)
@@ -61,6 +127,15 @@ func (s *Obligations) ListReminders(ctx context.Context, space spaces.Authorized
 		today, err := s.today(ctx, tx, space)
 		if err != nil {
 			return err
+		}
+		var afterDue pgtype.Date
+		var afterID pgtype.UUID
+		if cursor != "" {
+			var valid bool
+			afterDue, afterID, valid = decodeReminderCursor(cursor, space.SpaceID(), today)
+			if !valid {
+				return ValidationError("cursor")
+			}
 		}
 		// Reminder lead time is at most 30 days; overdue occurrences are
 		// recovered within the same 366-day floor used by materialization.
@@ -80,10 +155,18 @@ func (s *Obligations) ListReminders(ctx context.Context, space spaces.Authorized
 			return nil
 		}
 		rows, err := q.ListReminders(ctx, repository.ListRemindersParams{
-			SpaceID: space.SpaceID(), Today: todayParam, PageSize: reminderPageSize,
+			SpaceID: space.SpaceID(), Today: todayParam,
+			AfterDue: afterDue, AfterID: afterID, PageSize: pageSize + 1,
 		})
 		if err != nil {
 			return err
+		}
+		limit := int(pageSize)
+		if len(rows) > limit {
+			last := rows[limit-1]
+			next := encodeReminderCursor(space.SpaceID(), today, last.DueDate.Time, last.OccurrenceID)
+			result.NextCursor = &next
+			rows = rows[:limit]
 		}
 		for _, row := range rows {
 			due := row.DueDate.Time
@@ -95,7 +178,6 @@ func (s *Obligations) ListReminders(ctx context.Context, space spaces.Authorized
 				Overdue: days < 0, DaysUntilDue: days,
 			})
 		}
-		result.Truncated = result.Count > len(result.Reminders)
 		return nil
 	})
 	return result, err

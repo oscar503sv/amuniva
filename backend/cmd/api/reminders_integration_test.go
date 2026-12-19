@@ -318,42 +318,159 @@ func (f obligationFixture) createReminderObligationFor(user budgetUser) string {
 	return decodeBudgetFixture[planning.Obligation](f.t, w).ID
 }
 
-func TestRemindersLimitCountAndOrder(t *testing.T) {
+func TestRemindersPaginationKeyset(t *testing.T) {
 	clock := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	base := newBudgetFixtureWithClock(t, func() time.Time { return clock })
 	f := obligationFixture{base, base.register()}
-	for i := range 3 {
-		f.createReminderObligation(fmt.Sprintf("overdue-%d", i), fmt.Sprintf("Overdue %d", i),
-			"2026-12-08", 8, 5, true, "2026-12-08", "2026-12-08")
+	created := 0
+	advanceIfNeeded := func() {
+		created++
+		if created%55 == 0 {
+			// Keep the fixed one-minute user mutation window from throttling
+			// the fixture while preserving the same civil day.
+			clock = clock.Add(61 * time.Second)
+		}
 	}
-	for i := range 57 {
+	for i := range 5 {
+		advanceIfNeeded()
+		f.createReminderObligation(fmt.Sprintf("overdue-%d", i), fmt.Sprintf("Overdue %d", i),
+			"2026-12-09", 9, 5, true, "2026-12-09", "2026-12-09")
+	}
+	for i := range 100 {
+		advanceIfNeeded()
 		f.createReminderObligation(fmt.Sprintf("upcoming-%d", i), fmt.Sprintf("Upcoming %d", i),
 			"2026-12-12", 12, 2, true, "2026-12-12", "2026-12-12")
 	}
-	list := f.reminderList()
-	if list.Count != 60 || len(list.Reminders) != 50 || !list.Truncated {
-		t.Fatalf("unexpected limit result: count=%d len=%d truncated=%v", list.Count, len(list.Reminders), list.Truncated)
+	var occurrences []planning.Occurrence
+	occCursor := ""
+	for {
+		path := occurrenceRange
+		if occCursor != "" {
+			path += "&cursor=" + occCursor
+		}
+		w := f.request("GET", path, "", "")
+		f.check(w, 200, "")
+		page := decodeBudgetFixture[planning.OccurrencePage](t, w)
+		occurrences = append(occurrences, page.Occurrences...)
+		if page.NextCursor == nil {
+			break
+		}
+		occCursor = *page.NextCursor
 	}
-	for i, item := range list.Reminders {
-		if i < 3 {
-			if !item.Overdue || item.DueDate != "2026-12-08" || item.DaysUntilDue != -2 {
-				t.Fatalf("overdue item %d out of order: %+v", i, item)
+	if len(occurrences) != 105 {
+		t.Fatalf("fixture occurrences = %d, want 105", len(occurrences))
+	}
+	expected := make(map[string]bool, len(occurrences))
+	for _, item := range occurrences {
+		expected[item.ID] = true
+	}
+	var all []planning.Reminder
+	cursor := ""
+	for pageIndex := 0; ; pageIndex++ {
+		path := "/reminders"
+		if cursor != "" {
+			path += "?cursor=" + cursor
+		}
+		w := f.request("GET", path, "", "")
+		f.check(w, 200, "")
+		page := decodeBudgetFixture[planning.ReminderList](t, w)
+		if page.Count != 105 {
+			t.Fatalf("page %d count = %d, want 105", pageIndex, page.Count)
+		}
+		if pageIndex == 0 && len(page.Reminders) != 20 {
+			t.Fatalf("default page size = %d, want 20", len(page.Reminders))
+		}
+		all = append(all, page.Reminders...)
+		if page.NextCursor == nil {
+			break
+		}
+		if pageIndex > 10 {
+			t.Fatal("pagination did not terminate")
+		}
+		cursor = *page.NextCursor
+	}
+	if len(all) != 105 {
+		t.Fatalf("walked reminders = %d, want 105", len(all))
+	}
+	seen := make(map[string]bool, len(all))
+	for i, item := range all {
+		if seen[item.OccurrenceID] || !expected[item.OccurrenceID] {
+			t.Fatalf("duplicate or foreign reminder occurrence: %+v", item)
+		}
+		seen[item.OccurrenceID] = true
+		if i == 0 {
+			continue
+		}
+		prev := all[i-1]
+		if prev.Overdue != item.Overdue {
+			if !prev.Overdue && item.Overdue {
+				t.Fatalf("overdue reminder after upcoming at %d: %+v", i, item)
 			}
 			continue
 		}
-		if item.Overdue || item.DueDate != "2026-12-12" || item.DaysUntilDue != 2 {
-			t.Fatalf("upcoming item %d out of order: %+v", i, item)
-		}
-		if i > 3 && list.Reminders[i-1].DueDate > item.DueDate {
-			t.Fatalf("due dates not sorted at %d: %+v", i, list.Reminders[i-1])
+		if prev.DueDate > item.DueDate || (prev.DueDate == item.DueDate && prev.OccurrenceID > item.OccurrenceID) {
+			t.Fatalf("reminder order broken at %d: %+v then %+v", i, prev, item)
 		}
 	}
-	seen := map[string]bool{}
-	for _, item := range list.Reminders {
-		if seen[item.OccurrenceID] {
-			t.Fatalf("duplicate reminder occurrence: %s", item.OccurrenceID)
+
+	// Custom page size and validation bounds.
+	w := f.request("GET", "/reminders?pageSize=100", "", "")
+	f.check(w, 200, "")
+	hundred := decodeBudgetFixture[planning.ReminderList](t, w)
+	if len(hundred.Reminders) != 100 || hundred.Count != 105 || hundred.NextCursor == nil {
+		t.Fatalf("pageSize=100 result = len=%d count=%d cursor=%v", len(hundred.Reminders), hundred.Count, hundred.NextCursor)
+	}
+	for _, query := range []string{"pageSize=0", "pageSize=101", "pageSize=-1", "pageSize=abc"} {
+		w := f.request("GET", "/reminders?"+query, "", "")
+		f.check(w, 400, "VALIDATION_FAILED")
+		if !strings.Contains(w.Body.String(), `"fields":["pageSize"]`) {
+			t.Fatalf("%s did not report pageSize: %s", query, w.Body)
 		}
-		seen[item.OccurrenceID] = true
+	}
+
+	// A valid cursor is opaque, bound to the space and bound to the civil day.
+	first := f.request("GET", "/reminders?pageSize=2", "", "")
+	f.check(first, 200, "")
+	firstPage := decodeBudgetFixture[planning.ReminderList](t, first)
+	if firstPage.NextCursor == nil {
+		t.Fatal("first small page has no cursor")
+	}
+	validCursor := *firstPage.NextCursor
+	malformed := f.request("GET", "/reminders?cursor=not-a-cursor", "", "")
+	f.check(malformed, 400, "VALIDATION_FAILED")
+	tamperedBytes := []byte(validCursor)
+	if tamperedBytes[0] == 'A' {
+		tamperedBytes[0] = 'B'
+	} else {
+		tamperedBytes[0] = 'A'
+	}
+	tampered := string(tamperedBytes)
+	for label, url := range map[string]string{
+		"malformed":   "/reminders?cursor=not-a-cursor",
+		"tampered":    "/reminders?cursor=" + tampered,
+		"other-space": "/reminders?cursor=" + validCursor,
+	} {
+		if label == "other-space" {
+			other := f.register()
+			w := f.send("GET", other.path()+"/reminders?cursor="+validCursor, other.token, "", "")
+			f.check(w, 400, "VALIDATION_FAILED")
+			if w.Body.String() != malformed.Body.String() || !strings.Contains(w.Body.String(), `"fields":["cursor"]`) {
+				t.Fatalf("other-space cursor leaked details: %s", w.Body)
+			}
+			continue
+		}
+		w := f.request("GET", url, "", "")
+		f.check(w, 400, "VALIDATION_FAILED")
+		if w.Body.String() != malformed.Body.String() || !strings.Contains(w.Body.String(), `"fields":["cursor"]`) {
+			t.Fatalf("%s cursor response differs from malformed cursor: %s", label, w.Body)
+		}
+	}
+	// The cursor's civil day is part of the keyset; a new day rejects it.
+	clock = clock.Add(24 * time.Hour)
+	oldDay := f.request("GET", "/reminders?cursor="+validCursor, "", "")
+	f.check(oldDay, 400, "VALIDATION_FAILED")
+	if oldDay.Body.String() != malformed.Body.String() || !strings.Contains(oldDay.Body.String(), `"fields":["cursor"]`) {
+		t.Fatalf("old-day cursor leaked details: %s", oldDay.Body)
 	}
 }
 

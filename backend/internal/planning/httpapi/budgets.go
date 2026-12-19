@@ -27,7 +27,7 @@ type handlers struct {
 
 func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
 	h := handlers{service: service, logger: logger}
-	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError)
+	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, nil)
 	item := path + "/{budgetId}"
 	allocation := item + "/allocations/{categoryId}"
 	mux.Handle("GET "+path, wrap(h.list, false))
@@ -40,7 +40,7 @@ func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp
 }
 
 func ownerHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string,
-	writeError func(http.ResponseWriter, *http.Request, error)) func(ownerHandler, bool) http.Handler {
+	writeError func(http.ResponseWriter, *http.Request, error), guard func(http.Handler) http.Handler) func(ownerHandler, bool) http.Handler {
 	return func(fn ownerHandler, write bool) http.Handler {
 		var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
@@ -57,7 +57,11 @@ func ownerHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.Sessi
 		if write {
 			handler = httpx.RequireSameOrigin(origin, handler)
 		}
-		return identityhttp.RequireSession(sessions, logger, spaceshttp.RequireSpace(authorizer, logger)(handler))
+		handler = spaceshttp.RequireSpace(authorizer, logger)(handler)
+		if guard != nil && write {
+			handler = guard(handler)
+		}
+		return identityhttp.RequireSession(sessions, logger, handler)
 	}
 }
 

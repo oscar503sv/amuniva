@@ -17,6 +17,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/ratelimit"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/transactions"
@@ -32,9 +33,19 @@ type movementService interface {
 
 const movementsPath = "/api/v1/spaces/{spaceId}/transactions"
 
-func RegisterMovements(mux httpx.Router, service movementService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
+const (
+	movementMetadataLimit = 60
+	movementRateWindow    = time.Minute
+	userRateLimitCapacity = 4096
+)
+
+func RegisterMovements(mux httpx.Router, service movementService, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, now func() time.Time) {
 	handlers := movementHandlers{service: service, logger: logger}
-	wrap := func(fn func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace), write bool) http.Handler {
+	metadataLimiter := ratelimit.New[identityhttp.UserRateLimitKey](movementMetadataLimit, movementRateWindow, userRateLimitCapacity, now)
+	metadataGuard := func(next http.Handler) http.Handler {
+		return identityhttp.RequireUserRateLimit(metadataLimiter, "transactions.metadata", logger, next)
+	}
+	wrap := func(fn func(http.ResponseWriter, *http.Request, spaces.AuthorizedSpace), write bool, guard func(http.Handler) http.Handler) http.Handler {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
 			if !ok || !space.IsPersonalOwner() {
@@ -49,13 +60,17 @@ func RegisterMovements(mux httpx.Router, service movementService, authorizer spa
 		if write {
 			guarded = httpx.RequireSameOrigin(origin, handler)
 		}
-		return identityhttp.RequireSession(sessions, logger, spaceshttp.RequireSpace(authorizer, logger)(guarded))
+		guarded = spaceshttp.RequireSpace(authorizer, logger)(guarded)
+		if guard != nil && write {
+			guarded = guard(guarded)
+		}
+		return identityhttp.RequireSession(sessions, logger, guarded)
 	}
-	mux.Handle("GET "+movementsPath, wrap(handlers.list, false))
-	mux.Handle("GET "+movementsPath+"/{transactionId}", wrap(handlers.get, false))
-	mux.Handle("PATCH "+movementsPath+"/{transactionId}", wrap(handlers.patch, true))
-	mux.Handle("POST "+movementsPath, wrap(handlers.create, true))
-	mux.Handle("POST "+movementsPath+"/{transactionId}/reversal", wrap(handlers.reverse, true))
+	mux.Handle("GET "+movementsPath, wrap(handlers.list, false, nil))
+	mux.Handle("GET "+movementsPath+"/{transactionId}", wrap(handlers.get, false, nil))
+	mux.Handle("PATCH "+movementsPath+"/{transactionId}", wrap(handlers.patch, true, metadataGuard))
+	mux.Handle("POST "+movementsPath, wrap(handlers.create, true, nil))
+	mux.Handle("POST "+movementsPath+"/{transactionId}/reversal", wrap(handlers.reverse, true, nil))
 }
 
 type movementHandlers struct {

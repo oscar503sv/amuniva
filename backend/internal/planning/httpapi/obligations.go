@@ -7,12 +7,15 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	identityhttp "github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/ratelimit"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
@@ -23,32 +26,49 @@ const obligationsPath = "/api/v1/spaces/{spaceId}/obligations"
 const occurrencesPath = "/api/v1/spaces/{spaceId}/obligation-occurrences"
 const remindersPath = "/api/v1/spaces/{spaceId}/reminders"
 
+const (
+	obligationMutationLimit = 60
+	reminderMutationLimit   = 30
+	userMutationWindow      = time.Minute
+	userRateLimitCapacity   = 4096
+)
+
 type obligationHandlers struct {
 	service *planning.Obligations
 	logger  *slog.Logger
 }
 
-func RegisterObligations(mux httpx.Router, service *planning.Obligations, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string) {
+func RegisterObligations(mux httpx.Router, service *planning.Obligations, authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, now func() time.Time) {
 	h := obligationHandlers{service: service, logger: logger}
-	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError)
+	obligationLimiter := ratelimit.New[identityhttp.UserRateLimitKey](obligationMutationLimit, userMutationWindow, userRateLimitCapacity, now)
+	obligationGuard := func(next http.Handler) http.Handler {
+		return identityhttp.RequireUserRateLimit(obligationLimiter, "obligations.mutations", logger, next)
+	}
+	reminderLimiter := ratelimit.New[identityhttp.UserRateLimitKey](reminderMutationLimit, userMutationWindow, userRateLimitCapacity, now)
+	reminderGuard := func(next http.Handler) http.Handler {
+		return identityhttp.RequireUserRateLimit(reminderLimiter, "reminders.mutations", logger, next)
+	}
+	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, nil)
+	wrapWrite := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, obligationGuard)
+	wrapReminder := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, reminderGuard)
 	item := obligationsPath + "/{obligationId}"
 	occurrence := occurrencesPath + "/{occurrenceId}"
 	reminder := remindersPath + "/{occurrenceId}"
 	mux.Handle("GET "+obligationsPath, wrap(h.list, false))
-	mux.Handle("POST "+obligationsPath, wrap(h.create, true))
+	mux.Handle("POST "+obligationsPath, wrapWrite(h.create, true))
 	mux.Handle("GET "+item, wrap(h.get, false))
-	mux.Handle("PATCH "+item, wrap(h.patch, true))
-	mux.Handle("DELETE "+item, wrap(h.archive, true))
+	mux.Handle("PATCH "+item, wrapWrite(h.patch, true))
+	mux.Handle("DELETE "+item, wrapWrite(h.archive, true))
 	mux.Handle("GET "+occurrencesPath, wrap(h.listOccurrences, false))
-	mux.Handle("POST "+occurrence+"/link", wrap(h.link, true))
-	mux.Handle("DELETE "+occurrence+"/link", wrap(occurrenceTransition(service.Unlink), true))
-	mux.Handle("POST "+occurrence+"/pay", wrap(h.pay, true))
-	mux.Handle("POST "+occurrence+"/skip", wrap(occurrenceTransition(service.Skip), true))
-	mux.Handle("DELETE "+occurrence+"/skip", wrap(occurrenceTransition(service.Unskip), true))
-	mux.Handle("PATCH "+occurrence, wrap(h.adjustEstimate, true))
+	mux.Handle("POST "+occurrence+"/link", wrapWrite(h.link, true))
+	mux.Handle("DELETE "+occurrence+"/link", wrapWrite(occurrenceTransition(service.Unlink), true))
+	mux.Handle("POST "+occurrence+"/pay", wrapWrite(h.pay, true))
+	mux.Handle("POST "+occurrence+"/skip", wrapWrite(occurrenceTransition(service.Skip), true))
+	mux.Handle("DELETE "+occurrence+"/skip", wrapWrite(occurrenceTransition(service.Unskip), true))
+	mux.Handle("PATCH "+occurrence, wrapWrite(h.adjustEstimate, true))
 	mux.Handle("GET "+remindersPath, wrap(h.listReminders, false))
-	mux.Handle("POST "+reminder+"/dismiss", wrap(h.dismissReminder, true))
-	mux.Handle("POST "+reminder+"/snooze", wrap(h.snoozeReminder, true))
+	mux.Handle("POST "+reminder+"/dismiss", wrapReminder(h.dismissReminder, true))
+	mux.Handle("POST "+reminder+"/snooze", wrapReminder(h.snoozeReminder, true))
 }
 
 func readQuery(raw string, allowed ...string) (url.Values, error) {
@@ -172,12 +192,21 @@ func (h obligationHandlers) adjustEstimate(w http.ResponseWriter, r *http.Reques
 }
 
 func (h obligationHandlers) listReminders(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
-	if _, err := readQuery(r.URL.RawQuery); err != nil {
+	query, err := readQuery(r.URL.RawQuery, "cursor", "pageSize")
+	if err != nil {
 		return err
 	}
-	reminders, err := h.service.ListReminders(r.Context(), space)
+	pageSize := planning.DefaultReminderPageSize
+	if raw, ok := query["pageSize"]; ok {
+		value, err := strconv.ParseUint(raw[0], 10, 16)
+		if err != nil || value < 1 || value > uint64(planning.MaxReminderPageSize) {
+			return planning.ValidationError("pageSize")
+		}
+		pageSize = int32(value)
+	}
+	page, err := h.service.ListReminders(r.Context(), space, pageSize, query.Get("cursor"))
 	if err == nil {
-		writeJSON(w, http.StatusOK, reminders)
+		writeJSON(w, http.StatusOK, page)
 	}
 	return err
 }
