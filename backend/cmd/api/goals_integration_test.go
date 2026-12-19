@@ -1,0 +1,235 @@
+//go:build integration
+
+package main
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/oscar503sv/amuniva/backend/internal/planning"
+)
+
+func createTestGoal(t *testing.T, f budgetFixture, user budgetUser, key, body string) (planning.Goal, string) {
+	t.Helper()
+	w := f.send("POST", user.path()+"/goals", user.token, key, body)
+	f.check(w, 201, "")
+	goal := decodeBudgetFixture[planning.Goal](t, w)
+	path := user.path() + "/goals/" + goal.ID
+	if !planning.ParseID(goal.ID).Valid || goal.ID[14] != '7' || w.Header().Get("Location") != path {
+		t.Fatalf("unexpected goal identifier or location: %s", w.Header().Get("Location"))
+	}
+	return goal, path
+}
+
+func goalContributionBody(kind, amount string) string {
+	return fmt.Sprintf(`{"kind":%q,"amount":%q,"contributionDate":"2026-12-01","note":"Private contribution"}`, kind, amount)
+}
+
+func TestGoalRoutesAndProgress(t *testing.T) {
+	f := newBudgetFixture(t)
+	a, b := f.register(), f.register()
+	const createBody = `{"name":"  Private goal  ","target":"3","targetDate":"2027-02-01","note":"Private goal note"}`
+	goal, path := createTestGoal(t, f, a, "create", createBody)
+	if goal.Name != "Private goal" || goal.Target != "3.00" || goal.Progress != "0.00" || goal.Percentage != "0.00" ||
+		goal.Achieved || goal.TargetDate == nil || *goal.TargetDate != "2027-02-01" || goal.Status != "ACTIVE" {
+		t.Fatalf("unexpected goal: %+v", goal)
+	}
+	replay, _ := createTestGoal(t, f, a, "create", createBody)
+	if replay.ID != goal.ID {
+		t.Fatal("goal replay created a different ID")
+	}
+	f.check(f.send("POST", a.path()+"/goals", a.token, "create", `{"name":"Different","target":"3"}`), 409, "IDEMPOTENCY_KEY_REUSED")
+	f.check(f.send("PATCH", path, a.token, "", `{"name":"Private goal"}`), 200, "")
+	for _, body := range []string{
+		`{"name":"","target":"1"}`, `{"name":"  ","target":"1"}`,
+		`{"name":"bad\tname","target":"1"}`,
+		fmt.Sprintf(`{"name":%q,"target":"1"}`, strings.Repeat("á", 61)),
+		`{"name":"test","target":"0"}`, `{"name":"test","target":"-1"}`, `{"name":"test","target":"1000000000000.01"}`,
+		`{"name":"test","target":"1.001"}`, `{"name":"test","target":1}`, `{"name":"test","target":"1."}`,
+		`{"name":"test","target":"1","targetDate":"2026-02-29"}`, `{"name":"test","target":"1","targetDate":"1899-12-31"}`,
+		`{"name":"test","target":"1","targetDate":"2026-1-01"}`, `{"name":"test","target":"1","other":true}`,
+		`{"name":"test","target":"1","target":"2"}`,
+	} {
+		f.check(f.send("POST", a.path()+"/goals", a.token, "invalid", body), 400, "VALIDATION_FAILED")
+	}
+	for _, body := range []string{`{}`, `{"name":null}`, `{"target":"0"}`, `{"status":"ACHIEVED"}`, `{"note":"a","note":"b"}`} {
+		f.check(f.send("PATCH", path, a.token, "", body), 400, "VALIDATION_FAILED")
+	}
+	f.check(f.send("POST", a.path()+"/goals", a.token, "", createBody), 400, "VALIDATION_FAILED")
+	history := path + "/contributions"
+	f.check(f.send("POST", history, a.token, "", goalContributionBody("CONTRIBUTION", "1")), 400, "VALIDATION_FAILED")
+	f.check(f.send("POST", history, a.token, "invalid", `{"kind":"CONTRIBUTION","amount":"1","contributionDate":"2026-02-30"}`), 400, "VALIDATION_FAILED")
+	add := func(key, kind, amount string) planning.GoalContribution {
+		t.Helper()
+		w := f.send("POST", history, a.token, key, goalContributionBody(kind, amount))
+		f.check(w, 201, "")
+		contribution := decodeBudgetFixture[planning.GoalContribution](t, w)
+		if !planning.ParseID(contribution.ID).Valid || contribution.ID[14] != '7' {
+			t.Fatal("invalid contribution ID")
+		}
+		return contribution
+	}
+	checkProgress := func(amount, percentage string, achieved bool) {
+		t.Helper()
+		w := f.send("GET", path, a.token, "", "")
+		f.check(w, 200, "")
+		got := decodeBudgetFixture[planning.Goal](t, w)
+		if got.Progress != amount || got.Percentage != percentage || got.Achieved != achieved {
+			t.Fatalf("progress: got %+v, want %s / %s / %t", got, amount, percentage, achieved)
+		}
+	}
+	first := add("first", "CONTRIBUTION", "1")
+	if again := add("first", "CONTRIBUTION", "1.00"); first.ID != again.ID {
+		t.Fatal("contribution replay created another record")
+	}
+	f.check(f.send("POST", history, a.token, "first", goalContributionBody("CONTRIBUTION", "2")), 409, "IDEMPOTENCY_KEY_REUSED")
+	checkProgress("1.00", "33.33", false)
+	f.check(f.send("POST", history, a.token, "excess", goalContributionBody("WITHDRAWAL", "1.01")), 422, "GOAL_PROGRESS_NEGATIVE")
+	withdrawal := add("withdrawal", "WITHDRAWAL", "0.90")
+	firstVoid := history + "/" + first.ID + "/void"
+	f.check(f.send("POST", firstVoid, a.token, "", "{}"), 422, "GOAL_PROGRESS_NEGATIVE")
+	withdrawalVoid := history + "/" + withdrawal.ID + "/void"
+	f.check(f.send("POST", withdrawalVoid, a.token, "", "{}"), 204, "")
+	f.check(f.send("POST", withdrawalVoid, a.token, "", ""), 204, "")
+	checkProgress("1.00", "33.33", false)
+	add("second", "CONTRIBUTION", "1")
+	checkProgress("2.00", "66.67", false)
+	add("third", "CONTRIBUTION", "2")
+	checkProgress("4.00", "100.00", true)
+	w := f.send("PATCH", path, a.token, "", `{"name":"Renamed","target":"4.50","targetDate":null,"note":null}`)
+	f.check(w, 200, "")
+	updated := decodeBudgetFixture[planning.Goal](t, w)
+	if updated.Name != "Renamed" || updated.TargetDate != nil || updated.Note != nil {
+		t.Fatalf("patch: %+v", updated)
+	}
+	checkProgress("4.00", "88.89", false)
+	f.check(f.send("PATCH", path, a.token, "", `{"target":"4.00"}`), 200, "")
+	checkProgress("4.00", "100.00", true)
+
+	w = f.send("GET", history+"?pageSize=2", a.token, "", "")
+	f.check(w, 200, "")
+	page := decodeBudgetFixture[planning.GoalContributionPage](t, w)
+	if len(page.Contributions) != 2 || page.NextCursor == nil {
+		t.Fatalf("first page: %+v", page)
+	}
+	w = f.send("GET", history+"?pageSize=2&cursor="+*page.NextCursor, a.token, "", "")
+	f.check(w, 200, "")
+	rest := decodeBudgetFixture[planning.GoalContributionPage](t, w)
+	if len(rest.Contributions) != 2 || rest.NextCursor != nil || rest.Contributions[0].ID != withdrawal.ID || rest.Contributions[0].VoidedAt == nil ||
+		rest.Contributions[1].ID != first.ID {
+		t.Fatalf("second page: %+v", rest)
+	}
+
+	f.check(f.send("PATCH", path, a.token, "", `{"status":"ARCHIVED"}`), 200, "")
+	checkProgress("4.00", "100.00", true)
+	f.check(f.send("POST", history, a.token, "archived", goalContributionBody("CONTRIBUTION", "1")), 409, "GOAL_STATE_CONFLICT")
+	f.check(f.send("POST", firstVoid, a.token, "", ""), 409, "GOAL_STATE_CONFLICT")
+	f.check(f.send("POST", history+"/"+goal.ID+"/void", a.token, "", ""), 404, "NOT_FOUND")
+	for _, filter := range []struct {
+		query string
+		want  int
+	}{{"", 0}, {"?status=ARCHIVED", 1}} {
+		w = f.send("GET", a.path()+"/goals"+filter.query, a.token, "", "")
+		f.check(w, 200, "")
+		if got := decodeBudgetFixture[struct{ Goals []planning.Goal }](t, w); len(got.Goals) != filter.want {
+			t.Fatalf("list %q: got %d", filter.query, len(got.Goals))
+		}
+	}
+	f.check(f.send("GET", a.path()+"/goals?status=ACTIVE&status=ARCHIVED", a.token, "", ""), 400, "VALIDATION_FAILED")
+	f.check(f.send("PATCH", path, a.token, "", `{"status":"ACTIVE"}`), 200, "")
+	f.check(f.send("POST", firstVoid, a.token, "", ""), 204, "")
+	checkProgress("3.00", "75.00", false)
+
+	for _, operation := range []struct{ method, path, body string }{
+		{"GET", "/goals", ""}, {"POST", "/goals", createBody},
+		{"GET", "/goals/" + goal.ID, ""}, {"PATCH", "/goals/" + goal.ID, `{"name":"Forbidden"}`},
+		{"GET", "/goals/" + goal.ID + "/contributions", ""},
+		{"POST", "/goals/" + goal.ID + "/contributions", goalContributionBody("CONTRIBUTION", "1")},
+		{"POST", "/goals/" + goal.ID + "/contributions/" + first.ID + "/void", ""},
+	} {
+		f.check(f.send(operation.method, a.path()+operation.path, b.token, "cross", operation.body), 404, "NOT_FOUND")
+		if operation.path != "/goals" {
+			f.check(f.send(operation.method, b.path()+operation.path, b.token, "cross", operation.body), 404, "NOT_FOUND")
+		}
+	}
+	_, otherPath := createTestGoal(t, f, a, "other", `{"name":"Other","target":"1"}`)
+	f.check(f.send("POST", otherPath+"/contributions/"+first.ID+"/void", a.token, "", ""), 404, "NOT_FOUND")
+	f.check(f.send("GET", otherPath+"/contributions?cursor="+*page.NextCursor, a.token, "", ""), 400, "VALIDATION_FAILED")
+
+	rows, err := f.owner.Query(t.Context(), `
+		SELECT action, to_jsonb(e)::text FROM amuniva.audit_events e
+		WHERE resource_id::text = ANY($1) AND space_id = $2 ORDER BY id`,
+		[]string{goal.ID, first.ID, withdrawal.ID}, a.space)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	for rows.Next() {
+		var action, payload string
+		if err := rows.Scan(&action, &payload); err != nil {
+			t.Fatal(err)
+		}
+		counts[action]++
+		for _, private := range []string{"Private", "Renamed", "target_minor", "amount_minor", "note"} {
+			if strings.Contains(payload, private) {
+				t.Fatalf("audit leaked %q", private)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for action, count := range map[string]int{
+		"GOAL_CREATED": 1, "GOAL_UPDATED": 2, "GOAL_ARCHIVED": 1, "GOAL_REACTIVATED": 1, "GOAL_CONTRIBUTION_VOIDED": 2,
+	} {
+		if counts[action] != count {
+			t.Fatalf("audit counts: %v", counts)
+		}
+	}
+
+	for _, statement := range []string{
+		"UPDATE amuniva.goal_contributions SET amount_minor = 1 WHERE false",
+		"DELETE FROM amuniva.goal_contributions WHERE false",
+	} {
+		if _, err := f.runtime.Exec(t.Context(), statement); err == nil {
+			t.Fatal("runtime mutated an append-only field")
+		}
+	}
+	if _, err := f.runtime.Exec(t.Context(), `
+		UPDATE amuniva.goal_contributions SET voided_at = now() WHERE public_id = $1`, first.ID); err == nil {
+		t.Fatal("runtime voided a contribution twice")
+	}
+}
+
+func TestGoalConcurrentWithdrawals(t *testing.T) {
+	f := newBudgetFixture(t)
+	users := [2]budgetUser{f.register(), f.register()}
+	for i := range 20 {
+		user := users[i%len(users)]
+		_, path := createTestGoal(t, f, user, fmt.Sprintf("goal-%d", i), `{"name":"Concurrent","target":"1"}`)
+		history := path + "/contributions"
+		f.check(f.send("POST", history, user.token, fmt.Sprintf("seed-%d", i), goalContributionBody("CONTRIBUTION", "1")), 201, "")
+		var responses [2]*httptest.ResponseRecorder
+		var wg sync.WaitGroup
+		for j := range responses {
+			wg.Go(func() {
+				responses[j] = f.send("POST", history, user.token, fmt.Sprintf("withdraw-%d-%d", i, j), goalContributionBody("WITHDRAWAL", "0.60"))
+			})
+		}
+		wg.Wait()
+		if responses[0].Code == 422 {
+			responses[0], responses[1] = responses[1], responses[0]
+		}
+		f.check(responses[0], 201, "")
+		f.check(responses[1], 422, "GOAL_PROGRESS_NEGATIVE")
+		w := f.send("GET", path, user.token, "", "")
+		f.check(w, 200, "")
+		if goal := decodeBudgetFixture[planning.Goal](t, w); goal.Progress != "0.40" || goal.Percentage != "40.00" {
+			t.Fatalf("iteration %d: %+v", i, goal)
+		}
+	}
+}

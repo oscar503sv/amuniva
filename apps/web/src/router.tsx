@@ -1,3 +1,4 @@
+import { GoalsPage } from "./features/goals/goals-page";
 import { PrivacyProvider } from "./lib/privacy";
 import { ApiError as ClientError } from "@amuniva/api-client";
 import { AccountPage, AccountsPage } from "./features/accounts/accounts";
@@ -255,6 +256,25 @@ const budgets = createRoute({
   },
 });
 
+const goals = createRoute({
+  getParentRoute: () => app,
+  path: "goals",
+  component: function GoalsRoute() {
+    const { timeZone } = useCurrentProfile();
+    return <GoalsPage timeZone={timeZone} />;
+  },
+});
+
+const goalDetail = createRoute({
+  getParentRoute: () => app,
+  path: "goals/$goalId",
+  component: function GoalDetailRoute() {
+    const { timeZone } = useCurrentProfile();
+    const { goalId } = goalDetail.useParams();
+    return <GoalsPage goalId={goalId} timeZone={timeZone} />;
+  },
+});
+
 const payments = createRoute({
   getParentRoute: () => app,
   path: "payments",
@@ -345,15 +365,18 @@ function RouteTitle() {
       "/app/accounts": "accounts",
       "/app/activity": "activity",
       "/app/budgets": "budgets",
+      "/app/goals": "goals",
       "/app/payments": "payments",
       "/app/movements/new": "movementTitle",
       "/app/settings/profile": "profileSettings",
     };
     const title = pathname.startsWith("/app/accounts/")
       ? "accounts"
-      : Object.hasOwn(titles, pathname)
-        ? titles[pathname]
-        : undefined;
+      : pathname.startsWith("/app/goals/")
+        ? "goals"
+        : Object.hasOwn(titles, pathname)
+          ? titles[pathname]
+          : undefined;
     document.title = title ? `${t[title]} · ${t.brand}` : t.brand;
   }, [locale, pathname, t]);
   return null;
@@ -666,6 +689,8 @@ const routeTree = root.addChildren([
     account,
     activity,
     budgets,
+    goals,
+    goalDetail,
     payments,
     movementNew,
     profileSettings,

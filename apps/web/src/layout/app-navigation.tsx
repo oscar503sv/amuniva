@@ -73,6 +73,7 @@ function NavItem({
     | "/app/activity"
     | "/app/accounts"
     | "/app/budgets"
+    | "/app/goals"
     | "/app/payments"
     | "/app/settings/profile";
   label: string;
@@ -240,6 +241,12 @@ export function AppNavigation({
               to="/app/budgets"
               label={t.budgets}
               icon="budget"
+              onClick={closeDrawer}
+            />
+            <NavItem
+              to="/app/goals"
+              label={t.goals}
+              icon="check"
               onClick={closeDrawer}
             />
             <NavItem

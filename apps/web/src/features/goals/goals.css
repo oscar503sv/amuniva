@@ -1,0 +1,62 @@
+.goals-page,
+.goal-card,
+.goal-progress {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.goal-card > :is(h2, h3, p),
+.goals-page > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.goal-actions,
+.goal-progress-label,
+.goal-history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.goal-progress-label {
+  justify-content: space-between;
+}
+
+.goal-grid,
+.goal-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.goal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+
+.goal-history li {
+  justify-content: space-between;
+  padding-block: 0.625rem;
+  border-block-start: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.goal-history p {
+  margin-block: 0.25rem 0;
+}
+
+.goal-progress progress {
+  width: 100%;
+  accent-color: var(--color-green);
+}
+
+.goal-achieved {
+  justify-self: start;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-weight: 600;
+}

@@ -45,6 +45,8 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `receivable_details` | financial_account_id | 1:1 con `financial_accounts`, FK compuestas por `(id, kind)` y `(id, space_id)`; `account_kind = RECEIVABLE`; `debtor` 1–120 y `original_minor` 1..10^14 obligatorios; `expected_date` 1900–9999 y `note` ≤500 opcionales; columnas clave inmutables |
 | `receivable_collection_details` | transaction_id | append-only e inmutable; FK `(transaction_id, space_id) → financial_transactions(id, space_id)` y `(category_id, space_id, category_kind) → transaction_categories(id, space_id, kind)` con `category_kind = 'INCOME'`; `principal_minor` e `interest_minor` no negativos con suma 1..10^14; `app_runtime` solo tiene SELECT |
 | `card_installment_plans` | transaction_id | 1:1 inmutable con una compra `EXPENSE` de cuenta `CREDIT_CARD` del mismo espacio (trigger); `installment_count` 2..60, `installment_minor` 1..10^14, `first_installment_date` civil, `annual_rate_e4` opcional 0..9 999 999; `app_runtime` solo tiene SELECT y escribe la fachada `create_card_installment_plan` |
+| `goals` | bigint | UUIDv7 público; FK al espacio PERSONAL en USD; objetivo 1..10^14; estado ACTIVE/ARCHIVED y fecha de archivo coherentes. |
+| `goal_contributions` | bigint | UUIDv7 público; FK `(goal_id, space_id)`; aporte o retiro de 1..10^14; historial inmutable con una única anulación por actor. |
 | `transaction_categories` | bigint | `public_id`; `UNIQUE(id,space_id)`; único `(space_id, kind, lower(name))`; parent del mismo espacio y mismo `kind`; dimensión de clasificación, no cuenta contable (ADR-023) |
 | `journal_entries` | bigint | `public_id` UUIDv7 único; FK `(space_id, space_kind, currency_code)` para espacios personales y reversión única del mismo espacio y moneda |
 | `journal_postings` | bigint | FK entrada/ledger mismo espacio y moneda, lado de movimiento válido, importe con tope |
@@ -392,3 +394,9 @@ Las dos funciones de ADR-045 son `SECURITY DEFINER` con `search_path` fijo y `EX
 ## Migración 00034 — Límite de recuperación por cuenta (AMUNI-147)
 
 El 2026-12-19 se añade un índice parcial del outbox por cuenta y fecha para consultar las solicitudes de recuperación de la última hora. La consulta reutiliza los permisos de lectura por columna de la migración 00020. El Down elimina únicamente el índice y conserva los eventos.
+
+## Migración 00035 — Metas financieras y progreso declarado (AMU-042/043)
+
+- `amuniva.goals` usa identidad BIGINT y UUIDv7 público. Una FK compuesta restringe espacio, tipo PERSONAL y moneda USD. Conserva nombre, objetivo en unidades menores, fecha y nota opcionales, estado y marcas de tiempo.
+- `amuniva.goal_contributions` usa identidad BIGINT y UUIDv7 público. Una FK compuesta vincula meta y espacio. Guarda aportes y retiros positivos con fecha civil y nota opcional. Un índice por meta, espacio, fecha y UUID permite paginar el historial. `app_runtime` solo puede actualizar las columnas de anulación. Un trigger permite una única anulación. El progreso y el estado logrado se derivan al leer.
+- El Down exige tablas vacías y restaura las restricciones previas de auditoría. Si quedan eventos de metas, PostgreSQL rechaza el Down en la misma transacción. En un despliegue se revierte el código conservando el esquema. Los cambios de esquema posteriores se hacen hacia adelante. La recuperación de datos requiere un respaldo verificado en una instancia aislada.

@@ -407,3 +407,21 @@ Las rutas cuelgan de `/api/v1/spaces/{spaceId}`. Requieren sesión y titularidad
 | `POST /reminders/{occurrenceId}/snooze` | 204 con `{"days":1..7}`. Pospone hasta hoy más días en la zona del perfil; la fecha objetivo no puede superar `dueDate` (400 `VALIDATION_FAILED` en `days`). Repetir con los mismos días deja el mismo estado. Posponer un descartado no lo revive. Solo acepta una ocurrencia pendiente de obligación activa con recordatorio habilitado y preferencia global activa; si no, 404 `NOT_FOUND` antes de validar los días. Límite: 30 solicitudes por minuto por usuario (429 `RATE_LIMITED` con `Retry-After`). |
 
 Un vencimiento produce como máximo un recordatorio. La lectura materializa perezosamente los vencimientos activos (piso de 366 días, horizonte de 30 días) y no escribe en el libro mayor. Pagar u omitir el vencimiento lo saca de la lista; deshacer la omisión lo devuelve si sigue en ventana. Editar la regla que regenera el vencimiento elimina el estado de recordatorio anterior. Descartar y posponer sobre una ocurrencia que no cumple las condiciones de elegibilidad devuelven 404 `NOT_FOUND` sin auditoría. Una reversión que reabre el vencimiento limpia el descarte y el posponer, por lo que el recordatorio vuelve a aparecer.
+
+## Metas financieras (AMU-042/043)
+
+Las rutas cuelgan de `/api/v1/spaces/{spaceId}/goals` y requieren sesión y titularidad activa del espacio PERSONAL. Espacios, metas y aportes inexistentes o ajenos devuelven 404 uniforme. Las escrituras exigen mismo origen y usan el grupo `general` (60 por minuto por usuario). Los campos JSON desconocidos o duplicados devuelven 400 `VALIDATION_FAILED`.
+
+| Método y ruta relativa | Resultado |
+| --- | --- |
+| `GET /` | Lista `goals`, con filtro `status=ACTIVE` (por defecto) o `ARCHIVED`. |
+| `POST /` | Crea una meta con `name`, `target`, `targetDate?` y `note?`. Devuelve 201 y `Location`. |
+| `GET /{goalId}` | Devuelve el detalle, con progreso real, porcentaje y `achieved`. |
+| `PATCH /{goalId}` | Edita campos o cambia `status`. Acepta `null` para limpiar fecha y nota. Devuelve 200. |
+| `GET /{goalId}/contributions` | Historial con anulados y `nextCursor`. Admite `cursor` y `pageSize` de 1 a 100 (20 por defecto). Orden descendente por fecha e identificador. |
+| `POST /{goalId}/contributions` | Registra `kind` (`CONTRIBUTION` o `WITHDRAWAL`), `amount`, `contributionDate` y `note?`. Devuelve 201. |
+| `POST /{goalId}/contributions/{contributionId}/void` | Anula un registro. Admite cuerpo vacío o `{}`. Devuelve 204 también si ya se anuló y la meta sigue activa. |
+
+Las altas exigen `Idempotency-Key`. Repetir el comando normalizado devuelve 201 con el mismo identificador y los datos vigentes. Otra carga para la misma operación y clave devuelve 409 `IDEMPOTENCY_KEY_REUSED`. Una meta archivada rechaza altas nuevas y anulaciones con 409 `GOAL_STATE_CONFLICT`. El progreso fuera de rango devuelve 422 `GOAL_PROGRESS_NEGATIVE` o `GOAL_PROGRESS_OVERFLOW`. Los conflictos transitorios devuelven 503 `TRANSIENT_CONFLICT` y `Retry-After: 1`.
+
+Los importes de entrada son strings decimales positivos hasta 10¹⁴ unidades menores de USD. Las fechas son civiles `YYYY-MM-DD`. El porcentaje es un string redondeado a dos decimales con tope `100.00`. El progreso declarado se conserva íntegro aunque supere el objetivo y es independiente de saldos y movimientos.

@@ -365,6 +365,15 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
   Quedan por validar en Coolify real los backups, la restauración, la
   inyección por Persistent Storage y el flujo completo de despliegue.
 
+## ADR-047 — Metas financieras con progreso declarado (AMU-042/043)
+
+**Estado:** Aprobado 2026-12-19.
+
+- El titular del espacio personal administra metas USD en `planning`. Los aportes y retiros son registros declarados independientes del libro mayor. El sistema deriva «lograda» cuando el progreso alcanza el objetivo y mantiene la meta editable. Archivar conserva el historial e impide nuevas escrituras de progreso hasta la reactivación.
+- PostgreSQL suma los registros vigentes. Alta y anulación bloquean la meta antes de leer el agregado. Rechazan todo cambio que deje el progreso por debajo de cero o exceda el rango de `int64`. Los aportes conservan sus datos originales después de anularse.
+- Las altas usan la idempotencia existente. Las mutaciones pertenecen al grupo `general` (ADR-038). Se auditan creación, edición efectiva, archivado, reactivación y anulación mediante identificadores. La API devuelve 404 uniforme para recursos ajenos. Los límites de planes corresponden a EP-10.
+- El Down de 00035 se reserva para desarrollo y CI sin datos. Ante una reversión de despliegue se conserva el esquema y cualquier corrección se aplica hacia adelante.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -415,6 +424,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 | 044 | Verificación periódica de saldos desde `journal_postings` en el worker y reconstrucción operativa auditada con dry-run, bloqueo ordenado y tabla `ledger_balance_repairs` append-only (AMU-024) | Aprobado 2026-12-19 |
 | 045 | Materialización periódica de vencimientos por espacio con privilegios mínimos y respaldo perezoso (AMUNI-146) | Aprobado 2026-12-19 |
 | 046 | Compose de producción para Coolify con secretos persistentes y migración previa al arranque (AMUNI-148) | Propuesto 2026-12-19 |
+| 047 | Metas financieras con progreso declarado, aportes, retiros y anulaciones (AMU-042/043) | Aprobado 2026-12-19 |
 
 ## Herramientas Go (fijadas en DB-01)
 

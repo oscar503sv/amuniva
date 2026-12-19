@@ -1,0 +1,16 @@
+package repository
+
+import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
+
+type (
+	ReadGoals              = dbgen.ReadGoalsParams
+	Goal                   = dbgen.ReadGoalsRow
+	LockGoal               = dbgen.LockGoalParams
+	CreateGoal             = dbgen.CreateGoalParams
+	UpdateGoal             = dbgen.UpdateGoalParams
+	CreateGoalContribution = dbgen.CreateGoalContributionParams
+	GetGoalContribution    = dbgen.GetGoalContributionParams
+	ListGoalContributions  = dbgen.ListGoalContributionsParams
+	GoalContribution       = dbgen.GetGoalContributionRow
+	VoidGoalContribution   = dbgen.VoidGoalContributionParams
+)

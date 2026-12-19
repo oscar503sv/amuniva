@@ -20,6 +20,11 @@ import (
 type Action string
 
 const (
+	ActionGoalCreated                                       Action = "GOAL_CREATED"
+	ActionGoalUpdated                                       Action = "GOAL_UPDATED"
+	ActionGoalArchived                                      Action = "GOAL_ARCHIVED"
+	ActionGoalReactivated                                   Action = "GOAL_REACTIVATED"
+	ActionGoalContributionVoided                            Action = "GOAL_CONTRIBUTION_VOIDED"
 	ActionObligationCreated                                 Action = "OBLIGATION_CREATED"
 	ActionObligationUpdated                                 Action = "OBLIGATION_UPDATED"
 	ActionObligationArchived                                Action = "OBLIGATION_ARCHIVED"
@@ -60,6 +65,8 @@ const (
 type ResourceType string
 
 const (
+	ResourceGoal                 ResourceType = "GOAL"
+	ResourceGoalContribution     ResourceType = "GOAL_CONTRIBUTION"
 	ResourceObligation           ResourceType = "OBLIGATION"
 	ResourceObligationOccurrence ResourceType = "OBLIGATION_OCCURRENCE"
 	ResourceBudget               ResourceType = "BUDGET"
@@ -91,6 +98,7 @@ type Querier interface {
 
 func (e Event) validate() error {
 	switch e.Action {
+	case ActionGoalCreated, ActionGoalUpdated, ActionGoalArchived, ActionGoalReactivated, ActionGoalContributionVoided:
 	case ActionObligationCreated, ActionObligationUpdated, ActionObligationArchived,
 		ActionOccurrenceLinked, ActionOccurrenceUnlinked, ActionOccurrencePaid,
 		ActionOccurrenceSkipped, ActionOccurrenceUnskipped, ActionOccurrenceAmountUpdated,
@@ -108,7 +116,7 @@ func (e Event) validate() error {
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}
 	switch e.ResourceType {
-	case ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
+	case ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
 	default:
 		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
 	}
