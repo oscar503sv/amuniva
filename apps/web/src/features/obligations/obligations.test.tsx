@@ -588,6 +588,7 @@ it("keeps a stable Idempotency-Key when paying retries after a server error", as
   );
   const dialog = within(screen.getByRole("dialog", { name: "Pay · Internet" }));
   expect(dialog.getByLabelText("Account")).toHaveValue(wallet);
+  expect(dialog.getByText("My space · Private")).toBeVisible();
   expect(dialog.getByLabelText("Category")).toHaveValue(food);
   expect(dialog.getByLabelText("Amount (USD)")).toHaveValue("45.50");
   expect(dialog.getByLabelText("Effective date")).toHaveValue(today);

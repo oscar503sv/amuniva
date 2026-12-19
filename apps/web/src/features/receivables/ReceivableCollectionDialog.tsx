@@ -340,6 +340,7 @@ export function ReceivableCollectionDialog({
 
   return (
     <FinanceDialog
+      privateMovement
       title={dialogTitle}
       focusKey={dialogTitle}
       onClose={onClose}

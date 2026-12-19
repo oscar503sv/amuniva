@@ -781,6 +781,8 @@ it("previews signed adjustments, prevents a zero adjustment, and shows a reversi
   const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
   const actual = dialog.getByLabelText("Actual balance (USD)");
   const submit = dialog.getByRole("button", { name: "Adjust balance" });
+  expect(dialog.getByText("My space · Private")).toBeVisible();
+  expect(dialog.getByText("Only you can see this movement.")).toBeVisible();
   expect(dialog.getByText("$100.00")).toBeVisible();
   fireEvent.change(actual, { target: { value: "100" } });
   expect(dialog.getByRole("status")).toHaveTextContent(
@@ -1125,6 +1127,8 @@ it("edits movement metadata and refetches finance data", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   const editor = within(screen.getByRole("dialog", { name: "Edit" }));
+  expect(editor.getByText("My space · Private")).toBeVisible();
+  expect(editor.getByText("Only you can see this movement.")).toBeVisible();
   expect(editor.queryByRole("option", { name: "Food" })).toBeNull();
   expect(editor.queryByRole("option", { name: "Old income" })).toBeNull();
   fireEvent.change(editor.getByLabelText("Category"), {

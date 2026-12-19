@@ -259,6 +259,7 @@ export function ReceivableForgiveDialog({
 
   return (
     <FinanceDialog
+      privateMovement
       title={dialogTitle}
       focusKey={dialogTitle}
       onClose={onClose}

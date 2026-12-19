@@ -515,6 +515,7 @@ function AccountDetail({
       )}
       {panel && (
         <FinanceDialog
+          privateMovement={panel === "adjust"}
           title={
             panel === "edit"
               ? t.editAccount
