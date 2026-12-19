@@ -24,6 +24,14 @@
   justify-content: space-between;
 }
 
+.goal-toolbar {
+  align-items: end;
+}
+
+.goal-toolbar > .ui-button {
+  min-block-size: 2.875rem;
+}
+
 .goal-grid,
 .goal-history {
   margin: 0;

@@ -199,7 +199,7 @@ function GoalList({
   const list = useGoals(spaceId, status);
   return (
     <>
-      <div className="goal-actions">
+      <div className="goal-actions goal-toolbar">
         <Button onClick={create}>{t.goalNew}</Button>
         <label>
           {t.goalStatus}{" "}
