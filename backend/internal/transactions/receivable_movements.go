@@ -14,7 +14,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/transactions/internal/repository"
 )
 
-var ErrReceivableOverpayment = errors.New("receivable collection exceeds pending balance")
+var ErrReceivableOverpayment = posting.ErrReceivableOverpayment
 
 type ReceivableCollectionInput struct {
 	AccountID     string  `json:"accountId"`
@@ -182,6 +182,8 @@ func mapReceivableCollectionError(err error) error {
 		case "AM115":
 			return ValidationError("description")
 		case "AM117":
+			return posting.ErrInsufficientCash
+		case "AM122":
 			return ErrReceivableOverpayment
 		case "40P01", "40001", "55P03":
 			return posting.ErrTransientConflict

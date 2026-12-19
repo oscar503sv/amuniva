@@ -718,6 +718,58 @@ it("excludes receivables from ordinary movement source accounts but keeps them a
   ).toBeInTheDocument();
 });
 
+it("offers balance adjustment for a receivable and rejects a negative pending balance", async () => {
+  const { calls } = show({
+    path: `/app/accounts/${receivableId}`,
+    write: (call) => {
+      if (
+        call.method === "POST" &&
+        call.path === `${base}/accounts/${receivableId}/balance-adjustment`
+      ) {
+        return Response.json(
+          movement("adjust-receivable", "ADJUSTMENT", "5.00", {
+            accountId: receivableId,
+            counterAccountId: null,
+            adjustment: { direction: "INCREASE" },
+          }),
+          { status: 201 },
+        );
+      }
+      return undefined;
+    },
+  });
+  expect(await screen.findByText("$40.00")).toBeVisible();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Adjust balance" }),
+  );
+  const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
+  const actual = dialog.getByLabelText("Actual balance (USD)");
+  const submit = dialog.getByRole("button", { name: "Adjust balance" });
+  fireEvent.change(actual, { target: { value: "-1" } });
+  expect(
+    await dialog.findByText(
+      "The pending receivable balance must be zero or positive.",
+    ),
+  ).toBeVisible();
+  expect(submit).toBeDisabled();
+  expect(calls.some((call) => call.method === "POST")).toBe(false);
+
+  fireEvent.change(actual, { target: { value: "45" } });
+  expect(dialog.getByRole("status")).toHaveTextContent("+$5.00");
+  fireEvent.click(submit);
+  expect(await screen.findByText("Balance adjustment recorded.")).toBeVisible();
+  const adjustment = calls.find(
+    (call) =>
+      call.method === "POST" &&
+      call.path === `${base}/accounts/${receivableId}/balance-adjustment`,
+  );
+  expect(adjustment?.body).toEqual({
+    actualBalance: "45",
+    effectiveDate: today,
+  });
+  expect(adjustment?.key).toMatch(/^[0-9a-f-]{36}$/);
+});
+
 it("hides amounts in the receivable summary when privacy mode is active", async () => {
   show({ path: `/app/accounts/${receivableId}`, hideAmounts: true });
   expect(

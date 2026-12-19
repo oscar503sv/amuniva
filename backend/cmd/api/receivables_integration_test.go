@@ -691,6 +691,59 @@ func TestReceivableConcurrency(t *testing.T) {
 	}
 }
 
+func TestReceivableBalanceFloorErrorCodes(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	f := newBudgetFixtureWithClock(t, func() time.Time { return now })
+	a := f.register()
+	bank := f.account(a, "BANK", "100")
+	cash := f.account(a, "CASH", "10")
+	expenseCategory := f.category(a, "EXPENSE", 0)
+	const date = "2026-12-17"
+	receivable := f.createReceivable(a, "floor-receivable", receivableBody(
+		"Piso cero", "0", "Deudor", "100.00",
+	))
+
+	lendResp := f.receivableLending(a, receivable.ID, "floor-lend",
+		lendingBody(bank, "100.00", date, ""))
+	f.check(lendResp, 201, "")
+	lending := decodeBudgetFixture[transactions.Movement](t, lendResp)
+	f.check(f.receivableCollection(a, receivable.ID, "floor-collect",
+		collectionBody(bank, "100.00", "0", "", date, "")), 201, "")
+	if pending := receivableMinor(t, f, receivable.ID); pending != 0 {
+		t.Fatalf("pending after full collection = %d", pending)
+	}
+
+	// Reversing an already collected lending would leave the receivable negative.
+	f.check(f.send("POST", a.path()+"/transactions/"+lending.ID+"/reversal",
+		a.token, "floor-reverse-lending", ""), 422, "RECEIVABLE_OVERPAYMENT")
+	var reversals int
+	if err := f.runtime.QueryRow(t.Context(), `
+		SELECT count(*) FROM amuniva.financial_transactions
+		WHERE space_id = $1 AND reversal_of_transaction_id = (
+			SELECT id FROM amuniva.financial_transactions WHERE public_id = $2
+		)`, a.space, lending.ID).Scan(&reversals); err != nil || reversals != 0 {
+		t.Fatalf("failed reversal persisted rows=%d, err=%v", reversals, err)
+	}
+
+	// Condoning more than the pending balance uses the receivable floor code too.
+	f.check(f.send("POST", a.path()+"/transactions", a.token, "floor-condone",
+		fmt.Sprintf(`{"type":"EXPENSE","accountId":%q,"categoryId":%q,"amount":"1.00","effectiveDate":%q}`,
+			receivable.ID, expenseCategory, date)), 422, "RECEIVABLE_OVERPAYMENT")
+
+	// Balance adjustment cannot leave a receivable below zero.
+	f.check(f.send("POST", a.path()+"/accounts/"+receivable.ID+"/balance-adjustment",
+		a.token, "floor-adjust",
+		fmt.Sprintf(`{"actualBalance":"-1.00","effectiveDate":%q}`, date)), 422, "RECEIVABLE_OVERPAYMENT")
+
+	// Cash keeps its own code.
+	f.check(f.send("POST", a.path()+"/transactions", a.token, "floor-cash",
+		fmt.Sprintf(`{"type":"EXPENSE","accountId":%q,"amount":"20.00","effectiveDate":%q}`,
+			cash, date)), 422, "INSUFFICIENT_CASH")
+	if pending := receivableMinor(t, f, receivable.ID); pending != 0 {
+		t.Fatalf("failed floor operations changed pending balance: %d", pending)
+	}
+}
+
 func TestReceivableSummaryForFreshOpening(t *testing.T) {
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	f := newBudgetFixtureWithClock(t, func() time.Time { return now })

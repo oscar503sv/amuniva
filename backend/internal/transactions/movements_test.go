@@ -73,7 +73,7 @@ func TestProfileDateAroundMidnight(t *testing.T) {
 
 func TestPostingErrorMapping(t *testing.T) {
 	for code, want := range map[string]error{
-		"AM117": posting.ErrInsufficientCash, "AM108": ErrAlreadyReversed,
+		"AM117": posting.ErrInsufficientCash, "AM122": posting.ErrReceivableOverpayment, "AM108": ErrAlreadyReversed,
 		"AM107": spaces.ErrSpaceNotFound, "AM104": ValidationError("accountId"),
 		"AM105": ValidationError("accountId"), "AM106": ValidationError("accountId"),
 		"AM113": ValidationError("accountId"),

@@ -24,10 +24,11 @@ import (
 )
 
 var (
-	ErrInsufficientCash    = posting.ErrInsufficientCash
-	ErrTransientConflict   = posting.ErrTransientConflict
-	ErrAccountNotFound     = spaces.ErrSpaceNotFound
-	ErrIdempotencyConflict = idempotency.ErrConflict
+	ErrInsufficientCash      = posting.ErrInsufficientCash
+	ErrReceivableOverpayment = posting.ErrReceivableOverpayment
+	ErrTransientConflict     = posting.ErrTransientConflict
+	ErrAccountNotFound       = spaces.ErrSpaceNotFound
+	ErrIdempotencyConflict   = idempotency.ErrConflict
 )
 
 type ValidationError string

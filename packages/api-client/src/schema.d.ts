@@ -787,7 +787,9 @@ export interface paths {
          *     capital y acredita la cuenta de sistema `INCOME` por el interés,
          *     omitiendo las piernas en cero. El capital nunca es ingreso; el interés
          *     sí, con la categoría `INCOME` opcional del detalle. Rechaza con 422
-         *     `RECEIVABLE_OVERPAYMENT` un capital mayor que el saldo pendiente.
+         *     `RECEIVABLE_OVERPAYMENT` cualquier asiento que deje la cuenta por
+         *     cobrar con saldo pendiente negativo, incluido un capital mayor que el
+         *     pendiente.
          *     Exige `Idempotency-Key`; repetir la misma solicitud normalizada
          *     devuelve el 201 original y otra solicitud con la misma clave devuelve
          *     409 `IDEMPOTENCY_KEY_REUSED`. Un conflicto transitorio de concurrencia
@@ -2069,7 +2071,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el capital del cobro supera el saldo pendiente de la cuenta por cobrar. */
+        /** @description `INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el asiento, ajuste, cobro, condonación, transferencia o reversión dejaría una cuenta por cobrar con saldo pendiente negativo. */
         UnprocessableEntity: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];

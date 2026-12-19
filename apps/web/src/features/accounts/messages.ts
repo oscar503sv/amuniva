@@ -9,6 +9,8 @@ export const accountMessages = {
     adjustmentPreview: "Se registrará un ajuste de",
     adjustmentUnchanged: "El saldo real coincide con el saldo actual.",
     adjustmentCashInvalid: "El saldo de efectivo debe ser cero o positivo.",
+    adjustmentReceivableInvalid:
+      "El saldo pendiente de la cuenta por cobrar debe ser cero o positivo.",
     adjustmentInvalid: "Ingresa un saldo válido dentro del límite de ajuste.",
     adjustmentDate: "Fecha efectiva (opcional)",
     adjustmentNote: "Nota (opcional)",
@@ -82,6 +84,8 @@ export const accountMessages = {
     adjustmentPreview: "An adjustment will be recorded for",
     adjustmentUnchanged: "The actual balance matches the current balance.",
     adjustmentCashInvalid: "The cash balance must be zero or positive.",
+    adjustmentReceivableInvalid:
+      "The pending receivable balance must be zero or positive.",
     adjustmentInvalid: "Enter a valid balance within the adjustment limit.",
     adjustmentDate: "Effective date (optional)",
     adjustmentNote: "Note (optional)",

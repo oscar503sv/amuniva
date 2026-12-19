@@ -232,7 +232,7 @@ func TestReceivableFacadeInvariantsAndValidation(t *testing.T) {
 		{"asset equals receivable", receivable, receivable, 100, 0, pgtype.UUID{}, "", date, "AM113"},
 		{"asset is receivable", receivable, otherReceivable, 100, 0, pgtype.UUID{}, "", date, "AM113"},
 		{"receivable is bank", bank, bank, 100, 0, pgtype.UUID{}, "", date, "AM113"},
-		{"overpayment", receivable, bank, 10001, 0, pgtype.UUID{}, "", date, "AM117"},
+		{"overpayment", receivable, bank, 10001, 0, pgtype.UUID{}, "", date, "AM122"},
 		{"expense category", receivable, bank, 0, 100, expensePublic, "", date, "AM114"},
 		{"foreign category", receivable, bank, 0, 100, foreignIncome, "", date, "AM114"},
 		{"foreign asset", receivable, foreignBank, 0, 100, pgtype.UUID{}, "", date, "AM104"},
@@ -334,5 +334,41 @@ func TestReceivableFacadeInvariantsAndValidation(t *testing.T) {
 	// Adjusting a receivable below zero is rejected by the shared balance policy.
 	requireJournalState(t, runtime.QueryRow(t.Context(), `
 		SELECT transaction_public_id FROM amuniva.adjust_financial_account_balance($1, $2, $3, -1, $4::date, NULL)`,
-		space, user.ID, receivable, date).Scan(&reversalPublicID), "AM117")
+		space, user.ID, receivable, date).Scan(&reversalPublicID), "AM122")
+}
+
+func TestLoanFacadeRejectsReceivableAsset(t *testing.T) {
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	q := dbgen.New(runtime)
+	user := createTestUser(t, q)
+	space := createPersonalTestSpace(t, q, user.ID)
+	addTestMembership(t, q, space, user.ID, "PERSONAL", "OWNER")
+	if err := q.ProvisionSystemLedgerAccounts(t.Context(), space); err != nil {
+		t.Fatal(err)
+	}
+	const insertAccount = `
+		INSERT INTO amuniva.financial_accounts
+			(space_id, currency_code, ledger_account_id, name, kind, ledger_class)
+		VALUES ($1, 'USD', $2, $3, $4, $5) RETURNING id`
+	insertLedger := func(name, kind, class string) pgtype.UUID {
+		t.Helper()
+		ledgerID := scalar[int64](t, runtime, `
+			INSERT INTO amuniva.ledger_accounts (space_id, currency_code, name, class)
+			VALUES ($1, 'USD', $2, $3) RETURNING id`, space, name, class)
+		return scalar[pgtype.UUID](t, runtime, insertAccount, space, ledgerID, name, kind, class)
+	}
+	receivable := insertLedger("Me deben", "RECEIVABLE", "ASSET")
+	loanAccount := insertLedger("Préstamo", "LOAN", "LIABILITY")
+	const date = "2026-12-17"
+	for _, kind := range []string{"LOAN_PAYMENT", "LOAN_DISBURSEMENT"} {
+		t.Run(kind, func(t *testing.T) {
+			var transactionID pgtype.UUID
+			err := runtime.QueryRow(t.Context(), `
+				SELECT transaction_public_id FROM amuniva.record_loan_movement(
+					$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date
+				)`, space, user.ID, kind, receivable, loanAccount, int64(100), int64(0), int64(0),
+				pgtype.UUID{}, "", date).Scan(&transactionID)
+			requireJournalState(t, err, "AM113")
+		})
+	}
 }

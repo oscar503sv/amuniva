@@ -379,8 +379,7 @@ function AccountDetail({
               </Button>
               {archive &&
                 !account.openingBalanceEditable &&
-                !isLoanAccountType(account.type) &&
-                !isReceivableAccountType(account.type) && (
+                !isLoanAccountType(account.type) && (
                   <Button
                     variant="secondary"
                     onClick={() => {

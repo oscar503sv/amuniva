@@ -234,9 +234,15 @@ BEGIN
         IF debit_total < credit_total AND EXISTS (
             SELECT 1 FROM amuniva.financial_accounts AS f
             WHERE f.ledger_account_id = balance_row.ledger_account_id
-              AND f.kind IN ('CASH', 'RECEIVABLE')
+              AND f.kind = 'RECEIVABLE'
         ) THEN
-            RAISE EXCEPTION 'El saldo no puede quedar negativo' USING ERRCODE = 'AM117';
+            RAISE EXCEPTION 'El saldo de la cuenta por cobrar no puede quedar negativo' USING ERRCODE = 'AM122';
+        ELSIF debit_total < credit_total AND EXISTS (
+            SELECT 1 FROM amuniva.financial_accounts AS f
+            WHERE f.ledger_account_id = balance_row.ledger_account_id
+              AND f.kind = 'CASH'
+        ) THEN
+            RAISE EXCEPTION 'El saldo de efectivo no puede quedar negativo' USING ERRCODE = 'AM117';
         END IF;
         UPDATE amuniva.ledger_account_balances AS b
         SET debit_total_minor = debit_total, credit_total_minor = credit_total, updated_at = pg_catalog.now()
@@ -422,8 +428,11 @@ BEGIN
     IF p_actual_balance IS NULL THEN
         RAISE EXCEPTION 'Saldo real inválido' USING ERRCODE = 'AM102';
     END IF;
-    IF account.kind IN ('CASH', 'RECEIVABLE') AND p_actual_balance < 0 THEN
-        RAISE EXCEPTION 'El saldo no puede quedar negativo' USING ERRCODE = 'AM117';
+    IF account.kind = 'RECEIVABLE' AND p_actual_balance < 0 THEN
+        RAISE EXCEPTION 'El saldo de la cuenta por cobrar no puede quedar negativo' USING ERRCODE = 'AM122';
+    END IF;
+    IF account.kind = 'CASH' AND p_actual_balance < 0 THEN
+        RAISE EXCEPTION 'El saldo de efectivo no puede quedar negativo' USING ERRCODE = 'AM117';
     END IF;
 
     INSERT INTO amuniva.ledger_accounts (space_id, currency_code, name, class, system_key)
@@ -472,6 +481,161 @@ BEGIN
         (space_id, currency_code, journal_entry_id, kind, primary_account_id, amount_minor, description, effective_date)
     VALUES (p_space_id, account.currency_code, entry_id, 'ADJUSTMENT', p_account_id, amount, p_note, p_effective_date)
     RETURNING t.public_id;
+END;
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION amuniva.record_loan_movement(
+    p_space_id uuid, p_actor_user_id uuid, p_kind text,
+    p_asset_account_id uuid, p_loan_account_id uuid,
+    p_principal bigint, p_interest bigint, p_fees bigint,
+    p_category_public_id uuid, p_description text, p_effective_date date
+) RETURNS TABLE (transaction_public_id uuid, journal_entry_public_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    space_currency character(3);
+    account_row amuniva.financial_accounts%ROWTYPE;
+    asset_account amuniva.financial_accounts%ROWTYPE;
+    loan_account amuniva.financial_accounts%ROWTYPE;
+    selected_category_id bigint;
+    expense_system_id bigint;
+    total numeric;
+    total_minor bigint;
+    fee_interest bigint;
+    account_ids bigint[] := ARRAY[]::bigint[];
+    debits bigint[] := ARRAY[]::bigint[];
+    credits bigint[] := ARRAY[]::bigint[];
+    journal record;
+    movement_id uuid;
+    movement_internal_id bigint;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM amuniva.spaces AS s
+        WHERE s.id = p_space_id AND s.kind = 'PERSONAL' AND s.personal_owner_user_id = p_actor_user_id
+    ) THEN
+        RAISE EXCEPTION 'El actor debe ser titular del espacio personal' USING ERRCODE = 'AM107';
+    END IF;
+
+    IF p_kind IS NULL OR p_kind NOT IN ('LOAN_PAYMENT', 'LOAN_DISBURSEMENT') THEN
+        RAISE EXCEPTION 'El tipo de movimiento no se admite en esta ruta' USING ERRCODE = 'AM112';
+    END IF;
+    IF p_principal IS NULL OR p_interest IS NULL OR p_fees IS NULL
+       OR p_principal < 0 OR p_interest < 0 OR p_fees < 0
+       OR p_principal > 100000000000000 OR p_interest > 100000000000000 OR p_fees > 100000000000000 THEN
+        RAISE EXCEPTION 'Los importes deben ser no negativos y estar dentro del límite' USING ERRCODE = 'AM102';
+    END IF;
+    total := p_principal::numeric + p_interest::numeric + p_fees::numeric;
+    IF total < 1 OR total > 100000000000000 THEN
+        RAISE EXCEPTION 'El total debe ser positivo y estar dentro del límite' USING ERRCODE = 'AM102';
+    END IF;
+    total_minor := total::bigint;
+    IF p_kind = 'LOAN_DISBURSEMENT' AND (p_principal <= 0 OR p_interest <> 0 OR p_fees <> 0) THEN
+        RAISE EXCEPTION 'El desembolso solo admite capital positivo' USING ERRCODE = 'AM102';
+    END IF;
+    IF char_length(p_description) > 500 THEN
+        RAISE EXCEPTION 'La descripción excede el límite' USING ERRCODE = 'AM115';
+    END IF;
+    IF p_effective_date IS NULL OR NOT pg_catalog.isfinite(p_effective_date)
+       OR p_effective_date NOT BETWEEN DATE '1900-01-01' AND DATE '9999-12-31' THEN
+        RAISE EXCEPTION 'La fecha efectiva es inválida' USING ERRCODE = 'AM111';
+    END IF;
+    IF p_asset_account_id IS NULL OR p_loan_account_id IS NULL OR p_asset_account_id = p_loan_account_id THEN
+        RAISE EXCEPTION 'La combinación de cuentas no corresponde al movimiento' USING ERRCODE = 'AM113';
+    END IF;
+    IF p_kind = 'LOAN_DISBURSEMENT' AND p_category_public_id IS NOT NULL THEN
+        RAISE EXCEPTION 'El desembolso no admite categoría' USING ERRCODE = 'AM114';
+    END IF;
+
+    SELECT s.currency_code INTO space_currency
+    FROM amuniva.spaces AS s
+    WHERE s.id = p_space_id AND s.kind = 'PERSONAL' AND s.personal_owner_user_id = p_actor_user_id;
+
+    -- Bloqueos compartidos y ordenados: fijan el estado hasta confirmar.
+    FOR account_row IN
+        SELECT a.* FROM amuniva.financial_accounts AS a
+        WHERE a.space_id = p_space_id AND a.id IN (p_asset_account_id, p_loan_account_id)
+        ORDER BY a.id FOR SHARE OF a
+    LOOP
+        IF account_row.currency_code IS DISTINCT FROM space_currency THEN
+            RAISE EXCEPTION 'La moneda debe coincidir con la del espacio' USING ERRCODE = 'AM105';
+        END IF;
+        IF account_row.status <> 'ACTIVE' THEN
+            RAISE EXCEPTION 'La cuenta debe estar activa' USING ERRCODE = 'AM106';
+        END IF;
+        IF account_row.id = p_asset_account_id THEN
+            asset_account := account_row;
+        ELSE
+            loan_account := account_row;
+        END IF;
+    END LOOP;
+    IF asset_account.id IS NULL OR loan_account.id IS NULL THEN
+        RAISE EXCEPTION 'Todas las cuentas deben existir en el espacio' USING ERRCODE = 'AM104';
+    END IF;
+    IF asset_account.ledger_class <> 'ASSET'
+       OR asset_account.kind = 'RECEIVABLE'
+       OR loan_account.ledger_class <> 'LIABILITY'
+       OR loan_account.kind NOT IN ('LOAN', 'INFORMAL_DEBT') THEN
+        RAISE EXCEPTION 'La clase de cuenta no corresponde al movimiento' USING ERRCODE = 'AM113';
+    END IF;
+
+    IF p_kind = 'LOAN_PAYMENT' THEN
+        IF p_category_public_id IS NOT NULL THEN
+            SELECT c.id INTO selected_category_id FROM amuniva.transaction_categories AS c
+            WHERE c.public_id = p_category_public_id
+                AND c.space_id = p_space_id AND c.kind = 'EXPENSE' AND c.active
+            FOR SHARE OF c;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'La categoría no está disponible para el movimiento' USING ERRCODE = 'AM114';
+            END IF;
+        END IF;
+
+        SELECT a.id INTO expense_system_id FROM amuniva.ledger_accounts AS a
+        WHERE a.space_id = p_space_id AND a.counterparty_space_id IS NULL AND a.system_key = 'EXPENSE';
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Falta la cuenta de sistema' USING ERRCODE = 'AM104';
+        END IF;
+
+        IF p_principal > 0 THEN
+            account_ids := array_append(account_ids, loan_account.ledger_account_id);
+            debits := array_append(debits, p_principal);
+            credits := array_append(credits, 0::bigint);
+        END IF;
+        fee_interest := p_interest + p_fees;
+        IF fee_interest > 0 THEN
+            account_ids := array_append(account_ids, expense_system_id);
+            debits := array_append(debits, fee_interest);
+            credits := array_append(credits, 0::bigint);
+        END IF;
+        account_ids := array_append(account_ids, asset_account.ledger_account_id);
+        debits := array_append(debits, 0::bigint);
+        credits := array_append(credits, total_minor);
+    ELSE
+        account_ids := ARRAY[asset_account.ledger_account_id, loan_account.ledger_account_id];
+        debits := ARRAY[p_principal, 0::bigint];
+        credits := ARRAY[0::bigint, p_principal];
+    END IF;
+
+    SELECT e.* INTO journal FROM amuniva.write_journal_entry(
+        p_space_id, space_currency, p_kind, p_effective_date, p_actor_user_id,
+        account_ids, debits, credits, NULL
+    ) AS e;
+
+    INSERT INTO amuniva.financial_transactions
+        (space_id, currency_code, journal_entry_id, kind, primary_account_id, other_account_id,
+         category_id, amount_minor, description, effective_date)
+    VALUES (p_space_id, space_currency, journal.id, p_kind, p_asset_account_id, p_loan_account_id,
+            NULL, total_minor, p_description, p_effective_date)
+    RETURNING id, public_id INTO movement_internal_id, movement_id;
+
+    IF p_kind = 'LOAN_PAYMENT' THEN
+        INSERT INTO amuniva.loan_payment_details
+            (transaction_id, space_id, principal_minor, interest_minor, fees_minor, category_id)
+        VALUES (movement_internal_id, p_space_id, p_principal, p_interest, p_fees, selected_category_id);
+    END IF;
+
+    RETURN QUERY SELECT movement_id, journal.public_id;
 END;
 $$;
 -- +goose StatementEnd
@@ -643,6 +807,160 @@ $$;
 DROP FUNCTION amuniva.record_receivable_collection(
     uuid, uuid, uuid, uuid, bigint, bigint, uuid, text, date
 );
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION amuniva.record_loan_movement(
+    p_space_id uuid, p_actor_user_id uuid, p_kind text,
+    p_asset_account_id uuid, p_loan_account_id uuid,
+    p_principal bigint, p_interest bigint, p_fees bigint,
+    p_category_public_id uuid, p_description text, p_effective_date date
+) RETURNS TABLE (transaction_public_id uuid, journal_entry_public_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    space_currency character(3);
+    account_row amuniva.financial_accounts%ROWTYPE;
+    asset_account amuniva.financial_accounts%ROWTYPE;
+    loan_account amuniva.financial_accounts%ROWTYPE;
+    selected_category_id bigint;
+    expense_system_id bigint;
+    total numeric;
+    total_minor bigint;
+    fee_interest bigint;
+    account_ids bigint[] := ARRAY[]::bigint[];
+    debits bigint[] := ARRAY[]::bigint[];
+    credits bigint[] := ARRAY[]::bigint[];
+    journal record;
+    movement_id uuid;
+    movement_internal_id bigint;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM amuniva.spaces AS s
+        WHERE s.id = p_space_id AND s.kind = 'PERSONAL' AND s.personal_owner_user_id = p_actor_user_id
+    ) THEN
+        RAISE EXCEPTION 'El actor debe ser titular del espacio personal' USING ERRCODE = 'AM107';
+    END IF;
+
+    IF p_kind IS NULL OR p_kind NOT IN ('LOAN_PAYMENT', 'LOAN_DISBURSEMENT') THEN
+        RAISE EXCEPTION 'El tipo de movimiento no se admite en esta ruta' USING ERRCODE = 'AM112';
+    END IF;
+    IF p_principal IS NULL OR p_interest IS NULL OR p_fees IS NULL
+       OR p_principal < 0 OR p_interest < 0 OR p_fees < 0
+       OR p_principal > 100000000000000 OR p_interest > 100000000000000 OR p_fees > 100000000000000 THEN
+        RAISE EXCEPTION 'Los importes deben ser no negativos y estar dentro del límite' USING ERRCODE = 'AM102';
+    END IF;
+    total := p_principal::numeric + p_interest::numeric + p_fees::numeric;
+    IF total < 1 OR total > 100000000000000 THEN
+        RAISE EXCEPTION 'El total debe ser positivo y estar dentro del límite' USING ERRCODE = 'AM102';
+    END IF;
+    total_minor := total::bigint;
+    IF p_kind = 'LOAN_DISBURSEMENT' AND (p_principal <= 0 OR p_interest <> 0 OR p_fees <> 0) THEN
+        RAISE EXCEPTION 'El desembolso solo admite capital positivo' USING ERRCODE = 'AM102';
+    END IF;
+    IF char_length(p_description) > 500 THEN
+        RAISE EXCEPTION 'La descripción excede el límite' USING ERRCODE = 'AM115';
+    END IF;
+    IF p_effective_date IS NULL OR NOT pg_catalog.isfinite(p_effective_date)
+       OR p_effective_date NOT BETWEEN DATE '1900-01-01' AND DATE '9999-12-31' THEN
+        RAISE EXCEPTION 'La fecha efectiva es inválida' USING ERRCODE = 'AM111';
+    END IF;
+    IF p_asset_account_id IS NULL OR p_loan_account_id IS NULL OR p_asset_account_id = p_loan_account_id THEN
+        RAISE EXCEPTION 'La combinación de cuentas no corresponde al movimiento' USING ERRCODE = 'AM113';
+    END IF;
+    IF p_kind = 'LOAN_DISBURSEMENT' AND p_category_public_id IS NOT NULL THEN
+        RAISE EXCEPTION 'El desembolso no admite categoría' USING ERRCODE = 'AM114';
+    END IF;
+
+    SELECT s.currency_code INTO space_currency
+    FROM amuniva.spaces AS s
+    WHERE s.id = p_space_id AND s.kind = 'PERSONAL' AND s.personal_owner_user_id = p_actor_user_id;
+
+    -- Bloqueos compartidos y ordenados: fijan el estado hasta confirmar.
+    FOR account_row IN
+        SELECT a.* FROM amuniva.financial_accounts AS a
+        WHERE a.space_id = p_space_id AND a.id IN (p_asset_account_id, p_loan_account_id)
+        ORDER BY a.id FOR SHARE OF a
+    LOOP
+        IF account_row.currency_code IS DISTINCT FROM space_currency THEN
+            RAISE EXCEPTION 'La moneda debe coincidir con la del espacio' USING ERRCODE = 'AM105';
+        END IF;
+        IF account_row.status <> 'ACTIVE' THEN
+            RAISE EXCEPTION 'La cuenta debe estar activa' USING ERRCODE = 'AM106';
+        END IF;
+        IF account_row.id = p_asset_account_id THEN
+            asset_account := account_row;
+        ELSE
+            loan_account := account_row;
+        END IF;
+    END LOOP;
+    IF asset_account.id IS NULL OR loan_account.id IS NULL THEN
+        RAISE EXCEPTION 'Todas las cuentas deben existir en el espacio' USING ERRCODE = 'AM104';
+    END IF;
+    IF asset_account.ledger_class <> 'ASSET'
+       OR loan_account.ledger_class <> 'LIABILITY'
+       OR loan_account.kind NOT IN ('LOAN', 'INFORMAL_DEBT') THEN
+        RAISE EXCEPTION 'La clase de cuenta no corresponde al movimiento' USING ERRCODE = 'AM113';
+    END IF;
+
+    IF p_kind = 'LOAN_PAYMENT' THEN
+        IF p_category_public_id IS NOT NULL THEN
+            SELECT c.id INTO selected_category_id FROM amuniva.transaction_categories AS c
+            WHERE c.public_id = p_category_public_id
+                AND c.space_id = p_space_id AND c.kind = 'EXPENSE' AND c.active
+            FOR SHARE OF c;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'La categoría no está disponible para el movimiento' USING ERRCODE = 'AM114';
+            END IF;
+        END IF;
+
+        SELECT a.id INTO expense_system_id FROM amuniva.ledger_accounts AS a
+        WHERE a.space_id = p_space_id AND a.counterparty_space_id IS NULL AND a.system_key = 'EXPENSE';
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Falta la cuenta de sistema' USING ERRCODE = 'AM104';
+        END IF;
+
+        IF p_principal > 0 THEN
+            account_ids := array_append(account_ids, loan_account.ledger_account_id);
+            debits := array_append(debits, p_principal);
+            credits := array_append(credits, 0::bigint);
+        END IF;
+        fee_interest := p_interest + p_fees;
+        IF fee_interest > 0 THEN
+            account_ids := array_append(account_ids, expense_system_id);
+            debits := array_append(debits, fee_interest);
+            credits := array_append(credits, 0::bigint);
+        END IF;
+        account_ids := array_append(account_ids, asset_account.ledger_account_id);
+        debits := array_append(debits, 0::bigint);
+        credits := array_append(credits, total_minor);
+    ELSE
+        account_ids := ARRAY[asset_account.ledger_account_id, loan_account.ledger_account_id];
+        debits := ARRAY[p_principal, 0::bigint];
+        credits := ARRAY[0::bigint, p_principal];
+    END IF;
+
+    SELECT e.* INTO journal FROM amuniva.write_journal_entry(
+        p_space_id, space_currency, p_kind, p_effective_date, p_actor_user_id,
+        account_ids, debits, credits, NULL
+    ) AS e;
+
+    INSERT INTO amuniva.financial_transactions
+        (space_id, currency_code, journal_entry_id, kind, primary_account_id, other_account_id,
+         category_id, amount_minor, description, effective_date)
+    VALUES (p_space_id, space_currency, journal.id, p_kind, p_asset_account_id, p_loan_account_id,
+            NULL, total_minor, p_description, p_effective_date)
+    RETURNING id, public_id INTO movement_internal_id, movement_id;
+
+    IF p_kind = 'LOAN_PAYMENT' THEN
+        INSERT INTO amuniva.loan_payment_details
+            (transaction_id, space_id, principal_minor, interest_minor, fees_minor, category_id)
+        VALUES (movement_internal_id, p_space_id, p_principal, p_interest, p_fees, selected_category_id);
+    END IF;
+
+    RETURN QUERY SELECT movement_id, journal.public_id;
+END;
+$$;
+-- +goose StatementEnd
 
 DROP TABLE amuniva.receivable_collection_details;
 DROP TABLE amuniva.receivable_details;

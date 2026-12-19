@@ -406,7 +406,7 @@ func (h movementHandlers) writeError(w http.ResponseWriter, r *http.Request, err
 	case errors.Is(err, transactions.ErrNotEditable):
 		httpx.WriteError(w, http.StatusConflict, "MOVEMENT_NOT_EDITABLE", "El movimiento no admite edición.", nil)
 	case errors.Is(err, transactions.ErrReceivableOverpayment):
-		httpx.WriteError(w, http.StatusUnprocessableEntity, "RECEIVABLE_OVERPAYMENT", "El capital supera el saldo pendiente de la cuenta por cobrar.", nil)
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "RECEIVABLE_OVERPAYMENT", "La operación supera el saldo pendiente de la cuenta por cobrar.", nil)
 	case errors.Is(err, posting.ErrInsufficientCash):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
 	case errors.As(err, &tooLarge):

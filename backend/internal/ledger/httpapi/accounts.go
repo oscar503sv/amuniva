@@ -191,6 +191,8 @@ func writeError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter,
 		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
 	case errors.Is(err, ledger.ErrInsufficientCash):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
+	case errors.Is(err, ledger.ErrReceivableOverpayment):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "RECEIVABLE_OVERPAYMENT", "La operación supera el saldo pendiente de la cuenta por cobrar.", nil)
 	case errors.As(err, &invalid):
 		httpx.WriteError(w, http.StatusBadRequest, "VALIDATION_FAILED", "Solicitud inválida.", map[string][]string{"fields": {string(invalid)}})
 	case errors.As(err, &tooLarge):
