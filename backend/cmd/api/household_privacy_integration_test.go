@@ -339,9 +339,7 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 		})
 	}
 
-	if privacyDBSnapshot(t, f, actors, homes) != before {
-		t.Error("denied route matrix changed database state")
-	}
+	assertPrivacyDBUnchanged(t, before, privacyDBSnapshot(t, f, actors, homes))
 	testPrivacyChildIDs(t, f, a, b)
 	testPrivacyBodyReferences(t, f, a, b)
 	testPrivacyRemoval(t, f, routes, a, b, home.ID)
@@ -391,7 +389,7 @@ func assertPrivacyTotalsChanged(t *testing.T, now, before map[string]string, act
 
 // Scope the snapshot to the fixtures so other integration packages can use
 // PostgreSQL concurrently. Sessions and auth throttles are operational state.
-func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes []string) string {
+func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes []string) map[string]string {
 	t.Helper()
 	spaces := slices.Clone(homes)
 	users := make([]string, 0, len(actors))
@@ -399,8 +397,7 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 		spaces = append(spaces, actor.space)
 		users = append(users, actor.user)
 	}
-	var snapshot string
-	err := f.owner.QueryRow(t.Context(), `
+	rows, err := f.owner.Query(t.Context(), `
 		WITH rows AS (
 			SELECT 'account' AS kind, to_jsonb(r) AS data FROM amuniva.financial_accounts r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'movement', to_jsonb(r) FROM amuniva.financial_transactions r WHERE space_id = ANY($1::uuid[])
@@ -410,16 +407,22 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 			UNION ALL SELECT 'budget', to_jsonb(r) FROM amuniva.budgets r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'goal', to_jsonb(r) FROM amuniva.goals r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'obligation', to_jsonb(r) FROM amuniva.obligations r WHERE space_id = ANY($1::uuid[])
-			UNION ALL SELECT 'audit', to_jsonb(r) FROM amuniva.audit_events r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'audit', to_jsonb(r) FROM amuniva.audit_events r WHERE space_id = ANY($1::uuid[]) OR actor_user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'space', to_jsonb(r) FROM amuniva.spaces r WHERE id = ANY($1::uuid[]) OR personal_owner_user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'user', to_jsonb(r) FROM amuniva.users r WHERE id = ANY($2::uuid[])
 			UNION ALL SELECT 'household', to_jsonb(r) FROM amuniva.households r WHERE space_id = ANY($1::uuid[]) OR created_by_user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'membership', to_jsonb(r) FROM amuniva.space_memberships r WHERE space_id = ANY($1::uuid[]) OR user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'membership_event', to_jsonb(r) FROM amuniva.space_membership_events r WHERE space_id = ANY($1::uuid[]) OR actor_user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'invitation', to_jsonb(r) FROM amuniva.household_invitations r WHERE household_space_id = ANY($1::uuid[]) OR invited_by_user_id = ANY($2::uuid[])
-			UNION ALL SELECT 'outbox', to_jsonb(r) FROM amuniva.outbox_events r
+			-- DB worker tests can claim and retry our events even though the
+			-- API requests under test cannot. Compare event identity and
+			-- contents while leaving delivery bookkeeping to worker tests.
+			UNION ALL SELECT 'outbox',
+				to_jsonb(r) - ARRAY['available_at', 'attempts', 'last_error', 'claimed_until', 'claim_token', 'processed_at', 'dead_at']
+				FROM amuniva.outbox_events r
 				WHERE aggregate_public_id = ANY($1::uuid[]) OR aggregate_public_id = ANY($2::uuid[])
 				OR aggregate_public_id IN (SELECT id FROM amuniva.household_invitations WHERE household_space_id = ANY($1::uuid[]) OR invited_by_user_id = ANY($2::uuid[]))
+				OR aggregate_public_id IN (SELECT public_id FROM amuniva.financial_transactions WHERE space_id = ANY($1::uuid[]))
 			UNION ALL SELECT 'ledger_account', to_jsonb(r) FROM amuniva.ledger_accounts r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'ledger_repair', to_jsonb(r) FROM amuniva.ledger_balance_repairs r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'allocation', to_jsonb(r) FROM amuniva.budget_allocations r WHERE space_id = ANY($1::uuid[])
@@ -434,12 +437,37 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 			UNION ALL SELECT 'receivable_collection', to_jsonb(r) FROM amuniva.receivable_collection_details r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'idempotency', to_jsonb(r) FROM amuniva.idempotency_records r WHERE actor_user_id = ANY($2::uuid[])
 		)
-		SELECT jsonb_agg(jsonb_build_array(kind, data) ORDER BY kind, data)::text FROM rows`,
-		spaces, users).Scan(&snapshot)
+		SELECT kind, jsonb_agg(data ORDER BY data)::text FROM rows GROUP BY kind`, spaces, users)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer rows.Close()
+	snapshot := make(map[string]string)
+	for rows.Next() {
+		var kind, data string
+		if err := rows.Scan(&kind, &data); err != nil {
+			t.Fatal(err)
+		}
+		snapshot[kind] = data
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return snapshot
+}
+
+func assertPrivacyDBUnchanged(t *testing.T, before, after map[string]string) {
+	t.Helper()
+	for _, kind := range slices.Sorted(maps.Keys(before)) {
+		if before[kind] != after[kind] {
+			t.Errorf("denied request changed database rows for %s", kind)
+		}
+	}
+	for _, kind := range slices.Sorted(maps.Keys(after)) {
+		if _, existed := before[kind]; !existed {
+			t.Errorf("denied request added database rows for %s", kind)
+		}
+	}
 }
 
 func testPrivacyChildIDs(t *testing.T, f budgetFixture, a, b privacyData) {
@@ -476,9 +504,7 @@ func testPrivacyChildIDs(t *testing.T, f budgetFixture, a, b privacyData) {
 	if foreign.Body.String() != missing.Body.String() {
 		t.Error("expense validation disclosed whether the account exists")
 	}
-	if privacyDBSnapshot(t, f, []budgetUser{a.user, b.user}, nil) != before {
-		t.Error("cross-space child requests changed database state")
-	}
+	assertPrivacyDBUnchanged(t, before, privacyDBSnapshot(t, f, []budgetUser{a.user, b.user}, nil))
 }
 
 func testPrivacyRemoval(t *testing.T, f budgetFixture, routes []string, a, b privacyData, home string) {
@@ -690,9 +716,27 @@ func testPrivacyBodyReferences(t *testing.T, f budgetFixture, a, b privacyData) 
 			default:
 				t.Fatalf("expected missing reference to get 400 or 404, got %d: %s", missing.Code, missing.Body)
 			}
-			if privacyDBSnapshot(t, f, actors, nil) != before {
-				t.Error("denied reference changed database state")
-			}
+			assertPrivacyDBUnchanged(t, before, privacyDBSnapshot(t, f, actors, nil))
 		})
+	}
+}
+
+func TestPrivacySnapshotIgnoresWorkerDelivery(t *testing.T) {
+	f := newBudgetFixture(t)
+	admin := f.register()
+	home := createHouseholdFixture(t, f, admin, "snapshot-home", `{"name":"Snapshot fixture"}`)
+	invitation := createInvitationFixture(t, f, admin, home.ID, "snapshot-invite", "snapshot@example.test")
+	actors, homes := []budgetUser{admin}, []string{home.ID}
+	before := privacyDBSnapshot(t, f, actors, homes)
+	f.exec(`UPDATE amuniva.outbox_events SET attempts = attempts + 1, available_at = now() + interval '1 hour'
+		WHERE aggregate_public_id = $1 AND aggregate_type = 'household_invitation'`, invitation["id"])
+	assertPrivacyDBUnchanged(t, before, privacyDBSnapshot(t, f, actors, homes))
+
+	// An extra event for the same invitation must still change the snapshot.
+	f.exec(`INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload, available_at)
+		SELECT event_type, aggregate_type, aggregate_public_id, payload, available_at FROM amuniva.outbox_events
+		WHERE aggregate_public_id = $1 AND aggregate_type = 'household_invitation'`, invitation["id"])
+	if after := privacyDBSnapshot(t, f, actors, homes); after["outbox"] == before["outbox"] {
+		t.Error("snapshot did not detect a new event for the fixture invitation")
 	}
 }
