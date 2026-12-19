@@ -1,3 +1,4 @@
+import { householdMessages } from "../features/household/messages";
 import { goalMessages } from "../features/goals/messages";
 import { budgetMessages } from "../features/budgets/messages";
 import { accountMessages } from "../features/accounts/messages";
@@ -15,6 +16,7 @@ const es = {
   ...activityMessages.es,
   ...budgetMessages.es,
   ...goalMessages.es,
+  ...householdMessages.es,
   ...loanMessages.es,
   ...receivableMessages.es,
   ...obligationMessages.es,
@@ -148,6 +150,7 @@ const en: Record<keyof typeof es, string> = {
   ...activityMessages.en,
   ...budgetMessages.en,
   ...goalMessages.en,
+  ...householdMessages.en,
   ...loanMessages.en,
   ...receivableMessages.en,
   ...obligationMessages.en,

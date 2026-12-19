@@ -1,3 +1,4 @@
+import { HouseholdPage } from "./features/household/household-page";
 import { GoalsPage } from "./features/goals/goals-page";
 import { PrivacyProvider } from "./lib/privacy";
 import { ApiError as ClientError } from "@amuniva/api-client";
@@ -257,6 +258,15 @@ const budgets = createRoute({
   },
 });
 
+const household = createRoute({
+  getParentRoute: () => app,
+  path: "household",
+  component: function HouseholdRoute() {
+    const profile = useCurrentProfile();
+    return <HouseholdPage timeZone={profile.timeZone} />;
+  },
+});
+
 const goals = createRoute({
   getParentRoute: () => app,
   path: "goals",
@@ -370,6 +380,7 @@ function RouteTitle() {
       ["/app/activity", "activity"],
       ["/app/budgets", "budgets"],
       ["/app/goals", "goals"],
+      ["/app/household", "household"],
       ["/app/payments", "payments"],
       ["/app/movements/new", "movementTitle"],
       ["/app/settings/profile", "profileSettings"],
@@ -691,6 +702,7 @@ const routeTree = root.addChildren([
     budgets,
     goals,
     goalDetail,
+    household,
     payments,
     movementNew,
     profileSettings,

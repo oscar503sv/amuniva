@@ -376,6 +376,15 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 
 - Enmienda AMU-047 (aprobada). El titular puede fijar una sola meta activa por espacio. Cambiarla o archivarla libera el destacado en la misma transacción. El resumen muestra primero la fijada. Entre las activas no logradas, prioriza la fecha objetivo más próxima a partir de hoy en la zona del perfil y, si todas las fechas vencieron, la vencida más reciente. Cuando no hay fechas elegibles, muestra la activa creada más recientemente. El modo privacidad oculta importes y porcentaje.
 
+## ADR-048 — Un hogar activo por usuario y un administrador activo por hogar (AMU-051/054/056)
+
+**Estado:** Propuesto 2026-12-19.
+
+- Un índice único parcial sobre `space_memberships(user_id)` para membresías `HOUSEHOLD` activas resuelve carreras entre altas o futuras reactivaciones. Las membresías retiradas conservan su historial y liberan el cupo del usuario. Una migración futura puede eliminar el índice para admitir varios hogares.
+- El alta crea espacio, hogar, membresía ADMIN, evento y auditoría en la misma transacción idempotente. Usa la moneda del espacio personal del creador según ADR-022. El hogar conserva el modelo de ADR-021.
+- El servicio bloquea la fila de `households` antes de volver a consultar la membresía del actor y contar ADMIN activos. Todas las escrituras futuras que puedan cambiar ese recuento deben seguir el mismo orden. El límite de seis integrantes se comprobará bajo el mismo bloqueo en la aceptación de invitaciones.
+- La migración 00037 mantiene los grants sobre tablas. Su función de bloqueo tiene `search_path` fijo y permiso de ejecución solo para el rol de aplicación `app_runtime`. Tras registrar eventos de hogar, el Down falla al restaurar los catálogos de auditoría anteriores y conserva los datos. En despliegues con datos se revierte el código y se corrige el esquema hacia adelante.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -427,6 +436,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 | 045 | Materialización periódica de vencimientos por espacio con privilegios mínimos y respaldo perezoso (AMUNI-146) | Aprobado 2026-12-19 |
 | 046 | Compose de producción para Coolify con secretos persistentes y migración previa al arranque (AMUNI-148) | Propuesto 2026-12-19 |
 | 047 | Metas financieras con progreso declarado, aportes, retiros y anulaciones (AMU-042/043) | Aprobado 2026-12-19 |
+| 048 | Un hogar activo por usuario y al menos un ADMIN activo por hogar (AMU-051/054/056) | Propuesto 2026-12-19 |
 
 ## Herramientas Go (fijadas en DB-01)
 

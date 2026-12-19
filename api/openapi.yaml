@@ -593,6 +593,60 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/households:
+    post:
+      tags: [Espacios]
+      operationId: createHousehold
+      summary: Crear un hogar
+      description: >-
+        Crea un hogar con la moneda del espacio personal y el creador como ADMIN. La misma clave y nombre recortado devuelve el hogar vigente mientras el actor siga siendo integrante. Una clave reutilizada con otro nombre o un segundo hogar activo devuelve 409.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdNameRequest'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Space'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
   /api/v1/spaces:
     get:
       tags: [Espacios]
@@ -662,6 +716,177 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    patch:
+      tags: [Espacios]
+      operationId: renameHousehold
+      summary: Renombrar un hogar
+      description: >-
+        Requiere rol ADMIN en el hogar. Para un integrante MEMBER devuelve 403. Un espacio personal o ajeno devuelve 404.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdNameRequest'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Space'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/members:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: listHouseholdMembers
+      summary: Listar integrantes activos del hogar
+      description: >-
+        Requiere membresía activa. Devuelve el identificador público, el nombre visible, el rol, la fecha de ingreso y si la fila corresponde al actor.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HouseholdMember'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/HouseholdMemberId'
+    patch:
+      tags: [Espacios]
+      operationId: changeHouseholdMemberRole
+      summary: Cambiar el rol de un integrante
+      description: >-
+        Requiere rol ADMIN y una membresía activa del integrante en el mismo hogar. Degradar al último ADMIN devuelve 409 LAST_ADMIN.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdRoleRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Espacios]
+      operationId: removeHouseholdMember
+      summary: Retirar a un integrante del hogar
+      description: >-
+        Requiere rol ADMIN. Retirarse a sí mismo devuelve 409 HOUSEHOLD_SELF_REMOVAL. El integrante pierde el acceso inmediatamente.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/categories:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -3534,6 +3759,13 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/BudgetPeriod'
+    HouseholdMemberId:
+      name: memberId
+      in: path
+      required: true
+      description: Identificador público del usuario integrante.
+      schema:
+        $ref: '#/components/schemas/Uuid'
     SpaceId:
       name: spaceId
       in: path
@@ -4564,6 +4796,42 @@ components:
           $ref: '#/components/schemas/WeekStart'
         hideAmountsByDefault:
           type: boolean
+    HouseholdNameRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Nombre de 1 a 80 caracteres después de recortar espacios. Se rechazan caracteres de control.
+    HouseholdRole:
+      type: string
+      enum: [ADMIN, MEMBER]
+    HouseholdRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: '#/components/schemas/HouseholdRole'
+    HouseholdMember:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, role, joinedAt, isSelf]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        displayName:
+          type: [string, 'null']
+        role:
+          $ref: '#/components/schemas/HouseholdRole'
+        joinedAt:
+          type: string
+          format: date-time
+        isSelf:
+          type: boolean
+          description: Si este integrante es el usuario autenticado.
     Space:
       type: object
       additionalProperties: false
@@ -5715,6 +5983,9 @@ components:
         - NOT_FOUND
         - METHOD_NOT_ALLOWED
         - IDEMPOTENCY_KEY_REUSED
+        - HOUSEHOLD_LIMIT_REACHED
+        - LAST_ADMIN
+        - HOUSEHOLD_SELF_REMOVAL
         - ALREADY_REVERSED
         - NOT_REVERSIBLE
         - MOVEMENT_NOT_EDITABLE
@@ -5741,6 +6012,7 @@ components:
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
+        `HOUSEHOLD_LIMIT_REACHED`, `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
         `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.

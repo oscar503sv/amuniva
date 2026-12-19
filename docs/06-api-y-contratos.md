@@ -139,6 +139,20 @@ El `PATCH` pertenece al grupo `general`, limitado a 60 solicitudes por minuto po
 - El detalle exige un UUID canónico en minúsculas. Un identificador malformado devuelve 404 `NOT_FOUND` sin consultar la membresía. Un espacio inexistente, ajeno o con membresía inactiva devuelve la misma respuesta en estado, cuerpo y encabezados, salvo el ID de solicitud.
 - Cuando una ruta exige roles específicos, devuelve 403 `FORBIDDEN` únicamente tras verificar una membresía activa que no tiene un rol permitido.
 
+### Gestión de hogares
+
+| Ruta | Respuesta |
+|---|---|
+| `POST /api/v1/households` | 201 con el espacio y `Location` a su detalle. Acepta `{name}`, usa la moneda del espacio personal y crea la membresía ADMIN del actor. |
+| `PATCH /api/v1/spaces/{spaceId}` | 200 con el espacio renombrado. Acepta `{name}`. |
+| `GET /api/v1/spaces/{spaceId}/members` | 200 con un arreglo de integrantes activos ordenados por fecha de ingreso e ID interno. Contiene `id` (UUID público del usuario), `displayName` (puede ser `null`), `role`, `joinedAt` en UTC e `isSelf`. |
+| `PATCH /api/v1/spaces/{spaceId}/members/{memberId}` | 204. Acepta `{role}` con `ADMIN` o `MEMBER`. |
+| `DELETE /api/v1/spaces/{spaceId}/members/{memberId}` | 204. Marca al integrante como `REMOVED` y registra la fecha de retiro. |
+
+El nombre tiene de 1 a 80 caracteres tras recortar espacios y rechaza controles. El POST exige una sola `Idempotency-Key`. La misma clave y nombre recortado devuelven el hogar vigente mientras el actor siga siendo integrante activo. Otro nombre con la misma clave devuelve 409 `IDEMPOTENCY_KEY_REUSED`. Una segunda membresía activa devuelve 409 `HOUSEHOLD_LIMIT_REACHED`.
+
+Las rutas requieren sesión. Las escrituras exigen mismo origen y usan el grupo de límite `general`. Los cambios de un hogar existente requieren ADMIN y una membresía MEMBER activa recibe 403 `FORBIDDEN`. Un espacio personal, inexistente o ajeno devuelve 404 `NOT_FOUND`, igual que un integrante objetivo inexistente, inactivo o de otro hogar. Degradar al último ADMIN devuelve 409 `LAST_ADMIN`. El retiro propio devuelve 409 `HOUSEHOLD_SELF_REMOVAL`. Repetir un nombre o rol vigente deja el estado intacto. Los conflictos transitorios de bloqueo devuelven 503 `TRANSIENT_CONFLICT` y `Retry-After: 1`.
+
 ## Cuentas financieras personales
 
 Las rutas de cuentas requieren sesión y membresía activa como titular del espacio PERSONAL. Devuelven JSON con `Cache-Control: no-store`. Un espacio ajeno, inexistente, HOUSEHOLD o con membresía inactiva devuelve 404 `NOT_FOUND`. Las rutas con `accountId` devuelven el mismo 404 para una cuenta ajena, inexistente o con identificador malformado o no canónico. Los identificadores son UUID canónicos en minúsculas.

@@ -1,0 +1,27 @@
+.household-row,
+.household-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.household-row {
+  justify-content: space-between;
+}
+
+.household-members,
+.household-editor {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.household-members {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.household-members > li {
+  padding-block: 0.75rem;
+}
