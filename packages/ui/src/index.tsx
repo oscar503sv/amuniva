@@ -6,6 +6,7 @@ import type {
   ButtonHTMLAttributes,
   ComponentPropsWithRef,
   InputHTMLAttributes,
+  KeyboardEvent,
   ReactNode,
 } from "react";
 
@@ -31,8 +32,10 @@ export function LoadingState({ label }: { label: string }) {
   return (
     <div className="ui-loading">
       <p role="status" ref={status} />
-      <Skeleton />
-      <Skeleton />
+      <div aria-busy="true" className="ui-loading__skeletons">
+        <Skeleton />
+        <Skeleton />
+      </div>
     </div>
   );
 }
@@ -291,19 +294,115 @@ export function Alert({
   );
 }
 
+export function ErrorState({
+  message,
+  retryLabel,
+  onRetry,
+  retryDisabled,
+  busy,
+  children,
+}: {
+  message?: string;
+  retryLabel: string;
+  onRetry: () => void;
+  retryDisabled?: boolean;
+  busy?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="ui-error-state">
+      <Alert>{message}</Alert>
+      {children}
+      <Button
+        variant="secondary"
+        onClick={onRetry}
+        disabled={retryDisabled}
+        busy={busy}
+      >
+        {retryLabel}
+      </Button>
+    </div>
+  );
+}
+
 export function EmptyState({
   icon,
+  title,
+  description,
+  action,
   children,
 }: {
   icon: IconName;
-  children: ReactNode;
+  title?: string;
+  description?: ReactNode;
+  action?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div className="ui-empty">
       <Icon name={icon} />
+      {title && <p className="ui-empty__title">{title}</p>}
+      {description && <p>{description}</p>}
+      {action}
       {children}
     </div>
   );
+}
+
+export function keepDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
+  const dialog = event.currentTarget;
+  if (
+    event.key !== "Tab" ||
+    !(event.target instanceof Element) ||
+    event.target.closest("dialog") !== dialog
+  )
+    return;
+
+  const focusable = [
+    ...dialog.querySelectorAll<HTMLElement>(
+      'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
+    ),
+  ].filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(":disabled") &&
+      !element.closest("[inert]") &&
+      element.closest("dialog") === dialog &&
+      element.getClientRects().length > 0 &&
+      getComputedStyle(element).visibility === "visible",
+  );
+  const tabStops = focusable.filter((element) => {
+    if (
+      !(element instanceof HTMLInputElement) ||
+      element.type !== "radio" ||
+      !element.name
+    )
+      return true;
+    return !focusable.some(
+      (other) =>
+        other instanceof HTMLInputElement &&
+        other.type === "radio" &&
+        other.name === element.name &&
+        other.form === element.form &&
+        other.checked &&
+        other !== element,
+    );
+  });
+  const first = tabStops[0];
+  const last = tabStops.at(-1);
+  const current = event.target;
+  const boundary = event.shiftKey ? first : last;
+  const outside = event.shiftKey
+    ? Node.DOCUMENT_POSITION_FOLLOWING
+    : Node.DOCUMENT_POSITION_PRECEDING;
+  if (
+    !boundary ||
+    current === boundary ||
+    (current.compareDocumentPosition(boundary) & outside) !== 0
+  ) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+  }
 }
 
 export function Dialog({
@@ -341,6 +440,7 @@ export function Dialog({
       className="ui-dialog"
       ref={ref}
       aria-labelledby={titleId}
+      onKeyDown={keepDialogFocus}
       onCancel={(event) => {
         // React propagates cancel through nested dialogs, unlike the native event.
         event.stopPropagation();
@@ -361,6 +461,23 @@ export function Dialog({
   );
 }
 
+export function SkipLink({ label }: { label: string }) {
+  return (
+    <a
+      className="ui-skip"
+      href="#main-content"
+      onClick={(event) => {
+        const main = document.getElementById("main-content");
+        if (!main) return;
+        event.preventDefault();
+        main.focus();
+      }}
+    >
+      {label}
+    </a>
+  );
+}
+
 export function AppShell({
   brand,
   navigation,
@@ -378,9 +495,7 @@ export function AppShell({
 }) {
   return (
     <div className="ui-shell">
-      <a className="ui-skip" href="#main-content">
-        {skipLabel}
-      </a>
+      <SkipLink label={skipLabel} />
       <header className="ui-shell__header">
         {brand}
         {actions}

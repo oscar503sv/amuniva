@@ -1,5 +1,6 @@
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
+import { Link } from "@tanstack/react-router";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -75,6 +76,7 @@ export function History({
   filterable = false,
   initialFilters = {},
   limit,
+  dateHeading = filterable ? "h2" : "h3",
 }: {
   spaceId: string;
   timeZone: string;
@@ -82,6 +84,7 @@ export function History({
   filterable?: boolean;
   initialFilters?: TransactionFilters;
   limit?: number;
+  dateHeading?: "h2" | "h3" | "h4";
 }) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
@@ -105,7 +108,7 @@ export function History({
   const editWait = useRetryWait();
   const reversalKeys = useRef(new Map<string, string>());
   const rangeErrorId = useId();
-  const DateHeading = filterable ? "h2" : "h3";
+  const DateHeading = dateHeading;
   const invalidRange = !!(
     filters.from &&
     filters.to &&
@@ -293,9 +296,19 @@ export function History({
           <QueryState query={result} />
           <div aria-live="polite">
             {result.isSuccess && groups.size === 0 && (
-              <EmptyState icon="activity">
-                <p>{t.noMovements}</p>
-              </EmptyState>
+              <EmptyState
+                icon="activity"
+                title={t.noMovements}
+                description={t.activityEmptyHint}
+                action={
+                  <Link
+                    className="ui-button ui-button--primary"
+                    to="/app/movements/new"
+                  >
+                    {t.newMovement}
+                  </Link>
+                }
+              />
             )}
           </div>
           {[...groups].map(([date, movements]) => (

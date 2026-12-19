@@ -275,10 +275,11 @@ function RemindersBellContent({
                 onRetry={() => void remindersQuery.refetch()}
               />
             ) : reminders.length === 0 ? (
-              <EmptyState icon="bell">
-                <p>{t.remindersEmpty}</p>
-                <p>{t.remindersEmptyHint}</p>
-              </EmptyState>
+              <EmptyState
+                icon="bell"
+                title={t.remindersEmpty}
+                description={t.remindersEmptyHint}
+              />
             ) : (
               <>
                 <ul ref={listRef} className="ui-list reminders-list">

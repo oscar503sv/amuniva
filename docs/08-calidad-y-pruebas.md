@@ -10,6 +10,29 @@
 - End-to-end (Playwright): caso individual + hogar, importes y reportes verificables.
 - Operación: backup+restore, rollback de despliegue, migraciones desde versión previa, alerta ante errores.
 
+## Verificación del frontend AMU-049 y AMU-050
+
+| Pantalla o sección | Carga | Sin datos | Error recuperable |
+|---|---|---|---|
+| Resumen · saldos | Esqueleto anunciado | Acceso a Cuentas | Reintento de saldos |
+| Resumen · presupuesto | Carga del mes y su detalle | Sin presupuesto, acceso a Presupuestos | Reintento del mes o detalle |
+| Resumen · próximos pagos | Carga de vencimientos y sus nombres | Sin pagos en 90 días, acceso a Pagos | Reintentos de vencimientos, nombres y recordatorios |
+| Resumen · meta destacada / movimientos recientes | Carga por sección | Crear una meta / registrar movimiento | Reintento por sección |
+| Resumen · perfil | Carga de sesión y perfil | El perfil autenticado presenta sus datos | Reintento del perfil y acceso a inicio de sesión |
+| Cuentas y detalle · cuotas, préstamo, por cobrar | Carga de lista, ficha, cuotas o calendario | Crear primera cuenta, volver a activas o ver el estado de cuotas | Reintento local; enlace a la lista si la cuenta del enlace directo falta o está fuera de alcance |
+| Actividad y alta de movimiento | Carga del historial, cuenta y categorías | Registrar movimiento o ir a Cuentas | Reintentos de historial, datos auxiliares o envío |
+| Presupuestos | Carga del mes y sus categorías | Crear presupuesto del mes o copiar el anterior | Reintento por consulta; si el detalle caducó, actualizar primero el mes |
+| Pagos, obligaciones y recordatorios | Carga separada del resumen, listas y diálogos | Crear la primera obligación o ajustar filtros | Reintento local de la consulta fallida |
+| Metas, detalle y aportes | Carga de metas y aportes | Crear meta, volver a activas o registrar aporte desde la ficha | Reintento local; enlace a la lista para una meta ausente o fuera de alcance |
+| Perfil y páginas públicas | Carga del perfil, consulta de sesión o indicador durante el envío | Formulario inicial, confirmación o ayuda para solicitar otro enlace | Mensaje de formulario y posibilidad de reintento |
+
+Las consultas usan los mismos estados en ES y EN. La red, los 5xx y los conflictos tienen mensajes de recuperación. En los enlaces directos de cuentas y metas, 403 y 404 llevan a «Página no encontrada» con un enlace a la lista. Otras consultas diferencian permisos y ausencia de datos. El manejador central de 401 vuelve al inicio de sesión y limpia la caché privada. Las respuestas 429 y 503 con `Retry-After` en segundos deshabilitan el reintento durante la espera. Los mensajes usan traducciones locales y omiten cuerpos de error e identificadores internos.
+
+- [x] Chromium con API simulada y movimiento reducido. Se recorrieron 16 rutas a 320, 375, 768 y 1280 px, y con zoom del navegador al 200 %. Se comprobó un encabezado principal por ruta y el reflujo sin desplazamiento horizontal de página.
+- [x] Teclado. Se comprobó el salto al contenido, el foco al navegar, el ciclo de Tab y Mayús+Tab en diálogos, Escape, el retorno del foco y el menú «Más acciones». Las tablas anchas conservan su estructura con desplazamiento interno accesible por teclado.
+- [x] Contraste. Las pruebas cubren texto atenuado, éxito, error, bordes de controles, indicador de foco y skins compartidas de avatar y tarjeta. La fila de pago seleccionada usa tinta para que sus metadatos mantengan contraste sobre salvia.
+- [ ] Auditoría con NVDA o VoiceOver, verificación táctil en dispositivos reales y recorrido de todas las escrituras con teclado y una API real.
+
 ## Suite mínima financiera
 
 | Código | Caso | Resultado esperado |

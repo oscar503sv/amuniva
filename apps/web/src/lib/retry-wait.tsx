@@ -5,7 +5,30 @@ import { useI18n } from "./i18n";
 
 const MAX_RETRY_SECONDS = 900;
 
-type Wait = { deadline: number; initial: number; remaining: number };
+type Wait = {
+  kind: "retryWait" | "serviceRetryWait" | "conflictRetryWait";
+  deadline: number;
+  initial: number;
+  remaining: number;
+};
+
+export function getRetryDelay(
+  error: unknown,
+): { seconds: number; kind: Wait["kind"] } | undefined {
+  if (!(error instanceof ApiError || error instanceof ClientError)) return;
+  if (error.status !== 429 && error.status !== 503) return;
+  if (error.retryAfterSeconds === null) return;
+  const seconds = Math.min(error.retryAfterSeconds, MAX_RETRY_SECONDS);
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return;
+  if (error.status === 429) return { seconds, kind: "retryWait" };
+  return {
+    seconds,
+    kind:
+      error instanceof ClientError && error.code === "TRANSIENT_CONFLICT"
+        ? "conflictRetryWait"
+        : "serviceRetryWait",
+  };
+}
 
 export function useRetryWait() {
   const [wait, setWait] = useState<Wait>();
@@ -38,28 +61,36 @@ export function useRetryWait() {
     blocked,
     clear: () => setWait(undefined),
     block(error: unknown) {
-      if (!(error instanceof ApiError || error instanceof ClientError)) return;
-      if (error.status !== 429) return;
-      if (error.retryAfterSeconds === null) return;
-      const seconds = Math.min(error.retryAfterSeconds, MAX_RETRY_SECONDS);
-      if (!Number.isSafeInteger(seconds) || seconds <= 0) return;
-      const deadline = Date.now() + seconds * 1000;
-      setWait({ deadline, initial: seconds, remaining: seconds });
+      const delay = getRetryDelay(error);
+      if (!delay) return;
+      const { seconds, kind } = delay;
+      setWait({
+        kind,
+        deadline: Date.now() + seconds * 1000,
+        initial: seconds,
+        remaining: seconds,
+      });
     },
   };
 }
 
-export function RetryWait({ wait }: { wait?: Wait }) {
+export function RetryWait({
+  wait,
+  moveFocus = true,
+}: {
+  wait?: Wait;
+  moveFocus?: boolean;
+}) {
   const { t } = useI18n();
   const messageId = useId();
   const focusTarget = useRef<HTMLDivElement>(null);
   const deadline = wait?.deadline;
   useEffect(() => {
-    if (deadline !== undefined) focusTarget.current?.focus();
-  }, [deadline]);
+    if (moveFocus && deadline !== undefined) focusTarget.current?.focus();
+  }, [deadline, moveFocus]);
 
   const message = (seconds: number) =>
-    t.retryWait.replace("{seconds}", String(seconds));
+    t[wait?.kind ?? "retryWait"].replace("{seconds}", String(seconds));
   return (
     <>
       <span

@@ -496,7 +496,7 @@
   padding-block: var(--space-xl);
   color: var(--color-muted);
 }
-.ui-loading > :last-child {
+.ui-loading__skeletons > :last-child {
   inline-size: 65%;
 }
 .ui-skeleton[aria-busy="true"] {
@@ -801,4 +801,24 @@
   width: 2rem;
   height: 2rem;
   background: var(--skin-bg);
+}
+
+.ui-error-state,
+.ui-loading__skeletons {
+  display: grid;
+  gap: var(--space-sm);
+  min-inline-size: 0;
+}
+
+.ui-error-state > .ui-button {
+  justify-self: start;
+}
+
+.ui-empty > p {
+  margin: 0;
+}
+
+.ui-empty__title {
+  color: var(--color-ink);
+  font-weight: 700;
 }

@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -206,7 +207,8 @@ export function invalidateObligationFinance(
 }
 
 export function obligationError(error: unknown): Message {
-  if (!(error instanceof ApiError)) return "paymentsActionError";
+  if (!(error instanceof ApiError))
+    return errorMessage(error, "paymentsActionError");
   if (error.status === 404) return "paymentsNotFound";
   if (error.status === 409) {
     if (error.code === "IDEMPOTENCY_KEY_REUSED") return "paymentsKeyConflict";
@@ -217,5 +219,5 @@ export function obligationError(error: unknown): Message {
     return "paymentsInsufficientCash";
   if (error.status === 429) return "rateLimited";
   if (error.status === 400) return "invalidInput";
-  return "paymentsActionError";
+  return errorMessage(error, "paymentsActionError");
 }

@@ -80,6 +80,17 @@
   padding-inline: var(--space-sm);
 }
 
+.profile-checkbox {
+  min-block-size: 2.75rem;
+  cursor: pointer;
+}
+
+.profile-checkbox input {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  accent-color: var(--color-green);
+}
+
 .profile-checkbox,
 .profile-security-item {
   display: flex;

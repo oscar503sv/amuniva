@@ -817,15 +817,18 @@ export function UpcomingPaymentsOverview({
   );
   return (
     <section className="payments-overview">
-      <h2>{t.paymentsUpcomingTab}</h2>
+      <h3>{t.paymentsUpcomingTab}</h3>
       <QueryState query={occurrences} />
       {occurrences.isSuccess && items.length > 0 && (
         <QueryState query={obligations} />
       )}
       {occurrences.isSuccess && items.length === 0 && (
-        <p>{t.paymentsOverviewEmpty}</p>
+        <EmptyState icon="calendar" title={t.paymentsOverviewEmpty} />
       )}
-      {occurrences.isSuccess && obligations.isSuccess && items.length > 0 && (
+      {remindersEnabled && reminders.isError && (
+        <QueryState query={reminders} />
+      )}
+      {occurrences.isSuccess && !obligations.isPending && items.length > 0 && (
         <ul className="ui-list">
           {items.map((occurrence) => (
             <li key={occurrence.id} className="payments-overview__item">

@@ -1,4 +1,4 @@
-import { Card } from "@amuniva/ui";
+import { Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "../../lib/i18n";
 import { useGoals, type Goal } from "../../lib/queries/goals";
@@ -39,25 +39,33 @@ export function FeaturedGoalOverview({
     : undefined;
   return (
     <Card className="goal-card">
-      <h2>{t.goalFeatured}</h2>
+      <h3>{t.goalFeatured}</h3>
       <QueryState query={query} />
       {goal ? (
         <>
-          <h3>
+          <h4>
             <Link to="/app/goals/$goalId" params={{ goalId: goal.id }}>
               {goal.name}
             </Link>
-          </h3>
+          </h4>
           <p>{t.goalDeclaredProgress}</p>
           <GoalProgress goal={goal} />
         </>
       ) : query.isSuccess ? (
-        <>
-          <p>{t.goalEmpty}</p>
-          <Link to="/app/goals" search={{ create: true }}>
-            {t.goalCreateFromOverview}
-          </Link>
-        </>
+        <EmptyState
+          icon="check"
+          title={t.goalEmpty}
+          description={t.goalEmptyHint}
+          action={
+            <Link
+              className="ui-button ui-button--primary"
+              to="/app/goals"
+              search={{ create: true }}
+            >
+              {t.goalCreateFromOverview}
+            </Link>
+          }
+        />
       ) : null}
     </Card>
   );

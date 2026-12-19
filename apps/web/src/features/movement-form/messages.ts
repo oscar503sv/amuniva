@@ -27,7 +27,6 @@ export const movementFormMessages = {
     recordAnother: "Registrar otro",
     goBack: "Volver",
     loadingMovementData: "Cargando cuentas…",
-    movementDataError: "No pudimos cargar tus cuentas. Inténtalo de nuevo.",
     movementNoPersonalSpace: "No encontramos tu espacio personal.",
     movementNoAccounts:
       "Aún no tienes cuentas activas. Crea una cuenta antes de registrar un movimiento.",
@@ -120,7 +119,6 @@ export const movementFormMessages = {
     recordAnother: "Record another",
     goBack: "Back",
     loadingMovementData: "Loading accounts…",
-    movementDataError: "We couldn't load your accounts. Try again.",
     movementNoPersonalSpace: "We couldn't find your personal space.",
     movementNoAccounts:
       "You don't have active accounts yet. Create an account before recording a movement.",

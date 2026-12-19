@@ -8,6 +8,7 @@ import {
   EmptyState,
   Field,
   LoadingState,
+  keepDialogFocus,
   PasswordField,
   SegmentedControl,
   Select,
@@ -319,3 +320,94 @@ it("describes errors only while they apply", () => {
   expect(input).toHaveAttribute("aria-invalid", "false");
   expect(input).not.toHaveAttribute("aria-describedby");
 });
+
+it("shows a useful empty state with a named action and decorative icon", () => {
+  const create = vi.fn();
+  const { container } = render(
+    <EmptyState
+      icon="wallet"
+      title="Sin cuentas"
+      description="Agrega una cuenta para empezar."
+      action={<Button onClick={create}>Crear tu primera cuenta</Button>}
+    />,
+  );
+  expect(screen.getByText("Sin cuentas")).toBeVisible();
+  expect(screen.getByText("Agrega una cuenta para empezar.")).toBeVisible();
+  expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Crear tu primera cuenta" }),
+  );
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("wraps dialog focus in both directions and returns it after Escape", () => {
+  const modal = (
+    <Dialog
+      title="Editar"
+      closeLabel="Cerrar"
+      focusKey="edit"
+      onClose={() => rerender(opener)}
+    >
+      <Field label="Nombre" />
+    </Dialog>
+  );
+  const opener = <Button>Abrir</Button>;
+  const { rerender } = render(opener);
+  const open = screen.getByRole("button", { name: "Abrir" });
+  open.focus();
+  rerender(
+    <>
+      {opener}
+      {modal}
+    </>,
+  );
+  const dialog = screen.getByRole("dialog");
+  const close = screen.getByRole("button", { name: "Cerrar" });
+  const input = screen.getByRole("textbox", { name: "Nombre" });
+  for (const element of [close, input]) {
+    vi.spyOn(element, "getClientRects").mockReturnValue([
+      { width: 44 },
+    ] as unknown as DOMRectList);
+  }
+  close.focus();
+  fireEvent.keyDown(close, { key: "Tab" });
+  expect(input).toHaveFocus();
+  fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+  expect(close).toHaveFocus();
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(open).toHaveFocus();
+});
+
+it.each([
+  ["Before", true, "Last"],
+  ["Before", false, "Before"],
+  ["Between", true, "Between"],
+  ["Between", false, "Between"],
+  ["After", true, "After"],
+  ["After", false, "First"],
+] as const)(
+  "handles Tab from %s with Shift=%s according to DOM order",
+  (start, shiftKey, target) => {
+    render(
+      <dialog open onKeyDown={keepDialogFocus}>
+        <p tabIndex={-1}>Before</p>
+        <button type="button">First</button>
+        <p tabIndex={-1}>Between</p>
+        <button type="button">Last</button>
+        <p tabIndex={-1}>After</p>
+      </dialog>,
+    );
+    for (const button of screen.getAllByRole("button")) {
+      vi.spyOn(button, "getClientRects").mockReturnValue([
+        { width: 44 },
+      ] as unknown as DOMRectList);
+    }
+    const current = screen.getByText(start);
+    current.focus();
+    // JSDOM does not move focus on unhandled Tab events.
+    expect(fireEvent.keyDown(current, { key: "Tab", shiftKey })).toBe(
+      start === target,
+    );
+    expect(screen.getByText(target)).toHaveFocus();
+  },
+);

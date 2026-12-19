@@ -49,6 +49,7 @@ import { AuthPage, LanguageControl, PublicLayout } from "./auth";
 import { MovementFormPage } from "./features/movement-form/MovementFormPage";
 import { postAuth, updatePreferredLocale } from "./lib/api";
 import type { Profile } from "./lib/api";
+import { RequestError } from "./lib/request-error";
 import { errorMessage } from "./lib/errors";
 import { I18n, useI18n } from "./lib/i18n";
 import { browserLocale, messages } from "./lib/messages";
@@ -358,29 +359,27 @@ function RouteTitle() {
   });
   useEffect(() => {
     document.documentElement.lang = locale;
-    const titles: Record<string, Message> = {
-      "/login": "login",
-      "/register": "register",
-      "/forgot-password": "forgotTitle",
-      "/verify-email": "verify",
-      "/reset-password": "reset",
-      "/app": "personal",
-      "/app/accounts": "accounts",
-      "/app/activity": "activity",
-      "/app/budgets": "budgets",
-      "/app/goals": "goals",
-      "/app/payments": "payments",
-      "/app/movements/new": "movementTitle",
-      "/app/settings/profile": "profileSettings",
-    };
+    const titles = new Map<string, Message>([
+      ["/login", "login"],
+      ["/register", "register"],
+      ["/forgot-password", "forgotTitle"],
+      ["/verify-email", "verify"],
+      ["/reset-password", "reset"],
+      ["/app", "personal"],
+      ["/app/accounts", "accounts"],
+      ["/app/activity", "activity"],
+      ["/app/budgets", "budgets"],
+      ["/app/goals", "goals"],
+      ["/app/payments", "payments"],
+      ["/app/movements/new", "movementTitle"],
+      ["/app/settings/profile", "profileSettings"],
+    ]);
     const title = pathname.startsWith("/app/accounts/")
       ? "accounts"
       : pathname.startsWith("/app/goals/")
         ? "goals"
-        : Object.hasOwn(titles, pathname)
-          ? titles[pathname]
-          : undefined;
-    document.title = title ? `${t[title]} · ${t.brand}` : t.brand;
+        : (titles.get(pathname) ?? "notFound");
+    document.title = `${t[title]} · ${t.brand}`;
   }, [locale, pathname, t]);
   return null;
 }
@@ -389,7 +388,7 @@ function NotFound() {
   const { t } = useI18n();
   return (
     <PublicLayout>
-      <h1>{t.notFound}</h1>
+      <PageHeader>{t.notFound}</PageHeader>
       <p className="page-description">{t.notFoundIntro}</p>
       <Link to="/">{t.home}</Link>
     </PublicLayout>
@@ -400,6 +399,7 @@ function ProfilePending() {
   const { t } = useI18n();
   return (
     <PublicLayout>
+      <h1>{t.personal}</h1>
       <LoadingState label={t.loading} />
     </PublicLayout>
   );
@@ -410,12 +410,9 @@ function ProfileError({ error }: { error: unknown }) {
   const { t } = useI18n();
   return (
     <PublicLayout>
-      <h1>{t.personal}</h1>
-      <Alert>{t[errorMessage(error)]}</Alert>
+      <PageHeader>{t.personal}</PageHeader>
+      <RequestError error={error} onRetry={() => router.invalidate()} />
       <div className="auth-links">
-        <Button variant="secondary" onClick={() => void router.invalidate()}>
-          {t.retry}
-        </Button>
         <Link to="/login">{t.login}</Link>
       </div>
     </PublicLayout>

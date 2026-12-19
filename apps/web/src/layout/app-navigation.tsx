@@ -1,5 +1,5 @@
 import { PrivacyToggle } from "./privacy-toggle";
-import { Icon } from "@amuniva/ui";
+import { Icon, keepDialogFocus, SkipLink } from "@amuniva/ui";
 import type { IconName } from "@amuniva/ui";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
@@ -193,8 +193,8 @@ export function AppNavigation({
   }, [href]);
 
   const sidebar = (
-    <div className="sidebar" data-rail={rail || undefined}>
-      <div className="sidebar-brand">
+    <aside className="sidebar" data-rail={rail || undefined}>
+      <header className="sidebar-brand">
         <Brand />
         {layout === "desktop" && (
           <button
@@ -218,7 +218,7 @@ export function AppNavigation({
             <Icon name="close" />
           </button>
         )}
-      </div>
+      </header>
       <nav id={navId} className="sidebar-nav" aria-label={t.navigation}>
         <ul>
           <NavItem to="/app" label={t.home} icon="home" onClick={closeDrawer} />
@@ -285,22 +285,13 @@ export function AppNavigation({
         </ul>
       </nav>
       <div className="sidebar-user">{userMenu}</div>
-    </div>
+    </aside>
   );
 
   return (
     <PageChrome value={{ bell, mobile }}>
       <div className="app-frame" data-rail={rail || undefined}>
-        <a
-          className="ui-skip"
-          href="#main-content"
-          onClick={(event) => {
-            event.preventDefault();
-            document.getElementById("main-content")?.focus();
-          }}
-        >
-          {t.skip}
-        </a>
+        <SkipLink label={t.skip} />
         {mobile ? (
           <>
             <header className="mobile-chrome">
@@ -331,6 +322,7 @@ export function AppNavigation({
               id={drawerId}
               ref={attachDrawer}
               aria-label={t.navigation}
+              onKeyDown={keepDialogFocus}
               onCancel={(event) => {
                 event.preventDefault();
                 closeDrawer();

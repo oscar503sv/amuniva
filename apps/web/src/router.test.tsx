@@ -529,7 +529,7 @@ it("uses the public endpoint for an invalid verification token without a session
   expect(
     screen.queryByRole("button", { name: "Reenviar enlace de verificación" }),
   ).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Correo electrónico"), {
+  fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "user@example.test" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Reenviar correo" }));
@@ -998,4 +998,14 @@ it("lets the per-tab privacy override take precedence over the profile after rem
   expect(
     await screen.findByRole("button", { name: "Hide amounts", pressed: false }),
   ).toBeVisible();
+});
+
+it("skips directly to the public main and focuses the next route heading", async () => {
+  const router = show("/login", vi.fn());
+  const main = await screen.findByRole("main");
+  fireEvent.click(screen.getByRole("link", { name: "Ir al contenido" }));
+  expect(main).toHaveFocus();
+  await act(() => router.navigate({ to: "/register" }));
+  expect(await screen.findByRole("heading", { level: 1 })).toHaveFocus();
+  expect(document.title).toMatch(/Amuniva/);
 });

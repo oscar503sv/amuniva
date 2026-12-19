@@ -121,9 +121,7 @@ export function BudgetSummary({
         </div>
         {!canAssign && <p>{t.budgetNoCategories}</p>}
         {budget.allocations.length === 0 && (
-          <EmptyState icon="budget">
-            <p>{t.budgetNoAllocations}</p>
-          </EmptyState>
+          <EmptyState icon="budget" title={t.budgetNoAllocations} />
         )}
         <ul className="ui-list">
           {budget.allocations.map(

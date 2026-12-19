@@ -2,7 +2,8 @@ import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useNavigate } from "@tanstack/react-router";
+import { QueryState } from "../finance";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -11,7 +12,7 @@ import {
   DateInput,
   Select,
   SegmentedControl,
-  LoadingState,
+  EmptyState,
 } from "@amuniva/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -221,25 +222,11 @@ export function MovementFormPage({
   const { t } = useI18n();
   const spaceQuery = usePersonalSpace();
 
-  if (spaceQuery.isPending) {
+  if (spaceQuery.isPending || spaceQuery.isError || !spaceQuery.data) {
     return (
       <MovementPageFrame>
-        <LoadingState label={t.loading} />
-      </MovementPageFrame>
-    );
-  }
-
-  if (spaceQuery.isError || !spaceQuery.data) {
-    return (
-      <MovementPageFrame>
-        <Alert>
-          {spaceQuery.isError ? t.movementDataError : t.movementNoPersonalSpace}
-        </Alert>
-        <div className="movement-data-actions">
-          <Button variant="secondary" onClick={() => void spaceQuery.refetch()}>
-            {t.retry}
-          </Button>
-        </div>
+        <QueryState query={spaceQuery} />
+        {spaceQuery.isSuccess && <Alert>{t.movementNoPersonalSpace}</Alert>}
       </MovementPageFrame>
     );
   }
@@ -271,23 +258,9 @@ function MovementFormLoader({
   const { t } = useI18n();
   const accountsQuery = useAccounts(space.id, "ACTIVE");
 
-  if (accountsQuery.isPending) {
-    return <LoadingState label={t.loadingMovementData} />;
-  }
-
-  if (accountsQuery.isError) {
+  if (accountsQuery.isPending || accountsQuery.isError) {
     return (
-      <>
-        <Alert>{t.movementDataError}</Alert>
-        <div className="movement-data-actions">
-          <Button
-            variant="secondary"
-            onClick={() => void accountsQuery.refetch()}
-          >
-            {t.retry}
-          </Button>
-        </div>
-      </>
+      <QueryState query={accountsQuery} loadingLabel={t.loadingMovementData} />
     );
   }
 
@@ -901,7 +874,12 @@ function MovementFormContent({
         return;
       }
       if (error.status >= 500) {
-        setFormError("serverError");
+        retryWait.block(error);
+        setFormError(
+          error.code === "TRANSIENT_CONFLICT"
+            ? "transientConflict"
+            : "serverError",
+        );
         setRetryable(true);
         return;
       }
@@ -1018,7 +996,22 @@ function MovementFormContent({
 
   return (
     <Card className="movement-card">
-      {activeAccounts.length === 0 && <Alert>{t.movementNoAccounts}</Alert>}
+      {activeAccounts.length === 0 && (
+        <EmptyState
+          icon="wallet"
+          title={t.movementNoAccounts}
+          description={t.accountsEmptyHint}
+          action={
+            <Link
+              className="ui-button ui-button--primary"
+              to="/app/accounts"
+              search={{ status: undefined }}
+            >
+              {t.accounts}
+            </Link>
+          }
+        />
+      )}
       <form
         ref={formRef}
         className="movement-form"
@@ -1146,13 +1139,16 @@ function MovementFormContent({
               </FieldFrame>
             )}
 
+            {isCategorizedType(values.type) && categoriesQuery.isError && (
+              <QueryState
+                query={categoriesQuery}
+                fallback="categoriesLoadError"
+              />
+            )}
             {isCategorizedType(values.type) && (
               <FieldFrame
                 id={categoryFieldId}
                 label={t.category}
-                hint={
-                  categoriesQuery.isError ? t.categoriesLoadError : undefined
-                }
                 error={errors.categoryId ? t[errors.categoryId] : undefined}
               >
                 {({ describedBy, invalid }) => (
@@ -1410,7 +1406,13 @@ function MovementFormContent({
                       <p className="movement-installments__note">
                         {t.installmentsPreviewNote}
                       </p>
-                      <div className="movement-installments__scroll">
+                      <div
+                        className="movement-installments__scroll"
+                        role="region"
+                        aria-labelledby={`${baseId}-installments-preview-title`}
+                        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard scrolling of the table region.
+                        tabIndex={0}
+                      >
                         <table className="movement-installments__table">
                           <caption className="visually-hidden">
                             {t.installmentsPreviewTitle}

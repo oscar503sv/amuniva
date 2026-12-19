@@ -1,5 +1,5 @@
 import type { ApiSchemas } from "@amuniva/api-client";
-import { Alert, Button, Icon, Skeleton } from "@amuniva/ui";
+import { Alert, Button, Icon, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -227,25 +227,22 @@ export function LoanPanel({
         <summary>{t.loanSchedule}</summary>
         <div className="loan-schedule__body">
           <p className="loan-hint">{t.loanScheduleNote}</p>
-          {schedule.isPending ? (
-            <div className="loan-schedule__loading" role="status">
-              <span>{t.loanScheduleLoading}</span>
-              <Skeleton />
-            </div>
-          ) : schedule.isError ? (
-            <div className="loan-schedule__error">
-              <Alert>{t.loanScheduleError}</Alert>
-              <Button
-                variant="secondary"
-                onClick={() => void schedule.refetch()}
-              >
-                {t.retry}
-              </Button>
-            </div>
+          {schedule.isPending || schedule.isError ? (
+            <QueryState
+              query={schedule}
+              loadingLabel={t.loanScheduleLoading}
+              fallback="loanScheduleError"
+            />
           ) : schedule.data.rows.length === 0 ? (
-            <p>{t.loanScheduleEmpty}</p>
+            <EmptyState icon="calendar" title={t.loanScheduleEmpty} />
           ) : (
-            <div className="loan-schedule__scroll">
+            <div
+              className="loan-schedule__scroll"
+              role="region"
+              aria-label={t.loanSchedule}
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard scrolling of the table region.
+              tabIndex={0}
+            >
               <table className="loan-schedule__table">
                 <caption className="visually-hidden">{t.loanSchedule}</caption>
                 <thead>
