@@ -554,18 +554,49 @@ del VPS si esta integración requiere exponer el contenido en el Compose
 generado o el entorno del contenedor.
 [Persistent Storage](https://coolify.io/docs/applications/configuration/persistent-storage)
 
-**Rotación.** Hacerla en una ventana de mantenimiento, con el respaldo
-verificado y los consumidores del secreto detenidos. PostgreSQL inicializa
-contraseñas solo en un volumen vacío. Para cada rol de un volumen existente,
-cambiarla primero en una sesión administrativa con
-`SET log_statement = 'none'` y `\password nombre_del_rol`. Introducirla por
-el prompt oculto y guardarla en un archivo temporal del directorio protegido,
-con `0444`, usando un prompt oculto como el de Resend. Sustituir el archivo
-con un renombre atómico y recrear los contenedores que lo montan para que
-tomen el nuevo inode. Para Resend, validar envío con el token nuevo antes de
-revocar el anterior. Coordinar la rotación de `email_token_key` con la
-expiración de enlaces y la cola de correo pendiente. Verificar conexiones,
-envío y salud tras el redeploy.
+**Rotación.** Preparar la credencial nueva con acceso administrativo al
+directorio de secretos y guardarla en el gestor de secretos del operador.
+Este ejemplo prepara la contraseña nueva de `app_runtime` en el mismo
+filesystem que el archivo activo. Ejecutarlo como root en Bash.
+
+```bash
+set +x
+set -euo pipefail
+umask 077
+secret_dir=/data/amuniva/secrets
+name=app_runtime_password
+new=$(mktemp "$secret_dir/.$name.XXXXXXXX.new")
+staged=$(mktemp "$secret_dir/.$name.XXXXXXXX")
+trap 'rm -f -- "$new" "$staged"' EXIT
+read -rs -p 'Contraseña nueva de app_runtime: ' password
+printf '\n'
+printf '%s' "${password:?se requiere una contraseña}" > "$new"
+unset password
+install -o root -g root -m 0444 -- "$new" "$staged"
+rm -f -- "$new"
+```
+
+Para un rol PostgreSQL de un volumen existente, coordinar una ventana de
+mantenimiento y detener al consumidor indicado en la matriz. En una sesión
+administrativa de `psql`, ejecutar `SET log_statement = 'none'` y
+`\password app_runtime`, que ejecuta `ALTER ROLE` con la credencial nueva
+introducida en el prompt oculto. Mantener abierta esa sesión hasta comprobar
+la reconexión. Solo tras confirmar el cambio en la base, volver a la shell
+anterior y publicar el archivo con un renombre atómico.
+
+```bash
+mv -fT -- "$staged" "$secret_dir/$name"
+```
+
+Recrear el consumidor con Coolify para remontar el archivo y verificar su
+salud. Un simple reinicio puede conservar el bind del inode anterior.
+Recrear PostgreSQL en una ventana coordinada para refrescar sus montajes de
+init. Si el consumidor no vuelve a conectar, mantenerlo detenido y corregir
+en la sesión administrativa la discrepancia entre el archivo y el rol antes
+de reanudar tráfico. Para Resend, validar el envío con el token nuevo antes
+de revocar el anterior. Coordinar la rotación de `email_token_key` con la
+expiración de enlaces y la cola de correo pendiente.
+[Comando `\password` de psql](https://www.postgresql.org/docs/current/app-psql.html)
 
 #### Actualización y reversión
 
@@ -669,7 +700,7 @@ Implementado en `compose.yaml` e `infrastructure/docker/postgres/`:
 - **Configuración** (`postgresql.conf`): logs sin valores de parámetros, `log_error_verbosity = terse` (los errores de constraint no vuelcan valores de fila), `jit = off`, `scram-sha-256`, `max_connections = 50`, memoria del punto de partida de 8 GB. El script de inicio ejecuta `SET log_statement = 'none'` antes de crear los roles: con `log_statement = 'ddl'`, `CREATE ROLE … PASSWORD` quedaría en claro en el log. `task db:check-logs` lo comprueba y forma parte de `task db:verify`.
 - **Límites por rol:** `statement_timeout`, `lock_timeout` e `idle_in_transaction_session_timeout` son valores por defecto de sesión, no límites duros: una sesión comprometida de `app_runtime` podría cambiarlos. La defensa real es no aceptar SQL arbitrario; las funciones `SECURITY DEFINER` futuras fijan su propio `search_path`.
 - **Credencial de migración:** `app_migrator` puede asumir `amuniva_owner` (equivale al dueño dentro del schema). Úsala solo en el job de migración; `task db:migrate` y `db:down` se niegan a ejecutarse contra un host que no sea loopback.
-- **No copiar a producción sin revisar:** este `postgresql.conf` usa `listen_addresses = '*'`, sin TLS y con `sslmode=disable` en las URLs de desarrollo.
+- **Alcance de esta configuración:** `postgresql.conf` escucha con `listen_addresses = '*'`. ADR-046 acepta `sslmode=disable` para el stack de producción en el VPS dedicado, con PostgreSQL en la red interna y sin puertos publicados. El TLS interno queda pendiente en doc 10.
 - **Desarrollo:** `task env:init`, `task db:start`, `task db:migrate` y `task db:verify`. La verificación usa `DB_MIGRATE_URL`, `DB_RUNTIME_URL`, `DB_READONLY_URL` y `DB_WORKER_URL` para comprobar el log de PostgreSQL, la versión de goose y los controles de roles y schema.
 - **Pruebas de base de datos:** `task db:reset-test --yes` recrea solo `postgres_test` (perfil `test`, volumen `pgdata_test`, puerto 5433 en loopback). Este puerto está reservado para CI y las pruebas locales. Despliega con el perfil `test` desactivado. Luego `task db:test-migrations` ejecuta `up → down-to 0 → up`, compara volcados de esquema y borra los datos de las tablas migradas en esa base desechable. `task test:db` ejecuta la integración con detector de carreras sobre `postgres_test` ya migrado. Ambos comandos requieren las conexiones `DB_TEST_*` correspondientes, generadas para archivos nuevos por `task env:init`. Si el archivo ya existía, añade las URLs que falten según `.env.example` con las credenciales locales de los roles.
 - **Actualización local a DB-06:** genera `APP_WORKER_PASSWORD` y añade `DB_WORKER_URL` y `DB_TEST_WORKER_URL` al `.env` existente. Recrea solo los volúmenes locales desechables después de verificar que puedes perder sus datos. Si conservas el volumen, aprovisiona `app_worker` con los mismos privilegios y parámetros del script de inicio antes de aplicar `00004`.

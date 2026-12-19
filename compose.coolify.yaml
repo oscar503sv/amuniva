@@ -40,6 +40,7 @@ x-postgres: &postgres
 services:
   api:
     <<: *app
+    user: "65532:65532"
     build:
       context: .
       target: api
@@ -163,7 +164,8 @@ services:
   # Job de una sola ejecución. Su código de salida indica éxito o fallo.
   migrate:
     <<: *app
-    # Coolify excluye los servicios con restart: "no" del estado agregado.
+    user: "65532:65532"
+    # Las comillas conservan la cadena "no" que Coolify compara al excluir el job.
     restart: "no"
     build:
       context: .

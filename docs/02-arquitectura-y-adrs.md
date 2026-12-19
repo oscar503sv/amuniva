@@ -351,6 +351,15 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
   [Orden de arranque en Docker Compose](https://docs.docker.com/compose/how-tos/startup-order/)
   [Health checks en Coolify](https://coolify.io/docs/applications/builds/docker-compose#health-checks)
   [Cálculo del estado en Coolify](https://github.com/coollabsio/coolify/blob/cd400c4d1364390b203de10fed508b63a067990b/app/Traits/CalculatesExcludedStatus.php)
+- **Riesgo aceptado: conexiones PostgreSQL sin TLS en el VPS dedicado.**
+  `amuniva` y `proxy_api` son redes internas de un solo stack. PostgreSQL
+  solo pertenece a `amuniva`, carece de puertos publicados y autentica
+  con SCRAM-SHA-256. El tráfico SQL sigue sin cifrar dentro de esa red.
+  Queda pendiente TLS interno con `hostssl` y `sslmode=verify-full` (doc 10).
+- **Riesgo aceptado: secretos de roles montados en PostgreSQL.** Igual que en
+  local, los archivos de los roles de aplicación se necesitan durante el init
+  de un volumen vacío y siguen montados durante la ejecución normal. Un
+  proceso con acceso al contenedor de PostgreSQL puede leerlos.
 - El runbook de doc 07 cubre aprovisionamiento, rotación, backups cifrados,
   actualización compatible, reversión por restauración y staging aislado.
   Quedan por validar en Coolify real los backups, la restauración, la

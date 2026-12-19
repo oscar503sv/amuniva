@@ -1,8 +1,8 @@
 # Proxy de producción de Amuniva (AMU-110) detrás de Coolify/Traefik.
 #
 # En producción TLS y ACME los terminan Coolify/Traefik; este Caddy solo escucha
-# HTTP interno en 8080. Viene horneado en la imagen del proxy y se selecciona
-# con PROXY_CONFIG=/etc/caddy/Caddyfile.prod. Requiere PROXY_TRUSTED_PROXY_CIDRS
+# HTTP interno en 8080. El command de compose.coolify.yaml selecciona este
+# archivo de la imagen del proxy. Requiere PROXY_TRUSTED_PROXY_CIDRS
 # con el/los CIDR de la red del recurso del stack (Traefik se une a ella; no la
 # red compartida coolify) (ver docs/07, runbook de Coolify pendiente de ejecución).
 # HSTS se emite aquí aunque el tramo Caddy-Traefik sea HTTP: el cliente lo recibe
