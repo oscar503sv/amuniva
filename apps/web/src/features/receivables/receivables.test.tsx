@@ -741,9 +741,8 @@ it("offers balance adjustment for a receivable and rejects a negative pending ba
     },
   });
   expect(await screen.findByText("$40.00")).toBeVisible();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Adjust balance" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Adjust balance" }));
   const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
   const actual = dialog.getByLabelText("Actual balance (USD)");
   const submit = dialog.getByRole("button", { name: "Adjust balance" });
@@ -770,6 +769,188 @@ it("offers balance adjustment for a receivable and rejects a negative pending ba
     effectiveDate: today,
   });
   expect(adjustment?.key).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+it("groups receivable domain actions and account management in an accessible menu", async () => {
+  show({ path: `/app/accounts/${receivableId}` });
+  expect(await screen.findByText("$40.00")).toBeVisible();
+  const domain = document.querySelector<HTMLElement>(
+    ".account-actions__domain",
+  );
+  expect(domain).not.toBeNull();
+  expect(domain).toHaveAttribute("data-count", "4");
+  for (const label of [
+    "Record collection",
+    "Lend more",
+    "Forgive",
+    "Edit details",
+  ]) {
+    expect(
+      within(domain as HTMLElement).getByRole("button", { name: label }),
+    ).toBeVisible();
+  }
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  const trigger = screen.getByRole("button", { name: "More actions" });
+  expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const menu = screen.getByRole("menu", { name: "More actions" });
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const items = within(menu).getAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Edit account",
+    "Adjust balance",
+    "Archive account",
+  ]);
+  expect(items[0]).toHaveFocus();
+  fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
+  expect(items[1]).toHaveFocus();
+  fireEvent.keyDown(items[1]!, { key: "End" });
+  expect(items[2]).toHaveFocus();
+  expect(items[2]).toHaveAttribute("data-tone", "danger");
+  fireEvent.keyDown(items[2]!, { key: "Escape" });
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+  fireEvent.click(trigger);
+  expect(screen.getByRole("menu")).toBeVisible();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit account" }));
+  expect(screen.getByRole("dialog", { name: "Edit account" })).toBeVisible();
+});
+
+it("shows movement directions for loans, receivables, and their reversals in activity", async () => {
+  const secondReceivableId = "receivable-two";
+  const autoLoanId = "loan-auto";
+  const mortgageId = "loan-mortgage";
+  const accounts = [
+    account({
+      id: bankId,
+      name: "Checking",
+      type: "BANK",
+      balance: "2000.00",
+    }),
+    receivableAccount,
+    account({
+      id: secondReceivableId,
+      name: "Loan to Maria",
+      type: "RECEIVABLE",
+      balance: "50.00",
+    }),
+    account({
+      id: autoLoanId,
+      name: "Auto loan",
+      type: "LOAN",
+      class: "LIABILITY",
+      balance: "800.00",
+    }),
+    account({
+      id: mortgageId,
+      name: "Mortgage",
+      type: "LOAN",
+      class: "LIABILITY",
+      balance: "5000.00",
+    }),
+  ];
+  const collection = movement("collection", "RECEIVABLE_COLLECTION", "70.00", {
+    accountId: bankId,
+    counterAccountId: receivableId,
+    receivableCollection: {
+      principal: "60.00",
+      interest: "10.00",
+      categoryId: incomeId,
+    },
+  });
+  const collectionReversal = movement(
+    "collection-reversal",
+    "REVERSAL",
+    "70.00",
+    {
+      accountId: bankId,
+      counterAccountId: receivableId,
+      reversalOf: collection.id,
+      receivableCollection: {
+        principal: "60.00",
+        interest: "10.00",
+        categoryId: incomeId,
+      },
+    },
+  );
+  const lending = movement("lending", "TRANSFER", "100.00", {
+    accountId: bankId,
+    counterAccountId: secondReceivableId,
+  });
+  const lendingReversal = movement("lending-reversal", "REVERSAL", "100.00", {
+    accountId: bankId,
+    counterAccountId: secondReceivableId,
+    reversalOf: lending.id,
+  });
+  const loanPayment = movement("loan-payment", "LOAN_PAYMENT", "100.00", {
+    accountId: bankId,
+    counterAccountId: autoLoanId,
+    loanPayment: {
+      principal: "75.00",
+      interest: "20.00",
+      fees: "5.00",
+      categoryId: expenseId,
+    },
+  });
+  const loanPaymentReversal = movement(
+    "loan-payment-reversal",
+    "REVERSAL",
+    "100.00",
+    {
+      accountId: bankId,
+      counterAccountId: autoLoanId,
+      reversalOf: loanPayment.id,
+      loanPayment: {
+        principal: "75.00",
+        interest: "20.00",
+        fees: "5.00",
+        categoryId: expenseId,
+      },
+    },
+  );
+  const disbursement = movement("disbursement", "LOAN_DISBURSEMENT", "500.00", {
+    accountId: bankId,
+    counterAccountId: mortgageId,
+  });
+  const disbursementReversal = movement(
+    "disbursement-reversal",
+    "REVERSAL",
+    "500.00",
+    {
+      accountId: bankId,
+      counterAccountId: mortgageId,
+      reversalOf: disbursement.id,
+    },
+  );
+  show({
+    path: "/app/activity",
+    accounts,
+    transactions: [
+      collection,
+      collectionReversal,
+      lending,
+      lendingReversal,
+      loanPayment,
+      loanPaymentReversal,
+      disbursement,
+      disbursementReversal,
+    ],
+  });
+  for (const direction of [
+    "Loan to Juan → Checking",
+    "Checking → Loan to Juan",
+    "Checking → Loan to Maria",
+    "Loan to Maria → Checking",
+    "Checking → Auto loan",
+    "Auto loan → Checking",
+    "Mortgage → Checking",
+    "Checking → Mortgage",
+  ]) {
+    expect(await screen.findByText(direction, { exact: false })).toBeVisible();
+  }
 });
 
 it("hides amounts in the receivable summary when privacy mode is active", async () => {

@@ -120,13 +120,6 @@
   font-weight: 650;
 }
 
-.receivable-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  align-items: center;
-}
-
 .receivable-forgive-explanation {
   margin: 0;
   padding: var(--space-md);

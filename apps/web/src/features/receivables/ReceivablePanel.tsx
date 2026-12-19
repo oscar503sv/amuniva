@@ -11,6 +11,8 @@ import { QueryState } from "../finance";
 import { moneyStringToMinor } from "../movement-form/amount";
 import { todayInTimeZone } from "../movement-form/date";
 import { formatCivilDate } from "../obligations/dates";
+import { AccountActions } from "../accounts/account-actions";
+import type { AccountManagementAction } from "../accounts/account-actions";
 import { ReceivableCollectionDialog } from "./ReceivableCollectionDialog";
 import { ReceivableEditDialog } from "./ReceivableEditDialog";
 import { ReceivableForgiveDialog } from "./ReceivableForgiveDialog";
@@ -23,10 +25,12 @@ export function ReceivablePanel({
   account,
   spaceId,
   timeZone,
+  managementActions,
 }: {
   account: Account;
   spaceId: string;
   timeZone: string;
+  managementActions: AccountManagementAction[];
 }) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
@@ -144,46 +148,53 @@ export function ReceivablePanel({
       {archived && (
         <p className="receivable-hint">{t.receivableArchivedHint}</p>
       )}
-      <div className="receivable-actions">
-        <Button
-          disabled={archived}
-          onClick={() => {
-            setAnnouncement(undefined);
-            setDialog("collect");
-          }}
-        >
-          {t.receivableRegisterCollection}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={archived}
-          onClick={() => {
-            setAnnouncement(undefined);
-            setDialog("lend");
-          }}
-        >
-          {t.receivableLendMore}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={archived}
-          onClick={() => {
-            setAnnouncement(undefined);
-            setDialog("forgive");
-          }}
-        >
-          {t.receivableForgive}
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setAnnouncement(undefined);
-            setDialog("edit");
-          }}
-        >
-          {t.receivableEditDetails}
-        </Button>
-      </div>
+      <AccountActions
+        domainActions={[
+          <Button
+            key="collect"
+            disabled={archived}
+            onClick={() => {
+              setAnnouncement(undefined);
+              setDialog("collect");
+            }}
+          >
+            {t.receivableRegisterCollection}
+          </Button>,
+          <Button
+            key="lend"
+            variant="secondary"
+            disabled={archived}
+            onClick={() => {
+              setAnnouncement(undefined);
+              setDialog("lend");
+            }}
+          >
+            {t.receivableLendMore}
+          </Button>,
+          <Button
+            key="forgive"
+            variant="secondary"
+            disabled={archived}
+            onClick={() => {
+              setAnnouncement(undefined);
+              setDialog("forgive");
+            }}
+          >
+            {t.receivableForgive}
+          </Button>,
+          <Button
+            key="edit"
+            variant="secondary"
+            onClick={() => {
+              setAnnouncement(undefined);
+              setDialog("edit");
+            }}
+          >
+            {t.receivableEditDetails}
+          </Button>,
+        ]}
+        managementActions={managementActions}
+      />
       {dialog === "collect" && (
         <ReceivableCollectionDialog
           spaceId={spaceId}

@@ -1,0 +1,135 @@
+.account-actions {
+  display: grid;
+  gap: var(--space-md);
+  min-inline-size: 0;
+}
+
+.account-actions__domain {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--space-sm);
+}
+
+.account-actions__domain[data-count="2"],
+.account-actions__domain[data-count="3"],
+.account-actions__domain[data-count="4"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.account-actions__action {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.account-actions__action > * {
+  inline-size: 100%;
+}
+
+.account-actions__manage {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  min-inline-size: 0;
+}
+
+.account-actions__domain + .account-actions__manage {
+  padding-block-start: var(--space-md);
+  border-block-start: 1px solid var(--color-divider);
+}
+
+.account-actions__trigger {
+  justify-content: start;
+  color: var(--color-muted);
+}
+
+.account-actions__trigger[aria-expanded="true"] {
+  background: var(--color-ivory);
+  border-color: var(--color-green);
+  color: var(--color-ink);
+}
+
+@media (hover: hover) {
+  .account-actions__trigger:enabled:hover {
+    color: var(--color-ink);
+  }
+}
+
+.account-actions__menu {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + var(--space-xs));
+  inset-inline-start: 0;
+  display: grid;
+  gap: var(--space-xs);
+  inline-size: max-content;
+  max-inline-size: 100%;
+  min-inline-size: min(14rem, 100%);
+  padding: var(--space-xs);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  box-shadow: var(--elevation-raised);
+}
+
+.account-actions__menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: var(--space-sm) var(--space-md);
+  border: 0;
+  border-radius: calc(var(--radius-control) - 0.25rem);
+  color: var(--color-ink);
+  background: transparent;
+  font-size: var(--font-caption);
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+}
+
+.account-actions__menu button[data-tone="danger"] {
+  color: var(--color-danger);
+}
+
+.account-actions__menu button:focus-visible {
+  outline: 2px solid var(--color-green);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .account-actions__menu button:hover {
+    background: var(--color-ivory);
+  }
+}
+
+@container (min-width: 32rem) {
+  .account-actions__domain[data-count="1"] {
+    grid-template-columns: minmax(0, 16rem);
+  }
+  .account-actions__domain[data-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .account-actions__domain[data-count="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 31.99rem) {
+  .account-actions__trigger {
+    inline-size: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .account-actions__menu {
+    border-color: CanvasText;
+  }
+  .account-actions__menu button[data-tone="danger"] {
+    color: Mark;
+  }
+}

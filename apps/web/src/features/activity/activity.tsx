@@ -110,6 +110,7 @@ export function History({
     filters.to &&
     filters.from > filters.to
   );
+  const client = useQueryClient();
   const result = useTransactions(
     spaceId,
     { ...filters, accountId: accountId ?? filters.accountId, limit },
@@ -124,6 +125,25 @@ export function History({
   const categoryNames = new Map(
     categories.data?.map(({ id, name }) => [id, name]),
   );
+  const entryTypes = new Map(
+    result.data?.pages.flatMap((page) =>
+      page.transactions.map(({ id, type }) => [id, type] as const),
+    ),
+  );
+  const originalType = (movement: Movement): Movement["type"] | undefined => {
+    if (movement.type !== "REVERSAL" || !movement.reversalOf)
+      return movement.type;
+    const originalId = movement.reversalOf;
+    return (
+      entryTypes.get(originalId) ??
+      client.getQueryData<Movement>([
+        "finance",
+        spaceId,
+        "transaction",
+        originalId,
+      ])?.type
+    );
+  };
   const movementLabel = (movement: Movement) => {
     if (movement.type === "RECEIVABLE_COLLECTION")
       return t.RECEIVABLE_COLLECTION;
@@ -135,15 +155,22 @@ export function History({
       return t.receivableLendingLabel;
     return t[movement.type];
   };
-  const summary = (movement: Movement) =>
-    [
-      accountNames.get(movement.accountId) ?? t.unknownAccount,
-      movement.counterAccountId
-        ? (accountNames.get(movement.counterAccountId) ?? t.unknownAccount)
-        : undefined,
-    ]
-      .filter(Boolean)
-      .join(" → ");
+  const summary = (movement: Movement) => {
+    const primary = accountNames.get(movement.accountId) ?? t.unknownAccount;
+    if (!movement.counterAccountId) return primary;
+    const counter =
+      accountNames.get(movement.counterAccountId) ?? t.unknownAccount;
+    const source =
+      movement.type === "REVERSAL" ? originalType(movement) : movement.type;
+    const reversed =
+      movement.type === "REVERSAL"
+        ? source === "TRANSFER" ||
+          source === "CARD_PAYMENT" ||
+          source === "LOAN_PAYMENT"
+        : movement.type === "RECEIVABLE_COLLECTION" ||
+          movement.type === "LOAN_DISBURSEMENT";
+    return (reversed ? [counter, primary] : [primary, counter]).join(" → ");
+  };
   const category = (movement: Movement) => {
     const categoryId =
       movement.categoryId ??
@@ -161,25 +188,10 @@ export function History({
           movement.obligationPayment.obligationName,
         )
       : undefined;
-  const client = useQueryClient();
-  const entryTypes = new Map(
-    result.data?.pages.flatMap((page) =>
-      page.transactions.map(({ id, type }) => [id, type] as const),
-    ),
-  );
   const effect = (movement: Movement): MovementEffect => {
     if (movement.adjustment) return movement.adjustment.direction;
-    if (movement.type !== "REVERSAL" || !movement.reversalOf)
-      return movement.type;
-    const originalId = movement.reversalOf;
-    const original =
-      entryTypes.get(originalId) ??
-      client.getQueryData<Movement>([
-        "finance",
-        spaceId,
-        "transaction",
-        originalId,
-      ])?.type;
+    if (movement.type !== "REVERSAL") return movement.type;
+    const original = originalType(movement);
     if (original === "EXPENSE") return "INCOME";
     if (original === "INCOME") return "EXPENSE";
     return "REVERSAL";
