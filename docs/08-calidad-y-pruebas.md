@@ -65,6 +65,7 @@ Rutas registradas según el contrato OpenAPI. Las rutas de la tabla son relativa
 Las operaciones personales requieren al titular activo. En el hogar, los integrantes activos pueden leer el detalle y listar integrantes. Renombrar, cambiar roles, retirar integrantes y gestionar invitaciones (incluido su listado) requieren ADMIN. El resumen personal usa las lecturas de la tabla. Dashboard y exportaciones carecen de rutas registradas en este contrato.
 
 El caso de integración coteja la matriz con OpenAPI y comprueba en PostgreSQL 19 los 404 uniformes, los roles del hogar, el retiro, el IDOR de recursos hijos sin escrituras y la independencia de los datos personales usados por el resumen.
+El retiro en esta matriz se comprueba de forma secuencial antes y después del commit. Las carreras reales se prueban en `households_integration_test.go`.
 
 ## Verificación del frontend AMU-049 y AMU-050
 

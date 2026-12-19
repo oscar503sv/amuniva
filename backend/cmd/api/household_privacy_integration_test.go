@@ -3,12 +3,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const privacySpacePrefix = "/api/v1/spaces/"
@@ -101,6 +104,7 @@ type privacyData struct {
 func seedPrivacyData(t *testing.T, f budgetFixture, user budgetUser, label, amount string) privacyData {
 	t.Helper()
 	data := privacyData{user: user, ids: make(map[string]string)}
+	f.exec("UPDATE amuniva.users SET display_name = $1 WHERE id = $2", "Member "+label, user.user)
 	name, note := "Private account "+label, "Private movement note "+label
 	data.private = []string{name, note, amount + ".00", "Private goal " + label, "Private creditor " + label, user.space}
 	var email string
@@ -250,9 +254,10 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 	a := seedPrivacyData(t, f, f.register(), "Alpha", "712345")
 	b := seedPrivacyData(t, f, f.register(), "Bravo", "612345")
 	c := f.register()
+	f.exec("UPDATE amuniva.users SET display_name = $1 WHERE id = $2", "Member Charlie", c.user)
 	home := createHouseholdFixture(t, f, a.user, "privacy-home", `{"name":"Privacy household"}`)
 	addHouseholdFixtureMember(f, home.ID, b.user.user, "MEMBER")
-	createHouseholdFixture(t, f, c, "privacy-other-home", `{"name":"Other household"}`)
+	otherHome := createHouseholdFixture(t, f, c, "privacy-other-home", `{"name":"Other household"}`)
 	const inviteEmail = "invitations-privacy@example.test"
 	invitation := createInvitationFixture(t, f, a.user, home.ID, "privacy-invite", inviteEmail)
 	a.ids["memberId"], a.ids["invitationId"] = a.user.user, invitation["id"].(string)
@@ -272,25 +277,39 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 	assertPrivacySummary(t, privacyReadPersonal(t, f, routes, b, a.private), changedB)
 	assertPrivacyTotalsChanged(t, privacyReadPersonal(t, f, routes, a, b.private), summaryA, a)
 
+	actors := []budgetUser{a.user, b.user, c}
+	homes := []string{home.ID, otherHome.ID}
+	before := privacyDBSnapshot(t, f, actors, homes)
 	for _, route := range routes {
 		t.Run(route, func(t *testing.T) {
 			f := f
 			f.t = t
 			method, path, _ := strings.Cut(route, " ")
-			suffix, body := privacySuffix(path, a.ids), privacyBody(route)
-			send := func(actor budgetUser, spaceID string) *httptest.ResponseRecorder {
+			body := privacyBody(route)
+			send := func(actor budgetUser, spaceID, suffix string) *httptest.ResponseRecorder {
 				w := f.send(method, privacySpacePrefix+spaceID+suffix, actor.token, "privacy-denied", body)
-				if actor == b.user {
+				switch actor {
+				case b.user:
 					checkPrivacySentinels(t, w, a.private)
+				case a.user:
+					checkPrivacySentinels(t, w, b.private)
+				case c:
+					checkPrivacySentinels(t, w, private)
 				}
 				return w
 			}
 			denied := func(actor budgetUser, spaceID string) {
-				checkPrivacy404(t, f, send(actor, spaceID), send(actor, privacyMissingID))
+				ids := a.ids
+				if privacyRoutes[route] == personal && spaceID == b.user.space {
+					ids = b.ids
+				}
+				suffix := privacySuffix(path, ids)
+				checkPrivacy404(t, f, send(actor, spaceID, suffix), send(actor, privacyMissingID, suffix))
 			}
 			switch privacyRoutes[route] {
 			case personal:
 				denied(b.user, a.user.space)
+				denied(a.user, b.user.space)
 				denied(a.user, home.ID)
 				denied(b.user, home.ID)
 				denied(c, home.ID)
@@ -298,23 +317,33 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 				denied(c, b.user.space)
 			case household, both:
 				denied(c, home.ID)
+				denied(b.user, a.user.space)
+				denied(c, a.user.space)
+				denied(c, b.user.space)
 				if privacyRoutes[route] == household {
 					denied(a.user, a.user.space)
 				}
 				switch route {
 				case "GET ", "GET /members":
-					w := send(b.user, home.ID)
+					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)
 					checkPrivacyHouseholdFields(t, w, path)
+					if route == "GET /members" && (!strings.Contains(w.Body.String(), "Member Alpha") || !strings.Contains(w.Body.String(), "Member Bravo")) {
+						t.Error("member listing did not expose the fixture display names")
+					}
 				default:
-					f.check(send(b.user, home.ID), 403, "FORBIDDEN")
+					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 403, "FORBIDDEN")
 				}
 			}
 		})
 	}
 
+	if privacyDBSnapshot(t, f, actors, homes) != before {
+		t.Error("denied route matrix changed database state")
+	}
 	testPrivacyChildIDs(t, f, a, b)
+	testPrivacyBodyReferences(t, f, a, b)
 	testPrivacyRemoval(t, f, routes, a, b, home.ID)
 	checkPrivacySpaces(t, f, b, append(slices.Clone(a.private), home.ID), []string{b.user.space})
 	testPrivacyAdminResponses(t, f, a.user, home.ID, a.ids["invitationId"], inviteEmail, private)
@@ -360,8 +389,16 @@ func assertPrivacyTotalsChanged(t *testing.T, now, before map[string]string, act
 	}
 }
 
-func privacyDBSnapshot(t *testing.T, f budgetFixture, a, b budgetUser) string {
+// Scope the snapshot to the fixtures so other integration packages can use
+// PostgreSQL concurrently. Sessions and auth throttles are operational state.
+func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes []string) string {
 	t.Helper()
+	spaces := slices.Clone(homes)
+	users := make([]string, 0, len(actors))
+	for _, actor := range actors {
+		spaces = append(spaces, actor.space)
+		users = append(users, actor.user)
+	}
 	var snapshot string
 	err := f.owner.QueryRow(t.Context(), `
 		WITH rows AS (
@@ -374,10 +411,31 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, a, b budgetUser) string {
 			UNION ALL SELECT 'goal', to_jsonb(r) FROM amuniva.goals r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'obligation', to_jsonb(r) FROM amuniva.obligations r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'audit', to_jsonb(r) FROM amuniva.audit_events r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'space', to_jsonb(r) FROM amuniva.spaces r WHERE id = ANY($1::uuid[]) OR personal_owner_user_id = ANY($2::uuid[])
+			UNION ALL SELECT 'user', to_jsonb(r) FROM amuniva.users r WHERE id = ANY($2::uuid[])
+			UNION ALL SELECT 'household', to_jsonb(r) FROM amuniva.households r WHERE space_id = ANY($1::uuid[]) OR created_by_user_id = ANY($2::uuid[])
+			UNION ALL SELECT 'membership', to_jsonb(r) FROM amuniva.space_memberships r WHERE space_id = ANY($1::uuid[]) OR user_id = ANY($2::uuid[])
+			UNION ALL SELECT 'membership_event', to_jsonb(r) FROM amuniva.space_membership_events r WHERE space_id = ANY($1::uuid[]) OR actor_user_id = ANY($2::uuid[])
+			UNION ALL SELECT 'invitation', to_jsonb(r) FROM amuniva.household_invitations r WHERE household_space_id = ANY($1::uuid[]) OR invited_by_user_id = ANY($2::uuid[])
+			UNION ALL SELECT 'outbox', to_jsonb(r) FROM amuniva.outbox_events r
+				WHERE aggregate_public_id = ANY($1::uuid[]) OR aggregate_public_id = ANY($2::uuid[])
+				OR aggregate_public_id IN (SELECT id FROM amuniva.household_invitations WHERE household_space_id = ANY($1::uuid[]) OR invited_by_user_id = ANY($2::uuid[]))
+			UNION ALL SELECT 'ledger_account', to_jsonb(r) FROM amuniva.ledger_accounts r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'ledger_repair', to_jsonb(r) FROM amuniva.ledger_balance_repairs r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'allocation', to_jsonb(r) FROM amuniva.budget_allocations r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'contribution', to_jsonb(r) FROM amuniva.goal_contributions r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'occurrence', to_jsonb(r) FROM amuniva.obligation_occurrences r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'category', to_jsonb(r) FROM amuniva.transaction_categories r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'card', to_jsonb(r) FROM amuniva.credit_card_details r JOIN amuniva.financial_accounts a ON a.id = r.financial_account_id WHERE a.space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'installment', to_jsonb(r) FROM amuniva.card_installment_plans r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'loan', to_jsonb(r) FROM amuniva.loan_details r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'loan_payment', to_jsonb(r) FROM amuniva.loan_payment_details r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'receivable', to_jsonb(r) FROM amuniva.receivable_details r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'receivable_collection', to_jsonb(r) FROM amuniva.receivable_collection_details r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'idempotency', to_jsonb(r) FROM amuniva.idempotency_records r WHERE actor_user_id = ANY($2::uuid[])
 		)
 		SELECT jsonb_agg(jsonb_build_array(kind, data) ORDER BY kind, data)::text FROM rows`,
-		[]string{a.space, b.space}, []string{a.user, b.user}).Scan(&snapshot)
+		spaces, users).Scan(&snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +444,7 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, a, b budgetUser) string {
 
 func testPrivacyChildIDs(t *testing.T, f budgetFixture, a, b privacyData) {
 	t.Helper()
-	before := privacyDBSnapshot(t, f, a.user, b.user)
+	before := privacyDBSnapshot(t, f, []budgetUser{a.user, b.user}, nil)
 	for _, path := range []string{"/accounts/{accountId}", "/transactions/{transactionId}", "/goals/{goalId}", "/obligations/{obligationId}", "/budgets/{budgetId}"} {
 		foreign := privacySuffix(path, a.ids)
 		missing := foreign[:strings.LastIndex(foreign, "/")+1] + privacyMissingID
@@ -418,7 +476,7 @@ func testPrivacyChildIDs(t *testing.T, f budgetFixture, a, b privacyData) {
 	if foreign.Body.String() != missing.Body.String() {
 		t.Error("expense validation disclosed whether the account exists")
 	}
-	if privacyDBSnapshot(t, f, a.user, b.user) != before {
+	if privacyDBSnapshot(t, f, []budgetUser{a.user, b.user}, nil) != before {
 		t.Error("cross-space child requests changed database state")
 	}
 }
@@ -514,5 +572,127 @@ func checkPrivacyHouseholdFields(t *testing.T, w *httptest.ResponseRecorder, pat
 		if !slices.Equal(keys, fields) {
 			t.Errorf("%s response fields: got %v, want %v", path, keys, fields)
 		}
+	}
+}
+
+func TestBudgetRequiresPersonalSpaceInDatabase(t *testing.T) {
+	f := newBudgetFixture(t)
+	admin := f.register()
+	home := createHouseholdFixture(t, f, admin, "budget-kind-home", `{"name":"Budget constraint fixture"}`)
+	_, err := f.owner.Exec(t.Context(), `
+		INSERT INTO amuniva.budgets (space_id, space_kind, currency_code, period)
+		VALUES ($1, 'HOUSEHOLD', $2, DATE '2026-11-01')`, home.ID, home.CurrencyCode)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "budgets_space_kind_check" {
+		t.Fatalf("expected budgets_space_kind_check (23514), got %v", err)
+	}
+}
+
+func testPrivacyBodyReferences(t *testing.T, f budgetFixture, a, b privacyData) {
+	t.Helper()
+	const ref = "@ref@"
+	const day = "2026-11-30"
+	bank, food, loan, card := b.ids["accountId"], b.ids["categoryId"], b.ids["loan"], b.ids["card"]
+	income := f.category(b.user, "INCOME", 0)
+	foreignIncome := f.category(a.user, "INCOME", 0)
+	otherFood := f.category(b.user, "EXPENSE", 1)
+	receivable := "/accounts/" + b.ids["receivable"] + "/receivable"
+	loanPath := "/accounts/" + loan + "/loan"
+	cardPath := "/accounts/" + card
+	budgetAllocations := "/budgets/" + b.ids["budgetId"] + "/allocations/"
+	const obligationBody = `{"name":"Privacy reference test","expectedAmount":"15","recurrence":{"frequency":"WEEKLY","interval":1,"dayOfWeek":1},"startDate":"2026-11-30"`
+	refObligation := func(field string) string { return obligationBody + fmt.Sprintf(`,%q:%q}`, field, ref) }
+
+	// Allocate distinct payable occurrences for the successful control and the
+	// denied requests so a settled occurrence cannot mask authorization.
+	occurrences := func(key, extra string) [2]string {
+		t.Helper()
+		w := f.send("POST", b.user.path()+"/obligations", b.user.token, key, obligationBody+extra+"}")
+		f.check(w, 201, "")
+		id := decodeBudgetFixture[struct{ ID string }](t, w).ID
+		var paths []string
+		for _, occurrence := range (obligationFixture{budgetFixture: f, user: b.user}).occurrences() {
+			if occurrence.ObligationID == id {
+				paths = append(paths, occurrenceRoute(occurrence.ID))
+			}
+		}
+		if len(paths) < 2 {
+			t.Fatalf("expected two occurrences for %s, got %d", key, len(paths))
+		}
+		return [2]string{paths[0], paths[1]}
+	}
+	cashPaymentAccount := occurrences("privacy-pay-account", "")
+	cashPaymentCategory := occurrences("privacy-pay-category", "")
+	link := occurrences("privacy-link", "")
+	loanPaymentAccount := occurrences("privacy-loan-pay-account", fmt.Sprintf(`,"loanAccountId":%q`, loan))
+	loanPaymentCategory := occurrences("privacy-loan-pay-category", fmt.Sprintf(`,"loanAccountId":%q`, loan))
+	cardPayment := occurrences("privacy-card-pay", fmt.Sprintf(`,"cardAccountId":%q`, card))
+	f.movement(b.user, "privacy-card-charge", "EXPENSE", card, "", food, "50", day)
+	linked := f.movement(b.user, "privacy-link-expense", "EXPENSE", bank, "", food, "15", day).ID
+
+	post, patch, put := "POST", "PATCH", "PUT"
+	pay := func(account, category string) string {
+		return fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"amount":"3","effectiveDate":%q}`, account, category, day)
+	}
+	for _, tc := range []struct {
+		name, method, path, deniedPath, payload, own, foreign string
+		success                                               int
+	}{
+		{"obligation-category", post, "/obligations", "", refObligation("categoryId"), food, a.ids["categoryId"], 201},
+		{"obligation-loan", post, "/obligations", "", refObligation("loanAccountId"), loan, a.ids["loan"], 201},
+		{"obligation-card", post, "/obligations", "", refObligation("cardAccountId"), card, a.ids["card"], 201},
+		{"pay-account", post, cashPaymentAccount[0] + "/pay", cashPaymentAccount[1] + "/pay", pay(ref, food), bank, a.ids["accountId"], 204},
+		{"pay-category", post, cashPaymentCategory[0] + "/pay", cashPaymentCategory[1] + "/pay", pay(bank, ref), food, a.ids["categoryId"], 204},
+		{"pay-transaction", post, link[0] + "/link", link[1] + "/link", fmt.Sprintf(`{"transactionId":%q}`, ref), linked, a.ids["transactionId"], 204},
+		{"occurrence-loan-account", post, loanPaymentAccount[0] + "/loan-payment", loanPaymentAccount[1] + "/loan-payment", loanPaymentBody(ref, "3", "1", "0", food, day, ""), bank, a.ids["accountId"], 204},
+		{"occurrence-loan-category", post, loanPaymentCategory[0] + "/loan-payment", loanPaymentCategory[1] + "/loan-payment", loanPaymentBody(bank, "3", "1", "0", ref, day, ""), food, a.ids["categoryId"], 204},
+		{"occurrence-card-account", post, cardPayment[0] + "/card-payment", cardPayment[1] + "/card-payment", fmt.Sprintf(`{"accountId":%q,"amount":"3","effectiveDate":%q}`, ref, day), bank, a.ids["accountId"], 204},
+		{"loan-payment-account", post, loanPath + "/payments", "", loanPaymentBody(ref, "3", "1", "0", food, day, ""), bank, a.ids["accountId"], 201},
+		{"loan-payment-category", post, loanPath + "/payments", "", loanPaymentBody(bank, "3", "1", "0", ref, day, ""), food, a.ids["categoryId"], 201},
+		{"loan-disbursement-account", post, loanPath + "/disbursements", "", lendingBody(ref, "3", day, ""), bank, a.ids["accountId"], 201},
+		{"collection-account", post, receivable + "/collections", "", collectionBody(ref, "1", "1", income, day, ""), bank, a.ids["accountId"], 201},
+		{"collection-category", post, receivable + "/collections", "", collectionBody(bank, "1", "1", ref, day, ""), income, foreignIncome, 201},
+		{"lending-account", post, receivable + "/lendings", "", lendingBody(ref, "3", day, ""), bank, a.ids["accountId"], 201},
+		{"installment-category", post, cardPath + "/installment-purchases", "", fmt.Sprintf(`{"amount":"24","installments":2,"categoryId":%q}`, ref), food, a.ids["categoryId"], 201},
+		{"allocation-category", put, budgetAllocations + ref, "", `{"amount":"24"}`, food, a.ids["categoryId"], 204},
+		{"transaction-category", patch, "/transactions/" + b.ids["transactionId"], "", fmt.Sprintf(`{"categoryId":%q}`, ref), otherFood, a.ids["categoryId"], 200},
+		{"balance-adjustment-account", post, "/accounts/" + ref + "/balance-adjustment", "", `{"actualBalance":"200000"}`, bank, a.ids["accountId"], 201},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := f
+			f.t = t
+			send := func(path, id, key string) *httptest.ResponseRecorder {
+				return f.send(tc.method, b.user.path()+strings.ReplaceAll(path, ref, id), b.user.token, key,
+					strings.ReplaceAll(tc.payload, ref, id))
+			}
+			control := send(tc.path, tc.own, "privacy-control-"+tc.name)
+			f.check(control, tc.success, "")
+			checkPrivacySentinels(t, control, a.private)
+			actors := []budgetUser{a.user, b.user}
+			before := privacyDBSnapshot(t, f, actors, nil)
+			deniedPath := tc.deniedPath
+			if deniedPath == "" {
+				deniedPath = tc.path
+			}
+			key := "privacy-reference-" + tc.name
+			foreign := send(deniedPath, tc.foreign, key)
+			missing := send(deniedPath, privacyMissingID, key)
+			checkPrivacySentinels(t, foreign, a.private)
+			switch missing.Code {
+			case 400:
+				f.check(missing, 400, "VALIDATION_FAILED")
+				f.check(foreign, 400, "VALIDATION_FAILED")
+				if foreign.Body.String() != missing.Body.String() {
+					t.Error("validation disclosed whether the reference exists")
+				}
+			case 404:
+				checkPrivacy404(t, f, foreign, missing)
+			default:
+				t.Fatalf("expected missing reference to get 400 or 404, got %d: %s", missing.Code, missing.Body)
+			}
+			if privacyDBSnapshot(t, f, actors, nil) != before {
+				t.Error("denied reference changed database state")
+			}
+		})
 	}
 }
