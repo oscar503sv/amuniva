@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
@@ -502,7 +503,7 @@ function MovementDetail({
     onError: retryWait.block,
     onSuccess: async () => {
       reversalKeys.current.delete(id);
-      await client.invalidateQueries({ queryKey: ["finance", spaceId] });
+      await invalidateSpaceFinance(client, spaceId);
       setConfirming(false);
       setReversed(true);
       onReversed();

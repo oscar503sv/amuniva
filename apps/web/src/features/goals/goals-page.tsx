@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError } from "@amuniva/api-client";
 import { Alert, Button, Card, EmptyState, Select } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -8,7 +9,6 @@ import { formatPercentage } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
 import {
-  goalKeys,
   useGoal,
   useGoalContributions,
   useGoals,
@@ -27,9 +27,11 @@ import "./goals.css";
 export function GoalsPage({
   goalId,
   timeZone,
+  create,
 }: {
   goalId?: string;
   timeZone: string;
+  create?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -39,10 +41,11 @@ export function GoalsPage({
       <PersonalSpace>
         {(spaceId) => (
           <GoalWorkspace
-            key={`${spaceId}/${goalId ?? ""}`}
+            key={`${spaceId}/${goalId ?? ""}/${create ?? false}`}
             spaceId={spaceId}
             goalId={goalId}
             timeZone={timeZone}
+            create={create}
           />
         )}
       </PersonalSpace>
@@ -54,14 +57,18 @@ function GoalWorkspace({
   spaceId,
   goalId,
   timeZone,
+  create,
 }: {
   spaceId: string;
   goalId?: string;
   timeZone: string;
+  create?: boolean;
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
-  const [dialog, setDialog] = useState<GoalDialogAction>();
+  const [dialog, setDialog] = useState<GoalDialogAction | undefined>(
+    create ? { kind: "create" } : undefined,
+  );
   const retry = useRetryWait();
   const keys = useRef(new Map<string, string>());
 
@@ -77,8 +84,7 @@ function GoalWorkspace({
       keys.current.delete(JSON.stringify([command.kind, command.body]));
   }
 
-  const invalidate = () =>
-    client.invalidateQueries({ queryKey: goalKeys.all(spaceId) });
+  const invalidate = () => invalidateSpaceFinance(client, spaceId);
   const mutation = useMutation({
     mutationFn: (command: GoalCommand) => writeGoal(spaceId, command),
     retry: false,
@@ -93,7 +99,9 @@ function GoalWorkspace({
         forgetKey(command);
       if (
         error instanceof ApiError &&
-        (error.status === 404 || error.code === "GOAL_STATE_CONFLICT")
+        (error.status === 404 ||
+          error.code === "GOAL_STATE_CONFLICT" ||
+          error.code === "GOAL_FEATURE_CONFLICT")
       ) {
         void invalidate();
       }
@@ -111,6 +119,14 @@ function GoalWorkspace({
     mutation.mutate(command);
   }
 
+  function toggleFeatured(goal: Goal) {
+    submit({
+      kind: "update",
+      goalId: goal.id,
+      body: { featured: !goal.featured },
+    });
+  }
+
   const error = mutation.isError ? goalError(mutation.error) : undefined;
   const retryNotice = <RetryWait wait={retry.wait} />;
   return (
@@ -120,6 +136,7 @@ function GoalWorkspace({
           spaceId={spaceId}
           goalId={goalId}
           open={open}
+          toggleFeatured={toggleFeatured}
           busy={mutation.isPending || retry.blocked}
           reactivate={(goal) =>
             submit({
@@ -130,7 +147,12 @@ function GoalWorkspace({
           }
         />
       ) : (
-        <GoalList spaceId={spaceId} create={() => open({ kind: "create" })} />
+        <GoalList
+          spaceId={spaceId}
+          create={() => open({ kind: "create" })}
+          toggleFeatured={toggleFeatured}
+          busy={mutation.isPending || retry.blocked}
+        />
       )}
       {dialog ? (
         <GoalDialog
@@ -157,9 +179,13 @@ function GoalWorkspace({
 function GoalList({
   spaceId,
   create,
+  toggleFeatured,
+  busy,
 }: {
   spaceId: string;
   create: () => void;
+  toggleFeatured: (goal: Goal) => void;
+  busy: boolean;
 }) {
   const { t } = useI18n();
   const [status, setStatus] = useState<GoalStatus>("ACTIVE");
@@ -195,6 +221,13 @@ function GoalList({
                       {goal.name}
                     </Link>
                   </h2>
+                  {goal.status === "ACTIVE" && (
+                    <FeatureGoalButton
+                      goal={goal}
+                      disabled={busy}
+                      onClick={() => toggleFeatured(goal)}
+                    />
+                  )}
                   <GoalProgress goal={goal} />
                 </Card>
               </li>
@@ -207,12 +240,35 @@ function GoalList({
   );
 }
 
+function FeatureGoalButton({
+  goal,
+  disabled,
+  onClick,
+}: {
+  goal: Goal;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Button
+      variant="secondary"
+      disabled={disabled}
+      aria-pressed={goal.featured}
+      aria-label={`${t.goalFeatured}: ${goal.name}`}
+      onClick={onClick}
+    >
+      <span aria-hidden="true">{goal.featured ? "★" : "☆"}</span>
+    </Button>
+  );
+}
+
 export function GoalProgress({ goal }: { goal: Goal }) {
   const { t, locale } = useI18n();
   const { hidden, renderMoney } = useMoneyFormat();
   const [before, afterProgress = ""] = t.goalProgressOf.split("{progress}");
   const [between, after] = afterProgress.split("{target}");
-  const percentage = Number(goal.percentage);
+  const percentage = Math.min(100, Number(goal.percentage));
   return (
     <div className="goal-progress">
       {goal.achieved && <span className="goal-achieved">{t.goalAchieved}</span>}
@@ -262,12 +318,14 @@ function GoalDetail({
   goalId,
   open,
   reactivate,
+  toggleFeatured,
   busy,
 }: {
   spaceId: string;
   goalId: string;
   open: (action: GoalDialogAction) => void;
   reactivate: (goal: Goal) => void;
+  toggleFeatured: (goal: Goal) => void;
   busy: boolean;
 }) {
   const { t } = useI18n();
@@ -275,7 +333,9 @@ function GoalDetail({
   const goal = query.data;
   return (
     <>
-      <Link to="/app/goals">{t.goalBack}</Link>
+      <Link to="/app/goals" search={{ create: undefined }}>
+        {t.goalBack}
+      </Link>
       <QueryState query={query} />
       {goal && (
         <>
@@ -293,6 +353,11 @@ function GoalDetail({
               </Button>
               {goal.status === "ACTIVE" ? (
                 <>
+                  <FeatureGoalButton
+                    goal={goal}
+                    disabled={busy}
+                    onClick={() => toggleFeatured(goal)}
+                  />
                   <Button
                     onClick={() => open({ kind: "add", goal })}
                     disabled={busy}

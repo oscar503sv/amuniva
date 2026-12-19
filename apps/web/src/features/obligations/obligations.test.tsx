@@ -1,4 +1,5 @@
 import { setTestFetch } from "../movement-form/test-request";
+import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
@@ -569,7 +570,7 @@ it("loads more occurrences through the cursor", async () => {
 
 it("keeps a stable Idempotency-Key when paying retries after a server error", async () => {
   let attempts = 0;
-  const { calls } = show({
+  const { calls, router } = show({
     write: (call) => {
       if (call.path.endsWith("/pay")) {
         attempts++;
@@ -578,6 +579,10 @@ it("keeps a stable Idempotency-Key when paying retries after a server error", as
       return undefined;
     },
   });
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
   fireEvent.click(
     await screen.findByRole("button", { name: "Pay · Internet" }),
   );
@@ -593,6 +598,7 @@ it("keeps a stable Idempotency-Key when paying retries after a server error", as
   ).toBeVisible();
   fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Payment recorded.")).toBeVisible();
+  await expectInvalidation();
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
@@ -1003,6 +1009,8 @@ it("shows a compact upcoming payments card on the overview", async () => {
   });
   expect(link).toHaveAttribute("href", "/app/payments");
   expect((await screen.findAllByText("Internet")).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/· Pending/).length).toBeGreaterThan(0);
+  expect(document.querySelector(`time[datetime="${today}"]`)).toBeTruthy();
   expect(
     screen.getAllByRole("heading", { name: "Upcoming payments" }),
   ).toHaveLength(1);

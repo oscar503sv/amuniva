@@ -1,4 +1,5 @@
 import { setTestFetch } from "../movement-form/test-request";
+import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
@@ -480,7 +481,7 @@ it("restricts new allocations, supports edits on archived categories, and confir
 
 it("validates amounts, maps API field errors, edits and clears the limit, then deletes the budget", async () => {
   let rejected = false;
-  const { calls } = show({
+  const { calls, router } = show({
     budget: sample(),
     write: (call) => {
       if (call.method === "PATCH" && !rejected) {
@@ -489,6 +490,10 @@ it("validates amounts, maps API field errors, edits and clears the limit, then d
       }
     },
   });
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Edit limit" }));
   const dialog = within(screen.getByRole("dialog", { name: "Edit limit" }));
   const amount = dialog.getByLabelText("Amount (USD)");
@@ -508,6 +513,7 @@ it("validates amounts, maps API field errors, edits and clears the limit, then d
   expect(
     screen.getByRole("progressbar", { name: "Monthly spending" }),
   ).toHaveAttribute("aria-valuetext", "$68.25 of $100.00. Within limit.");
+  await expectInvalidation();
 
   fireEvent.click(screen.getByRole("button", { name: "Edit limit" }));
   fireEvent.click(screen.getByRole("button", { name: "Remove limit" }));
@@ -619,6 +625,8 @@ it("shows the current budget on the overview", async () => {
     await screen.findByRole("link", { name: "View budget" }),
   ).toHaveAttribute("href", "/app/budgets");
   expect(await screen.findByText("$68.25")).toBeVisible();
+  expect(screen.getByText("Budget available")).toBeVisible();
+  expect(screen.getByText(/limit minus this month’s spending/)).toBeVisible();
   expect(
     screen.getByRole("progressbar", { name: "Monthly spending" }),
   ).toHaveAttribute("value", "100");

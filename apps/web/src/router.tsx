@@ -259,9 +259,12 @@ const budgets = createRoute({
 const goals = createRoute({
   getParentRoute: () => app,
   path: "goals",
+  validateSearch: (search: Record<string, unknown>) => ({
+    create: search.create === true || undefined,
+  }),
   component: function GoalsRoute() {
     const { timeZone } = useCurrentProfile();
-    return <GoalsPage timeZone={timeZone} />;
+    return <GoalsPage timeZone={timeZone} create={goals.useSearch().create} />;
   },
 });
 

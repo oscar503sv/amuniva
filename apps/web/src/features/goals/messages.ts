@@ -3,6 +3,11 @@ export const goalMessages = {
     goals: "Metas",
     goalDeclared: "Progreso declarado, no es saldo bancario.",
     goalNew: "Crear meta",
+    goalCreateFromOverview: "Crear una meta",
+    goalFeatured: "Meta destacada",
+    goalDeclaredProgress: "Progreso declarado",
+    goalFeatureConflict:
+      "Se destacó otra meta al mismo tiempo. Intenta de nuevo.",
     goalEdit: "Editar meta",
     goalArchive: "Archivar meta",
     goalReactivate: "Reactivar meta",
@@ -43,6 +48,11 @@ export const goalMessages = {
     goals: "Goals",
     goalDeclared: "Declared progress, not a bank balance.",
     goalNew: "Create goal",
+    goalCreateFromOverview: "Create a goal",
+    goalFeatured: "Featured goal",
+    goalDeclaredProgress: "Declared progress",
+    goalFeatureConflict:
+      "Another goal was featured at the same time. Try again.",
     goalEdit: "Edit goal",
     goalArchive: "Archive goal",
     goalReactivate: "Reactivate goal",

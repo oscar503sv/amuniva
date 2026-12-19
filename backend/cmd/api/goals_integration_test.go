@@ -158,6 +158,7 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 	for _, operation := range []struct{ method, path, body string }{
 		{"GET", "/goals", ""}, {"POST", "/goals", createBody},
 		{"GET", "/goals/" + goal.ID, ""}, {"PATCH", "/goals/" + goal.ID, `{"name":"Forbidden"}`},
+		{"PATCH", "/goals/" + goal.ID, `{"featured":true}`},
 		{"GET", "/goals/" + goal.ID + "/contributions", ""},
 		{"POST", "/goals/" + goal.ID + "/contributions", goalContributionBody("CONTRIBUTION", "1")},
 		{"POST", "/goals/" + goal.ID + "/contributions/" + first.ID + "/void", ""},
@@ -244,6 +245,72 @@ func TestGoalConcurrentWithdrawals(t *testing.T) {
 		f.check(w, 200, "")
 		if goal := decodeBudgetFixture[planning.Goal](t, w); goal.Progress != "0.40" || goal.Percentage != "40.00" {
 			t.Fatalf("iteration %d: %+v", i, goal)
+		}
+	}
+}
+
+func TestGoalFeatured(t *testing.T) {
+	f := newBudgetFixture(t)
+	user := f.register()
+	firstGoal, first := createTestGoal(t, f, user, "first", `{"name":"First","target":"1"}`)
+	_, second := createTestGoal(t, f, user, "second", `{"name":"Second","target":"1"}`)
+
+	assertFeatured := func(w *httptest.ResponseRecorder, want bool) {
+		t.Helper()
+		f.check(w, 200, "")
+		if got := decodeBudgetFixture[planning.Goal](t, w); got.Featured != want {
+			t.Fatalf("featured = %v, want %v", got.Featured, want)
+		}
+	}
+	patch := func(path, body string) *httptest.ResponseRecorder {
+		return f.send("PATCH", path, user.token, "", body)
+	}
+	const pin = `{"featured":true}`
+	f.check(patch(first, `{"featured":null}`), 400, "VALIDATION_FAILED")
+	assertFeatured(patch(first, pin), true)
+	assertFeatured(patch(first, pin), true)
+	assertFeatured(patch(second, pin), true)
+	assertFeatured(f.send("GET", first, user.token, "", ""), false)
+	var updates int
+	if err := f.owner.QueryRow(t.Context(), `
+		SELECT count(*) FROM amuniva.audit_events
+		WHERE space_id = $1 AND resource_id = $2 AND action = 'GOAL_UPDATED'`,
+		user.space, firstGoal.ID).Scan(&updates); err != nil {
+		t.Fatal(err)
+	}
+	if updates != 2 {
+		t.Fatalf("got %d audit events, want one for pinning and one for automatic unpinning", updates)
+	}
+	assertFeatured(patch(second, `{"status":"ARCHIVED"}`), false)
+	f.check(patch(second, pin), 409, "GOAL_STATE_CONFLICT")
+	assertFeatured(patch(second, `{"status":"ACTIVE"}`), false)
+	assertFeatured(patch(first, pin), true)
+	assertFeatured(patch(first, `{"featured":false}`), false)
+
+	for iteration := range 20 {
+		start := make(chan struct{})
+		responses := make(chan *httptest.ResponseRecorder, 2)
+		for _, path := range []string{first, second} {
+			go func() {
+				<-start
+				responses <- patch(path, pin)
+			}()
+		}
+		close(start)
+		for range 2 {
+			assertFeatured(<-responses, true)
+		}
+		w := f.send("GET", user.path()+"/goals", user.token, "", "")
+		f.check(w, 200, "")
+		page := decodeBudgetFixture[struct{ Goals []planning.Goal }](t, w)
+		featured := 0
+		for _, goal := range page.Goals {
+			if goal.Featured {
+				featured++
+			}
+		}
+		if len(page.Goals) != 2 || featured != 1 {
+			t.Fatalf("iteration %d: got %d goals, %d featured", iteration, len(page.Goals), featured)
 		}
 	}
 }

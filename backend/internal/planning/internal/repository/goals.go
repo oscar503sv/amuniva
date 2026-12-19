@@ -7,6 +7,7 @@ type (
 	Goal                   = dbgen.ReadGoalsRow
 	LockGoal               = dbgen.LockGoalParams
 	CreateGoal             = dbgen.CreateGoalParams
+	ClearOtherFeaturedGoal = dbgen.ClearOtherFeaturedGoalParams
 	UpdateGoal             = dbgen.UpdateGoalParams
 	CreateGoalContribution = dbgen.CreateGoalContributionParams
 	GetGoalContribution    = dbgen.GetGoalContributionParams

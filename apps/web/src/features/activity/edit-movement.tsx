@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -49,7 +50,7 @@ export function EditMovement({
         ["finance", spaceId, "transaction", movement.id],
         updated,
       );
-      void client.invalidateQueries({ queryKey: ["finance", spaceId] });
+      void invalidateSpaceFinance(client, spaceId);
       onClose();
     },
   });

@@ -1,4 +1,5 @@
 import { setTestFetch } from "../movement-form/test-request";
+import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
@@ -8,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { makeRouter } from "../../router";
 
 const spaceId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
@@ -25,6 +26,7 @@ const goal: ApiSchemas["Goal"] = {
   progress: "125.50",
   percentage: "50.25",
   achieved: false,
+  featured: false,
   status: "ACTIVE",
   note: null,
   createdAt: "2026-12-01T00:00:00Z",
@@ -58,13 +60,18 @@ function failure(status: number, code: string) {
 
 function show({
   list = false,
+  dashboard = false,
+  rows = [goal],
   hidden = false,
   write,
 }: {
   list?: boolean;
+  dashboard?: boolean;
+  rows?: ApiSchemas["Goal"][];
   hidden?: boolean;
   write?: (request: Request) => Response | Promise<Response>;
 } = {}) {
+  const reads: string[] = [];
   setTestFetch(async (input, init) => {
     const request =
       typeof input === "string" ? new Request(input, init) : (input as Request);
@@ -73,6 +80,7 @@ function show({
       if (!write) throw new Error(`Unexpected write ${url.pathname}`);
       return write(request);
     }
+    reads.push(url.pathname);
     switch (url.pathname) {
       case "/api/v1/me/profile":
         return Response.json({
@@ -86,13 +94,31 @@ function show({
         });
       case "/api/v1/spaces":
         return Response.json([
+          {
+            id: "household",
+            kind: "HOUSEHOLD",
+            role: "ADMIN",
+            currencyCode: "USD",
+          },
           { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
         ]);
       case `/api/v1/spaces/${spaceId}/reminders`:
         return Response.json({ reminders: [], count: 0, nextCursor: null });
+      case `/api/v1/spaces/${spaceId}/accounts`:
+        return Response.json({ accounts: [] });
+      case `/api/v1/spaces/${spaceId}/categories`:
+        return Response.json({ categories: [] });
+      case `/api/v1/spaces/${spaceId}/budgets`:
+        return Response.json({ budgets: [] });
+      case `/api/v1/spaces/${spaceId}/transactions`:
+        return Response.json({ transactions: [], nextCursor: null });
+      case `/api/v1/spaces/${spaceId}/obligations`:
+        return Response.json({ obligations: [], nextCursor: null });
+      case `/api/v1/spaces/${spaceId}/obligation-occurrences`:
+        return Response.json({ occurrences: [], nextCursor: null });
       case goalPath:
         return Response.json({
-          goals: url.searchParams.get("status") === "ARCHIVED" ? [] : [goal],
+          goals: url.searchParams.get("status") === "ARCHIVED" ? [] : rows,
         });
       case detailPath:
         return Response.json(goal);
@@ -107,11 +133,18 @@ function show({
   const router = makeRouter(
     "en",
     createMemoryHistory({
-      initialEntries: [list ? "/app/goals" : `/app/goals/${goalId}`],
+      initialEntries: [
+        dashboard ? "/app" : list ? "/app/goals" : `/app/goals/${goalId}`,
+      ],
     }),
   );
   render(<RouterProvider router={router} />);
+  return { router, reads };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -151,7 +184,7 @@ it("renders an accessible progress bar and filters archived goals", async () => 
 
 it("records a withdrawal, shows domain errors and retries unchanged input with the same key", async () => {
   const writes: { path: string; key: string | null; body: unknown }[] = [];
-  show({
+  const { router } = show({
     write: async (request) => {
       writes.push({
         path: new URL(request.url).pathname,
@@ -207,12 +240,17 @@ it("records a withdrawal, shows domain errors and retries unchanged input with t
   ).toBeTruthy();
   expect(writes[1]?.key).toBe(writes[0]?.key);
   expect(screen.queryByText("PRIVATE RAW ERROR")).toBeNull();
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
   fireEvent.change(form.getByLabelText("Amount (USD)"), {
     target: { value: "5.50" },
   });
   fireEvent.click(save);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(writes[2]?.key).not.toBe(writes[0]?.key);
+  await expectInvalidation();
 });
 
 it("hides goal and history amounts and keeps the target out of the edit form in privacy mode", async () => {
@@ -228,4 +266,151 @@ it("hides goal and history amounts and keeps the target out of the edit form in 
   ) as HTMLInputElement;
   expect(field.type).toBe("password");
   expect(field.value).toBe("");
+});
+
+const later = {
+  ...goal,
+  id: "later",
+  name: "Later goal",
+  createdAt: "2026-12-10T00:00:00Z",
+  targetDate: "2027-07-01",
+};
+
+it.each([
+  {
+    rows: [
+      goal,
+      { ...later, featured: true, achieved: true, percentage: "100.00" },
+    ],
+    expected: later,
+    percentage: "100",
+  },
+  {
+    rows: [
+      later,
+      { ...goal, id: "past", name: "Past goal", targetDate: "2026-01-01" },
+      goal,
+      {
+        ...goal,
+        id: "achieved",
+        name: "Achieved earlier",
+        targetDate: "2027-01-01",
+        achieved: true,
+      },
+    ],
+    expected: goal,
+    percentage: "50.25",
+  },
+  {
+    rows: [
+      { ...goal, targetDate: null },
+      { ...later, targetDate: null },
+    ],
+    expected: later,
+    percentage: "50.25",
+  },
+])(
+  "shows the expected goal in the personal dashboard",
+  async ({ rows, expected, percentage }) => {
+    vi.setSystemTime(new Date("2026-12-19T18:00:00Z"));
+    const { reads } = show({ dashboard: true, rows });
+    const selected = await screen.findByRole("link", { name: expected.name });
+    expect(selected.getAttribute("href")).toBe(`/app/goals/${expected.id}`);
+    expect(screen.getByText("Declared progress")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("progressbar", { name: "Goal progress" })
+        .getAttribute("value"),
+    ).toBe(percentage);
+    if (percentage === "100") expect(screen.getByText("Achieved")).toBeTruthy();
+    expect(
+      [
+        ...new Set(reads.filter((path) => path.startsWith("/api/v1/spaces/"))),
+      ].sort(),
+    ).toEqual(
+      [
+        "accounts",
+        "budgets",
+        "categories",
+        "goals",
+        "obligation-occurrences",
+        "obligations",
+        "reminders",
+        "transactions",
+      ]
+        .map((resource) => `/api/v1/spaces/${spaceId}/${resource}`)
+        .sort(),
+    );
+  },
+);
+
+it("offers to create a goal when the dashboard has none", async () => {
+  show({ dashboard: true, rows: [] });
+  fireEvent.click(await screen.findByRole("link", { name: "Create a goal" }));
+  expect(
+    await screen.findByRole("dialog", { name: "Create goal" }),
+  ).toBeTruthy();
+});
+
+it("hides declared amounts and percentage in dashboard privacy mode", async () => {
+  show({ dashboard: true, hidden: true });
+  expect(await screen.findByRole("link", { name: "Trip" })).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/125\.50|249\.75|50\.25/);
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+it("pins and unpins a goal with an accessible toggle and refreshes dashboard data", async () => {
+  const rows = [{ ...goal }];
+  const { router } = show({
+    list: true,
+    rows,
+    write: async (request) => {
+      expect(request.method).toBe("PATCH");
+      expect(new URL(request.url).pathname).toBe(detailPath);
+      const body = (await request.json()) as { featured: boolean };
+      rows[0] = { ...goal, featured: body.featured };
+      return Response.json(rows[0]);
+    },
+  });
+  const star = await screen.findByRole("button", {
+    name: "Featured goal: Trip",
+  });
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
+  for (const featured of [true, false]) {
+    expect(star.getAttribute("aria-pressed")).toBe(String(!featured));
+    await waitFor(() =>
+      expect((star as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(star);
+    await waitFor(() =>
+      expect(star.getAttribute("aria-pressed")).toBe(String(featured)),
+    );
+  }
+  await expectInvalidation();
+});
+
+it("refreshes dashboard data after voiding a progress record", async () => {
+  const { router } = show({
+    write: (request) => {
+      expect(request.method).toBe("POST");
+      expect(new URL(request.url).pathname).toBe(
+        `${contributionPath}/${contribution.id}/void`,
+      );
+      return new Response(null, { status: 204 });
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Void record" }));
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Void record",
+    }),
+  );
+  await expectInvalidation();
 });

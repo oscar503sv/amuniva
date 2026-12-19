@@ -1,6 +1,6 @@
 -- name: ReadGoals :many
 SELECT g.id, g.public_id, g.name, g.target_minor, g.target_date, g.note, g.status,
-       g.created_at, g.updated_at, g.archived_at,
+       g.created_at, g.updated_at, g.archived_at, g.featured,
        COALESCE(p.progress, 0)::bigint AS progress_minor
 FROM amuniva.goals g
 LEFT JOIN LATERAL (
@@ -21,10 +21,19 @@ RETURNING public_id;
 -- name: LockGoal :one
 SELECT id FROM amuniva.goals WHERE space_id = $1 AND public_id = $2 FOR UPDATE;
 
+-- name: LockSpaceGoals :many
+SELECT id FROM amuniva.goals WHERE space_id = $1 ORDER BY id FOR UPDATE;
+
+-- name: ClearOtherFeaturedGoal :one
+UPDATE amuniva.goals
+SET featured = false, updated_at = now()
+WHERE space_id = $1 AND featured AND public_id <> $2
+RETURNING public_id;
+
 -- name: UpdateGoal :exec
 UPDATE amuniva.goals
 SET name = sqlc.arg(name), target_minor = sqlc.arg(target_minor), target_date = sqlc.arg(target_date),
-    note = sqlc.arg(note), status = sqlc.arg(status), updated_at = now(),
+    note = sqlc.arg(note), status = sqlc.arg(status), featured = sqlc.arg(featured), updated_at = now(),
     archived_at = CASE WHEN sqlc.arg(status) = 'ARCHIVED' THEN COALESCE(archived_at, now()) ELSE NULL END
 WHERE space_id = sqlc.arg(space_id) AND public_id = sqlc.arg(public_id);
 

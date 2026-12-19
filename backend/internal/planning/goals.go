@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
@@ -27,6 +28,7 @@ const (
 )
 
 var (
+	ErrGoalFeatureConflict  = errors.New("goal feature conflict")
 	ErrGoalArchived         = errors.New("goal archived")
 	ErrGoalProgressNegative = errors.New("goal progress would become negative")
 	ErrGoalProgressOverflow = errors.New("goal progress would exceed range")
@@ -43,6 +45,7 @@ type Goal struct {
 	Target     string     `json:"target"`
 	Progress   string     `json:"progress"`
 	Percentage string     `json:"percentage"`
+	Featured   bool       `json:"featured"`
 	Achieved   bool       `json:"achieved"`
 	TargetDate *string    `json:"targetDate"`
 	Note       *string    `json:"note"`
@@ -64,6 +67,7 @@ type GoalFields struct {
 	Target     Field[string] `json:"target"`
 	TargetDate Field[string] `json:"targetDate"`
 	Note       Field[string] `json:"note"`
+	Featured   Field[bool]   `json:"featured"`
 	Status     Field[string] `json:"status"`
 }
 
@@ -77,7 +81,7 @@ func goal(row repository.Goal) Goal {
 	return Goal{
 		ID: row.PublicID.String(), Name: row.Name, Currency: goalCurrency,
 		Target: money.Format(row.TargetMinor, goalExponent), Progress: money.Format(row.ProgressMinor, goalExponent),
-		Percentage: money.Format(percentage, 2), Achieved: achieved, Status: row.Status,
+		Percentage: money.Format(percentage, 2), Achieved: achieved, Featured: row.Featured, Status: row.Status,
 		TargetDate: datePointer(row.TargetDate), Note: goalNote(row.Note),
 		CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC(), ArchivedAt: goalTimestamp(row.ArchivedAt),
 	}
@@ -275,21 +279,42 @@ func mergeGoalFields(values *repository.UpdateGoal, fields GoalFields) error {
 		}
 		values.Status = *fields.Status.Value
 	}
+	if fields.Featured.Present {
+		if fields.Featured.Value == nil {
+			return ValidationError("featured")
+		}
+		values.Featured = *fields.Featured.Value
+	}
+	if values.Status == goalArchived {
+		if fields.Featured.Present && values.Featured {
+			return ErrGoalArchived
+		}
+		values.Featured = false
+	}
 	return nil
 }
 
 func (s *Goals) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, fields GoalFields) (Goal, error) {
 	var result Goal
 	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+		repo := repository.New(tx)
+		pin := fields.Featured.Value != nil && *fields.Featured.Value
+		if pin {
+			// The membership lock is shared. Acquire goal locks in a stable order
+			// before locking the target to serialize competing pins.
+			if _, err := repo.LockSpaceGoals(ctx, space.SpaceID()); err != nil {
+				return err
+			}
+		}
 		row, err := lockGoal(ctx, tx, space, id)
 		if err != nil {
 			return err
 		}
-		if !fields.Name.Present && !fields.Target.Present && !fields.TargetDate.Present && !fields.Note.Present && !fields.Status.Present {
+		if !fields.Name.Present && !fields.Target.Present && !fields.TargetDate.Present && !fields.Note.Present && !fields.Status.Present && !fields.Featured.Present {
 			return ValidationError("body")
 		}
 		old := repository.UpdateGoal{SpaceID: space.SpaceID(), PublicID: id, Name: row.Name,
-			TargetMinor: row.TargetMinor, TargetDate: row.TargetDate, Note: row.Note, Status: row.Status}
+			TargetMinor: row.TargetMinor, TargetDate: row.TargetDate, Note: row.Note, Status: row.Status, Featured: row.Featured}
 		values := old
 		if err := mergeGoalFields(&values, fields); err != nil {
 			return err
@@ -298,10 +323,25 @@ func (s *Goals) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgt
 			result = goal(row)
 			return nil
 		}
-		if err := repository.New(tx).UpdateGoal(ctx, values); err != nil {
+		if values.Featured && !old.Featured {
+			previous, err := repo.ClearOtherFeaturedGoal(ctx, repository.ClearOtherFeaturedGoal{
+				SpaceID: space.SpaceID(), PublicID: id,
+			})
+			if err == nil {
+				if err := auditGoal(ctx, tx, space, audit.ResourceGoal, previous, audit.ActionGoalUpdated); err != nil {
+					return err
+				}
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+		if err := repo.UpdateGoal(ctx, values); err != nil {
 			return err
 		}
 		if values.Status != old.Status {
+			if values.Status == goalArchived {
+				old.Featured = false
+			}
 			action := audit.ActionGoalArchived
 			if values.Status == goalActive {
 				action = audit.ActionGoalReactivated
@@ -322,5 +362,9 @@ func (s *Goals) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgt
 		}
 		return err
 	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "goals_one_featured_per_space_idx" {
+		return Goal{}, ErrGoalFeatureConflict
+	}
 	return result, err
 }

@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -951,9 +952,7 @@ function MovementFormContent({
       await mutation.mutateAsync({ submission: result.submission, key });
       idempotencyKey.current = null;
       setStatus("success");
-      void queryClient.invalidateQueries({
-        queryKey: ["finance", space.id],
-      });
+      void invalidateSpaceFinance(queryClient, space.id);
     } catch (error) {
       handleError(error);
     } finally {

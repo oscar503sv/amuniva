@@ -1,3 +1,4 @@
+import { watchDashboardInvalidation } from "./dashboard-invalidation.test-support";
 import { apiClient } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
@@ -484,7 +485,11 @@ it("refreshes balances, history and movement detail after a successful reversal"
       reversalOf: movement.id,
     }),
   );
-  show("/app/activity");
+  const router = show("/app/activity");
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
   fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
   fireEvent.click(
     await screen.findByRole("button", { name: "Reverse transaction" }),
@@ -492,6 +497,7 @@ it("refreshes balances, history and movement detail after a successful reversal"
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
   const dialog = screen.getByRole("dialog", { name: "Transaction details" });
   expect(await within(dialog).findByText("Reversal recorded.")).toBeVisible();
+  await expectInvalidation();
   expect(post).toHaveBeenCalledWith(
     "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal",
     {
@@ -762,7 +768,11 @@ function mockBalanceAdjustment(accountState: Partial<typeof account> = {}) {
 it("previews signed adjustments, prevents a zero adjustment, and shows a reversible activity entry", async () => {
   const adjustment = mockBalanceAdjustment();
   post.mockResolvedValue(success(adjustment));
-  show("/app/accounts/primary");
+  const router = show("/app/accounts/primary");
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
   await chooseAccountAction("Adjust balance");
   const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
   const actual = dialog.getByLabelText("Actual balance (USD)");
@@ -782,6 +792,7 @@ it("previews signed adjustments, prevents a zero adjustment, and shows a reversi
   expect(dialog.getByRole("status")).toHaveTextContent("+$17.50");
   fireEvent.click(submit);
   expect(await screen.findByText("Balance adjustment recorded.")).toBeVisible();
+  await expectInvalidation();
   expect(post).toHaveBeenCalledWith(
     "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",
     expect.objectContaining({
@@ -1102,7 +1113,11 @@ it("edits movement metadata and refetches finance data", async () => {
     saved = true;
     return success(updated) as Awaited<ReturnType<typeof patch>>;
   });
-  show("/app/activity");
+  const router = show("/app/activity");
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
   fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   const editor = within(screen.getByRole("dialog", { name: "Edit" }));
@@ -1126,6 +1141,7 @@ it("edits movement metadata and refetches finance data", async () => {
     },
   );
   expect(await screen.findByText("Payday")).toBeVisible();
+  await expectInvalidation();
   await waitFor(() =>
     expect(
       get.mock.calls.filter(

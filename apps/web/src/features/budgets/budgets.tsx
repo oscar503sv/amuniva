@@ -1,3 +1,4 @@
+import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { moneyStringToMinor } from "../movement-form/amount";
 import { PageHeader } from "../../layout/page-header";
@@ -7,7 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
-import { budgetKeys, useBudgetMonth } from "../../lib/queries/budgets";
+import { useBudgetMonth } from "../../lib/queries/budgets";
 import { useCategories } from "../../lib/queries/categories";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { PersonalSpace, QueryState } from "../finance";
@@ -84,8 +85,7 @@ function BudgetMonth({
   const creationKeys = useRef(new Map<string, string>());
   const client = useQueryClient();
   const retry = useRetryWait();
-  const invalidate = () =>
-    client.invalidateQueries({ queryKey: budgetKeys.all(spaceId) });
+  const invalidate = () => invalidateSpaceFinance(client, spaceId);
   const mutation = useMutation({
     mutationFn: (command: BudgetCommand) => writeBudget(spaceId, command),
     retry: false,
@@ -310,12 +310,13 @@ export function BudgetOverview({
   const { month, detail } = useBudgetMonth(spaceId, currentPeriod(timeZone));
   const budget =
     month.isSuccess && month.data && detail.isSuccess ? detail.data : undefined;
-  if (month.isError || (month.isSuccess && month.data && detail.isError))
-    return null;
+
   return (
     <section className="budget-overview">
       <h2>{t.budgetMonthStatus}</h2>
-      {budget ? (
+      <QueryState query={month} />
+      {month.isSuccess && month.data && <QueryState query={detail} />}
+      {budget && (
         <dl className="budget-metrics">
           <div>
             <dt>{t.budgetSpent}</dt>
@@ -323,14 +324,16 @@ export function BudgetOverview({
           </div>
           {budget.totals.available !== null && (
             <div>
-              <dt>{t.budgetAvailable}</dt>
+              <dt>{t.budgetOverviewAvailable}</dt>
               <dd>{money(budget.totals.available, budget.currency)}</dd>
             </div>
           )}
         </dl>
-      ) : (
-        <p>{month.data === null ? t.budgetOverviewEmpty : t.loading}</p>
       )}
+      {budget?.totals.available != null && (
+        <p>{t.budgetOverviewAvailableHelp}</p>
+      )}
+      {month.isSuccess && month.data === null && <p>{t.budgetOverviewEmpty}</p>}
       {budget &&
         (budget.totalLimit === null ? (
           <p>{t.budgetNoLimit}</p>
