@@ -81,6 +81,16 @@ WHERE space_id = $1 AND user_id = $2 AND space_kind = 'HOUSEHOLD' AND status = '
 UPDATE amuniva.space_memberships SET status = 'REMOVED', left_at = now(), updated_at = now()
 WHERE space_id = $1 AND user_id = $2 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE';
 
+-- name: RevokePendingHouseholdInvitationsForUserEmail :many
+UPDATE amuniva.household_invitations AS i
+SET status = 'REVOKED', responded_at = statement_timestamp(), updated_at = statement_timestamp()
+FROM amuniva.users AS u
+WHERE u.id = $2
+  AND i.household_space_id = $1
+  AND i.status = 'PENDING'
+  AND i.email = u.email
+RETURNING i.id;
+
 -- name: InsertHouseholdMembershipEvent :exec
 INSERT INTO amuniva.space_membership_events (membership_id, space_id, user_id, actor_user_id, event_type)
 VALUES ($1, $2, $3, $4, $5);

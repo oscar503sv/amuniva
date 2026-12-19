@@ -949,6 +949,42 @@ func (q *Queries) RevokeHouseholdInvitation(ctx context.Context, arg RevokeHouse
 	return result.RowsAffected(), nil
 }
 
+const revokePendingHouseholdInvitationsForUserEmail = `-- name: RevokePendingHouseholdInvitationsForUserEmail :many
+UPDATE amuniva.household_invitations AS i
+SET status = 'REVOKED', responded_at = statement_timestamp(), updated_at = statement_timestamp()
+FROM amuniva.users AS u
+WHERE u.id = $2
+  AND i.household_space_id = $1
+  AND i.status = 'PENDING'
+  AND i.email = u.email
+RETURNING i.id
+`
+
+type RevokePendingHouseholdInvitationsForUserEmailParams struct {
+	HouseholdSpaceID pgtype.UUID
+	ID               pgtype.UUID
+}
+
+func (q *Queries) RevokePendingHouseholdInvitationsForUserEmail(ctx context.Context, arg RevokePendingHouseholdInvitationsForUserEmailParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, revokePendingHouseholdInvitationsForUserEmail, arg.HouseholdSpaceID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateHouseholdMemberRole = `-- name: UpdateHouseholdMemberRole :exec
 UPDATE amuniva.space_memberships SET role = $3, updated_at = now()
 WHERE space_id = $1 AND user_id = $2 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'

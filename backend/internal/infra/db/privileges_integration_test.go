@@ -5,6 +5,8 @@ package db_test
 import (
 	"slices"
 	"testing"
+
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
 
 type grant struct {
@@ -26,7 +28,7 @@ func TestSchemaGrants(t *testing.T) {
 		"receivable_details",
 	} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
-		if table != "currencies" && table != "audit_events" {
+		if table != "currencies" && table != "audit_events" && table != "household_invitations" {
 			want[grant{grantee: "app_runtime", table: table, privilege: "INSERT"}] = true
 		}
 	}
@@ -60,6 +62,7 @@ func TestSchemaGrants(t *testing.T) {
 		"goals":                  {"space_id", "name", "target_minor", "target_date", "note"},
 		"goal_contributions":     {"goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note"},
 		"idempotency_records":    {"actor_user_id", "operation", "idempotency_key", "request_hash"},
+		"household_invitations":  {"household_space_id", "email", "invited_by_user_id", "expires_at"},
 		"audit_events":           {"actor_user_id", "action", "resource_type", "resource_id", "space_id", "request_id", "related_transaction_public_id"},
 	} {
 		for _, column := range columns {
@@ -174,6 +177,29 @@ func TestSchemaGrants(t *testing.T) {
 		if scalar[bool](t, conn, "SELECT has_column_privilege('app_runtime', 'amuniva.audit_events', $1, 'INSERT')", column) {
 			t.Errorf("app_runtime puede escribir directamente %s", column)
 		}
+	}
+}
+
+func TestHouseholdInvitationInsertPrivileges(t *testing.T) {
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	q := dbgen.New(runtime)
+	user := createTestUser(t, q)
+	household := createTestHousehold(t, runtime, user.ID)
+	const insertWithHash = `
+		INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, token_hash, expires_at)
+		VALUES ($1, $2, $3, $4, now() + interval '1 hour')`
+	requireRollbackSQLState(t, runtime, insertWithHash, insufficientPrivilege,
+		household, user.Email, user.ID, testHash())
+	mustExec(t, runtime, `
+		INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, expires_at)
+		VALUES ($1, $2, $3, now() + interval '1 hour')`, household, user.Email, user.ID)
+	var defaultsOK bool
+	if err := runtime.QueryRow(t.Context(), `
+		SELECT id IS NOT NULL AND token_hash IS NULL AND status = 'PENDING'
+		       AND created_at IS NOT NULL AND responded_at IS NULL AND updated_at IS NOT NULL
+		FROM amuniva.household_invitations
+		WHERE household_space_id = $1 AND email = $2`, household, user.Email).Scan(&defaultsOK); err != nil || !defaultsOK {
+		t.Fatalf("insert without token_hash did not preserve defaults: %v", err)
 	}
 }
 

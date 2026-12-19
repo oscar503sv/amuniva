@@ -152,7 +152,9 @@ func (s *Households) Invite(ctx context.Context, space AuthorizedSpace, key, raw
 	if !valid {
 		return Invitation{}, InvalidHouseholdField(invitationEmailInvalidField)
 	}
-	hash := sha256.Sum256([]byte(email))
+	// Bind the canonical payload to the household so reusing the same key in
+	// another household is a conflict instead of a replay from a foreign space.
+	hash := sha256.Sum256([]byte(space.SpaceID().String() + "\x00" + email))
 	var result invitationData
 	err := s.withAdmin(ctx, space, func(tx pgx.Tx) error {
 		actor := space.ActorUserID()

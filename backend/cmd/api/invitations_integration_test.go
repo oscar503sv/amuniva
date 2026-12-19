@@ -614,6 +614,83 @@ func TestHouseholdInvitationConcurrency(t *testing.T) {
 	})
 }
 
+func TestHouseholdInvitationIdempotencyAcrossHouseholds(t *testing.T) {
+	f := newBudgetFixture(t)
+	admin := verifiedInvitationUser(t, f, "", true)
+	first := createHouseholdFixture(t, f, admin, "home-one", `{"name":"Casa uno"}`)
+	email := "multi-" + strings.ToLower(rand.Text()) + "@example.test"
+	createInvitationFixture(t, f, admin, first.ID, "shared-key", email)
+	// The actor leaves the first household so the one-active-household index
+	// allows creating a second one.
+	f.exec(`UPDATE amuniva.space_memberships
+		SET status = 'REMOVED', left_at = now(), updated_at = now()
+		WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND user_id = $2`, first.ID, admin.user)
+	second := createHouseholdFixture(t, f, admin, "home-two", `{"name":"Casa dos"}`)
+	w := f.send("POST", invitationPath(second.ID), admin.token, "shared-key", fmt.Sprintf(`{"email":%q}`, email))
+	f.check(w, 409, "IDEMPOTENCY_KEY_REUSED")
+	var count int32
+	if err := f.owner.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.household_invitations WHERE household_space_id = $1`, second.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("reused key created an invitation in the second household: count=%d err=%v", count, err)
+	}
+}
+
+func TestHouseholdRemovingMemberRevokesPendingInvitation(t *testing.T) {
+	f := newBudgetFixture(t)
+	worker := spaceTestPool(t, "DB_TEST_WORKER_URL")
+	admin := verifiedInvitationUser(t, f, "", true)
+	email := "removed-invite-" + strings.ToLower(rand.Text()) + "@example.test"
+	target := verifiedInvitationUser(t, f, email, true)
+	home := createHouseholdFixture(t, f, admin, "home", `{"name":"Casa retiro"}`)
+	invitationID, token := inviteAndIssue(t, f, worker, admin, home.ID, "invite-removed", email)
+	addHouseholdFixtureMember(f, home.ID, target.user, "MEMBER")
+
+	f.check(f.send("DELETE", "/api/v1/spaces/"+home.ID+"/members/"+target.user, admin.token, "", ""), 204, "")
+	var status string
+	var responded bool
+	if err := f.owner.QueryRow(t.Context(), `SELECT status, responded_at IS NOT NULL FROM amuniva.household_invitations WHERE id=$1`, invitationID).
+		Scan(&status, &responded); err != nil || status != "REVOKED" || !responded {
+		t.Fatalf("removing member did not revoke pending invitation: status=%s responded=%t err=%v", status, responded, err)
+	}
+	var auditRevoked int
+	if err := f.owner.QueryRow(t.Context(), `
+		SELECT count(*) FROM amuniva.audit_events
+		WHERE space_id = $1 AND resource_type = 'HOUSEHOLD_INVITATION' AND resource_id = $2
+		  AND action = 'HOUSEHOLD_INVITATION_REVOKED' AND actor_user_id = $3`, home.ID, invitationID, admin.user).
+		Scan(&auditRevoked); err != nil || auditRevoked != 1 {
+		t.Fatalf("missing invitation revocation audit: count=%d err=%v", auditRevoked, err)
+	}
+	// The old invitation cannot be accepted to rejoin without a new invitation.
+	f.check(f.send("POST", "/api/v1/household-invitations/accept", target.token, "", fmt.Sprintf(`{"token":%q}`, token)), 404, "NOT_FOUND")
+	var active int32
+	if err := f.owner.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.space_memberships WHERE space_id=$1 AND user_id=$2 AND status='ACTIVE'`, home.ID, target.user).Scan(&active); err != nil || active != 0 {
+		t.Fatalf("removed member rejoined through a revoked invitation: active=%d err=%v", active, err)
+	}
+}
+
+func TestHouseholdInvitationIDResponsesAreUniform(t *testing.T) {
+	f := newBudgetFixture(t)
+	admin := verifiedInvitationUser(t, f, "", true)
+	other := verifiedInvitationUser(t, f, "", true)
+	home := createHouseholdFixture(t, f, admin, "home", `{"name":"Casa uniforme"}`)
+	intendedEmail := "intended-" + strings.ToLower(rand.Text()) + "@example.test"
+	row := createInvitationFixture(t, f, admin, home.ID, "invite-id-uniform", intendedEmail)
+	invitationID := row["id"].(string)
+	const missingID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6ff"
+	for _, action := range []string{"accept", "decline"} {
+		path := "/api/v1/household-invitations/"
+		foreign := f.send("POST", path+invitationID+"/"+action, other.token, "", "")
+		missing := f.send("POST", path+missingID+"/"+action, other.token, "", "")
+		f.check(foreign, 404, "NOT_FOUND")
+		if foreign.Body.String() != missing.Body.String() {
+			t.Fatalf("%s foreign-email body differs from missing ID: %q vs %q", action, foreign.Body.String(), missing.Body.String())
+		}
+	}
+	var status string
+	if err := f.owner.QueryRow(t.Context(), `SELECT status FROM amuniva.household_invitations WHERE id=$1`, invitationID).Scan(&status); err != nil || status != "PENDING" {
+		t.Fatalf("foreign response changed invitation: %s %v", status, err)
+	}
+}
+
 func TestHouseholdInvitationLogsExcludePrivateData(t *testing.T) {
 	runtime := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
 	owner := spaceTestPool(t, "DB_TEST_MIGRATE_URL")

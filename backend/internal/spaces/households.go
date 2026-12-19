@@ -222,9 +222,16 @@ func (s *Households) changeMember(ctx context.Context, space AuthorizedSpace, me
 			}
 		}
 		eventType, action := "ROLE_CHANGED", audit.ActionHouseholdMemberRoleChanged
+		var revokedInvitations []pgtype.UUID
 		if remove {
 			eventType, action = "REMOVED", audit.ActionHouseholdMemberRemoved
 			err = q.RemoveHouseholdMember(ctx, repository.RemoveHouseholdMember{SpaceID: spaceID, UserID: memberID})
+			if err == nil {
+				revokedInvitations, err = q.RevokePendingHouseholdInvitationsForUserEmail(ctx,
+					repository.RevokePendingHouseholdInvitationsForUserEmailParams{
+						HouseholdSpaceID: spaceID, ID: memberID,
+					})
+			}
 		} else {
 			err = q.UpdateHouseholdMemberRole(ctx, repository.UpdateHouseholdMemberRole{
 				SpaceID: spaceID, UserID: memberID, Role: string(role),
@@ -238,10 +245,21 @@ func (s *Households) changeMember(ctx context.Context, space AuthorizedSpace, me
 		}); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, audit.Event{
+		if err := audit.Record(ctx, tx, audit.Event{
 			ActorUserID: space.ActorUserID(), SpaceID: spaceID, ResourceID: memberID,
 			ResourceType: audit.ResourceHouseholdMember, Action: action,
-		})
+		}); err != nil {
+			return err
+		}
+		for _, invitationID := range revokedInvitations {
+			if err := audit.Record(ctx, tx, audit.Event{
+				ActorUserID: space.ActorUserID(), SpaceID: spaceID, ResourceID: invitationID,
+				ResourceType: audit.ResourceHouseholdInvitation, Action: audit.ActionHouseholdInvitationRevoked,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

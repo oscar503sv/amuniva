@@ -12,6 +12,13 @@ ALTER TABLE amuniva.household_invitations
     ADD CONSTRAINT household_invitations_token_hash_check
         CHECK (token_hash IS NULL OR octet_length(token_hash) = 32);
 
+-- The runtime never supplies token_hash: the worker writes it through
+-- issue_household_invitation. Replace the table-level INSERT grant inherited
+-- from 00001 with explicit column grants used by the application.
+REVOKE INSERT ON amuniva.household_invitations FROM app_runtime;
+GRANT INSERT (household_space_id, email, invited_by_user_id, expires_at)
+    ON amuniva.household_invitations TO app_runtime;
+
 DROP TRIGGER household_invitations_prevent_immutable_columns ON amuniva.household_invitations;
 CREATE TRIGGER household_invitations_prevent_immutable_columns BEFORE UPDATE ON amuniva.household_invitations
     FOR EACH ROW EXECUTE FUNCTION amuniva.prevent_immutable_columns(
@@ -243,3 +250,7 @@ ALTER TABLE amuniva.household_invitations
     ADD CONSTRAINT household_invitations_token_hash_check CHECK (octet_length(token_hash) = 32);
 ALTER TABLE amuniva.household_invitations
     ALTER COLUMN token_hash SET NOT NULL;
+
+REVOKE INSERT (household_space_id, email, invited_by_user_id, expires_at)
+    ON amuniva.household_invitations FROM app_runtime;
+GRANT INSERT ON amuniva.household_invitations TO app_runtime;
