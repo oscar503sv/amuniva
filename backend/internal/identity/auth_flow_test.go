@@ -47,6 +47,8 @@ type observedDB struct {
 	verifyRecent     int32
 	verifyCooling    bool
 	verifyLockError  bool
+	resetEmail       string
+	resetLookupErr   error
 }
 
 var fixtureUser = pgtype.UUID{Bytes: [16]byte{1}, Valid: true}
@@ -131,6 +133,17 @@ func (db *observedDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 				return pgx.ErrNoRows
 			}
 			*dest[0].(*pgtype.UUID) = fixtureUser
+		case strings.Contains(sql, "-- name: LockActiveResetAccountByEmail"):
+			db.statements = append(db.statements, "lock-reset-account")
+			db.resetEmail = args[0].(string)
+			if db.resetLookupErr != nil {
+				return db.resetLookupErr
+			}
+			*dest[0].(*pgtype.UUID) = fixtureUser
+		case strings.Contains(sql, "-- name: PasswordResetRequestState"):
+			db.statements = append(db.statements, "reset-state")
+			*dest[0].(*int32) = 0
+			*dest[1].(*bool) = false
 		case strings.Contains(sql, "FROM amuniva.outbox_events"):
 			db.statements = append(db.statements, "verification-state")
 			*dest[0].(*int32) = db.verifyRecent

@@ -583,10 +583,6 @@ func TestPasswordResetAccountLimit(t *testing.T) {
 	owner := spaceTestPool(t, "DB_TEST_MIGRATE_URL")
 	ctx := t.Context()
 	const origin = "https://amuniva.example.test"
-	handler := newServer(config.API{
-		AllowedOrigin: origin, MaxBodyBytes: 1 << 20,
-		RegisterMinDuration: 50 * time.Millisecond, PasswordResetGlobalLimit: 100,
-	}, slog.New(slog.DiscardHandler), runtime).Handler
 	service := identity.New(runtime, 0)
 
 	newEmail := func() string {
@@ -606,14 +602,20 @@ func TestPasswordResetAccountLimit(t *testing.T) {
 		}
 		return email, id
 	}
-	request := func(email string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/password-reset/request",
-			strings.NewReader(fmt.Sprintf(`{"email":%q}`, email)))
-		r.Header.Set("Origin", origin)
-		r.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		return w
+	newRequest := func() func(string) *httptest.ResponseRecorder {
+		handler := newServer(config.API{
+			AllowedOrigin: origin, MaxBodyBytes: 1 << 20,
+			RegisterMinDuration: 50 * time.Millisecond, PasswordResetGlobalLimit: 100,
+		}, slog.New(slog.DiscardHandler), runtime).Handler
+		return func(email string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/password-reset/request",
+				strings.NewReader(fmt.Sprintf(`{"email":%q}`, email)))
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			return w
+		}
 	}
 	assertAccepted := func(w *httptest.ResponseRecorder) {
 		t.Helper()
@@ -658,6 +660,7 @@ func TestPasswordResetAccountLimit(t *testing.T) {
 		}
 	}
 
+	request := newRequest()
 	email, id := register()
 	assertAccepted(request(email))
 	assertEvents(id, 1)
@@ -708,6 +711,8 @@ func TestPasswordResetAccountLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Give the concurrent requests a fresh IP quota independent of the earlier cases.
+	requestConcurrent := newRequest()
 	const callers = 8
 	var responses [callers]*httptest.ResponseRecorder
 	start := make(chan struct{})
@@ -717,7 +722,7 @@ func TestPasswordResetAccountLimit(t *testing.T) {
 		done.Go(func() {
 			ready.Done()
 			<-start
-			responses[i] = request(lockedEmail)
+			responses[i] = requestConcurrent(lockedEmail)
 		})
 	}
 	ready.Wait()
