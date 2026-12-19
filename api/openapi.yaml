@@ -4804,6 +4804,7 @@ components:
         name:
           type: string
           minLength: 1
+          maxLength: 80
           description: Nombre de 1 a 80 caracteres después de recortar espacios. Se rechazan caracteres de control.
     HouseholdRole:
       type: string

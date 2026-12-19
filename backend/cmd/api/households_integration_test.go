@@ -243,6 +243,72 @@ func TestHouseholdConcurrentAdminDemotions(t *testing.T) {
 	}
 }
 
+func TestHouseholdConcurrentRemovalAndRoleChange(t *testing.T) {
+	f := newBudgetFixture(t)
+	actor, target := f.register(), f.register()
+	home := createHouseholdFixture(t, f, actor, "create", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, target.user, "ADMIN")
+	root := "/api/v1/spaces/" + home.ID + "/members/" + target.user
+	start := make(chan struct{})
+	removed := make(chan *httptest.ResponseRecorder, 1)
+	changed := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		<-start
+		removed <- f.send("DELETE", root, actor.token, "", "")
+	}()
+	go func() {
+		<-start
+		changed <- f.send("PATCH", root, actor.token, "", `{"role":"MEMBER"}`)
+	}()
+	close(start)
+	removeResponse, roleResponse := <-removed, <-changed
+	f.check(removeResponse, 204, "")
+	roleChanged := roleResponse.Code == 204
+	if roleChanged {
+		f.check(roleResponse, 204, "")
+	} else {
+		f.check(roleResponse, 404, "NOT_FOUND")
+	}
+	var status, role string
+	var leftAtSet bool
+	var removedEvents, roleEvents int
+	if err := f.owner.QueryRow(t.Context(), `
+		SELECT m.status, m.role, m.left_at IS NOT NULL,
+			(SELECT count(*) FROM amuniva.space_membership_events AS e
+				WHERE e.space_id = m.space_id AND e.user_id = m.user_id AND e.event_type = 'REMOVED'),
+			(SELECT count(*) FROM amuniva.space_membership_events AS e
+				WHERE e.space_id = m.space_id AND e.user_id = m.user_id AND e.event_type = 'ROLE_CHANGED')
+		FROM amuniva.space_memberships AS m
+		WHERE m.space_id = $1 AND m.space_kind = 'HOUSEHOLD' AND m.user_id = $2`,
+		home.ID, target.user).Scan(&status, &role, &leftAtSet, &removedEvents, &roleEvents); err != nil {
+		t.Fatal(err)
+	}
+	wantRole, wantRoleEvents := "ADMIN", 0
+	if roleChanged {
+		wantRole, wantRoleEvents = "MEMBER", 1
+	}
+	if status != "REMOVED" || !leftAtSet || role != wantRole || removedEvents != 1 || roleEvents != wantRoleEvents {
+		t.Fatalf("incoherent final membership: status=%s leftAt=%t role=%s events=%d/%d", status, leftAtSet, role, removedEvents, roleEvents)
+	}
+}
+
+func TestHouseholdIdempotencyKeyReusableAfterLimitConflict(t *testing.T) {
+	f := newBudgetFixture(t)
+	admin, blocked := f.register(), f.register()
+	home := createHouseholdFixture(t, f, admin, "create", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, blocked.user, "MEMBER")
+	const (
+		key  = "retry-after-limit"
+		body = `{"name":"Casa propia"}`
+	)
+	f.check(f.send("POST", householdsPath, blocked.token, key, body), 409, "HOUSEHOLD_LIMIT_REACHED")
+	f.check(f.send("DELETE", "/api/v1/spaces/"+home.ID+"/members/"+blocked.user, admin.token, "", ""), 204, "")
+	created := createHouseholdFixture(t, f, blocked, key, body)
+	if created.Name != "Casa propia" || created.Kind != "HOUSEHOLD" || created.Role != "ADMIN" {
+		t.Fatalf("unexpected household after retry: %+v", created)
+	}
+}
+
 func TestHouseholdCapacityAndLockPrivileges(t *testing.T) {
 	f := newBudgetFixture(t)
 	actor := f.register()
