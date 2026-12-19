@@ -13,6 +13,10 @@ import type {
   PaymentsFilters,
   PaymentsTab,
 } from "./features/obligations/payments-page";
+import {
+  ProfileSettings,
+  profileEditKey,
+} from "./features/profile/profile-page";
 import { Overview } from "./features/overview";
 import {
   createRootRouteWithContext,
@@ -31,11 +35,20 @@ import {
   MutationCache,
   QueryClient,
   QueryClientProvider,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Alert, AppShell, Button, Card, Icon, LoadingState } from "@amuniva/ui";
+import {
+  Alert,
+  AppShell,
+  Avatar,
+  Button,
+  Card,
+  Icon,
+  LoadingState,
+} from "@amuniva/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage, Brand, LanguageControl, PublicLayout } from "./auth";
 import { MovementFormPage } from "./features/movement-form/MovementFormPage";
@@ -199,7 +212,7 @@ const account = createRoute({
   path: "accounts/$accountId",
   component: function AccountRoute() {
     const { accountId } = account.useParams();
-    const { timeZone } = app.useLoaderData();
+    const { timeZone } = useCurrentProfile();
     return <AccountPage accountId={accountId} timeZone={timeZone} />;
   },
 });
@@ -225,7 +238,7 @@ const activity = createRoute({
         : undefined,
   }),
   component: function ActivityRoute() {
-    const { timeZone } = app.useLoaderData();
+    const { timeZone } = useCurrentProfile();
     const filters = activity.useSearch();
     return (
       <ActivityPage
@@ -241,7 +254,7 @@ const budgets = createRoute({
   getParentRoute: () => app,
   path: "budgets",
   component: function BudgetsRoute() {
-    const { timeZone } = app.useLoaderData();
+    const { timeZone } = useCurrentProfile();
     return <BudgetsPage timeZone={timeZone} />;
   },
 });
@@ -280,7 +293,7 @@ const payments = createRoute({
     };
   },
   component: function PaymentsRoute() {
-    const { timeZone } = app.useLoaderData();
+    const { timeZone } = useCurrentProfile();
     const search = payments.useSearch();
     const navigate = payments.useNavigate();
     return (
@@ -386,16 +399,49 @@ function ProfileError({ error }: { error: unknown }) {
   );
 }
 
+function useCurrentProfile() {
+  const loaderProfile = app.useLoaderData();
+  return useQuery({
+    ...profileQuery,
+    initialData: loaderProfile,
+    staleTime: Infinity,
+  }).data;
+}
+
+const profileSettings = createRoute({
+  getParentRoute: () => app,
+  path: "settings/profile",
+  component: function ProfileSettingsRoute() {
+    return <ProfileSettings profile={useCurrentProfile()} />;
+  },
+});
+
 function ProfilePage() {
   const router = useRouter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const loaderProfile = app.useLoaderData();
-  const { data: profile } = useQuery({
-    ...profileQuery,
-    initialData: loaderProfile,
-    staleTime: Infinity,
+  const profile = useCurrentProfile();
+  const editingProfile = useIsMutating({ mutationKey: profileEditKey }) > 0;
+  const accountMenu = useRef<HTMLDetailsElement>(null);
+  const accountTrigger = useRef<HTMLElement>(null);
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
   });
+  useEffect(() => {
+    if (accountMenu.current) accountMenu.current.open = false;
+  }, [pathname]);
+  useEffect(() => {
+    const menu = accountMenu.current;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && menu?.open) {
+        menu.open = false;
+        accountTrigger.current?.focus();
+      }
+    }
+    menu?.addEventListener("keydown", closeOnEscape);
+    return () => menu?.removeEventListener("keydown", closeOnEscape);
+  }, []);
+  const userName = profile.displayName ?? profile.email;
   const localeWait = useRetryWait();
   const logoutWait = useRetryWait();
   const localeUpdate = useMutation({
@@ -411,6 +457,7 @@ function ProfilePage() {
     if (
       next === locale ||
       sending.current ||
+      editingProfile ||
       localeUpdate.isPending ||
       localeWait.blocked
     )
@@ -420,7 +467,9 @@ function ProfilePage() {
       onSuccess(updated) {
         void queryClient.cancelQueries({ queryKey: profileKey, exact: true });
         queryClient.setQueryData<Profile>(profileKey, (current) =>
-          current ? updated : undefined,
+          current
+            ? { ...current, preferredLocale: updated.preferredLocale }
+            : undefined,
         );
       },
     });
@@ -431,7 +480,13 @@ function ProfilePage() {
   const [failure, setFailure] = useState<Message>();
 
   async function logout() {
-    if (sending.current || logoutWait.blocked || localeUpdate.isPending) return;
+    if (
+      sending.current ||
+      logoutWait.blocked ||
+      localeUpdate.isPending ||
+      editingProfile
+    )
+      return;
     logoutWait.clear();
     sending.current = true;
     setBusy(true);
@@ -519,20 +574,57 @@ function ProfilePage() {
               timeZone={profile.timeZone}
               remindersEnabled={profile.remindersEnabled !== false}
             />
-            <LanguageControl
-              onChange={changeLocale}
-              disabled={busy || localeUpdate.isPending || localeWait.blocked}
-            />
-            <Button
-              variant="quiet"
-              icon="logout"
-              aria-label={t.logout}
-              busy={busy}
-              disabled={localeUpdate.isPending || logoutWait.blocked}
-              onClick={() => void logout()}
-            >
-              <span className="logout-label">{t.logout}</span>
-            </Button>
+            <details className="account-menu" ref={accountMenu}>
+              <summary
+                ref={accountTrigger}
+                aria-label={`${t.accountMenu}: ${userName}`}
+              >
+                <Avatar
+                  size="sm"
+                  displayName={profile.displayName}
+                  email={profile.email}
+                  icon={profile.avatarIcon}
+                  color={profile.avatarColor}
+                />
+                <span className="account-menu-name">{userName}</span>
+                <Icon name="chevronDown" />
+              </summary>
+              <div className="account-menu-items">
+                <Link
+                  className="home-link"
+                  to="/app/settings/profile"
+                  onClick={() => {
+                    if (accountMenu.current) accountMenu.current.open = false;
+                  }}
+                >
+                  <Icon name="profile" />
+                  {t.profileSettings}
+                </Link>
+                <LanguageControl
+                  onChange={changeLocale}
+                  disabled={
+                    busy ||
+                    editingProfile ||
+                    localeUpdate.isPending ||
+                    localeWait.blocked
+                  }
+                />
+                <Button
+                  variant="quiet"
+                  icon="logout"
+                  aria-label={t.logout}
+                  busy={busy}
+                  disabled={
+                    editingProfile ||
+                    localeUpdate.isPending ||
+                    logoutWait.blocked
+                  }
+                  onClick={() => void logout()}
+                >
+                  {t.logout}
+                </Button>
+              </div>
+            </details>
           </div>
         }
       >
@@ -555,7 +647,7 @@ function ProfilePage() {
 }
 
 function Dashboard() {
-  const profile = app.useLoaderData();
+  const profile = useCurrentProfile();
   const { t } = useI18n();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -564,7 +656,9 @@ function Dashboard() {
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
-        {t.personal}
+        {profile.displayName
+          ? t.profileGreeting.replace("{name}", () => profile.displayName ?? "")
+          : t.personal}
       </h1>
       <div className="dashboard-grid">
         <Card className="overview-card">
@@ -612,7 +706,7 @@ const movementNew = createRoute({
 });
 
 function MovementNewPage() {
-  const profile = app.useLoaderData();
+  const profile = useCurrentProfile();
   const search = movementNew.useSearch();
   return (
     <MovementFormPage
@@ -634,6 +728,7 @@ const routeTree = root.addChildren([
     budgets,
     payments,
     movementNew,
+    profileSettings,
   ]),
 ]);
 

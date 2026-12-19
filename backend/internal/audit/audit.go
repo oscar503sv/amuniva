@@ -37,6 +37,7 @@ const (
 	ActionBudgetDeleted                                     Action = "BUDGET_DELETED"
 	ActionBudgetAllocationUpserted                          Action = "BUDGET_ALLOCATION_UPSERTED"
 	ActionBudgetAllocationDeleted                           Action = "BUDGET_ALLOCATION_DELETED"
+	ActionProfileChanged                                    Action = "PROFILE_CHANGED"
 	ActionProfileDisplayNameChanged                         Action = "PROFILE_DISPLAY_NAME_CHANGED"
 	ActionProfileLocaleChanged                              Action = "PROFILE_LOCALE_CHANGED"
 	ActionProfileTimeZoneChanged                            Action = "PROFILE_TIME_ZONE_CHANGED"
@@ -91,7 +92,7 @@ func (e Event) validate() error {
 		ActionOccurrenceLinked, ActionOccurrenceUnlinked, ActionOccurrencePaid,
 		ActionOccurrenceSkipped, ActionOccurrenceUnskipped, ActionOccurrenceAmountUpdated,
 		ActionOccurrenceUnlinkedByReversal, ActionOccurrenceReminderDismissed, ActionOccurrenceReminderSnoozed:
-	case ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged,
+	case ActionProfileChanged, ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged,
 		ActionProfileRemindersChanged, ActionFinancialAccountCreated,
 		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
 		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed,

@@ -97,9 +97,22 @@ VALUES ($1)
 RETURNING id, email, email_verified_at, preferred_locale, time_zone, status, created_at, updated_at, display_name, reminders_enabled
 `
 
-func (q *Queries) CreateUser(ctx context.Context, email string) (AmunivaUser, error) {
+type CreateUserRow struct {
+	ID               pgtype.UUID
+	Email            string
+	EmailVerifiedAt  pgtype.Timestamptz
+	PreferredLocale  string
+	TimeZone         string
+	Status           string
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+	DisplayName      pgtype.Text
+	RemindersEnabled bool
+}
+
+func (q *Queries) CreateUser(ctx context.Context, email string) (CreateUserRow, error) {
 	row := q.db.QueryRow(ctx, createUser, email)
-	var i AmunivaUser
+	var i CreateUserRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
@@ -389,19 +402,23 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (GetUserByIDR
 }
 
 const getUserProfile = `-- name: GetUserProfile :one
-SELECT email, display_name, preferred_locale, time_zone, reminders_enabled,
+SELECT email, display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
        (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 `
 
 type GetUserProfileRow struct {
-	Email            string
-	DisplayName      pgtype.Text
-	PreferredLocale  string
-	TimeZone         string
-	RemindersEnabled bool
-	EmailVerified    bool
+	Email                string
+	DisplayName          pgtype.Text
+	PreferredLocale      string
+	TimeZone             string
+	RemindersEnabled     bool
+	AvatarIcon           pgtype.Text
+	AvatarColor          pgtype.Text
+	WeekStart            string
+	HideAmountsByDefault bool
+	EmailVerified        bool
 }
 
 func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserProfileRow, error) {
@@ -413,6 +430,10 @@ func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserPr
 		&i.PreferredLocale,
 		&i.TimeZone,
 		&i.RemindersEnabled,
+		&i.AvatarIcon,
+		&i.AvatarColor,
+		&i.WeekStart,
+		&i.HideAmountsByDefault,
 		&i.EmailVerified,
 	)
 	return i, err
@@ -577,17 +598,21 @@ func (q *Queries) LockUserForToken(ctx context.Context, arg LockUserForTokenPara
 }
 
 const lockUserProfile = `-- name: LockUserProfile :one
-SELECT display_name, preferred_locale, time_zone, reminders_enabled
+SELECT display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 FOR NO KEY UPDATE
 `
 
 type LockUserProfileRow struct {
-	DisplayName      pgtype.Text
-	PreferredLocale  string
-	TimeZone         string
-	RemindersEnabled bool
+	DisplayName          pgtype.Text
+	PreferredLocale      string
+	TimeZone             string
+	RemindersEnabled     bool
+	AvatarIcon           pgtype.Text
+	AvatarColor          pgtype.Text
+	WeekStart            string
+	HideAmountsByDefault bool
 }
 
 func (q *Queries) LockUserProfile(ctx context.Context, id pgtype.UUID) (LockUserProfileRow, error) {
@@ -598,6 +623,10 @@ func (q *Queries) LockUserProfile(ctx context.Context, id pgtype.UUID) (LockUser
 		&i.PreferredLocale,
 		&i.TimeZone,
 		&i.RemindersEnabled,
+		&i.AvatarIcon,
+		&i.AvatarColor,
+		&i.WeekStart,
+		&i.HideAmountsByDefault,
 	)
 	return i, err
 }
@@ -738,28 +767,42 @@ SET display_name = CASE WHEN $1::boolean THEN $2::text ELSE display_name END,
     preferred_locale = coalesce($3::text, preferred_locale),
     time_zone = coalesce($4::text, time_zone),
     reminders_enabled = coalesce($5::boolean, reminders_enabled),
+    avatar_icon = CASE WHEN $6::boolean THEN $7::text ELSE avatar_icon END,
+    avatar_color = CASE WHEN $8::boolean THEN $9::text ELSE avatar_color END,
+    week_start = coalesce($10::text, week_start),
+    hide_amounts_by_default = coalesce($11::boolean, hide_amounts_by_default),
     updated_at = statement_timestamp()
-WHERE id = $6 AND status = 'ACTIVE'
-RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled,
+WHERE id = $12 AND status = 'ACTIVE'
+RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
           (email_verified_at IS NOT NULL)::boolean AS email_verified
 `
 
 type UpdateUserProfileParams struct {
-	SetDisplayName   bool
-	DisplayName      pgtype.Text
-	PreferredLocale  pgtype.Text
-	TimeZone         pgtype.Text
-	RemindersEnabled pgtype.Bool
-	UserID           pgtype.UUID
+	SetDisplayName       bool
+	DisplayName          pgtype.Text
+	PreferredLocale      pgtype.Text
+	TimeZone             pgtype.Text
+	RemindersEnabled     pgtype.Bool
+	SetAvatarIcon        bool
+	AvatarIcon           pgtype.Text
+	SetAvatarColor       bool
+	AvatarColor          pgtype.Text
+	WeekStart            pgtype.Text
+	HideAmountsByDefault pgtype.Bool
+	UserID               pgtype.UUID
 }
 
 type UpdateUserProfileRow struct {
-	Email            string
-	DisplayName      pgtype.Text
-	PreferredLocale  string
-	TimeZone         string
-	RemindersEnabled bool
-	EmailVerified    bool
+	Email                string
+	DisplayName          pgtype.Text
+	PreferredLocale      string
+	TimeZone             string
+	RemindersEnabled     bool
+	AvatarIcon           pgtype.Text
+	AvatarColor          pgtype.Text
+	WeekStart            string
+	HideAmountsByDefault bool
+	EmailVerified        bool
 }
 
 func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
@@ -769,6 +812,12 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		arg.PreferredLocale,
 		arg.TimeZone,
 		arg.RemindersEnabled,
+		arg.SetAvatarIcon,
+		arg.AvatarIcon,
+		arg.SetAvatarColor,
+		arg.AvatarColor,
+		arg.WeekStart,
+		arg.HideAmountsByDefault,
 		arg.UserID,
 	)
 	var i UpdateUserProfileRow
@@ -778,6 +827,10 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.PreferredLocale,
 		&i.TimeZone,
 		&i.RemindersEnabled,
+		&i.AvatarIcon,
+		&i.AvatarColor,
+		&i.WeekStart,
+		&i.HideAmountsByDefault,
 		&i.EmailVerified,
 	)
 	return i, err

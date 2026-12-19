@@ -306,16 +306,20 @@ type AmunivaTransactionCategory struct {
 }
 
 type AmunivaUser struct {
-	ID               pgtype.UUID
-	Email            string
-	EmailVerifiedAt  pgtype.Timestamptz
-	PreferredLocale  string
-	TimeZone         string
-	Status           string
-	CreatedAt        pgtype.Timestamptz
-	UpdatedAt        pgtype.Timestamptz
-	DisplayName      pgtype.Text
-	RemindersEnabled bool
+	ID                   pgtype.UUID
+	Email                string
+	EmailVerifiedAt      pgtype.Timestamptz
+	PreferredLocale      string
+	TimeZone             string
+	Status               string
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
+	DisplayName          pgtype.Text
+	RemindersEnabled     bool
+	AvatarIcon           pgtype.Text
+	AvatarColor          pgtype.Text
+	WeekStart            string
+	HideAmountsByDefault bool
 }
 
 type AmunivaUserCredential struct {

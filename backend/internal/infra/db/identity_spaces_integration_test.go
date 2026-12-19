@@ -30,7 +30,7 @@ func testHash() []byte {
 	return hash
 }
 
-func createTestUser(t *testing.T, q *dbgen.Queries) dbgen.AmunivaUser {
+func createTestUser(t *testing.T, q *dbgen.Queries) dbgen.CreateUserRow {
 	t.Helper()
 	user, err := q.CreateUser(t.Context(), hex.EncodeToString(testHash()[:16])+"@example.test")
 	if err != nil {

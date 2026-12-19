@@ -23,7 +23,7 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | Tabla | PK | Claves y restricciones críticas |
 |---|---|---|
 | `currencies` | `code CHAR(3)` | minor_units 0..4; el seed carga USD (producto solo USD, ADR-018) más GTQ/MXN/HNL como reserva regional (decisión DB-04); filas usadas no se modifican (política; ver H-08 del informe DB-10) |
-| `users` | uuidv7 | `email` guardado normalizado (`CHECK (email = lower(btrim(email)))`) y único; `display_name` nullable, con CHECK de 1–60 caracteres, hasta 240 bytes y `btrim(display_name) = display_name`; `preferred_locale IN ('es','en')`; `time_zone` IANA (default `America/El_Salvador`); `email_verified_at`; estado ACTIVE/SUSPENDED/CLOSED |
+| `users` | uuidv7 | `email` guardado normalizado (`CHECK (email = lower(btrim(email)))`) y único; `display_name` nullable, con CHECK de 1–60 caracteres, hasta 240 bytes y `btrim(display_name) = display_name`; `preferred_locale IN ('es','en')`; `time_zone` IANA (default `America/El_Salvador`); `avatar_icon` y `avatar_color` nullable y restringidos a nombres; `week_start` lunes o domingo (default `MONDAY`); `hide_amounts_by_default` booleano (default `false`); `email_verified_at`; estado ACTIVE/SUSPENDED/CLOSED |
 | `user_credentials` | user_id | hash Argon2id en formato PHC (incluye parámetros); tabla aparte para que ninguna consulta de `users` arrastre el hash |
 | `user_sessions` | bigint | `token_hash bytea UNIQUE` (`octet_length = 32`), `kind` USER/CONSOLE, `absolute_expires_at`, `idle_expires_at`, `revoked_at`, `mfa_verified_at` (consola); índice `(user_id) WHERE revoked_at IS NULL` |
 | `user_tokens` | bigint | `purpose` (EMAIL_VERIFY, PASSWORD_RESET), `token_hash bytea UNIQUE`, `expires_at`, `consumed_at`; consumo atómico con `UPDATE … WHERE consumed_at IS NULL AND expires_at > now() RETURNING` |
@@ -225,6 +225,8 @@ El `Down` se usa en desarrollo y CI. Descarta los contadores y bloqueos temporal
 ### AMU-013 · Preferencias de perfil
 
 `00007_profile_preferences.sql` agrega `users.display_name`. El alta deja la columna en `NULL`. `app_runtime` recibe UPDATE sobre esa columna. El Down elimina los nombres guardados, por lo que se limita a entornos sin datos reales o a una reversión con exportación previa. En producción, la corrección se aplica con una migración hacia adelante.
+
+`00025_user_profile.sql` agrega las preferencias y avatares genéricos con CHECK de lista cerrada. `app_runtime` usa grants de columna en `users`; el registro recibe los valores por defecto de las cuatro columnas nuevas y el perfil tiene permiso explícito de lectura y actualización. El Down bloquea `users` y `audit_events` y aborta de forma atómica si hay preferencias nuevas fuera de sus defaults o eventos `PROFILE_CHANGED`. El Down se reserva para desarrollo y CI. En un entorno desplegado se conserva el historial y se corrige hacia adelante.
 
 ### Mantenimiento del worker (AMU-106)
 

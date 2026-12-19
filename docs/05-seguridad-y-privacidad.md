@@ -149,11 +149,12 @@ opcional, instante del servidor y el `request_id` ya validado por el middleware.
 El `request_id` puede proceder de un `X-Request-ID` enviado por el cliente si
 cumple la forma admitida: es metadatos de correlación con los logs, **no** una
 prueba de origen ni de autenticidad de la solicitud.
-Hoy audita los cambios reales de `display_name`, `preferred_locale`,
-`time_zone` y `reminders_enabled` del perfil; cada campo modificado produce un
-evento y un `PATCH` sin cambios no produce ninguno. El evento se escribe en la
-misma transacción que el `UPDATE`, por lo que no puede quedar un cambio sin
-auditoría ni una auditoría sin cambio. También se auditan los cambios efectivos
+Cada PATCH efectivo sobre el perfil registra un único `PROFILE_CHANGED`.
+El evento se escribe en la misma transacción que el cambio, sin nombres,
+correos, valores de preferencias ni payloads. La API solo usa el usuario de
+la sesión para leer y actualizar el perfil, incluso entre miembros del mismo
+hogar. El avatar admite únicamente nombres de icono y color de listas cerradas.
+No se aceptan fotos, rutas ni contenido SVG del usuario. También se auditan los cambios efectivos
 al descartar o posponer un recordatorio (`OCCURRENCE_REMINDER_DISMISSED` y
 `OCCURRENCE_REMINDER_SNOOZED`) sin guardar fechas ni importes.
 

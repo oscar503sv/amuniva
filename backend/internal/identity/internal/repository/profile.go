@@ -9,12 +9,30 @@ import (
 )
 
 type Profile struct {
-	Email            string
-	DisplayName      *string
-	PreferredLocale  string
-	TimeZone         string
-	RemindersEnabled bool
-	EmailVerified    bool
+	Email                string
+	DisplayName          *string
+	PreferredLocale      string
+	TimeZone             string
+	RemindersEnabled     bool
+	EmailVerified        bool
+	AvatarIcon           *string
+	AvatarColor          *string
+	WeekStart            string
+	HideAmountsByDefault bool
+}
+
+type ProfilePatch struct {
+	SetDisplayName       bool
+	DisplayName          *string
+	PreferredLocale      *string
+	TimeZone             *string
+	RemindersEnabled     *bool
+	SetAvatarIcon        bool
+	AvatarIcon           *string
+	SetAvatarColor       bool
+	AvatarColor          *string
+	WeekStart            *string
+	HideAmountsByDefault *bool
 }
 
 func GetProfile(ctx context.Context, db DB, actor pgtype.UUID) (Profile, error) {
@@ -23,8 +41,8 @@ func GetProfile(ctx context.Context, db DB, actor pgtype.UUID) (Profile, error) 
 }
 
 // UpdateProfile writes the change and its audit events in the same transaction.
-// Only the fields whose value actually changed produce an event.
-func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, setName bool, name, locale, zone *string, remindersEnabled *bool) (Profile, error) {
+// A patch produces one event when any stored profile value changes.
+func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, patch ProfilePatch) (Profile, error) {
 	var result Profile
 	err := InTx(ctx, db, func(tx Tx) error {
 		old, err := tx.queries.LockUserProfile(ctx, actor)
@@ -32,27 +50,22 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, setName bool, 
 			return err
 		}
 		row, err := tx.queries.UpdateUserProfile(ctx, dbgen.UpdateUserProfileParams{
-			UserID: actor, SetDisplayName: setName, DisplayName: nullableText(name),
-			PreferredLocale: nullableText(locale), TimeZone: nullableText(zone),
-			RemindersEnabled: nullableBool(remindersEnabled),
+			UserID: actor, SetDisplayName: patch.SetDisplayName, DisplayName: nullableText(patch.DisplayName),
+			PreferredLocale: nullableText(patch.PreferredLocale), TimeZone: nullableText(patch.TimeZone),
+			RemindersEnabled: nullableBool(patch.RemindersEnabled),
+			SetAvatarIcon:    patch.SetAvatarIcon, AvatarIcon: nullableText(patch.AvatarIcon),
+			SetAvatarColor: patch.SetAvatarColor, AvatarColor: nullableText(patch.AvatarColor),
+			WeekStart: nullableText(patch.WeekStart), HideAmountsByDefault: nullableBool(patch.HideAmountsByDefault),
 		})
 		if err != nil {
 			return err
 		}
-		for _, change := range []struct {
-			action  audit.Action
-			changed bool
-		}{
-			{audit.ActionProfileDisplayNameChanged, old.DisplayName != row.DisplayName},
-			{audit.ActionProfileLocaleChanged, old.PreferredLocale != row.PreferredLocale},
-			{audit.ActionProfileTimeZoneChanged, old.TimeZone != row.TimeZone},
-			{audit.ActionProfileRemindersChanged, old.RemindersEnabled != row.RemindersEnabled},
-		} {
-			if !change.changed {
-				continue
-			}
+		if old.DisplayName != row.DisplayName || old.PreferredLocale != row.PreferredLocale ||
+			old.TimeZone != row.TimeZone || old.RemindersEnabled != row.RemindersEnabled ||
+			old.AvatarIcon != row.AvatarIcon || old.AvatarColor != row.AvatarColor ||
+			old.WeekStart != row.WeekStart || old.HideAmountsByDefault != row.HideAmountsByDefault {
 			if err := audit.Record(ctx, tx.raw, audit.Event{
-				ActorUserID: actor, Action: change.action,
+				ActorUserID: actor, Action: audit.ActionProfileChanged,
 				ResourceType: audit.ResourceUser, ResourceID: actor,
 			}); err != nil {
 				return err
@@ -65,12 +78,17 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, setName bool, 
 }
 
 func profile(row dbgen.GetUserProfileRow) Profile {
-	var name *string
-	if row.DisplayName.Valid {
-		name = &row.DisplayName.String
+	return Profile{Email: row.Email, DisplayName: textPointer(row.DisplayName), PreferredLocale: row.PreferredLocale,
+		TimeZone: row.TimeZone, RemindersEnabled: row.RemindersEnabled, EmailVerified: row.EmailVerified,
+		AvatarIcon: textPointer(row.AvatarIcon), AvatarColor: textPointer(row.AvatarColor),
+		WeekStart: row.WeekStart, HideAmountsByDefault: row.HideAmountsByDefault}
+}
+
+func textPointer(value pgtype.Text) *string {
+	if !value.Valid {
+		return nil
 	}
-	return Profile{Email: row.Email, DisplayName: name, PreferredLocale: row.PreferredLocale, TimeZone: row.TimeZone,
-		RemindersEnabled: row.RemindersEnabled, EmailVerified: row.EmailVerified}
+	return &value.String
 }
 
 func nullableText(value *string) pgtype.Text {

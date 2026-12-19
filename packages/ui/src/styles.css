@@ -653,3 +653,69 @@
     transform: translateX(100%);
   }
 }
+
+.ui-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--avatar-size, 2.5rem);
+  block-size: var(--avatar-size, 2.5rem);
+  border-radius: var(--radius-pill);
+  background: var(--avatar-bg);
+  color: var(--avatar-fg);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ui-avatar .ui-icon {
+  width: 58%;
+  height: 58%;
+}
+
+.ui-avatar[data-avatar-size="sm"] { --avatar-size: 2rem; }
+.ui-avatar[data-avatar-size="lg"] { --avatar-size: 4.5rem; font-size: 1.65rem; }
+
+[data-avatar-color="green"] {
+  --avatar-bg: var(--skin-green-bg);
+  --avatar-fg: var(--skin-green-fg);
+}
+
+[data-avatar-color="sage"] {
+  --avatar-bg: var(--skin-sage-bg);
+  --avatar-fg: var(--skin-sage-fg);
+}
+
+[data-avatar-color="moss"] {
+  --avatar-bg: var(--skin-moss-bg);
+  --avatar-fg: var(--skin-moss-fg);
+}
+
+[data-avatar-color="clay"] {
+  --avatar-bg: var(--skin-clay-bg);
+  --avatar-fg: var(--skin-clay-fg);
+}
+
+[data-avatar-color="terracotta"] {
+  --avatar-bg: var(--skin-terracotta-bg);
+  --avatar-fg: var(--skin-terracotta-fg);
+}
+
+[data-avatar-color="sand"] {
+  --avatar-bg: var(--skin-sand-bg);
+  --avatar-fg: var(--skin-sand-fg);
+}
+
+[data-avatar-color="ocean"] {
+  --avatar-bg: var(--skin-ocean-bg);
+  --avatar-fg: var(--skin-ocean-fg);
+}
+
+[data-avatar-color="plum"] {
+  --avatar-bg: var(--skin-plum-bg);
+  --avatar-fg: var(--skin-plum-fg);
+}
+
+[data-avatar-color="charcoal"] {
+  --avatar-bg: var(--skin-charcoal-bg);
+  --avatar-fg: var(--skin-charcoal-fg);
+}

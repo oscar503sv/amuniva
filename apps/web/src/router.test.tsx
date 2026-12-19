@@ -18,7 +18,18 @@ const profile = {
   preferredLocale: "en",
   timeZone: "America/El_Salvador",
   emailVerified: true,
+  remindersEnabled: true,
+  avatarIcon: null,
+  avatarColor: null,
+  weekStart: "MONDAY",
+  hideAmountsByDefault: false,
 };
+
+function openAccountMenu() {
+  const trigger = screen.getByLabelText(/Account menu|Menú de cuenta/);
+  fireEvent.click(trigger);
+  return trigger;
+}
 
 function show(path: string, fetch: ReturnType<typeof vi.fn>, token?: string) {
   vi.stubGlobal("fetch", fetch);
@@ -64,7 +75,7 @@ it("keeps a service error on the protected route and retries", async () => {
   const router = show("/app", fetch);
   fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
   expect(
-    await screen.findByRole("heading", { name: "My personal space" }),
+    await screen.findByRole("heading", { name: "Hello, Ada" }),
   ).toBeVisible();
   expect(router.state.location.pathname).toBe("/app");
 });
@@ -94,7 +105,7 @@ it("applies the profile locale even after a guest language choice", async () => 
   expect(fetch).not.toHaveBeenCalled();
   await act(() => router.navigate({ to: "/app" }));
   expect(
-    await screen.findByRole("heading", { name: "Mi espacio personal" }),
+    await screen.findByRole("heading", { name: "Hola, Ada" }),
   ).toBeVisible();
   expect(document.documentElement).toHaveAttribute("lang", "es");
 });
@@ -107,8 +118,9 @@ it.each(["fr-FR", null])(
       .mockResolvedValue(Response.json({ ...profile, preferredLocale }));
     show("/app", fetch);
     expect(
-      await screen.findByRole("heading", { name: "Mi espacio personal" }),
+      await screen.findByRole("heading", { name: "Hola, Ada" }),
     ).toBeVisible();
+    openAccountMenu();
     expect(screen.getByRole("radio", { name: "Español" })).toBeChecked();
     expect(screen.getByRole("radiogroup", { name: "Idioma" })).toBeVisible();
     expect(document.documentElement).toHaveAttribute("lang", "es");
@@ -127,13 +139,12 @@ it("updates the language optimistically and saves it to the profile query", asyn
         }),
     );
   const router = show("/app", fetch);
-  await screen.findByRole("heading", { name: "My personal space" });
+  await screen.findByRole("heading", { name: "Hello, Ada" });
+  openAccountMenu();
   const selector = screen.getByRole("radio", { name: "Español" });
   fireEvent.click(selector);
   await waitFor(() => expect(selector).toBeDisabled());
-  expect(
-    screen.getByRole("heading", { name: "Mi espacio personal" }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Hola, Ada" })).toBeVisible();
   expect(document.documentElement).toHaveAttribute("lang", "es");
   expect(fetch).toHaveBeenNthCalledWith(
     2,
@@ -163,7 +174,8 @@ it("rolls the language back and announces a polite error if the profile update f
     .mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   const router = show("/app", fetch);
-  await screen.findByRole("heading", { name: "My personal space" });
+  await screen.findByRole("heading", { name: "Hello, Ada" });
+  openAccountMenu();
   fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   const feedback = await screen.findByText(
     "We couldn’t save your language. Try again.",
@@ -186,7 +198,8 @@ it("lets the global mutation handler clear the session after a profile PATCH ret
   const router = show("/app", fetch);
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
-  await screen.findByRole("heading", { name: "My personal space" });
+  await screen.findByRole("heading", { name: "Hello, Ada" });
+  openAccountMenu();
   fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
@@ -267,6 +280,7 @@ it("logs in with the documented request, then loads and clears the profile on lo
       body: '{"email":"user@example.test","password":"valid password"}',
     }),
   );
+  openAccountMenu();
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
@@ -338,20 +352,15 @@ it("asks for the email on /verify-email without a token and uses the public endp
   expect(sessionStorage.length).toBe(0);
 });
 
-it("links to verification email resend from login", async () => {
-  const fetch = vi.fn();
-  const router = show("/login", fetch);
-  fireEvent.click(
-    await screen.findByRole("link", {
-      name: "Reenviar correo de verificación",
-    }),
-  );
+it("omits the verification resend action from login", async () => {
+  show("/login", vi.fn());
+  await screen.findByRole("heading", { name: "Iniciar sesión" });
   expect(
-    await screen.findByRole("heading", {
-      name: "Reenviar correo de verificación",
-    }),
-  ).toBeVisible();
-  expect(router.state.location.pathname).toBe("/verify-email");
+    screen.queryByRole("link", { name: "Reenviar correo de verificación" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Reenviar correo de verificación" }),
+  ).not.toBeInTheDocument();
 });
 
 it.each([
@@ -563,9 +572,7 @@ it("shows the registered email and enforces the resend countdown with fake timer
     const countdown = screen.getByText("Podrás reenviar en 60 s.");
     expect(countdown).toBeVisible();
     expect(countdown).toHaveAttribute("aria-hidden", "true");
-    const announcement = screen.getByText(
-      "Podrás reenviar el correo en 60 s.",
-    );
+    const announcement = screen.getByText("Podrás reenviar el correo en 60 s.");
     expect(announcement).toHaveAttribute("aria-live", "polite");
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(router.state.location)).not.toContain(
@@ -804,5 +811,125 @@ it("shows a friendly error when the password is too short", async () => {
   expect(screen.getByLabelText("Contraseña")).toHaveFocus();
   expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(
     "Usa al menos 12 caracteres. Una frase fácil de recordar funciona bien. La contraseña es demasiado corta.",
+  );
+});
+
+it("opens the avatar menu, closes it with Escape and links to profile settings", async () => {
+  const fetch = vi
+    .fn()
+    .mockImplementation(() => Promise.resolve(Response.json(profile)));
+  show("/app", fetch);
+  await screen.findByRole("heading", { name: "Hello, Ada" });
+  const trigger = openAccountMenu();
+  expect(trigger).toHaveTextContent("A");
+  expect(screen.getByRole("link", { name: "Profile" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
+  fireEvent.keyDown(screen.getByRole("link", { name: "Profile" }), {
+    key: "Escape",
+  });
+  expect(trigger).toHaveFocus();
+  expect(trigger.closest("details")).not.toHaveAttribute("open");
+  openAccountMenu();
+  fireEvent.click(screen.getByRole("link", { name: "Profile" }));
+  expect(await screen.findByRole("heading", { name: "Profile" })).toBeVisible();
+  expect(trigger.closest("details")).not.toHaveAttribute("open");
+  expect(
+    screen.queryByRole("button", { name: "Resend verification email" }),
+  ).not.toBeInTheDocument();
+});
+
+it("previews avatar choices, saves them, and resets to initials", async () => {
+  let stored = { ...profile, displayName: "Ada Lovelace" };
+  const fetch = vi
+    .fn()
+    .mockImplementation((_path: string, options: RequestInit) => {
+      if (options.method === "PATCH")
+        stored = { ...stored, ...JSON.parse(String(options.body)) };
+      return Promise.resolve(Response.json(stored));
+    });
+  show("/app/settings/profile", fetch);
+  const preview = await screen.findByRole("img", { name: "Avatar preview" });
+  expect(preview).toHaveTextContent("AL");
+  const initial = screen.getByRole("radio", { name: "Use initials" });
+  const owl = screen.getByRole("radio", { name: "Owl" });
+  expect(initial).toBeChecked();
+  expect(owl).toHaveAttribute("type", "radio");
+  expect(owl).toHaveAttribute("name", initial.getAttribute("name"));
+  owl.focus();
+  expect(owl).toHaveFocus();
+  fireEvent.keyDown(owl, { key: " " });
+  // jsdom does not synthesize a native radio click for Space.
+  fireEvent.click(owl);
+  expect(owl).toBeChecked();
+  expect(preview).not.toHaveTextContent("AL");
+  fireEvent.click(screen.getByRole("radio", { name: "Plum" }));
+  expect(preview).toHaveAttribute("data-avatar-color", "plum");
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Changes saved.")).toBeVisible();
+  expect(stored).toMatchObject({ avatarIcon: "owl", avatarColor: "plum" });
+  fireEvent.click(initial);
+  expect(preview).toHaveTextContent("AL");
+  expect(preview).toHaveAttribute("data-avatar-color", "green");
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(stored).toMatchObject({ avatarIcon: null, avatarColor: null }),
+  );
+});
+
+it("rolls back the optimistic profile, retains the draft, and honors Retry-After", async () => {
+  let complete: (value: Response) => void = () => {};
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    );
+  const router = show("/app/settings/profile", fetch);
+  const name = await screen.findByRole("textbox", { name: "Display name" });
+  fireEvent.change(name, { target: { value: "Grace Hopper" } });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Hide amounts on open" }),
+  );
+  const save = screen.getByRole("button", { name: "Save changes" });
+  fireEvent.click(save);
+  await screen.findByLabelText("Account menu: Grace Hopper");
+  await act(async () =>
+    complete(
+      new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
+    ),
+  );
+  expect(await screen.findByLabelText("Account menu: Ada")).toBeVisible();
+  expect(name).toHaveValue("Grace Hopper");
+  expect(
+    screen.getByRole("checkbox", { name: "Hide amounts on open" }),
+  ).toBeChecked();
+  expect(save).toBeDisabled();
+  expect(router.options.context.queryClient.getQueryData(profileKey)).toEqual(
+    profile,
+  );
+});
+
+it("uses an email initial and resends verification from the signed-in profile", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ ...profile, emailVerified: false, displayName: null }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 202 }));
+  show("/app/settings/profile", fetch);
+  expect(
+    await screen.findByRole("img", { name: "Avatar preview" }),
+  ).toHaveTextContent("U");
+  const resend = screen.getByRole("button", {
+    name: "Resend verification email",
+  });
+  fireEvent.click(resend);
+  await waitFor(() => expect(resend).not.toBeInTheDocument());
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/auth/email-verification/resend",
+    expect.objectContaining({ method: "POST", credentials: "same-origin" }),
   );
 });

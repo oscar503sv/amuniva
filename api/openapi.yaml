@@ -3203,7 +3203,7 @@ components:
     Profile:
       type: object
       additionalProperties: false
-      required: [email, displayName, preferredLocale, timeZone, remindersEnabled, emailVerified]
+      required: [email, displayName, preferredLocale, timeZone, remindersEnabled, emailVerified, avatarIcon, avatarColor, weekStart, hideAmountsByDefault]
       properties:
         email:
           type: string
@@ -3227,6 +3227,27 @@ components:
         remindersEnabled:
           type: boolean
           description: Preferencia global de recordatorios dentro de la app; por defecto `true`.
+        avatarIcon:
+          $ref: '#/components/schemas/AvatarIcon'
+        avatarColor:
+          $ref: '#/components/schemas/AvatarColor'
+        weekStart:
+          $ref: '#/components/schemas/WeekStart'
+        hideAmountsByDefault:
+          type: boolean
+          default: false
+    AvatarIcon:
+      type: [string, 'null']
+      enum: [leaf, sprout, mountain, sun, moon, wave, cactus, bird, fish, cat, fox, owl, hummingbird, pineapple, coffee, null]
+      description: Null usa iniciales.
+    AvatarColor:
+      type: [string, 'null']
+      enum: [green, sage, moss, clay, terracotta, sand, ocean, plum, charcoal, null]
+      description: Null usa el verde de marca.
+    WeekStart:
+      type: string
+      enum: [MONDAY, SUNDAY]
+      default: MONDAY
     ProfilePatch:
       type: object
       additionalProperties: false
@@ -3251,6 +3272,14 @@ components:
         remindersEnabled:
           type: boolean
           description: Activa o desactiva los recordatorios dentro de la app para el usuario.
+        avatarIcon:
+          $ref: '#/components/schemas/AvatarIcon'
+        avatarColor:
+          $ref: '#/components/schemas/AvatarColor'
+        weekStart:
+          $ref: '#/components/schemas/WeekStart'
+        hideAmountsByDefault:
+          type: boolean
     Space:
       type: object
       additionalProperties: false

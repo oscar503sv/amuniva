@@ -54,3 +54,16 @@ export const motion = {
   reducedDuration: "0ms",
   reducedDistance: "0rem",
 } as const;
+
+export const skins = [
+  "green",
+  "sage",
+  "moss",
+  "clay",
+  "terracotta",
+  "sand",
+  "ocean",
+  "plum",
+  "charcoal",
+] as const;
+export type Skin = (typeof skins)[number];

@@ -26,6 +26,11 @@ func TestDecodeProfilePatch(t *testing.T) {
 		{label: "lone surrogate", body: `{"displayName":"\uD800"}`, invalid: "body"},
 		{label: "reminders disabled", body: `{"remindersEnabled":false}`},
 		{label: "null reminders", body: `{"remindersEnabled":null}`, invalid: "remindersEnabled"},
+		{label: "duplicate icon", body: `{"avatarIcon":null,"avatarIcon":"owl"}`, invalid: "body"},
+		{label: "unknown casing", body: `{"avatarcolor":"sage"}`, invalid: "body"},
+		{label: "null week", body: `{"weekStart":null}`, invalid: "weekStart"},
+		{label: "null hide", body: `{"hideAmountsByDefault":null}`, invalid: "hideAmountsByDefault"},
+		{label: "invalid color type", body: `{"avatarColor":0}`, invalid: "avatarColor"},
 		{label: "wrong reminders type", body: `{"remindersEnabled":1}`, invalid: "remindersEnabled"},
 	} {
 		t.Run(tt.label, func(t *testing.T) {
@@ -48,5 +53,27 @@ func TestDecodeProfilePatch(t *testing.T) {
 				t.Fatal("incorrect displayName presence or null value")
 			}
 		})
+	}
+}
+
+func TestDecodeAvatarReset(t *testing.T) {
+	for _, test := range []struct {
+		body string
+		set  bool
+	}{
+		{`{"weekStart":"MONDAY"}`, false},
+		{`{"avatarIcon":null,"avatarColor":null}`, true},
+	} {
+		r := httptest.NewRequest(http.MethodPatch, "/api/v1/me/profile", strings.NewReader(test.body))
+		r.Header.Set("Content-Type", "application/json")
+		decoder := readJSONBody(httptest.NewRecorder(), r)
+		if decoder == nil {
+			t.Fatal("expected a JSON decoder")
+		}
+		patch, invalid := decodeProfilePatch(decoder)
+		if invalid != "" || patch.SetAvatarIcon != test.set || patch.SetAvatarColor != test.set ||
+			patch.AvatarIcon != nil || patch.AvatarColor != nil {
+			t.Fatalf("incorrect avatar reset flags for %s", test.body)
+		}
 	}
 }

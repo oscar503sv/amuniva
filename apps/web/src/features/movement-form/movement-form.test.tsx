@@ -32,6 +32,10 @@ const baseProfile: Profile = {
   timeZone: "America/El_Salvador",
   remindersEnabled: true,
   emailVerified: true,
+  avatarIcon: null,
+  avatarColor: null,
+  weekStart: "MONDAY",
+  hideAmountsByDefault: false,
 };
 
 const space = {
