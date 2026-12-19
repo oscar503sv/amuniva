@@ -1,6 +1,7 @@
-import { apiClient, unwrap } from "@amuniva/api-client";
+import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 export type Reminder = ApiSchemas["Reminder"];
 export type ReminderList = ApiSchemas["ReminderList"];
@@ -11,9 +12,25 @@ export const reminderKeys = {
   all: (spaceId: string) => ["finance", spaceId, "reminders"] as const,
 };
 
-export function useReminders(spaceId: string | undefined, enabled = true) {
-  return useInfiniteQuery({
-    queryKey: reminderKeys.all(spaceId ?? ""),
+export function isReminderCursorError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    error.code === "VALIDATION_FAILED" &&
+    Array.isArray(error.details.fields) &&
+    error.details.fields.includes("cursor")
+  );
+}
+
+export function useReminders(
+  spaceId: string | undefined,
+  enabled = true,
+  onCursorReset?: () => void,
+) {
+  const queryClient = useQueryClient();
+  const queryKey = reminderKeys.all(spaceId ?? "");
+  const query = useInfiniteQuery({
+    queryKey,
     enabled: Boolean(spaceId) && enabled,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ signal, pageParam }) =>
@@ -32,4 +49,13 @@ export function useReminders(spaceId: string | undefined, enabled = true) {
     refetchOnWindowFocus: true,
     retry: false,
   });
+  const handledError = useRef<unknown>(undefined);
+  useEffect(() => {
+    if (!isReminderCursorError(query.error)) return;
+    if (handledError.current === query.error) return;
+    handledError.current = query.error;
+    void queryClient.resetQueries({ queryKey });
+    onCursorReset?.();
+  }, [query.error, queryClient, queryKey, onCursorReset]);
+  return query;
 }

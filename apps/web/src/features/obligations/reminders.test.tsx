@@ -1,7 +1,9 @@
 import { setTestFetch } from "../movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
+import { focusManager } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -80,6 +82,22 @@ function reminders(): ApiSchemas["Reminder"][] {
   ];
 }
 
+function manyReminders(): ApiSchemas["Reminder"][] {
+  return [
+    ...reminders(),
+    {
+      occurrenceId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6c3",
+      obligationId: rentId,
+      obligationName: "Gym",
+      dueDate: "2026-12-20",
+      expectedAmount: "30.00",
+      currency: "USD",
+      overdue: false,
+      daysUntilDue: 2,
+    },
+  ];
+}
+
 type Call = {
   method: string;
   path: string;
@@ -87,12 +105,12 @@ type Call = {
   body: unknown;
 };
 
-function failure(status: number, code: string) {
+function failure(status: number, code: string, fields: string[] = []) {
   return Response.json(
     {
       error: {
         code,
-        details: {},
+        details: { fields },
         requestId: "test",
         message: "PRIVATE RAW ERROR",
       },
@@ -107,12 +125,15 @@ function show(
     remindersEnabled?: boolean;
     failReminders?: boolean;
     pageSize?: number;
+    rejectCursor?: boolean;
   } = {},
 ) {
   const state = {
     reminders: options.reminders ?? reminders(),
     remindersEnabled: options.remindersEnabled ?? true,
     failReminders: options.failReminders ?? false,
+    rejectCursor: options.rejectCursor ?? false,
+    fresh: false,
   };
   const pageSize = options.pageSize ?? Math.max(1, state.reminders.length);
   const calls: Call[] = [];
@@ -161,6 +182,28 @@ function show(
             return Response.json({
               reminders: [],
               count: 0,
+              nextCursor: null,
+            });
+          }
+          if (call.query.cursor && state.rejectCursor) {
+            state.fresh = true;
+            return failure(400, "VALIDATION_FAILED", ["cursor"]);
+          }
+          if (state.fresh) {
+            return Response.json({
+              reminders: [
+                {
+                  occurrenceId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6ff",
+                  obligationId: rentId,
+                  obligationName: "Fresh",
+                  dueDate: "2026-12-20",
+                  expectedAmount: "30.00",
+                  currency: "USD",
+                  overdue: false,
+                  daysUntilDue: 2,
+                },
+              ],
+              count: 1,
               nextCursor: null,
             });
           }
@@ -427,20 +470,7 @@ it("toggles the global preference from the popover", async () => {
 
 
 it("loads more reminders with an accessible announcement and focus", async () => {
-  const many = [
-    ...reminders(),
-    {
-      occurrenceId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6c3",
-      obligationId: rentId,
-      obligationName: "Gym",
-      dueDate: "2026-12-20",
-      expectedAmount: "30.00",
-      currency: "USD",
-      overdue: false,
-      daysUntilDue: 2,
-    },
-  ];
-  const { calls } = show({ reminders: many, pageSize: 2 });
+  const { calls } = show({ reminders: manyReminders(), pageSize: 2 });
   const bell = await screen.findByRole("button", {
     name: "Reminders, 3 pending",
   });
@@ -466,4 +496,71 @@ it("loads more reminders with an accessible announcement and focus", async () =>
         call.path === base + "/reminders" && call.query.cursor === "2",
     ),
   ).toBe(true);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(
+    screen.queryByText("Loaded 1 more reminders."),
+  ).not.toBeInTheDocument();
+});
+
+it("resets the infinite query when a manual load-more cursor is rejected", async () => {
+  const view = show({ reminders: manyReminders(), pageSize: 2 });
+  const bell = await screen.findByRole("button", {
+    name: "Reminders, 3 pending",
+  });
+  fireEvent.click(bell);
+  const dialog = screen.getByRole("dialog", { name: "Reminders" });
+  expect(await within(dialog).findByText("Rent")).toBeVisible();
+  view.state.rejectCursor = true;
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Load more" }),
+  );
+  expect(
+    await screen.findByText(
+      "The list was refreshed because the day changed. Try again.",
+    ),
+  ).toBeVisible();
+  expect(await within(dialog).findByText("Fresh")).toBeVisible();
+  expect(within(dialog).queryByText("Rent")).not.toBeInTheDocument();
+  const reminderCalls = view.calls.filter(
+    (call) => call.path === base + "/reminders",
+  );
+  expect(reminderCalls.at(-1)?.query.cursor).toBeUndefined();
+});
+
+it("resets the infinite query when an automatic refetch cursor is rejected", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-18T02:00:00Z"));
+    const view = show({ reminders: manyReminders(), pageSize: 2 });
+    const bell = await screen.findByRole("button", {
+      name: "Reminders, 3 pending",
+    });
+    fireEvent.click(bell);
+    const dialog = screen.getByRole("dialog", { name: "Reminders" });
+    expect(await within(dialog).findByText("Rent")).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Load more" }),
+    );
+    expect(await within(dialog).findByText("Gym")).toBeVisible();
+    view.state.rejectCursor = true;
+    vi.setSystemTime(new Date("2026-12-18T02:02:00Z"));
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(
+      await screen.findByText(
+        "The list was refreshed because the day changed. Try again.",
+      ),
+    ).toBeVisible();
+    expect(await within(dialog).findByText("Fresh")).toBeVisible();
+    expect(within(dialog).queryByText("Rent")).not.toBeInTheDocument();
+    const reminderCalls = view.calls.filter(
+      (call) => call.path === base + "/reminders",
+    );
+    expect(reminderCalls.at(-1)?.query.cursor).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+    focusManager.setFocused(undefined);
+  }
 });

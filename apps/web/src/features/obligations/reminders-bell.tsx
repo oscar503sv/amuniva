@@ -22,7 +22,11 @@ import type {
   Obligation,
   ObligationOccurrence,
 } from "../../lib/queries/obligations";
-import { reminderKeys, useReminders } from "../../lib/queries/reminders";
+import {
+  isReminderCursorError,
+  reminderKeys,
+  useReminders,
+} from "../../lib/queries/reminders";
 import type { Reminder } from "../../lib/queries/reminders";
 import { usePersonalSpace } from "../../lib/queries/spaces";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
@@ -83,7 +87,10 @@ function RemindersBellContent({
   const [loadedMore, setLoadedMore] = useState(0);
   const focusIndex = useRef<number | undefined>(undefined);
   const listRef = useRef<HTMLUListElement>(null);
-  const remindersQuery = useReminders(spaceId, remindersEnabled);
+  const remindersQuery = useReminders(spaceId, remindersEnabled, () => {
+    setActionError("remindersCursorReset");
+    setLoadedMore(0);
+  });
   const reminders =
     remindersQuery.data?.pages.flatMap((page) => page.reminders) ?? [];
   const count = remindersQuery.data?.pages[0]?.count ?? reminders.length;
@@ -173,6 +180,12 @@ function RemindersBellContent({
     }
   }
 
+  function closeDialog() {
+    setOpen(false);
+    setLoadedMore(0);
+    setAnnouncement(undefined);
+  }
+
   async function loadMore() {
     if (remindersQuery.isFetchingNextPage || retryWait.blocked) return;
     retryWait.clear();
@@ -187,20 +200,9 @@ function RemindersBellContent({
         focusIndex.current = previousCount;
       }
     } catch (error) {
+      if (isReminderCursorError(error)) return;
       retryWait.block(error);
       if (error instanceof ApiError && error.status === 401) return;
-      if (
-        error instanceof ApiError &&
-        error.status === 400 &&
-        Array.isArray(error.details.fields) &&
-        error.details.fields.includes("cursor")
-      ) {
-        await queryClient.resetQueries({
-          queryKey: reminderKeys.all(spaceId),
-        });
-        setActionError("remindersCursorReset");
-        return;
-      }
       setActionError(obligationError(error));
       if (
         error instanceof ApiError &&
@@ -248,7 +250,7 @@ function RemindersBellContent({
           title={t.remindersTitle}
           focusKey={t.remindersTitle}
           closeDisabled={toggle.isPending}
-          onClose={() => setOpen(false)}
+          onClose={closeDialog}
         >
           <div className="reminders-dialog">
             <Alert>
@@ -313,7 +315,7 @@ function RemindersBellContent({
                           aria-label={`${t.paymentsPay} · ${name}`}
                           disabled={disabled}
                           onClick={() => {
-                            setOpen(false);
+                            closeDialog();
                             setPayReminder(reminder);
                           }}
                         >
@@ -367,7 +369,7 @@ function RemindersBellContent({
                   from: undefined,
                   to: undefined,
                 }}
-                onClick={() => setOpen(false)}
+                onClick={closeDialog}
               >
                 {t.paymentsViewAll}
               </Link>
