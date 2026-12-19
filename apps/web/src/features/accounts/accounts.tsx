@@ -10,6 +10,7 @@ import { useRef, useState } from "react";
 import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
+import { useObligations } from "../../lib/queries/obligations";
 import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
 import { History } from "../activity/activity";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
@@ -18,6 +19,7 @@ import { AccountActions } from "./account-actions";
 import type { AccountManagementAction } from "./account-actions";
 import { CreditCardVisual } from "./credit-card-visual";
 import { CardInstallmentsPanel } from "./card-installments";
+import { CreateCardObligationDialog } from "../obligations/create-card-obligation-dialog";
 import { LoanPanel } from "../loans/LoanPanel";
 import { isLoanAccountType } from "../loans/form";
 import { ReceivablePanel } from "../receivables/ReceivablePanel";
@@ -234,9 +236,21 @@ function AccountDetail({
   const { renderMoney } = useMoneyFormat();
   const result = useAccount(spaceId, accountId);
   const account = result.data;
+  const isActiveCard =
+    account?.type === "CREDIT_CARD" && account?.status === "ACTIVE";
+  const obligationsQuery = useObligations(spaceId, isActiveCard);
+  const currentAccountId = account?.id ?? accountId;
+  const hasLinkedCard =
+    obligationsQuery.data?.pages.some((page) =>
+      page.obligations?.some(
+        (obligation) => obligation.cardAccountId === currentAccountId,
+      ),
+    ) ?? false;
   const client = useQueryClient();
   const [panel, setPanel] = useState<"edit" | "status" | "adjust">();
   const [saved, setSaved] = useState<"account" | "adjustment">();
+  const [creatingObligation, setCreatingObligation] = useState(false);
+  const [obligationSaved, setObligationSaved] = useState(false);
   const saving = useRef(false);
   const retryWait = useRetryWait();
   const editWait = useRetryWait();
@@ -342,7 +356,13 @@ function AccountDetail({
       </PageHeader>
       <QueryState query={result} />
       <Alert tone="success">
-        {saved === "adjustment" ? t.adjustmentSaved : saved && t.accountSaved}
+        {saved === "adjustment"
+          ? t.adjustmentSaved
+          : saved
+            ? t.accountSaved
+            : obligationSaved
+              ? t.obligationsSaved
+              : undefined}
       </Alert>
       <div className="finance-grid">
         <Card
@@ -416,6 +436,23 @@ function AccountDetail({
                             {t.payCard}
                           </span>
                         </Link>,
+                        ...(isActiveCard &&
+                        obligationsQuery.isSuccess &&
+                        !hasLinkedCard
+                          ? [
+                              <Button
+                                key="create-obligation"
+                                variant="secondary"
+                                onClick={() => {
+                                  setSaved(undefined);
+                                  setObligationSaved(false);
+                                  setCreatingObligation(true);
+                                }}
+                              >
+                                {t.createCardObligation}
+                              </Button>,
+                            ]
+                          : []),
                       ]
                     : []
                 }
@@ -436,6 +473,18 @@ function AccountDetail({
           />
         </Card>
       </div>
+      {creatingObligation && (
+        <CreateCardObligationDialog
+          spaceId={spaceId}
+          account={account}
+          timeZone={timeZone}
+          onClose={() => setCreatingObligation(false)}
+          onDone={() => {
+            setCreatingObligation(false);
+            setObligationSaved(true);
+          }}
+        />
+      )}
       {panel && (
         <FinanceDialog
           title={

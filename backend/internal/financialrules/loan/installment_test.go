@@ -2,6 +2,7 @@ package loan
 
 import (
 	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -119,5 +120,42 @@ func TestInstallmentPlanEvaluateAndMonth(t *testing.T) {
 	last := rated.Evaluate(date(2026, 12, 15))
 	if last.Paid != 12 || last.Pending != 0 || last.PendingMinor != 0 {
 		t.Fatalf("rated completion: %+v", last)
+	}
+}
+
+func TestSumDueInMonth(t *testing.T) {
+	plans := []InstallmentPlan{
+		{Total: 100_000, Installment: 33_333, Count: 3, FirstDate: date(2026, 1, 10)},
+		{Total: 90_000, Installment: 30_000, Count: 3, FirstDate: date(2026, 1, 20)},
+		{Total: 50_000, Installment: 25_000, Count: 2, FirstDate: date(2026, 3, 5)},
+	}
+	total, ok, err := SumDueInMonth(plans, 2026, time.January)
+	if err != nil || !ok || total != 63_333 {
+		t.Fatalf("January sum = %d, %t, %v; want 63_333", total, ok, err)
+	}
+	total, ok, err = SumDueInMonth(plans, 2026, time.June)
+	if err != nil || ok || total != 0 {
+		t.Fatalf("June sum = %d, %t, %v; want none", total, ok, err)
+	}
+	// The final installment absorbs the division remainder.
+	total, ok, err = SumDueInMonth(plans, 2026, time.March)
+	if err != nil || !ok || total != 88_334 {
+		t.Fatalf("March sum = %d, %t, %v; want 88_334", total, ok, err)
+	}
+	overflow := []InstallmentPlan{
+		{Total: 100_000, Installment: 50_000, Count: 2, FirstDate: date(2026, 1, 10)},
+		{Total: 100_000, Installment: 50_000, Count: 2, FirstDate: date(2026, 1, 10)},
+	}
+	if _, _, err := SumDueInMonth(overflow, 2026, time.January); err != nil {
+		t.Fatalf("non-overflowing sum failed: %v", err)
+	}
+	// Sum directly exercises overflow only near MaxInt64, unreachable via DB limits.
+	huge := []InstallmentPlan{
+		{Total: math.MaxInt64, Installment: math.MaxInt64 / 2, Count: 2, FirstDate: date(2026, 1, 10)},
+		{Total: math.MaxInt64, Installment: math.MaxInt64 / 2, Count: 2, FirstDate: date(2026, 1, 10)},
+		{Total: math.MaxInt64, Installment: math.MaxInt64 / 2, Count: 2, FirstDate: date(2026, 1, 10)},
+	}
+	if _, _, err := SumDueInMonth(huge, 2026, time.January); !errors.Is(err, ErrInstallment) {
+		t.Fatalf("overflow returned %v", err)
 	}
 }

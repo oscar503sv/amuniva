@@ -454,3 +454,31 @@
     text-decoration: underline;
   }
 }
+
+.payments-card-installments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-sm);
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.payments-card-installments .finance-money {
+  color: var(--color-ink);
+  font-weight: 750;
+}
+
+.payments-card-warning {
+  flex-basis: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-peach);
+  border-radius: var(--radius-control);
+  background: var(--color-ivory);
+  color: var(--color-ink);
+  font-weight: 650;
+}
+
+.reminders-item__body .payments-card-installments {
+  margin-block-start: var(--space-xs);
+}

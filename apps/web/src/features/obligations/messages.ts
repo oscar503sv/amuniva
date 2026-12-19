@@ -240,6 +240,17 @@ const es = {
     "Te avisaremos en la campana de la app dentro de este margen.",
   paymentsUnknownAccount: "Cuenta",
   paymentsUnknownCategory: "Categoría",
+  paymentsCardInstallmentsDue: "Incluye cuotas de este mes: {amount}",
+  paymentsCardInstallmentsExceed:
+    "Tus cuotas de este mes superan el importe esperado.",
+  paymentsCardDestination: "Tarjeta",
+  paymentsCardUnavailable: "La tarjeta de la obligación no está activa.",
+  obligationsCardAccount: "Tarjeta que pagas con esta obligación (opcional)",
+  obligationsNoCardAccount: "Sin tarjeta vinculada",
+  obligationsCardHint:
+    "Al pagar esta obligación se usará un pago de tarjeta y verás las cuotas del mes.",
+  obligationsInvalidCard:
+    "La tarjeta seleccionada no es válida o no está activa.",
 };
 
 const en: Record<keyof typeof es, string> = {
@@ -476,6 +487,16 @@ const en: Record<keyof typeof es, string> = {
     "We'll alert you in the app bell within this window.",
   paymentsUnknownAccount: "Account",
   paymentsUnknownCategory: "Category",
+  paymentsCardInstallmentsDue: "Includes installments this month: {amount}",
+  paymentsCardInstallmentsExceed:
+    "Your installments this month exceed the expected amount.",
+  paymentsCardDestination: "Card",
+  paymentsCardUnavailable: "The obligation's card isn't active.",
+  obligationsCardAccount: "Card paid by this obligation (optional)",
+  obligationsNoCardAccount: "No linked card",
+  obligationsCardHint:
+    "Paying this obligation uses a card payment and shows this month's installments.",
+  obligationsInvalidCard: "The selected card isn't valid or isn't active.",
 };
 
 export const obligationMessages = { es, en };

@@ -31,6 +31,7 @@ import {
   obligationError,
   snoozeReminder,
 } from "./commands";
+import { CardInstallmentsDueNote } from "./card-installments-due";
 import { PayOccurrenceDialog } from "./occurrence-dialogs";
 import { ObligationQueryError } from "./query-error";
 import "./reminders.css";
@@ -312,6 +313,7 @@ function RemindersBellContent({
                             {relativeDueLabel(reminder.daysUntilDue, t)}
                           </span>
                           <strong className="finance-money">{amount}</strong>
+                          <CardInstallmentsDueNote occurrence={reminder} />
                         </div>
                         <div className="reminders-item__actions">
                           <Button
@@ -484,6 +486,7 @@ function ReminderPayDialog({
     transactionId: null,
     paidAmount: null,
     paidAt: null,
+    cardInstallmentsDue: reminder.cardInstallmentsDue,
   };
   return (
     <PayOccurrenceDialog

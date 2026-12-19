@@ -134,6 +134,8 @@ beforeEach(() => {
         return success({ installmentPurchases: [], nextCursor: null });
       case "/api/v1/spaces/{spaceId}/reminders":
         return success({ reminders: [], count: 0, nextCursor: null });
+      case "/api/v1/spaces/{spaceId}/obligations":
+        return success({ obligations: [], nextCursor: null });
       case "/api/v1/spaces/{spaceId}/categories":
         return success({
           categories: [
@@ -1526,4 +1528,130 @@ it("shows the installment badge for a purchase in activity", async () => {
   });
   show("/app/activity");
   expect(await screen.findByText("Installments 3/12")).toBeVisible();
+});
+
+it("creates a payment obligation from an active card prefilled with the card and due day", async () => {
+  const card = {
+    ...account,
+    id: "card",
+    name: "Visa",
+    type: "CREDIT_CARD",
+    class: "LIABILITY",
+    balance: "100.00",
+    creditCard: {
+      color: "green",
+      limit: "2000.00",
+      statementDay: 10,
+      paymentDueDay: 20,
+    },
+    installments: null,
+  };
+  const baseGet = get.getMockImplementation();
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces")
+      return success([
+        { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
+      ]);
+    if (path === "/api/v1/spaces/{spaceId}/accounts/{accountId}")
+      return success(card);
+    if (path === "/api/v1/spaces/{spaceId}/obligations")
+      return success({ obligations: [], nextCursor: null });
+    if (path === "/api/v1/spaces/{spaceId}/accounts")
+      return success({ accounts: [card, account] });
+    return baseGet?.(path, options);
+  });
+  show("/app/accounts/primary");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Create payment obligation" }),
+  );
+  await screen.findByRole("dialog", { name: "New obligation" });
+  expect(
+    await screen.findByLabelText("Card paid by this obligation (optional)"),
+  ).toHaveValue("card");
+  const dialog = within(screen.getByRole("dialog", { name: "New obligation" }));
+  expect(dialog.getByLabelText("Day of month")).toHaveValue("20");
+  fireEvent.change(dialog.getByLabelText("Name"), {
+    target: { value: "Card bill" },
+  });
+  fireEvent.change(dialog.getByLabelText("Expected amount (USD)"), {
+    target: { value: "50" },
+  });
+  post.mockResolvedValueOnce(
+    success({ id: "obligation-new" }) as Awaited<ReturnType<typeof post>>,
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Save obligation" }));
+  expect(await screen.findByText("Obligation saved.")).toBeVisible();
+  expect(post).toHaveBeenCalledWith(
+    "/api/v1/spaces/{spaceId}/obligations",
+    expect.objectContaining({
+      params: {
+        path: { spaceId },
+        header: { "Idempotency-Key": expect.any(String) },
+      },
+      body: expect.objectContaining({
+        cardAccountId: "card",
+        loanAccountId: null,
+        recurrence: expect.objectContaining({ dayOfMonth: 20 }),
+      }),
+    }),
+  );
+});
+
+it("hides the create payment obligation action when the card already has one", async () => {
+  const card = {
+    ...account,
+    id: "card",
+    name: "Visa",
+    type: "CREDIT_CARD",
+    class: "LIABILITY",
+    balance: "100.00",
+    creditCard: {
+      color: "green",
+      limit: "2000.00",
+      statementDay: 10,
+      paymentDueDay: 20,
+    },
+    installments: null,
+  };
+  const baseGet = get.getMockImplementation();
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces")
+      return success([
+        { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
+      ]);
+    if (path === "/api/v1/spaces/{spaceId}/accounts/{accountId}")
+      return success(card);
+    if (path === "/api/v1/spaces/{spaceId}/obligations")
+      return success({
+        obligations: [
+          {
+            id: "obligation-linked",
+            name: "Card bill",
+            currency: "USD",
+            expectedAmount: "50.00",
+            categoryId: null,
+            suggestedAccountId: null,
+            loanAccountId: null,
+            cardAccountId: "card",
+            recurrence: { frequency: "MONTHLY", interval: 1, dayOfMonth: 20 },
+            startDate: "2026-12-20",
+            endDate: null,
+            status: "ACTIVE",
+            reminderEnabled: false,
+            reminderDays: null,
+            createdAt: "2026-12-01T00:00:00Z",
+            updatedAt: "2026-12-01T00:00:00Z",
+          },
+        ],
+        nextCursor: null,
+      });
+    return baseGet?.(path, options);
+  });
+  show("/app/accounts/primary");
+  expect(await screen.findByRole("link", { name: "Pay card" })).toBeVisible();
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Create payment obligation" }),
+    ).not.toBeInTheDocument(),
+  );
 });

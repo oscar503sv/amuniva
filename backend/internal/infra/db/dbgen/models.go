@@ -275,6 +275,7 @@ type AmunivaObligation struct {
 	CreatedAt           pgtype.Timestamptz
 	UpdatedAt           pgtype.Timestamptz
 	LoanAccountID       pgtype.UUID
+	CardAccountID       pgtype.UUID
 }
 
 type AmunivaObligationOccurrence struct {

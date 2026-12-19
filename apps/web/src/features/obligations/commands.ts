@@ -85,6 +85,26 @@ export async function payOccurrence(
   );
 }
 
+export async function payOccurrenceCard(
+  spaceId: string,
+  occurrenceId: string,
+  body: ApiSchemas["CardPaymentRequest"],
+  key: string,
+): Promise<void> {
+  await unwrap(
+    await apiClient.POST(
+      "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/card-payment",
+      {
+        params: {
+          path: { spaceId, occurrenceId },
+          header: { "Idempotency-Key": key },
+        },
+        body,
+      },
+    ),
+  );
+}
+
 export async function linkOccurrence(
   spaceId: string,
   occurrenceId: string,

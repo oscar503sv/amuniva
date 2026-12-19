@@ -45,9 +45,10 @@ export type OccurrenceFilters = {
   status?: OccurrenceStatus;
 };
 
-export function useObligations(spaceId: string) {
+export function useObligations(spaceId: string, enabled = true) {
   return useInfiniteQuery({
     queryKey: obligationKeys.list(spaceId),
+    enabled: Boolean(spaceId) && enabled,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ signal, pageParam }) =>
       unwrap(

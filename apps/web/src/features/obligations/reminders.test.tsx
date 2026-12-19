@@ -32,6 +32,7 @@ const obligations: ApiSchemas["Obligation"][] = [
     categoryId: food,
     suggestedAccountId: wallet,
     loanAccountId: null,
+    cardAccountId: null,
     recurrence: { frequency: "MONTHLY", interval: 1, dayOfMonth: 1 },
     startDate: "2026-01-01",
     endDate: null,
@@ -49,6 +50,7 @@ const obligations: ApiSchemas["Obligation"][] = [
     categoryId: food,
     suggestedAccountId: wallet,
     loanAccountId: null,
+    cardAccountId: null,
     recurrence: { frequency: "MONTHLY", interval: 1, dayOfMonth: 10 },
     startDate: "2026-01-01",
     endDate: null,
@@ -71,6 +73,7 @@ function reminders(): ApiSchemas["Reminder"][] {
       currency: "USD",
       overdue: true,
       daysUntilDue: -2,
+      cardInstallmentsDue: null,
     },
     {
       occurrenceId: occInternet,
@@ -81,6 +84,7 @@ function reminders(): ApiSchemas["Reminder"][] {
       currency: "USD",
       overdue: false,
       daysUntilDue: 1,
+      cardInstallmentsDue: null,
     },
   ];
 }
@@ -97,6 +101,7 @@ function manyReminders(): ApiSchemas["Reminder"][] {
       currency: "USD",
       overdue: false,
       daysUntilDue: 2,
+      cardInstallmentsDue: null,
     },
   ];
 }

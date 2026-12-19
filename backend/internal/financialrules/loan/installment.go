@@ -2,6 +2,7 @@ package loan
 
 import (
 	"errors"
+	"math"
 	"time"
 )
 
@@ -160,4 +161,24 @@ func (p InstallmentPlan) DueInMonth(year int, month time.Month) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// SumDueInMonth adds the scheduled installment of every plan whose due date
+// falls in the given civil month. It returns false when no plan has a due
+// installment that month.
+func SumDueInMonth(plans []InstallmentPlan, year int, month time.Month) (int64, bool, error) {
+	var total int64
+	found := false
+	for _, plan := range plans {
+		due, ok := plan.DueInMonth(year, month)
+		if !ok || due <= 0 {
+			continue
+		}
+		if total > math.MaxInt64-due {
+			return 0, false, ErrInstallment
+		}
+		total += due
+		found = true
+	}
+	return total, found, nil
 }

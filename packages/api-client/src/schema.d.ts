@@ -1250,6 +1250,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/card-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                occurrenceId: components["parameters"]["OccurrenceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pagar un vencimiento con la tarjeta de la obligación
+         * @description Contabiliza un `CARD_PAYMENT` desde una cuenta activa de clase `ASSET`
+         *     hacia la tarjeta configurada en la obligación (`cardAccountId`) y marca
+         *     el vencimiento pagado en la misma transacción e idempotencia. Si la
+         *     obligación no tiene tarjeta asociada devuelve 400 `VALIDATION_FAILED`.
+         *     Exige `Idempotency-Key`; un conflicto transitorio devuelve 503
+         *     `TRANSIENT_CONFLICT` con `Retry-After: 1`. Revertir el pago reabre el
+         *     vencimiento.
+         */
+        post: operations["payObligationOccurrenceCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/skip": {
         parameters: {
             query?: never;
@@ -1373,8 +1403,10 @@ export interface components {
             expectedAmount: components["schemas"]["MoneyInputPositive"];
             categoryId?: components["schemas"]["Uuid"] | null;
             suggestedAccountId?: components["schemas"]["Uuid"] | null;
-            /** @description Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio. */
+            /** @description Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio. Excluyente con `cardAccountId`. */
             loanAccountId?: components["schemas"]["Uuid"] | null;
+            /** @description Opcional; solo una cuenta `CREDIT_CARD` activa del mismo espacio. Excluyente con `loanAccountId`. */
+            cardAccountId?: components["schemas"]["Uuid"] | null;
             recurrence: components["schemas"]["ObligationRecurrence"];
             startDate: components["schemas"]["DateOnly"];
             endDate?: components["schemas"]["DateOnly"] | null;
@@ -1391,8 +1423,10 @@ export interface components {
             expectedAmount?: components["schemas"]["MoneyInputPositive"];
             categoryId?: components["schemas"]["Uuid"] | null;
             suggestedAccountId?: components["schemas"]["Uuid"] | null;
-            /** @description Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio. */
+            /** @description Opcional; solo cuentas `LOAN` o `INFORMAL_DEBT` activas del mismo espacio. Excluyente con `cardAccountId`. */
             loanAccountId?: components["schemas"]["Uuid"] | null;
+            /** @description Opcional; solo una cuenta `CREDIT_CARD` activa del mismo espacio. Excluyente con `loanAccountId`. */
+            cardAccountId?: components["schemas"]["Uuid"] | null;
             recurrence?: components["schemas"]["ObligationRecurrence"];
             startDate?: components["schemas"]["DateOnly"];
             endDate?: components["schemas"]["DateOnly"] | null;
@@ -1407,6 +1441,7 @@ export interface components {
             categoryId: components["schemas"]["Uuid"] | null;
             suggestedAccountId: components["schemas"]["Uuid"] | null;
             loanAccountId: components["schemas"]["Uuid"] | null;
+            cardAccountId: components["schemas"]["Uuid"] | null;
             recurrence: components["schemas"]["ObligationRecurrence"];
             startDate: components["schemas"]["DateOnly"];
             endDate: components["schemas"]["DateOnly"] | null;
@@ -1436,6 +1471,8 @@ export interface components {
             paidAmount: components["schemas"]["Money"] | null;
             /** Format: date-time */
             paidAt: string | null;
+            /** @description Suma de cuotas no revertidas de la tarjeta ligada a la obligación que vencen en el mismo mes civil que `dueDate`; `null` si no hay tarjeta ligada o no hay cuotas ese mes. */
+            cardInstallmentsDue: components["schemas"]["Money"] | null;
         };
         ObligationOccurrencePage: {
             occurrences: components["schemas"]["ObligationOccurrence"][];
@@ -1452,6 +1489,8 @@ export interface components {
             overdue: boolean;
             /** @description Días civiles desde hoy hasta `dueDate`; negativo si está atrasado. */
             daysUntilDue: number;
+            /** @description Suma de cuotas no revertidas de la tarjeta ligada a la obligación que vencen en el mismo mes civil que `dueDate`; `null` si no aplica. */
+            cardInstallmentsDue: components["schemas"]["Money"] | null;
         };
         ReminderList: {
             reminders: components["schemas"]["Reminder"][];
@@ -1473,6 +1512,15 @@ export interface components {
             amount: components["schemas"]["MoneyInputPositive"];
             effectiveDate: components["schemas"]["DateOnly"];
             /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. Si se omite, el gasto usa el nombre de la obligación. */
+            description?: string;
+        };
+        CardPaymentRequest: {
+            /** @description Cuenta activa de clase `ASSET` (no pasivo) que paga la tarjeta. */
+            accountId: components["schemas"]["Uuid"];
+            amount: components["schemas"]["MoneyInputPositive"];
+            /** @description Fecha civil entre 1970-01-01 y hoy en la zona del perfil; si se omite, usa hoy. */
+            effectiveDate?: components["schemas"]["DateOnly"];
+            /** @description Normalizada a NFC y recortada; 1 a 500 caracteres gráficos Unicode. Si se omite, usa el nombre de la obligación. */
             description?: string;
         };
         AdjustOccurrenceRequest: {
@@ -5208,6 +5256,68 @@ export interface operations {
         };
         responses: {
             /** @description Pago contabilizado y vencimiento pagado. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
+        };
+    };
+    payObligationOccurrenceCard: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                occurrenceId: components["parameters"]["OccurrenceId"];
+            };
+            cookie?: never;
+        };
+        /** @description Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Pago de tarjeta contabilizado y vencimiento pagado. */
             204: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];

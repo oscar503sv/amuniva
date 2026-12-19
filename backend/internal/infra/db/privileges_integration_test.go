@@ -52,7 +52,7 @@ func TestSchemaGrants(t *testing.T) {
 		"users":                  {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled"},
 		"budgets":                {"space_id", "currency_code", "period", "total_limit"},
 		"obligation_occurrences": {"obligation_id", "space_id", "currency_code", "due_date", "expected_minor"},
-		"obligations":            {"space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled"},
+		"obligations":            {"space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
 		"auth_login_throttles":   {"user_id", "failed_attempts", "lock_level", "locked_until"},
 		"transaction_categories": {"space_id", "kind", "name"},
@@ -70,7 +70,7 @@ func TestSchemaGrants(t *testing.T) {
 	for table, columns := range map[string][]string{
 		"budgets":                {"total_limit", "updated_at"},
 		"obligation_occurrences": {"expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
-		"obligations":            {"name", "category_id", "suggested_account_id", "loan_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "updated_at"},
+		"obligations":            {"name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "updated_at"},
 		"loan_details":           {"creditor", "original_minor", "annual_rate_e4", "term_months", "installment_minor", "payment_day", "start_date", "updated_at"},
 		"receivable_details":     {"debtor", "original_minor", "expected_date", "note", "updated_at"},
 		"budget_allocations":     {"amount"},
@@ -98,7 +98,7 @@ func TestSchemaGrants(t *testing.T) {
 
 	for table, columns := range map[string][]string{
 		"obligation_occurrences": {"id", "public_id", "obligation_id", "space_id", "currency_code", "due_date", "expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
-		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
+		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
 		"users":                  {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled", "avatar_icon", "avatar_color", "week_start", "hide_amounts_by_default"},
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
@@ -184,7 +184,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events",
 		"rebuild_ledger_balances", "record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
-		"validate_card_installment_plan", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
+		"validate_card_installment_plan", "validate_obligation_card_account", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
 	}) {
 		t.Fatalf("funciones de amuniva: %v", routines)
 	}

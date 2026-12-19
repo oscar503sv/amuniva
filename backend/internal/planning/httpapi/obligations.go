@@ -53,6 +53,7 @@ func RegisterObligations(mux httpx.Router, service *planning.Obligations, author
 	mux.Handle("DELETE "+occurrence+"/link", wrapWrite(occurrenceTransition(service.Unlink), true))
 	mux.Handle("POST "+occurrence+"/pay", wrapWrite(h.pay, true))
 	mux.Handle("POST "+occurrence+"/loan-payment", wrapLedger(h.payLoan, true))
+	mux.Handle("POST "+occurrence+"/card-payment", wrapLedger(h.payCard, true))
 	mux.Handle("POST "+occurrence+"/skip", wrapWrite(occurrenceTransition(service.Skip), true))
 	mux.Handle("DELETE "+occurrence+"/skip", wrapWrite(occurrenceTransition(service.Unskip), true))
 	mux.Handle("PATCH "+occurrence, wrapWrite(h.adjustEstimate, true))
@@ -181,6 +182,18 @@ func (h obligationHandlers) payLoan(w http.ResponseWriter, r *http.Request, spac
 		return err
 	}
 	return noContent(w, h.service.PayLoan(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId")), key, input))
+}
+
+func (h obligationHandlers) payCard(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	key, err := requestKey(r)
+	if err != nil {
+		return err
+	}
+	var input transactions.CardPaymentInput
+	if err := httpx.DecodeStrictNullableJSON(w, r, &input); err != nil {
+		return err
+	}
+	return noContent(w, h.service.PayCard(r.Context(), space, planning.ParseID(r.PathValue("occurrenceId")), key, input))
 }
 
 func (h obligationHandlers) adjustEstimate(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
