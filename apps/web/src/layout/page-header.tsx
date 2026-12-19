@@ -4,10 +4,12 @@ import { Link } from "@tanstack/react-router";
 import { createContext, use, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
+import type { SpaceContext } from "../lib/space-context";
 
 export const PageChrome = createContext<{
   bell: ReactNode;
   mobile: boolean;
+  space: { context: SpaceContext; name: string };
 } | null>(null);
 
 export function PageHeader({
@@ -27,6 +29,15 @@ export function PageHeader({
   return (
     <header className="page-header">
       <div className="page-header__title">
+        {chrome && (
+          <p className="page-header__space" data-space={chrome.space.context}>
+            <Icon
+              name={chrome.space.context === "household" ? "home" : "profile"}
+            />
+            <span className="visually-hidden">{t.spaceCurrent} </span>
+            {chrome.space.name}
+          </p>
+        )}
         {breadcrumb && <nav aria-label={t.breadcrumb}>{breadcrumb}</nav>}
         <h1 tabIndex={-1} ref={heading}>
           {children}

@@ -1,15 +1,14 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { Alert, Button, Card } from "@amuniva/ui";
-import {
-  skipToken,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
+import {
+  myHouseholdInvitationsKey,
+  useMyHouseholdInvitations,
+} from "../../lib/queries/household-invitations";
 import { spacesKey } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import { FinanceDialog, QueryState } from "../finance";
@@ -20,7 +19,9 @@ type PendingInvitation = ApiSchemas["PendingHouseholdInvitation"];
 
 export const householdMembersKey = ["household-members"] as const;
 export const householdInvitationsKey = ["household-invitations"] as const;
-export const myHouseholdInvitationsKey = ["my-household-invitations"] as const;
+export { myHouseholdInvitationsKey };
+export const adminInvitationsAnchor = "household-invitations";
+export const myInvitationsAnchor = "my-invitations";
 
 export function expiryText(
   locale: string,
@@ -71,45 +72,47 @@ export function AdminInvitations({ spaceId }: { spaceId: string }) {
     });
   }
   return (
-    <Card className="household-invitations">
-      <div className="household-row">
-        <h3>{t.invitationSection}</h3>
-        <Button
-          variant="secondary"
-          onClick={() => setEditor({ kind: "invite" })}
-        >
-          {t.invitationInvite}
-        </Button>
-      </div>
-      <QueryState query={invitations} />
-      {invitations.isSuccess && invitations.data.length === 0 && (
-        <p>{t.invitationPendingEmpty}</p>
-      )}
-      {invitations.isSuccess && invitations.data.length > 0 && (
-        <>
-          <h4>{t.invitationPending}</h4>
-          <ul className="household-invitations-list">
-            {invitations.data.map((invitation) => (
-              <AdminInvitationRow
-                key={invitation.id}
-                spaceId={spaceId}
-                invitation={invitation}
-                onRevoke={() => setEditor({ kind: "revoke", invitation })}
-                onChanged={refresh}
-              />
-            ))}
-          </ul>
-        </>
-      )}
-      {editor && (
-        <InvitationEditor
-          editor={editor}
-          spaceId={spaceId}
-          onClose={() => setEditor(undefined)}
-          onChanged={refresh}
-        />
-      )}
-    </Card>
+    <div id={adminInvitationsAnchor}>
+      <Card className="household-invitations">
+        <div className="household-row">
+          <h3>{t.invitationSection}</h3>
+          <Button
+            variant="secondary"
+            onClick={() => setEditor({ kind: "invite" })}
+          >
+            {t.invitationInvite}
+          </Button>
+        </div>
+        <QueryState query={invitations} />
+        {invitations.isSuccess && invitations.data.length === 0 && (
+          <p>{t.invitationPendingEmpty}</p>
+        )}
+        {invitations.isSuccess && invitations.data.length > 0 && (
+          <>
+            <h4>{t.invitationPending}</h4>
+            <ul className="household-invitations-list">
+              {invitations.data.map((invitation) => (
+                <AdminInvitationRow
+                  key={invitation.id}
+                  spaceId={spaceId}
+                  invitation={invitation}
+                  onRevoke={() => setEditor({ kind: "revoke", invitation })}
+                  onChanged={refresh}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+        {editor && (
+          <InvitationEditor
+            editor={editor}
+            spaceId={spaceId}
+            onClose={() => setEditor(undefined)}
+            onChanged={refresh}
+          />
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -329,17 +332,7 @@ export function MyInvitationsSection({
   const { t } = useI18n();
   const client = useQueryClient();
   const [result, setResult] = useState<"accepted" | "declined">();
-  const invitations = useQuery({
-    queryKey: myHouseholdInvitationsKey,
-    retry: false,
-    enabled: emailVerified,
-    queryFn: emailVerified
-      ? async ({ signal }) =>
-          unwrap(
-            await apiClient.GET("/api/v1/household-invitations", { signal }),
-          )
-      : skipToken,
-  });
+  const invitations = useMyHouseholdInvitations(emailVerified);
   async function refresh() {
     await Promise.all([
       client.invalidateQueries({ queryKey: spacesKey }),
@@ -358,31 +351,33 @@ export function MyInvitationsSection({
     ) : null;
   }
   return (
-    <Card className="household-invitations">
-      <p role="status">{t.myInvitationsNotice}</p>
-      <h3>{t.myInvitations}</h3>
-      {result && (
-        <Alert tone="success">
-          {
-            t[
-              result === "accepted"
-                ? "invitationAccepted"
-                : "invitationDeclined"
-            ]
-          }
-        </Alert>
-      )}
-      <ul className="household-invitations-list">
-        {invitations.data.map((invitation) => (
-          <MyInvitationRow
-            key={invitation.id}
-            invitation={invitation}
-            onChanged={refresh}
-            onResult={setResult}
-          />
-        ))}
-      </ul>
-    </Card>
+    <div id={myInvitationsAnchor}>
+      <Card className="household-invitations">
+        <p role="status">{t.myInvitationsNotice}</p>
+        <h3>{t.myInvitations}</h3>
+        {result && (
+          <Alert tone="success">
+            {
+              t[
+                result === "accepted"
+                  ? "invitationAccepted"
+                  : "invitationDeclined"
+              ]
+            }
+          </Alert>
+        )}
+        <ul className="household-invitations-list">
+          {invitations.data.map((invitation) => (
+            <MyInvitationRow
+              key={invitation.id}
+              invitation={invitation}
+              onChanged={refresh}
+              onResult={setResult}
+            />
+          ))}
+        </ul>
+      </Card>
+    </div>
   );
 }
 

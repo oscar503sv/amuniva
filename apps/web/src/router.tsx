@@ -608,6 +608,7 @@ function ProfilePage() {
         <AppNavigation
           timeZone={profile.timeZone}
           remindersEnabled={profile.remindersEnabled !== false}
+          emailVerified={profile.emailVerified}
           userMenu={
             <details className="account-menu" ref={attachAccountMenu}>
               <summary aria-label={`${t.accountMenu}: ${userName}`}>

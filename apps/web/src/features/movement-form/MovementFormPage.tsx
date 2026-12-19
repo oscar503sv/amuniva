@@ -13,6 +13,7 @@ import {
   Select,
   SegmentedControl,
   EmptyState,
+  Icon,
 } from "@amuniva/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -204,6 +205,15 @@ function MovementPageFrame({ children }: { children: ReactNode }) {
   return (
     <div className="movement-page">
       <PageHeader actions={null}>{t.movementTitle}</PageHeader>
+      <div className="movement-space">
+        <span className="movement-space__badge">
+          <Icon name="lock" />
+          {t.movementSpaceBadge}
+        </span>
+        <span className="movement-space__privacy">
+          {t.movementSpacePrivacy}
+        </span>
+      </div>
       <p className="page-description">{t.movementIntro}</p>
       {children}
     </div>

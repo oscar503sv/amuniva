@@ -12,11 +12,18 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { Brand } from "../auth";
+import {
+  adminInvitationsAnchor,
+  myInvitationsAnchor,
+} from "../features/household/invitations";
 import { RemindersBell } from "../features/obligations/reminders-bell";
 import { useI18n } from "../lib/i18n";
+import { useMyHouseholdInvitations } from "../lib/queries/household-invitations";
 import { useReminderSummary } from "../lib/queries/reminders";
-import { usePersonalSpace } from "../lib/queries/spaces";
+import { useHouseholdSpace, usePersonalSpace } from "../lib/queries/spaces";
+import { spaceContextForPath } from "../lib/space-context";
 import { PageChrome } from "./page-header";
+import { SpaceSelector } from "./space-selector";
 import "./app-navigation.css";
 
 type Layout = "mobile" | "rail" | "desktop";
@@ -63,6 +70,7 @@ function usePreference(name: string, fallback: boolean) {
 
 function NavItem({
   to,
+  hash,
   label,
   icon,
   children,
@@ -77,6 +85,7 @@ function NavItem({
     | "/app/household"
     | "/app/payments"
     | "/app/settings/profile";
+  hash?: string;
   label: string;
   icon: IconName;
   children?: ReactNode;
@@ -86,8 +95,13 @@ function NavItem({
     <li>
       <Link
         to={to}
+        hash={hash}
         onClick={onClick}
-        activeOptions={{ exact: to === "/app", includeSearch: false }}
+        activeOptions={{
+          exact: to === "/app",
+          includeSearch: false,
+          includeHash: to === "/app/household",
+        }}
         className="sidebar-item"
       >
         <Icon name={icon} />
@@ -138,11 +152,13 @@ function NavGroup({
 export function AppNavigation({
   timeZone,
   remindersEnabled,
+  emailVerified,
   userMenu,
   children,
 }: {
   timeZone: string;
   remindersEnabled: boolean;
+  emailVerified: boolean;
   userMenu: ReactNode;
   children: ReactNode;
 }) {
@@ -167,18 +183,40 @@ export function AppNavigation({
   const drawerId = useId();
   const navId = useId();
   const href = useRouterState({ select: (state) => state.location.href });
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const context = spaceContextForPath(pathname);
   const space = usePersonalSpace();
+  const household = useHouseholdSpace();
+  const invitations = useMyHouseholdInvitations(emailVerified);
+  const pendingInvitations = invitations.data?.length ?? 0;
   const { count, overdue } = useReminderSummary(
     space.data?.id,
     remindersEnabled,
   );
-  const bell = (
-    <RemindersBell
-      spaceId={space.data?.id}
-      timeZone={timeZone}
-      remindersEnabled={remindersEnabled}
-    />
-  );
+  // Personal reminders never surface while the household context is active.
+  const bell =
+    context === "personal" ? (
+      <RemindersBell
+        spaceId={space.data?.id}
+        timeZone={timeZone}
+        remindersEnabled={remindersEnabled}
+      />
+    ) : null;
+  const spaceChrome = {
+    context,
+    name:
+      context === "household"
+        ? (household.data?.name ?? t.household)
+        : t.spacePersonal,
+  };
+  const invitationsAnchor =
+    household.data?.role === "ADMIN"
+      ? adminInvitationsAnchor
+      : myInvitationsAnchor;
+  const showInvitations =
+    household.data?.role === "ADMIN" || pendingInvitations > 0;
 
   function closeDrawer() {
     if (!drawer.current?.open) return;
@@ -194,7 +232,11 @@ export function AppNavigation({
   }, [href]);
 
   const sidebar = (
-    <aside className="sidebar" data-rail={rail || undefined}>
+    <aside
+      className="sidebar"
+      data-rail={rail || undefined}
+      data-space={context}
+    >
       <header className="sidebar-brand">
         <Brand />
         {layout === "desktop" && (
@@ -220,68 +262,106 @@ export function AppNavigation({
           </button>
         )}
       </header>
+      <SpaceSelector
+        context={context}
+        pendingInvitations={pendingInvitations}
+        onNavigate={closeDrawer}
+      />
       <nav id={navId} className="sidebar-nav" aria-label={t.navigation}>
-        <ul>
-          <NavItem to="/app" label={t.home} icon="home" onClick={closeDrawer} />
-          <NavGroup label={t.moneyNavigation} name="money" rail={rail}>
+        {context === "household" ? (
+          <ul>
             <NavItem
-              to="/app/activity"
-              label={t.activity}
-              icon="activity"
+              to="/app/household"
+              label={household.data ? t.householdOverview : t.householdStart}
+              icon="home"
               onClick={closeDrawer}
             />
-            <NavItem
-              to="/app/accounts"
-              label={t.accounts}
-              icon="wallet"
-              onClick={closeDrawer}
-            />
-          </NavGroup>
-          <NavGroup label={t.planningNavigation} name="planning" rail={rail}>
-            <NavItem
-              to="/app/budgets"
-              label={t.budgets}
-              icon="budget"
-              onClick={closeDrawer}
-            />
-            <NavItem
-              to="/app/goals"
-              label={t.goals}
-              icon="check"
-              onClick={closeDrawer}
-            />
-            <NavItem
-              to="/app/payments"
-              label={t.payments}
-              icon="payments"
-              onClick={closeDrawer}
-            >
-              {count > 0 && (
-                <span className="sidebar-count">
-                  <span className="visually-hidden">
-                    {(count === 1
-                      ? t.pendingPayment
-                      : t.pendingPayments
-                    ).replace("{count}", String(count))}
+            {showInvitations && (
+              <NavItem
+                to="/app/household"
+                hash={invitationsAnchor}
+                label={t.invitationSection}
+                icon="mail"
+                onClick={closeDrawer}
+              >
+                {pendingInvitations > 0 && (
+                  <span className="sidebar-count">
+                    <span className="visually-hidden">
+                      {(pendingInvitations === 1
+                        ? t.spaceHouseholdInvitation
+                        : t.spaceHouseholdInvitations
+                      ).replace("{count}", String(pendingInvitations))}
+                    </span>
+                    <span aria-hidden="true">
+                      {pendingInvitations > 99 ? "99+" : pendingInvitations}
+                    </span>
                   </span>
-                  <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
-                </span>
-              )}
-              {overdue && (
-                <>
-                  <span className="sidebar-overdue" aria-hidden="true" />
-                  <span className="visually-hidden">{t.overduePayments}</span>
-                </>
-              )}
-            </NavItem>
-          </NavGroup>
-          <NavItem
-            to="/app/household"
-            label={t.household}
-            icon="profile"
-            onClick={closeDrawer}
-          />
-        </ul>
+                )}
+              </NavItem>
+            )}
+          </ul>
+        ) : (
+          <ul>
+            <NavItem
+              to="/app"
+              label={t.home}
+              icon="home"
+              onClick={closeDrawer}
+            />
+            <NavGroup label={t.moneyNavigation} name="money" rail={rail}>
+              <NavItem
+                to="/app/activity"
+                label={t.activity}
+                icon="activity"
+                onClick={closeDrawer}
+              />
+              <NavItem
+                to="/app/accounts"
+                label={t.accounts}
+                icon="wallet"
+                onClick={closeDrawer}
+              />
+            </NavGroup>
+            <NavGroup label={t.planningNavigation} name="planning" rail={rail}>
+              <NavItem
+                to="/app/budgets"
+                label={t.budgets}
+                icon="budget"
+                onClick={closeDrawer}
+              />
+              <NavItem
+                to="/app/goals"
+                label={t.goals}
+                icon="check"
+                onClick={closeDrawer}
+              />
+              <NavItem
+                to="/app/payments"
+                label={t.payments}
+                icon="payments"
+                onClick={closeDrawer}
+              >
+                {count > 0 && (
+                  <span className="sidebar-count">
+                    <span className="visually-hidden">
+                      {(count === 1
+                        ? t.pendingPayment
+                        : t.pendingPayments
+                      ).replace("{count}", String(count))}
+                    </span>
+                    <span aria-hidden="true">{count > 99 ? "99+" : count}</span>
+                  </span>
+                )}
+                {overdue && (
+                  <>
+                    <span className="sidebar-overdue" aria-hidden="true" />
+                    <span className="visually-hidden">{t.overduePayments}</span>
+                  </>
+                )}
+              </NavItem>
+            </NavGroup>
+          </ul>
+        )}
         <ul className="sidebar-settings">
           <NavItem
             to="/app/settings/profile"
@@ -296,7 +376,7 @@ export function AppNavigation({
   );
 
   return (
-    <PageChrome value={{ bell, mobile }}>
+    <PageChrome value={{ bell, mobile, space: spaceChrome }}>
       <div className="app-frame" data-rail={rail || undefined}>
         <SkipLink label={t.skip} />
         {mobile ? (

@@ -2,6 +2,34 @@
   max-inline-size: 48rem;
   margin-inline: auto;
 }
+.movement-space {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-block-end: var(--space-sm);
+}
+.movement-space__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-block-size: 2rem;
+  padding: var(--space-xs) var(--space-md);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-pill);
+  background: var(--skin-sage-bg);
+  color: var(--skin-sage-fg);
+  font-size: var(--font-caption);
+  font-weight: 800;
+}
+.movement-space__badge .ui-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+.movement-space__privacy {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
 .movement-page > h1 {
   margin-block-end: var(--space-sm);
 }

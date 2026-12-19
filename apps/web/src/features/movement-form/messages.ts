@@ -1,6 +1,8 @@
 export const movementFormMessages = {
   es: {
     movementTitle: "Nuevo movimiento",
+    movementSpaceBadge: "Mi espacio · Privado",
+    movementSpacePrivacy: "Solo tú ves este movimiento.",
     movementIntro:
       "Registra un gasto, ingreso, transferencia o pago de tarjeta en tu espacio personal.",
     movementType: "Tipo de movimiento",
@@ -93,6 +95,8 @@ export const movementFormMessages = {
   },
   en: {
     movementTitle: "New movement",
+    movementSpaceBadge: "My space · Private",
+    movementSpacePrivacy: "Only you can see this movement.",
     movementIntro:
       "Record an expense, income, transfer, or card payment in your personal space.",
     movementType: "Movement type",
