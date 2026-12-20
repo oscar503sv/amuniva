@@ -210,3 +210,5 @@ Los GET de gastos compartidos, su detalle, aportaciones, bandeja y actividad sig
 ## Apartados de metas (AMUNI-149)
 
 La integración con PostgreSQL prueba aportes concurrentes en metas distintas sobre una cuenta común, retiro contra la cuenta equivocada, archivo de meta y cuenta, rechazo de tarjeta y de cuenta ajena, replay canónico y conflicto al cambiar de cuenta con la misma clave. También comprueba que un gasto posterior se contabiliza y activa el aviso, que el apartado conserva el saldo y que un aporte anterior se puede anular estando archivada la meta. Las pruebas de interfaz cubren selección de cuenta, privacidad, estado sin cuentas, historial anterior y detalle de saldos.
+
+La lectura de saldos por pareja en EP-09 se prueba con deudas cruzadas, partes pendientes, rechazadas y anuladas, y tres integrantes para comprobar que el tercero no recibe el saldo del par. La ruta también se incluye en la matriz de privacidad del hogar.

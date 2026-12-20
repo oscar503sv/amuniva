@@ -14,6 +14,7 @@ type (
 	ReadSharedExpenseInboxParams            = dbgen.ReadSharedExpenseInboxParams
 	ListPersonalSharedExpenseActivityParams = dbgen.ListPersonalSharedExpenseActivityParams
 	ReadHouseholdContributionsParams        = dbgen.ReadHouseholdContributionsParams
+	ReadHouseholdPairBalancesParams         = dbgen.ReadHouseholdPairBalancesParams
 	PutHouseholdSplitRuleParams             = dbgen.PutHouseholdSplitRuleParams
 )
 

@@ -488,3 +488,7 @@ Los aportes aceptan BANK, CASH u OTHER_ASSET activas. Un saldo disponible insufi
 `earmarked` y `available` son nulos para tipos de cuenta que no admiten apartados. Anular un retiro de una cuenta archivada devuelve 409 `ACCOUNT_ARCHIVED` y requiere reactivarla primero.
 
 Aportar desde una cuenta archivada devuelve 409 `ACCOUNT_ARCHIVED`. Anular un aporte de una cuenta archivada devuelve 422 `INSUFFICIENT_EARMARK`. En el resumen, las cuentas por cobrar suman al total de activos y quedan fuera de los totales de apartado y disponible.
+
+### Saldos compartidos por contraparte (EP-09)
+
+`GET /api/v1/spaces/{spaceId}/shared-expenses/balances` requiere una membresía activa y devuelve únicamente los pares del solicitante con saldo distinto de cero. Cada fila contiene `counterpartyId` y `netMinor` en centavos de USD como string decimal. Un saldo positivo es por cobrar y uno negativo es por pagar. Las partes aceptadas de gastos `CONFIRMED` se compensan entre sí. El resumen de aportaciones sigue disponible en `/shared-expenses/contributions` y conserva su definición de pagado, asignado y neto del reparto.

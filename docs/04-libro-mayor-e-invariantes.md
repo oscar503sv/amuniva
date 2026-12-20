@@ -270,3 +270,7 @@ La función `rebuild_ledger_balances(p_space_id, p_dry_run)` exige un espacio pe
 ## Apartados de metas (ADR-051)
 
 Los aportes y retiros vigentes se compensan por meta y cuenta. Ese neto nunca queda por debajo de cero. El saldo contable y el presupuesto se calculan sin esos registros. El disponible de una cuenta resulta de restar la suma de sus apartados al saldo, y puede quedar negativo si después se contabiliza un gasto. La lectura usa aritmética decimal exacta para representar también el caso extremo en que esa diferencia exceda el rango de BIGINT. El bloqueo de la cuenta serializa el control de fondos, las escrituras de apartados y el archivo con la contabilización. El bloqueo de la meta protege su progreso y evita archivarla mientras tenga apartados.
+
+### Saldos compartidos por pareja (ADR-052)
+
+La lectura suma las partes aceptadas de gastos confirmados a favor de quien financió el gasto y a cargo de la contraparte. Compensa ambas direcciones en aritmética exacta y PostgreSQL comprueba el rango de `BIGINT` al convertir el neto. El cálculo usa exclusivamente snapshots compartidos y la membresía del solicitante.

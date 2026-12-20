@@ -543,3 +543,11 @@ Anular un retiro vuelve a apartar dinero. Si su cuenta está archivada, se devue
 Las migraciones 00047 y 00048 deben integrarse antes de 00049. Goose se ejecuta sin `-allow-missing`.
 
 El trigger valida los vínculos al insertar. La inmutabilidad posterior de `financial_account_id` se mantiene mediante los grants por columna, que excluyen su actualización por `app_runtime`. Aportar desde una cuenta archivada devuelve 409 `ACCOUNT_ARCHIVED`. Anular un aporte de una cuenta archivada devuelve 422 `INSUFFICIENT_EARMARK` porque su neto debe ser cero. Las cuentas por cobrar se incluyen en el total de activos del resumen. Los totales de apartado y disponible incluyen solo los tipos de cuenta que admiten apartados.
+
+## ADR-052 — Saldos del hogar por pareja (EP-09)
+
+**Estado:** Propuesto.
+
+El hogar conserva los hechos compartidos. El saldo por pareja se calcula a partir de las partes aceptadas de gastos confirmados y se presenta desde la perspectiva del solicitante. Por ejemplo, una parte aceptada de 50 centavos a favor de Ana y otra de 20 en sentido contrario dejan 30 por cobrar para Ana y 30 por pagar para la contraparte. Se omiten los pares con neto cero. La consulta exige una membresía activa y solo devuelve pares del solicitante.
+
+Las aportaciones del hogar conservan su significado en EP-08: resumen del importe financiado y del reparto registrado. Los pagos, reservas y ajustes se incorporarán al saldo por pareja conforme entren en vigor sus respectivos comandos.

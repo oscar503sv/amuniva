@@ -155,3 +155,5 @@ Queda pendiente un comando único que contabilice un gasto personal y libere el 
 ## Orden de integración de AMUNI-149
 
 Integra las migraciones 00047 y 00048 antes de la 00049. Goose se ejecuta sin `-allow-missing`.
+
+ADR-052 incorpora la lectura inicial de saldos por pareja. La contabilización existente de EP-08 agrega Por cobrar y Por pagar por hogar en el espacio personal. La liquidación debe conciliar esa estructura contable con la contraparte individual antes de habilitar pagos.

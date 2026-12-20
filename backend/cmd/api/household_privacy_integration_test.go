@@ -28,6 +28,7 @@ const (
 // Keep this inventory in sync with the contract and the matrix in docs/08.
 var privacyRoutes = map[string]privacyScope{
 	"GET /shared-expense-activity":                             personal,
+	"GET /shared-expenses/balances":                            household,
 	"GET /shared-expenses/contributions":                       household,
 	"GET /shared-expenses":                                     household,
 	"GET /shared-expenses/{expenseId}":                         household,
@@ -347,7 +348,7 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					if route == "GET /members" && (!strings.Contains(w.Body.String(), "Member Alpha") || !strings.Contains(w.Body.String(), "Member Bravo")) {
 						t.Error("member listing did not expose the fixture display names")
 					}
-				case "GET /shared-expenses/default-split", "GET /shared-expenses", "GET /shared-expenses/contributions":
+				case "GET /shared-expenses/default-split", "GET /shared-expenses", "GET /shared-expenses/contributions", "GET /shared-expenses/balances":
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)

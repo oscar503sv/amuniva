@@ -941,6 +941,42 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/balances:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: listHouseholdPairBalances
+      summary: Consultar mis saldos por contraparte
+      description: Devuelve los saldos no nulos del solicitante en centavos de USD. Un neto positivo significa que la contraparte le debe al solicitante.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Saldos por contraparte del solicitante.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HouseholdPairBalance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/shared-expenses/contributions:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -5744,6 +5780,16 @@ components:
         nextCursor:
           type: [string, 'null']
           format: uuid
+    HouseholdPairBalance:
+      type: object
+      additionalProperties: false
+      required: [counterpartyId, netMinor]
+      properties:
+        counterpartyId:
+          $ref: '#/components/schemas/Uuid'
+        netMinor:
+          type: string
+          pattern: '^-?[1-9][0-9]*$'
     HouseholdSharedExpenseContribution:
       type: object
       additionalProperties: false

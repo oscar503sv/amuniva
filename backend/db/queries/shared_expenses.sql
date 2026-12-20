@@ -163,3 +163,6 @@ SELECT movement_id::uuid, expense_id::uuid, household_id::uuid, description::tex
 FROM amuniva.list_personal_shared_expense_activity(
     sqlc.arg(space_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.narg(before_id)::uuid
 );
+
+-- name: ReadHouseholdPairBalances :one
+SELECT amuniva.read_household_pair_balances(sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid)::jsonb;

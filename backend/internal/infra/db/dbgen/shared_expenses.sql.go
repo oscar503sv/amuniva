@@ -254,6 +254,22 @@ func (q *Queries) ReadHouseholdContributions(ctx context.Context, arg ReadHouseh
 	return contributions, err
 }
 
+const readHouseholdPairBalances = `-- name: ReadHouseholdPairBalances :one
+SELECT amuniva.read_household_pair_balances($1::uuid, $2::uuid)::jsonb
+`
+
+type ReadHouseholdPairBalancesParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) ReadHouseholdPairBalances(ctx context.Context, arg ReadHouseholdPairBalancesParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readHouseholdPairBalances, arg.HouseholdID, arg.ActorID)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const readHouseholdSharedExpenses = `-- name: ReadHouseholdSharedExpenses :one
 SELECT coalesce((
     SELECT jsonb_agg(jsonb_build_object(
