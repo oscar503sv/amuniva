@@ -1,4 +1,5 @@
-import { SegmentedControl, Select } from "@amuniva/ui";
+import { EmptyState, Select } from "@amuniva/ui";
+import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import { PrivateMovementNotice } from "../../layout/private-movement-notice";
 import { useI18n } from "../../lib/i18n";
@@ -6,7 +7,6 @@ import type { Message } from "../../lib/messages";
 import { useAccounts } from "../../lib/queries/accounts";
 import { useCategories } from "../../lib/queries/categories";
 import { QueryState } from "../finance";
-import type { Funding } from "./register-form";
 
 const fundingTypes = new Set(["CASH", "BANK", "OTHER_ASSET", "CREDIT_CARD"]);
 
@@ -66,9 +66,23 @@ export function CategoryField({
   );
 }
 
+// Active accounts and cards of the actor's personal space that can fund a
+// payment. `empty` is only true once the list loaded with no eligible entry,
+// so a loading or failed query never looks like a missing account.
+export function useFundingAccounts(personalSpaceId: string | undefined) {
+  const accounts = useAccounts(personalSpaceId ?? "");
+  const eligible =
+    accounts.data?.filter(({ type }) => fundingTypes.has(type)) ?? [];
+  return {
+    accounts,
+    eligible,
+    empty:
+      Boolean(personalSpaceId) && accounts.isSuccess && eligible.length === 0,
+  };
+}
+
 export function FundingFields({
   personalSpaceId,
-  funding,
   accountId,
   categoryId,
   needsCategory,
@@ -77,7 +91,6 @@ export function FundingFields({
   onChange,
 }: {
   personalSpaceId: string;
-  funding: Funding;
   accountId: string;
   categoryId: string;
   needsCategory: boolean;
@@ -85,7 +98,6 @@ export function FundingFields({
   disabled?: boolean;
   onChange: (
     change: Partial<{
-      funding: Funding;
       accountId: string;
       categoryId: string;
     }>,
@@ -93,54 +105,48 @@ export function FundingFields({
 }) {
   const { t } = useI18n();
   const id = useId();
-  const accounts = useAccounts(personalSpaceId);
-  const eligible =
-    accounts.data?.filter(({ type }) => fundingTypes.has(type)) ?? [];
+  const { accounts, eligible, empty } = useFundingAccounts(personalSpaceId);
   return (
     <fieldset className="shared-fieldset" disabled={disabled}>
       <legend>{t.sharedFundingLegend}</legend>
-      <SegmentedControl<Funding>
-        label={t.sharedFundingLegend}
-        value={funding}
-        disabled={disabled}
-        options={[
-          { value: "ACCOUNT", label: t.sharedFundingAccount },
-          { value: "EXTERNAL", label: t.sharedFundingExternal },
-        ]}
-        onChange={(next) => onChange({ funding: next })}
-      />
-      {funding === "EXTERNAL" ? (
-        <p className="shared-hint">{t.sharedFundingExternalHint}</p>
+      <PrivateMovementNotice />
+      <QueryState query={accounts} />
+      {empty ? (
+        <div role="status" className="shared-no-accounts">
+          <EmptyState
+            icon="wallet"
+            title={t.sharedFundingNoAccountsTitle}
+            description={t.sharedFundingNoAccounts}
+            action={
+              <Link
+                to="/app/accounts"
+                search={{ status: undefined }}
+                className="ui-button ui-button--secondary"
+              >
+                {t.sharedFundingCreateAccount}
+              </Link>
+            }
+          />
+        </div>
       ) : (
-        <>
-          <PrivateMovementNotice />
+        accounts.isSuccess && (
           <div className="ui-field">
             <label htmlFor={id}>{t.sharedFundingAccountLabel}</label>
-            <QueryState query={accounts} />
-            {accounts.isSuccess && (
-              <Select
-                id={id}
-                value={accountId}
-                disabled={disabled || eligible.length === 0}
-                aria-invalid={errors.account ? true : undefined}
-                aria-describedby={errors.account ? `${id}-error` : undefined}
-                onChange={(event) =>
-                  onChange({ accountId: event.target.value })
-                }
-              >
-                <option value="">{t.sharedFundingAccountPlaceholder}</option>
-                {eligible.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-            {accounts.isSuccess && eligible.length === 0 && (
-              <span className="ui-field__hint">
-                {t.sharedFundingNoAccounts}
-              </span>
-            )}
+            <Select
+              id={id}
+              value={accountId}
+              disabled={disabled}
+              aria-invalid={errors.account ? true : undefined}
+              aria-describedby={errors.account ? `${id}-error` : undefined}
+              onChange={(event) => onChange({ accountId: event.target.value })}
+            >
+              <option value="">{t.sharedFundingAccountPlaceholder}</option>
+              {eligible.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name}
+                </option>
+              ))}
+            </Select>
             <div aria-live="polite">
               {errors.account && (
                 <span id={`${id}-error`} className="ui-field__error">
@@ -149,16 +155,16 @@ export function FundingFields({
               )}
             </div>
           </div>
-          {needsCategory && (
-            <CategoryField
-              personalSpaceId={personalSpaceId}
-              value={categoryId}
-              error={errors.category}
-              disabled={disabled}
-              onChange={(next) => onChange({ categoryId: next })}
-            />
-          )}
-        </>
+        )
+      )}
+      {needsCategory && !empty && (
+        <CategoryField
+          personalSpaceId={personalSpaceId}
+          value={categoryId}
+          error={errors.category}
+          disabled={disabled}
+          onChange={(next) => onChange({ categoryId: next })}
+        />
       )}
     </fieldset>
   );

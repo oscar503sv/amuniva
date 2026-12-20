@@ -81,6 +81,9 @@ type Options = {
   expenses?: Expense[];
   inbox?: ApiSchemas["SharedExpenseInbox"]["items"];
   rule?: ApiSchemas["HouseholdDefaultSplitRule"];
+  // Active accounts of the personal space; defaults to one bank account and
+  // one receivable (not eligible to pay).
+  accounts?: Record<string, string>[];
   respond?: (write: Write, attempt: number) => Response | undefined;
 };
 
@@ -144,7 +147,7 @@ function show(options: Options) {
           return Response.json({ reminders: [], count: 0, nextCursor: null });
         case `/api/v1/spaces/${personalId}/accounts`:
           return Response.json({
-            accounts: [
+            accounts: options.accounts ?? [
               {
                 id: accountId,
                 name: "Checking",
@@ -269,6 +272,23 @@ async function openRegisterDialog() {
   return within(await screen.findByRole("dialog", { name: "Add expense" }));
 }
 
+// The payer always pays from an own account: pick one and, while the payer's
+// own share is positive, the private category that goes with it.
+async function chooseFunding(
+  dialog: ReturnType<typeof within>,
+  { category = true }: { category?: boolean } = {},
+) {
+  fireEvent.change(
+    await dialog.findByRole("combobox", { name: "Account or card" }),
+    { target: { value: accountId } },
+  );
+  if (category)
+    fireEvent.change(
+      await dialog.findByRole("combobox", { name: "Your category" }),
+      { target: { value: groceries } },
+    );
+}
+
 function fill(
   dialog: ReturnType<typeof within>,
   values: { description?: string; amount?: string; date?: string },
@@ -297,7 +317,7 @@ describe("registering a shared expense", () => {
       amount: "10.00",
       date: addDays(today, 2),
     });
-    fireEvent.click(dialog.getByRole("radio", { name: "External payment" }));
+    await chooseFunding(dialog);
     fireEvent.click(dialog.getByRole("radio", { name: "Percentages" }));
     fireEvent.change(dialog.getByLabelText("Alex’s percentage"), {
       target: { value: "60" },
@@ -333,7 +353,9 @@ describe("registering a shared expense", () => {
           { userId: alex, basisPoints: 6000 },
           { userId: sam, basisPoints: 4000 },
         ],
-        externalPayment: true,
+        externalPayment: false,
+        accountId,
+        categoryId: groceries,
       },
     });
   });
@@ -342,7 +364,7 @@ describe("registering a shared expense", () => {
     const writes = show({ path: "/app/household/expenses" });
     const dialog = await openRegisterDialog();
     fill(dialog, { description: "Rent", amount: "10.00" });
-    fireEvent.click(dialog.getByRole("radio", { name: "External payment" }));
+    await chooseFunding(dialog);
     fireEvent.click(dialog.getByRole("radio", { name: "Amounts" }));
     fireEvent.change(dialog.getByLabelText("Alex’s amount"), {
       target: { value: "4.00" },
@@ -397,9 +419,7 @@ describe("registering a shared expense", () => {
     expect(dialog.getByText("My space · Private")).toBeVisible();
     fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
     expect(
-      await dialog.findByText(
-        "Choose an account or card, or mark external payment.",
-      ),
+      await dialog.findByText("Choose the account or card you paid from."),
     ).toBeVisible();
 
     fireEvent.change(
@@ -443,12 +463,65 @@ describe("registering a shared expense", () => {
     show({ path: "/app/household/expenses" });
     const dialog = await openRegisterDialog();
     expect(
-      dialog.getByText("How was it paid?", { selector: "legend" }),
+      dialog.getByText("Payment account", { selector: "legend" }),
     ).toBeVisible();
     fireEvent.change(dialog.getByRole("combobox", { name: "Who paid?" }), {
       target: { value: sam },
     });
-    expect(dialog.queryByText("How was it paid?")).not.toBeInTheDocument();
+    expect(dialog.queryByText("Payment account")).not.toBeInTheDocument();
+  });
+
+  it("offers no external payment: an own account is the only way to pay", async () => {
+    show({ path: "/app/household/expenses" });
+    const dialog = await openRegisterDialog();
+    expect(
+      await dialog.findByRole("combobox", { name: "Account or card" }),
+    ).toBeVisible();
+    expect(dialog.queryByRole("radio", { name: /external/i })).toBeNull();
+    expect(dialog.queryByText(/external payment/i)).toBeNull();
+  });
+
+  it("shows an accessible way to create an account and blocks sending when there is none", async () => {
+    const writes = show({
+      path: "/app/household/expenses",
+      accounts: [
+        {
+          id: "recv",
+          name: "Owed to me",
+          type: "RECEIVABLE",
+          status: "ACTIVE",
+        },
+      ],
+    });
+    const dialog = await openRegisterDialog();
+    fill(dialog, { description: "Dinner", amount: "10.00" });
+    expect(await dialog.findByText("You need an account to pay")).toBeVisible();
+    const link = dialog.getByRole("link", { name: "Create an account" });
+    expect(link).toHaveAttribute("href", "/app/accounts");
+    expect(
+      dialog.queryByRole("combobox", { name: "Account or card" }),
+    ).toBeNull();
+    const submit = dialog.getByRole("button", { name: "Add expense" });
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(writes).toHaveLength(0);
+  });
+
+  it("lets someone else's payment be registered without an own account", async () => {
+    const writes = show({
+      path: "/app/household/expenses",
+      accounts: [],
+    });
+    const dialog = await openRegisterDialog();
+    fill(dialog, { description: "Dinner", amount: "10.00" });
+    fireEvent.change(dialog.getByRole("combobox", { name: "Who paid?" }), {
+      target: { value: sam },
+    });
+    expect(dialog.queryByText("You need an account to pay")).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).not.toHaveProperty("accountId");
+    expect(writes[0]?.body).not.toHaveProperty("externalPayment");
   });
 });
 
@@ -621,7 +694,26 @@ describe("expense list and detail", () => {
     });
   });
 
-  it("confirms as payer with an external payment and shows no private notice", async () => {
+  it("offers no external payment when confirming as payer", async () => {
+    show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm payment" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Confirm you paid" }),
+    );
+    expect(
+      await dialog.findByRole("combobox", { name: "Account or card" }),
+    ).toBeVisible();
+    expect(dialog.getByText("My space · Private")).toBeVisible();
+    expect(dialog.queryByRole("radio")).toBeNull();
+    expect(dialog.queryByText(/external payment/i)).toBeNull();
+  });
+
+  it("requires an account to confirm as payer", async () => {
     const writes = show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
@@ -632,16 +724,33 @@ describe("expense list and detail", () => {
     const dialog = within(
       await screen.findByRole("dialog", { name: "Confirm you paid" }),
     );
-    fireEvent.click(
-      await dialog.findByRole("radio", { name: "External payment" }),
-    );
-    expect(dialog.queryByText("My space · Private")).toBeNull();
+    await dialog.findByRole("combobox", { name: "Account or card" });
     fireEvent.click(dialog.getByRole("button", { name: "Confirm payment" }));
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0]?.body).toEqual({
-      action: "CONFIRM_PAYER",
-      externalPayment: true,
+    expect(
+      await dialog.findByText("Choose the account or card you paid from."),
+    ).toBeVisible();
+    expect(writes).toHaveLength(0);
+  });
+
+  it("blocks confirming as payer and links to account creation when there is no eligible account", async () => {
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
+      accounts: [],
     });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm payment" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Confirm you paid" }),
+    );
+    expect(
+      await dialog.findByRole("link", { name: "Create an account" }),
+    ).toHaveAttribute("href", "/app/accounts");
+    const submit = dialog.getByRole("button", { name: "Confirm payment" });
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(writes).toHaveLength(0);
   });
 
   it("confirms as payer from an account, requiring a category for the own share", async () => {
@@ -891,7 +1000,7 @@ describe("sharedExpenseError", () => {
 describe("pending attempts survive the dialog", () => {
   async function submitDinner(dialog: ReturnType<typeof within>) {
     fill(dialog, { description: "Dinner", amount: "10.00" });
-    fireEvent.click(dialog.getByRole("radio", { name: "External payment" }));
+    await chooseFunding(dialog);
     fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
   }
 
@@ -934,7 +1043,7 @@ describe("pending attempts survive the dialog", () => {
 
     dialog = await openRegisterDialog();
     fill(dialog, { description: "Dinner", amount: "12.00" });
-    fireEvent.click(dialog.getByRole("radio", { name: "External payment" }));
+    await chooseFunding(dialog);
     fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]?.key).not.toBe(writes[0]?.key);
@@ -1199,7 +1308,7 @@ describe("server field errors", () => {
     });
     const dialog = await openRegisterDialog();
     fill(dialog, { description: "Dinner", amount: "10.00" });
-    fireEvent.click(dialog.getByRole("radio", { name: "External payment" }));
+    await chooseFunding(dialog);
     fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
     const date = dialog.getByLabelText("Date");
     await waitFor(() => expect(date).toHaveAttribute("aria-invalid", "true"));

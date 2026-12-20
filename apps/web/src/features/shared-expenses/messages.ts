@@ -48,7 +48,7 @@ export const sharedExpenseMessages = {
     sharedConfirmVoid: "Confirmar anulación",
     sharedConfirmPayerTitle: "Confirmar que pagaste",
     sharedConfirmPayerBody:
-      "Total: {total}. Elige con qué se pagó. Quienes participen responderán después por su parte.",
+      "Total: {total}. Elige la cuenta con la que pagaste. Quienes participen responderán después por su parte.",
     sharedRejectPayerTitle: "Rechazar como pagador",
     sharedRejectPayerBody:
       "El gasto quedará rechazado y no se creará ningún asiento.",
@@ -66,15 +66,13 @@ export const sharedExpenseMessages = {
       "Se revertirá el asiento de tu parte ({amount}) en tu espacio personal.",
     sharedConfirmVoidNoAmount:
       "Se revertirá el asiento de tu parte en tu espacio personal.",
-    sharedFundingLegend: "¿Con qué se pagó?",
-    sharedFundingAccount: "Con una de mis cuentas o tarjetas",
-    sharedFundingExternal: "Pago externo",
-    sharedFundingExternalHint:
-      "El pago queda reconocido en el hogar sin tocar tus cuentas.",
+    sharedFundingLegend: "Cuenta de pago",
     sharedFundingAccountLabel: "Cuenta o tarjeta",
     sharedFundingAccountPlaceholder: "Elige una cuenta",
+    sharedFundingNoAccountsTitle: "Necesitas una cuenta para pagar",
     sharedFundingNoAccounts:
-      "No tienes cuentas activas elegibles. Elige pago externo o crea una cuenta.",
+      "El pagador registra el gasto desde una de sus cuentas o tarjetas activas, y no tienes ninguna. Crea una y vuelve aquí.",
+    sharedFundingCreateAccount: "Crear una cuenta",
     sharedCategoryLabel: "Categoría propia",
     sharedCategoryPlaceholder: "Elige una categoría",
     sharedCategoryHint: "Solo tú ves esta categoría; se aplica a tu parte.",
@@ -104,7 +102,7 @@ export const sharedExpenseMessages = {
     sharedErrPercentSum: "Los porcentajes deben sumar 100 %.",
     sharedErrAmountsSum: "Los importes deben sumar el total del gasto.",
     sharedErrAmountsPositive: "Cada importe debe ser mayor que cero.",
-    sharedErrAccount: "Elige una cuenta o tarjeta, o marca pago externo.",
+    sharedErrAccount: "Elige la cuenta o tarjeta con la que pagaste.",
     sharedErrCategory: "Elige una categoría para tu parte.",
     sharedInsufficientCash:
       "Esa cuenta no tiene efectivo suficiente para este pago.",
@@ -200,7 +198,7 @@ export const sharedExpenseMessages = {
     sharedConfirmVoid: "Confirm void",
     sharedConfirmPayerTitle: "Confirm you paid",
     sharedConfirmPayerBody:
-      "Total: {total}. Choose how it was paid. Participants will then answer for their share.",
+      "Total: {total}. Choose the account you paid from. Participants will then answer for their share.",
     sharedRejectPayerTitle: "Reject as payer",
     sharedRejectPayerBody:
       "The expense will be rejected and no ledger entry will be created.",
@@ -218,15 +216,13 @@ export const sharedExpenseMessages = {
       "The entry for your share ({amount}) in your personal space will be reversed.",
     sharedConfirmVoidNoAmount:
       "The entry for your share in your personal space will be reversed.",
-    sharedFundingLegend: "How was it paid?",
-    sharedFundingAccount: "With one of my accounts or cards",
-    sharedFundingExternal: "External payment",
-    sharedFundingExternalHint:
-      "The payment is recognised in the household without touching your accounts.",
+    sharedFundingLegend: "Payment account",
     sharedFundingAccountLabel: "Account or card",
     sharedFundingAccountPlaceholder: "Choose an account",
+    sharedFundingNoAccountsTitle: "You need an account to pay",
     sharedFundingNoAccounts:
-      "You have no eligible active accounts. Choose external payment or create an account.",
+      "The payer records the expense from one of their active accounts or cards, and you have none. Create one and come back here.",
+    sharedFundingCreateAccount: "Create an account",
     sharedCategoryLabel: "Your category",
     sharedCategoryPlaceholder: "Choose a category",
     sharedCategoryHint: "Only you see this category; it applies to your share.",
@@ -256,7 +252,7 @@ export const sharedExpenseMessages = {
     sharedErrPercentSum: "Percentages must add up to 100 %.",
     sharedErrAmountsSum: "Amounts must add up to the expense total.",
     sharedErrAmountsPositive: "Each amount must be greater than zero.",
-    sharedErrAccount: "Choose an account or card, or mark external payment.",
+    sharedErrAccount: "Choose the account or card you paid from.",
     sharedErrCategory: "Choose a category for your share.",
     sharedInsufficientCash:
       "That account doesn’t have enough cash for this payment.",

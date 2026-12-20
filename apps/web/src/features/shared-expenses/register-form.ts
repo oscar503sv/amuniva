@@ -17,8 +17,6 @@ import type { SplitMethod } from "./split";
 // Shared expenses accept civil dates from 1900 (backend normalize()).
 export const MIN_EXPENSE_DATE = "1900-01-01";
 
-export type Funding = "ACCOUNT" | "EXTERNAL";
-
 export type FormState = {
   description: string;
   amount: string;
@@ -28,7 +26,6 @@ export type FormState = {
   selected: readonly string[];
   // PERCENT: percentage text per member. AMOUNTS: decimal amount text.
   values: Readonly<Record<string, string>>;
-  funding: Funding;
   accountId: string;
   categoryId: string;
 };
@@ -75,7 +72,6 @@ export function initialFormState({
     amount: "",
     date: today,
     payerId: selfId,
-    funding: "ACCOUNT" as Funding,
     accountId: "",
     categoryId: "",
   };
@@ -193,10 +189,8 @@ export function evaluateForm(
 
   const needsFunding = state.payerId === selfId;
   const ownShare = shares?.get(selfId) ?? 0n;
-  const needsCategory =
-    needsFunding && state.funding === "ACCOUNT" && ownShare > 0n;
-  if (needsFunding && state.funding === "ACCOUNT" && !state.accountId)
-    errors.account = "sharedErrAccount";
+  const needsCategory = needsFunding && ownShare > 0n;
+  if (needsFunding && !state.accountId) errors.account = "sharedErrAccount";
   if (needsCategory && !state.categoryId) errors.category = "sharedErrCategory";
 
   const valid =
@@ -227,14 +221,14 @@ export function evaluateForm(
           return { userId, amountMinor: parameters[index]!.toString() };
         return { userId };
       }),
-      ...(needsFunding &&
-        (state.funding === "EXTERNAL"
-          ? { externalPayment: true }
-          : {
-              externalPayment: false,
-              accountId: state.accountId,
-              ...(needsCategory && { categoryId: state.categoryId }),
-            })),
+      // The payer always pays from one of their own accounts. The current
+      // contract still requires `externalPayment` to be sent explicitly as
+      // false; drop it once the backend stops accepting the field.
+      ...(needsFunding && {
+        externalPayment: false,
+        accountId: state.accountId,
+        ...(needsCategory && { categoryId: state.categoryId }),
+      }),
     };
   }
   return {

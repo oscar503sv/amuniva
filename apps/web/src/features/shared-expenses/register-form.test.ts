@@ -31,9 +31,8 @@ const base: FormState = {
   method: "EQUAL",
   selected: [alex, sam, kim],
   values: {},
-  funding: "EXTERNAL",
-  accountId: "",
-  categoryId: "",
+  accountId: "acc-1",
+  categoryId: "cat-1",
 };
 
 const run = (state: Partial<FormState>) =>
@@ -86,7 +85,9 @@ describe("evaluateForm", () => {
       totalMinor: "101",
       splitMethod: "EQUAL",
       members: [{ userId: alex }, { userId: sam }, { userId: kim }],
-      externalPayment: true,
+      externalPayment: false,
+      accountId: "acc-1",
+      categoryId: "cat-1",
     });
   });
 
@@ -169,19 +170,17 @@ describe("evaluateForm", () => {
     expect(result.errors.values[alex]).toBe("sharedErrAmountsPositive");
   });
 
-  it("needs an account and a category when the actor pays from an account", () => {
-    const missing = run({ funding: "ACCOUNT" });
+  it("always needs an own account, and a category while the own share is positive", () => {
+    const missing = run({ accountId: "" });
+    expect(missing.needsFunding).toBe(true);
+    expect(missing.valid).toBe(false);
     expect(missing.errors.account).toBe("sharedErrAccount");
 
-    const noCategory = run({ funding: "ACCOUNT", accountId: "acc-1" });
+    const noCategory = run({ categoryId: "" });
     expect(noCategory.needsCategory).toBe(true);
     expect(noCategory.errors.category).toBe("sharedErrCategory");
 
-    const complete = run({
-      funding: "ACCOUNT",
-      accountId: "acc-1",
-      categoryId: "cat-1",
-    });
+    const complete = run({});
     expect(complete.valid).toBe(true);
     expect(complete.body).toMatchObject({
       externalPayment: false,
@@ -192,8 +191,6 @@ describe("evaluateForm", () => {
 
   it("omits the category when the payer's own share is zero", () => {
     const result = run({
-      funding: "ACCOUNT",
-      accountId: "acc-1",
       categoryId: "stale",
       method: "PERCENT",
       selected: [alex, sam],
@@ -205,7 +202,7 @@ describe("evaluateForm", () => {
   });
 
   it("sends no funding when someone else paid", () => {
-    const result = run({ payerId: sam, funding: "ACCOUNT" });
+    const result = run({ payerId: sam, accountId: "", categoryId: "" });
     expect(result.needsFunding).toBe(false);
     expect(result.valid).toBe(true);
     expect(result.body).not.toHaveProperty("externalPayment");

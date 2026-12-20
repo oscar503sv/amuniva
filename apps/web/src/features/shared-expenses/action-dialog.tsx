@@ -27,8 +27,11 @@ import {
   sharedExpenseError,
   useIdempotencyKeys,
 } from "./commands";
-import { CategoryField, FundingFields } from "./funding-fields";
-import type { Funding } from "./register-form";
+import {
+  CategoryField,
+  FundingFields,
+  useFundingAccounts,
+} from "./funding-fields";
 
 const titles: Record<ExpenseAction, Message> = {
   CONFIRM_PAYER: "sharedConfirmPayerTitle",
@@ -63,7 +66,6 @@ export function ExpenseActionDialog({
   const expense = useSharedExpense(spaceId, expenseId);
   const members = useHouseholdMembers(spaceId);
   const personal = usePersonalSpace();
-  const [funding, setFunding] = useState<Funding>("ACCOUNT");
   const [accountId, setAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -77,9 +79,13 @@ export function ExpenseActionDialog({
   const ownPositive = BigInt(ownShare) > 0n;
   const needsFunding = action === "CONFIRM_PAYER";
   const needsCategory =
-    action === "ACCEPT" ||
-    (action === "CONFIRM_PAYER" && funding === "ACCOUNT" && ownPositive);
+    action === "ACCEPT" || (action === "CONFIRM_PAYER" && ownPositive);
   const personalSpaceId = personal.data?.id;
+  // Paying always uses one of the actor's own accounts: without an eligible
+  // one the confirmation cannot be sent.
+  const noAccounts = useFundingAccounts(
+    needsFunding ? personalSpaceId : undefined,
+  ).empty;
 
   const mutation = useMutation({
     mutationFn: (body: SharedExpenseCommand) =>
@@ -100,16 +106,16 @@ export function ExpenseActionDialog({
     },
   });
 
-  const missingAccount =
-    needsFunding && funding === "ACCOUNT" && accountId === "";
+  const missingAccount = needsFunding && accountId === "";
   const missingCategory = needsCategory && categoryId === "";
 
   function buildBody(): SharedExpenseCommand | undefined {
     if (action === "CONFIRM_PAYER") {
-      if (funding === "EXTERNAL") return { action, externalPayment: true };
       if (missingAccount || missingCategory) return;
       return {
         action,
+        // The contract still wants the flag explicit; remove it when the
+        // backend drops the field.
         externalPayment: false,
         accountId,
         ...(needsCategory && { categoryId }),
@@ -190,7 +196,6 @@ export function ExpenseActionDialog({
           {needsFunding && personalSpaceId && (
             <FundingFields
               personalSpaceId={personalSpaceId}
-              funding={funding}
               accountId={accountId}
               categoryId={categoryId}
               needsCategory={needsCategory}
@@ -206,7 +211,6 @@ export function ExpenseActionDialog({
                     : server.category,
               }}
               onChange={(change) => {
-                if (change.funding !== undefined) setFunding(change.funding);
                 if (change.accountId !== undefined)
                   setAccountId(change.accountId);
                 if (change.categoryId !== undefined)
@@ -240,7 +244,7 @@ export function ExpenseActionDialog({
             type="submit"
             variant={dangerActions.has(action) ? "danger" : "primary"}
             busy={busy}
-            disabled={retry.blocked || unavailable}
+            disabled={retry.blocked || unavailable || noAccounts}
           >
             {t[actionLabel[action]]}
           </Button>

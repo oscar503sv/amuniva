@@ -20,7 +20,7 @@ import {
   useIdempotencyKeys,
 } from "./commands";
 import type { FieldName } from "./commands";
-import { FundingFields } from "./funding-fields";
+import { FundingFields, useFundingAccounts } from "./funding-fields";
 import { evaluateForm, initialFormState } from "./register-form";
 import { MIN_EXPENSE_DATE } from "./register-form";
 import type { FormState } from "./register-form";
@@ -73,6 +73,11 @@ export function RegisterExpenseDialog({
   const [submitted, setSubmitted] = useState(false);
   const evaluation = evaluateForm(state, { selfId, members, today });
   const { errors } = evaluation;
+  // The payer always pays from an own account: with none eligible the form
+  // cannot be sent (FundingFields shows the way to create one).
+  const noAccounts = useFundingAccounts(
+    evaluation.needsFunding ? personalSpaceId : undefined,
+  ).empty;
   const ordered = memberOrder(members);
   const nameOf = (member: HouseholdMember) =>
     (member.displayName ?? t.householdUnnamedMember) +
@@ -131,7 +136,8 @@ export function RegisterExpenseDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
-    if (mutation.isPending || retry.blocked || !evaluation.body) return;
+    if (mutation.isPending || retry.blocked || noAccounts || !evaluation.body)
+      return;
     retry.clear();
     mutation.mutate(evaluation.body);
   }
@@ -368,7 +374,6 @@ export function RegisterExpenseDialog({
         {evaluation.needsFunding && (
           <FundingFields
             personalSpaceId={personalSpaceId}
-            funding={state.funding}
             accountId={state.accountId}
             categoryId={state.categoryId}
             needsCategory={evaluation.needsCategory}
@@ -383,7 +388,11 @@ export function RegisterExpenseDialog({
 
         <Alert>{apiError && t[apiError]}</Alert>
         <RetryWait wait={retry.wait} />
-        <Button type="submit" busy={busy} disabled={retry.blocked}>
+        <Button
+          type="submit"
+          busy={busy}
+          disabled={retry.blocked || noAccounts}
+        >
           {t.sharedFormSubmit}
         </Button>
       </form>
