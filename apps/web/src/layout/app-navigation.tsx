@@ -297,7 +297,7 @@ export function AppNavigation({
                 <NavItem
                   to="/app/inbox"
                   label={t.sharedInboxNav}
-                  icon="bell"
+                  icon="inbox"
                   onClick={closeDrawer}
                 >
                   {inbox.count > 0 && (
@@ -368,7 +368,7 @@ export function AppNavigation({
               <NavItem
                 to="/app/inbox"
                 label={t.settlementInbox}
-                icon="bell"
+                icon="inbox"
                 onClick={closeDrawer}
               />
               <NavItem
