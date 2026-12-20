@@ -11,10 +11,18 @@ export const profileQuery = queryOptions({
 });
 
 // The profile response has no user ID. Cache the identity of its authenticated session separately.
+export function sessionRequestSignal(signal: AbortSignal) {
+  return AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+}
+
 export const sessionIdentityQuery = queryOptions({
   queryKey: ["session", "settlement-identity"] as const,
   queryFn: async ({ signal }) =>
-    unwrap(await apiClient.GET("/api/v1/auth/session", { signal })),
+    unwrap(
+      await apiClient.GET("/api/v1/auth/session", {
+        signal: sessionRequestSignal(signal),
+      }),
+    ),
   staleTime: Infinity,
   retry: false,
 });

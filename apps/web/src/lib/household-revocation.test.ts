@@ -181,6 +181,56 @@ describe("household access verification", () => {
     }
   });
 
+  it("clears the pending visibility timer when the watcher stops", async () => {
+    vi.useFakeTimers();
+    const { client, stop } = fixture();
+    const fetchSession = vi.fn(async () => Response.json(session()));
+    setTestFetch(fetchSession);
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      stop();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(fetchSession).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      client.clear();
+    }
+  });
+
+  it("allows another verification after the first reaches its timeout", async () => {
+    vi.useFakeTimers();
+    const { client, sessionLost, stop } = fixture();
+    const deadline = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(deadline.signal);
+    const read = vi.fn(async (input: RequestInfo | URL) => {
+      if (read.mock.calls.length > 1) return Response.json(session());
+      const { signal } = input as Request;
+      return new Promise<Response>((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        }),
+      );
+    });
+    setTestFetch(read);
+    try {
+      signal(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledOnce();
+      signal(null);
+      deadline.abort();
+      await vi.advanceTimersByTimeAsync(1250);
+      expect(timeout).toHaveBeenCalledWith(10_000);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(sessionLost).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+      stop();
+      client.clear();
+    }
+  });
+
   it("cancels a pending trailing check when the watcher stops", async () => {
     vi.useFakeTimers();
     const { client, stop } = fixture();

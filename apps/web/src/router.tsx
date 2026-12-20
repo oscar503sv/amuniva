@@ -811,7 +811,11 @@ function ProfilePage() {
               {showMembershipLost && (
                 <Button
                   variant="quiet"
-                  onClick={() => setMembershipLostPath(undefined)}
+                  onClick={() => {
+                    setMembershipLostPath(undefined);
+                    const main = document.getElementById("main-content");
+                    (main?.querySelector("h1[tabindex]") ?? main)?.focus();
+                  }}
                 >
                   {t.settlementDismissNotice}
                 </Button>

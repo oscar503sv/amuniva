@@ -1,4 +1,8 @@
-import { sessionIdentityQuery } from "./profile";
+import {
+  profileKey,
+  sessionIdentityQuery,
+  sessionRequestSignal,
+} from "./profile";
 import { apiClient } from "@amuniva/api-client";
 import { errorStatus } from "./errors";
 import { householdMembersKey } from "./queries/household-members";
@@ -127,6 +131,7 @@ export function watchHouseholdAccess(
   onSessionLost: () => void,
 ) {
   let active = true;
+  const lifecycle = new AbortController();
   let userId = client.getQueryData(sessionIdentityQuery.queryKey)?.userId;
   const baseline = client
     .fetchQuery(sessionIdentityQuery)
@@ -160,15 +165,43 @@ export function watchHouseholdAccess(
   const revalidateSession = throttleVerification(async () => {
     await baseline;
     if (!active) return;
-    const { response, data } = await apiClient.GET("/api/v1/auth/session");
+    const signal = sessionRequestSignal(lifecycle.signal);
+    const { response, data } = await apiClient.GET("/api/v1/auth/session", {
+      signal,
+    });
     if (!active) return;
-    // Without a successful baseline there is no user ID in the profile
-    // against which to verify the cookie. Discard its cache on a valid reply.
-    if (
-      response.status === 401 ||
-      (data && (!userId || userId !== data.userId))
-    )
+    if (response.status === 401) {
       onSessionLost();
+      return;
+    }
+    if (!data) return;
+    const cachedIdentity = client.getQueryData(sessionIdentityQuery.queryKey);
+    if (userId && userId !== data.userId) {
+      onSessionLost();
+      return;
+    }
+    if (!userId) {
+      // A late identity query may already have used the new cookie.
+      // Verify it against the profile that belongs to this page first.
+      const cachedEmail =
+        client.getQueryData<ApiSchemas["Profile"]>(profileKey)?.email;
+      const fresh = await apiClient.GET("/api/v1/me/profile", {
+        cache: "no-store",
+        signal,
+      });
+      if (!active) return;
+      if (
+        fresh.response.status === 401 ||
+        (fresh.data && fresh.data.email !== cachedEmail)
+      ) {
+        onSessionLost();
+        return;
+      }
+      if (!fresh.data) return;
+      userId = data.userId;
+    }
+    if (cachedIdentity?.userId !== data.userId)
+      client.setQueryData(sessionIdentityQuery.queryKey, data);
   });
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     const { queryKey } = event.query;
@@ -224,6 +257,7 @@ export function watchHouseholdAccess(
   document.addEventListener("visibilitychange", revalidateVisibleSession);
   return () => {
     active = false;
+    lifecycle.abort();
     clearTimeout(visibilityTimer);
     window.removeEventListener("focus", revalidateVisibleSession);
     document.removeEventListener("visibilitychange", revalidateVisibleSession);

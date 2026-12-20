@@ -106,6 +106,8 @@ type Options = {
   isSignedOut?: () => boolean;
   sessionUserId?: () => string;
   sessionFailure?: () => number | undefined;
+  profileEmail?: () => string;
+  profileFailure?: () => number | undefined;
   spacesFailure?: () => number | undefined;
   departedCounterparty?: boolean;
   secondAdmin?: boolean;
@@ -178,15 +180,22 @@ function show(options: Options) {
           return Response.json(options.balances ?? []);
         case root + "/reimbursements":
           return Response.json(options.payments ?? []);
-        case "/api/v1/me/profile":
+        case "/api/v1/me/profile": {
+          const status = options.profileFailure?.();
+          if (status)
+            return failure(
+              status,
+              status === 401 ? "UNAUTHENTICATED" : "NOT_READY",
+            );
           return Response.json({
-            email: "fixture@example.test",
+            email: options.profileEmail?.() ?? "fixture@example.test",
             displayName: null,
             preferredLocale: "en",
             timeZone,
             remindersEnabled: true,
             emailVerified: true,
           });
+        }
         case "/api/v1/spaces": {
           const status = options.spacesFailure?.();
           if (status) return failure(status, "NOT_READY");
@@ -2545,31 +2554,77 @@ describe("household settlement", () => {
     },
   );
 
-  it("discards the previous profile if the first session read failed and a later cookie is valid", async () => {
-    let outage = true;
-    let actor = alex;
-    let client: QueryClient | undefined;
-    show({
-      path: "/app/inbox",
-      sessionFailure: () => (outage ? 503 : undefined),
-      sessionUserId: () => actor,
-      onClient: (value) => {
-        client = value;
-      },
-    });
-    await screen.findByRole("heading", { name: "Personal inbox" });
-    await waitFor(() =>
-      expect(
-        client?.getQueryState(["session", "settlement-identity"])?.status,
-      ).toBe("error"),
-    );
-    client?.setQueryData(["fixture-private"], "old profile");
-    outage = false;
-    actor = sam;
-    fireEvent.focus(window);
-    await screen.findByRole("heading", { name: "Sign in" });
-    expect(client?.getQueryData(["fixture-private"])).toBeUndefined();
-  });
+  it.each([
+    "same user",
+    "different user",
+    "profile unavailable",
+    "profile unauthorized",
+  ] as const)(
+    "checks the cached profile if the initial session read failed (%s)",
+    async (scenario) => {
+      let outage = true;
+      let client: QueryClient | undefined;
+      const actor = scenario === "different user" ? sam : alex;
+      show({
+        path: "/app/inbox",
+        sessionFailure: () => (outage ? 503 : undefined),
+        sessionUserId: () => actor,
+        profileEmail: () =>
+          !outage && scenario === "different user"
+            ? "other@example.test"
+            : "fixture@example.test",
+        profileFailure: () =>
+          outage
+            ? undefined
+            : scenario === "profile unavailable"
+              ? 503
+              : scenario === "profile unauthorized"
+                ? 401
+                : undefined,
+        onClient: (value) => {
+          client = value;
+        },
+      });
+      await screen.findByRole("heading", { name: "Personal inbox" });
+      await waitFor(() =>
+        expect(
+          client?.getQueryState(["session", "settlement-identity"])?.status,
+        ).toBe("error"),
+      );
+      client?.setQueryData(["fixture-private"], "old profile");
+      if (scenario === "different user") {
+        // A late settlement query may already have seen the new cookie.
+        client?.setQueryData(["session", "settlement-identity"], {
+          userId: sam,
+        });
+      }
+      outage = false;
+      fireEvent.focus(window);
+      await waitFor(() =>
+        expect(
+          reads.filter((path) => path === "/api/v1/me/profile"),
+        ).toHaveLength(2),
+      );
+      if (
+        scenario === "different user" ||
+        scenario === "profile unauthorized"
+      ) {
+        await screen.findByRole("heading", { name: "Sign in" });
+        expect(client?.getQueryData(["fixture-private"])).toBeUndefined();
+      } else {
+        if (scenario === "same user")
+          await waitFor(() =>
+            expect(
+              client?.getQueryData(["session", "settlement-identity"]),
+            ).toMatchObject({ userId: alex }),
+          );
+        expect(
+          screen.getByRole("heading", { name: "Personal inbox" }),
+        ).toBeVisible();
+        expect(client?.getQueryData(["fixture-private"])).toBe("old profile");
+      }
+    },
+  );
 
   it("reuses the mounted membership notice and clears it on dismiss, return and navigation", async () => {
     let departed = false;
@@ -2597,6 +2652,9 @@ describe("household settlement", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
     expect(notice).toBeInTheDocument();
     expect(notice).toBeEmptyDOMElement();
+    expect(
+      screen.getByRole("heading", { name: "Personal inbox" }),
+    ).toHaveFocus();
     await membership(false);
     await membership(true);
     expect(
@@ -2940,20 +2998,23 @@ describe("household settlement", () => {
     more.focus();
     fireEvent.click(more);
     await screen.findByText("Refreshed first task");
-    expect(
-      await screen.findByText("The to-do list was updated."),
-    ).toHaveAttribute("role", "status");
+    const announcement = await screen.findByText("The to-do list was updated.");
+    expect(announcement).toHaveAttribute("role", "status");
     expect(
       screen.getByRole("heading", { name: "Personal inbox" }),
     ).toHaveFocus();
     expect(screen.queryByText("Old first task")).not.toBeInTheDocument();
+    await waitFor(() => expect(announcement).toBeEmptyDOMElement(), {
+      timeout: 5000,
+    });
+    expect(announcement).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show more to-dos" }));
     await screen.findByText("Next task");
     expect(
       screen.queryByText("The to-do list was updated."),
     ).not.toBeInTheDocument();
     expect(requests).toEqual([null, stale, null, fresh]);
-  });
+  }, 8000);
 
   it.each([false, true])(
     "shows open payments at zero net and follows eligibility (%s)",
