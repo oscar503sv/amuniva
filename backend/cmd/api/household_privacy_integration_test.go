@@ -27,37 +27,45 @@ const (
 
 // Keep this inventory in sync with the contract and the matrix in docs/08.
 var privacyRoutes = map[string]privacyScope{
-	"GET ":                        both,
-	"PATCH ":                      household,
-	"GET /members":                household,
-	"PATCH /members/{memberId}":   household,
-	"DELETE /members/{memberId}":  household,
-	"GET /categories":             personal,
-	"GET /accounts":               personal,
-	"POST /accounts":              personal,
-	"GET /accounts/{accountId}":   personal,
-	"PATCH /accounts/{accountId}": personal,
-	"POST /accounts/{accountId}/opening-balance-correction": personal,
-	"POST /accounts/{accountId}/balance-adjustment":         personal,
-	"POST /accounts/{accountId}/archive":                    personal,
-	"POST /accounts/{accountId}/reactivate":                 personal,
-	"GET /accounts/{accountId}/installment-purchases":       personal,
-	"POST /accounts/{accountId}/installment-purchases":      personal,
-	"GET /accounts/{accountId}/loan":                        personal,
-	"PATCH /accounts/{accountId}/loan":                      personal,
-	"GET /accounts/{accountId}/loan/suggestion":             personal,
-	"GET /accounts/{accountId}/loan/schedule":               personal,
-	"POST /accounts/{accountId}/loan/payments":              personal,
-	"POST /accounts/{accountId}/loan/disbursements":         personal,
-	"GET /accounts/{accountId}/receivable":                  personal,
-	"PATCH /accounts/{accountId}/receivable":                personal,
-	"POST /accounts/{accountId}/receivable/collections":     personal,
-	"POST /accounts/{accountId}/receivable/lendings":        personal,
-	"GET /transactions":                                     personal,
-	"POST /transactions":                                    personal,
-	"GET /transactions/{transactionId}":                     personal,
-	"PATCH /transactions/{transactionId}":                   personal,
-	"POST /transactions/{transactionId}/reversal":           personal,
+	"GET /shared-expense-activity":                             personal,
+	"GET /shared-expenses/contributions":                       household,
+	"GET /shared-expenses":                                     household,
+	"GET /shared-expenses/{expenseId}":                         household,
+	"GET /shared-expenses/default-split":                       household,
+	"PUT /shared-expenses/default-split":                       household,
+	"GET ":                                                     both,
+	"PATCH ":                                                   household,
+	"POST /shared-expenses":                                    household,
+	"POST /shared-expenses/{expenseId}/commands":               household,
+	"GET /members":                                             household,
+	"PATCH /members/{memberId}":                                household,
+	"DELETE /members/{memberId}":                               household,
+	"GET /categories":                                          personal,
+	"GET /accounts":                                            personal,
+	"POST /accounts":                                           personal,
+	"GET /accounts/{accountId}":                                personal,
+	"PATCH /accounts/{accountId}":                              personal,
+	"POST /accounts/{accountId}/opening-balance-correction":    personal,
+	"POST /accounts/{accountId}/balance-adjustment":            personal,
+	"POST /accounts/{accountId}/archive":                       personal,
+	"POST /accounts/{accountId}/reactivate":                    personal,
+	"GET /accounts/{accountId}/installment-purchases":          personal,
+	"POST /accounts/{accountId}/installment-purchases":         personal,
+	"GET /accounts/{accountId}/loan":                           personal,
+	"PATCH /accounts/{accountId}/loan":                         personal,
+	"GET /accounts/{accountId}/loan/suggestion":                personal,
+	"GET /accounts/{accountId}/loan/schedule":                  personal,
+	"POST /accounts/{accountId}/loan/payments":                 personal,
+	"POST /accounts/{accountId}/loan/disbursements":            personal,
+	"GET /accounts/{accountId}/receivable":                     personal,
+	"PATCH /accounts/{accountId}/receivable":                   personal,
+	"POST /accounts/{accountId}/receivable/collections":        personal,
+	"POST /accounts/{accountId}/receivable/lendings":           personal,
+	"GET /transactions":                                        personal,
+	"POST /transactions":                                       personal,
+	"GET /transactions/{transactionId}":                        personal,
+	"PATCH /transactions/{transactionId}":                      personal,
+	"POST /transactions/{transactionId}/reversal":              personal,
 	"GET /budgets":                                             personal,
 	"POST /budgets":                                            personal,
 	"GET /budgets/{budgetId}":                                  personal,
@@ -156,6 +164,7 @@ func privacySuffix(path string, ids map[string]string) string {
 		account = ids["card"]
 	}
 	path = strings.ReplaceAll(path, "{accountId}", account)
+	path = strings.ReplaceAll(path, "{expenseId}", privacyMissingID)
 	for key, id := range ids {
 		path = strings.ReplaceAll(path, "{"+key+"}", id)
 	}
@@ -181,6 +190,12 @@ func privacyBody(route string) string {
 		return `{"totalLimit":"123"}`
 	case "PATCH /members/{memberId}":
 		return `{"role":"MEMBER"}`
+	case "PUT /shared-expenses/default-split":
+		return `{"splitMethod":"EQUAL","weights":[]}`
+	case "POST /shared-expenses":
+		return `{}`
+	case "POST /shared-expenses/{expenseId}/commands":
+		return `{"action":"VOID"}`
 	case "POST /invitations":
 		return `{"email":"invitations-privacy@example.test"}`
 	case "POST /accounts":
@@ -332,6 +347,14 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					if route == "GET /members" && (!strings.Contains(w.Body.String(), "Member Alpha") || !strings.Contains(w.Body.String(), "Member Bravo")) {
 						t.Error("member listing did not expose the fixture display names")
 					}
+				case "GET /shared-expenses/default-split", "GET /shared-expenses", "GET /shared-expenses/contributions":
+					w := send(b.user, home.ID, privacySuffix(path, a.ids))
+					f.check(w, 200, "")
+					checkPrivacySentinels(t, w, private)
+				case "POST /shared-expenses":
+					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
+				case "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}":
+					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
 				default:
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 403, "FORBIDDEN")
 				}
@@ -411,6 +434,13 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 			UNION ALL SELECT 'space', to_jsonb(r) FROM amuniva.spaces r WHERE id = ANY($1::uuid[]) OR personal_owner_user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'user', to_jsonb(r) FROM amuniva.users r WHERE id = ANY($2::uuid[])
 			UNION ALL SELECT 'household', to_jsonb(r) FROM amuniva.households r WHERE space_id = ANY($1::uuid[]) OR created_by_user_id = ANY($2::uuid[])
+			UNION ALL SELECT 'shared_expense', to_jsonb(r) FROM amuniva.shared_expenses r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_allocation', to_jsonb(r) FROM amuniva.shared_expense_allocations r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_payment', to_jsonb(r) FROM amuniva.shared_expense_payments r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_event', to_jsonb(r) FROM amuniva.shared_expense_events r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_posting', to_jsonb(r) FROM amuniva.shared_expense_postings r
+				WHERE household_id = ANY($1::uuid[]) OR personal_space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_split_weight', to_jsonb(r) FROM amuniva.household_split_rule_weights r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'membership', to_jsonb(r) FROM amuniva.space_memberships r WHERE space_id = ANY($1::uuid[]) OR user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'membership_event', to_jsonb(r) FROM amuniva.space_membership_events r WHERE space_id = ANY($1::uuid[]) OR actor_user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'invitation', to_jsonb(r) FROM amuniva.household_invitations r WHERE household_space_id = ANY($1::uuid[]) OR invited_by_user_id = ANY($2::uuid[])
@@ -423,6 +453,7 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 				WHERE aggregate_public_id = ANY($1::uuid[]) OR aggregate_public_id = ANY($2::uuid[])
 				OR aggregate_public_id IN (SELECT id FROM amuniva.household_invitations WHERE household_space_id = ANY($1::uuid[]) OR invited_by_user_id = ANY($2::uuid[]))
 				OR aggregate_public_id IN (SELECT public_id FROM amuniva.financial_transactions WHERE space_id = ANY($1::uuid[]))
+				OR aggregate_public_id IN (SELECT public_id FROM amuniva.shared_expenses WHERE space_id = ANY($1::uuid[]))
 			UNION ALL SELECT 'ledger_account', to_jsonb(r) FROM amuniva.ledger_accounts r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'ledger_repair', to_jsonb(r) FROM amuniva.ledger_balance_repairs r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'allocation', to_jsonb(r) FROM amuniva.budget_allocations r WHERE space_id = ANY($1::uuid[])

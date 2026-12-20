@@ -1,0 +1,338 @@
+package sharedexpenses
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/split"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
+	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+)
+
+type Action string
+
+const (
+	Register     Action = "REGISTER"
+	ConfirmPayer Action = "CONFIRM_PAYER"
+	RejectPayer  Action = "REJECT_PAYER"
+	Accept       Action = "ACCEPT"
+	Reject       Action = "REJECT"
+	Void         Action = "VOID"
+	ConfirmVoid  Action = "CONFIRM_VOID"
+
+	resource = "SHARED_EXPENSE"
+)
+
+var (
+	ErrUnavailable            = errors.New("shared expense unavailable")
+	ErrCommand                = errors.New("invalid shared expense command")
+	ErrTransient              = errors.New("transient shared expense conflict")
+	ErrState                  = errors.New("shared expense action unavailable in current state")
+	ErrAccount                = errors.New("funding account unavailable")
+	ErrAmount                 = errors.New("invalid shared expense amount")
+	ErrFundingAccountArchived = errors.New("shared expense funding account archived")
+	ErrCursor                 = errors.New("invalid shared expense inbox cursor")
+	ErrExpenseDate            = errors.New("invalid expense date")
+	ErrCategory               = errors.New("expense category unavailable")
+)
+
+type MemberParameter struct {
+	UserID pgtype.UUID
+	Value  int64
+}
+
+type Command struct {
+	Action          Action
+	ExpenseID       pgtype.UUID
+	AccountID       pgtype.UUID
+	CategoryID      pgtype.UUID
+	ExternalPayment *bool
+	PayerID         pgtype.UUID
+	Description     string
+	Date            string
+	TotalMinor      int64
+	Method          split.Method
+	Members         []MemberParameter
+}
+
+type DB interface {
+	repository.DB
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}
+
+type Service struct {
+	db  DB
+	now func() time.Time
+}
+
+func New(db DB, now func() time.Time) *Service { return &Service{db: db, now: now} }
+
+func (s *Service) Execute(ctx context.Context, scope spaces.AuthorizedSpace, key string, command Command) (pgtype.UUID, error) {
+	id, err := s.execute(ctx, scope, key, command)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return id, ErrTransient
+	}
+	if command.Action == Void {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "AM106" {
+			return id, ErrFundingAccountArchived
+		}
+	}
+	return id, mapDatabaseError(err)
+}
+
+func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key string, command Command) (pgtype.UUID, error) {
+	if scope.Kind() != spaces.KindHousehold || !scope.ActorUserID().Valid {
+		return pgtype.UUID{}, ErrUnavailable
+	}
+	if !idempotency.ValidKey(key) {
+		return pgtype.UUID{}, ErrCommand
+	}
+	date, err := command.normalize()
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+
+	fingerprint, err := json.Marshal(struct {
+		Household, Actor pgtype.UUID
+		Command          Command
+	}{scope.SpaceID(), scope.ActorUserID(), command})
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	hash := sha256.Sum256(fingerprint)
+
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	q := repository.New(tx)
+	if err := lockMembership(ctx, q, scope); err != nil {
+		return pgtype.UUID{}, err
+	}
+
+	status := int16(200)
+	operation := "shared_expense.command"
+	if command.Action == Register {
+		status = 201
+		operation = "shared_expense.REGISTER"
+	}
+	reservation, replay, err := idempotency.Reserve(ctx, tx, scope.ActorUserID(), operation, resource, key, hash[:], status)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	if replay.Valid {
+		return replay, tx.Commit(ctx)
+	}
+
+	params := repository.CommandSharedExpenseParams{
+		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), Action: string(command.Action),
+		ExpenseID: command.ExpenseID, AccountID: command.AccountID, CategoryID: command.CategoryID,
+	}
+	if command.ExternalPayment != nil {
+		params.ExternalPayment = pgtype.Bool{Bool: *command.ExternalPayment, Valid: true}
+	}
+	if command.Action == Register {
+		if err := s.validateExpenseDate(ctx, tx, scope.ActorUserID(), date); err != nil {
+			return pgtype.UUID{}, err
+		}
+		if err := command.allocate(ctx, q, date, &params); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	id, err := q.CommandSharedExpense(ctx, params)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+
+	if err := recordChange(ctx, tx, command.Action, scope, id); err != nil {
+		return pgtype.UUID{}, err
+	}
+	if err := idempotency.Complete(ctx, tx, scope.ActorUserID(), resource, reservation, id, status); err != nil {
+		return pgtype.UUID{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return pgtype.UUID{}, err
+	}
+	return id, nil
+}
+
+func lockMembership(ctx context.Context, q *repository.Queries, scope spaces.AuthorizedSpace) error {
+	id, err := q.LockHousehold(ctx, scope.SpaceID())
+	if err != nil {
+		return err
+	}
+	if !id.Valid {
+		return ErrUnavailable
+	}
+	_, err = q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMemberParams{
+		SpaceID: scope.SpaceID(), UserID: scope.ActorUserID(),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUnavailable
+	}
+	return err
+}
+
+func (c *Command) normalize() (time.Time, error) {
+	switch c.Action {
+	case Register:
+		if c.ExpenseID.Valid || !c.PayerID.Valid || len(c.Members) < 1 ||
+			len(c.Members) > spaces.MaxActiveHouseholdMembers || !utf8.ValidString(c.Description) {
+			return time.Time{}, ErrCommand
+		}
+		c.Description = strings.TrimSpace(c.Description)
+		if c.Description == "" || utf8.RuneCountInString(c.Description) > 500 || strings.ContainsRune(c.Description, 0) {
+			return time.Time{}, ErrCommand
+		}
+		day, err := time.Parse(time.DateOnly, c.Date)
+		if err != nil || day.Year() < 1900 || day.Year() > 9999 {
+			return time.Time{}, ErrExpenseDate
+		}
+		c.Members = slices.Clone(c.Members)
+		slices.SortFunc(c.Members, func(a, b MemberParameter) int {
+			return bytes.Compare(a.UserID.Bytes[:], b.UserID.Bytes[:])
+		})
+		for index, member := range c.Members {
+			if !member.UserID.Valid || (index > 0 && member.UserID == c.Members[index-1].UserID) {
+				return time.Time{}, ErrCommand
+			}
+		}
+		return day, nil
+	case ConfirmPayer, RejectPayer, Accept, Reject, Void, ConfirmVoid:
+		if c.ExpenseID.Valid {
+			return time.Time{}, nil
+		}
+	}
+	return time.Time{}, ErrCommand
+}
+
+func (c Command) allocate(ctx context.Context, q *repository.Queries, date time.Time, p *repository.CommandSharedExpenseParams) error {
+	values := make(map[pgtype.UUID]int64, len(c.Members))
+	ids := make([]pgtype.UUID, 0, len(c.Members))
+	for _, member := range c.Members {
+		values[member.UserID] = member.Value
+		ids = append(ids, member.UserID)
+	}
+	ordered, err := q.ListSharedExpenseMemberOrder(ctx, repository.ListSharedExpenseMemberOrderParams{SpaceID: p.HouseholdID, MemberIds: ids})
+	if err != nil {
+		return err
+	}
+	if len(ordered) != len(ids) {
+		return ErrCommand
+	}
+
+	payerIndex := -1
+	weights := make([]int64, len(ordered))
+	for index, id := range ordered {
+		if id == c.PayerID {
+			payerIndex = index
+		}
+		weights[index] = values[id]
+	}
+
+	allocations, err := split.Allocate(c.TotalMinor, c.Method, weights, payerIndex)
+	if err != nil {
+		return ErrCommand
+	}
+
+	p.PayerID = c.PayerID
+	p.Description = pgtype.Text{String: c.Description, Valid: true}
+	p.ExpenseDate = pgtype.Date{Time: date, Valid: true}
+	p.TotalMinor = pgtype.Int8{Int64: c.TotalMinor, Valid: true}
+	p.SplitMethod = pgtype.Text{String: string(c.Method), Valid: true}
+	p.MemberIds, p.SplitParameters, p.Allocations = ordered, weights, allocations
+	return nil
+}
+
+func mapDatabaseError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ErrTransient
+	}
+	err = posting.MapError(err)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return err
+	}
+	switch pgErr.Code {
+	case "40P01", "40001", "55P03":
+		return ErrTransient
+	case "AM107", "AM130":
+		return ErrUnavailable
+	case "AM102", "AM109":
+		return ErrAmount
+	case "AM105", "AM106", "AM113":
+		return ErrAccount
+	case "AM111":
+		return ErrExpenseDate
+	case "AM114":
+		return ErrCategory
+	case "AM134":
+		return spaces.ErrHouseholdForbidden
+	case "AM132", "23514":
+		return ErrCommand
+	case "AM131", "AM133":
+		return ErrState
+	default:
+		return err
+	}
+}
+
+func (s *Service) validateExpenseDate(ctx context.Context, tx pgx.Tx, actor pgtype.UUID, date time.Time) error {
+	zone, err := identity.TimeZone(ctx, tx, actor)
+	if err != nil {
+		return err
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return err
+	}
+	local := s.now().In(location)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	if date.After(today) {
+		return ErrExpenseDate
+	}
+	return nil
+}
+
+func recordChange(ctx context.Context, tx pgx.Tx, action Action, scope spaces.AuthorizedSpace, id pgtype.UUID) error {
+	actions := map[Action]audit.Action{
+		Register: audit.ActionSharedExpenseRegistered, ConfirmPayer: audit.ActionSharedExpensePayerConfirmed,
+		RejectPayer: audit.ActionSharedExpensePayerRejected, Accept: audit.ActionSharedExpenseAllocationAccepted,
+		Reject: audit.ActionSharedExpenseAllocationRejected, Void: audit.ActionSharedExpenseVoidRequested,
+		ConfirmVoid: audit.ActionSharedExpenseAllocationVoidConfirmed,
+	}
+	if err := audit.Record(ctx, tx, audit.Event{
+		Action: actions[action], ResourceType: audit.ResourceSharedExpense, ResourceID: id,
+		ActorUserID: scope.ActorUserID(), SpaceID: scope.SpaceID(),
+	}); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(struct {
+		ExpenseID   string `json:"expense_id"`
+		HouseholdID string `json:"household_id"`
+	}{id.String(), scope.SpaceID().String()})
+	if err != nil {
+		return err
+	}
+	return repository.New(tx).InsertOutboxEvent(ctx, repository.InsertOutboxEventParams{
+		EventType: "household.shared_expense.changed", AggregateType: "shared_expense",
+		AggregatePublicID: id, Payload: payload,
+	})
+}

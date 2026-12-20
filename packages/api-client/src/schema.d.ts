@@ -388,6 +388,176 @@ export interface paths {
         patch: operations["renameHousehold"];
         trace?: never;
     };
+    "/api/v1/me/shared-expense-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar tareas pendientes de mis gastos compartidos
+         * @description Devuelve acciones pendientes para el actor en hogares de los que es integrante activo.
+         */
+        get: operations["listMySharedExpenseInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-expense-activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar mi actividad contable de gastos compartidos
+         * @description Lista asientos y reversiones originados por gastos compartidos en el espacio del titular, con su categoría propia.
+         */
+        get: operations["listPersonalSharedExpenseActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Listar gastos del hogar
+         * @description Requiere membresía activa. Devuelve hasta 50 gastos en orden descendente por fecha y registro.
+         */
+        get: operations["listSharedExpenses"];
+        put?: never;
+        /**
+         * Registrar un gasto compartido
+         * @description La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas.
+         */
+        post: operations["registerSharedExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-expenses/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar aportaciones por integrante
+         * @description Devuelve pagado, asignado y neto en centavos de USD sobre gastos financiados y vigentes.
+         */
+        get: operations["listHouseholdSharedExpenseContributions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-expenses/default-split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar la regla de reparto del hogar
+         * @description Requiere una membresía activa. Devuelve EQUAL si no hay pesos vigentes para calcular PERCENT.
+         */
+        get: operations["getHouseholdDefaultSplit"];
+        /**
+         * Cambiar la regla de reparto del hogar
+         * @description Requiere ser ADMIN activo. Cambia el prellenado de gastos futuros.
+         */
+        put: operations["putHouseholdDefaultSplit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar un gasto del hogar
+         * @description Requiere membresía activa en el hogar del gasto.
+         */
+        get: operations["getSharedExpense"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Responder a un gasto compartido
+         * @description El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED.
+         */
+        post: operations["commandSharedExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/members": {
         parameters: {
             query?: never;
@@ -1041,7 +1211,8 @@ export interface paths {
          *     alta). Acepta cuerpo vacío o `{}`. Devuelve 201 con el movimiento de
          *     tipo `REVERSAL` y `Location` a su detalle. Un original ya revertido
          *     devuelve 409 `ALREADY_REVERSED`; una reversión u otro tipo no
-         *     reversible devuelve 409 `NOT_REVERSIBLE`. Si el original pagó un
+         *     reversible devuelve 409 `NOT_REVERSIBLE`. Un asiento propio de gasto
+         *     compartido devuelve 409 `SHARED_EXPENSE_REVERSAL_REQUIRED`. Si el original pagó un
          *     vencimiento personal, este vuelve a PENDING en la misma transacción.
          */
         post: operations["reverseTransaction"];
@@ -2100,6 +2271,114 @@ export interface components {
             avatarColor?: components["schemas"]["AvatarColor"];
             weekStart?: components["schemas"]["WeekStart"];
             hideAmountsByDefault?: boolean;
+        };
+        PersonalSharedExpenseActivity: {
+            items: {
+                movementId: components["schemas"]["Uuid"];
+                expenseId: components["schemas"]["Uuid"];
+                householdId: components["schemas"]["Uuid"];
+                description: string;
+                /** Format: date */
+                effectiveDate: string;
+                /** @enum {string} */
+                kind: "EXPENSE" | "REVERSAL";
+                /** Format: uuid */
+                categoryId: string | null;
+                categoryName: string | null;
+                /** @description Consumo personal en centavos de USD. */
+                expenseMinor: string;
+                /** @description Total financiado desde la fuente personal en centavos de USD. */
+                fundedMinor: string;
+            }[];
+            /** Format: uuid */
+            nextCursor: string | null;
+        };
+        SharedExpenseInbox: {
+            items: {
+                expenseId: components["schemas"]["Uuid"];
+                householdId: components["schemas"]["Uuid"];
+                description: string;
+                /** Format: date */
+                expenseDate: string;
+                totalMinor: string;
+                allocationMinor: string | null;
+                /** @enum {string} */
+                action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION";
+            }[];
+            /** Format: uuid */
+            nextCursor: string | null;
+        };
+        HouseholdSharedExpenseContribution: {
+            userId: components["schemas"]["Uuid"];
+            displayName: string | null;
+            paidMinor: string;
+            allocatedMinor: string;
+            /** @description Pagado menos asignado. */
+            netMinor: string;
+        };
+        HouseholdSharedExpensePage: {
+            items: components["schemas"]["HouseholdSharedExpense"][];
+            /** Format: uuid */
+            nextCursor: string | null;
+        };
+        HouseholdSharedExpense: {
+            id: components["schemas"]["Uuid"];
+            description: string;
+            /** Format: date */
+            expenseDate: string;
+            totalMinor: string;
+            payerId: components["schemas"]["Uuid"];
+            payerName: string | null;
+            /** @enum {string} */
+            splitMethod: "EQUAL" | "PERCENT" | "AMOUNTS";
+            /** @enum {string} */
+            status: "PENDING_PAYER" | "CONFIRMED" | "DISPUTED" | "REJECTED" | "VOIDING" | "VOIDED";
+            allocations: {
+                userId: components["schemas"]["Uuid"];
+                displayName: string | null;
+                amountMinor: string;
+                /** @enum {string} */
+                status: "PENDING" | "PAYER" | "ACCEPTED" | "REJECTED" | "CLOSED" | "VOID_PENDING" | "VOIDED";
+            }[];
+        };
+        HouseholdDefaultSplitRule: {
+            /** @enum {string} */
+            splitMethod: "EQUAL" | "PERCENT";
+            /** @description Vacío para EQUAL. En PERCENT, los pesos suman 10 000 puntos básicos y corresponden a integrantes activos únicos. */
+            weights: {
+                userId: components["schemas"]["Uuid"];
+                basisPoints: number;
+            }[];
+        };
+        SharedExpenseRegistration: {
+            payerId: components["schemas"]["Uuid"];
+            accountId?: components["schemas"]["Uuid"];
+            categoryId?: components["schemas"]["Uuid"];
+            externalPayment?: boolean;
+            description: string;
+            /**
+             * Format: date
+             * @description Fecha civil que se utiliza también para contabilizar las partes aceptadas.
+             */
+            expenseDate: string;
+            /** @description Total positivo en centavos de USD. */
+            totalMinor: string;
+            /** @enum {string} */
+            splitMethod: "EQUAL" | "PERCENT" | "AMOUNTS";
+            members: {
+                userId: components["schemas"]["Uuid"];
+                /** @description Parámetro de reparto PERCENT. Los pesos de 0 % quedan fuera del sobrante de redondeo. */
+                basisPoints?: number;
+                /** @description Centavos positivos de la parte para reparto AMOUNTS. */
+                amountMinor?: string;
+            }[];
+        };
+        SharedExpenseCommand: {
+            /** @enum {string} */
+            action: "CONFIRM_PAYER" | "REJECT_PAYER" | "ACCEPT" | "REJECT" | "VOID" | "CONFIRM_VOID";
+            accountId?: components["schemas"]["Uuid"];
+            categoryId?: components["schemas"]["Uuid"];
+            externalPayment?: boolean;
         };
         HouseholdNameRequest: {
             /** @description Nombre de 1 a 80 caracteres después de recortar espacios. Se rechazan caracteres de control. */
@@ -3684,6 +3963,419 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listMySharedExpenseInbox: {
+        parameters: {
+            query?: {
+                /** @description Cursor devuelto por la página anterior. Un cursor inválido o fuera del hogar activo devuelve 400 VALIDATION_FAILED en cursor. */
+                before?: components["schemas"]["Uuid"];
+            };
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bandeja personal. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedExpenseInbox"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listPersonalSharedExpenseActivity: {
+        parameters: {
+            query?: {
+                /** @description Cursor devuelto por la página anterior. */
+                before?: components["schemas"]["Uuid"];
+            };
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Actividad propia de gastos compartidos. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalSharedExpenseActivity"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listSharedExpenses: {
+        parameters: {
+            query?: {
+                /** @description Cursor devuelto por la página anterior. */
+                before?: components["schemas"]["Uuid"];
+            };
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Proyección de gastos del hogar. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdSharedExpensePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    registerSharedExpense: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedExpenseRegistration"];
+            };
+        };
+        responses: {
+            /** @description Identificador del gasto compartido. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: components["schemas"]["Uuid"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listHouseholdSharedExpenseContributions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aportaciones derivadas del hogar. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdSharedExpenseContribution"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getHouseholdDefaultSplit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Regla de reparto del hogar. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdDefaultSplitRule"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    putHouseholdDefaultSplit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HouseholdDefaultSplitRule"];
+            };
+        };
+        responses: {
+            /** @description Regla actualizada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getSharedExpense: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Proyección de gastos del hogar. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdSharedExpense"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    commandSharedExpense: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedExpenseCommand"];
+            };
+        };
+        responses: {
+            /** @description Identificador del gasto compartido. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: components["schemas"]["Uuid"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];

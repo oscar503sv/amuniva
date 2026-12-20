@@ -1,0 +1,159 @@
+-- name: CommandSharedExpense :one
+SELECT amuniva.command_shared_expense(
+    sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.narg(expense_id)::uuid,
+    sqlc.arg(action)::text, sqlc.narg(account_id)::uuid, sqlc.narg(category_id)::uuid, sqlc.narg(external_payment)::boolean,
+    sqlc.narg(payer_id)::uuid, sqlc.narg(description)::text, sqlc.narg(expense_date)::date,
+    sqlc.narg(total_minor)::bigint, sqlc.narg(split_method)::text, sqlc.arg(member_ids)::uuid[],
+    sqlc.arg(split_parameters)::bigint[], sqlc.arg(allocations)::bigint[]
+)::uuid;
+
+-- name: ListSharedExpenseMemberOrder :many
+SELECT user_id FROM amuniva.space_memberships
+WHERE space_id = $1 AND status = 'ACTIVE' AND user_id = ANY(sqlc.arg(member_ids)::uuid[])
+ORDER BY joined_at, user_id;
+
+-- name: GetHouseholdSplitRule :one
+SELECT coalesce(array_agg(w.user_id ORDER BY member.joined_at, w.user_id)
+           FILTER (WHERE w.user_id IS NOT NULL AND member.status = 'ACTIVE'), '{}'::uuid[])::uuid[] AS member_ids,
+       coalesce(array_agg(w.basis_points ORDER BY member.joined_at, w.user_id)
+           FILTER (WHERE w.user_id IS NOT NULL AND member.status = 'ACTIVE'), '{}'::integer[])::integer[] AS basis_points,
+       coalesce(bool_and(member.status = 'ACTIVE'), true)::boolean AS members_active
+FROM amuniva.space_memberships AS actor
+LEFT JOIN amuniva.household_split_rule_weights AS w ON w.space_id = actor.space_id
+LEFT JOIN amuniva.space_memberships AS member ON member.space_id = w.space_id AND member.user_id = w.user_id
+WHERE actor.space_id = $1 AND actor.user_id = $2 AND actor.space_kind = 'HOUSEHOLD' AND actor.status = 'ACTIVE'
+GROUP BY actor.space_id;
+
+-- name: PutHouseholdSplitRule :exec
+SELECT amuniva.put_household_split_rule(
+    sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(split_method)::text,
+    sqlc.arg(member_ids)::uuid[], sqlc.arg(basis_points)::integer[]
+);
+
+-- name: ReadHouseholdSharedExpenses :one
+SELECT coalesce((
+    SELECT jsonb_agg(jsonb_build_object(
+        'id', expense.public_id,
+        'description', expense.description,
+        'expenseDate', to_char(expense.expense_date, 'YYYY-MM-DD'),
+        'totalMinor', expense.total_minor::text,
+        'payerId', expense.payer_user_id,
+        'payerName', payer.display_name,
+        'splitMethod', expense.split_method,
+        'status', expense.status,
+        'allocations', (
+            SELECT jsonb_agg(jsonb_build_object(
+                'userId', allocation.user_id,
+                'displayName', member.display_name,
+                'amountMinor', allocation.amount_minor::text,
+                'status', allocation.status
+            ) ORDER BY allocation.member_order)
+            FROM amuniva.shared_expense_allocations AS allocation
+            JOIN amuniva.users AS member ON member.id = allocation.user_id
+            WHERE allocation.expense_id = expense.id
+        )
+    ) ORDER BY expense.expense_date DESC, expense.id DESC)
+    FROM (
+        SELECT e.* FROM amuniva.shared_expenses AS e
+        WHERE e.space_id = actor.space_id
+          AND (sqlc.narg(expense_id)::uuid IS NULL OR e.public_id = sqlc.narg(expense_id)::uuid)
+          AND (sqlc.narg(before_id)::uuid IS NULL OR (e.expense_date, e.id) < (
+              SELECT cursor_expense.expense_date, cursor_expense.id
+              FROM amuniva.shared_expenses AS cursor_expense
+              WHERE cursor_expense.space_id = actor.space_id AND cursor_expense.public_id = sqlc.narg(before_id)::uuid
+          ))
+        ORDER BY e.expense_date DESC, e.id DESC
+        LIMIT 51
+    ) AS expense
+    JOIN amuniva.users AS payer ON payer.id = expense.payer_user_id
+), '[]'::jsonb)::jsonb AS expenses
+FROM amuniva.space_memberships AS actor
+WHERE actor.space_id = sqlc.arg(household_id)::uuid AND actor.user_id = sqlc.arg(actor_id)::uuid
+  AND actor.space_kind = 'HOUSEHOLD' AND actor.status = 'ACTIVE';
+
+-- name: ReadHouseholdContributions :one
+WITH actor AS (
+    SELECT space_id FROM amuniva.space_memberships
+    WHERE space_id = sqlc.arg(household_id)::uuid AND user_id = sqlc.arg(actor_id)::uuid
+      AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+), confirmed AS (
+    SELECT e.id FROM amuniva.shared_expenses AS e
+    JOIN actor ON actor.space_id = e.space_id
+    WHERE e.status IN ('CONFIRMED', 'DISPUTED')
+), activity AS (
+    SELECT p.payer_user_id AS user_id, p.amount_minor AS paid, 0::bigint AS allocated
+    FROM confirmed JOIN amuniva.shared_expense_payments AS p ON p.expense_id = confirmed.id
+    UNION ALL
+    SELECT a.user_id, 0::bigint AS paid, a.amount_minor AS allocated
+    FROM confirmed JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = confirmed.id
+), totals AS (
+    SELECT user_id, sum(paid) AS paid, sum(allocated) AS allocated
+    FROM activity GROUP BY user_id
+)
+SELECT coalesce((
+    SELECT jsonb_agg(jsonb_build_object(
+        'userId', member.user_id,
+        'displayName', u.display_name,
+        'paidMinor', coalesce(totals.paid, 0)::bigint::text,
+        'allocatedMinor', coalesce(totals.allocated, 0)::bigint::text,
+        'netMinor', (coalesce(totals.paid, 0) - coalesce(totals.allocated, 0))::bigint::text
+    ) ORDER BY member.joined_at, member.user_id)
+    FROM amuniva.space_memberships AS member
+    JOIN amuniva.users AS u ON u.id = member.user_id
+    LEFT JOIN totals ON totals.user_id = member.user_id
+    WHERE member.space_id = actor.space_id AND (member.status = 'ACTIVE' OR totals.user_id IS NOT NULL)
+), '[]'::jsonb)::jsonb AS contributions
+FROM actor;
+
+-- name: ReadSharedExpenseInbox :one
+WITH membership AS (
+    SELECT space_id FROM amuniva.space_memberships
+    WHERE user_id = sqlc.arg(actor_id)::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+), cursor_expense AS (
+    SELECT e.expense_date, e.id
+    FROM amuniva.shared_expenses AS e
+    JOIN membership ON membership.space_id = e.space_id
+    WHERE e.public_id = sqlc.narg(before_id)::uuid
+), tasks AS (
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor,
+           a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
+    FROM membership
+    JOIN amuniva.shared_expenses AS e ON e.space_id = membership.space_id
+    LEFT JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id AND a.user_id = sqlc.arg(actor_id)::uuid
+    WHERE e.payer_user_id = sqlc.arg(actor_id)::uuid AND e.status = 'PENDING_PAYER'
+    UNION ALL
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor,
+           a.amount_minor AS allocation_minor,
+           CASE a.status WHEN 'PENDING' THEN 'ALLOCATION_RESPONSE' ELSE 'ALLOCATION_VOID_CONFIRMATION' END AS action
+    FROM amuniva.shared_expense_allocations AS a
+    JOIN membership ON membership.space_id = a.space_id
+    JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
+    WHERE a.user_id = sqlc.arg(actor_id)::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
+      AND ((a.status = 'PENDING' AND e.status = 'CONFIRMED') OR (a.status = 'VOID_PENDING' AND e.status = 'VOIDING'))
+), pending AS (
+    SELECT tasks.* FROM tasks
+    WHERE (sqlc.narg(before_id)::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
+          SELECT expense_date, id FROM cursor_expense
+      ))
+    ORDER BY tasks.expense_date DESC, tasks.id DESC
+    LIMIT 51
+)
+SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'expenseId', public_id,
+    'householdId', space_id,
+    'description', description,
+    'expenseDate', to_char(expense_date, 'YYYY-MM-DD'),
+    'totalMinor', total_minor::text,
+    'allocationMinor', allocation_minor::text,
+    'action', action
+) ORDER BY expense_date DESC, id DESC), '[]'::jsonb)::jsonb AS items
+FROM pending
+HAVING sqlc.narg(before_id)::uuid IS NULL OR EXISTS (SELECT 1 FROM cursor_expense);
+
+-- name: ListPersonalSharedExpenseActivity :many
+SELECT movement_id::uuid, expense_id::uuid, household_id::uuid, description::text,
+       effective_date::date, kind::text, category_id::uuid, category_name::text,
+       expense_minor::bigint, funded_minor::bigint
+FROM amuniva.list_personal_shared_expense_activity(
+    sqlc.arg(space_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.narg(before_id)::uuid
+);

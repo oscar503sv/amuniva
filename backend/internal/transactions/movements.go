@@ -24,8 +24,9 @@ import (
 )
 
 var (
-	ErrAlreadyReversed = errors.New("transaction already reversed")
-	ErrNotReversible   = errors.New("transaction cannot be reversed")
+	ErrAlreadyReversed       = errors.New("transaction already reversed")
+	ErrSharedExpenseReversal = errors.New("shared expense must be reversed through its household")
+	ErrNotReversible         = errors.New("transaction cannot be reversed")
 )
 
 type ValidationError string
@@ -365,6 +366,15 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 	return s.write(ctx, space, key, "financial_transaction.reverse", audit.ActionFinancialTransactionReversed,
 		func(tx pgx.Tx, _, today string) (writeCommand, error) {
 			original, err := getMovement(ctx, tx, space, id)
+			if errors.Is(err, spaces.ErrSpaceNotFound) {
+				shared, lookupErr := repository.IsPersonalSharedExpenseEntry(ctx, tx, space, id)
+				if lookupErr != nil {
+					return writeCommand{}, lookupErr
+				}
+				if shared {
+					return writeCommand{}, ErrSharedExpenseReversal
+				}
+			}
 			if err != nil {
 				return writeCommand{}, err
 			}
@@ -391,7 +401,6 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 						return pgtype.UUID{}, err
 					}
 				}
-				// The future shared-expense guard belongs here, before posting.
 				if kind.hasCounterAccount() {
 					return reversePairedMovement(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
 				}

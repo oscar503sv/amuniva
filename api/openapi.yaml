@@ -766,6 +766,399 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/shared-expense-inbox:
+    get:
+      tags: [Espacios]
+      operationId: listMySharedExpenseInbox
+      summary: Consultar tareas pendientes de mis gastos compartidos
+      description: Devuelve acciones pendientes para el actor en hogares de los que es integrante activo.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - in: query
+          name: before
+          description: Cursor devuelto por la página anterior. Un cursor inválido o fuera del hogar activo devuelve 400 VALIDATION_FAILED en cursor.
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Bandeja personal.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedExpenseInbox'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expense-activity:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: listPersonalSharedExpenseActivity
+      summary: Consultar mi actividad contable de gastos compartidos
+      description: Lista asientos y reversiones originados por gastos compartidos en el espacio del titular, con su categoría propia.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - in: query
+          name: before
+          description: Cursor devuelto por la página anterior.
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Actividad propia de gastos compartidos.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonalSharedExpenseActivity'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: listSharedExpenses
+      summary: Listar gastos del hogar
+      description: Requiere membresía activa. Devuelve hasta 50 gastos en orden descendente por fecha y registro.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - in: query
+          name: before
+          description: Cursor devuelto por la página anterior.
+          schema:
+            $ref: '#/components/schemas/Uuid'
+      responses:
+        '200':
+          description: Proyección de gastos del hogar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdSharedExpensePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Espacios]
+      operationId: registerSharedExpense
+      summary: Registrar un gasto compartido
+      description: La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedExpenseRegistration'
+      responses:
+        '201':
+          description: Identificador del gasto compartido.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/contributions:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: listHouseholdSharedExpenseContributions
+      summary: Consultar aportaciones por integrante
+      description: Devuelve pagado, asignado y neto en centavos de USD sobre gastos financiados y vigentes.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Aportaciones derivadas del hogar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HouseholdSharedExpenseContribution'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/default-split:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: getHouseholdDefaultSplit
+      summary: Consultar la regla de reparto del hogar
+      description: Requiere una membresía activa. Devuelve EQUAL si no hay pesos vigentes para calcular PERCENT.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Regla de reparto del hogar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdDefaultSplitRule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Espacios]
+      operationId: putHouseholdDefaultSplit
+      summary: Cambiar la regla de reparto del hogar
+      description: Requiere ser ADMIN activo. Cambia el prellenado de gastos futuros.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdDefaultSplitRule'
+      responses:
+        '204':
+          description: Regla actualizada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    get:
+      tags: [Espacios]
+      operationId: getSharedExpense
+      summary: Consultar un gasto del hogar
+      description: Requiere membresía activa en el hogar del gasto.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Proyección de gastos del hogar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdSharedExpense'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/commands:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: commandSharedExpense
+      summary: Responder a un gasto compartido
+      description: El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedExpenseCommand'
+      responses:
+        '200':
+          description: Identificador del gasto compartido.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/members:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -2241,7 +2634,8 @@ paths:
         alta). Acepta cuerpo vacío o `{}`. Devuelve 201 con el movimiento de
         tipo `REVERSAL` y `Location` a su detalle. Un original ya revertido
         devuelve 409 `ALREADY_REVERSED`; una reversión u otro tipo no
-        reversible devuelve 409 `NOT_REVERSIBLE`. Si el original pagó un
+        reversible devuelve 409 `NOT_REVERSIBLE`. Un asiento propio de gasto
+        compartido devuelve 409 `SHARED_EXPENSE_REVERSAL_REQUIRED`. Si el original pagó un
         vencimiento personal, este vuelve a PENDING en la misma transacción.
       security:
         - sessionCookie: []
@@ -5264,6 +5658,242 @@ components:
         weekStart:
           $ref: '#/components/schemas/WeekStart'
         hideAmountsByDefault:
+          type: boolean
+    PersonalSharedExpenseActivity:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [movementId, expenseId, householdId, description, effectiveDate, kind, categoryId, categoryName, expenseMinor, fundedMinor]
+            properties:
+              movementId:
+                $ref: '#/components/schemas/Uuid'
+              expenseId:
+                $ref: '#/components/schemas/Uuid'
+              householdId:
+                $ref: '#/components/schemas/Uuid'
+              description:
+                type: string
+              effectiveDate:
+                type: string
+                format: date
+              kind:
+                type: string
+                enum: [EXPENSE, REVERSAL]
+              categoryId:
+                type: [string, 'null']
+                format: uuid
+              categoryName:
+                type: [string, 'null']
+              expenseMinor:
+                type: string
+                pattern: '^-?[0-9]+$'
+                description: Consumo personal en centavos de USD.
+              fundedMinor:
+                type: string
+                pattern: '^-?[0-9]+$'
+                description: Total financiado desde la fuente personal en centavos de USD.
+        nextCursor:
+          type: [string, 'null']
+          format: uuid
+    SharedExpenseInbox:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [expenseId, householdId, description, expenseDate, totalMinor, allocationMinor, action]
+            properties:
+              expenseId:
+                $ref: '#/components/schemas/Uuid'
+              householdId:
+                $ref: '#/components/schemas/Uuid'
+              description:
+                type: string
+              expenseDate:
+                type: string
+                format: date
+              totalMinor:
+                type: string
+                pattern: '^[0-9]+$'
+              allocationMinor:
+                type: [string, 'null']
+                pattern: '^[0-9]+$'
+              action:
+                type: string
+                enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION]
+        nextCursor:
+          type: [string, 'null']
+          format: uuid
+    HouseholdSharedExpenseContribution:
+      type: object
+      additionalProperties: false
+      required: [userId, displayName, paidMinor, allocatedMinor, netMinor]
+      properties:
+        userId:
+          $ref: '#/components/schemas/Uuid'
+        displayName:
+          type: [string, 'null']
+        paidMinor:
+          type: string
+          pattern: '^[0-9]+$'
+        allocatedMinor:
+          type: string
+          pattern: '^[0-9]+$'
+        netMinor:
+          type: string
+          pattern: '^-?[0-9]+$'
+          description: Pagado menos asignado.
+    HouseholdSharedExpensePage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/HouseholdSharedExpense'
+        nextCursor:
+          type: [string, 'null']
+          format: uuid
+    HouseholdSharedExpense:
+      type: object
+      additionalProperties: false
+      required: [id, description, expenseDate, totalMinor, payerId, payerName, splitMethod, status, allocations]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        description:
+          type: string
+        expenseDate:
+          type: string
+          format: date
+        totalMinor:
+          type: string
+          pattern: '^[0-9]+$'
+        payerId:
+          $ref: '#/components/schemas/Uuid'
+        payerName:
+          type: [string, 'null']
+        splitMethod:
+          type: string
+          enum: [EQUAL, PERCENT, AMOUNTS]
+        status:
+          type: string
+          enum: [PENDING_PAYER, CONFIRMED, DISPUTED, REJECTED, VOIDING, VOIDED]
+        allocations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [userId, displayName, amountMinor, status]
+            properties:
+              userId:
+                $ref: '#/components/schemas/Uuid'
+              displayName:
+                type: [string, 'null']
+              amountMinor:
+                type: string
+                pattern: '^[0-9]+$'
+              status:
+                type: string
+                enum: [PENDING, PAYER, ACCEPTED, REJECTED, CLOSED, VOID_PENDING, VOIDED]
+    HouseholdDefaultSplitRule:
+      type: object
+      additionalProperties: false
+      required: [splitMethod, weights]
+      properties:
+        splitMethod:
+          type: string
+          enum: [EQUAL, PERCENT]
+        weights:
+          type: array
+          maxItems: 6
+          description: Vacío para EQUAL. En PERCENT, los pesos suman 10 000 puntos básicos y corresponden a integrantes activos únicos.
+          items:
+            type: object
+            additionalProperties: false
+            required: [userId, basisPoints]
+            properties:
+              userId:
+                $ref: '#/components/schemas/Uuid'
+              basisPoints:
+                type: integer
+                minimum: 0
+                maximum: 10000
+    SharedExpenseRegistration:
+      type: object
+      additionalProperties: false
+      required: [payerId, description, expenseDate, totalMinor, splitMethod, members]
+      properties:
+        payerId:
+          $ref: '#/components/schemas/Uuid'
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        categoryId:
+          $ref: '#/components/schemas/Uuid'
+        externalPayment:
+          type: boolean
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+        expenseDate:
+          type: string
+          format: date
+          description: Fecha civil que se utiliza también para contabilizar las partes aceptadas.
+        totalMinor:
+          type: string
+          pattern: '^[0-9]+$'
+          description: Total positivo en centavos de USD.
+        splitMethod:
+          type: string
+          enum: [EQUAL, PERCENT, AMOUNTS]
+        members:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [userId]
+            properties:
+              userId:
+                $ref: '#/components/schemas/Uuid'
+              basisPoints:
+                type: integer
+                minimum: 0
+                maximum: 10000
+                description: Parámetro de reparto PERCENT. Los pesos de 0 % quedan fuera del sobrante de redondeo.
+              amountMinor:
+                type: string
+                pattern: '^[0-9]+$'
+                description: Centavos positivos de la parte para reparto AMOUNTS.
+    SharedExpenseCommand:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [CONFIRM_PAYER, REJECT_PAYER, ACCEPT, REJECT, VOID, CONFIRM_VOID]
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        categoryId:
+          $ref: '#/components/schemas/Uuid'
+        externalPayment:
           type: boolean
     HouseholdNameRequest:
       type: object

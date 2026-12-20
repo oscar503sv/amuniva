@@ -48,6 +48,7 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 		"identity.email_verification.requested": verify,
 		"identity.password_reset.requested":     reset,
 		"household.invitation.requested":        invitation,
+		"household.shared_expense.changed":      sharedExpenseChangeHandler{logger: logger},
 	}
 }
 

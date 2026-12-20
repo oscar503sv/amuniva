@@ -20,6 +20,14 @@ import (
 type Action string
 
 const (
+	ActionHouseholdDefaultSplitUpdated                      Action = "HOUSEHOLD_DEFAULT_SPLIT_UPDATED"
+	ActionSharedExpenseRegistered                           Action = "SHARED_EXPENSE_REGISTERED"
+	ActionSharedExpensePayerConfirmed                       Action = "SHARED_EXPENSE_PAYER_CONFIRMED"
+	ActionSharedExpensePayerRejected                        Action = "SHARED_EXPENSE_PAYER_REJECTED"
+	ActionSharedExpenseAllocationAccepted                   Action = "SHARED_EXPENSE_ALLOCATION_ACCEPTED"
+	ActionSharedExpenseAllocationRejected                   Action = "SHARED_EXPENSE_ALLOCATION_REJECTED"
+	ActionSharedExpenseVoidRequested                        Action = "SHARED_EXPENSE_VOID_REQUESTED"
+	ActionSharedExpenseAllocationVoidConfirmed              Action = "SHARED_EXPENSE_ALLOCATION_VOID_CONFIRMED"
 	ActionHouseholdCreated                                  Action = "HOUSEHOLD_CREATED"
 	ActionHouseholdRenamed                                  Action = "HOUSEHOLD_RENAMED"
 	ActionHouseholdMemberRoleChanged                        Action = "HOUSEHOLD_MEMBER_ROLE_CHANGED"
@@ -74,6 +82,7 @@ const (
 type ResourceType string
 
 const (
+	ResourceSharedExpense        ResourceType = "SHARED_EXPENSE"
 	ResourceHousehold            ResourceType = "HOUSEHOLD"
 	ResourceHouseholdMember      ResourceType = "HOUSEHOLD_MEMBER"
 	ResourceHouseholdInvitation  ResourceType = "HOUSEHOLD_INVITATION"
@@ -110,6 +119,9 @@ type Querier interface {
 
 func (e Event) validate() error {
 	switch e.Action {
+	case ActionHouseholdDefaultSplitUpdated, ActionSharedExpenseRegistered, ActionSharedExpensePayerConfirmed,
+		ActionSharedExpensePayerRejected, ActionSharedExpenseAllocationAccepted, ActionSharedExpenseAllocationRejected,
+		ActionSharedExpenseVoidRequested, ActionSharedExpenseAllocationVoidConfirmed:
 	case ActionHouseholdCreated, ActionHouseholdRenamed, ActionHouseholdMemberRoleChanged, ActionHouseholdMemberRemoved,
 		ActionHouseholdInvitationCreated, ActionHouseholdInvitationResent, ActionHouseholdInvitationRevoked,
 		ActionHouseholdInvitationAccepted, ActionHouseholdInvitationDeclined:
@@ -131,7 +143,7 @@ func (e Event) validate() error {
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}
 	switch e.ResourceType {
-	case ResourceHousehold, ResourceHouseholdMember, ResourceHouseholdInvitation, ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
+	case ResourceSharedExpense, ResourceHousehold, ResourceHouseholdMember, ResourceHouseholdInvitation, ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
 	default:
 		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
 	}

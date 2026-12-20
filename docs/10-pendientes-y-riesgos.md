@@ -134,3 +134,11 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 - El resumen consulta los movimientos del mes en cada lectura. Si los espacios con mucho historial elevan el coste, evaluar el plan con datos representativos antes de materializar resultados. Recategorizar o revertir cambia el resumen de forma inmediata, incluso para meses anteriores.
 - Una suma que supera el rango de `int64` devuelve un error interno en lugar de truncar el importe. El gasto neto es no negativo y el disponible puede quedar bajo cero.
 - La migración 00019 impide deshacer el esquema con datos o auditoría presupuestaria. Si fuese necesario revertir la aplicación, conservar el esquema y aplicar una corrección hacia adelante.
+
+## Política y confirmaciones pendientes en hogares
+
+EP-09 resolverá la política `NO_REIMBURSEMENT`. EP-08 registra exclusivamente `REIMBURSE`.
+
+### Confirmaciones de anulación pendientes tras un retiro
+
+Una parte pendiente queda bloqueada mientras su integrante esté inactivo. El retiro del pagador puede dejar un gasto en `PENDING_PAYER`. El retiro de quien debe confirmar una anulación puede dejarlo en `VOIDING`. Antes de cerrar EP-09 debe definirse el cierre administrativo auditado por ADMIN para ambos estados. Cualquier reversión en un libro personal requiere autorización de su titular y conserva la trazabilidad de los asientos.

@@ -18,6 +18,7 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | POST | `/auth/email-verification/confirm` | Verificar la dirección de correo |
 | POST | `/auth/password-reset/request` | Solicitar un enlace de recuperación |
 | POST | `/auth/password-reset/confirm` | Cambiar la contraseña con un enlace de recuperación |
+| GET | `/me/shared-expense-inbox` | Consultar tareas propias de gastos compartidos |
 | GET | `/me/profile` | Consultar el perfil propio |
 | PATCH | `/me/profile` | Editar las preferencias propias |
 | GET | `/spaces` | Listar espacios con membresía activa |
@@ -32,6 +33,12 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | PATCH | `/spaces/{spaceId}/transactions/{transactionId}` | Editar metadatos de un movimiento |
 | POST | `/spaces/{spaceId}/transactions/{transactionId}/reversal` | Revertir un movimiento |
 | GET,POST | `/spaces/{spaceId}/accounts/{accountId}/installment-purchases` | Listar compras a cuotas / registrar compra a cuotas |
+| GET | `/spaces/{spaceId}/shared-expenses/contributions` | Consultar aportaciones por integrante |
+| GET,PUT | `/spaces/{spaceId}/shared-expenses/default-split` | Consultar y editar la regla de reparto |
+| GET | `/spaces/{spaceId}/shared-expense-activity` | Consultar actividad contable propia de gastos compartidos |
+| GET,POST | `/spaces/{spaceId}/shared-expenses` | Listar y registrar gastos compartidos |
+| GET | `/spaces/{spaceId}/shared-expenses/{expenseId}` | Detalle de gasto compartido |
+| POST | `/spaces/{spaceId}/shared-expenses/{expenseId}/commands` | Confirmar, responder o anular |
 | GET | `/health/live` | Sonda de vida (fuera de `/api/v1`) |
 | GET | `/health/ready` | Sonda de disponibilidad (fuera de `/api/v1`) |
 | GET | `/api/v1/ping` | Ping operativo |
@@ -47,11 +54,25 @@ No existen todavía en el backend ni en `api/openapi.yaml`; se listan solo como 
 | POST | `/spaces/{spaceId}/transactions/transfer` | Transferencia |
 | POST | `/spaces/{spaceId}/transactions/card-payment` | Pago TC |
 | GET | `/spaces/{spaceId}/dashboard` | Resumen seguro |
-| POST | `/households/{householdId}/shared-expenses` | Gasto compartido |
-| GET | `/households/{householdId}/shared-expenses` | Listado compartido |
 | POST | `/households/{householdId}/settlements` | Acuerdo de reembolso |
 
 El alta actual de ingresos, gastos, transferencias y pagos de tarjeta es un único `POST /api/v1/spaces/{spaceId}/transactions` con el campo `type`.
+
+### Gastos compartidos
+
+El listado admite `before` con el `nextCursor` de la página anterior y devuelve hasta 50 gastos en orden descendente por fecha y registro. El detalle se acota al hogar de la ruta. Ambas respuestas se limitan a la descripción, fecha, total, método, estado, nombres visibles y asignaciones.
+
+`expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva. Un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
+
+El efectivo insuficiente devuelve `422 INSUFFICIENT_CASH`. Si la cuenta de fondeo está archivada, anular devuelve `409 FUNDING_ACCOUNT_ARCHIVED`. El pagador puede reactivarla y volver a solicitar la anulación.
+
+La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. La bandeja personal lista confirmaciones del pagador, respuestas a partes y confirmaciones de anulación pendientes para el actor con membresía activa. Admite el cursor `before` y devuelve hasta 50 tareas por página. Un cursor inválido o ajeno devuelve `400 VALIDATION_FAILED` en el campo `cursor`.
+
+El espacio personal ofrece una vista paginada de los asientos propios originados por gastos compartidos. Expone la categoría personal, el consumo y la financiación como campos separados. Una reversión invierte el signo de los importes y conserva la categoría del original. Las vistas del hogar quedan sin acceso a esos vínculos. La reversión ordinaria de un asiento compartido propio devuelve `409 SHARED_EXPENSE_REVERSAL_REQUIRED` y se resuelve por el comando de anulación del hogar.
+
+Las aportaciones suman por integrante los gastos `CONFIRMED` y `DISPUTED` financiados. `paidMinor` suma los pagos confirmados, `allocatedMinor` suma el reparto y `netMinor` resta el segundo del primero. Se incluyen integrantes activos sin actividad e integrantes retirados con aportaciones históricas vigentes. Los gastos pendientes de confirmación, rechazados o con anulación iniciada quedan fuera del cálculo.
+
+La regla por defecto se consulta con membresía activa y solo un ADMIN puede reemplazarla. Comienza en `EQUAL` con pesos vacíos. `PERCENT` guarda pesos en puntos básicos que suman 10 000. Cuando un integrante incluido deja de estar activo, la consulta devuelve `EQUAL` mientras esa regla no sea aplicable. Editar la regla no modifica los gastos históricos.
 
 ## Registro e inicio de sesión
 

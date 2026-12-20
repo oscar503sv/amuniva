@@ -19,6 +19,10 @@ Rutas registradas según el contrato OpenAPI. Las rutas de la tabla son relativa
 | Ambos | `GET` del espacio |
 | HOUSEHOLD | `PATCH` del espacio (ADMIN) |
 | HOUSEHOLD | `GET /members` |
+| PERSONAL | `GET /shared-expense-activity` |
+| HOUSEHOLD | `GET/PUT /shared-expenses/default-split` |
+| HOUSEHOLD | `GET /shared-expenses/contributions` |
+| HOUSEHOLD | `GET/POST /shared-expenses`, `GET /shared-expenses/{expenseId}`, `POST /shared-expenses/{expenseId}/commands` |
 | HOUSEHOLD | `PATCH/DELETE /members/{memberId}` |
 | PERSONAL | `GET /categories` |
 | PERSONAL | `GET/POST /accounts` |
@@ -61,6 +65,8 @@ Rutas registradas según el contrato OpenAPI. Las rutas de la tabla son relativa
 | HOUSEHOLD | `GET/POST /invitations` |
 | HOUSEHOLD | `DELETE /invitations/{invitationId}` |
 | HOUSEHOLD | `POST /invitations/{invitationId}/resend` |
+
+`GET /api/v1/me/shared-expense-inbox` tiene cobertura separada para validar que cada tarea se limite al titular y que un retiro bloquee su lectura.
 
 Las operaciones personales requieren al titular activo. En el hogar, los integrantes activos pueden leer el detalle y listar integrantes. Renombrar, cambiar roles, retirar integrantes y gestionar invitaciones (incluido su listado) requieren ADMIN. El resumen personal usa las lecturas de la tabla. Dashboard y exportaciones carecen de rutas registradas en este contrato.
 
@@ -110,6 +116,8 @@ Las consultas usan los mismos estados en ES y EN. La red, los 5xx y los conflict
 | FIN-014 | Operaciones concurrentes | Invariantes contables se sostienen |
 | FIN-015 | Rebuild snapshot | Mismo saldo que ledger |
 | FIN-016 | Corrección tras liquidación | Flujo controlado; no UPDATE silencioso |
+
+Para EP-08, FIN-011 cubre la suma de asignaciones y financiación y FIN-016 cubre la anulación previa a la liquidación con confirmación por titular. El reembolso de FIN-012 y los casos de ajuste tras liquidación de FIN-016 corresponden a EP-09. Las pruebas de EP-08 fuerzan el orden de los comandos en dos sesiones PostgreSQL y verifican aceptación duplicada, aceptación contra anulación, confirmación del pagador contra anulación, retiro y provisión única de las cuentas del hogar. La financiación con tarjeta acredita el pasivo y deja el consumo propio separado del importe adelantado.
 | FIN-017 | Cross-space posting | FK/servicio rechaza |
 | FIN-018 | Cross-currency posting | FK/servicio rechaza |
 | FIN-019 | Insert posterior al posteo | Rechazado |
@@ -196,3 +204,5 @@ Informe completo con evidencia en [`12-auditoria-esquema-nucleo.md`](12-auditori
 - [x] Hallazgos registrados con severidad y recomendación (ninguno crítico/alto); problemas abiertos y limitaciones (datos sintéticos, no QA de producción) explícitos en el informe.
 
 Herramientas nuevas reutilizables: `infrastructure/scripts/db-synthetic.{sh,sql}` y `infrastructure/scripts/db-explain.{sh,sql}` con guardas que rechazan cualquier URL que no sea `postgres_test`.
+
+Los GET de gastos compartidos, su detalle, aportaciones, bandeja y actividad siguen el mismo patrón de los GET de movimientos, metas y cuentas. El limitador por usuario de esas rutas se aplica a mutaciones.
