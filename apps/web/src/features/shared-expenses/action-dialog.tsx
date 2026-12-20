@@ -7,7 +7,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
 import { useHouseholdMembers } from "../../lib/queries/household-members";
-import { usePersonalSpace } from "../../lib/queries/spaces";
+import { useHouseholdSpace, usePersonalSpace } from "../../lib/queries/spaces";
 import { useSharedExpense } from "../../lib/queries/shared-expenses";
 import type { SharedExpenseCommand } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
@@ -63,8 +63,10 @@ export function ExpenseActionDialog({
   const { moneyText } = useMoneyFormat();
   const client = useQueryClient();
   const retry = useRetryWait();
-  const expense = useSharedExpense(spaceId, expenseId);
-  const members = useHouseholdMembers(spaceId);
+  const household = useHouseholdSpace();
+  const authorized = household.isSuccess && household.data?.id === spaceId;
+  const expense = useSharedExpense(authorized ? spaceId : undefined, expenseId);
+  const members = useHouseholdMembers(authorized ? spaceId : undefined);
   const personal = usePersonalSpace();
   const [accountId, setAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -176,6 +178,7 @@ export function ExpenseActionDialog({
       : undefined;
   const busy = mutation.isPending;
 
+  if (!authorized) return null;
   return (
     <FinanceDialog
       ref={dialogRef}

@@ -1,5 +1,5 @@
 import {
-  listenForRevocation,
+  watchHouseholdAccess,
   publishRevocation,
   revokeHousehold,
 } from "./lib/household-revocation";
@@ -613,23 +613,25 @@ function ProfilePage() {
     if (accountMenu.current) accountMenu.current.open = false;
   }, [pathname]);
   useEffect(() => {
-    return listenForRevocation(({ spaceId }) => {
-      if (spaceId === null) {
+    return watchHouseholdAccess(
+      queryClient,
+      (spaceId) => {
+        void (async () => {
+          await revokeHousehold(queryClient, spaceId);
+          const path = router.state.location.pathname;
+          if (path === "/app/household" || path.startsWith("/app/household/")) {
+            await navigate({ to: "/app", replace: true });
+          }
+        })();
+      },
+      () => {
         void (async () => {
           await navigate({ to: "/login", replace: true });
           await clearSessionCache(queryClient);
           router.clearCache();
         })();
-        return;
-      }
-      void (async () => {
-        await revokeHousehold(queryClient, spaceId);
-        const path = router.state.location.pathname;
-        if (path === "/app/household" || path.startsWith("/app/household/")) {
-          await navigate({ to: "/app", replace: true });
-        }
-      })();
-    });
+      },
+    );
   }, [navigate, queryClient, router]);
 
   useEffect(() => {

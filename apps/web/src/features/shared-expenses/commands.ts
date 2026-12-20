@@ -2,8 +2,9 @@ import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { personalBalancesKey, settlementKey } from "../settlements/queries";
-import { errorMessage } from "../../lib/errors";
+import { errorMessage, missingResource } from "../../lib/errors";
 import type { Message } from "../../lib/messages";
+import { spacesKey } from "../../lib/queries/spaces";
 import { forgetPending, pendingKey } from "../../lib/pending-attempts";
 import {
   defaultSplitPath,
@@ -180,6 +181,8 @@ export function useIdempotentExpenseWrite(
       return result;
     } catch (error) {
       if (idempotencyReused(error)) forgetPending(client, scope, target, key);
+      if (missingResource(error))
+        void client.invalidateQueries({ queryKey: spacesKey });
       throw error;
     }
   };

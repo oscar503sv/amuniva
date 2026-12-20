@@ -27,7 +27,7 @@ import type { Command, Payment, Registration } from "./queries";
 
 export type PaymentAction =
   | { kind: "REGISTER"; maximum: bigint }
-  | { kind: Command["action"]; payment: Payment };
+  | { kind: Command["action"]; payment?: Payment };
 
 export const paymentLabels = {
   REGISTER: "reimbursementPay",
@@ -69,6 +69,7 @@ export function settlementError(error: unknown): Message {
 
 export function PaymentDialog({
   action,
+  available,
   counterpartyId,
   counterpartyName,
   householdId,
@@ -79,6 +80,7 @@ export function PaymentDialog({
   onDone,
 }: {
   action: PaymentAction;
+  available: boolean;
   counterpartyId: string;
   counterpartyName: string;
   householdId: string;
@@ -121,10 +123,9 @@ export function PaymentDialog({
         (key) => writePayment(householdId, personal, key, request),
       ),
     onError: (error) => {
-      if (
-        error instanceof ApiError &&
-        (error.status === 409 || error.status === 422)
-      )
+      if (!(error instanceof ApiError)) return;
+      const missing = error.status === 403 || error.status === 404;
+      if (missing || error.status === 409 || error.status === 422)
         void invalidateSharedExpenses(client, householdId);
     },
     onSuccess: async () => {
@@ -144,12 +145,12 @@ export function PaymentDialog({
     register &&
     (fields.includes("totalMinor") || fields.includes("amountMinor")
       ? t.sharedErrAmount
-      : errorCode === "SHARED_EXPENSE_STATE_CONFLICT"
-        ? t.reimbursementConflict
-        : submitted && !parsed.ok
-          ? t.sharedErrAmount
-          : submitted && parsed.ok && parsed.minor > maximum
-            ? t.reimbursementLimit
+      : submitted && !parsed.ok
+        ? t.sharedErrAmount
+        : submitted && parsed.ok && parsed.minor > maximum
+          ? t.reimbursementLimit
+          : errorCode === "SHARED_EXPENSE_STATE_CONFLICT"
+            ? t.reimbursementConflict
             : undefined);
   const accountError =
     needsAccount &&
@@ -174,7 +175,7 @@ export function PaymentDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mutation.isPending) return;
+    if (mutation.isPending || !available) return;
     setSubmitted(true);
     mutation.reset();
     if (
@@ -192,7 +193,7 @@ export function PaymentDialog({
           effectiveDate: date,
         },
       });
-    } else {
+    } else if (action.payment) {
       mutation.mutate({
         id: action.payment.id,
         body: {
@@ -214,7 +215,7 @@ export function PaymentDialog({
       privateMovement={needsAccount}
     >
       <form className="shared-fieldset" onSubmit={submit} noValidate>
-        {action.kind !== "REGISTER" && (
+        {action.kind !== "REGISTER" && action.payment && (
           <dl className="shared-facts">
             <div>
               <dt>{t.settlementAmount}</dt>
@@ -286,18 +287,20 @@ export function PaymentDialog({
                   mutation.reset();
                 }}
                 aria-invalid={Boolean(amountError)}
-                aria-describedby={`${id}-amount-hint`}
+                aria-describedby={`${id}-amount-hint ${id}-amount-error`}
               />
               <span
-                id={`${id}-amount-hint`}
+                id={`${id}-amount-error`}
                 aria-live="polite"
-                className={amountError ? "ui-field__error" : "ui-field__hint"}
+                className="ui-field__error"
               >
-                {amountError ||
-                  t.reimbursementMaximum.replace(
-                    "{amount}",
-                    moneyText(maximum.toString(), locale),
-                  )}
+                {amountError}
+              </span>
+              <span id={`${id}-amount-hint`} className="ui-field__hint">
+                {t.reimbursementMaximum.replace(
+                  "{amount}",
+                  moneyText(maximum.toString(), locale),
+                )}
               </span>
             </div>
             <div className="ui-field">
@@ -360,7 +363,11 @@ export function PaymentDialog({
             </span>
           </div>
         )}
-        {mutation.error &&
+        {!available && !mutation.isSuccess && !mutation.isPending && (
+          <Alert tone="error">{t.reimbursementActionUnavailable}</Alert>
+        )}
+        {available &&
+          mutation.error &&
           !amountError &&
           !accountError &&
           !dateError &&
@@ -371,7 +378,7 @@ export function PaymentDialog({
           <Button
             type="submit"
             busy={mutation.isPending}
-            disabled={needsAccount && !eligible.length}
+            disabled={!available || (needsAccount && !eligible.length)}
           >
             {t[paymentLabels[action.kind]]}
           </Button>

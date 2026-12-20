@@ -56,8 +56,23 @@ function PairList({
 }) {
   const { t, locale } = useI18n();
   const { moneyText } = useMoneyFormat();
-  const [dialog, setDialog] = useState<{ pair: Pair; action: PaymentAction }>();
-  const heading = useAnchorHeading(personal ? "former-balances" : undefined);
+  const [dialog, setDialog] = useState<{
+    householdId: string;
+    counterpartyId: string;
+    action: { kind: "REGISTER" } | { kind: RowAction; paymentId: string };
+  }>();
+  const currentPair = pairs.find(
+    ({ householdId, id }) =>
+      householdId === dialog?.householdId && id === dialog.counterpartyId,
+  );
+  const paymentId =
+    dialog?.action.kind !== "REGISTER" ? dialog?.action.paymentId : undefined;
+  const currentPayment = currentPair?.payments.find(
+    ({ id }) => id === paymentId,
+  );
+  const heading = useAnchorHeading(
+    personal && pairs.length ? "former-balances" : undefined,
+  );
   const restoreFocus = useRef(false);
   useEffect(() => {
     if (dialog || !restoreFocus.current) return;
@@ -66,87 +81,118 @@ function PairList({
   }, [dialog, heading]);
 
   return (
-    <div className="shared-section">
-      <h2 ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
-      {pairs.length === 0 ? (
-        <EmptyState icon="check" title={t.balanceEmpty} />
-      ) : (
-        <ul className="shared-list">
-          {pairs.map((pair) => {
-            const net = BigInt(pair.position?.netMinor ?? "0");
-            const amount = moneyText(
-              (net < 0n ? -net : net).toString(),
-              locale,
-            );
-            const open = pair.payments.filter(activePayment);
-            const canRegister =
-              pair.position?.canRegisterReimbursement ?? false;
-            const limitReached =
-              !canRegister &&
-              net < 0n &&
-              (pair.position?.openReimbursementCount ?? 0) >= 10;
-            const limitId = `payment-limit-${pair.householdId}-${pair.id}`;
-            const maximum = BigInt(pair.position?.maxPayableMinor ?? "0");
-            return (
-              <li key={`${pair.householdId}/${pair.id}`}>
-                <Card className="shared-card">
-                  <header className="shared-card__header">
-                    <h3>{pair.name}</h3>
-                  </header>
-                  <p>
-                    {net === 0n
-                      ? t.balanceEven
-                      : (net < 0n ? t.balanceOwe : t.balanceDue)
-                          .replace("{amount}", amount)
-                          .replace("{name}", () => pair.name)}
-                  </p>
-                  {open.map((payment) => (
-                    <PaymentRow
-                      key={payment.id}
-                      payment={payment}
-                      selfId={selfId}
-                      name={pair.name}
-                      onAction={(kind) =>
-                        setDialog({ pair, action: { kind, payment } })
-                      }
-                    />
-                  ))}
-                  <PaymentHistory payments={pair.payments} />
-                  {(canRegister || limitReached) && (
-                    <div className="shared-actions">
-                      <Button
-                        disabled={!canRegister}
-                        aria-describedby={limitReached ? limitId : undefined}
-                        onClick={() =>
-                          setDialog({
-                            pair,
-                            action: { kind: "REGISTER", maximum },
-                          })
-                        }
-                      >
-                        {t.reimbursementPay}
-                      </Button>
-                    </div>
-                  )}
-                  {limitReached && (
-                    <p className="shared-hint" id={limitId}>
-                      {t.reimbursementOpenLimit}
-                    </p>
-                  )}
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
+    <>
+      {(!personal || pairs.length > 0) && (
+        <section
+          className={
+            personal ? "shared-section former-balances" : "shared-section"
+          }
+          id={personal ? "former-balances" : undefined}
+        >
+          <h2 ref={heading} tabIndex={-1}>
+            {title}
+          </h2>
+          {pairs.length === 0 ? (
+            <EmptyState icon="check" title={t.balanceEmpty} />
+          ) : (
+            <ul className="shared-list">
+              {pairs.map((pair) => {
+                const net = BigInt(pair.position?.netMinor ?? "0");
+                const amount = moneyText(
+                  (net < 0n ? -net : net).toString(),
+                  locale,
+                );
+                const open = pair.payments.filter(activePayment);
+                const canRegister =
+                  pair.position?.canRegisterReimbursement ?? false;
+                const limitReached =
+                  !canRegister &&
+                  net < 0n &&
+                  (pair.position?.openReimbursementCount ?? 0) >= 10;
+                const limitId = `payment-limit-${pair.householdId}-${pair.id}`;
+                return (
+                  <li key={`${pair.householdId}/${pair.id}`}>
+                    <Card className="shared-card">
+                      <header className="shared-card__header">
+                        <h3>{pair.name}</h3>
+                      </header>
+                      <p>
+                        {net === 0n
+                          ? t.balanceEven
+                          : (net < 0n ? t.balanceOwe : t.balanceDue)
+                              .replace("{amount}", amount)
+                              .replace("{name}", () => pair.name)}
+                      </p>
+                      {open.map((payment) => (
+                        <PaymentRow
+                          key={payment.id}
+                          payment={payment}
+                          selfId={selfId}
+                          name={pair.name}
+                          onAction={(kind) =>
+                            setDialog({
+                              householdId: pair.householdId,
+                              counterpartyId: pair.id,
+                              action: { kind, paymentId: payment.id },
+                            })
+                          }
+                        />
+                      ))}
+                      <PaymentHistory payments={pair.payments} />
+                      {(canRegister || limitReached) && (
+                        <div className="shared-actions">
+                          <Button
+                            disabled={!canRegister}
+                            aria-describedby={
+                              limitReached ? limitId : undefined
+                            }
+                            onClick={() =>
+                              setDialog({
+                                householdId: pair.householdId,
+                                counterpartyId: pair.id,
+                                action: { kind: "REGISTER" },
+                              })
+                            }
+                          >
+                            {t.reimbursementPay}
+                          </Button>
+                        </div>
+                      )}
+                      {limitReached && (
+                        <p className="shared-hint" id={limitId}>
+                          {t.reimbursementOpenLimit}
+                        </p>
+                      )}
+                    </Card>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       )}
       {dialog && (
         <PaymentDialog
-          action={dialog.action}
-          householdId={dialog.pair.householdId}
-          counterpartyId={dialog.pair.id}
-          counterpartyName={dialog.pair.name}
+          action={
+            dialog.action.kind === "REGISTER"
+              ? {
+                  kind: "REGISTER",
+                  maximum: BigInt(
+                    currentPair?.position?.maxPayableMinor ?? "0",
+                  ),
+                }
+              : { kind: dialog.action.kind, payment: currentPayment }
+          }
+          available={
+            dialog.action.kind === "REGISTER"
+              ? (currentPair?.position?.canRegisterReimbursement ?? false)
+              : paymentActions(currentPayment, selfId).includes(
+                  dialog.action.kind,
+                )
+          }
+          householdId={dialog.householdId}
+          counterpartyId={dialog.counterpartyId}
+          counterpartyName={currentPair?.name ?? t.balanceOther}
           selfId={selfId}
           timeZone={timeZone}
           personal={personal}
@@ -156,7 +202,7 @@ function PairList({
           onClose={() => setDialog(undefined)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -217,6 +263,20 @@ function PaymentReadLimit({ payments }: { payments: Payment[] }) {
 
 type RowAction = Exclude<PaymentAction["kind"], "REGISTER">;
 
+function paymentActions(
+  payment: Payment | undefined,
+  selfId: string,
+): RowAction[] {
+  if (!payment || !activePayment(payment)) return [];
+  if (payment.debtorId === selfId) return ["CANCEL"];
+  if (
+    payment.creditorId === selfId &&
+    payment.status === "PENDING_CONFIRMATION"
+  )
+    return ["CONFIRM", "DISPUTE"];
+  return [];
+}
+
 function PaymentRow({
   payment,
   selfId,
@@ -231,13 +291,7 @@ function PaymentRow({
   inbox?: boolean;
 }) {
   const { t } = useI18n();
-  const received =
-    payment.creditorId === selfId && payment.status === "PENDING_CONFIRMATION";
-  const actions: RowAction[] = received
-    ? ["CONFIRM", "DISPUTE"]
-    : payment.debtorId === selfId
-      ? ["CANCEL"]
-      : [];
+  const actions = paymentActions(payment, selfId);
   return (
     <div className="shared-section">
       <PaymentStatus payment={payment} name={inbox ? name : undefined} />
@@ -391,15 +445,17 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
         );
     }
   }
-  if (balances.isSuccess && ready && (!hasRows || (selfId && pairs.size === 0)))
-    return null;
   return (
-    <section className="shared-section former-balances" id="former-balances">
-      <QueryState query={balances} />
-      <QueryState query={household} />
-      {needsMembers && <QueryState query={members} />}
-      {hasRows && <QueryState query={identity} />}
-      {balances.isSuccess && ready && selfId && pairs.size > 0 && (
+    <>
+      {(!balances.isSuccess || !ready || (hasRows && !selfId)) && (
+        <div className="shared-section former-balances">
+          <QueryState query={balances} />
+          <QueryState query={household} />
+          {needsMembers && <QueryState query={members} />}
+          {hasRows && <QueryState query={identity} />}
+        </div>
+      )}
+      {balances.isSuccess && ready && selfId && (
         <PairList
           pairs={[...pairs.values()]}
           selfId={selfId}
@@ -409,7 +465,7 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
         />
       )}
       {ready && pairs.size > 0 && <PaymentReadLimit payments={payments} />}
-    </section>
+    </>
   );
 }
 
@@ -419,8 +475,14 @@ export function ReceivedPayments({ timeZone }: { timeZone: string }) {
   const identity = useSettlementIdentity();
   const [dialog, setDialog] = useState<{
     kind: RowAction;
-    payment: NonNullable<typeof balances.data>["reimbursements"][number];
+    householdId: string;
+    counterpartyId: string;
+    paymentId: string;
   }>();
+  const currentPayment = balances.data?.reimbursements.find(
+    ({ id, householdId }) =>
+      id === dialog?.paymentId && householdId === dialog.householdId,
+  );
   const heading = useRef<HTMLHeadingElement>(null);
   const resolved = useRef(false);
   useEffect(() => {
@@ -452,7 +514,14 @@ export function ReceivedPayments({ timeZone }: { timeZone: string }) {
                   selfId={selfId}
                   inbox
                   name={payment.displayName ?? t.balanceOther}
-                  onAction={(kind) => setDialog({ kind, payment })}
+                  onAction={(kind) =>
+                    setDialog({
+                      kind,
+                      householdId: payment.householdId,
+                      counterpartyId: payment.debtorId,
+                      paymentId: payment.id,
+                    })
+                  }
                 />
               </Card>
             </li>
@@ -462,13 +531,16 @@ export function ReceivedPayments({ timeZone }: { timeZone: string }) {
       <PaymentReadLimit payments={balances.data?.reimbursements ?? []} />
       {selfId && dialog && (
         <PaymentDialog
-          action={dialog}
+          action={{ kind: dialog.kind, payment: currentPayment }}
+          available={paymentActions(currentPayment, selfId).includes(
+            dialog.kind,
+          )}
           selfId={selfId}
           timeZone={timeZone}
           personal
-          householdId={dialog.payment.householdId}
-          counterpartyId={dialog.payment.debtorId}
-          counterpartyName={dialog.payment.displayName ?? t.balanceOther}
+          householdId={dialog.householdId}
+          counterpartyId={dialog.counterpartyId}
+          counterpartyName={currentPayment?.displayName ?? t.balanceOther}
           onDone={() => {
             resolved.current = true;
           }}

@@ -97,6 +97,8 @@ type Options = {
   onClient?: (client: QueryClient) => void;
   role?: "ADMIN" | "MEMBER";
   former?: boolean;
+  isDeparted?: () => boolean;
+  isSignedOut?: () => boolean;
   departedCounterparty?: boolean;
   secondAdmin?: boolean;
   balances?: ApiSchemas["HouseholdPairBalance"][];
@@ -142,6 +144,7 @@ function show(options: Options) {
       reads.push(pathname);
       switch (pathname) {
         case "/api/v1/auth/session":
+          if (options.isSignedOut?.()) return failure(401, "UNAUTHENTICATED");
           return Response.json({
             userId: alex,
             expiresAt: "2027-01-01T00:00:00Z",
@@ -181,7 +184,7 @@ function show(options: Options) {
               currencyCode: "USD",
               name: "Personal",
             },
-            ...(!departed
+            ...(!(departed || options.isDeparted?.())
               ? [
                   {
                     id: householdId,
@@ -2409,11 +2412,15 @@ describe("household settlement", () => {
       const slot = `amuniva:shared-expense-attempt:${alex}/${householdId}:register`;
       sessionStorage.setItem(slot, "test");
       const inbox = [sharedTask()];
+      let expelled = false;
+      let signedOut = false;
       let client: QueryClient | undefined;
       try {
         show({
           path: "/app/inbox",
           inbox,
+          isDeparted: () => expelled,
+          isSignedOut: () => signedOut,
           onClient: (queryClient) => {
             client = queryClient;
             client.setQueryData(
@@ -2430,6 +2437,7 @@ describe("household settlement", () => {
         );
         await screen.findByRole("dialog", { name: "Accept my share" });
         inbox.length = 0;
+        expelled = true;
         if (transport === "broadcast") {
           publishRevocation(householdId);
           expect(messages).toEqual([{ spaceId: householdId }]);
@@ -2457,12 +2465,15 @@ describe("household settlement", () => {
             screen.queryByText("Private household groceries"),
           ).not.toBeInTheDocument(),
         );
-        expect(
-          client?.getQueryData(
-            sharedExpenseKeys.detail(householdId, expenseId),
-          ),
-        ).toBeUndefined();
+        await waitFor(() =>
+          expect(
+            client?.getQueryData(
+              sharedExpenseKeys.detail(householdId, expenseId),
+            ),
+          ).toBeUndefined(),
+        );
         expect(sessionStorage.getItem(slot)).toBeNull();
+        signedOut = true;
         fireEvent(
           window,
           new StorageEvent("storage", {
@@ -2478,6 +2489,194 @@ describe("household settlement", () => {
       }
     },
   );
+
+  function remoteSignal(spaceId: string | null) {
+    fireEvent(
+      window,
+      new StorageEvent("storage", {
+        key: "amuniva:revocation",
+        newValue: JSON.stringify({ spaceId }),
+      }),
+    );
+  }
+
+  it("ignores unverified logout and foreign household messages", async () => {
+    const slot = `amuniva:shared-expense-attempt:${alex}/${householdId}:register`;
+    sessionStorage.setItem(slot, "preserve");
+    try {
+      show({ path: "/app/household/balances", balances: owed });
+      await screen.findByText("You owe Sam $10.00");
+      const spacesReads = reads.filter(
+        (path) => path === "/api/v1/spaces",
+      ).length;
+      remoteSignal("invalid");
+      remoteSignal(personalId);
+      remoteSignal(null);
+      await waitFor(() => expect(reads).toContain("/api/v1/auth/session"));
+      expect(reads.filter((path) => path === "/api/v1/spaces")).toHaveLength(
+        spacesReads,
+      );
+      remoteSignal(householdId);
+      await waitFor(() =>
+        expect(reads.filter((path) => path === "/api/v1/spaces")).toHaveLength(
+          spacesReads + 1,
+        ),
+      );
+      expect(screen.getByText("You owe Sam $10.00")).toBeVisible();
+      expect(sessionStorage.getItem(slot)).toBe("preserve");
+    } finally {
+      sessionStorage.removeItem(slot);
+    }
+  });
+
+  it.each(["focus", "forbidden"] as const)(
+    "cleans a remote expulsion when detected through %s",
+    async (trigger) => {
+      const slot = `amuniva:shared-expense-attempt:${alex}/${householdId}:register`;
+      sessionStorage.setItem(slot, "test");
+      let expelled = false;
+      let client: QueryClient | undefined;
+      const inbox = [sharedTask({ action: "PAYER_RESPONSE", payerId: alex })];
+      try {
+        show({
+          path: "/app/inbox",
+          inbox,
+          isDeparted: () => expelled,
+          expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
+          onClient: (value) => {
+            client = value;
+          },
+          respond: () => failure(403, "FORBIDDEN"),
+        });
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Confirm payment" }),
+        );
+        const modal = within(
+          await screen.findByRole("dialog", { name: "Confirm you paid" }),
+        );
+        if (trigger === "forbidden") {
+          await modal.findByRole("option", { name: "Checking" });
+          fireEvent.change(
+            modal.getByRole("combobox", { name: "Account or card" }),
+            { target: { value: accountId } },
+          );
+          fireEvent.change(
+            await modal.findByRole("combobox", { name: "Your category" }),
+            { target: { value: groceries } },
+          );
+        }
+        expelled = true;
+        inbox.length = 0;
+        if (trigger === "focus") fireEvent.focus(window);
+        else
+          fireEvent.click(
+            modal.getByRole("button", { name: "Confirm payment" }),
+          );
+        await waitFor(() =>
+          expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+        );
+        await waitFor(() =>
+          expect(
+            client?.getQueryData(
+              sharedExpenseKeys.detail(householdId, expenseId),
+            ),
+          ).toBeUndefined(),
+        );
+        expect(sessionStorage.getItem(slot)).toBeNull();
+      } finally {
+        sessionStorage.removeItem(slot);
+      }
+    },
+  );
+
+  it("uses the new server maximum after a payment conflict without replacing the entered fields", async () => {
+    const row = { ...owed[0]!, maxPayableMinor: "4500" };
+    const writes = show({
+      path: "/app/household/balances",
+      balances: [row],
+      respond: () => {
+        row.maxPayableMinor = "4200";
+        return failure(409, "SHARED_EXPENSE_STATE_CONFLICT");
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Record payment" }),
+    );
+    await form.findByRole("option", { name: "Checking" });
+    const account = form.getByRole("combobox", { name: "Your account" });
+    fireEvent.change(account, { target: { value: accountId } });
+    fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+    expect(await form.findByText("Maximum available: $42.00")).toBeVisible();
+    expect(form.getByLabelText("Amount")).toHaveValue("45.00");
+    expect(account).toHaveValue(accountId);
+    fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+    expect(writes).toHaveLength(1);
+  });
+
+  it("preserves the form when a former balance disappears during a conflict", async () => {
+    const balances = [...owed];
+    show({
+      path: "/app",
+      former: true,
+      balances,
+      respond: () => {
+        balances.length = 0;
+        return failure(409, "SHARED_EXPENSE_STATE_CONFLICT");
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Record payment" }),
+    );
+    await form.findByRole("option", { name: "Checking" });
+    fireEvent.change(form.getByRole("combobox", { name: "Your account" }), {
+      target: { value: accountId },
+    });
+    fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+    expect(
+      await form.findByText(/This action is no longer available/),
+    ).toBeVisible();
+    expect(form.getByRole("button", { name: "Record payment" })).toBeDisabled();
+    expect(form.getByLabelText("Amount")).toHaveValue("10.00");
+    expect(
+      screen.queryByRole("heading", {
+        name: "Balances with former household members",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("blocks a dispute when a refreshed payment has been cancelled", async () => {
+    const row: typeof payment = { ...payment, debtorId: sam, creditorId: alex };
+    const writes = show({
+      path: "/app/inbox",
+      payments: [row],
+      respond: () => {
+        row.status = "CANCELLED";
+        return failure(409, "SHARED_EXPENSE_STATE_CONFLICT");
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Dispute payment" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Dispute payment" }),
+    );
+    const reason = form.getByRole("combobox", { name: "Dispute reason" });
+    fireEvent.change(reason, { target: { value: "OTHER" } });
+    const confirm = form.getByRole("button", { name: "Dispute payment" });
+    fireEvent.click(confirm);
+    expect(
+      await form.findByText(/This action is no longer available/),
+    ).toBeVisible();
+    expect(confirm).toBeDisabled();
+    expect(reason).toHaveValue("OTHER");
+    expect(writes).toHaveLength(1);
+  });
 
   it("revalidates the membership and inbox when the window receives focus", async () => {
     show({ path: "/app/inbox", inbox: [sharedTask()] });

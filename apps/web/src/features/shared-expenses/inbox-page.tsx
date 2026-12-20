@@ -1,4 +1,4 @@
-import { listenForRevocation } from "../../lib/household-revocation";
+import { useHouseholdSpace } from "../../lib/queries/spaces";
 import { ReceivedPayments } from "../settlements/balances";
 import { useSettlementIdentity } from "../settlements/queries";
 import { apiClient, unwrap } from "@amuniva/api-client";
@@ -38,6 +38,7 @@ export function SharedExpenseInboxPage({
   timeZone,
 }: { timeZone?: string } = {}) {
   const { t } = useI18n();
+  const household = useHouseholdSpace();
   const query = useSharedExpenseInbox();
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   const [dialog, setDialog] = useState<{
@@ -65,17 +66,11 @@ export function SharedExpenseInboxPage({
       page.current?.querySelector<HTMLElement>("h1")?.focus();
   }, [settled, query.dataUpdatedAt]);
 
-  useEffect(
-    () =>
-      listenForRevocation(({ spaceId }) => {
-        setDialog((current) =>
-          spaceId === null || current?.item.householdId === spaceId
-            ? undefined
-            : current,
-        );
-      }),
-    [],
-  );
+  const canShowDialog =
+    dialog &&
+    household.isSuccess &&
+    household.data?.id === dialog.item.householdId;
+  if (dialog && household.isSuccess && !canShowDialog) setDialog(undefined);
 
   return (
     <div className="shared-page" ref={page}>
@@ -116,7 +111,7 @@ export function SharedExpenseInboxPage({
           {t.sharedInboxMore}
         </Button>
       )}
-      {dialog && (
+      {canShowDialog && (
         <ExpenseActionDialog
           spaceId={dialog.item.householdId}
           expenseId={dialog.item.expenseId}

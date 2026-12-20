@@ -1,5 +1,7 @@
 export const settlementMessages = {
   es: {
+    reimbursementActionUnavailable:
+      "Esta acción ya no está disponible. Revisa el estado del pago o del saldo.",
     balanceActiveMembers: "Saldos con integrantes actuales",
     balanceFormerLink:
       "Los saldos con ex-integrantes se liquidan desde tu inicio",
@@ -83,6 +85,8 @@ export const settlementMessages = {
     reimbursementInboxEmpty: "No tienes pagos por confirmar.",
   },
   en: {
+    reimbursementActionUnavailable:
+      "This action is no longer available. Review the payment or balance status.",
     balanceActiveMembers: "Balances with current members",
     balanceFormerLink:
       "Settle balances with former members from your home page",

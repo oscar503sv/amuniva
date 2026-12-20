@@ -444,8 +444,8 @@ describe("household membership refresh", () => {
     expect(spaces()).toContain(60_000);
   });
 
-  it("falls back to the no-household state when the next response drops the household", async () => {
-    const { leaveHousehold } = show({
+  it("returns to the personal space when the next response drops the household", async () => {
+    const { leaveHousehold, router } = show({
       path: "/app/household",
       home: household("ADMIN"),
     });
@@ -464,13 +464,14 @@ describe("household membership refresh", () => {
       focusManager.setFocused(true);
     });
 
-    expect(
-      await items.findByRole("link", { name: "Create or join a household" }),
-    ).toBeVisible();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app"));
     expect(items.queryByRole("link", { name: "Invite members" })).toBeNull();
     expect(
       items.queryByRole("link", { name: "Household overview" }),
     ).toBeNull();
+    fireEvent.click(
+      within(await selector()).getByRole("link", { name: "Household" }),
+    );
     expect(
       await screen.findByText("You don’t belong to a household yet."),
     ).toBeVisible();

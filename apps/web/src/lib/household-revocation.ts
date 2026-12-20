@@ -1,9 +1,13 @@
+import { apiClient } from "@amuniva/api-client";
+import { errorStatus } from "./errors";
+import { householdMembersKey } from "./queries/household-members";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient, QueryFilters } from "@tanstack/react-query";
 import { clearPendingHousehold } from "./pending-attempts";
 import { sharedExpenseKeys } from "./queries/shared-expenses";
 import { spacesKey } from "./queries/spaces";
 
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const channelName = "amuniva:revocation";
 type Revocation = { spaceId: string | null };
 
@@ -43,7 +47,7 @@ export function listenForRevocation(onEvent: (event: Revocation) => void) {
     if (typeof value !== "object" || value === null || !("spaceId" in value))
       return;
     const { spaceId } = value;
-    if (spaceId === null || (typeof spaceId === "string" && spaceId !== ""))
+    if (spaceId === null || (typeof spaceId === "string" && uuid.test(spaceId)))
       onEvent({ spaceId });
   }
   function onStorage(event: StorageEvent) {
@@ -63,14 +67,104 @@ export function listenForRevocation(onEvent: (event: Revocation) => void) {
   };
 }
 
+function householdKeys(spaceId: string) {
+  return [
+    sharedExpenseKeys.household(spaceId),
+    [...householdMembersKey, spaceId],
+    ["household-invitations", spaceId],
+    ["household-settlements", spaceId],
+    ["finance", spaceId],
+  ];
+}
+
+export function watchHouseholdAccess(
+  client: QueryClient,
+  onHouseholdLost: (spaceId: string) => void,
+  onSessionLost: () => void,
+) {
+  let active = true;
+  let verifyingSession = false;
+  const knownHouseholds = () =>
+    new Set(
+      client
+        .getQueryData<ApiSchemas["Space"][]>(spacesKey)
+        ?.filter(({ kind }) => kind === "HOUSEHOLD")
+        .map(({ id }) => id),
+    );
+  let known = knownHouseholds();
+  const revoked = new Set<string>();
+  const matchesHousehold = (queryKey: readonly unknown[], id: string) =>
+    householdKeys(id).some(
+      ([key, spaceId]) => queryKey[0] === key && queryKey[1] === spaceId,
+    );
+  const revalidateSpaces = () =>
+    client.invalidateQueries({ queryKey: spacesKey });
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    const { queryKey } = event.query;
+    // A mounted observer can recreate a removed query before React commits
+    // the membership change. Drop it again when the observer detaches.
+    if (
+      event.type === "observerRemoved" &&
+      event.query.getObserversCount() === 0 &&
+      [...revoked].some((id) => matchesHousehold(queryKey, id))
+    ) {
+      client.removeQueries({ queryKey, exact: true });
+      return;
+    }
+    if (event.type !== "updated") return;
+    if (
+      event.action.type === "success" &&
+      queryKey.length === 1 &&
+      queryKey[0] === spacesKey[0]
+    ) {
+      const previous = known;
+      known = knownHouseholds();
+      for (const id of known) revoked.delete(id);
+      for (const id of previous) {
+        if (known.has(id)) continue;
+        revoked.add(id);
+        if (!event.action.manual) onHouseholdLost(id);
+      }
+      return;
+    }
+    if (event.action.type !== "error") return;
+    const status = errorStatus(event.action.error);
+    if (status !== 403 && status !== 404) return;
+    if ([...known].some((id) => matchesHousehold(queryKey, id)))
+      void revalidateSpaces();
+  });
+  const unlisten = listenForRevocation(({ spaceId }) => {
+    if (spaceId !== null) {
+      if (known.has(spaceId)) void revalidateSpaces();
+      return;
+    }
+    if (verifyingSession) return;
+    verifyingSession = true;
+    void apiClient
+      .GET("/api/v1/auth/session")
+      .then(({ response }) => {
+        if (active && response.status === 401) onSessionLost();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        verifyingSession = false;
+      });
+  });
+  return () => {
+    active = false;
+    unsubscribe();
+    unlisten();
+  };
+}
+
 export async function revokeHousehold(client: QueryClient, spaceId: string) {
   clearPendingHousehold(client, spaceId);
-  const householdQueries: QueryFilters = {
-    predicate: ({ queryKey }) => queryKey.includes(spaceId),
-  };
+  const householdQueries: QueryFilters[] = householdKeys(spaceId).map(
+    (queryKey) => ({ queryKey }),
+  );
   const inbox = { queryKey: sharedExpenseKeys.inbox };
   await Promise.all([
-    client.cancelQueries(householdQueries),
+    ...householdQueries.map((filter) => client.cancelQueries(filter)),
     client.cancelQueries(inbox),
     client.cancelQueries({ queryKey: spacesKey }),
   ]);
@@ -78,7 +172,7 @@ export async function revokeHousehold(client: QueryClient, spaceId: string) {
     { queryKey: spacesKey },
     (spaces) => spaces?.filter(({ id }) => id !== spaceId),
   );
-  client.removeQueries(householdQueries);
+  for (const filter of householdQueries) client.removeQueries(filter);
   // The aggregate inbox spans spaces. Reset its snapshot and refetch any
   // active observer so the tab immediately drops stale task summaries.
   void client.resetQueries(inbox);
