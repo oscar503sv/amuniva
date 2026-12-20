@@ -130,6 +130,10 @@ const getUserFinancialAccount = `-- name: GetUserFinancialAccount :one
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
        d.credit_limit_minor, d.statement_day, d.due_day, d.card_color,
+       earmarks.total::bigint AS earmarked_minor,
+       round((CASE WHEN f.ledger_class = 'ASSET' THEN b.debit_total_minor - b.credit_total_minor
+                   ELSE b.credit_total_minor - b.debit_total_minor END - earmarks.total)
+             * power(0.1::numeric, c.minor_units), c.minor_units)::text AS available,
        (f.status = 'ACTIVE' AND NOT EXISTS (
            SELECT 1 FROM amuniva.financial_transactions AS t
            WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
@@ -138,6 +142,10 @@ FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
 LEFT JOIN amuniva.credit_card_details AS d ON d.financial_account_id = f.id
+CROSS JOIN LATERAL (
+    SELECT COALESCE(sum(e.amount_minor), 0) AS total
+    FROM amuniva.goal_earmarks e WHERE e.space_id = f.space_id AND e.financial_account_id = f.id
+) AS earmarks
 WHERE f.space_id = $1 AND f.id = $2
 `
 
@@ -162,6 +170,8 @@ type GetUserFinancialAccountRow struct {
 	StatementDay           pgtype.Int2
 	DueDay                 pgtype.Int2
 	CardColor              pgtype.Text
+	EarmarkedMinor         int64
+	Available              string
 	OpeningBalanceEditable pgtype.Bool
 }
 
@@ -184,6 +194,8 @@ func (q *Queries) GetUserFinancialAccount(ctx context.Context, arg GetUserFinanc
 		&i.StatementDay,
 		&i.DueDay,
 		&i.CardColor,
+		&i.EarmarkedMinor,
+		&i.Available,
 		&i.OpeningBalanceEditable,
 	)
 	return i, err
@@ -193,6 +205,10 @@ const listUserFinancialAccounts = `-- name: ListUserFinancialAccounts :many
 SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.currency_code,
        f.created_at, c.minor_units, b.debit_total_minor, b.credit_total_minor,
        d.credit_limit_minor, d.statement_day, d.due_day, d.card_color,
+       earmarks.total::bigint AS earmarked_minor,
+       round((CASE WHEN f.ledger_class = 'ASSET' THEN b.debit_total_minor - b.credit_total_minor
+                   ELSE b.credit_total_minor - b.debit_total_minor END - earmarks.total)
+             * power(0.1::numeric, c.minor_units), c.minor_units)::text AS available,
        (f.status = 'ACTIVE' AND NOT EXISTS (
            SELECT 1 FROM amuniva.financial_transactions AS t
            WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
@@ -201,6 +217,10 @@ FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
 LEFT JOIN amuniva.credit_card_details AS d ON d.financial_account_id = f.id
+CROSS JOIN LATERAL (
+    SELECT COALESCE(sum(e.amount_minor), 0) AS total
+    FROM amuniva.goal_earmarks e WHERE e.space_id = f.space_id AND e.financial_account_id = f.id
+) AS earmarks
 WHERE f.space_id = $1 AND ($2::text = 'ALL' OR f.status = $2)
 ORDER BY f.created_at, f.id
 `
@@ -226,6 +246,8 @@ type ListUserFinancialAccountsRow struct {
 	StatementDay           pgtype.Int2
 	DueDay                 pgtype.Int2
 	CardColor              pgtype.Text
+	EarmarkedMinor         int64
+	Available              string
 	OpeningBalanceEditable pgtype.Bool
 }
 
@@ -254,6 +276,8 @@ func (q *Queries) ListUserFinancialAccounts(ctx context.Context, arg ListUserFin
 			&i.StatementDay,
 			&i.DueDay,
 			&i.CardColor,
+			&i.EarmarkedMinor,
+			&i.Available,
 			&i.OpeningBalanceEditable,
 		); err != nil {
 			return nil, err

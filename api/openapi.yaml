@@ -43,7 +43,7 @@ tags:
   - name: Obligaciones
     description: Planificación de vencimientos en el espacio personal.
   - name: Metas
-    description: Metas personales con progreso declarado.
+    description: Metas personales con apartados sobre cuentas.
 paths:
   /health/live:
     get:
@@ -1653,8 +1653,8 @@ paths:
       description: |
         Acepta cuerpo vacío o `{}` con `Content-Type: application/json` cuando
         se envía el objeto. Es idempotente: repetir el estado archivado devuelve
-        la cuenta actual sin otro evento de auditoría. Se puede archivar con
-        cualquier saldo.
+        la cuenta actual sin otro evento de auditoría. Para archivar, primero
+        libera los apartados vigentes de la cuenta.
       security:
         - sessionCookie: []
       parameters:
@@ -1690,6 +1690,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
@@ -3726,7 +3728,7 @@ paths:
       operationId: listGoals
       summary: Listar metas
       description: >-
-        Lista metas del espacio personal por estado. Los importes representan progreso declarado.
+        Lista metas del espacio personal por estado, con progreso y apartados vigentes.
       security:
         - sessionCookie: []
       parameters:
@@ -3819,7 +3821,7 @@ paths:
       operationId: getGoal
       summary: Consultar una meta
       description: >-
-        Consulta objetivo y progreso declarado en el espacio personal del titular.
+        Consulta el objetivo, el progreso y los apartados en el espacio personal del titular.
       security:
         - sessionCookie: []
       responses:
@@ -3904,7 +3906,7 @@ paths:
     get:
       tags: [Metas]
       operationId: listGoalContributions
-      summary: Listar aportes declarados
+      summary: Listar aportes y retiros
       description: >-
         Incluye los registros anulados. Se ordena por fecha declarada e identificador descendentes.
       security:
@@ -3951,7 +3953,7 @@ paths:
       operationId: createGoalContribution
       summary: Registrar aporte o retiro
       description: >-
-        Registra progreso declarado. Una meta archivada rechaza nuevos registros. Un retiro no puede dejar el progreso por debajo de cero.
+        Aparta saldo disponible de una cuenta personal de activo o libera parte del apartado de la misma cuenta para la meta. No crea asientos ni afecta el presupuesto.
       security:
         - sessionCookie: []
       parameters:
@@ -4008,7 +4010,7 @@ paths:
       operationId: voidGoalContribution
       summary: Anular aporte o retiro
       description: >-
-        Repetir una anulación en una meta activa devuelve 204. Una meta archivada rechaza anulaciones. El progreso debe quedar dentro del rango permitido.
+        La anulación conserva el historial. Los registros anteriores sin cuenta se pueden anular incluso en metas archivadas. Se mantienen los límites de progreso y de apartado.
       security:
         - sessionCookie: []
       parameters:
@@ -6108,6 +6110,9 @@ components:
         - includeInOverview
         - currency
         - balance
+        - earmarked
+        - available
+        - earmarksOverdrawn
         - openingBalanceEditable
         - creditCard
         - installments
@@ -6136,6 +6141,19 @@ components:
           pattern: '^[A-Z]{3}$'
         balance:
           $ref: '#/components/schemas/Money'
+        earmarked:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+          description: Total apartado para metas personales. Nulo si la cuenta no admite apartados.
+        available:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+          description: Saldo menos los apartados vigentes. Puede ser negativo. Nulo si la cuenta no admite apartados.
+        earmarksOverdrawn:
+          type: boolean
+          description: Hay apartados vigentes y superan el saldo.
         openingBalanceEditable:
           type: boolean
           description: La cuenta está activa y no tiene movimientos visibles. En ese caso, balance es el saldo inicial vigente.
@@ -7028,7 +7046,7 @@ components:
     Goal:
       type: object
       additionalProperties: false
-      required: [id, name, currency, target, progress, percentage, achieved, featured, targetDate, note, status, createdAt, updatedAt, archivedAt]
+      required: [id, name, currency, target, progress, percentage, achieved, featured, targetDate, note, status, createdAt, updatedAt, archivedAt, earmarks]
       properties:
         id:
           type: string
@@ -7045,7 +7063,7 @@ components:
         progress:
           type: string
           pattern: '^[0-9]+\.[0-9]{2}$'
-          description: Progreso declarado real, incluso si supera la meta.
+          description: Apartados vigentes más el progreso anterior sin cuenta. Puede superar el objetivo.
         percentage:
           type: string
           pattern: '^(100\.00|[0-9]{1,2}\.[0-9]{2})$'
@@ -7071,6 +7089,24 @@ components:
         archivedAt:
           type: [string, 'null']
           format: date-time
+        earmarks:
+          type: array
+          items:
+            $ref: '#/components/schemas/GoalEarmark'
+    GoalEarmark:
+      type: object
+      additionalProperties: false
+      required: [accountId, accountName, amount, overdrawn]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        accountName:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Money'
+        overdrawn:
+          type: boolean
+          description: Los apartados de todas las metas superan el saldo de la cuenta.
     CreateGoalRequest:
       type: object
       additionalProperties: false
@@ -7115,8 +7151,10 @@ components:
     CreateGoalContributionRequest:
       type: object
       additionalProperties: false
-      required: [kind, amount, contributionDate]
+      required: [kind, accountId, amount, contributionDate]
       properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
         kind:
           $ref: '#/components/schemas/GoalContributionKind'
         amount:
@@ -7130,8 +7168,12 @@ components:
     GoalContribution:
       type: object
       additionalProperties: false
-      required: [id, kind, amount, contributionDate, note, createdAt, voidedAt]
+      required: [id, kind, accountId, amount, contributionDate, note, createdAt, voidedAt]
       properties:
+        accountId:
+          type: [string, 'null']
+          format: uuid
+          description: Nulo para registros anteriores sin cuenta.
         id:
           type: string
           format: uuid
@@ -7192,6 +7234,10 @@ components:
         - BALANCE_ADJUSTMENT_UNAVAILABLE
         - BUDGET_PERIOD_EXISTS
         - OBLIGATION_STATE_CONFLICT
+        - INSUFFICIENT_AVAILABLE
+        - INSUFFICIENT_EARMARK
+        - ACCOUNT_HAS_EARMARKS
+        - GOAL_HAS_EARMARKS
         - GOAL_STATE_CONFLICT
         - GOAL_FEATURE_CONFLICT
         - GOAL_PROGRESS_NEGATIVE
@@ -7215,8 +7261,8 @@ components:
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`; 413 `PAYLOAD_TOO_LARGE`; 422
-        `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:
       type: object

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { EmptyState, Icon } from "@amuniva/ui";
+import { usdMinor } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { useMoneyFormat } from "../lib/privacy";
 import { useAccounts } from "../lib/queries/accounts";
@@ -48,6 +49,16 @@ function OverviewContent({
   const accounts = result.data?.filter(
     ({ includeInOverview }) => includeInOverview,
   );
+  const totals = (accounts ?? []).reduce(
+    (total, account) =>
+      account.earmarked != null && account.available != null
+        ? {
+            earmarked: total.earmarked + usdMinor(account.earmarked),
+            available: total.available + usdMinor(account.available),
+          }
+        : total,
+    { earmarked: 0n, available: 0n },
+  );
   return (
     <>
       <QueryState query={result} />
@@ -79,6 +90,18 @@ function OverviewContent({
                 locale,
                 currency,
               )}
+            </dd>
+          </div>
+          <div>
+            <dt>{t.goalEarmarked}</dt>
+            <dd className="finance-total">
+              {renderMoney(totals.earmarked.toString(), locale, currency)}
+            </dd>
+          </div>
+          <div>
+            <dt>{t.goalAvailable}</dt>
+            <dd className="finance-total">
+              {renderMoney(totals.available.toString(), locale, currency)}
             </dd>
           </div>
           <div>

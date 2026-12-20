@@ -249,16 +249,20 @@ const overview = createRoute({
 const accounts = createRoute({
   getParentRoute: () => app,
   path: "accounts",
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { status?: "ARCHIVED"; create?: true } => ({
+    create: search.create === true ? true : undefined,
     status: (search.status === "ARCHIVED" ? "ARCHIVED" : undefined) as
       "ARCHIVED" | undefined,
   }),
   component: function AccountsRoute() {
-    const { status } = accounts.useSearch();
+    const { status, create } = accounts.useSearch();
     const navigate = accounts.useNavigate();
     const { timeZone } = useCurrentProfile();
     return (
       <AccountsPage
+        create={create}
         archived={status === "ARCHIVED"}
         timeZone={timeZone}
         onStatus={(archived) =>

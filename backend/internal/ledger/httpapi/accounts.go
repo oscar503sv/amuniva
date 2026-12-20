@@ -180,6 +180,8 @@ func writeError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter,
 	var invalid ledger.ValidationError
 	var tooLarge *http.MaxBytesError
 	switch {
+	case errors.Is(err, ledger.ErrAccountHasEarmarks):
+		httpx.WriteError(w, http.StatusConflict, "ACCOUNT_HAS_EARMARKS", "Libera los apartados antes de archivar la cuenta.", nil)
 	case errors.Is(err, ledger.ErrAccountNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
 	case errors.Is(err, ledger.ErrOpeningBalanceNotEditable):

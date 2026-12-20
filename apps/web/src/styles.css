@@ -603,3 +603,9 @@ a {
     justify-items: stretch;
   }
 }
+
+.account-funds {
+  display: grid;
+  text-align: end;
+  overflow-wrap: anywhere;
+}

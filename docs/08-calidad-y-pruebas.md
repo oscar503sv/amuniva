@@ -206,3 +206,7 @@ Informe completo con evidencia en [`12-auditoria-esquema-nucleo.md`](12-auditori
 Herramientas nuevas reutilizables: `infrastructure/scripts/db-synthetic.{sh,sql}` y `infrastructure/scripts/db-explain.{sh,sql}` con guardas que rechazan cualquier URL que no sea `postgres_test`.
 
 Los GET de gastos compartidos, su detalle, aportaciones, bandeja y actividad siguen el mismo patrón de los GET de movimientos, metas y cuentas. El limitador por usuario de esas rutas se aplica a mutaciones.
+
+## Apartados de metas (AMUNI-149)
+
+La integración con PostgreSQL prueba aportes concurrentes en metas distintas sobre una cuenta común, retiro contra la cuenta equivocada, archivo de meta y cuenta, rechazo de tarjeta y de cuenta ajena, replay canónico y conflicto al cambiar de cuenta con la misma clave. También comprueba que un gasto posterior se contabiliza y activa el aviso, que el apartado conserva el saldo y que un aporte anterior se puede anular estando archivada la meta. Las pruebas de interfaz cubren selección de cuenta, privacidad, estado sin cuentas, historial anterior y detalle de saldos.

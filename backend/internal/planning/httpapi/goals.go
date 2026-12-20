@@ -178,14 +178,22 @@ func (h goalHandlers) voidContribution(w http.ResponseWriter, r *http.Request, s
 
 func (h goalHandlers) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, planning.ErrGoalAccountArchived):
+		httpx.WriteError(w, http.StatusConflict, "ACCOUNT_ARCHIVED", "Reactiva la cuenta para cambiar su apartado.", nil)
+	case errors.Is(err, planning.ErrGoalInsufficientAvailable):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_AVAILABLE", "Saldo disponible insuficiente.", nil)
+	case errors.Is(err, planning.ErrGoalInsufficientEarmark):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_EARMARK", "El importe supera lo apartado en esta cuenta para la meta.", nil)
+	case errors.Is(err, planning.ErrGoalHasEarmarks):
+		httpx.WriteError(w, http.StatusConflict, "GOAL_HAS_EARMARKS", "Libera los apartados antes de archivar la meta.", nil)
 	case errors.Is(err, planning.ErrGoalFeatureConflict):
 		httpx.WriteError(w, http.StatusConflict, "GOAL_FEATURE_CONFLICT", "Otra meta se destacó al mismo tiempo.", nil)
 	case errors.Is(err, planning.ErrGoalArchived):
 		httpx.WriteError(w, http.StatusConflict, "GOAL_STATE_CONFLICT", "La meta está archivada.", nil)
 	case errors.Is(err, planning.ErrGoalProgressNegative):
-		httpx.WriteError(w, http.StatusUnprocessableEntity, "GOAL_PROGRESS_NEGATIVE", "El progreso declarado quedaría por debajo de cero.", nil)
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "GOAL_PROGRESS_NEGATIVE", "El progreso quedaría por debajo de cero.", nil)
 	case errors.Is(err, planning.ErrGoalProgressOverflow):
-		httpx.WriteError(w, http.StatusUnprocessableEntity, "GOAL_PROGRESS_OVERFLOW", "El progreso declarado supera el límite permitido.", nil)
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "GOAL_PROGRESS_OVERFLOW", "El progreso supera el límite permitido.", nil)
 	case errors.Is(err, posting.ErrTransientConflict), errors.Is(err, idempotency.ErrPurged):
 		w.Header().Set("Retry-After", "1")
 		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)

@@ -82,6 +82,9 @@ type Account struct {
 	IncludeInOverview      bool                `json:"includeInOverview"`
 	Currency               string              `json:"currency"`
 	Balance                string              `json:"balance"`
+	Earmarked              *string             `json:"earmarked"`
+	Available              *string             `json:"available"`
+	EarmarksOverdrawn      bool                `json:"earmarksOverdrawn"`
 	OpeningBalanceEditable bool                `json:"openingBalanceEditable"`
 	CreditCard             *CreditCard         `json:"creditCard"`
 	Installments           *InstallmentSummary `json:"installments"`
@@ -247,6 +250,12 @@ func accountFromRow(row repository.AccountRow) (Account, error) {
 		Status: row.Status, Currency: row.CurrencyCode, IncludeInOverview: row.IncludeInOverview,
 		CreatedAt: row.CreatedAt.Time.UTC(), Balance: money.Format(balance, exponent),
 		OpeningBalanceEditable: row.OpeningBalanceEditable.Bool,
+		EarmarksOverdrawn:      row.EarmarkedMinor > 0 && row.EarmarkedMinor > balance,
+	}
+	switch account.Type {
+	case "BANK", "CASH", "OTHER_ASSET":
+		earmarked := money.Format(row.EarmarkedMinor, exponent)
+		account.Earmarked, account.Available = &earmarked, &row.Available
 	}
 	if account.Type == "CREDIT_CARD" {
 		card := &CreditCard{Color: row.CardColor.String}

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
@@ -28,6 +29,8 @@ type AccountPatch struct {
 	CardColor         *string
 }
 
+var ErrAccountHasEarmarks = errors.New("account has active earmarks")
+
 func (s *Accounts) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch AccountPatch) (Account, error) {
 	return s.mutate(ctx, space, id, patch, "")
 }
@@ -37,7 +40,15 @@ func (s *Accounts) SetArchived(ctx context.Context, space spaces.AuthorizedSpace
 	if archived {
 		status = "ARCHIVED"
 	}
-	return s.mutate(ctx, space, id, AccountPatch{}, status)
+	result, err := s.mutate(ctx, space, id, AccountPatch{}, status)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "40P01", "40001", "55P03":
+			return Account{}, ErrTransientConflict
+		}
+	}
+	return result, err
 }
 
 func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch AccountPatch, status string) (Account, error) {
@@ -68,6 +79,13 @@ func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id 
 	action := audit.ActionFinancialAccountUpdated
 	switch status {
 	case "ARCHIVED":
+		current, err := repository.GetAccount(ctx, tx, space, id)
+		if err != nil {
+			return Account{}, err
+		}
+		if current.EarmarkedMinor > 0 {
+			return Account{}, ErrAccountHasEarmarks
+		}
 		action = audit.ActionFinancialAccountArchived
 	case "ACTIVE":
 		action = audit.ActionFinancialAccountReactivated

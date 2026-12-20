@@ -525,3 +525,21 @@ La última tarea compara los cuerpos SQL bajo un plan personalizado, revierte lo
 - Performance: medir con 1M y 10M partidas antes de optimizaciones como particionamiento.
 - Disponibilidad: VPS único es punto único de falla explícito; no anunciar HA.
 - Evolución: API versionada, migraciones auditadas y despliegues reversibles (sin suponer rollback simple de datos).
+
+## ADR-051 — Apartados para metas en cuentas personales (AMUNI-149)
+
+**Estado** Propuesto.
+
+Enmienda ADR-047. Cada aporte nuevo reserva dinero de una cuenta activa de banco, efectivo u otro activo del espacio personal. El retiro reduce lo reservado para esa meta en la cuenta indicada. Los aportes anteriores conservan su historial y su efecto en el progreso. Se pueden anular incluso si la meta está archivada. El progreso suma el neto de los aportes anteriores y los apartados vigentes por cuenta.
+
+El apartado es planificación. El dinero sigue en su cuenta real y su saldo contable se conserva. Crear una cuenta contable por meta duplicaría la representación de los fondos. La reserva no crea movimientos ni consume presupuesto. El disponible es el saldo menos los apartados de todas las metas en la cuenta. Si una contabilización posterior reduce el saldo por debajo del apartado, se conserva el movimiento y se muestra el déficit.
+
+Las altas y anulaciones con cuenta toman el bloqueo de la meta y luego el de la cuenta antes de leer los agregados. La contabilización y el archivo de cuenta coordinan con el mismo bloqueo de cuenta. Se exige liberar los apartados antes de archivar una meta o cuenta. Deshacer un retiro vuelve a reservar fondos y comprueba el disponible.
+
+La migración 00049 agrega una FK compuesta con el espacio y conserva nula la cuenta de los registros anteriores. El Down se puede ejecutar en desarrollo y CI sin historial vinculado. Con registros vinculados, incluso anulados, falla de forma atómica. Si se requiere una reversión de despliegue con datos, se conserva la migración y se corrige hacia adelante. El código anterior volvería a admitir aportes sin cuenta, por lo que no se debe restaurar ese escritor sin un parche.
+
+Anular un retiro vuelve a apartar dinero. Si su cuenta está archivada, se devuelve 409 `ACCOUNT_ARCHIVED` y se pide reactivarla. Un trigger de inserción con los permisos del invocador y `search_path` fijo comprueba y bloquea la cuenta vinculada, que debe estar activa y ser de un tipo admitido. Los importes de apartado y disponible son nulos para los tipos de cuenta que carecen de esa capacidad.
+
+Las migraciones 00047 y 00048 deben integrarse antes de 00049. Goose se ejecuta sin `-allow-missing`.
+
+El trigger valida los vínculos al insertar. La inmutabilidad posterior de `financial_account_id` se mantiene mediante los grants por columna, que excluyen su actualización por `app_runtime`. Aportar desde una cuenta archivada devuelve 409 `ACCOUNT_ARCHIVED`. Anular un aporte de una cuenta archivada devuelve 422 `INSUFFICIENT_EARMARK` porque su neto debe ser cero. Las cuentas por cobrar se incluyen en el total de activos del resumen. Los totales de apartado y disponible incluyen solo los tipos de cuenta que admiten apartados.

@@ -16,10 +16,12 @@ const spaceId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
 const goalId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
 const goalPath = `/api/v1/spaces/${spaceId}/goals`;
 const detailPath = `${goalPath}/${goalId}`;
+const accountId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a3";
 const contributionPath = detailPath + "/contributions";
 
 const goal: ApiSchemas["Goal"] = {
   id: goalId,
+  earmarks: [],
   name: "Trip",
   currency: "USD",
   target: "249.75",
@@ -37,6 +39,7 @@ const goal: ApiSchemas["Goal"] = {
 const contribution: ApiSchemas["GoalContribution"] = {
   id: "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2",
   kind: "CONTRIBUTION",
+  accountId: null,
   amount: "125.50",
   contributionDate: "2026-12-01",
   note: null,
@@ -65,6 +68,7 @@ function show({
   rows = [goal],
   detail = goal,
   hidden = false,
+  eligible = true,
   write,
 }: {
   list?: boolean;
@@ -73,6 +77,7 @@ function show({
   rows?: ApiSchemas["Goal"][];
   detail?: ApiSchemas["Goal"];
   hidden?: boolean;
+  eligible?: boolean;
   write?: (request: Request) => Response | Promise<Response>;
 } = {}) {
   const reads: string[] = [];
@@ -109,7 +114,35 @@ function show({
       case `/api/v1/spaces/${spaceId}/reminders`:
         return Response.json({ reminders: [], count: 0, nextCursor: null });
       case `/api/v1/spaces/${spaceId}/accounts`:
-        return Response.json({ accounts: [] });
+        return Response.json({
+          accounts:
+            !dashboard && eligible
+              ? [
+                  {
+                    id: accountId,
+                    name: "Savings",
+                    status: "ACTIVE",
+                    type: "BANK",
+                    class: "ASSET",
+                    currency: "USD",
+                    balance: "250.00",
+                    available: "237.00",
+                    earmarked: "13.00",
+                  },
+                  {
+                    id: "other-account",
+                    name: "Checking",
+                    status: "ACTIVE",
+                    type: "BANK",
+                    class: "ASSET",
+                    currency: "USD",
+                    balance: "100.00",
+                    available: "100.00",
+                    earmarked: "0.00",
+                  },
+                ]
+              : [],
+        });
       case `/api/v1/spaces/${spaceId}/categories`:
         return Response.json({ categories: [] });
       case `/api/v1/spaces/${spaceId}/budgets`:
@@ -199,6 +232,17 @@ it("renders an accessible progress bar and filters archived goals", async () => 
 it("records a withdrawal, shows domain errors and retries unchanged input with the same key", async () => {
   const writes: { path: string; key: string | null; body: unknown }[] = [];
   const { router } = show({
+    detail: {
+      ...goal,
+      earmarks: [
+        {
+          accountId,
+          accountName: "Savings",
+          amount: "125.50",
+          overdrawn: false,
+        },
+      ],
+    },
     write: async (request) => {
       writes.push({
         path: new URL(request.url).pathname,
@@ -219,9 +263,24 @@ it("records a withdrawal, shows domain errors and retries unchanged input with t
     name: "Record a contribution or withdrawal",
   });
   const form = within(dialog);
+  expect(form.getByText("My space · Private")).toBeTruthy();
+  expect(form.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+  expect(form.getByRole("button", { name: "Close" })).toBeTruthy();
+  expect(
+    await form.findByRole("option", { name: /Savings.*237.00/ }),
+  ).toBeTruthy();
+  fireEvent.change(form.getByRole("combobox", { name: "Account" }), {
+    target: { value: accountId },
+  });
   fireEvent.change(form.getByRole("combobox", { name: "Record type" }), {
     target: { value: "WITHDRAWAL" },
   });
+  expect(form.getByRole("combobox", { name: "Account" })).toHaveValue(
+    accountId,
+  );
+  expect(form.getAllByRole("option", { name: /Savings/ })).toHaveLength(1);
+  expect(form.getByRole("option", { name: /Savings.*125.50/ })).toBeTruthy();
+  expect(form.queryByRole("option", { name: /Checking/ })).toBeNull();
   fireEvent.change(form.getByLabelText("Amount (USD)"), {
     target: { value: "130.25" },
   });
@@ -233,13 +292,12 @@ it("records a withdrawal, shows domain errors and retries unchanged input with t
   });
   const save = form.getByRole("button", { name: "Save" });
   fireEvent.click(save);
-  expect(
-    await form.findByText("Declared progress would fall below zero."),
-  ).toBeTruthy();
+  expect(await form.findByText("Progress would fall below zero.")).toBeTruthy();
   expect(writes[0]).toMatchObject({
     path: contributionPath,
     key: expect.any(String),
     body: {
+      accountId,
       kind: "WITHDRAWAL",
       amount: "130.25",
       contributionDate: "2026-12-05",
@@ -343,7 +401,7 @@ it.each([
     const { reads } = show({ dashboard: true, rows });
     const selected = await screen.findByRole("link", { name: expected.name });
     expect(selected.getAttribute("href")).toBe(`/app/goals/${expected.id}`);
-    expect(screen.getByText("Declared progress")).toBeTruthy();
+    expect(screen.getByText("Goal progress")).toBeTruthy();
     expect(
       screen
         .getByRole("progressbar", { name: "Goal progress" })
@@ -389,7 +447,7 @@ it.each(["true", "%22true%22"])(
   },
 );
 
-it("hides declared amounts and percentage in dashboard privacy mode", async () => {
+it("hides goal amounts and percentage in dashboard privacy mode", async () => {
   show({ dashboard: true, hidden: true });
   expect(await screen.findByRole("link", { name: "Trip" })).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/125\.50|249\.75|50\.25/);
@@ -578,6 +636,7 @@ it("rejects a future contribution date and bounds the field to the profile's tod
       name: "Record a contribution or withdrawal",
     }),
   );
+  await form.findByRole("option", { name: /Savings/ });
   const date = form.getByLabelText("Record date") as HTMLInputElement;
   expect(date.getAttribute("max")).toBe("2026-12-19");
   expect(date.value).toBe("2026-12-19");
@@ -608,6 +667,10 @@ it("maps a server contribution date validation error to the future-date message"
       name: "Record a contribution or withdrawal",
     }),
   );
+  await form.findByRole("option", { name: /Savings/ });
+  fireEvent.change(form.getByRole("combobox", { name: "Account" }), {
+    target: { value: accountId },
+  });
   fireEvent.change(form.getByLabelText("Amount (USD)"), {
     target: { value: "10.00" },
   });
@@ -656,4 +719,76 @@ it("uses the shared progress bar and feature star on the dashboard overview", as
   expect(
     screen.getByRole("progressbar", { name: "Goal progress" }),
   ).toHaveAttribute("aria-valuenow", "50.25");
+});
+
+it("links to account creation when no eligible account exists", async () => {
+  show({ eligible: false });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Record a contribution or withdrawal",
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  expect(
+    await dialog.findByText("You need an active asset account to contribute."),
+  ).toBeTruthy();
+  expect(
+    dialog.getByRole("link", { name: "Create account" }).getAttribute("href"),
+  ).toContain("create=true");
+});
+
+it("shows per-account earmarks, a deficit, and legacy history", async () => {
+  show({
+    detail: {
+      ...goal,
+      earmarks: [
+        {
+          accountId,
+          accountName: "Savings",
+          amount: "125.50",
+          overdrawn: true,
+        },
+      ],
+    },
+  });
+  expect(await screen.findByRole("link", { name: "Savings" })).toBeTruthy();
+  expect(screen.getByText("Your earmarks exceed your balance")).toBeTruthy();
+  expect(await screen.findByText("No account (legacy)")).toBeTruthy();
+});
+
+it.each([
+  ["Create goal", true],
+  ["Edit goal", false],
+  ["Record a contribution or withdrawal", false],
+  ["Void record", false],
+  ["Archive goal", false],
+] as const)(
+  "shows one footer cancellation action and the X for %s",
+  async (title, list) => {
+    show({ list });
+    fireEvent.click(await screen.findByRole("button", { name: title }));
+    const dialog = within(screen.getByRole("dialog", { name: title }));
+    expect(dialog.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+    expect(dialog.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
+
+it("offers no withdrawal when the goal has no earmarks", async () => {
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Record a contribution or withdrawal",
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByRole("combobox", { name: "Record type" }), {
+    target: { value: "WITHDRAWAL" },
+  });
+  expect(
+    dialog.getByText("This goal has no earmarks to withdraw."),
+  ).toBeTruthy();
+  expect(dialog.queryByRole("combobox", { name: "Account" })).toBeNull();
+  expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
 });

@@ -418,13 +418,23 @@ function MovementFormContent({
       locale,
       account.currency,
     );
+    const { earmarked, available } = account;
+    const format = (amount: string) =>
+      visualMoney(
+        moneyStringToMinor(amount, account.currency),
+        locale,
+        account.currency,
+      );
     return (
       <option
         key={account.id}
         value={account.id}
         aria-label={hidden ? `${name} · ${t.amountHidden}` : undefined}
       >
-        {name} · {balance}
+        {name} ·{" "}
+        {values.type === "EXPENSE" && earmarked != null && available != null
+          ? `${t.balance} ${balance} · ${t.goalEarmarked} ${format(earmarked)} · ${t.goalAvailable} ${format(available)}`
+          : balance}
       </option>
     );
   }

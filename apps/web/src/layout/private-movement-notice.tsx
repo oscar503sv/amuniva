@@ -4,7 +4,9 @@ import "./private-movement-notice.css";
 
 // Every movement is recorded in the personal space (ADR-021), whichever
 // context the person was in when they opened the form or dialog.
-export function PrivateMovementNotice() {
+export function PrivateMovementNotice({
+  badgeOnly = false,
+}: { badgeOnly?: boolean } = {}) {
   const { t } = useI18n();
   return (
     <div className="private-notice">
@@ -12,7 +14,9 @@ export function PrivateMovementNotice() {
         <Icon name="lock" />
         {t.movementSpaceBadge}
       </span>
-      <span className="private-notice__text">{t.movementSpacePrivacy}</span>
+      {!badgeOnly && (
+        <span className="private-notice__text">{t.movementSpacePrivacy}</span>
+      )}
     </div>
   );
 }

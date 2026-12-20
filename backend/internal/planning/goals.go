@@ -29,10 +29,14 @@ const (
 )
 
 var (
-	ErrGoalFeatureConflict  = errors.New("goal feature conflict")
-	ErrGoalArchived         = errors.New("goal archived")
-	ErrGoalProgressNegative = errors.New("goal progress would become negative")
-	ErrGoalProgressOverflow = errors.New("goal progress would exceed range")
+	ErrGoalAccountArchived       = errors.New("goal account archived")
+	ErrGoalInsufficientAvailable = errors.New("insufficient available balance")
+	ErrGoalInsufficientEarmark   = errors.New("insufficient goal earmark")
+	ErrGoalHasEarmarks           = errors.New("goal has active earmarks")
+	ErrGoalFeatureConflict       = errors.New("goal feature conflict")
+	ErrGoalArchived              = errors.New("goal archived")
+	ErrGoalProgressNegative      = errors.New("goal progress would become negative")
+	ErrGoalProgressOverflow      = errors.New("goal progress would exceed range")
 )
 
 type Goals struct {
@@ -44,21 +48,29 @@ func NewGoals(db DB, now func() time.Time) *Goals {
 	return &Goals{db: db, now: now}
 }
 
+type GoalEarmark struct {
+	AccountID   string `json:"accountId"`
+	AccountName string `json:"accountName"`
+	Amount      string `json:"amount"`
+	Overdrawn   bool   `json:"overdrawn"`
+}
+
 type Goal struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Currency   string     `json:"currency"`
-	Target     string     `json:"target"`
-	Progress   string     `json:"progress"`
-	Percentage string     `json:"percentage"`
-	Featured   bool       `json:"featured"`
-	Achieved   bool       `json:"achieved"`
-	TargetDate *string    `json:"targetDate"`
-	Note       *string    `json:"note"`
-	Status     string     `json:"status"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	ArchivedAt *time.Time `json:"archivedAt"`
+	Earmarks   []GoalEarmark `json:"earmarks"`
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	Currency   string        `json:"currency"`
+	Target     string        `json:"target"`
+	Progress   string        `json:"progress"`
+	Percentage string        `json:"percentage"`
+	Featured   bool          `json:"featured"`
+	Achieved   bool          `json:"achieved"`
+	TargetDate *string       `json:"targetDate"`
+	Note       *string       `json:"note"`
+	Status     string        `json:"status"`
+	CreatedAt  time.Time     `json:"createdAt"`
+	UpdatedAt  time.Time     `json:"updatedAt"`
+	ArchivedAt *time.Time    `json:"archivedAt"`
 }
 
 type CreateGoal struct {
@@ -77,7 +89,10 @@ type GoalFields struct {
 	Status     Field[string] `json:"status"`
 }
 
-func goal(row repository.Goal) Goal {
+func goal(row repository.Goal, earmarks []GoalEarmark) Goal {
+	if earmarks == nil {
+		earmarks = []GoalEarmark{}
+	}
 	achieved := row.ProgressMinor >= row.TargetMinor
 	percentage := int64(10000)
 	if !achieved {
@@ -85,7 +100,7 @@ func goal(row repository.Goal) Goal {
 		percentage = (row.ProgressMinor*10000 + row.TargetMinor/2) / row.TargetMinor
 	}
 	return Goal{
-		ID: row.PublicID.String(), Name: row.Name, Currency: goalCurrency,
+		Earmarks: earmarks, ID: row.PublicID.String(), Name: row.Name, Currency: goalCurrency,
 		Target: money.Format(row.TargetMinor, goalExponent), Progress: money.Format(row.ProgressMinor, goalExponent),
 		Percentage: money.Format(percentage, 2), Achieved: achieved, Featured: row.Featured, Status: row.Status,
 		TargetDate: datePointer(row.TargetDate), Note: goalNote(row.Note),
@@ -200,13 +215,17 @@ func (s *Goals) List(ctx context.Context, space spaces.AuthorizedSpace, status s
 		return nil, ValidationError("status")
 	}
 	result := []Goal{}
-	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+	err := withOwner(ctx, s.db, space, pgx.RepeatableRead, func(tx pgx.Tx, _ string) error {
 		rows, err := repository.New(tx).ReadGoals(ctx, repository.ReadGoals{SpaceID: space.SpaceID(), Status: pgtype.Text{String: status, Valid: true}})
 		if err != nil {
 			return err
 		}
+		earmarks, err := readEarmarks(ctx, tx, space)
+		if err != nil {
+			return err
+		}
 		for _, row := range rows {
-			result = append(result, goal(row))
+			result = append(result, goal(row, earmarks[row.ID]))
 		}
 		return nil
 	})
@@ -215,17 +234,26 @@ func (s *Goals) List(ctx context.Context, space spaces.AuthorizedSpace, status s
 
 func (s *Goals) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) (Goal, error) {
 	var result Goal
-	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+	err := withOwner(ctx, s.db, space, pgx.RepeatableRead, func(tx pgx.Tx, _ string) error {
 		row, err := readGoal(ctx, tx, space, id)
-		if err == nil {
-			result = goal(row)
+		if err != nil {
+			return err
 		}
+		earmarks, err := readEarmarks(ctx, tx, space)
+		result = goal(row, earmarks[row.ID])
 		return err
 	})
 	return result, err
 }
 
 func reserveGoalCommand(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, operation, resource, key string, input any) (int64, pgtype.UUID, error) {
+	if operation == "create-goal-contribution" {
+		input = struct {
+			Space   pgtype.UUID
+			Actor   pgtype.UUID
+			Command any
+		}{space.SpaceID(), space.ActorUserID(), input}
+	}
 	payload, err := json.Marshal(input)
 	if err != nil {
 		return 0, pgtype.UUID{}, err
@@ -284,9 +312,11 @@ func (s *Goals) Create(ctx context.Context, space spaces.AuthorizedSpace, key st
 			}
 		}
 		row, err := readGoal(ctx, tx, space, id)
-		if err == nil {
-			result = goal(row)
+		if err != nil {
+			return err
 		}
+		earmarks, err := readEarmarks(ctx, tx, space)
+		result = goal(row, earmarks[row.ID])
 		return err
 	})
 	return result, err
@@ -366,8 +396,15 @@ func (s *Goals) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgt
 		if err := mergeGoalFields(&values, fields); err != nil {
 			return err
 		}
+		earmarks, err := readEarmarks(ctx, tx, space)
+		if err != nil {
+			return err
+		}
+		if values.Status == goalArchived && len(earmarks[row.ID]) > 0 {
+			return ErrGoalHasEarmarks
+		}
 		if values == old {
-			result = goal(row)
+			result = goal(row, earmarks[row.ID])
 			return nil
 		}
 		if !sameGoalDate(values.TargetDate, old.TargetDate) {
@@ -409,14 +446,29 @@ func (s *Goals) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgt
 			}
 		}
 		row, err = readGoal(ctx, tx, space, id)
-		if err == nil {
-			result = goal(row)
+		if err != nil {
+			return err
 		}
-		return err
+		result = goal(row, earmarks[row.ID])
+		return nil
 	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "goals_one_featured_per_space_idx" {
 		return Goal{}, ErrGoalFeatureConflict
 	}
 	return result, err
+}
+
+func readEarmarks(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace) (map[int64][]GoalEarmark, error) {
+	rows, err := repository.New(tx).ListGoalEarmarks(ctx, space.SpaceID())
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[int64][]GoalEarmark)
+	for _, row := range rows {
+		result[row.GoalID] = append(result[row.GoalID], GoalEarmark{
+			AccountID: row.AccountID.String(), AccountName: row.AccountName, Amount: money.Format(row.AmountMinor, goalExponent), Overdrawn: row.Overdrawn,
+		})
+	}
+	return result, nil
 }
