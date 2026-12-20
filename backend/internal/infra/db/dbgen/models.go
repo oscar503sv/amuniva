@@ -397,25 +397,6 @@ type AmunivaSharedExpenseAllocation struct {
 	Status         string
 }
 
-type AmunivaSharedExpenseConsumption struct {
-	SpaceID           pgtype.UUID
-	ActorID           pgtype.UUID
-	CategoryID        pgtype.Int8
-	ExpenseID         pgtype.UUID
-	HouseholdID       pgtype.UUID
-	Description       string
-	OriginalID        int64
-	OriginalPublicID  pgtype.UUID
-	OriginalDate      pgtype.Date
-	OriginalCreatedAt pgtype.Timestamptz
-	ReversalID        pgtype.Int8
-	ReversalPublicID  pgtype.UUID
-	ReversalDate      pgtype.Date
-	ReversalCreatedAt pgtype.Timestamptz
-	AmountMinor       int64
-	AccountID         pgtype.UUID
-}
-
 type AmunivaSharedExpenseEvent struct {
 	ID          int64
 	ExpenseID   int64

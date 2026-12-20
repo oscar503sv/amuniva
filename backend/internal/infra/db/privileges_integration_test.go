@@ -230,12 +230,17 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "materialize_obligation_occurrences", "retry_outbox_event",
 			"issue_household_invitation", "issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "verify_ledger_balances"}, routine)
 		migratorExecutable := routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
+		// The shared-expense reads resolve their optional filters at plan time.
+		config := []string{"search_path=pg_catalog, pg_temp"}
+		if routine == "get_shared_expense_budget_consumption" || routine == "read_shared_expense_movements" {
+			config = append(config, "plan_cache_mode=force_custom_plan")
+		}
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
 			routine == "post_journal_entry" || routine == "reverse_journal_entry" || routine == "rebuild_ledger_balances"
 		if !scalar[bool](t, conn, `
 			SELECT p.proowner = 'amuniva_owner'::regrole
 			    AND p.prosecdef = $2
-			    AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+			    AND p.proconfig = $6::text[]
 			    AND has_function_privilege('app_runtime', p.oid, 'EXECUTE') = $3
 			    AND has_function_privilege('app_worker', p.oid, 'EXECUTE') = $4
 			    AND has_function_privilege('app_migrator', p.oid, 'EXECUTE') = $5
@@ -244,7 +249,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 			    AND NOT has_function_privilege('public', p.oid, 'EXECUTE')
 			    AND NOT has_function_privilege('app_runtime', p.oid, 'EXECUTE WITH GRANT OPTION')
 			FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
-			WHERE n.nspname = 'amuniva' AND p.proname = $1`, routine, securityDefiner, runtimeExecutable, workerExecutable, migratorExecutable) {
+			WHERE n.nspname = 'amuniva' AND p.proname = $1`, routine, securityDefiner, runtimeExecutable, workerExecutable, migratorExecutable, config) {
 			t.Errorf("propietario, seguridad, search_path o grants incorrectos: %s", routine)
 		}
 	}
@@ -270,7 +275,6 @@ func TestRuntimeCannotWriteJournalOrBalances(t *testing.T) {
 		"INSERT INTO amuniva.shared_expense_payments DEFAULT VALUES",
 		"INSERT INTO amuniva.shared_expense_events DEFAULT VALUES",
 		"INSERT INTO amuniva.shared_expense_postings DEFAULT VALUES",
-		"SELECT * FROM amuniva.shared_expense_consumption",
 		"INSERT INTO amuniva.household_split_rule_weights DEFAULT VALUES",
 		"UPDATE amuniva.shared_expenses SET status = 'VOIDED' WHERE false",
 		"UPDATE amuniva.shared_expense_allocations SET status = 'CLOSED' WHERE false",

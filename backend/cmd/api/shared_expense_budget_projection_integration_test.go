@@ -106,6 +106,13 @@ func TestSharedExpenseConsumptionInBudgetsAndHistory(t *testing.T) {
 			t.Fatalf("history %s returned %d movements, want %d", check.suffix, got, check.count)
 		}
 	}
+	// Only the payer has a funding account; the filter matches it for the payer alone.
+	if got := history(payer, "?accountId="+card).Transactions; len(got) != 1 || got[0].ID != payerMovement.ID {
+		t.Fatalf("payer account filter should return the funded share, got %+v", got)
+	}
+	if got := history(payer, "?accountId="+card+"&categoryId="+participantCategory).Transactions; len(got) != 0 {
+		t.Fatalf("category filter must not match another owner's category: %+v", got)
+	}
 	own := f.send("GET", participant.path()+"/transactions/"+participantMovement.ID, participant.token, "", "")
 	f.check(own, 200, "")
 	if !strings.Contains(own.Body.String(), `"accountId":null`) {
