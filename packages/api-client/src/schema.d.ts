@@ -2359,9 +2359,9 @@ export interface components {
         };
         SharedExpenseRegistration: {
             payerId: components["schemas"]["Uuid"];
+            /** @description Obligatorio si el actor registra como pagador. Se omite si registra para otro integrante. */
             accountId?: components["schemas"]["Uuid"];
             categoryId?: components["schemas"]["Uuid"];
-            externalPayment?: boolean;
             description: string;
             /**
              * Format: date
@@ -2385,7 +2385,6 @@ export interface components {
             action: "CONFIRM_PAYER" | "REJECT_PAYER" | "ACCEPT" | "REJECT" | "VOID" | "CONFIRM_VOID";
             accountId?: components["schemas"]["Uuid"];
             categoryId?: components["schemas"]["Uuid"];
-            externalPayment?: boolean;
         };
         HouseholdNameRequest: {
             /** @description Nombre de 1 a 80 caracteres después de recortar espacios. Se rechazan caracteres de control. */

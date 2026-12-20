@@ -66,9 +66,10 @@ func TestSharedExpenseDateUsesRegistrarProfileAndReplays(t *testing.T) {
 		t.Fatalf("registration and replay produced %d audit records and %d outbox events", auditCount, outboxCount)
 	}
 
-	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "confirm-external",
-		`{"action":"CONFIRM_PAYER","externalPayment":true}`), 200, "")
-	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "confirm-external",
+	funding := f.account(payer, "BANK", "0")
+	confirm := fmt.Sprintf(`{"action":"CONFIRM_PAYER","accountId":%q}`, funding)
+	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "confirm-funded", confirm), 200, "")
+	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "confirm-funded",
 		`{"action":"REJECT_PAYER"}`), 409, "IDEMPOTENCY_KEY_REUSED")
 	var categoryID string
 	if err := f.runtime.QueryRow(t.Context(), `
@@ -111,7 +112,7 @@ func TestSharedExpenseDateUsesRegistrarProfileAndReplays(t *testing.T) {
 	list := f.send("GET", path, payer.token, "", "")
 	f.check(list, 200, "")
 	for _, response := range []string{detail.Body.String(), list.Body.String()} {
-		for _, private := range []string{categoryID, registrar.space, payer.space, "accountId", "journalEntryId", "balance"} {
+		for _, private := range []string{categoryID, funding, registrar.space, payer.space, "accountId", "journalEntryId", "balance"} {
 			if strings.Contains(response, private) {
 				t.Fatalf("shared projection exposed private value %q", private)
 			}
@@ -155,7 +156,8 @@ func TestHouseholdDefaultSplitRule(t *testing.T) {
 	f.check(f.send("PUT", path, member.token, "", equal), 403, "FORBIDDEN")
 
 	registered := f.send("POST", expenses, admin.token, "before-rule",
-		fmt.Sprintf(`{"payerId":%q,"externalPayment":true,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`, admin.user, admin.user, member.user))
+		fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`,
+			admin.user, f.account(admin, "BANK", "0"), f.category(admin, "EXPENSE", 0), admin.user, member.user))
 	f.check(registered, 201, "")
 	id := decodeBudgetFixture[struct{ ID string }](t, registered).ID
 
@@ -209,14 +211,15 @@ func TestHouseholdSharedExpenseContributions(t *testing.T) {
 	f.check(f.send("GET", path+"/contributions", outsider.token, "", ""), 404, "NOT_FOUND")
 	check(line{payer.user, "0", "0", "0"}, line{member.user, "0", "0", "0"})
 
-	register := func(actor budgetUser, key string, external string) string {
+	funding := fmt.Sprintf(`"accountId":%q,"categoryId":%q,`, f.account(payer, "BANK", "0"), f.category(payer, "EXPENSE", 0))
+	register := func(actor budgetUser, key string, funding string) string {
 		t.Helper()
-		body := fmt.Sprintf(`{"payerId":%q,%s"description":"Compra","expenseDate":"2026-11-30","totalMinor":"101","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`, payer.user, external, payer.user, member.user)
+		body := fmt.Sprintf(`{"payerId":%q,%s"description":"Compra","expenseDate":"2026-11-30","totalMinor":"101","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`, payer.user, funding, payer.user, member.user)
 		response := f.send("POST", path, actor.token, key, body)
 		f.check(response, 201, "")
 		return decodeBudgetFixture[struct{ ID string }](t, response).ID
 	}
-	id := register(payer, "confirmed", `"externalPayment":true,`)
+	id := register(payer, "confirmed", funding)
 	register(member, "pending", "")
 	check(line{payer.user, "101", "51", "50"}, line{member.user, "0", "50", "-50"})
 
@@ -270,7 +273,7 @@ func TestSharedExpenseInboxOnlyShowsOwnPendingActions(t *testing.T) {
 	check(registrar, "")
 	check(outsider, "")
 	command := path + "/" + id + "/commands"
-	f.check(f.send("POST", command, payer.token, "inbox-confirm", `{"action":"CONFIRM_PAYER","externalPayment":true}`), 200, "")
+	f.check(f.send("POST", command, payer.token, "inbox-confirm", fmt.Sprintf(`{"action":"CONFIRM_PAYER","accountId":%q}`, f.account(payer, "BANK", "0"))), 200, "")
 	check(payer, "")
 	check(registrar, "ALLOCATION_RESPONSE")
 	f.check(f.send("POST", command, registrar.token, "inbox-accept", fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, categoryID)), 200, "")
@@ -327,14 +330,22 @@ func TestSharedExpenseCashAndArchivedFundingErrors(t *testing.T) {
 		WHERE space_id = $1 AND kind = 'EXPENSE' AND active ORDER BY id LIMIT 1`, payer.space).Scan(&category); err != nil {
 		t.Fatal(err)
 	}
-	body := func(amount string, external bool) string {
-		return fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"externalPayment":%t,
+	body := func(amount, funding string) string {
+		return fmt.Sprintf(`{"payerId":%q,%s"categoryId":%q,
 			"description":"Compra","expenseDate":"2026-11-30","totalMinor":%q,"splitMethod":"EQUAL","members":[{"userId":%q}]}`,
-			payer.user, account, category, external, amount, payer.user)
+			payer.user, funding, category, amount, payer.user)
 	}
-	f.check(f.send("POST", path, payer.token, "invalid-funding", body("100", true)), 400, "VALIDATION_FAILED")
-	f.check(f.send("POST", path, payer.token, "unfunded", body("1100", false)), 422, "INSUFFICIENT_CASH")
-	expense := f.send("POST", path, payer.token, "funded", body("1000", false))
+	withAccount := fmt.Sprintf(`"accountId":%q,`, account)
+	// External payment no longer exists: the field is unknown and a payer must fund the expense.
+	f.check(f.send("POST", path, payer.token, "legacy-external", body("100", `"externalPayment":true,`)), 400, "VALIDATION_FAILED")
+	f.check(f.send("POST", path, payer.token, "legacy-external-account", body("100", withAccount+`"externalPayment":false,`)), 400, "VALIDATION_FAILED")
+	missing := f.send("POST", path, payer.token, "missing-funding", body("100", ""))
+	f.check(missing, 400, "VALIDATION_FAILED")
+	if !strings.Contains(missing.Body.String(), `"fields":["accountId"]`) {
+		t.Fatalf("a payer registration without account must report accountId: %s", missing.Body)
+	}
+	f.check(f.send("POST", path, payer.token, "unfunded", body("1100", withAccount)), 422, "INSUFFICIENT_CASH")
+	expense := f.send("POST", path, payer.token, "funded", body("1000", withAccount))
 	f.check(expense, 201, "")
 	id := decodeBudgetFixture[struct{ ID string }](t, expense).ID
 	f.check(f.send("POST", accounts+"/"+account+"/archive", payer.token, "", ""), 200, "")
@@ -359,9 +370,14 @@ func TestSharedExpenseRemovedActorAndHouseholdIdempotency(t *testing.T) {
 	firstSpace := "/api/v1/spaces/" + first.ID
 	originalPath := firstSpace + "/shared-expenses"
 	otherPath := "/api/v1/spaces/" + second.ID + "/shared-expenses"
-	body := func(payer, participant string, external bool) string {
-		return fmt.Sprintf(`{"payerId":%q,"externalPayment":%t,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q}]}`,
-			payer, external, participant)
+	memberAccount, memberCategory := f.account(member, "BANK", "0"), f.category(member, "EXPENSE", 0)
+	body := func(payer, participant string, funded bool) string {
+		funding := ""
+		if funded {
+			funding = fmt.Sprintf(`"accountId":%q,"categoryId":%q,`, memberAccount, memberCategory)
+		}
+		return fmt.Sprintf(`{"payerId":%q,%s"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q}]}`,
+			payer, funding, participant)
 	}
 	registered := f.send("POST", originalPath, member.token, "home-bound-key", body(member.user, member.user, true))
 	f.check(registered, 201, "")
@@ -374,7 +390,7 @@ func TestSharedExpenseRemovedActorAndHouseholdIdempotency(t *testing.T) {
 	registrarID := decodeBudgetFixture[struct{ ID string }](t, pendingByMember).ID
 	f.check(f.send("DELETE", firstSpace+"/members/"+member.user, admin.token, "", ""), 204, "")
 	f.check(f.send("POST", originalPath+"/"+pendingID+"/commands", member.token, "former-payer",
-		`{"action":"CONFIRM_PAYER","externalPayment":true}`), 404, "NOT_FOUND")
+		fmt.Sprintf(`{"action":"CONFIRM_PAYER","accountId":%q}`, memberAccount)), 404, "NOT_FOUND")
 	f.check(f.send("POST", originalPath+"/"+registrarID+"/commands", member.token, "former-registrar",
 		`{"action":"VOID"}`), 404, "NOT_FOUND")
 	original := f.send("GET", originalPath+"/"+pendingID, admin.token, "", "")
@@ -424,9 +440,9 @@ func TestSharedExpenseVoidWaitsForRemovedParticipant(t *testing.T) {
 		WHERE space_id = $1 AND kind = 'EXPENSE' AND active ORDER BY id LIMIT 1`, participant.space).Scan(&category); err != nil {
 		t.Fatal(err)
 	}
-	expense := f.send("POST", path, payer.token, "external-void", fmt.Sprintf(
-		`{"payerId":%q,"externalPayment":true,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q}]}`,
-		payer.user, participant.user))
+	expense := f.send("POST", path, payer.token, "funded-void", fmt.Sprintf(
+		`{"payerId":%q,"accountId":%q,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q}]}`,
+		payer.user, f.account(payer, "BANK", "0"), participant.user))
 	f.check(expense, 201, "")
 	id := decodeBudgetFixture[struct{ ID string }](t, expense).ID
 	command := path + "/" + id + "/commands"

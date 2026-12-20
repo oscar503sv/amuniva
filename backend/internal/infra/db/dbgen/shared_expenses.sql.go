@@ -14,10 +14,10 @@ import (
 const commandSharedExpense = `-- name: CommandSharedExpense :one
 SELECT amuniva.command_shared_expense(
     $1::uuid, $2::uuid, $3::uuid,
-    $4::text, $5::uuid, $6::uuid, $7::boolean,
-    $8::uuid, $9::text, $10::date,
-    $11::bigint, $12::text, $13::uuid[],
-    $14::bigint[], $15::bigint[]
+    $4::text, $5::uuid, $6::uuid,
+    $7::uuid, $8::text, $9::date,
+    $10::bigint, $11::text, $12::uuid[],
+    $13::bigint[], $14::bigint[]
 )::uuid
 `
 
@@ -28,7 +28,6 @@ type CommandSharedExpenseParams struct {
 	Action          string
 	AccountID       pgtype.UUID
 	CategoryID      pgtype.UUID
-	ExternalPayment pgtype.Bool
 	PayerID         pgtype.UUID
 	Description     pgtype.Text
 	ExpenseDate     pgtype.Date
@@ -47,7 +46,6 @@ func (q *Queries) CommandSharedExpense(ctx context.Context, arg CommandSharedExp
 		arg.Action,
 		arg.AccountID,
 		arg.CategoryID,
-		arg.ExternalPayment,
 		arg.PayerID,
 		arg.Description,
 		arg.ExpenseDate,

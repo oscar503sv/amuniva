@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -82,13 +83,24 @@ func TestSharedExpenseContractExposesRegistrarAndInboxContext(t *testing.T) {
 	}
 
 	command := path + "/" + id + "/commands"
-	f.check(f.send("POST", command, payer.token, "contract-confirm", `{"action":"CONFIRM_PAYER","externalPayment":true}`), 200, "")
+	// Confirming as payer always needs an own funding account; external payment is gone.
+	payerCategory := f.category(payer, "EXPENSE", 0)
+	noAccount := f.send("POST", command, payer.token, "contract-confirm-unfunded", `{"action":"CONFIRM_PAYER"}`)
+	f.check(noAccount, 400, "VALIDATION_FAILED")
+	if !strings.Contains(noAccount.Body.String(), `"fields":["accountId"]`) {
+		t.Fatalf("a payer confirmation without account must report accountId: %s", noAccount.Body)
+	}
+	f.check(f.send("POST", command, payer.token, "contract-confirm-external", `{"action":"CONFIRM_PAYER","externalPayment":true}`), 400, "VALIDATION_FAILED")
+	f.check(f.send("POST", command, payer.token, "contract-confirm-foreign-account", fmt.Sprintf(`{"action":"CONFIRM_PAYER","accountId":%q,"categoryId":%q}`, f.account(registrar, "BANK", "0"), payerCategory)),
+		400, "VALIDATION_FAILED")
+	confirm := fmt.Sprintf(`{"action":"CONFIRM_PAYER","accountId":%q,"categoryId":%q}`, f.account(payer, "BANK", "0"), payerCategory)
+	f.check(f.send("POST", command, payer.token, "contract-confirm", confirm), 200, "")
 	item = contractInbox(t, f, registrar, "")[0]
 	if item.Action != "ALLOCATION_RESPONSE" || item.PayerID != payer.user || item.AllocationMinor == nil {
 		t.Fatalf("participant inbox lacks context: %+v", item)
 	}
 	// A state the expense no longer admits is a documented 409.
-	f.check(f.send("POST", command, payer.token, "contract-confirm-again", `{"action":"CONFIRM_PAYER","externalPayment":true}`),
+	f.check(f.send("POST", command, payer.token, "contract-confirm-again", confirm),
 		409, "SHARED_EXPENSE_STATE_CONFLICT")
 	f.check(f.send("POST", command, registrar.token, "contract-early-confirm-void", `{"action":"CONFIRM_VOID"}`),
 		409, "SHARED_EXPENSE_STATE_CONFLICT")

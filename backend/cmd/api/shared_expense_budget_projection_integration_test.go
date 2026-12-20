@@ -78,7 +78,7 @@ func TestSharedExpenseConsumptionInBudgetsAndHistory(t *testing.T) {
 		return matches[0]
 	}
 
-	funding := fmt.Sprintf(`"accountId":%q,"categoryId":%q,"externalPayment":false`, card, payerCategory)
+	funding := fmt.Sprintf(`"accountId":%q,"categoryId":%q`, card, payerCategory)
 	expense := register("card-projection", funding)
 	assertBudget("40.00", "0.00")
 	if len(history(participant, "").Transactions) != 0 {
@@ -157,18 +157,24 @@ func TestSharedExpenseConsumptionInBudgetsAndHistory(t *testing.T) {
 	assertBudget("1.00", "0.00")
 	find(participant, expense, "REVERSAL")
 
-	rejected := register("external-rejected-projection", `"externalPayment":true`)
+	// Without an external-payment option the payer's share always counts: a pending
+	// expense already weighs on the payer budget, a dispute keeps it, and only voiding
+	// it takes the payer movement back.
+	rejected := register("rejected-projection", funding)
+	assertBudget("41.00", "0.00")
+	find(payer, rejected, "EXPENSE")
 	command(participant, rejected, "reject-projection", `{"action":"REJECT"}`)
+	assertBudget("41.00", "0.00") // a dispute does not take back the payer's own consumption
+	command(payer, rejected, "void-rejected-projection", `{"action":"VOID"}`)
 	assertBudget("1.00", "0.00")
-	external := register("external-projection", `"externalPayment":true`)
-	command(participant, external, "accept-external-projection", fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, participantCategory))
-	assertBudget("1.00", "60.00")
-	find(participant, external, "EXPENSE")
-	if slices.ContainsFunc(history(payer, "").Transactions, func(m transactions.Movement) bool {
-		return m.SharedExpense != nil && m.SharedExpense.ExpenseID == external
-	}) {
-		t.Fatal("external payment created a personal movement for the payer")
+	funded := register("funded-projection", funding)
+	assertBudget("41.00", "0.00")
+	command(participant, funded, "accept-funded-projection", fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, participantCategory))
+	assertBudget("41.00", "60.00")
+	if got := find(payer, funded, "EXPENSE"); got.Amount != "40.00" || got.AccountID != card {
+		t.Fatalf("the payer share must always have its own entry and account: %+v", got)
 	}
+	find(participant, funded, "EXPENSE")
 
 	// The database facades reject any space/actor pair other than the active owner
 	// of that personal space, so a household or another member never sees a share.
@@ -203,6 +209,7 @@ type projectionHousehold struct {
 	home                 householdResponse
 	payer, participant   budgetUser
 	payerCat, partnerCat string
+	payerCard            string
 	path                 string
 }
 
@@ -215,17 +222,18 @@ func newProjectionHousehold(t *testing.T, key string) projectionHousehold {
 	return projectionHousehold{
 		f: f, home: home, payer: payer, participant: participant,
 		payerCat: f.category(payer, "EXPENSE", 0), partnerCat: f.category(participant, "EXPENSE", 1),
-		path: "/api/v1/spaces/" + home.ID + "/shared-expenses",
+		payerCard: f.account(payer, "CREDIT_CARD", "0"),
+		path:      "/api/v1/spaces/" + home.ID + "/shared-expenses",
 	}
 }
 
-// share registers an expense dated date where the participant's share is 60 and
-// the participant accepts it. It returns the expense ID.
+// share registers an expense dated date where the payer's share, funded by the
+// payer's card, is 40 and the participant's is 60, and the participant accepts it. It returns the expense ID.
 func (h projectionHousehold) share(t *testing.T, key, date string) string {
 	t.Helper()
-	body := fmt.Sprintf(`{"payerId":%q,"externalPayment":true,"description":"Compra %s","expenseDate":%q,
+	body := fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"Compra %s","expenseDate":%q,
 		"totalMinor":"10000","splitMethod":"AMOUNTS","members":[{"userId":%q,"amountMinor":"4000"},{"userId":%q,"amountMinor":"6000"}]}`,
-		h.payer.user, key, date, h.payer.user, h.participant.user)
+		h.payer.user, h.payerCard, h.payerCat, key, date, h.payer.user, h.participant.user)
 	response := h.f.send("POST", h.path, h.payer.token, key, body)
 	h.f.check(response, 201, "")
 	id := decodeBudgetFixture[struct{ ID string }](t, response).ID

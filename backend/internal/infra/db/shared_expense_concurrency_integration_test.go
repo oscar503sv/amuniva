@@ -34,7 +34,10 @@ func TestSharedExpenseCompetingCommands(t *testing.T) {
 			runtime := connect(t, "DB_TEST_RUNTIME_URL")
 			owner := connect(t, "DB_TEST_MIGRATE_URL")
 			q := dbgen.New(runtime)
-			payer := createTestUser(t, q).ID
+			// The payer always funds the expense from an own account (ADR-049 amendment).
+			funding := createMovementFixture(t, runtime)
+			payer := funding.params.ActorUserID
+			addTestMembership(t, q, funding.params.SpaceID, payer, "PERSONAL", "OWNER")
 			member := createTestUser(t, q).ID
 			memberSpace := createPersonalTestSpace(t, q, member)
 			addTestMembership(t, q, memberSpace, member, "PERSONAL", "OWNER")
@@ -50,16 +53,15 @@ func TestSharedExpenseCompetingCommands(t *testing.T) {
 				t.Helper()
 				p := dbgen.CommandSharedExpenseParams{
 					HouseholdID: household, ActorID: payer, PayerID: payer, Action: "REGISTER",
-					ExternalPayment: pgtype.Bool{Bool: true, Valid: true},
-					Description:     pgtype.Text{String: "Concurrent expense", Valid: true},
-					ExpenseDate:     pgtype.Date{Time: time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), Valid: true},
-					TotalMinor:      pgtype.Int8{Int64: 100, Valid: true},
-					SplitMethod:     pgtype.Text{String: "EQUAL", Valid: true},
-					MemberIds:       []pgtype.UUID{member}, SplitParameters: []int64{0}, Allocations: []int64{100},
+					AccountID:   funding.card,
+					Description: pgtype.Text{String: "Concurrent expense", Valid: true},
+					ExpenseDate: pgtype.Date{Time: time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), Valid: true},
+					TotalMinor:  pgtype.Int8{Int64: 100, Valid: true},
+					SplitMethod: pgtype.Text{String: "EQUAL", Valid: true},
+					MemberIds:   []pgtype.UUID{member}, SplitParameters: []int64{0}, Allocations: []int64{100},
 				}
 				if tc.initialPending {
-					p.ActorID = member
-					p.ExternalPayment = pgtype.Bool{}
+					p.ActorID, p.AccountID = member, pgtype.UUID{}
 				}
 				id, err := q.CommandSharedExpense(t.Context(), p)
 				if err != nil {
@@ -82,7 +84,7 @@ func TestSharedExpenseCompetingCommands(t *testing.T) {
 						p.ExpenseID = other
 					}
 				case "CONFIRM_PAYER":
-					p.ExternalPayment = pgtype.Bool{Bool: true, Valid: true}
+					p.AccountID = funding.card
 				case "REGISTRAR_VOID":
 					p.ActorID, p.Action = member, "VOID"
 				case "REMOVE":
@@ -155,7 +157,7 @@ func TestConcurrentSharedExpenseCardFunding(t *testing.T) {
 	for _, err := range runConcurrent(t, func(ctx context.Context, db *dbgen.Queries) error {
 		_, err := db.CommandSharedExpense(ctx, dbgen.CommandSharedExpenseParams{
 			HouseholdID: household, ActorID: actor, PayerID: actor, Action: "REGISTER", AccountID: payer.card,
-			CategoryID: category, ExternalPayment: pgtype.Bool{Valid: true},
+			CategoryID:  category,
 			Description: pgtype.Text{String: "Tarjeta", Valid: true}, ExpenseDate: payer.params.EffectiveDate,
 			TotalMinor: pgtype.Int8{Int64: 100, Valid: true}, SplitMethod: pgtype.Text{String: "EQUAL", Valid: true},
 			MemberIds: []pgtype.UUID{actor, member}, SplitParameters: []int64{0, 0}, Allocations: []int64{50, 50},
@@ -173,4 +175,51 @@ func TestConcurrentSharedExpenseCardFunding(t *testing.T) {
 	assertJournalBalance(t, q, payer.params.SpaceID, payer.expenseLedger, 100, 0)
 	assertJournalBalance(t, q, payer.params.SpaceID, receivable, 100, 0)
 	assertJournalConsistency(t, q, payer.params.SpaceID)
+}
+
+// ADR-049 amendment: the facade itself rejects a payer without an own funding
+// account, so no caller can reintroduce an external payment.
+func TestSharedExpenseRequiresFundingAccountForThePayer(t *testing.T) {
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	q := dbgen.New(runtime)
+	funding := createMovementFixture(t, runtime)
+	payer := funding.params.ActorUserID
+	addTestMembership(t, q, funding.params.SpaceID, payer, "PERSONAL", "OWNER")
+	category := createMovementCategory(t, q, funding.params.SpaceID, "EXPENSE", "Compra")
+	member := createTestUser(t, q).ID
+	household := createTestHousehold(t, runtime, payer)
+	addTestMembership(t, q, household, payer, "HOUSEHOLD", "ADMIN")
+	addTestMembership(t, q, household, member, "HOUSEHOLD", "MEMBER")
+
+	register := func(actor pgtype.UUID, account pgtype.UUID) (pgtype.UUID, error) {
+		return q.CommandSharedExpense(t.Context(), dbgen.CommandSharedExpenseParams{
+			HouseholdID: household, ActorID: actor, PayerID: payer, Action: "REGISTER", AccountID: account,
+			Description: pgtype.Text{String: "Sin cuenta", Valid: true},
+			ExpenseDate: pgtype.Date{Time: time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), Valid: true},
+			TotalMinor:  pgtype.Int8{Int64: 100, Valid: true}, SplitMethod: pgtype.Text{String: "EQUAL", Valid: true},
+			MemberIds: []pgtype.UUID{payer, member}, SplitParameters: []int64{0, 0}, Allocations: []int64{50, 50},
+		})
+	}
+	// The payer registering without an account is refused and leaves no expense.
+	_, err := register(payer, pgtype.UUID{})
+	requireJournalState(t, err, "AM135")
+	if got := scalar[int64](t, runtime, `SELECT count(*) FROM amuniva.shared_expenses WHERE space_id = $1`, household); got != 0 {
+		t.Fatalf("a refused registration left %d expenses", got)
+	}
+	// A third party registers on behalf of the payer, who then cannot confirm
+	// without an account either, and the expense stays pending.
+	expense, err := register(member, pgtype.UUID{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirm := dbgen.CommandSharedExpenseParams{HouseholdID: household, ActorID: payer, ExpenseID: expense, Action: "CONFIRM_PAYER"}
+	_, err = q.CommandSharedExpense(t.Context(), confirm)
+	requireJournalState(t, err, "AM135")
+	if status := scalar[string](t, runtime, `SELECT status FROM amuniva.shared_expenses WHERE public_id = $1`, expense); status != "PENDING_PAYER" {
+		t.Fatalf("status = %q after a refused confirmation", status)
+	}
+	confirm.AccountID, confirm.CategoryID = funding.card, category
+	if _, err = q.CommandSharedExpense(t.Context(), confirm); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -56,17 +56,16 @@ type MemberParameter struct {
 }
 
 type Command struct {
-	Action          Action
-	ExpenseID       pgtype.UUID
-	AccountID       pgtype.UUID
-	CategoryID      pgtype.UUID
-	ExternalPayment *bool
-	PayerID         pgtype.UUID
-	Description     string
-	Date            string
-	TotalMinor      int64
-	Method          split.Method
-	Members         []MemberParameter
+	Action      Action
+	ExpenseID   pgtype.UUID
+	AccountID   pgtype.UUID
+	CategoryID  pgtype.UUID
+	PayerID     pgtype.UUID
+	Description string
+	Date        string
+	TotalMinor  int64
+	Method      split.Method
+	Members     []MemberParameter
 }
 
 type DB interface {
@@ -106,6 +105,11 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
+	// ADR-049 amendment: a payer confirmation always names an own funding account.
+	if (command.Action == ConfirmPayer || (command.Action == Register && command.PayerID == scope.ActorUserID())) &&
+		!command.AccountID.Valid {
+		return pgtype.UUID{}, ErrAccount
+	}
 
 	fingerprint, err := json.Marshal(struct {
 		Household, Actor pgtype.UUID
@@ -144,9 +148,6 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	params := repository.CommandSharedExpenseParams{
 		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), Action: string(command.Action),
 		ExpenseID: command.ExpenseID, AccountID: command.AccountID, CategoryID: command.CategoryID,
-	}
-	if command.ExternalPayment != nil {
-		params.ExternalPayment = pgtype.Bool{Bool: *command.ExternalPayment, Valid: true}
 	}
 	if command.Action == Register {
 		if err := s.validateExpenseDate(ctx, tx, scope.ActorUserID(), date); err != nil {
@@ -277,7 +278,7 @@ func mapDatabaseError(err error) error {
 		return ErrUnavailable
 	case "AM102", "AM109":
 		return ErrAmount
-	case "AM105", "AM106", "AM113":
+	case "AM105", "AM106", "AM113", "AM135":
 		return ErrAccount
 	case "AM111":
 		return ErrExpenseDate

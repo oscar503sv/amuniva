@@ -5853,10 +5853,9 @@ components:
           $ref: '#/components/schemas/Uuid'
         accountId:
           $ref: '#/components/schemas/Uuid'
+          description: Obligatorio si el actor registra como pagador. Se omite si registra para otro integrante.
         categoryId:
           $ref: '#/components/schemas/Uuid'
-        externalPayment:
-          type: boolean
         description:
           type: string
           minLength: 1
@@ -5896,6 +5895,15 @@ components:
       type: object
       additionalProperties: false
       required: [action]
+      if:
+        properties:
+          action:
+            const: CONFIRM_PAYER
+      then:
+        required: [accountId]
+        properties:
+          accountId:
+            $ref: '#/components/schemas/Uuid'
       properties:
         action:
           type: string
@@ -5904,8 +5912,6 @@ components:
           $ref: '#/components/schemas/Uuid'
         categoryId:
           $ref: '#/components/schemas/Uuid'
-        externalPayment:
-          type: boolean
     HouseholdNameRequest:
       type: object
       additionalProperties: false
