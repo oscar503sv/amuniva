@@ -4,7 +4,7 @@ import {
   revokeHousehold,
 } from "./lib/household-revocation";
 import { sharedExpenseKeys } from "./lib/queries/shared-expenses";
-import { spacesKey } from "./lib/queries/spaces";
+import { spacesKey, useHouseholdSpace } from "./lib/queries/spaces";
 import {
   FormerBalances,
   HouseholdBalancesPage,
@@ -593,7 +593,8 @@ function ProfilePage() {
   const queryClient = useQueryClient();
   const profile = useCurrentProfile();
   const editingProfile = useIsMutating({ mutationKey: profileEditKey }) > 0;
-  const [membershipLost, setMembershipLost] = useState(false);
+  const [membershipLostPath, setMembershipLostPath] = useState<string>();
+  const household = useHouseholdSpace();
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const attachAccountMenu = useCallback((menu: HTMLDetailsElement | null) => {
     accountMenu.current = menu;
@@ -610,6 +611,9 @@ function ProfilePage() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  const showMembershipLost = membershipLostPath === pathname && !household.data;
+  if (membershipLostPath && !showMembershipLost)
+    setMembershipLostPath(undefined);
   useEffect(() => {
     if (accountMenu.current) accountMenu.current.open = false;
   }, [pathname]);
@@ -619,11 +623,11 @@ function ProfilePage() {
       (spaceId) => {
         void (async () => {
           await revokeHousehold(queryClient, spaceId);
-          setMembershipLost(true);
           const path = router.state.location.pathname;
           if (path === "/app/household" || path.startsWith("/app/household/")) {
             await navigate({ to: "/app", replace: true });
           }
+          setMembershipLostPath(router.state.location.pathname);
         })();
       },
       () => {
@@ -797,10 +801,16 @@ function ProfilePage() {
                 )}
             </div>
             <RetryWait wait={localeWait.wait} />
-            {membershipLost && (
-              <p role="status" className="page-description">
-                {t.settlementMembershipLost}
-              </p>
+            <div role="status">
+              {showMembershipLost ? t.settlementMembershipLost : ""}
+            </div>
+            {showMembershipLost && (
+              <Button
+                variant="quiet"
+                onClick={() => setMembershipLostPath(undefined)}
+              >
+                {t.settlementDismissNotice}
+              </Button>
             )}
             <Outlet />
           </div>

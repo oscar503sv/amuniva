@@ -147,9 +147,16 @@ export function watchHouseholdAccess(
     householdKeys(id).some(
       ([key, spaceId]) => queryKey[0] === key && queryKey[1] === spaceId,
     );
-  const revalidateSpaces = throttleVerification(() =>
-    client.invalidateQueries({ queryKey: spacesKey }, { cancelRefetch: false }),
-  );
+  const revalidateSpaces = throttleVerification(async () => {
+    const wasFetching = client.isFetching({ queryKey: spacesKey }) > 0;
+    const refresh = () =>
+      client.invalidateQueries(
+        { queryKey: spacesKey },
+        { cancelRefetch: false },
+      );
+    await refresh();
+    if (active && wasFetching) await refresh();
+  });
   const revalidateSession = throttleVerification(async () => {
     await baseline;
     if (!active) return;
@@ -205,8 +212,15 @@ export function watchHouseholdAccess(
     }
     revalidateSession.request();
   });
+  function revalidateVisibleSession() {
+    if (document.visibilityState === "visible") revalidateSession.request();
+  }
+  window.addEventListener("focus", revalidateVisibleSession);
+  document.addEventListener("visibilitychange", revalidateVisibleSession);
   return () => {
     active = false;
+    window.removeEventListener("focus", revalidateVisibleSession);
+    document.removeEventListener("visibilitychange", revalidateVisibleSession);
     revalidateSpaces.stop();
     revalidateSession.stop();
     unsubscribe();

@@ -9,7 +9,11 @@ import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
-import { useSharedExpenseInbox } from "../../lib/queries/shared-expenses";
+import {
+  sharedExpenseKeys,
+  StaleInboxCursor,
+  useSharedExpenseInbox,
+} from "../../lib/queries/shared-expenses";
 import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
 import { formatCivilDate } from "../obligations/dates";
@@ -40,6 +44,9 @@ export function SharedExpenseInboxPage({
   const { t } = useI18n();
   const household = useHouseholdSpace();
   const query = useSharedExpenseInbox();
+  const client = useQueryClient();
+  const [refreshed, setRefreshed] = useState(false);
+  const stale = query.error instanceof StaleInboxCursor;
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   const [dialog, setDialog] = useState<{
     item: SharedExpenseInboxItem;
@@ -48,6 +55,28 @@ export function SharedExpenseInboxPage({
   const page = useRef<HTMLDivElement>(null);
   const expenseList = useRef<HTMLUListElement>(null);
   const resolvedAt = useRef<number>(undefined);
+
+  useEffect(() => {
+    if (
+      !stale ||
+      !(
+        client.getQueryState(sharedExpenseKeys.inbox)?.error instanceof
+        StaleInboxCursor
+      )
+    )
+      return;
+    void client
+      .resetQueries({ queryKey: sharedExpenseKeys.inbox, exact: true })
+      .then(() => {
+        if (
+          !page.current ||
+          client.getQueryState(sharedExpenseKeys.inbox)?.status !== "success"
+        )
+          return;
+        setRefreshed(true);
+        page.current.querySelector<HTMLElement>("h1")?.focus();
+      });
+  }, [client, stale]);
 
   // The resolved card leaves the list, taking the opener (and the focus)
   // with it. Once the list has refreshed, move focus to the card that took
@@ -89,6 +118,9 @@ export function SharedExpenseInboxPage({
       </PageHeader>
       {timeZone && <ReceivedPayments timeZone={timeZone} />}
       <p className="page-description">{t.sharedInboxIntro}</p>
+      <div role="status">
+        {refreshed && query.isSuccess ? t.settlementInboxRefreshed : ""}
+      </div>
       <QueryState query={query} />
       {query.isSuccess &&
         (items.length === 0 ? (

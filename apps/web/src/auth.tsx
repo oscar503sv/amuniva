@@ -27,6 +27,7 @@ import { useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
 import { RetryWait, useRetryWait } from "./lib/retry-wait";
 import { isUnauthenticated } from "./lib/profile";
+import { publishRevocation } from "./lib/household-revocation";
 import { clearSessionCache } from "./lib/session-cache";
 
 export function Brand() {
@@ -245,9 +246,10 @@ export function AuthPage({
         await clearSessionCache(queryClient);
         router.clearCache();
       }
-      if (mode === "login")
+      if (mode === "login") {
+        publishRevocation(null);
         await navigate({ to: redirectTo ?? "/app", replace: true });
-      else setDone(true);
+      } else setDone(true);
     } catch (error) {
       retryWait.block(error);
       const message = errorMessage(error);

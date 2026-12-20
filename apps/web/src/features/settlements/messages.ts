@@ -1,5 +1,7 @@
 export const settlementMessages = {
   es: {
+    settlementDismissNotice: "Descartar aviso",
+    settlementInboxRefreshed: "La lista de pendientes se actualizó.",
     settlementMembershipLost: "Ya no perteneces a este hogar.",
     reimbursementActionUnavailable:
       "Esta acción ya no está disponible. Revisa el estado del pago o del saldo.",
@@ -86,6 +88,8 @@ export const settlementMessages = {
     reimbursementInboxEmpty: "No tienes pagos por confirmar.",
   },
   en: {
+    settlementDismissNotice: "Dismiss notice",
+    settlementInboxRefreshed: "The to-do list was updated.",
     settlementMembershipLost: "You no longer belong to this household.",
     reimbursementActionUnavailable:
       "This action is no longer available. Review the payment or balance status.",

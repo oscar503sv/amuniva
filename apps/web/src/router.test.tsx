@@ -253,6 +253,36 @@ it("caps an oversized login Retry-After at 900 seconds", async () => {
   }
 });
 
+it("publishes a session revalidation signal after login succeeds", async () => {
+  const postMessage = vi.fn();
+  class Channel {
+    postMessage = postMessage;
+    close() {}
+  }
+  vi.stubGlobal("BroadcastChannel", Channel);
+  try {
+    const fetch = vi.fn((path: string) => {
+      if (path === "/api/v1/auth/login")
+        return Promise.resolve(new Response(null, { status: 204 }));
+      if (path === "/api/v1/me/profile")
+        return Promise.resolve(Response.json(profile));
+      return Promise.resolve(new Response(null, { status: 404 }));
+    });
+    show("/login", fetch);
+    fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
+      target: { value: "user@example.test" },
+    });
+    fireEvent.change(screen.getByLabelText("Contraseña"), {
+      target: { value: "valid password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+    await screen.findByRole("heading", { name: "Hello, Ada" });
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ spaceId: null });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("logs in with the documented request, then loads and clears the profile on logout", async () => {
   const fetch = vi
     .fn()

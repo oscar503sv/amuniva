@@ -99,6 +99,59 @@ describe("household access verification", () => {
     }
   });
 
+  it("checks again after a spaces request already in flight has completed", async () => {
+    vi.useFakeTimers();
+    const { client, householdLost, stop } = fixture();
+    let finish: ((value: ApiSchemas["Space"][]) => void) | undefined;
+    const fetchSpaces = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValue([]);
+    const observer = new QueryObserver(client, {
+      queryKey: spacesKey,
+      queryFn: fetchSpaces,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      void observer.refetch();
+      signal(home);
+      expect(fetchSpaces).toHaveBeenCalledTimes(1);
+      finish?.([household]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchSpaces).toHaveBeenCalledTimes(2);
+      expect(householdLost).toHaveBeenCalledWith(home);
+    } finally {
+      stop();
+      unsubscribe();
+      client.clear();
+    }
+  });
+
+  it("cancels a pending trailing check when the watcher stops", async () => {
+    vi.useFakeTimers();
+    const { client, stop } = fixture();
+    const fetchSession = vi.fn(async () => Response.json(session()));
+    setTestFetch(fetchSession);
+    try {
+      signal(null);
+      await vi.advanceTimersByTimeAsync(0);
+      signal(null);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      stop();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(fetchSession).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+      client.clear();
+    }
+  });
+
   it("removes a revoked query recreated while an observer is still mounted", () => {
     const { client, stop } = fixture();
     const key = sharedExpenseKeys.detail(home, actor);

@@ -438,22 +438,27 @@ it.each([
 
 it("shows loading, an empty list and recovery from a read error", async () => {
   let finish: (result: unknown) => void = () => {};
-  get.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
+  let firstSpacesRead = true;
+  const fallback = get.getMockImplementation();
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces") {
+      if (firstSpacesRead) {
+        firstSpacesRead = false;
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+      return success([
+        { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
+      ]);
+    }
+    if (path === "/api/v1/spaces/{spaceId}/accounts")
+      return success({ accounts: [] });
+    return fallback?.(path, options);
+  });
   show("/app/accounts");
   expect(await screen.findByRole("status")).toHaveTextContent("Loading");
   finish(failure(503, "AUTH_UNAVAILABLE"));
-  get
-    .mockResolvedValueOnce(
-      success([
-        { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
-      ]),
-    )
-    .mockResolvedValueOnce(success({ accounts: [] }));
   fireEvent.click(
     await screen.findByRole("button", { name: /retry|try again/i }),
   );

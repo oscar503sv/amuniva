@@ -1,12 +1,6 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import {
-  skipToken,
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { useEffect } from "react";
+import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 export type SharedExpense = ApiSchemas["HouseholdSharedExpense"];
 export type SharedExpenseStatus = SharedExpense["status"];
@@ -109,12 +103,11 @@ export function useDefaultSplit(spaceId: string | undefined) {
   });
 }
 
-class StaleInboxCursor extends Error {}
+export class StaleInboxCursor extends Error {}
 
 // This personal inbox can include tasks from former households as well.
 export function useSharedExpenseInbox(enabled = true) {
-  const client = useQueryClient();
-  const query = useInfiniteQuery({
+  return useInfiniteQuery({
     queryKey: sharedExpenseKeys.inbox,
     enabled,
     initialPageParam: undefined as string | undefined,
@@ -131,20 +124,6 @@ export function useSharedExpenseInbox(enabled = true) {
     retry: false,
     staleTime: 30_000,
   });
-  const { error } = query;
-  useEffect(() => {
-    // The inbox page and its badge may observe the same failed request.
-    if (
-      error instanceof StaleInboxCursor &&
-      client.getQueryState(sharedExpenseKeys.inbox)?.error === error
-    ) {
-      void client.resetQueries({
-        queryKey: sharedExpenseKeys.inbox,
-        exact: true,
-      });
-    }
-  }, [client, error]);
-  return query;
 }
 
 // Counts only the loaded first page: the badge shows "50+" when more exist.

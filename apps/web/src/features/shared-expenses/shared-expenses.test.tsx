@@ -99,6 +99,7 @@ type Options = {
   former?: boolean;
   isDeparted?: () => boolean;
   isSignedOut?: () => boolean;
+  sessionUserId?: () => string;
   spacesFailure?: () => number | undefined;
   departedCounterparty?: boolean;
   secondAdmin?: boolean;
@@ -148,7 +149,7 @@ function show(options: Options) {
         case "/api/v1/auth/session":
           if (options.isSignedOut?.()) return failure(401, "UNAUTHENTICATED");
           return Response.json({
-            userId: alex,
+            userId: options.sessionUserId?.() ?? alex,
             expiresAt: "2027-01-01T00:00:00Z",
           });
         case "/api/v1/me/household-balances":
@@ -2509,6 +2510,73 @@ describe("household settlement", () => {
     );
   }
 
+  it.each(["focus", "visibilitychange"] as const)(
+    "clears the former session on %s without a broadcast",
+    async (event) => {
+      let actor = alex;
+      let client: QueryClient | undefined;
+      show({
+        path: "/app/inbox",
+        sessionUserId: () => actor,
+        onClient: (value) => {
+          client = value;
+        },
+      });
+      await screen.findByRole("heading", { name: "Personal inbox" });
+      await waitFor(() =>
+        expect(
+          client?.getQueryData(["session", "settlement-identity"]),
+        ).toMatchObject({ userId: alex }),
+      );
+      client?.setQueryData(["fixture-private"], "previous identity");
+      actor = sam;
+      fireEvent(event === "focus" ? window : document, new Event(event));
+      await screen.findByRole("heading", { name: "Sign in" });
+      expect(client?.getQueryData(["fixture-private"])).toBeUndefined();
+    },
+  );
+
+  it("reuses the mounted membership notice and clears it on dismiss, return and navigation", async () => {
+    let departed = false;
+    let client: QueryClient | undefined;
+    show({
+      path: "/app/inbox",
+      isDeparted: () => departed,
+      onClient: (value) => {
+        client = value;
+      },
+    });
+    await screen.findByRole("heading", { name: "Personal inbox" });
+    const dashboardStatuses = Array.from(
+      document.querySelectorAll(".dashboard > [role=status]"),
+    );
+    async function membership(isDeparted: boolean) {
+      departed = isDeparted;
+      await client?.invalidateQueries({ queryKey: ["spaces"] });
+    }
+    await membership(true);
+    const notice = await screen.findByText(
+      "You no longer belong to this household.",
+    );
+    expect(dashboardStatuses).toContain(notice);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
+    expect(notice).toBeInTheDocument();
+    expect(notice).toBeEmptyDOMElement();
+    await membership(false);
+    await membership(true);
+    expect(
+      await screen.findByText("You no longer belong to this household."),
+    ).toBe(notice);
+    await membership(false);
+    await waitFor(() => expect(notice).toBeEmptyDOMElement());
+    await membership(true);
+    expect(
+      await screen.findByText("You no longer belong to this household."),
+    ).toBe(notice);
+    fireEvent.click(screen.getByRole("link", { name: "My space" }));
+    await waitFor(() => expect(notice).toBeEmptyDOMElement());
+  });
+
   it("ignores unverified logout and foreign household messages", async () => {
     const slot = `amuniva:shared-expense-attempt:${alex}/${householdId}:register`;
     sessionStorage.setItem(slot, "preserve");
@@ -2800,6 +2868,12 @@ describe("household settlement", () => {
     await screen.findByText("Old first task");
     fireEvent.click(screen.getByRole("button", { name: "Show more to-dos" }));
     await screen.findByText("Refreshed first task");
+    expect(
+      await screen.findByText("The to-do list was updated."),
+    ).toHaveAttribute("role", "status");
+    expect(
+      screen.getByRole("heading", { name: "Personal inbox" }),
+    ).toHaveFocus();
     expect(screen.queryByText("Old first task")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show more to-dos" }));
     await screen.findByText("Next task");
