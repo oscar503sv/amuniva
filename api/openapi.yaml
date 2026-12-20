@@ -1449,7 +1449,7 @@ paths:
       tags: [Espacios]
       operationId: listHouseholdReimbursements
       summary: Consultar mis reembolsos
-      description: Devuelve hasta 50 pagos recientes en los que participa el solicitante.
+      description: Devuelve todos los pagos pendientes o disputados y hasta 50 pagos terminales recientes del solicitante.
       security:
         - sessionCookie: []
       parameters:

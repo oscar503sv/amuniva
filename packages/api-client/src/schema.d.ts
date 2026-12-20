@@ -703,7 +703,7 @@ export interface paths {
         };
         /**
          * Consultar mis reembolsos
-         * @description Devuelve hasta 50 pagos recientes en los que participa el solicitante.
+         * @description Devuelve todos los pagos pendientes o disputados y hasta 50 pagos terminales recientes del solicitante.
          */
         get: operations["listHouseholdReimbursements"];
         put?: never;

@@ -465,6 +465,14 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 			UNION ALL SELECT 'shared_event', to_jsonb(r) FROM amuniva.shared_expense_events r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'shared_posting', to_jsonb(r) FROM amuniva.shared_expense_postings r
 				WHERE household_id = ANY($1::uuid[]) OR personal_space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_gift', to_jsonb(g) FROM amuniva.shared_expense_gifts g
+				JOIN amuniva.shared_expenses e ON e.id = g.expense_id WHERE e.space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_admin_closure', to_jsonb(c) FROM amuniva.shared_expense_admin_closures c
+				JOIN amuniva.shared_expenses e ON e.id = c.expense_id WHERE e.space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_admin_reversal', to_jsonb(r) FROM amuniva.shared_expense_admin_reversals r
+				JOIN amuniva.shared_expenses e ON e.id = r.expense_id WHERE e.space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_adjustment', to_jsonb(a) FROM amuniva.shared_expense_adjustments a
+				JOIN amuniva.shared_expenses e ON e.id = a.expense_id WHERE e.space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'reimbursement', to_jsonb(r) FROM amuniva.household_reimbursements r
 				WHERE household_id = ANY($1::uuid[])
 			UNION ALL SELECT 'reimbursement_event', to_jsonb(e) FROM amuniva.household_reimbursement_events e

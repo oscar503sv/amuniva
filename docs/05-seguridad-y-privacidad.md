@@ -192,3 +192,11 @@ La API revalida al titular activo dentro de la transacción antes de consultar o
 ## Apartados personales (AMUNI-149)
 
 Solo el titular activo del espacio personal puede consultar o modificar un apartado. Cada escritura valida la meta y la cuenta dentro de ese espacio. Una cuenta ajena devuelve el mismo 404 que una cuenta inexistente. La FK compuesta impide referencias entre espacios. La vista de agregados usa permisos del invocador y concede lectura solo a `app_runtime`. Las consultas del hogar, del worker y de soporte no exponen los apartados. Los eventos de auditoría de metas y anulaciones registran identificadores. Los logs omiten importes, descripciones y notas.
+
+### Reembolsos y ciclo del hogar (EP-09)
+
+Los saldos por pareja derivan de los hechos compartidos. La autorización del saldo se limita a los pares que incluyen al solicitante. El resumen de aportaciones usa financiación y repartos del hogar. Las cuentas, los asientos, las categorías y las descripciones privadas quedan en el espacio de su titular.
+
+La salida o remoción revoca el acceso al hogar en las sesiones vigentes. La ruta personal de liquidación conserva exclusivamente los saldos en que participa el titular y sus pagos. Los comandos requieren vínculo histórico y rol en el pago. El identificador del hogar funciona como referencia opaca. Una confirmación de perdón pendiente puede seguir visible para el participante que salió, con el contexto mínimo para autorizar su propio contraasiento.
+
+El cierre administrativo actúa sobre el snapshot y conserva las tareas de reversión de los titulares. Ningún comando de reembolso, perdón, cierre o ajuste registra partidas en el espacio de una contraparte. Las fachadas de escritura tienen `search_path` fijo y permisos de ejecución limitados. El outbox contiene identificadores y el worker no registra importes.

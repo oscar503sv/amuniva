@@ -140,13 +140,13 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 
 ## Política y confirmaciones pendientes en hogares
 
-EP-09 resolverá la política `NO_REIMBURSEMENT`. EP-08 registra exclusivamente `REIMBURSE`. La proyección de presupuesto e historial incluye el consumo contabilizado de EP-08. Desde 00048, toda financiación nueva usa una cuenta o tarjeta propia activa. El tratamiento de datos anteriores con pago externo se conserva por compatibilidad histórica. Al diseñar la liquidación, EP-09 debe conservar la separación entre consumo y pagos de reembolso.
+ADR-055 define la política `NO_REIMBURSEMENT` de EP-09 y la confirmación del participante. La proyección de presupuesto e historial incluye el consumo contabilizado de EP-08. Desde 00048, toda financiación nueva usa una cuenta o tarjeta propia activa. El tratamiento de datos anteriores con pago externo se conserva por compatibilidad histórica. ADR-053 mantiene separados el consumo y los pagos de reembolso.
 
 **Despliegue de 00048.** La revisión y las migraciones 00041–00046 solo se han ejecutado en bases locales. Aplicar la migración y desplegar el backend juntos, con el tráfico pausado. La migración retira la firma de 15 argumentos y el backend nuevo usa la de 14. Los reintentos que lleguen a la reserva con una clave anterior al cambio devuelven `409 IDEMPOTENCY_KEY_REUSED` porque cambió la huella al retirar `ExternalPayment`. Una confirmación histórica sin cuenta devuelve `400 VALIDATION_FAILED` en `accountId` antes de consultar la reserva.
 
 ### Confirmaciones de anulación pendientes tras un retiro
 
-Una parte pendiente queda bloqueada mientras su integrante esté inactivo. El retiro del pagador puede dejar un gasto en `PENDING_PAYER`. El retiro de quien debe confirmar una anulación puede dejarlo en `VOIDING`. Antes de cerrar EP-09 debe definirse el cierre administrativo auditado por ADMIN para ambos estados. Cualquier reversión en un libro personal requiere autorización de su titular y conserva la trazabilidad de los asientos.
+Una parte pendiente queda bloqueada mientras su integrante esté inactivo. El retiro del pagador puede dejar un gasto en `PENDING_PAYER`. El retiro de quien debe confirmar una anulación puede dejarlo en `VOIDING`. ADR-056 define el cierre administrativo auditado para ambos estados. Cualquier reversión en un libro personal requiere autorización de su titular y conserva la trazabilidad de los asientos.
 
 ## Usar el dinero de una meta (AMUNI-149)
 
@@ -156,11 +156,15 @@ Queda pendiente un comando único que contabilice un gasto personal y libere el 
 
 Integra las migraciones 00047 y 00048 antes de la 00049. Goose se ejecuta sin `-allow-missing`.
 
-ADR-052 incorpora la lectura inicial de saldos por pareja. La contabilización existente de EP-08 agrega Por cobrar y Por pagar por hogar en el espacio personal. La liquidación debe conciliar esa estructura contable con la contraparte individual antes de habilitar pagos.
+## Reversión de esquema de EP-09
+
+La migración 00050 añade una lectura derivada. Su Down conserva los snapshots y asientos.
 
 ADR-053 conserva el agregado contable por hogar y atribuye las aplicaciones por pareja. La conciliación reconoce el adelanto todavía no exigible y el efectivo saliente en tránsito. La migración 00051 rechaza el Down si existen pagos, para preservar el historial que vincula los asientos.
 
 El Down de 00052 se detiene si existe un hogar archivado o un evento de salida voluntaria. La reversión operativa conserva esos hechos mediante una migración posterior.
+
+El Down de 00053 se detiene si hay perdones registrados.
 
 El cierre administrativo conserva las tareas de reversión hasta que sus titulares confirmen. El Down de 00054 se detiene cuando existe evidencia de un cierre.
 
