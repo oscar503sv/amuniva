@@ -21,22 +21,29 @@ export type ExpenseAction =
 export function availableActions(
   expense: Pick<
     SharedExpense,
-    "status" | "payerId" | "registeredById" | "allocations"
+    | "status"
+    | "payerId"
+    | "registeredById"
+    | "allocations"
+    | "allowedSettlementActions"
   >,
   selfId: string | undefined,
 ): ExpenseAction[] {
   if (!selfId) return [];
+  const voidActions = expense.allowedSettlementActions.includes("VOID")
+    ? ["VOID" as const]
+    : [];
   const isPayer = expense.payerId === selfId;
   const mine = expense.allocations.find(({ userId }) => userId === selfId);
   switch (expense.status) {
     case "PENDING_PAYER":
-      if (isPayer) return ["CONFIRM_PAYER", "REJECT_PAYER", "VOID"];
-      return expense.registeredById === selfId ? ["VOID"] : [];
+      if (isPayer) return ["CONFIRM_PAYER", "REJECT_PAYER", ...voidActions];
+      return expense.registeredById === selfId ? voidActions : [];
     case "CONFIRMED":
-      if (isPayer) return ["VOID"];
+      if (isPayer) return voidActions;
       return mine?.status === "PENDING" ? ["ACCEPT", "REJECT"] : [];
     case "DISPUTED":
-      return isPayer ? ["VOID"] : [];
+      return isPayer ? voidActions : [];
     case "VOIDING":
       return !isPayer && mine?.status === "VOID_PENDING"
         ? ["CONFIRM_VOID"]

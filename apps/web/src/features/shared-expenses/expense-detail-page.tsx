@@ -1,5 +1,10 @@
+import {
+  canCloseExpense,
+  ExpenseSettlementDialog,
+} from "../settlements/expense-dialog";
+import type { ExpenseSettlementAction } from "../settlements/expense-dialog";
 import { Button, Card } from "@amuniva/ui";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { missingResource } from "../../lib/errors";
@@ -31,7 +36,13 @@ export function InvalidSharedExpense() {
   return <ResourceNotFound back={<BackLink />} />;
 }
 
-export function SharedExpenseDetailPage({ expenseId }: { expenseId: string }) {
+export function SharedExpenseDetailPage({
+  expenseId,
+  timeZone = "America/El_Salvador",
+}: {
+  expenseId: string;
+  timeZone?: string;
+}) {
   const { t } = useI18n();
   return (
     <HouseholdScope fallback={<PageHeader>{t.sharedExpenseDetail}</PageHeader>}>
@@ -40,6 +51,7 @@ export function SharedExpenseDetailPage({ expenseId }: { expenseId: string }) {
           key={`${context.spaceId}/${expenseId}`}
           context={context}
           expenseId={expenseId}
+          timeZone={timeZone}
         />
       )}
     </HouseholdScope>
@@ -49,20 +61,24 @@ export function SharedExpenseDetailPage({ expenseId }: { expenseId: string }) {
 function ExpenseDetail({
   context,
   expenseId,
+  timeZone,
 }: {
   context: HouseholdContext;
   expenseId: string;
+  timeZone: string;
 }) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const query = useSharedExpense(context.spaceId, expenseId);
   const [action, setAction] = useState<ExpenseAction>();
+  const [settlement, setSettlement] = useState<ExpenseSettlementAction>();
+  const navigate = useNavigate();
   const page = useRef<HTMLDivElement>(null);
   const resolved = useRef(false);
 
   // The button that opened the dialog may disappear once the expense
   // changes, so focus returns to the heading after the refresh.
-  const settled = !action && !query.isFetching;
+  const settled = !action && !settlement && !query.isFetching;
   useEffect(() => {
     if (!resolved.current || !settled) return;
     resolved.current = false;
@@ -83,6 +99,8 @@ function ExpenseDetail({
 
   const expense = query.data;
   const actions = availableActions(expense, context.selfId);
+  const adjust = expense.allowedSettlementActions.includes("ADJUST");
+  const close = canCloseExpense(expense, context);
   return (
     <div className="shared-page" ref={page}>
       <PageHeader actions={null} breadcrumb={<BackLink />}>
@@ -91,10 +109,18 @@ function ExpenseDetail({
       <Card className="shared-summary">
         <div className="shared-summary__top">
           <p className="shared-summary__total">
-            {renderMoney(expense.totalMinor, locale)}
+            {renderMoney(expense.deltaMinor ?? expense.totalMinor, locale)}
           </p>
           <ExpenseStatusChip status={expense.status} />
         </div>
+        {expense.adjustmentOf && (
+          <Link
+            to="/app/household/expenses/$expenseId"
+            params={{ expenseId: expense.adjustmentOf }}
+          >
+            {t.settlementAdjustmentLabel} · {t.settlementOriginalExpense}
+          </Link>
+        )}
         <dl className="shared-facts">
           <div>
             <dt>{t.sharedExpenseDate}</dt>
@@ -134,9 +160,20 @@ function ExpenseDetail({
                   )}
                 </span>
                 <span className="shared-part__amount">
-                  {renderMoney(allocation.amountMinor, locale)}
+                  {renderMoney(
+                    allocation.allocationDeltaMinor ?? allocation.amountMinor,
+                    locale,
+                  )}
                 </span>
                 <AllocationStatusChip status={allocation.status} />
+                {allocation.allowedSettlementActions.includes("FORGIVE") && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setSettlement({ kind: "gift", allocation })}
+                  >
+                    {t.settlementGift}
+                  </Button>
+                )}
               </Card>
             </li>
           ))}
@@ -148,10 +185,26 @@ function ExpenseDetail({
         aria-labelledby="shared-actions-title"
       >
         <h2 id="shared-actions-title">{t.sharedActions}</h2>
-        {actions.length === 0 ? (
+        {actions.length === 0 && !adjust && !close ? (
           <p className="shared-hint">{t.sharedNoActions}</p>
         ) : (
           <div className="shared-actions">
+            {adjust && (
+              <Button
+                variant="secondary"
+                onClick={() => setSettlement({ kind: "adjust" })}
+              >
+                {t.settlementAdjust}
+              </Button>
+            )}
+            {close && (
+              <Button
+                variant="secondary"
+                onClick={() => setSettlement({ kind: "close" })}
+              >
+                {t.settlementClose}
+              </Button>
+            )}
             {actions.map((candidate) => (
               <Button
                 key={candidate}
@@ -165,6 +218,23 @@ function ExpenseDetail({
         )}
       </section>
 
+      {settlement && (
+        <ExpenseSettlementDialog
+          context={context}
+          expense={expense}
+          action={settlement}
+          timeZone={timeZone}
+          onClose={() => setSettlement(undefined)}
+          onDone={(adjustmentId) => {
+            resolved.current = true;
+            if (adjustmentId)
+              void navigate({
+                to: "/app/household/expenses/$expenseId",
+                params: { expenseId: adjustmentId },
+              });
+          }}
+        />
+      )}
       {action && (
         <ExpenseActionDialog
           spaceId={context.spaceId}

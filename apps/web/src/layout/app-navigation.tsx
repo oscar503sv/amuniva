@@ -86,6 +86,8 @@ function NavItem({
     | "/app/household"
     | "/app/household/expenses"
     | "/app/household/inbox"
+    | "/app/household/balances"
+    | "/app/inbox"
     | "/app/payments"
     | "/app/settings/profile";
   hash?: string;
@@ -287,7 +289,13 @@ export function AppNavigation({
                   onClick={closeDrawer}
                 />
                 <NavItem
-                  to="/app/household/inbox"
+                  to="/app/household/balances"
+                  label={t.balances}
+                  icon="wallet"
+                  onClick={closeDrawer}
+                />
+                <NavItem
+                  to="/app/inbox"
                   label={t.sharedInboxNav}
                   icon="bell"
                   onClick={closeDrawer}
@@ -357,6 +365,12 @@ export function AppNavigation({
               onClick={closeDrawer}
             />
             <NavGroup label={t.moneyNavigation} name="money" rail={rail}>
+              <NavItem
+                to="/app/inbox"
+                label={t.settlementInbox}
+                icon="bell"
+                onClick={closeDrawer}
+              />
               <NavItem
                 to="/app/activity"
                 label={t.activity}

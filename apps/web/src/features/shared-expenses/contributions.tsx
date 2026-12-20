@@ -6,14 +6,24 @@ import { QueryState } from "../finance";
 
 // Paid, allocated and net stay as three separate amounts (AMU-064). Only
 // member names and household aggregates appear: no accounts or balances.
-export function Contributions({ spaceId }: { spaceId: string }) {
+export function Contributions({
+  spaceId,
+  summary = false,
+}: {
+  spaceId: string;
+  summary?: boolean;
+}) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const query = useSharedExpenseContributions(spaceId);
   return (
     <section className="shared-section" aria-labelledby="shared-contrib-title">
-      <h2 id="shared-contrib-title">{t.sharedContributions}</h2>
-      <p className="shared-hint">{t.sharedContributionsHint}</p>
+      <h2 id="shared-contrib-title">
+        {summary ? t.balanceSummary : t.sharedContributions}
+      </h2>
+      <p className="shared-hint">
+        {summary ? t.balanceSummaryHint : t.sharedContributionsHint}
+      </p>
       <QueryState query={query} />
       {query.isSuccess &&
         (query.data.length === 0 ? (
@@ -42,7 +52,12 @@ export function Contributions({ spaceId }: { spaceId: string }) {
                             : "shared-net"
                         }
                       >
-                        {renderMoney(row.netMinor, locale, "USD", true)}
+                        {renderMoney(
+                          row.netMinor,
+                          locale,
+                          "USD",
+                          BigInt(row.netMinor) !== 0n,
+                        )}
                       </dd>
                     </div>
                   </dl>

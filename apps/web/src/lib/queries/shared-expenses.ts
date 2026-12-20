@@ -1,6 +1,13 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  skipToken,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 export type SharedExpense = ApiSchemas["HouseholdSharedExpense"];
 export type SharedExpenseStatus = SharedExpense["status"];
@@ -103,25 +110,68 @@ export function useDefaultSplit(spaceId: string | undefined) {
   });
 }
 
-// The inbox is personal and spans households the actor belongs to, so it is
-// keyed by user context rather than by space. It is only fetched while the
-// actor has a household.
-export function useSharedExpenseInbox(enabled = true) {
-  return useInfiniteQuery({
+class StaleInboxCursor extends Error {}
+
+const inboxRecoveries = new WeakMap<QueryClient, Promise<void>>();
+const inboxRecoveryListeners = new WeakMap<QueryClient, Set<() => void>>();
+function recoverInbox(client: QueryClient) {
+  const pending = inboxRecoveries.get(client);
+  if (pending) return pending;
+  if (
+    !(
+      client.getQueryState(sharedExpenseKeys.inbox)?.error instanceof
+      StaleInboxCursor
+    )
+  )
+    return;
+  const recovery = client
+    .resetQueries({ queryKey: sharedExpenseKeys.inbox, exact: true })
+    .then(() => {
+      if (client.getQueryState(sharedExpenseKeys.inbox)?.status === "success")
+        inboxRecoveryListeners.get(client)?.forEach((notify) => notify());
+    })
+    .finally(() => inboxRecoveries.delete(client));
+  inboxRecoveries.set(client, recovery);
+  return recovery;
+}
+
+// This personal inbox can include tasks from former households as well.
+export function useSharedExpenseInbox(
+  enabled = true,
+  onRecovered?: () => void,
+) {
+  const client = useQueryClient();
+  const query = useInfiniteQuery({
     queryKey: sharedExpenseKeys.inbox,
     enabled,
     initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam, signal }) =>
-      unwrap(
-        await apiClient.GET("/api/v1/me/shared-expense-inbox", {
-          params: { query: { before: pageParam } },
-          signal,
-        }),
-      ),
+    queryFn: async ({ pageParam, signal }) => {
+      const result = await apiClient.GET("/api/v1/me/shared-expense-inbox", {
+        params: { query: { before: pageParam } },
+        signal,
+      });
+      if (pageParam !== undefined && result.response.status === 400)
+        throw new StaleInboxCursor();
+      return unwrap(result);
+    },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
     staleTime: 30_000,
   });
+  useEffect(() => {
+    if (!onRecovered) return;
+    const listeners = inboxRecoveryListeners.get(client) ?? new Set();
+    inboxRecoveryListeners.set(client, listeners);
+    listeners.add(onRecovered);
+    return () => {
+      listeners.delete(onRecovered);
+    };
+  }, [client, onRecovered]);
+  const { error } = query;
+  useEffect(() => {
+    if (error instanceof StaleInboxCursor) void recoverInbox(client);
+  }, [client, error]);
+  return query;
 }
 
 // Counts only the loaded first page: the badge shows "50+" when more exist.

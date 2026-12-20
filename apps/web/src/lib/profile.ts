@@ -1,3 +1,4 @@
+import { apiClient, unwrap } from "@amuniva/api-client";
 import { queryOptions } from "@tanstack/react-query";
 import { ApiError, getProfile } from "./api";
 
@@ -7,6 +8,44 @@ export const profileQuery = queryOptions({
   queryFn: ({ signal }) => getProfile(signal),
   retry: false,
   gcTime: 0,
+});
+
+export function sessionRequestSignal(signal: AbortSignal) {
+  const timeoutMs = 10_000;
+  if (
+    typeof AbortSignal.any === "function" &&
+    typeof AbortSignal.timeout === "function"
+  ) {
+    return AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  }
+  if (signal.aborted) return signal;
+
+  const combined = new AbortController();
+  const cancel = () => {
+    clearTimeout(timer);
+    combined.abort(signal.reason);
+  };
+  const timer = setTimeout(() => {
+    signal.removeEventListener("abort", cancel);
+    combined.abort(
+      new DOMException("Session request timed out", "TimeoutError"),
+    );
+  }, timeoutMs);
+  signal.addEventListener("abort", cancel, { once: true });
+  return combined.signal;
+}
+
+// The profile response has no user ID. Cache the identity of its authenticated session separately.
+export const sessionIdentityQuery = queryOptions({
+  queryKey: ["session", "settlement-identity"] as const,
+  queryFn: async ({ signal }) =>
+    unwrap(
+      await apiClient.GET("/api/v1/auth/session", {
+        signal: sessionRequestSignal(signal),
+      }),
+    ),
+  staleTime: Infinity,
+  retry: false,
 });
 
 export function isUnauthenticated(error: unknown): boolean {

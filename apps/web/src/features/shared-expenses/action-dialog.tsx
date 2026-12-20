@@ -7,7 +7,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
 import { useHouseholdMembers } from "../../lib/queries/household-members";
-import { usePersonalSpace } from "../../lib/queries/spaces";
+import { useHouseholdSpace, usePersonalSpace } from "../../lib/queries/spaces";
 import { useSharedExpense } from "../../lib/queries/shared-expenses";
 import type { SharedExpenseCommand } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
@@ -63,8 +63,10 @@ export function ExpenseActionDialog({
   const { moneyText } = useMoneyFormat();
   const client = useQueryClient();
   const retry = useRetryWait();
-  const expense = useSharedExpense(spaceId, expenseId);
-  const members = useHouseholdMembers(spaceId);
+  const household = useHouseholdSpace();
+  const authorized = household.data?.id === spaceId;
+  const expense = useSharedExpense(authorized ? spaceId : undefined, expenseId);
+  const members = useHouseholdMembers(authorized ? spaceId : undefined);
   const personal = usePersonalSpace();
   const [accountId, setAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -73,10 +75,13 @@ export function ExpenseActionDialog({
   const selfId = members.data?.find(({ isSelf }) => isSelf)?.id;
   const submitExpenseWrite = useIdempotentExpenseWrite(selfId, spaceId);
   const target = commandTarget(expenseId, action);
-  const ownShare =
-    expense.data?.allocations.find(({ userId }) => userId === selfId)
-      ?.amountMinor ?? "0";
+  const allocation = expense.data?.allocations.find(
+    ({ userId }) => userId === selfId,
+  );
+  const ownShare = allocation?.amountMinor ?? "0";
   const ownPositive = BigInt(ownShare) > 0n;
+  const adjustment = expense.data?.deltaMinor;
+  const signedShare = allocation?.allocationDeltaMinor ?? ownShare;
   const needsFunding = action === "CONFIRM_PAYER";
   const needsCategory =
     action === "ACCEPT" || (action === "CONFIRM_PAYER" && ownPositive);
@@ -142,21 +147,23 @@ export function ExpenseActionDialog({
     mutation.mutate(body);
   }
 
-  const total = expense.data ? moneyText(expense.data.totalMinor, locale) : "";
+  const total = expense.data
+    ? moneyText(adjustment ?? expense.data.totalMinor, locale)
+    : "";
   const body = (
     {
       CONFIRM_PAYER: t.sharedConfirmPayerBody.replace("{total}", total),
       REJECT_PAYER: t.sharedRejectPayerBody,
-      ACCEPT: t.sharedAcceptBody.replace(
-        "{amount}",
-        moneyText(ownShare, locale),
-      ),
+      ACCEPT: (expense.data?.adjustmentOf
+        ? t.settlementAdjustInbox
+        : t.sharedAcceptBody
+      ).replace("{amount}", moneyText(signedShare, locale)),
       REJECT: t.sharedRejectBody,
       VOID: t.sharedVoidBody,
       CONFIRM_VOID: ownPositive
         ? t.sharedConfirmVoidBody.replace(
             "{amount}",
-            moneyText(ownShare, locale),
+            moneyText(signedShare, locale),
           )
         : t.sharedConfirmVoidNoAmount,
     } satisfies Record<ExpenseAction, string>
@@ -171,6 +178,7 @@ export function ExpenseActionDialog({
       : undefined;
   const busy = mutation.isPending;
 
+  if (!authorized) return null;
   return (
     <FinanceDialog
       ref={dialogRef}

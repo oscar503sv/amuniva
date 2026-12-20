@@ -1,3 +1,14 @@
+import {
+  watchHouseholdAccess,
+  publishRevocation,
+  revokeHousehold,
+} from "./lib/household-revocation";
+import { sharedExpenseKeys } from "./lib/queries/shared-expenses";
+import { spacesKey, useHouseholdSpace } from "./lib/queries/spaces";
+import {
+  FormerBalances,
+  HouseholdBalancesPage,
+} from "./features/settlements/balances";
 import { HouseholdPage } from "./features/household/household-page";
 import {
   HouseholdInvitationPage,
@@ -358,11 +369,28 @@ const sharedExpenseDetail = createRoute({
   path: "household/expenses/$expenseId",
   component: function SharedExpenseDetailRoute() {
     const { expenseId } = sharedExpenseDetail.useParams();
+    const { timeZone } = useCurrentProfile();
     return uuidPattern.test(expenseId) ? (
-      <SharedExpenseDetailPage expenseId={expenseId} />
+      <SharedExpenseDetailPage expenseId={expenseId} timeZone={timeZone} />
     ) : (
       <InvalidSharedExpense />
     );
+  },
+});
+
+const householdBalances = createRoute({
+  getParentRoute: () => app,
+  path: "household/balances",
+  component: function HouseholdBalancesRoute() {
+    return <HouseholdBalancesPage timeZone={useCurrentProfile().timeZone} />;
+  },
+});
+
+const personalInbox = createRoute({
+  getParentRoute: () => app,
+  path: "inbox",
+  component: function PersonalInboxRoute() {
+    return <SharedExpenseInboxPage timeZone={useCurrentProfile().timeZone} />;
   },
 });
 
@@ -489,6 +517,8 @@ function RouteTitle() {
       ["/app/household", "household"],
       ["/app/household/expenses", "sharedExpenses"],
       ["/app/household/inbox", "sharedInbox"],
+      ["/app/household/balances", "balances"],
+      ["/app/inbox", "settlementInbox"],
       ["/app/payments", "payments"],
       ["/app/movements/new", "movementTitle"],
       ["/app/settings/profile", "profileSettings"],
@@ -563,6 +593,8 @@ function ProfilePage() {
   const queryClient = useQueryClient();
   const profile = useCurrentProfile();
   const editingProfile = useIsMutating({ mutationKey: profileEditKey }) > 0;
+  const [membershipLostPath, setMembershipLostPath] = useState<string>();
+  const household = useHouseholdSpace();
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const attachAccountMenu = useCallback((menu: HTMLDetailsElement | null) => {
     accountMenu.current = menu;
@@ -579,9 +611,55 @@ function ProfilePage() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  const showMembershipLost = membershipLostPath === pathname && !household.data;
+  if (membershipLostPath && !showMembershipLost)
+    setMembershipLostPath(undefined);
   useEffect(() => {
     if (accountMenu.current) accountMenu.current.open = false;
   }, [pathname]);
+  useEffect(() => {
+    return watchHouseholdAccess(
+      queryClient,
+      (spaceId) => {
+        void (async () => {
+          await revokeHousehold(queryClient, spaceId);
+          const path = router.state.location.pathname;
+          if (path === "/app/household" || path.startsWith("/app/household/")) {
+            await navigate({ to: "/app", replace: true });
+          }
+          setMembershipLostPath(router.state.location.pathname);
+        })();
+      },
+      () => {
+        void (async () => {
+          await navigate({ to: "/login", replace: true });
+          await clearSessionCache(queryClient);
+          router.clearCache();
+        })();
+      },
+    );
+  }, [navigate, queryClient, router]);
+
+  useEffect(() => {
+    function revalidate() {
+      if (document.visibilityState !== "visible") return;
+      void queryClient.invalidateQueries(
+        { queryKey: spacesKey },
+        { cancelRefetch: false },
+      );
+      void queryClient.invalidateQueries(
+        { queryKey: sharedExpenseKeys.inbox },
+        { cancelRefetch: false },
+      );
+    }
+    window.addEventListener("focus", revalidate);
+    document.addEventListener("visibilitychange", revalidate);
+    return () => {
+      window.removeEventListener("focus", revalidate);
+      document.removeEventListener("visibilitychange", revalidate);
+    };
+  }, [queryClient]);
+
   const userName = profile.displayName ?? profile.email;
   const localeWait = useRetryWait();
   const logoutWait = useRetryWait();
@@ -634,6 +712,7 @@ function ProfilePage() {
     setFailure(undefined);
     try {
       await postAuth("logout");
+      publishRevocation(null);
       await navigate({ to: "/login", replace: true });
       await clearSessionCache(queryClient);
       router.clearCache();
@@ -722,6 +801,28 @@ function ProfilePage() {
                 )}
             </div>
             <RetryWait wait={localeWait.wait} />
+            <div
+              className="household-membership-notice"
+              data-visible={showMembershipLost || undefined}
+            >
+              <div role="status">
+                {showMembershipLost ? t.settlementMembershipLost : ""}
+              </div>
+              {showMembershipLost && (
+                <Button
+                  variant="quiet"
+                  onClick={() => {
+                    setMembershipLostPath(undefined);
+                    const main = document.getElementById("main-content");
+                    (
+                      main?.querySelector<HTMLElement>("h1[tabindex]") ?? main
+                    )?.focus();
+                  }}
+                >
+                  {t.settlementDismissNotice}
+                </Button>
+              )}
+            </div>
             <Outlet />
           </div>
         </AppNavigation>
@@ -774,6 +875,7 @@ function Dashboard() {
           </dl>
         </Card>
       </div>
+      <FormerBalances timeZone={profile.timeZone} />
     </>
   );
 }
@@ -824,6 +926,8 @@ const routeTree = root.addChildren([
     sharedExpenses,
     sharedExpenseDetail,
     sharedExpenseInbox,
+    householdBalances,
+    personalInbox,
     payments,
     movementNew,
     profileSettings,
