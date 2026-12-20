@@ -490,7 +490,7 @@ function MovementDetail({
 }) {
   const { t, locale } = useI18n();
   const transactionId = id;
-  const { renderMoney } = useMoneyFormat();
+  const { renderMoney, moneyText } = useMoneyFormat();
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -538,6 +538,13 @@ function MovementDetail({
     },
   });
   const movement = detail.data;
+  const goalUse = movement?.goalUse;
+  const reactivateAccount = goalUse
+    ? t.goalUseReactivateAccount.replace("{name}", () => goalUse.accountName)
+    : t.adjustmentArchived;
+  const reactivateGoal = goalUse
+    ? t.goalUseReactivateGoal.replace("{name}", () => goalUse.goalName)
+    : t.goalUseReactivateBeforeReversal;
   const sharedMember = useIsHouseholdMember(
     movement?.sharedExpense?.householdId,
   );
@@ -564,9 +571,9 @@ function MovementDetail({
         : code === "INSUFFICIENT_CASH"
           ? t.insufficientCash
           : code === "ACCOUNT_ARCHIVED"
-            ? t.adjustmentArchived
+            ? reactivateAccount
             : code === "GOAL_STATE_CONFLICT"
-              ? t.goalUseReactivateBeforeReversal
+              ? reactivateGoal
               : code === "INSUFFICIENT_AVAILABLE"
                 ? t.goalUseReversalInsufficient
                 : t.genericError;
@@ -770,8 +777,21 @@ function MovementDetail({
             (confirming ? (
               <div className="finance-form reversal-confirmation">
                 <p role="status" tabIndex={-1} ref={confirmation}>
-                  {t.confirmReverse}
+                  {goalUse
+                    ? t.goalUseConfirmReverse
+                        .replace(
+                          "{amount}",
+                          moneyText(
+                            usdMinor(goalUse.amount).toString(),
+                            locale,
+                            movement.currency,
+                          ),
+                        )
+                        .replace("{goal}", () => goalUse.goalName)
+                    : t.confirmReverse}
                 </p>
+                {goalUse?.accountArchived && <p>{reactivateAccount}</p>}
+                {goalUse?.goalArchived && <p>{reactivateGoal}</p>}
                 <Button
                   variant="danger"
                   busy={reversal.isPending}

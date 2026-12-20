@@ -138,6 +138,13 @@ func TestGoalUseExpense(t *testing.T) {
 				history[0].MovementID == nil || *history[0].MovementID != movement.ID || history[0].Note != nil {
 				t.Fatal("goal history did not link the released amount")
 			}
+			detail := g.send("GET", location, g.user.token, "", "")
+			g.check(detail, 200, "")
+			preview := decodeBudgetFixture[transactions.Movement](t, detail).GoalUse
+			if preview == nil || preview.Amount != tc.used || preview.GoalName != "Trip" ||
+				preview.AccountName != "CASH" || preview.GoalArchived || preview.AccountArchived {
+				t.Fatalf("unexpected goal reversal preview: %+v", preview)
+			}
 			g.check(g.send("POST", g.path+"/contributions/"+history[0].ID+"/void", g.user.token, "", ""), 409, "GOAL_USE_REVERSAL_REQUIRED")
 			g.check(g.use("use", "1"), 409, "IDEMPOTENCY_KEY_REUSED")
 			g.check(g.send("PATCH", location, g.user.token, "", `{"description":"Updated ticket"}`), 200, "")
@@ -348,5 +355,161 @@ func TestGoalUseConcurrentCommands(t *testing.T) {
 			}
 			g.assertBalanced()
 		})
+	}
+}
+
+func runConcurrentGoalRequests(requests ...func() *httptest.ResponseRecorder) []*httptest.ResponseRecorder {
+	start := make(chan struct{})
+	responses := make([]*httptest.ResponseRecorder, len(requests))
+	var wg sync.WaitGroup
+	for i, request := range requests {
+		wg.Go(func() {
+			<-start
+			responses[i] = request()
+		})
+	}
+	close(start)
+	wg.Wait()
+	return responses
+}
+
+func TestGoalUseConcurrentReversal(t *testing.T) {
+	t.Run("distinct keys", func(t *testing.T) {
+		g := newGoalUseFixture(t, "BANK")
+		used := g.use("use", "6")
+		g.check(used, 201, "")
+		id := decodeBudgetFixture[planning.GoalUseResult](t, used).Movement.ID
+		results := runConcurrentGoalRequests(
+			func() *httptest.ResponseRecorder { return g.reverse("first", id) },
+			func() *httptest.ResponseRecorder { return g.reverse("second", id) },
+		)
+		if results[0].Code != 201 {
+			results[0], results[1] = results[1], results[0]
+		}
+		g.check(results[0], 201, "")
+		g.check(results[1], 409, "ALREADY_REVERSED")
+		assertUseGoal(t, g.goal(), "10.00", "0.00", "10.00")
+		if g.balance() != "20.00" || g.history()[0].VoidedAt == nil {
+			t.Fatal("the single reversal did not restore the funds")
+		}
+		g.assertBalanced()
+	})
+	t.Run("against another use", func(t *testing.T) {
+		g := newGoalUseFixture(t, "BANK")
+		used := g.use("use", "6")
+		g.check(used, 201, "")
+		id := decodeBudgetFixture[planning.GoalUseResult](t, used).Movement.ID
+		results := runConcurrentGoalRequests(
+			func() *httptest.ResponseRecorder { return g.reverse("reverse", id) },
+			func() *httptest.ResponseRecorder { return g.use("another-use", "5") },
+		)
+		g.check(results[0], 201, "")
+		g.check(results[1], 201, "")
+		goal := g.goal()
+		switch goal.Used {
+		case "4.00":
+			assertUseGoal(t, goal, "10.00", "4.00", "6.00")
+		case "5.00":
+			assertUseGoal(t, goal, "10.00", "5.00", "5.00")
+		default:
+			t.Fatalf("unexpected released amount: %s", goal.Used)
+		}
+		if g.balance() != "15.00" {
+			t.Fatal("only the new expense should affect the balance")
+		}
+		g.assertBalanced()
+	})
+}
+
+func TestGoalUseConcurrentStress(t *testing.T) {
+	g := newGoalUseFixture(t, "BANK")
+	requests := make([]func() *httptest.ResponseRecorder, 12)
+	for i := range requests {
+		requests[i] = func() *httptest.ResponseRecorder { return g.use(fmt.Sprintf("stress-%d", i), "1") }
+	}
+	var posted int
+	for _, response := range runConcurrentGoalRequests(requests...) {
+		if response.Code == 201 {
+			posted++
+			continue
+		}
+		g.check(response, 422, "NO_EARMARK")
+	}
+	if posted != 10 || len(g.history()) != 11 || g.balance() != "10.00" {
+		t.Fatal("twelve competing uses should spend and release exactly the ten reserved dollars")
+	}
+	assertUseGoal(t, g.goal(), "10.00", "10.00", "")
+	g.assertBalanced()
+}
+
+func TestGoalUseRejectsIneligibleInputs(t *testing.T) {
+	g := newGoalUseFixture(t, "BANK")
+	card := g.installmentCard(g.user, "card", "").ID
+	loan := g.createLoanAccount(g.user, "loan", loanAccountBody("LOAN", "0", "Fixture", "20",
+		`"annualRate":"12","termMonths":12,"paymentDay":15,"startDate":"2026-11-01"`)).ID
+	for _, account := range []string{card, loan} {
+		g.check(g.send("POST", g.path+"/uses", g.user.token, "ineligible", g.useBody(account, "1")), 422, "NO_EARMARK")
+	}
+	for _, amount := range []string{"0", "-0.01", "0.001", "1000000000000.01", "92233720368547758.08"} {
+		requireValidationField(t, g.use("invalid-amount", amount), "amount")
+	}
+	income := g
+	income.category = g.budgetFixture.category(g.user, "INCOME", 0)
+	requireValidationField(t, income.use("income-category", "1"), "categoryId")
+
+	g.movement(g.user, "deficit", "EXPENSE", g.account, "", g.category, "15", "2026-11-30")
+	g.check(g.use("no-free-funds", "11"), 422, "INSUFFICIENT_AVAILABLE")
+	goal := g.goal()
+	assertUseGoal(t, goal, "10.00", "0.00", "10.00")
+	if g.balance() != "5.00" || len(g.history()) != 1 || !goal.Earmarks[0].Overdrawn {
+		t.Fatal("rejected uses changed the balance or history")
+	}
+	g.assertBalanced()
+}
+
+func TestGoalUsePurgePreservesHistory(t *testing.T) {
+	g := newGoalUseFixture(t, "BANK")
+	w := g.use("use", "6")
+	g.check(w, 201, "")
+	used := decodeBudgetFixture[planning.GoalUseResult](t, w)
+	tx, err := g.owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	// Clone the completed attempt with an already expired timestamp. Keeping it
+	// in this transaction prevents other integration tests from purging it.
+	var expiredID int64
+	err = tx.QueryRow(t.Context(), `
+		WITH original AS (
+			SELECT i.*, r.response FROM amuniva.idempotency_records i
+			JOIN amuniva.goal_use_responses r ON r.reservation_id = i.id
+			WHERE i.actor_user_id = $1 AND i.operation = 'goal.use' AND i.idempotency_key = 'use'
+		), expired AS (
+			INSERT INTO amuniva.idempotency_records
+				(actor_user_id, operation, idempotency_key, request_hash, expires_at, resource_type, resource_public_id, response_code)
+			SELECT actor_user_id, operation, 'expired-use', request_hash, '-infinity', resource_type, resource_public_id, response_code
+			FROM original RETURNING id
+		)
+		INSERT INTO amuniva.goal_use_responses (reservation_id, response)
+		SELECT expired.id, original.response FROM expired CROSS JOIN original RETURNING reservation_id`, g.user.user).Scan(&expiredID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var purged int
+	if err := tx.QueryRow(t.Context(), "SELECT amuniva.purge_idempotency_records(1)").Scan(&purged); err != nil || purged != 1 {
+		t.Fatalf("expiry purge returned %d: %v", purged, err)
+	}
+	var reservation, snapshot, history bool
+	err = tx.QueryRow(t.Context(), `
+		SELECT EXISTS (SELECT 1 FROM amuniva.idempotency_records WHERE id = $1),
+		       EXISTS (SELECT 1 FROM amuniva.goal_use_responses WHERE reservation_id = $1),
+		       EXISTS (
+		           SELECT 1 FROM amuniva.goal_contributions c
+		           JOIN amuniva.financial_transactions t ON t.id = c.financial_transaction_id AND t.space_id = c.space_id
+		           WHERE t.space_id = $2 AND t.public_id = $3 AND c.kind = 'USE'
+		       )`, expiredID, g.user.space, used.Movement.ID).Scan(&reservation, &snapshot, &history)
+	if err != nil || reservation || snapshot || !history {
+		t.Fatalf("unexpected state after purge: reservation=%t snapshot=%t history=%t err=%v", reservation, snapshot, history, err)
 	}
 }

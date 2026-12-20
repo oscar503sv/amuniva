@@ -148,6 +148,12 @@ ADR-055 define la política `NO_REIMBURSEMENT` de EP-09 y la confirmación del p
 
 Una parte pendiente queda bloqueada mientras su integrante esté inactivo. El retiro del pagador puede dejar un gasto en `PENDING_PAYER`. El retiro de quien debe confirmar una anulación puede dejarlo en `VOIDING`. ADR-056 define el cierre administrativo auditado para ambos estados. Cualquier reversión en un libro personal requiere autorización de su titular y conserva la trazabilidad de los asientos.
 
+## Fallo intermitente al consultar una tarjeta después de revertir una compra a cuotas
+
+La revisión de AMUNI-150 observó un 500 en el GET de cuenta de `TestCardInstallmentPurchaseLifecycleBudgetsAndDerived`, después de recibir el 201 de la reversión. La causa sigue abierta. La prueba pasó 30 de 30 veces con detector de carreras en `4f86e48` y en la rama, con el resto de `cmd/api` corriendo en paralelo sobre PostgreSQL 19.
+
+Si vuelve a ocurrir, la prueba registra el cuerpo HTTP y, ante fallos de PostgreSQL o del pool, la operación, el SQLSTATE disponible y el estado del contexto. El diagnóstico omite parámetros de consultas y credenciales.
+
 ## Reversión de despliegue de AMUNI-150
 
 La migración 00059 bloquea su Down en cuanto existe historial de usos. Mantén el esquema y aplica una corrección hacia adelante. Si hay que retroceder el backend, conserva el cálculo de progreso de ADR-057 en las lecturas de metas. La fachada SQL sigue reapartando en la reversión ordinaria, pero un backend anterior puede devolver códigos genéricos en los casos de rechazo.

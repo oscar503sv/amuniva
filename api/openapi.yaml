@@ -7866,6 +7866,22 @@ components:
               $ref: '#/components/schemas/Uuid'
             householdId:
               $ref: '#/components/schemas/Uuid'
+        goalUse:
+          type: object
+          additionalProperties: false
+          required: [amount, goalName, accountName, goalArchived, accountArchived]
+          description: Solo en el detalle de un gasto vigente vinculado a un uso de meta.
+          properties:
+            amount:
+              $ref: '#/components/schemas/Money'
+            goalName:
+              type: string
+            accountName:
+              type: string
+            goalArchived:
+              type: boolean
+            accountArchived:
+              type: boolean
         counterAccountId:
           oneOf:
             - $ref: '#/components/schemas/Uuid'

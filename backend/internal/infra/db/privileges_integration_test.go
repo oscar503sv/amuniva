@@ -327,3 +327,18 @@ func TestWorkerCannotAccessObligationTables(t *testing.T) {
 		requireRollbackSQLState(t, worker, statement, insufficientPrivilege)
 	}
 }
+
+func TestProtectedJournalRoutines(t *testing.T) {
+	for _, role := range []string{"RUNTIME", "WORKER", "READONLY"} {
+		t.Run(role, func(t *testing.T) {
+			conn := connectRoleCheck(t, role)
+			for _, statement := range []string{
+				"SELECT amuniva.reverse_journal_entry(NULL, NULL, NULL, NULL)",
+				"SELECT amuniva.post_journal_entry(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+				"SELECT amuniva.write_journal_entry(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+			} {
+				requireRollbackSQLState(t, conn, statement, insufficientPrivilege)
+			}
+		})
+	}
+}

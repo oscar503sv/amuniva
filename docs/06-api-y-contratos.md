@@ -499,7 +499,7 @@ El gasto libera el menor importe entre el gasto y lo apartado para esa meta en l
 
 El gasto aparece en Actividad y consume presupuesto por su importe total. El historial de la meta muestra `kind: USE`, `amount` con el importe liberado y `movementId` con el UUID del gasto. Los aportes y retiros devuelven `movementId: null`. La meta expone `used` como suma de los usos vigentes, además de `earmarks` y `progress`. Alcanzar el objetivo sigue activando el valor calculado `achieved`.
 
-La ruta de anulación del historial devuelve 409 `GOAL_USE_REVERSAL_REQUIRED` para estos registros. La reversión auditada en `POST /api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal` confirma el contraasiento y el reapartado juntos. Marca el uso con `voidedAt` y conserva su vínculo con el gasto. Si la cuenta o meta está archivada, se debe reactivar primero. Si el saldo después del contraasiento no cubre todos los apartados, devuelve 422 `INSUFFICIENT_AVAILABLE`.
+La ruta de anulación del historial devuelve 409 `GOAL_USE_REVERSAL_REQUIRED` para estos registros. La reversión auditada en `POST /api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal` confirma el contraasiento y el reapartado juntos. Marca el uso con `voidedAt` y conserva su vínculo con el gasto. El detalle del gasto vigente devuelve `goalUse` con el importe que se volverá a apartar, los nombres de meta y cuenta y sus estados de archivo. Si la cuenta o meta está archivada, se debe reactivar primero. Si el saldo después del contraasiento no cubre todos los apartados, devuelve 422 `INSUFFICIENT_AVAILABLE`.
 
 ### Saldos compartidos por contraparte (EP-09)
 

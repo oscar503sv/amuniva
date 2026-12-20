@@ -309,8 +309,8 @@ const activity = createRoute({
   } => ({
     movementId:
       typeof search.movementId === "string" &&
-      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(search.movementId)
-        ? search.movementId
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(search.movementId)
+        ? search.movementId.toLowerCase()
         : undefined,
     categoryId:
       typeof search.categoryId === "string" &&

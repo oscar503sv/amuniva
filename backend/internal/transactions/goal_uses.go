@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	"github.com/oscar503sv/amuniva/backend/internal/transactions/internal/repository"
 )
@@ -93,4 +94,29 @@ func lockGoalUseForReversal(ctx context.Context, tx pgx.Tx, space spaces.Authori
 	}
 	_, err = q.LockUserFinancialAccount(ctx, repository.LockGoalUseAccount{SpaceID: space.SpaceID(), ID: account})
 	return true, err
+}
+
+// MovementGoalUse describes the earmark that ordinary reversal would restore.
+type MovementGoalUse struct {
+	Amount          string `json:"amount"`
+	GoalName        string `json:"goalName"`
+	AccountName     string `json:"accountName"`
+	GoalArchived    bool   `json:"goalArchived"`
+	AccountArchived bool   `json:"accountArchived"`
+}
+
+func (s *Movements) goalUseDetails(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, exponent int) (*MovementGoalUse, error) {
+	row, err := repository.New(s.db).GetMovementGoalUse(ctx, repository.GetMovementGoalUse{
+		SpaceID: space.SpaceID(), MovementID: id,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &MovementGoalUse{
+		Amount: money.Format(row.AmountMinor, exponent), GoalName: row.GoalName, AccountName: row.AccountName,
+		GoalArchived: row.GoalArchived, AccountArchived: row.AccountArchived,
+	}, nil
 }

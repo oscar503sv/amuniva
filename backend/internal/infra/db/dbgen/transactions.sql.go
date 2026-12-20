@@ -232,6 +232,43 @@ func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg Get
 	return i, err
 }
 
+const getMovementGoalUse = `-- name: GetMovementGoalUse :one
+SELECT c.amount_minor, g.name AS goal_name, a.name AS account_name,
+       (g.status = 'ARCHIVED')::boolean AS goal_archived,
+       (a.status = 'ARCHIVED')::boolean AS account_archived
+FROM amuniva.financial_transactions t
+JOIN amuniva.goal_contributions c ON c.financial_transaction_id = t.id AND c.space_id = t.space_id
+JOIN amuniva.goals g ON g.id = c.goal_id AND g.space_id = c.space_id
+JOIN amuniva.financial_accounts a ON a.id = c.financial_account_id AND a.space_id = c.space_id
+WHERE t.public_id = $1::uuid AND t.space_id = $2::uuid
+`
+
+type GetMovementGoalUseParams struct {
+	MovementID pgtype.UUID
+	SpaceID    pgtype.UUID
+}
+
+type GetMovementGoalUseRow struct {
+	AmountMinor     int64
+	GoalName        string
+	AccountName     string
+	GoalArchived    bool
+	AccountArchived bool
+}
+
+func (q *Queries) GetMovementGoalUse(ctx context.Context, arg GetMovementGoalUseParams) (GetMovementGoalUseRow, error) {
+	row := q.db.QueryRow(ctx, getMovementGoalUse, arg.MovementID, arg.SpaceID)
+	var i GetMovementGoalUseRow
+	err := row.Scan(
+		&i.AmountMinor,
+		&i.GoalName,
+		&i.AccountName,
+		&i.GoalArchived,
+		&i.AccountArchived,
+	)
+	return i, err
+}
+
 const isMovementAccountAllowed = `-- name: IsMovementAccountAllowed :one
 SELECT EXISTS (
     SELECT 1 FROM amuniva.financial_accounts AS f

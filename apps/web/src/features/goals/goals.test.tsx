@@ -990,3 +990,40 @@ it("shows used money separately and links to the expense detail", async () => {
   });
   await within(detail).findByText("Train ticket");
 });
+
+it("explains the restored earmark and identifies archived resources before confirming", async () => {
+  show({
+    path: `/app/activity?movementId=${movementId.toUpperCase()}`,
+    movement: {
+      ...goalExpense,
+      goalUse: {
+        amount: "13.00",
+        goalName: "Trip",
+        accountName: "Savings",
+        goalArchived: true,
+        accountArchived: true,
+      },
+    },
+  });
+  const detail = within(
+    await screen.findByRole("dialog", { name: "Transaction details" }),
+  );
+  fireEvent.click(
+    await detail.findByRole("button", { name: "Reverse transaction" }),
+  );
+  expect(
+    detail.getByText(
+      "Reversing it will set aside $13.00 again for the goal “Trip”.",
+    ),
+  ).toHaveFocus();
+  expect(
+    detail.getByText(
+      "Reactivate the account “Savings” to set aside the money again.",
+    ),
+  ).toBeVisible();
+  expect(
+    detail.getByText(
+      "Reactivate the goal “Trip” to set aside the money again.",
+    ),
+  ).toBeVisible();
+});

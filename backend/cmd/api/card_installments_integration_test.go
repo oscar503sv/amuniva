@@ -54,6 +54,9 @@ func (f budgetFixture) installmentListPage(user budgetUser, cardID, query string
 func (f budgetFixture) cardAccount(user budgetUser, cardID string) ledger.Account {
 	f.t.Helper()
 	w := f.send("GET", user.path()+"/accounts/"+cardID, user.token, "", "")
+	if w.Code != 200 {
+		f.t.Fatalf("GET card account returned %d: %s", w.Code, w.Body)
+	}
 	f.check(w, 200, "")
 	return decodeBudgetFixture[ledger.Account](f.t, w)
 }
@@ -91,7 +94,7 @@ func requirePgError(t *testing.T, err error, codes ...string) {
 
 func TestCardInstallmentPurchaseLifecycleBudgetsAndDerived(t *testing.T) {
 	clock := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
-	f := newBudgetFixtureWithClock(t, func() time.Time { return clock })
+	f := newInstallmentDiagnosticFixture(t, func() time.Time { return clock })
 	a := f.register()
 	card := f.installmentCard(a, "card-due-20", "20")
 	food := f.category(a, "EXPENSE", 0)

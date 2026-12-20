@@ -3203,6 +3203,14 @@ export interface components {
                 expenseId: components["schemas"]["Uuid"];
                 householdId: components["schemas"]["Uuid"];
             };
+            /** @description Solo en el detalle de un gasto vigente vinculado a un uso de meta. */
+            goalUse?: {
+                amount: components["schemas"]["Money"];
+                goalName: string;
+                accountName: string;
+                goalArchived: boolean;
+                accountArchived: boolean;
+            };
             counterAccountId: components["schemas"]["Uuid"] | null;
             categoryId: components["schemas"]["Uuid"] | null;
             amount: components["schemas"]["Money"];

@@ -51,6 +51,7 @@ type Movement struct {
 	ReceivableCollection *ReceivableCollection `json:"receivableCollection"`
 	InstallmentPlan      *InstallmentPlan      `json:"installmentPlan"`
 	SharedExpense        *SharedExpenseLink    `json:"sharedExpense,omitempty"`
+	GoalUse              *MovementGoalUse      `json:"goalUse,omitempty"`
 	CreatedAt            time.Time             `json:"createdAt"`
 }
 
@@ -251,7 +252,14 @@ func (s *Movements) Get(ctx context.Context, space spaces.AuthorizedSpace, id pg
 	if err != nil {
 		return Movement{}, err
 	}
-	return movement(row, today), nil
+	result := movement(row, today)
+	if result.Type == string(MovementExpense) && result.ReversedBy == nil {
+		result.GoalUse, err = s.goalUseDetails(ctx, space, id, int(row.MinorUnits))
+		if err != nil {
+			return Movement{}, err
+		}
+	}
+	return result, nil
 }
 
 func getMovement(ctx context.Context, db repository.DB, space spaces.AuthorizedSpace, id pgtype.UUID) (repository.MovementRow, error) {
