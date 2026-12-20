@@ -204,6 +204,50 @@ func (q *Queries) GetHouseholdSplitRule(ctx context.Context, arg GetHouseholdSpl
 	return i, err
 }
 
+const hasHouseholdReimbursementRelationship = `-- name: HasHouseholdReimbursementRelationship :one
+SELECT amuniva.has_household_reimbursement_relationship(
+    $1::uuid, $2::uuid, $3::uuid
+)::boolean
+`
+
+type HasHouseholdReimbursementRelationshipParams struct {
+	HouseholdID    pgtype.UUID
+	ActorID        pgtype.UUID
+	CounterpartyID pgtype.UUID
+}
+
+func (q *Queries) HasHouseholdReimbursementRelationship(ctx context.Context, arg HasHouseholdReimbursementRelationshipParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasHouseholdReimbursementRelationship, arg.HouseholdID, arg.ActorID, arg.CounterpartyID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasHouseholdReimbursementRole = `-- name: HasHouseholdReimbursementRole :one
+SELECT amuniva.has_household_reimbursement_role(
+    $1::uuid, $2::uuid, $3::uuid, $4::uuid
+)::boolean
+`
+
+type HasHouseholdReimbursementRoleParams struct {
+	HouseholdID     pgtype.UUID
+	ReimbursementID pgtype.UUID
+	DebtorID        pgtype.UUID
+	CreditorID      pgtype.UUID
+}
+
+func (q *Queries) HasHouseholdReimbursementRole(ctx context.Context, arg HasHouseholdReimbursementRoleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasHouseholdReimbursementRole,
+		arg.HouseholdID,
+		arg.ReimbursementID,
+		arg.DebtorID,
+		arg.CreditorID,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hasPersonalAdminVoid = `-- name: HasPersonalAdminVoid :one
 SELECT EXISTS (
     SELECT 1
@@ -245,6 +289,28 @@ type HasPersonalGiftParams struct {
 
 func (q *Queries) HasPersonalGift(ctx context.Context, arg HasPersonalGiftParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasPersonalGift, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasSharedExpenseAllocation = `-- name: HasSharedExpenseAllocation :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+    WHERE e.space_id = $1::uuid AND e.public_id = $2::uuid
+      AND a.user_id = $3::uuid AND a.user_id <> e.payer_user_id
+)::boolean
+`
+
+type HasSharedExpenseAllocationParams struct {
+	HouseholdID pgtype.UUID
+	ExpenseID   pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) HasSharedExpenseAllocation(ctx context.Context, arg HasSharedExpenseAllocationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSharedExpenseAllocation, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err

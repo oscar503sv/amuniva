@@ -301,3 +301,21 @@ SELECT (payer_user_id = sqlc.arg(actor_id)::uuid OR (sqlc.arg(allow_registrar)::
         AND registered_by_user_id = sqlc.arg(actor_id)::uuid))::boolean AS is_payer
 FROM amuniva.shared_expenses
 WHERE space_id = sqlc.arg(household_id)::uuid AND public_id = sqlc.arg(expense_id)::uuid;
+
+-- name: HasSharedExpenseAllocation :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+    WHERE e.space_id = sqlc.arg(household_id)::uuid AND e.public_id = sqlc.arg(expense_id)::uuid
+      AND a.user_id = sqlc.arg(actor_id)::uuid AND a.user_id <> e.payer_user_id
+)::boolean;
+
+-- name: HasHouseholdReimbursementRole :one
+SELECT amuniva.has_household_reimbursement_role(
+    sqlc.arg(household_id)::uuid, sqlc.arg(reimbursement_id)::uuid, sqlc.arg(debtor_id)::uuid, sqlc.arg(creditor_id)::uuid
+)::boolean;
+
+-- name: HasHouseholdReimbursementRelationship :one
+SELECT amuniva.has_household_reimbursement_relationship(
+    sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(counterparty_id)::uuid
+)::boolean;

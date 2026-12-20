@@ -314,7 +314,10 @@ RETURNS TABLE (
     open_count bigint, pair_has_membership boolean, open_limit_reached boolean,
     can_register boolean, has_payment_history boolean
 )
+-- The debt projection changes cardinality substantially between couples and
+-- households. Replan the joins for the bound household and optional partner.
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
+SET plan_cache_mode = force_custom_plan
 AS $$
     WITH claims AS MATERIALIZED (
         SELECT c.expense_id, c.participant_id, c.amount_minor, c.settleable, c.debtor_id = p_actor AS owes,
@@ -322,12 +325,13 @@ AS $$
         FROM amuniva.shared_expense_reimbursement_claims AS c
         WHERE c.space_id = p_household AND p_actor IN (c.debtor_id, c.creditor_id)
           AND (p_counterparty IS NULL OR p_counterparty IN (c.debtor_id, c.creditor_id))
-    ), applied AS (
+    ), applied AS MATERIALIZED (
         SELECT ap.expense_id, ap.participant_id, sum(ap.amount_minor) AS amount
-        FROM claims
-        JOIN amuniva.household_reimbursement_applications AS ap USING (expense_id, participant_id)
-        JOIN amuniva.household_reimbursements AS r ON r.id = ap.reimbursement_id
-        WHERE r.status <> 'CANCELLED'
+        FROM amuniva.household_reimbursements AS r
+        JOIN amuniva.household_reimbursement_applications AS ap ON ap.reimbursement_id = r.id
+        WHERE r.household_id = p_household AND r.status <> 'CANCELLED'
+          AND p_actor IN (r.debtor_id, r.creditor_id)
+          AND (p_counterparty IS NULL OR p_counterparty IN (r.debtor_id, r.creditor_id))
         GROUP BY ap.expense_id, ap.participant_id
     ), positions AS (
         SELECT counterparty, settleable, owes, amount_minor, amount_minor - coalesce(applied.amount, 0) AS available

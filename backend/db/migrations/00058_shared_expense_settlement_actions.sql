@@ -13,6 +13,50 @@ ALTER TABLE amuniva.household_reimbursement_events
 DROP FUNCTION amuniva.command_household_reimbursement(uuid, uuid, uuid, uuid, text, uuid, date, bigint);
 
 -- +goose StatementBegin
+CREATE FUNCTION amuniva.has_household_reimbursement_relationship(
+    p_household uuid, p_actor uuid, p_counterparty uuid
+) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+SET plan_cache_mode = force_custom_plan
+AS $$
+    SELECT p_actor <> p_counterparty AND (
+        SELECT count(*) = 2 FROM amuniva.space_memberships
+        WHERE space_id = p_household AND user_id IN (p_actor, p_counterparty) AND space_kind = 'HOUSEHOLD'
+    ) AND (
+        EXISTS (
+            SELECT 1 FROM amuniva.household_reimbursements
+            WHERE household_id = p_household
+              AND least(debtor_id, creditor_id) = least(p_actor, p_counterparty)
+              AND greatest(debtor_id, creditor_id) = greatest(p_actor, p_counterparty)
+        ) OR EXISTS (
+            SELECT 1 FROM amuniva.shared_expense_reimbursement_claims AS c
+            WHERE c.space_id = p_household AND c.settleable AND c.amount_minor > 0
+              AND ((c.debtor_id = p_actor AND c.creditor_id = p_counterparty)
+                OR (c.debtor_id = p_counterparty AND c.creditor_id = p_actor))
+        )
+    );
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.has_household_reimbursement_relationship(uuid, uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION amuniva.has_household_reimbursement_relationship(uuid, uuid, uuid) TO app_runtime;
+
+-- +goose StatementBegin
+CREATE FUNCTION amuniva.has_household_reimbursement_role(
+    p_household uuid, p_reimbursement uuid, p_debtor uuid, p_creditor uuid
+) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM amuniva.household_reimbursements
+        WHERE household_id = p_household AND id = p_reimbursement
+          AND debtor_id = p_debtor AND creditor_id = p_creditor
+    );
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.has_household_reimbursement_role(uuid, uuid, uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION amuniva.has_household_reimbursement_role(uuid, uuid, uuid, uuid) TO app_runtime;
+
+-- +goose StatementBegin
 CREATE FUNCTION amuniva.command_household_reimbursement(
     p_household uuid, p_actor uuid, p_id uuid, p_counterparty uuid,
     p_action text, p_account uuid, p_date date, p_amount bigint, p_reason text
@@ -282,6 +326,8 @@ BEGIN
 END;
 $$;
 -- +goose StatementEnd
+DROP FUNCTION amuniva.has_household_reimbursement_role(uuid, uuid, uuid, uuid);
+DROP FUNCTION amuniva.has_household_reimbursement_relationship(uuid, uuid, uuid);
 DROP FUNCTION amuniva.read_shared_expense_settlement_actions(uuid, uuid, uuid);
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION amuniva.read_household_reimbursements(p_household uuid, p_actor uuid)

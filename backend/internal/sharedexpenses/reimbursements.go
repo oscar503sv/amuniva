@@ -91,27 +91,25 @@ func (s *Service) executeReimbursement(ctx context.Context, householdID, actorID
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := repository.New(tx)
+	if err := authorizeReimbursement(ctx, q, householdID, actorID, command); err != nil {
+		return pgtype.UUID{}, err
+	}
 	if scope.Kind() == spaces.KindHousehold {
 		if err := lockMembership(ctx, q, scope); err != nil {
 			return pgtype.UUID{}, err
 		}
 	} else {
-		membership := repository.CheckHouseholdMembershipHistoryParams{HouseholdID: householdID, ActorID: actorID}
-		checkHistory := func() error {
-			member, err := q.CheckHouseholdMembershipHistory(ctx, membership)
-			if err == nil && !member {
-				return ErrUnavailable
-			}
-			return err
-		}
-		if err := checkHistory(); err != nil {
-			return pgtype.UUID{}, err
-		}
 		if err := lockHousehold(ctx, q, householdID); err != nil {
 			return pgtype.UUID{}, err
 		}
-		if err := checkHistory(); err != nil {
+		member, err := q.CheckHouseholdMembershipHistory(ctx, repository.CheckHouseholdMembershipHistoryParams{
+			HouseholdID: householdID, ActorID: actorID,
+		})
+		if err != nil {
 			return pgtype.UUID{}, err
+		}
+		if !member {
+			return pgtype.UUID{}, ErrUnavailable
 		}
 	}
 	reservation, replay, err := idempotency.Reserve(ctx, tx, actorID, "reimbursement."+command.Action, resourceReimbursement, key, hash[:], status)
@@ -139,6 +137,30 @@ func (s *Service) executeReimbursement(ctx context.Context, householdID, actorID
 		return pgtype.UUID{}, err
 	}
 	return id, tx.Commit(ctx)
+}
+
+// Check the actor's relationship before waiting on the household lock.
+// The posting facade revalidates eligibility and state under that lock.
+func authorizeReimbursement(ctx context.Context, q *repository.Queries, householdID, actorID pgtype.UUID, command ReimbursementCommand) error {
+	var allowed bool
+	var err error
+	if command.Action == "REGISTER" {
+		allowed, err = q.HasHouseholdReimbursementRelationship(ctx, repository.HasHouseholdReimbursementRelationshipParams{
+			HouseholdID: householdID, ActorID: actorID, CounterpartyID: command.CounterpartyID,
+		})
+	} else {
+		debtor, creditor := command.CounterpartyID, actorID
+		if command.Action == "CANCEL" {
+			debtor, creditor = actorID, command.CounterpartyID
+		}
+		allowed, err = q.HasHouseholdReimbursementRole(ctx, repository.HasHouseholdReimbursementRoleParams{
+			HouseholdID: householdID, ReimbursementID: command.ID, DebtorID: debtor, CreditorID: creditor,
+		})
+	}
+	if err == nil && !allowed {
+		return ErrUnavailable
+	}
+	return err
 }
 
 type Reimbursement struct {

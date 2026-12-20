@@ -152,6 +152,26 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, command.Action == Void, ErrState); err != nil {
 			return pgtype.UUID{}, err
 		}
+	case Accept, Reject, ConfirmVoid:
+		allowed, err := q.HasSharedExpenseAllocation(ctx, repository.HasSharedExpenseAllocationParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
+		})
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if !allowed {
+			return pgtype.UUID{}, ErrUnavailable
+		}
+	case ConfirmAdminVoid:
+		allowed, err := q.HasPersonalAdminVoid(ctx, repository.HasPersonalAdminVoidParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
+		})
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if !allowed {
+			return pgtype.UUID{}, ErrUnavailable
+		}
 	}
 	if err := lockMembership(ctx, q, scope); err != nil {
 		return pgtype.UUID{}, err

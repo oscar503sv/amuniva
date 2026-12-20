@@ -3,30 +3,33 @@ package repository
 import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 
 type (
-	ReadAdjustmentRefundSplitParams         = dbgen.ReadAdjustmentRefundSplitParams
-	HasPersonalAdminVoidParams              = dbgen.HasPersonalAdminVoidParams
-	IsSharedExpensePayerParams              = dbgen.IsSharedExpensePayerParams
-	HasPersonalGiftParams                   = dbgen.HasPersonalGiftParams
-	ReadOriginalAdjustmentSplitParams       = dbgen.ReadOriginalAdjustmentSplitParams
-	RegisterSharedExpenseAdjustmentParams   = dbgen.RegisterSharedExpenseAdjustmentParams
-	CommandSharedExpenseGiftParams          = dbgen.CommandSharedExpenseGiftParams
-	CommandSharedExpenseAdminClosureParams  = dbgen.CommandSharedExpenseAdminClosureParams
-	InsertOutboxEventParams                 = dbgen.InsertOutboxEventParams
-	DB                                      = dbgen.DBTX
-	Queries                                 = dbgen.Queries
-	CommandSharedExpenseParams              = dbgen.CommandSharedExpenseParams
-	CommandHouseholdReimbursementParams     = dbgen.CommandHouseholdReimbursementParams
-	ListSharedExpenseMemberOrderParams      = dbgen.ListSharedExpenseMemberOrderParams
-	GetActiveHouseholdMemberParams          = dbgen.GetActiveHouseholdMemberParams
-	GetHouseholdSplitRuleParams             = dbgen.GetHouseholdSplitRuleParams
-	ReadHouseholdSharedExpensesParams       = dbgen.ReadHouseholdSharedExpensesParams
-	ReadSharedExpenseInboxParams            = dbgen.ReadSharedExpenseInboxParams
-	ListPersonalSharedExpenseActivityParams = dbgen.ListPersonalSharedExpenseActivityParams
-	ReadHouseholdContributionsParams        = dbgen.ReadHouseholdContributionsParams
-	ReadHouseholdPairBalancesParams         = dbgen.ReadHouseholdPairBalancesParams
-	ReadHouseholdReimbursementsParams       = dbgen.ReadHouseholdReimbursementsParams
-	CheckHouseholdMembershipHistoryParams   = dbgen.CheckHouseholdMembershipHistoryParams
-	PutHouseholdSplitRuleParams             = dbgen.PutHouseholdSplitRuleParams
+	ReadAdjustmentRefundSplitParams             = dbgen.ReadAdjustmentRefundSplitParams
+	HasPersonalAdminVoidParams                  = dbgen.HasPersonalAdminVoidParams
+	IsSharedExpensePayerParams                  = dbgen.IsSharedExpensePayerParams
+	HasSharedExpenseAllocationParams            = dbgen.HasSharedExpenseAllocationParams
+	HasHouseholdReimbursementRoleParams         = dbgen.HasHouseholdReimbursementRoleParams
+	HasHouseholdReimbursementRelationshipParams = dbgen.HasHouseholdReimbursementRelationshipParams
+	HasPersonalGiftParams                       = dbgen.HasPersonalGiftParams
+	ReadOriginalAdjustmentSplitParams           = dbgen.ReadOriginalAdjustmentSplitParams
+	RegisterSharedExpenseAdjustmentParams       = dbgen.RegisterSharedExpenseAdjustmentParams
+	CommandSharedExpenseGiftParams              = dbgen.CommandSharedExpenseGiftParams
+	CommandSharedExpenseAdminClosureParams      = dbgen.CommandSharedExpenseAdminClosureParams
+	InsertOutboxEventParams                     = dbgen.InsertOutboxEventParams
+	DB                                          = dbgen.DBTX
+	Queries                                     = dbgen.Queries
+	CommandSharedExpenseParams                  = dbgen.CommandSharedExpenseParams
+	CommandHouseholdReimbursementParams         = dbgen.CommandHouseholdReimbursementParams
+	ListSharedExpenseMemberOrderParams          = dbgen.ListSharedExpenseMemberOrderParams
+	GetActiveHouseholdMemberParams              = dbgen.GetActiveHouseholdMemberParams
+	GetHouseholdSplitRuleParams                 = dbgen.GetHouseholdSplitRuleParams
+	ReadHouseholdSharedExpensesParams           = dbgen.ReadHouseholdSharedExpensesParams
+	ReadSharedExpenseInboxParams                = dbgen.ReadSharedExpenseInboxParams
+	ListPersonalSharedExpenseActivityParams     = dbgen.ListPersonalSharedExpenseActivityParams
+	ReadHouseholdContributionsParams            = dbgen.ReadHouseholdContributionsParams
+	ReadHouseholdPairBalancesParams             = dbgen.ReadHouseholdPairBalancesParams
+	ReadHouseholdReimbursementsParams           = dbgen.ReadHouseholdReimbursementsParams
+	CheckHouseholdMembershipHistoryParams       = dbgen.CheckHouseholdMembershipHistoryParams
+	PutHouseholdSplitRuleParams                 = dbgen.PutHouseholdSplitRuleParams
 )
 
 func New(db DB) *Queries { return dbgen.New(db) }

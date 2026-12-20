@@ -181,3 +181,7 @@ La 00058 cambia la firma de la fachada de comandos de reembolso. La API que apor
 ### Entornos de desarrollo con migraciones EP-09 previas al PR
 
 Las migraciones 00050–00058 de EP-09 se revisaron en la rama antes de integrarlas a main. Los entornos que aplicaron versiones previas son locales y desechables. Antes de arrancar el backend revisado, deben ejecutar goose `down-to 49` y luego `up`, o recrear la base local con el procedimiento de reset del entorno. Para `postgres_test`, el comando es `task db:reset-test`. Si el Down protegido detecta historial de EP-09, corresponde recrear esa base desechable.
+
+### Planes de reembolso en PostgreSQL
+
+La capacidad por pareja usa un plan personalizado para conservar la selectividad del hogar y de la contraparte al reutilizar conexiones. En un `postgres_test` aislado y migrado, prepara usuarios con `task db:synthetic` y ejecuta `bash infrastructure/scripts/db-explain-reimbursements.sh` con `DB_TEST_MIGRATE_URL` del entorno de pruebas. El script carga 1.400 gastos, ejecuta ocho lecturas consecutivas por consulta y compara `auto` con `force_custom_plan` en la misma conexión. Incluye saldo del hogar, saldo personal, capacidad para registrar, reparto de devoluciones y bandeja. La transacción revierte los datos del escenario y la configuración.

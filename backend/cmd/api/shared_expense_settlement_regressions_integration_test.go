@@ -375,32 +375,93 @@ func TestReimbursementPairWithZeroNetAndOpenPayment(t *testing.T) {
 }
 
 func TestConcurrentReimbursementRegistrationAndExpenseVoid(t *testing.T) {
-	f := newSettlementRegressionFixture(t)
-	f.accept(f.member, f.original, "member-share")
-	body := fmt.Sprintf(`{"counterpartyId":%q,"accountId":%q,"amountMinor":"40","effectiveDate":"2026-11-30"}`,
-		f.payer.user, f.account(f.member, "BANK", "0"))
-	start := make(chan struct{})
-	ready := make(chan struct{}, 2)
-	paid, voided := make(chan *httptest.ResponseRecorder, 1), make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		ready <- struct{}{}
-		<-start
-		paid <- f.send("POST", "/api/v1/spaces/"+f.home+"/reimbursements", f.member.token, "payment-race", body)
-	}()
-	go func() {
-		ready <- struct{}{}
-		<-start
-		voided <- f.send("POST", f.expensePath(f.original)+"/commands", f.payer.token, "void-race", `{"action":"VOID"}`)
-	}()
-	<-ready
-	<-ready
-	close(start)
-	payment, voidResult := <-paid, <-voided
-	if payment.Code == 201 {
-		f.check(voidResult, 409, "SHARED_EXPENSE_STATE_CONFLICT")
-	} else {
-		f.check(voidResult, 200, "")
-		f.check(payment, 404, "NOT_FOUND")
+	for _, paymentFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("payment_first=%t", paymentFirst), func(t *testing.T) {
+			f := newSettlementRegressionFixture(t)
+			f.accept(f.member, f.original, "member-share")
+			account := f.account(f.member, "BANK", "0")
+			tx, err := f.owner.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(t.Context()) }()
+			if paymentFirst {
+				_, err = tx.Exec(t.Context(), `
+					SELECT amuniva.command_household_reimbursement($1, $2, NULL, $3, 'REGISTER', $4, DATE '2026-11-30', 40, NULL)`,
+					f.home, f.member.user, f.payer.user, account)
+			} else {
+				_, err = tx.Exec(t.Context(), `
+					SELECT amuniva.command_shared_expense($1, $2, $3, 'VOID', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`,
+					f.home, f.payer.user, f.original)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				if paymentFirst {
+					result <- f.send("POST", f.expensePath(f.original)+"/commands", f.payer.token, "void-race", `{"action":"VOID"}`)
+				} else {
+					body := fmt.Sprintf(`{"counterpartyId":%q,"accountId":%q,"amountMinor":"40","effectiveDate":"2026-11-30"}`, f.payer.user, account)
+					result <- f.send("POST", "/api/v1/spaces/"+f.home+"/reimbursements", f.member.token, "payment-race", body)
+				}
+			}()
+			waitForEarmarkBlockers(t, tx, 1)
+			if err := tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if paymentFirst {
+				f.check(<-result, 409, "SHARED_EXPENSE_STATE_CONFLICT")
+			} else {
+				f.check(<-result, 404, "NOT_FOUND")
+			}
+			assertHouseholdReconciliation(t, f.budgetFixture, f.home, f.member, f.payer)
+		})
 	}
-	assertHouseholdReconciliation(t, f.budgetFixture, f.home, f.member, f.payer)
+}
+
+func TestUnauthorizedSettlementCommandsDoNotWaitForHousehold(t *testing.T) {
+	f := newSettlementRegressionFixture(t)
+	nonparticipant := f.register()
+	addHouseholdFixtureMember(f.budgetFixture, f.home, nonparticipant.user, "MEMBER")
+	f.accept(f.member, f.original, "accept-for-payment")
+	payment := f.registerPayment()
+	root := "/api/v1/spaces/" + f.home + "/reimbursements"
+	personal := "/api/v1/me/household-balances/" + f.home + "/reimbursements"
+	expense := f.expensePath(f.original) + "/commands"
+	unrelatedAccount := f.account(nonparticipant, "BANK", "0")
+	memberAccount := f.account(f.member, "BANK", "0")
+	tx, err := f.owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	if _, err := tx.Exec(t.Context(), "SELECT amuniva.lock_household($1)", f.home); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, path, body string
+		actor            budgetUser
+	}{
+		{"accept", expense, fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, f.payerCategory), nonparticipant},
+		{"reject", expense, `{"action":"REJECT"}`, nonparticipant},
+		{"confirm-void", expense, `{"action":"CONFIRM_VOID"}`, nonparticipant},
+		{"confirm-admin-void", expense, `{"action":"CONFIRM_ADMIN_VOID"}`, nonparticipant},
+		{"confirm", payment, fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, f.payer.user, memberAccount), f.member},
+		{"dispute", payment, fmt.Sprintf(`{"action":"DISPUTE","counterpartyId":%q,"reason":"NOT_RECEIVED"}`, f.payer.user), f.member},
+		{"cancel", payment, fmt.Sprintf(`{"action":"CANCEL","counterpartyId":%q}`, f.member.user), f.payer},
+		{"register", root, fmt.Sprintf(`{"counterpartyId":%q,"amountMinor":"1","effectiveDate":"2026-11-30","accountId":%q}`, f.payer.user, unrelatedAccount), nonparticipant},
+		{"personal-register", personal, fmt.Sprintf(`{"counterpartyId":%q,"amountMinor":"1","effectiveDate":"2026-11-30","accountId":%q}`, f.payer.user, unrelatedAccount), nonparticipant},
+		{"personal-confirm", personal + payment[len(root):], fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, f.member.user, unrelatedAccount), nonparticipant},
+		{"personal-dispute", personal + payment[len(root):], fmt.Sprintf(`{"action":"DISPUTE","counterpartyId":%q,"reason":"NOT_RECEIVED"}`, f.member.user), nonparticipant},
+		{"personal-cancel", personal + payment[len(root):], fmt.Sprintf(`{"action":"CANCEL","counterpartyId":%q}`, f.payer.user), nonparticipant},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Now()
+			f.check(f.send("POST", tc.path, tc.actor.token, "precheck-"+tc.name, tc.body), 404, "NOT_FOUND")
+			if elapsed := time.Since(start); elapsed >= time.Second {
+				t.Fatalf("unauthorized request waited %s", elapsed)
+			}
+		})
+	}
 }
