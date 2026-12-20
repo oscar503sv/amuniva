@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses/internal/repository"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
@@ -25,14 +26,23 @@ type ReimbursementCommand struct {
 }
 
 func (s *Service) ExecuteReimbursement(ctx context.Context, scope spaces.AuthorizedSpace, key string, command ReimbursementCommand) (pgtype.UUID, error) {
-	id, err := s.executeReimbursement(ctx, scope, key, command)
+	if scope.Kind() != spaces.KindHousehold {
+		return pgtype.UUID{}, ErrUnavailable
+	}
+	id, err := s.executeReimbursement(ctx, scope.SpaceID(), scope.ActorUserID(), scope, key, command)
 	return id, mapDatabaseError(err)
 }
 
-func (s *Service) executeReimbursement(ctx context.Context, scope spaces.AuthorizedSpace, key string, command ReimbursementCommand) (pgtype.UUID, error) {
-	if scope.Kind() != spaces.KindHousehold || !scope.ActorUserID().Valid {
+func (s *Service) ExecutePersonalReimbursement(ctx context.Context, principal identity.Principal, householdID pgtype.UUID, key string, command ReimbursementCommand) (pgtype.UUID, error) {
+	var actor pgtype.UUID
+	if actor.Scan(principal.UserID()) != nil || !actor.Valid {
 		return pgtype.UUID{}, ErrUnavailable
 	}
+	id, err := s.executeReimbursement(ctx, householdID, actor, spaces.AuthorizedSpace{}, key, command)
+	return id, mapDatabaseError(err)
+}
+
+func (s *Service) executeReimbursement(ctx context.Context, householdID, actorID pgtype.UUID, scope spaces.AuthorizedSpace, key string, command ReimbursementCommand) (pgtype.UUID, error) {
 	if !idempotency.ValidKey(key) {
 		return pgtype.UUID{}, ErrCommand
 	}
@@ -60,7 +70,7 @@ func (s *Service) executeReimbursement(ctx context.Context, scope spaces.Authori
 	payload, err := json.Marshal(struct {
 		Household, Actor pgtype.UUID
 		Command          ReimbursementCommand
-	}{scope.SpaceID(), scope.ActorUserID(), command})
+	}{householdID, actorID, command})
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
@@ -71,10 +81,29 @@ func (s *Service) executeReimbursement(ctx context.Context, scope spaces.Authori
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := repository.New(tx)
-	if err := lockMembership(ctx, q, scope); err != nil {
-		return pgtype.UUID{}, err
+	if scope.Kind() == spaces.KindHousehold {
+		if err := lockMembership(ctx, q, scope); err != nil {
+			return pgtype.UUID{}, err
+		}
+	} else {
+		locked, err := q.LockHousehold(ctx, householdID)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if !locked.Valid {
+			return pgtype.UUID{}, ErrUnavailable
+		}
+		member, err := q.CheckHouseholdMembershipHistory(ctx, repository.CheckHouseholdMembershipHistoryParams{
+			HouseholdID: householdID, ActorID: actorID,
+		})
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if !member {
+			return pgtype.UUID{}, ErrUnavailable
+		}
 	}
-	reservation, replay, err := idempotency.Reserve(ctx, tx, scope.ActorUserID(), "reimbursement."+command.Action, resourceReimbursement, key, hash[:], status)
+	reservation, replay, err := idempotency.Reserve(ctx, tx, actorID, "reimbursement."+command.Action, resourceReimbursement, key, hash[:], status)
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
@@ -82,19 +111,19 @@ func (s *Service) executeReimbursement(ctx context.Context, scope spaces.Authori
 		return replay, tx.Commit(ctx)
 	}
 	if date.Valid {
-		if err := s.validateExpenseDate(ctx, tx, scope.ActorUserID(), date.Time); err != nil {
+		if err := s.validateExpenseDate(ctx, tx, actorID, date.Time); err != nil {
 			return pgtype.UUID{}, err
 		}
 	}
 	id, err := q.CommandHouseholdReimbursement(ctx, repository.CommandHouseholdReimbursementParams{
-		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ReimbursementID: command.ID,
+		HouseholdID: householdID, ActorID: actorID, ReimbursementID: command.ID,
 		CounterpartyID: command.CounterpartyID, Action: command.Action, AccountID: command.AccountID,
 		EffectiveDate: date, AmountMinor: command.AmountMinor,
 	})
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
-	if err := idempotency.Complete(ctx, tx, scope.ActorUserID(), resourceReimbursement, reservation, id, status); err != nil {
+	if err := idempotency.Complete(ctx, tx, actorID, resourceReimbursement, reservation, id, status); err != nil {
 		return pgtype.UUID{}, err
 	}
 	return id, tx.Commit(ctx)
@@ -127,4 +156,13 @@ func (s *Service) Reimbursements(ctx context.Context, scope spaces.AuthorizedSpa
 		return nil, err
 	}
 	return payments, nil
+}
+
+func (s *Service) PersonalHouseholdBalances(ctx context.Context, principal identity.Principal) (json.RawMessage, error) {
+	var actor pgtype.UUID
+	if actor.Scan(principal.UserID()) != nil || !actor.Valid {
+		return nil, ErrUnavailable
+	}
+	raw, err := repository.New(s.db).ReadPersonalHouseholdBalances(ctx, actor)
+	return raw, mapDatabaseError(err)
 }

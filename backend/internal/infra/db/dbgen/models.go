@@ -157,6 +157,7 @@ type AmunivaHousehold struct {
 	SpaceKind       string
 	CreatedByUserID pgtype.UUID
 	CreatedAt       pgtype.Timestamptz
+	ArchivedAt      pgtype.Timestamptz
 }
 
 type AmunivaHouseholdInvitation struct {

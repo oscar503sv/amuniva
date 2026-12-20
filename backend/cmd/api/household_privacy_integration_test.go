@@ -39,6 +39,7 @@ var privacyRoutes = map[string]privacyScope{
 	"GET /reimbursements":                                      household,
 	"POST /reimbursements":                                     household,
 	"POST /reimbursements/{reimbursementId}/commands":          household,
+	"DELETE /membership":                                       household,
 	"POST /shared-expenses":                                    household,
 	"POST /shared-expenses/{expenseId}/commands":               household,
 	"GET /members":                                             household,
@@ -327,6 +328,11 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 				}
 				suffix := privacySuffix(path, ids)
 				checkPrivacy404(t, f, send(actor, spaceID, suffix), send(actor, privacyMissingID, suffix))
+			}
+			if route == "DELETE /membership" {
+				denied(c, home.ID)
+				denied(b.user, a.user.space)
+				return
 			}
 			switch privacyRoutes[route] {
 			case personal:

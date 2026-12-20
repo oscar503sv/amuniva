@@ -225,3 +225,11 @@ UPDATE amuniva.space_memberships
 SET status = 'ACTIVE', role = 'MEMBER', left_at = NULL, updated_at = statement_timestamp()
 WHERE id = $1 AND space_id = $2 AND space_kind = 'HOUSEHOLD' AND status <> 'ACTIVE'
 RETURNING id;
+
+-- name: LeaveHouseholdMembership :exec
+UPDATE amuniva.space_memberships SET status = 'LEFT', left_at = now(), updated_at = now()
+WHERE space_id = sqlc.arg(household_id)::uuid AND user_id = sqlc.arg(actor_id)::uuid
+  AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE';
+
+-- name: ArchiveEmptyHousehold :exec
+SELECT amuniva.archive_empty_household(sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid);

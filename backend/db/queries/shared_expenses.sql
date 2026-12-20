@@ -176,3 +176,13 @@ SELECT amuniva.command_household_reimbursement(
 
 -- name: ReadHouseholdReimbursements :one
 SELECT amuniva.read_household_reimbursements(sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid)::jsonb;
+
+-- name: ReadPersonalHouseholdBalances :one
+SELECT amuniva.read_personal_household_balances(sqlc.arg(actor_id)::uuid)::jsonb;
+
+-- name: CheckHouseholdMembershipHistory :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.space_memberships
+    WHERE space_id = sqlc.arg(household_id)::uuid AND user_id = sqlc.arg(actor_id)::uuid
+      AND space_kind = 'HOUSEHOLD'
+)::boolean;

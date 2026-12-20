@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const checkHouseholdMembershipHistory = `-- name: CheckHouseholdMembershipHistory :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.space_memberships
+    WHERE space_id = $1::uuid AND user_id = $2::uuid
+      AND space_kind = 'HOUSEHOLD'
+)::boolean
+`
+
+type CheckHouseholdMembershipHistoryParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) CheckHouseholdMembershipHistory(ctx context.Context, arg CheckHouseholdMembershipHistoryParams) (bool, error) {
+	row := q.db.QueryRow(ctx, checkHouseholdMembershipHistory, arg.HouseholdID, arg.ActorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const commandHouseholdReimbursement = `-- name: CommandHouseholdReimbursement :one
 SELECT amuniva.command_household_reimbursement(
     $1::uuid, $2::uuid,
@@ -383,6 +403,17 @@ func (q *Queries) ReadHouseholdSharedExpenses(ctx context.Context, arg ReadHouse
 	var expenses []byte
 	err := row.Scan(&expenses)
 	return expenses, err
+}
+
+const readPersonalHouseholdBalances = `-- name: ReadPersonalHouseholdBalances :one
+SELECT amuniva.read_personal_household_balances($1::uuid)::jsonb
+`
+
+func (q *Queries) ReadPersonalHouseholdBalances(ctx context.Context, actorID pgtype.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readPersonalHouseholdBalances, actorID)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const readSharedExpenseInbox = `-- name: ReadSharedExpenseInbox :one

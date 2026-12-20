@@ -17,6 +17,7 @@ type (
 	ReadHouseholdContributionsParams        = dbgen.ReadHouseholdContributionsParams
 	ReadHouseholdPairBalancesParams         = dbgen.ReadHouseholdPairBalancesParams
 	ReadHouseholdReimbursementsParams       = dbgen.ReadHouseholdReimbursementsParams
+	CheckHouseholdMembershipHistoryParams   = dbgen.CheckHouseholdMembershipHistoryParams
 	PutHouseholdSplitRuleParams             = dbgen.PutHouseholdSplitRuleParams
 )
 

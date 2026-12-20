@@ -276,3 +276,5 @@ Los aportes y retiros vigentes se compensan por meta y cuenta. Ese neto nunca qu
 La lectura suma las partes aceptadas de gastos confirmados a favor de quien financió el gasto y a cargo de la contraparte. Compensa ambas direcciones en aritmética exacta y PostgreSQL comprueba el rango de `BIGINT` al convertir el neto. El cálculo usa exclusivamente snapshots compartidos y la membresía del solicitante.
 
 Los pagos EP-09 registran asientos de transferencia y conservan las aplicaciones a las partes como evidencia de la reserva. La compensación cruzada cancela Por cobrar y Por pagar por igual dentro de cada libro. La diferencia de exigibilidad de las partes y los pagos emitidos en tránsito son las partidas de conciliación del ADR-053.
+
+La salida y el archivo del hogar carecen de efecto contable. Las obligaciones propias se siguen conciliando con los mismos hechos compartidos, incluso después de revocar el acceso al hogar.

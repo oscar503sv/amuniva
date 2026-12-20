@@ -27,10 +27,10 @@ func RegisterHouseholdReimbursements(mux httpx.Router, service *sharedexpenses.S
 	sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, limits *identityhttp.UserRateLimiters,
 ) {
 	guard := limits.Guard(identityhttp.UserRateLimitGroupLedger, identityhttp.UserMutationLimit, logger)
-	wrap := func(status int) http.Handler {
+	wrap := func(status int, personal bool) http.Handler {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			scope, _ := AuthorizedSpaceFromContext(r.Context())
-			if scope.Kind() != spaces.KindHousehold {
+			if !personal && scope.Kind() != spaces.KindHousehold {
 				writeNotFound(w)
 				return
 			}
@@ -72,7 +72,20 @@ func RegisterHouseholdReimbursements(mux httpx.Router, service *sharedexpenses.S
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
-			reimbursementID, err := service.ExecuteReimbursement(ctx, scope, keys[0], command)
+			var reimbursementID pgtype.UUID
+			var err error
+			if personal {
+				var householdID pgtype.UUID
+				raw := r.PathValue("householdId")
+				if householdID.Scan(raw) != nil || !householdID.Valid || householdID.String() != raw {
+					writeNotFound(w)
+					return
+				}
+				principal, _ := identityhttp.PrincipalFromContext(r.Context())
+				reimbursementID, err = service.ExecutePersonalReimbursement(ctx, principal, householdID, keys[0], command)
+			} else {
+				reimbursementID, err = service.ExecuteReimbursement(ctx, scope, keys[0], command)
+			}
 			if err != nil {
 				writeSharedExpenseError(w, r, logger, err)
 				return
@@ -81,8 +94,11 @@ func RegisterHouseholdReimbursements(mux httpx.Router, service *sharedexpenses.S
 				ID string `json:"id"`
 			}{ID: reimbursementID.String()})
 		})
-		scoped := RequireSpace(authorizer, logger)(httpx.RequireSameOrigin(origin, guard(handler)))
-		return identityhttp.RequireSession(sessions, logger, scoped)
+		guarded := httpx.RequireSameOrigin(origin, guard(handler))
+		if !personal {
+			guarded = RequireSpace(authorizer, logger)(guarded)
+		}
+		return identityhttp.RequireSession(sessions, logger, guarded)
 	}
 	const path = "/api/v1/spaces/{spaceId}/reimbursements"
 	read := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +113,20 @@ func RegisterHouseholdReimbursements(mux httpx.Router, service *sharedexpenses.S
 		writeJSONStatus(w, http.StatusOK, payments)
 	})
 	mux.Handle("GET "+path, identityhttp.RequireSession(sessions, logger, RequireSpace(authorizer, logger)(read)))
-	mux.Handle("POST "+path, wrap(http.StatusCreated))
-	mux.Handle("POST "+path+"/{reimbursementId}/commands", wrap(http.StatusOK))
+	mux.Handle("POST "+path, wrap(http.StatusCreated, false))
+	mux.Handle("POST "+path+"/{reimbursementId}/commands", wrap(http.StatusOK, false))
+	const personalPath = "/api/v1/me/household-balances"
+	mux.Handle("GET "+personalPath, identityhttp.RequireSession(sessions, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		principal, _ := identityhttp.PrincipalFromContext(r.Context())
+		data, err := service.PersonalHouseholdBalances(ctx, principal)
+		if err != nil {
+			writeSharedExpenseError(w, r, logger, err)
+			return
+		}
+		writeJSON(w, data)
+	})))
+	mux.Handle("POST "+personalPath+"/{householdId}/reimbursements", wrap(http.StatusCreated, true))
+	mux.Handle("POST "+personalPath+"/{householdId}/reimbursements/{reimbursementId}/commands", wrap(http.StatusOK, true))
 }

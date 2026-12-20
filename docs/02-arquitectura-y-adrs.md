@@ -575,3 +575,11 @@ Para cada titular y hogar, la prueba concilia el neto compartido con estas fuent
 - El efecto en tránsito es la suma de pagos salientes `PENDING_CONFIRMATION` y `DISPUTED` del titular. El asiento del deudor ya reduce Por pagar. Un pago cancelado queda fuera por su contraasiento. La compensación cruzada aporta cero al neto de cada libro.
 
 Al restar al neto del libro la diferencia de exigibilidad y el efecto en tránsito, queda la suma de netos por pareja. La fecha efectiva se valida según la zona IANA del actor al reservar una clave nueva. La lectura de pagos permite ver los pendientes y disputados sin acceder a cuentas, partidas ni categorías de terceros.
+
+## ADR-054 — Salida y liquidación personal tras la salida (EP-09)
+
+**Estado** Propuesto.
+
+La salida registra un evento `LEFT` y revoca la membresía en la misma transacción que bloquea el hogar. Un administrador debe designar a otro si quedan integrantes. Si sale el único integrante, el hogar se archiva y se revocan las invitaciones pendientes. El archivo conserva la fila del hogar, sus membresías históricas y sus hechos compartidos.
+
+El acceso desde una sesión ya abierta depende de la membresía activa y se pierde al confirmarse la salida. La remoción por administrador conserva el mismo acceso personal a los saldos y al historial de pagos propios. Las partes pendientes quedan bloqueadas hasta una eventual reincorporación. La liquidación personal verifica el vínculo histórico, la contraparte y el rol respecto del pago. Expone el identificador del hogar como referencia de liquidación y excluye nombres del hogar, gastos, categorías y cuentas.

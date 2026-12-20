@@ -214,3 +214,5 @@ La integración con PostgreSQL prueba aportes concurrentes en metas distintas so
 La lectura de saldos por pareja en EP-09 se prueba con deudas cruzadas, partes pendientes, rechazadas y anuladas, y tres integrantes para comprobar que el tercero no recibe el saldo del par. La ruta también se incluye en la matriz de privacidad del hogar.
 
 El ciclo de reembolsos verifica conciliación por titular en tres integrantes después de registrar partes, aceptar, disputar, cancelar y confirmar. Las barreras cubren pagos simultáneos que superarían el neto y dos confirmaciones del mismo pago.
+
+Los escenarios de salida voluntaria y remoción comprueban el 404 con la misma sesión, el bloqueo de partes pendientes y la confirmación de un pago desde la ruta personal. La carrera entre registrar desde el hogar y salir permite el registro solo si precede a la revocación.

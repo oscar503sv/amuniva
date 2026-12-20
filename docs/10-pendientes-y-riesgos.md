@@ -159,3 +159,5 @@ Integra las migraciones 00047 y 00048 antes de la 00049. Goose se ejecuta sin `-
 ADR-052 incorpora la lectura inicial de saldos por pareja. La contabilización existente de EP-08 agrega Por cobrar y Por pagar por hogar en el espacio personal. La liquidación debe conciliar esa estructura contable con la contraparte individual antes de habilitar pagos.
 
 ADR-053 conserva el agregado contable por hogar y atribuye las aplicaciones por pareja. La conciliación reconoce el adelanto todavía no exigible y el efectivo saliente en tránsito. La migración 00051 rechaza el Down si existen pagos, para preservar el historial que vincula los asientos.
+
+El Down de 00052 se detiene si existe un hogar archivado o un evento de salida voluntaria. La reversión operativa conserva esos hechos mediante una migración posterior.
