@@ -75,7 +75,22 @@ func TestSettledSharedExpenseAdjustments(t *testing.T) {
 			t.Fatalf("member net = %+v, want %s", rows, want)
 		}
 	}
+	checkInbox := func(id, delta, share, total, absoluteShare string) {
+		t.Helper()
+		for _, item := range contractInbox(t, f, member, "") {
+			if item.ExpenseID != id {
+				continue
+			}
+			if item.AdjustmentOf != original || item.DeltaMinor != delta || item.AllocationDeltaMinor != share ||
+				item.TotalMinor != total || item.AllocationMinor == nil || *item.AllocationMinor != absoluteShare {
+				t.Fatalf("unexpected adjustment inbox item: %+v", item)
+			}
+			return
+		}
+		t.Fatalf("adjustment %s missing from inbox", id)
+	}
 	positive := adjust("extra-charge", "30", "", 201, "")
+	checkInbox(positive, "30", "10", "30", "10")
 	assertLifecycleAudit(t, f, home.ID, positive, "SHARED_EXPENSE_ADJUSTMENT_REGISTERED", payer.user, "", original)
 	adjust("cannot-use-unaccepted-positive", "-150", "", 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	net("-20")
@@ -93,6 +108,7 @@ func TestSettledSharedExpenseAdjustments(t *testing.T) {
 	unequal := fmt.Sprintf(`,"splitMethod":"AMOUNTS","members":[{"userId":%q,"amountMinor":"41"},{"userId":%q,"amountMinor":"1"}]`, third.user, payer.user)
 	adjust("negative-share", "-42", unequal, 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	negative := adjust("merchant-refund", "-24", "", 201, "")
+	checkInbox(negative, "-24", "-8", "24", "8")
 	net("-20")
 	detail := f.send("GET", expenses+"/"+negative, payer.token, "", "")
 	f.check(detail, 200, "")

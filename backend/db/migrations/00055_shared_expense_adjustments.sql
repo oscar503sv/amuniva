@@ -652,6 +652,53 @@ $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
+CREATE FUNCTION amuniva.can_gift_shared_expense_part(p_expense bigint, p_participant uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM amuniva.shared_expenses AS e
+        JOIN amuniva.shared_expense_reimbursable_allocations AS a ON a.expense_id = e.id
+        LEFT JOIN amuniva.shared_expense_refund_capacity AS capacity
+          ON capacity.original_id = e.id AND capacity.user_id = a.user_id
+        WHERE e.id = p_expense AND a.user_id = p_participant AND a.user_id <> e.payer_user_id
+          AND e.status IN ('CONFIRMED', 'DISPUTED') AND e.settlement_policy = 'REIMBURSE'
+          AND a.status IN ('PENDING', 'ACCEPTED', 'REJECTED')
+          AND NOT EXISTS (SELECT 1 FROM amuniva.shared_expense_adjustments WHERE expense_id = e.id)
+          AND NOT EXISTS (
+              SELECT 1 FROM amuniva.household_reimbursement_applications AS applied
+              JOIN amuniva.household_reimbursements AS r ON r.id = applied.reimbursement_id
+              WHERE applied.expense_id = e.id AND applied.participant_id = a.user_id AND r.status <> 'CANCELLED'
+          )
+          AND (a.amount_minor = 0 OR EXISTS (
+              SELECT 1 FROM amuniva.shared_expense_postings
+              WHERE expense_id = e.id AND actor_user_id = e.payer_user_id
+          ))
+          AND (a.status <> 'ACCEPTED' OR coalesce(capacity.available, 0) >= a.amount_minor)
+    );
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.can_gift_shared_expense_part(bigint, uuid) FROM PUBLIC;
+
+-- +goose StatementBegin
+CREATE FUNCTION amuniva.read_shared_expense_allocation_settlement_actions(
+    p_household uuid, p_actor uuid, p_expense bigint, p_participant uuid
+) RETURNS text[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM amuniva.shared_expenses AS e
+        JOIN amuniva.space_memberships AS actor ON actor.space_id = e.space_id AND actor.user_id = p_actor
+        WHERE e.id = p_expense AND e.space_id = p_household AND e.payer_user_id = p_actor
+          AND actor.space_kind = 'HOUSEHOLD' AND actor.status = 'ACTIVE'
+          AND amuniva.can_gift_shared_expense_part(e.id, p_participant)
+    ) THEN ARRAY['FORGIVE']::text[] ELSE ARRAY[]::text[] END;
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.read_shared_expense_allocation_settlement_actions(uuid, uuid, bigint, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION amuniva.read_shared_expense_allocation_settlement_actions(uuid, uuid, bigint, uuid) TO app_runtime;
+
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION amuniva.command_shared_expense_gift(
     p_household uuid, p_actor uuid, p_expense uuid, p_participant uuid, p_category uuid, p_confirm boolean
 ) RETURNS uuid
@@ -713,26 +760,10 @@ BEGIN
         ) THEN
             RAISE EXCEPTION 'Expense unavailable' USING ERRCODE = 'AM130';
         END IF;
-        IF expense.status NOT IN ('CONFIRMED', 'DISPUTED')
-           OR EXISTS (SELECT 1 FROM amuniva.shared_expense_adjustments WHERE expense_id = expense.id)
-           OR allocation.status NOT IN ('PENDING', 'ACCEPTED', 'REJECTED')
-           OR EXISTS (
-               SELECT 1 FROM amuniva.shared_expense_gifts
-               WHERE expense_id = expense.id AND participant_id = p_participant
-           ) OR EXISTS (
-               SELECT 1 FROM amuniva.household_reimbursement_applications AS a
-               JOIN amuniva.household_reimbursements AS r ON r.id = a.reimbursement_id
-               WHERE a.expense_id = expense.id AND a.participant_id = p_participant AND r.status <> 'CANCELLED'
-           ) THEN
+        IF NOT amuniva.can_gift_shared_expense_part(expense.id, p_participant) THEN
             RAISE EXCEPTION 'Gift unavailable in current state' USING ERRCODE = 'AM133';
         END IF;
         IF allocation.amount_minor > 0 THEN
-            IF NOT EXISTS (
-                SELECT 1 FROM amuniva.shared_expense_postings
-                WHERE expense_id = expense.id AND actor_user_id = p_actor
-            ) THEN
-                RAISE EXCEPTION 'Original funding unavailable' USING ERRCODE = 'AM133';
-            END IF;
             SELECT s.id INTO personal_id
             FROM amuniva.spaces AS s JOIN amuniva.space_memberships AS m
                 ON m.space_id = s.id AND m.user_id = p_actor
@@ -1311,5 +1342,7 @@ DROP TRIGGER guard_adjustment_floor ON amuniva.shared_expenses;
 DROP FUNCTION amuniva.guard_adjustment_floor();
 DROP VIEW amuniva.shared_expense_reimbursement_claims;
 DROP FUNCTION amuniva.read_shared_expense_refund_split(uuid, uuid, uuid);
+DROP FUNCTION amuniva.read_shared_expense_allocation_settlement_actions(uuid, uuid, bigint, uuid);
+DROP FUNCTION amuniva.can_gift_shared_expense_part(bigint, uuid);
 DROP VIEW amuniva.shared_expense_refund_capacity;
 DROP TABLE amuniva.shared_expense_adjustments;

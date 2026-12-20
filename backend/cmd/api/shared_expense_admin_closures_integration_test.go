@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -66,10 +67,21 @@ func testSharedExpenseAdministrativeClosure(t *testing.T, race bool) {
 	inbox := f.send("GET", "/api/v1/me/shared-expense-inbox", member.token, "", "")
 	f.check(inbox, 200, "")
 	items := decodeBudgetFixture[struct {
-		Items []struct{ ExpenseID, Action string }
+		Items []struct{ ExpenseID, Action, Description, OccurredOn, AllocationMinor string }
 	}](t, inbox).Items
-	if len(items) != 1 || items[0].ExpenseID != voiding || items[0].Action != "ADMIN_VOID_CONFIRMATION" {
+	if len(items) != 1 || items[0].ExpenseID != voiding || items[0].Action != "ADMIN_VOID_CONFIRMATION" ||
+		items[0].Description != "Anulación" || items[0].OccurredOn != "2026-11-30" || items[0].AllocationMinor != "50" {
 		t.Fatalf("unexpected administrative reversal tasks: %+v", items)
+	}
+	for _, key := range []string{`"totalMinor"`, `"deltaMinor"`, `"allocations"`} {
+		if strings.Contains(inbox.Body.String(), key) {
+			t.Fatalf("administrative reversal task leaked field %s", key)
+		}
+	}
+	for _, actor := range []budgetUser{admin, outsider} {
+		if items := contractInbox(t, f, actor, ""); len(items) != 0 {
+			t.Fatalf("non-holder saw administrative reversal tasks: %+v", items)
+		}
 	}
 	personal := "/api/v1/me/shared-expense-inbox/" + home.ID + "/" + voiding + "/confirm-void"
 	// Keep the household locked while an unauthorized actor requests a

@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -123,4 +124,45 @@ func TestSharedExpenseGiftAfterDeparture(t *testing.T) {
 		JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id WHERE e.public_id = $1`, expense)
 	budgetConsumption(0)
 	check()
+}
+
+func TestGiftSettlementActionsMatchCommands(t *testing.T) {
+	f := newSettlementRegressionFixture(t)
+	path := f.expensePath(f.original)
+	checkAction := func(actor, participant budgetUser, want string) {
+		t.Helper()
+		response := f.send("GET", path, actor.token, "", "")
+		f.check(response, 200, "")
+		detail := decodeBudgetFixture[struct {
+			Allocations []struct {
+				UserID                   string
+				AllowedSettlementActions []string
+			}
+		}](t, response)
+		for _, allocation := range detail.Allocations {
+			if allocation.UserID == participant.user {
+				if allocation.AllowedSettlementActions == nil || strings.Join(allocation.AllowedSettlementActions, ",") != want {
+					t.Fatalf("allocation actions = %v, want %q", allocation.AllowedSettlementActions, want)
+				}
+				return
+			}
+		}
+		t.Fatalf("missing participant allocation: %+v", detail)
+	}
+	checkAction(f.payer, f.member, "FORGIVE")
+	checkAction(f.member, f.member, "")
+
+	f.accept(f.member, f.original, "accept")
+	payment := f.registerPayment()
+	checkAction(f.payer, f.member, "")
+	checkAction(f.payer, f.third, "FORGIVE")
+	gift := fmt.Sprintf(`{"participantId":%q,"categoryId":%q}`, f.member.user, f.payerCategory)
+	f.check(f.send("POST", path+"/gift", f.payer.token, "paid", gift), 409, "SHARED_EXPENSE_STATE_CONFLICT")
+
+	cancel := fmt.Sprintf(`{"action":"CANCEL","counterpartyId":%q}`, f.payer.user)
+	f.check(f.send("POST", payment, f.member.token, "cancel", cancel), 200, "")
+	checkAction(f.payer, f.member, "FORGIVE")
+	f.check(f.send("POST", path+"/gift", f.payer.token, "gift", gift), 204, "")
+	checkAction(f.payer, f.member, "")
+	f.check(f.send("POST", path+"/gift", f.payer.token, "already-gifted", gift), 409, "SHARED_EXPENSE_STATE_CONFLICT")
 }

@@ -52,6 +52,11 @@ SELECT coalesce((
                 'userId', allocation.user_id,
                 'displayName', member.display_name,
                 'amountMinor', allocation.amount_minor::text,
+                'allocationDeltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
+                    THEN (CASE WHEN adjustment.negative THEN -allocation.amount_minor ELSE allocation.amount_minor END)::text END,
+                'allowedSettlementActions', amuniva.read_shared_expense_allocation_settlement_actions(
+                    actor.space_id, actor.user_id, expense.id, allocation.user_id
+                ),
                 'status', CASE WHEN gift.expense_id IS NOT NULL THEN 'CLOSED' ELSE allocation.status END,
                 'settlementPolicy', CASE WHEN gift.expense_id IS NOT NULL THEN 'NO_REIMBURSEMENT' ELSE 'REIMBURSE' END
             ) ORDER BY allocation.member_order)
@@ -161,8 +166,8 @@ WITH membership AS (
     JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
     WHERE gift.participant_id = sqlc.arg(actor_id)::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
     UNION ALL
-    SELECT e.id, e.public_id, e.space_id, ''::text AS description, e.expense_date,
-           a.amount_minor AS total_minor, e.payer_user_id, a.amount_minor, 'ADMIN_VOID_CONFIRMATION' AS action
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date,
+           NULL::bigint AS total_minor, e.payer_user_id, a.amount_minor, 'ADMIN_VOID_CONFIRMATION' AS action
     FROM amuniva.shared_expense_admin_reversals AS pending_reversal
     JOIN amuniva.shared_expense_allocations AS a
         ON a.expense_id = pending_reversal.expense_id AND a.user_id = pending_reversal.participant_id
@@ -186,6 +191,13 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     'householdId', pending.space_id,
     'description', pending.description,
     'expenseDate', to_char(pending.expense_date, 'YYYY-MM-DD'),
+    'occurredOn', CASE WHEN pending.action = 'ADMIN_VOID_CONFIRMATION'
+        THEN to_char(pending.expense_date, 'YYYY-MM-DD') END,
+    'adjustmentOf', original.public_id,
+    'deltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL AND pending.action <> 'ADMIN_VOID_CONFIRMATION'
+        THEN (CASE WHEN adjustment.negative THEN -snapshot.total_minor ELSE snapshot.total_minor END)::text END,
+    'allocationDeltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
+        THEN (CASE WHEN adjustment.negative THEN -pending.allocation_minor ELSE pending.allocation_minor END)::text END,
     'totalMinor', pending.total_minor::text,
     'payerId', pending.payer_user_id,
     'payerName', payer.display_name,
@@ -198,6 +210,9 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     'action', pending.action
 ) ORDER BY pending.expense_date DESC, pending.id DESC), '[]'::jsonb)::jsonb AS items
 FROM pending
+LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = pending.id
+LEFT JOIN amuniva.shared_expenses AS original ON original.id = adjustment.original_id
+LEFT JOIN amuniva.shared_expenses AS snapshot ON snapshot.id = adjustment.expense_id
 JOIN amuniva.users AS payer ON payer.id = pending.payer_user_id
 HAVING sqlc.narg(before_id)::uuid IS NULL OR EXISTS (SELECT 1 FROM cursor_expense);
 

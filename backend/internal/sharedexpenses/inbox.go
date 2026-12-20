@@ -12,17 +12,21 @@ import (
 )
 
 type InboxItem struct {
-	DisplayName     *string `json:"displayName"`
-	ExpenseID       string  `json:"expenseId"`
-	HouseholdID     string  `json:"householdId"`
-	Description     string  `json:"description"`
-	ExpenseDate     string  `json:"expenseDate"`
-	TotalMinor      string  `json:"totalMinor"`
-	PayerID         string  `json:"payerId"`
-	PayerName       *string `json:"payerName"`
-	AllocationMinor *string `json:"allocationMinor"`
-	Action          string  `json:"action"`
-	Message         string  `json:"message,omitempty"`
+	AdjustmentOf         *string `json:"adjustmentOf,omitempty"`
+	DeltaMinor           *string `json:"deltaMinor,omitempty"`
+	AllocationDeltaMinor *string `json:"allocationDeltaMinor,omitempty"`
+	OccurredOn           *string `json:"occurredOn,omitempty"`
+	DisplayName          *string `json:"displayName"`
+	ExpenseID            string  `json:"expenseId"`
+	HouseholdID          string  `json:"householdId"`
+	Description          string  `json:"description"`
+	ExpenseDate          string  `json:"expenseDate"`
+	TotalMinor           *string `json:"totalMinor,omitempty"`
+	PayerID              string  `json:"payerId"`
+	PayerName            *string `json:"payerName"`
+	AllocationMinor      *string `json:"allocationMinor"`
+	Action               string  `json:"action"`
+	Message              string  `json:"message,omitempty"`
 }
 
 type InboxPage struct {

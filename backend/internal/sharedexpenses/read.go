@@ -33,11 +33,13 @@ type Expense struct {
 }
 
 type Allocation struct {
-	SettlementPolicy string  `json:"settlementPolicy"`
-	UserID           string  `json:"userId"`
-	DisplayName      *string `json:"displayName"`
-	AmountMinor      string  `json:"amountMinor"`
-	Status           string  `json:"status"`
+	AllocationDeltaMinor     *string  `json:"allocationDeltaMinor,omitempty"`
+	AllowedSettlementActions []string `json:"allowedSettlementActions"`
+	SettlementPolicy         string   `json:"settlementPolicy"`
+	UserID                   string   `json:"userId"`
+	DisplayName              *string  `json:"displayName"`
+	AmountMinor              string   `json:"amountMinor"`
+	Status                   string   `json:"status"`
 }
 
 type ExpensePage struct {

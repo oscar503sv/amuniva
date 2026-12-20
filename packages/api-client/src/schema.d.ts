@@ -2559,7 +2559,16 @@ export interface components {
                 description: string;
                 /** Format: date */
                 expenseDate: string;
-                totalMinor: string;
+                /**
+                 * Format: date
+                 * @description Fecha del gasto en una confirmación de cierre administrativo.
+                 */
+                occurredOn?: string;
+                adjustmentOf?: components["schemas"]["Uuid"];
+                /** @description Delta global firmado del ajuste. Se omite en un cierre administrativo. */
+                deltaMinor?: string;
+                /** @description Importe absoluto. Se omite en un cierre administrativo. */
+                totalMinor?: string;
                 payerId: components["schemas"]["Uuid"];
                 /** @description Nombre visible del pagador en el hogar. No incluye cuentas ni otros datos personales. */
                 payerName: string | null;
@@ -2567,6 +2576,8 @@ export interface components {
                 displayName: string | null;
                 /** @description Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte. */
                 allocationMinor: string | null;
+                /** @description Delta firmado de la parte del solicitante si la acción corresponde a un ajuste. */
+                allocationDeltaMinor?: string;
                 /** @enum {string} */
                 action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION" | "GIFT_CONFIRMATION" | "ADMIN_VOID_CONFIRMATION";
                 /** @description Texto de la acción pendiente cuando corresponde. */
@@ -2665,6 +2676,10 @@ export interface components {
                 userId: components["schemas"]["Uuid"];
                 displayName: string | null;
                 amountMinor: string;
+                /** @description Delta firmado de la parte si el gasto es un ajuste. amountMinor conserva la magnitud absoluta. */
+                allocationDeltaMinor?: string;
+                /** @description Acciones de liquidación para esta parte según el actor y el estado. */
+                allowedSettlementActions?: "FORGIVE"[];
                 /** @enum {string} */
                 settlementPolicy?: "REIMBURSE" | "NO_REIMBURSEMENT";
                 /** @enum {string} */

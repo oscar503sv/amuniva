@@ -6338,7 +6338,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [expenseId, householdId, description, expenseDate, totalMinor, payerId, payerName, displayName, allocationMinor, action]
+            required: [expenseId, householdId, description, expenseDate, payerId, payerName, displayName, allocationMinor, action]
             properties:
               expenseId:
                 $ref: '#/components/schemas/Uuid'
@@ -6349,9 +6349,20 @@ components:
               expenseDate:
                 type: string
                 format: date
+              occurredOn:
+                type: string
+                format: date
+                description: Fecha del gasto en una confirmación de cierre administrativo.
+              adjustmentOf:
+                $ref: '#/components/schemas/Uuid'
+              deltaMinor:
+                type: string
+                pattern: '^-?[1-9][0-9]*$'
+                description: Delta global firmado del ajuste. Se omite en un cierre administrativo.
               totalMinor:
                 type: string
                 pattern: '^[0-9]+$'
+                description: Importe absoluto. Se omite en un cierre administrativo.
               payerId:
                 $ref: '#/components/schemas/Uuid'
               payerName:
@@ -6364,6 +6375,10 @@ components:
                 type: [string, 'null']
                 pattern: '^[0-9]+$'
                 description: Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte.
+              allocationDeltaMinor:
+                type: string
+                pattern: '^(0|-?[1-9][0-9]*)$'
+                description: Delta firmado de la parte del solicitante si la acción corresponde a un ajuste.
               action:
                 type: string
                 enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION, GIFT_CONFIRMATION, ADMIN_VOID_CONFIRMATION]
@@ -6595,6 +6610,17 @@ components:
               amountMinor:
                 type: string
                 pattern: '^[0-9]+$'
+              allocationDeltaMinor:
+                type: string
+                pattern: '^(0|-?[1-9][0-9]*)$'
+                description: Delta firmado de la parte si el gasto es un ajuste. amountMinor conserva la magnitud absoluta.
+              allowedSettlementActions:
+                description: Acciones de liquidación para esta parte según el actor y el estado.
+                type: array
+                maxItems: 1
+                items:
+                  type: string
+                  enum: [FORGIVE]
               settlementPolicy:
                 type: string
                 enum: [REIMBURSE, NO_REIMBURSEMENT]

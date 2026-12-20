@@ -9,15 +9,18 @@ import (
 )
 
 type contractInboxItem struct {
-	ExpenseID       string  `json:"expenseId"`
-	HouseholdID     string  `json:"householdId"`
-	Description     string  `json:"description"`
-	ExpenseDate     string  `json:"expenseDate"`
-	TotalMinor      string  `json:"totalMinor"`
-	PayerID         string  `json:"payerId"`
-	PayerName       *string `json:"payerName"`
-	AllocationMinor *string `json:"allocationMinor"`
-	Action          string  `json:"action"`
+	ExpenseID            string  `json:"expenseId"`
+	HouseholdID          string  `json:"householdId"`
+	Description          string  `json:"description"`
+	ExpenseDate          string  `json:"expenseDate"`
+	TotalMinor           string  `json:"totalMinor"`
+	PayerID              string  `json:"payerId"`
+	PayerName            *string `json:"payerName"`
+	AllocationMinor      *string `json:"allocationMinor"`
+	Action               string  `json:"action"`
+	AdjustmentOf         string
+	DeltaMinor           string
+	AllocationDeltaMinor string
 }
 
 func contractInbox(t *testing.T, f budgetFixture, user budgetUser, suffix string) []contractInboxItem {

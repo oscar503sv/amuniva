@@ -122,7 +122,8 @@ function InboxCard({
 }) {
   const { t, locale } = useI18n();
   const { moneyText, renderMoney } = useMoneyFormat();
-  const share = item.allocationMinor ?? "0";
+  const share = item.allocationDeltaMinor ?? item.allocationMinor ?? "0";
+  const total = item.deltaMinor ?? item.totalMinor ?? "0";
   if (
     item.action === "GIFT_CONFIRMATION" ||
     item.action === "ADMIN_VOID_CONFIRMATION"
@@ -138,7 +139,7 @@ function InboxCard({
   const prompt = {
     PAYER_RESPONSE: t.sharedInboxPayer.replace(
       "{total}",
-      moneyText(item.totalMinor, locale),
+      moneyText(total, locale),
     ),
     ALLOCATION_RESPONSE: t.sharedInboxAllocation.replace(
       "{amount}",
@@ -157,9 +158,7 @@ function InboxCard({
           {formatCivilDate(item.expenseDate, locale)}
         </time>
       </header>
-      <p className="shared-card__total">
-        {renderMoney(item.totalMinor, locale)}
-      </p>
+      <p className="shared-card__total">{renderMoney(total, locale)}</p>
       {item.action !== "PAYER_RESPONSE" && (
         <p className="shared-card__meta">
           {t.sharedExpensePaidBy.replace(
@@ -200,7 +199,7 @@ function InboxConfirmation({
   prompt: string | undefined;
   onResolved: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const client = useQueryClient();
   const key = useRef<string>(undefined);
   const mutation = useMutation({
@@ -229,6 +228,14 @@ function InboxConfirmation({
   });
   return (
     <Card className="shared-card">
+      {item.action === "ADMIN_VOID_CONFIRMATION" && item.occurredOn && (
+        <header className="shared-card__header">
+          <h3>{item.description}</h3>
+          <time className="shared-card__meta" dateTime={item.occurredOn}>
+            {formatCivilDate(item.occurredOn, locale)}
+          </time>
+        </header>
+      )}
       {prompt && <p>{prompt}</p>}
       {mutation.error && (
         <Alert tone="error">{t[sharedExpenseError(mutation.error)]}</Alert>
