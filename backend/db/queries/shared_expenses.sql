@@ -266,3 +266,27 @@ SELECT amuniva.register_shared_expense_adjustment(
     sqlc.arg(expense_date)::date, sqlc.arg(total_minor)::bigint, sqlc.arg(split_method)::text,
     sqlc.arg(member_ids)::uuid[], sqlc.arg(split_parameters)::bigint[], sqlc.arg(allocations)::bigint[]
 )::uuid;
+
+-- name: ReadAdjustmentRefundSplit :many
+SELECT user_id::uuid, available::text
+FROM amuniva.read_shared_expense_refund_split(
+    sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(expense_id)::uuid
+);
+
+-- name: HasPersonalAdminVoid :one
+SELECT EXISTS (
+    SELECT 1
+    FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_admin_reversals AS r ON r.expense_id = e.id
+    WHERE e.space_id = sqlc.arg(household_id)::uuid AND e.public_id = sqlc.arg(expense_id)::uuid
+      AND r.participant_id = sqlc.arg(actor_id)::uuid
+)::boolean;
+
+-- name: HasPersonalGift :one
+SELECT EXISTS (
+    SELECT 1
+    FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_gifts AS g ON g.expense_id = e.id
+    WHERE e.space_id = sqlc.arg(household_id)::uuid AND e.public_id = sqlc.arg(expense_id)::uuid
+      AND g.participant_id = sqlc.arg(actor_id)::uuid
+)::boolean;

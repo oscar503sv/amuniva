@@ -45,6 +45,28 @@ FROM (
 ) AS parts
 GROUP BY original_id, user_id;
 
+-- +goose StatementBegin
+CREATE FUNCTION amuniva.read_shared_expense_refund_split(p_household uuid, p_actor uuid, p_expense uuid)
+RETURNS TABLE (user_id uuid, available text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT a.user_id, capacity.available::text
+    FROM amuniva.shared_expenses AS e
+    JOIN amuniva.space_memberships AS payer
+      ON payer.space_id = e.space_id AND payer.user_id = p_actor AND payer.status = 'ACTIVE'
+    JOIN amuniva.shared_expense_reimbursable_allocations AS a ON a.expense_id = e.id
+    JOIN amuniva.space_memberships AS member
+      ON member.space_id = e.space_id AND member.user_id = a.user_id AND member.status = 'ACTIVE'
+    JOIN amuniva.shared_expense_refund_capacity AS capacity
+      ON capacity.original_id = e.id AND capacity.user_id = a.user_id
+    WHERE e.space_id = p_household AND e.public_id = p_expense AND e.payer_user_id = p_actor
+      AND a.status IN ('ACCEPTED', 'PAYER') AND capacity.available > 0
+    ORDER BY member.joined_at, member.user_id;
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.read_shared_expense_refund_split(uuid, uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION amuniva.read_shared_expense_refund_split(uuid, uuid, uuid) TO app_runtime;
+
 CREATE VIEW amuniva.shared_expense_reimbursement_claims AS
 SELECT e.id AS expense_id, e.space_id, a.user_id AS participant_id, a.amount_minor,
        CASE WHEN adjustment.negative THEN e.payer_user_id ELSE a.user_id END AS debtor_id,
@@ -58,9 +80,7 @@ LEFT JOIN amuniva.shared_expense_admin_reversals AS pending
 WHERE a.user_id <> e.payer_user_id AND e.settlement_policy = 'REIMBURSE'
   AND (
       (a.status = 'ACCEPTED' AND (e.status = 'CONFIRMED'
-          OR (e.status = 'DISPUTED' AND EXISTS (
-              SELECT 1 FROM amuniva.household_reimbursement_applications AS applied WHERE applied.expense_id = e.id
-          ))))
+          OR (e.status = 'DISPUTED' AND amuniva.shared_expense_has_reimbursement(e.id))))
       OR (adjustment.expense_id IS NOT NULL AND (
           (e.status = 'DISPUTED' AND a.status = 'ACCEPTED')
           OR (e.status = 'VOIDING' AND a.status = 'VOID_PENDING')
@@ -755,9 +775,6 @@ DECLARE
 BEGIN
     IF TG_TABLE_NAME = 'shared_expense_gifts' THEN
         original_key := NEW.expense_id;
-    ELSIF TG_TABLE_NAME = 'shared_expense_allocations' THEN
-        SELECT original_id INTO original_key FROM amuniva.shared_expense_adjustments
-        WHERE expense_id = NEW.expense_id AND negative;
     ELSE
         SELECT original_id INTO original_key FROM amuniva.shared_expense_adjustments
         WHERE expense_id = NEW.id AND NOT negative;
@@ -775,9 +792,6 @@ $$;
 REVOKE ALL ON FUNCTION amuniva.guard_adjustment_floor() FROM PUBLIC;
 CREATE TRIGGER guard_gift_refund_floor AFTER INSERT ON amuniva.shared_expense_gifts
     FOR EACH ROW EXECUTE FUNCTION amuniva.guard_adjustment_floor();
-CREATE TRIGGER guard_adjustment_acceptance_floor AFTER UPDATE OF status ON amuniva.shared_expense_allocations
-    FOR EACH ROW WHEN (OLD.status = 'PENDING' AND NEW.status = 'ACCEPTED')
-    EXECUTE FUNCTION amuniva.guard_adjustment_floor();
 CREATE TRIGGER guard_adjustment_floor AFTER UPDATE OF status ON amuniva.shared_expenses
     FOR EACH ROW WHEN (OLD.status IN ('CONFIRMED', 'DISPUTED') AND NEW.status IN ('DISPUTED', 'VOIDING'))
     EXECUTE FUNCTION amuniva.guard_adjustment_floor();
@@ -1293,9 +1307,9 @@ $$;
 DROP FUNCTION amuniva.register_shared_expense_adjustment(uuid, uuid, uuid, boolean, uuid, uuid, text, date, bigint, text, uuid[], bigint[], bigint[]);
 DROP FUNCTION amuniva.shared_expense_post_refund(amuniva.shared_expenses, uuid, uuid, uuid);
 DROP TRIGGER guard_gift_refund_floor ON amuniva.shared_expense_gifts;
-DROP TRIGGER guard_adjustment_acceptance_floor ON amuniva.shared_expense_allocations;
 DROP TRIGGER guard_adjustment_floor ON amuniva.shared_expenses;
 DROP FUNCTION amuniva.guard_adjustment_floor();
 DROP VIEW amuniva.shared_expense_reimbursement_claims;
+DROP FUNCTION amuniva.read_shared_expense_refund_split(uuid, uuid, uuid);
 DROP VIEW amuniva.shared_expense_refund_capacity;
 DROP TABLE amuniva.shared_expense_adjustments;

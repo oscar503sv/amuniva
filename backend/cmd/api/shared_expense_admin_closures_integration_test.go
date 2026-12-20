@@ -4,10 +4,17 @@ package main
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"testing"
 )
 
 func TestSharedExpenseAdministrativeClosure(t *testing.T) {
+	t.Run("former member", func(t *testing.T) { testSharedExpenseAdministrativeClosure(t, false) })
+	t.Run("personal and household race", func(t *testing.T) { testSharedExpenseAdministrativeClosure(t, true) })
+}
+
+func testSharedExpenseAdministrativeClosure(t *testing.T, race bool) {
+	t.Helper()
 	f := newBudgetFixture(t)
 	admin, member, outsider := f.register(), f.register(), f.register()
 	f.exec("UPDATE amuniva.users SET email_verified_at = now() WHERE id = $1", member.user)
@@ -65,10 +72,61 @@ func TestSharedExpenseAdministrativeClosure(t *testing.T) {
 		t.Fatalf("unexpected administrative reversal tasks: %+v", items)
 	}
 	personal := "/api/v1/me/shared-expense-inbox/" + home.ID + "/" + voiding + "/confirm-void"
+	// Keep the household locked while an unauthorized actor requests a
+	// confirmation. The negative authorization must not wait on that lock.
+	func() {
+		tx, err := f.owner.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if _, err := tx.Exec(t.Context(), "SELECT amuniva.lock_household($1)", home.ID); err != nil {
+			t.Fatal(err)
+		}
+		missing := "/api/v1/me/shared-expense-inbox/" + home.ID + "/" + privacyMissingID + "/confirm-void"
+		checkPrivacy404(t, f, f.send("POST", personal, outsider.token, "outsider", ""),
+			f.send("POST", missing, outsider.token, "missing", ""))
+	}()
 	f.check(f.send("POST", personal, admin.token, "not-holder", ""), 404, "NOT_FOUND")
-	f.check(f.send("POST", personal, outsider.token, "outsider", ""), 404, "NOT_FOUND")
-	f.check(f.send("POST", personal, member.token, "personal-confirm", ""), 204, "")
-	f.check(f.send("POST", personal, member.token, "personal-confirm", ""), 204, "")
+	if race {
+		var email string
+		if err := f.owner.QueryRow(t.Context(), "SELECT email FROM amuniva.users WHERE id = $1", member.user).Scan(&email); err != nil {
+			t.Fatal(err)
+		}
+		invitation := createInvitationFixture(t, f, admin, home.ID, "reinvite-member", email)
+		id, ok := invitation["id"].(string)
+		if !ok {
+			t.Fatal("invitation lacks id")
+		}
+		f.check(f.send("POST", "/api/v1/household-invitations/"+id+"/accept", member.token, "", ""), 204, "")
+		start := make(chan struct{})
+		ready := make(chan struct{}, 2)
+		personalResponse, householdResponse := make(chan *httptest.ResponseRecorder, 1), make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			ready <- struct{}{}
+			<-start
+			personalResponse <- f.send("POST", personal, member.token, "personal-confirm", "")
+		}()
+		go func() {
+			ready <- struct{}{}
+			<-start
+			householdResponse <- f.send("POST", expenses+"/"+voiding+"/commands", member.token,
+				"household-confirm", `{"action":"CONFIRM_ADMIN_VOID"}`)
+		}()
+		<-ready
+		<-ready
+		close(start)
+		own, scoped := <-personalResponse, <-householdResponse
+		if own.Code == 204 {
+			f.check(scoped, 409, "SHARED_EXPENSE_STATE_CONFLICT")
+		} else {
+			f.check(own, 409, "SHARED_EXPENSE_STATE_CONFLICT")
+			f.check(scoped, 200, "")
+		}
+	} else {
+		f.check(f.send("POST", personal, member.token, "personal-confirm", ""), 204, "")
+		f.check(f.send("POST", personal, member.token, "personal-confirm", ""), 204, "")
+	}
 	assertLifecycleAudit(t, f, home.ID, pending, "SHARED_EXPENSE_ADMIN_CLOSED", admin.user, "", "")
 	assertLifecycleAudit(t, f, home.ID, voiding, "SHARED_EXPENSE_ADMIN_VOID_CONFIRMED", member.user, admin.user, "")
 	assertLifecycleAudit(t, f, home.ID, member.user, "HOUSEHOLD_MEMBER_LEFT", member.user, "", "")

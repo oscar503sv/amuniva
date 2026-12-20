@@ -947,7 +947,7 @@ paths:
       - name: expenseId
         in: path
         required: true
-        description: Identificador público del reembolso.
+        description: Identificador público del gasto compartido.
         schema:
           $ref: '#/components/schemas/Uuid'
     post:
@@ -1013,7 +1013,7 @@ paths:
       - name: expenseId
         in: path
         required: true
-        description: Identificador público del reembolso.
+        description: Identificador público del gasto compartido.
         schema:
           $ref: '#/components/schemas/Uuid'
     post:
@@ -1066,7 +1066,7 @@ paths:
       - name: expenseId
         in: path
         required: true
-        description: Identificador público del reembolso.
+        description: Identificador público del gasto compartido.
         schema:
           $ref: '#/components/schemas/Uuid'
     post:

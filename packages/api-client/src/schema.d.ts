@@ -465,7 +465,7 @@ export interface paths {
             path: {
                 /** @description UUID canónico en minúsculas del espacio. */
                 spaceId: components["parameters"]["SpaceId"];
-                /** @description Identificador público del reembolso. */
+                /** @description Identificador público del gasto compartido. */
                 expenseId: components["schemas"]["Uuid"];
             };
             cookie?: never;
@@ -489,7 +489,7 @@ export interface paths {
             header?: never;
             path: {
                 householdId: components["schemas"]["Uuid"];
-                /** @description Identificador público del reembolso. */
+                /** @description Identificador público del gasto compartido. */
                 expenseId: components["schemas"]["Uuid"];
             };
             cookie?: never;
@@ -513,7 +513,7 @@ export interface paths {
             header?: never;
             path: {
                 householdId: components["schemas"]["Uuid"];
-                /** @description Identificador público del reembolso. */
+                /** @description Identificador público del gasto compartido. */
                 expenseId: components["schemas"]["Uuid"];
             };
             cookie?: never;
@@ -4552,7 +4552,7 @@ export interface operations {
             path: {
                 /** @description UUID canónico en minúsculas del espacio. */
                 spaceId: components["parameters"]["SpaceId"];
-                /** @description Identificador público del reembolso. */
+                /** @description Identificador público del gasto compartido. */
                 expenseId: components["schemas"]["Uuid"];
             };
             cookie?: never;
@@ -4615,7 +4615,7 @@ export interface operations {
             };
             path: {
                 householdId: components["schemas"]["Uuid"];
-                /** @description Identificador público del reembolso. */
+                /** @description Identificador público del gasto compartido. */
                 expenseId: components["schemas"]["Uuid"];
             };
             cookie?: never;
@@ -4671,7 +4671,7 @@ export interface operations {
             };
             path: {
                 householdId: components["schemas"]["Uuid"];
-                /** @description Identificador público del reembolso. */
+                /** @description Identificador público del gasto compartido. */
                 expenseId: components["schemas"]["Uuid"];
             };
             cookie?: never;

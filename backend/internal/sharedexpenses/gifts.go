@@ -48,6 +48,17 @@ func (s *Service) executeGift(ctx context.Context, key string, command repositor
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := repository.New(tx)
+	if command.Confirm {
+		allowed, err := q.HasPersonalGift(ctx, repository.HasPersonalGiftParams{
+			HouseholdID: command.HouseholdID, ActorID: command.ActorID, ExpenseID: command.ExpenseID,
+		})
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrUnavailable
+		}
+	}
 	locked, err := q.LockHousehold(ctx, command.HouseholdID)
 	if err != nil {
 		return err
@@ -102,6 +113,15 @@ func (s *Service) confirmPersonalAdminVoid(ctx context.Context, household, expen
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := repository.New(tx)
+	allowed, err := q.HasPersonalAdminVoid(ctx, repository.HasPersonalAdminVoidParams{
+		HouseholdID: household, ActorID: actor, ExpenseID: expense,
+	})
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrUnavailable
+	}
 	locked, err := q.LockHousehold(ctx, household)
 	if err != nil {
 		return err

@@ -204,6 +204,7 @@ func TestHouseholdReimbursementLifecycle(t *testing.T) {
 
 func assertHouseholdReconciliation(t *testing.T, f budgetFixture, householdID string, actors ...budgetUser) {
 	t.Helper()
+	assertHouseholdRefundFloor(t, f, householdID)
 	for _, actor := range actors {
 		var reconciled int64
 		err := f.owner.QueryRow(t.Context(), `

@@ -177,3 +177,7 @@ La migración 00057 registra los cambios del ciclo en `audit_events` en la misma
 La migración 00058 conserva las disputas anteriores sin motivo registrado. Las nuevas exigen un motivo enumerado. El Down se detiene si existen motivos registrados para conservar ese historial.
 
 La 00058 cambia la firma de la fachada de comandos de reembolso. La API que aporta `reason` y la migración se despliegan juntas.
+
+### Entornos de desarrollo con migraciones EP-09 previas al PR
+
+Las migraciones 00050–00058 de EP-09 se revisaron en la rama antes de integrarlas a main. Los entornos que aplicaron versiones previas son locales y desechables. Antes de arrancar el backend revisado, deben ejecutar goose `down-to 49` y luego `up`, o recrear la base local con el procedimiento de reset del entorno. Para `postgres_test`, el comando es `task db:reset-test`. Si el Down protegido detecta historial de EP-09, corresponde recrear esa base desechable.

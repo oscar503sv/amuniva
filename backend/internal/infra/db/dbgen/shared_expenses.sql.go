@@ -204,6 +204,52 @@ func (q *Queries) GetHouseholdSplitRule(ctx context.Context, arg GetHouseholdSpl
 	return i, err
 }
 
+const hasPersonalAdminVoid = `-- name: HasPersonalAdminVoid :one
+SELECT EXISTS (
+    SELECT 1
+    FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_admin_reversals AS r ON r.expense_id = e.id
+    WHERE e.space_id = $1::uuid AND e.public_id = $2::uuid
+      AND r.participant_id = $3::uuid
+)::boolean
+`
+
+type HasPersonalAdminVoidParams struct {
+	HouseholdID pgtype.UUID
+	ExpenseID   pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) HasPersonalAdminVoid(ctx context.Context, arg HasPersonalAdminVoidParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPersonalAdminVoid, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasPersonalGift = `-- name: HasPersonalGift :one
+SELECT EXISTS (
+    SELECT 1
+    FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_gifts AS g ON g.expense_id = e.id
+    WHERE e.space_id = $1::uuid AND e.public_id = $2::uuid
+      AND g.participant_id = $3::uuid
+)::boolean
+`
+
+type HasPersonalGiftParams struct {
+	HouseholdID pgtype.UUID
+	ExpenseID   pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) HasPersonalGift(ctx context.Context, arg HasPersonalGiftParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPersonalGift, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listPersonalSharedExpenseActivity = `-- name: ListPersonalSharedExpenseActivity :many
 SELECT movement_id::uuid, expense_id::uuid, household_id::uuid, description::text,
        effective_date::date, kind::text, category_id::uuid, category_name::text,
@@ -318,6 +364,44 @@ func (q *Queries) PutHouseholdSplitRule(ctx context.Context, arg PutHouseholdSpl
 		arg.BasisPoints,
 	)
 	return err
+}
+
+const readAdjustmentRefundSplit = `-- name: ReadAdjustmentRefundSplit :many
+SELECT user_id::uuid, available::text
+FROM amuniva.read_shared_expense_refund_split(
+    $1::uuid, $2::uuid, $3::uuid
+)
+`
+
+type ReadAdjustmentRefundSplitParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+	ExpenseID   pgtype.UUID
+}
+
+type ReadAdjustmentRefundSplitRow struct {
+	UserID    pgtype.UUID
+	Available string
+}
+
+func (q *Queries) ReadAdjustmentRefundSplit(ctx context.Context, arg ReadAdjustmentRefundSplitParams) ([]ReadAdjustmentRefundSplitRow, error) {
+	rows, err := q.db.Query(ctx, readAdjustmentRefundSplit, arg.HouseholdID, arg.ActorID, arg.ExpenseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadAdjustmentRefundSplitRow
+	for rows.Next() {
+		var i ReadAdjustmentRefundSplitRow
+		if err := rows.Scan(&i.UserID, &i.Available); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const readHouseholdContributions = `-- name: ReadHouseholdContributions :one

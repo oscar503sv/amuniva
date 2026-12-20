@@ -100,7 +100,19 @@ func TestSharedExpenseGiftAfterDeparture(t *testing.T) {
 		t.Fatalf("expected gift confirmation in personal inbox, got %+v", items)
 	}
 	confirm := inboxPath + "/" + home.ID + "/" + expense + "/confirm-gift"
-	f.check(f.send("POST", confirm, third.token, "foreign", ""), 404, "NOT_FOUND")
+	func() {
+		tx, err := f.owner.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if _, err := tx.Exec(t.Context(), "SELECT amuniva.lock_household($1)", home.ID); err != nil {
+			t.Fatal(err)
+		}
+		missing := inboxPath + "/" + home.ID + "/" + privacyMissingID + "/confirm-gift"
+		checkPrivacy404(t, f, f.send("POST", confirm, third.token, "foreign", ""),
+			f.send("POST", missing, third.token, "missing", ""))
+	}()
 	f.check(f.send("POST", confirm, participant.token, "confirm", ""), 204, "")
 	f.check(f.send("POST", confirm, participant.token, "confirm", ""), 204, "")
 	f.check(f.send("POST", confirm, participant.token, "confirm-again", ""), 409, "SHARED_EXPENSE_STATE_CONFLICT")
