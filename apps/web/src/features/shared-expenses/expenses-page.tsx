@@ -1,3 +1,4 @@
+import { signedExpenseShare } from "./expense-actions";
 import { Button, Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -142,9 +143,14 @@ function ExpenseCard({
           </Link>
         </h3>
         <ExpenseStatusChip status={expense.status} />
+        {expense.adjustmentOf && (
+          <span className="shared-card__meta">
+            {t.settlementAdjustmentLabel}
+          </span>
+        )}
       </header>
       <p className="shared-card__total">
-        {renderMoney(expense.totalMinor, locale)}
+        {renderMoney(expense.deltaMinor ?? expense.totalMinor, locale)}
       </p>
       <p className="shared-card__meta">
         <time dateTime={expense.expenseDate}>
@@ -160,7 +166,8 @@ function ExpenseCard({
       </p>
       {mine && expense.payerId !== selfId && (
         <p className="shared-card__meta">
-          {t.sharedYou}: {renderMoney(mine.amountMinor, locale)}
+          {t.sharedYou}:{" "}
+          {renderMoney(signedExpenseShare(expense, mine.amountMinor), locale)}
         </p>
       )}
     </Card>

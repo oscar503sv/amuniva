@@ -19,6 +19,7 @@ import {
   availableActions,
   dangerActions,
   methodLabel,
+  signedExpenseShare,
 } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import { HouseholdScope } from "./household-scope";
@@ -155,7 +156,10 @@ function ExpenseDetail({
                   )}
                 </span>
                 <span className="shared-part__amount">
-                  {renderMoney(allocation.amountMinor, locale)}
+                  {renderMoney(
+                    signedExpenseShare(expense, allocation.amountMinor),
+                    locale,
+                  )}
                 </span>
                 <AllocationStatusChip status={allocation.status} />
                 {payer &&

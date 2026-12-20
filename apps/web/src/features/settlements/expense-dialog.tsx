@@ -291,7 +291,7 @@ export function ExpenseSettlementDialog({
                 className={amountError ? "ui-field__error" : "ui-field__hint"}
                 aria-live="polite"
               >
-                {amountError ? t.sharedErrAmount : t.settlementDeltaHint}
+                {amountError ? t.settlementDeltaInvalid : t.settlementDeltaHint}
               </span>
             </div>
             <div className="ui-field">

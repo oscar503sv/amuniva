@@ -52,7 +52,12 @@ export function Contributions({
                             : "shared-net"
                         }
                       >
-                        {renderMoney(row.netMinor, locale, "USD", true)}
+                        {renderMoney(
+                          row.netMinor,
+                          locale,
+                          "USD",
+                          BigInt(row.netMinor) !== 0n,
+                        )}
                       </dd>
                     </div>
                   </dl>

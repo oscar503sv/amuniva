@@ -1,11 +1,13 @@
 import { Button, Card, EmptyState } from "@amuniva/ui";
-import { useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
 import { useHouseholdMembers } from "../../lib/queries/household-members";
 import { useHouseholdSpace } from "../../lib/queries/spaces";
 import { QueryState } from "../finance";
+import { formatCivilDate } from "../obligations/dates";
 import { Contributions } from "../shared-expenses/contributions";
 import { HouseholdScope } from "../shared-expenses/household-scope";
 import type { HouseholdContext } from "../shared-expenses/household-scope";
@@ -57,20 +59,30 @@ function PairList({
   selfId,
   timeZone,
   personal,
+  title,
 }: {
   pairs: Pair[];
   selfId: string;
   timeZone: string;
   personal: boolean;
+  title: string;
 }) {
   const { t, locale } = useI18n();
   const { moneyText } = useMoneyFormat();
   const [dialog, setDialog] = useState<{ pair: Pair; action: PaymentAction }>();
-  const region = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (dialog || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    heading.current?.focus();
+  }, [dialog]);
 
   return (
-    <div ref={region} tabIndex={-1}>
+    <div className="shared-section">
+      <h2 ref={heading} tabIndex={-1}>
+        {title}
+      </h2>
       {pairs.length === 0 ? (
         <EmptyState icon="check" title={t.balanceEmpty} />
       ) : (
@@ -80,6 +92,8 @@ function PairList({
               (pair.net < 0n ? -pair.net : pair.net).toString(),
               locale,
             );
+            const open = pair.payments.filter(activePayment);
+            const limitReached = open.length >= 10;
             const maximum = payableBalance(pair.net, pair.payments, selfId);
             return (
               <li key={`${pair.householdId}/${pair.id}`}>
@@ -94,7 +108,7 @@ function PairList({
                           .replace("{amount}", amount)
                           .replace("{name}", () => pair.name)}
                   </p>
-                  {pair.payments.filter(activePayment).map((payment) => (
+                  {open.map((payment) => (
                     <PaymentRow
                       key={payment.id}
                       payment={payment}
@@ -106,9 +120,10 @@ function PairList({
                     />
                   ))}
                   <PaymentHistory payments={pair.payments} />
-                  {maximum > 0n && (
+                  {pair.net < 0n && (maximum > 0n || limitReached) && (
                     <div className="shared-actions">
                       <Button
+                        disabled={limitReached}
                         onClick={() =>
                           setDialog({
                             pair,
@@ -119,6 +134,9 @@ function PairList({
                         {t.reimbursementPay}
                       </Button>
                     </div>
+                  )}
+                  {limitReached && (
+                    <p className="shared-hint">{t.reimbursementOpenLimit}</p>
                   )}
                 </Card>
               </li>
@@ -137,13 +155,7 @@ function PairList({
           onDone={() => {
             restoreFocus.current = true;
           }}
-          onClose={() => {
-            setDialog(undefined);
-            if (restoreFocus.current) {
-              restoreFocus.current = false;
-              region.current?.focus();
-            }
-          }}
+          onClose={() => setDialog(undefined)}
         />
       )}
     </div>
@@ -185,6 +197,9 @@ function PaymentStatus({ payment, name }: { payment: Payment; name?: string }) {
           .replace("{amount}", moneyText(payment.amountMinor, locale))
           .replace("{name}", () => name ?? "")}
       </p>
+      <time className="shared-card__meta" dateTime={payment.effectiveDate}>
+        {formatCivilDate(payment.effectiveDate, locale)}
+      </time>
       {payment.disputeReason && (
         <p className="shared-card__meta">
           {t.reimbursementReason} · {t[disputeLabels[payment.disputeReason]]}
@@ -280,9 +295,12 @@ function HouseholdBalances({
   const ids = new Set(
     members.filter(({ isSelf }) => !isSelf).map(({ id }) => id),
   );
-  for (const row of balances.data ?? []) ids.add(row.counterpartyId);
-  if (selfId)
-    for (const payment of ownPayments) ids.add(otherParty(payment, selfId));
+  const hasFormer =
+    (balances.data ?? []).some(
+      ({ counterpartyId }) => !ids.has(counterpartyId),
+    ) ||
+    (selfId !== undefined &&
+      ownPayments.some((payment) => !ids.has(otherParty(payment, selfId))));
   const pairs = selfId
     ? Array.from(ids, (id) => ({
         id,
@@ -309,7 +327,15 @@ function HouseholdBalances({
           selfId={selfId}
           timeZone={timeZone}
           personal={false}
+          title={t.balanceActiveMembers}
         />
+      )}
+      {hasFormer && (
+        <p>
+          <Link to="/app" hash="former-balances">
+            {t.balanceFormerLink}
+          </Link>
+        </p>
       )}
       <PaymentReadLimit payments={ownPayments} />
       <Contributions spaceId={spaceId} summary />
@@ -369,20 +395,21 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
         );
     }
   }
+  if (balances.isSuccess && ready && (!hasRows || (selfId && pairs.size === 0)))
+    return null;
   return (
-    <section className="shared-section">
-      <h2>{t.balanceFormer}</h2>
+    <section className="shared-section former-balances" id="former-balances">
       <QueryState query={balances} />
       <QueryState query={household} />
       {needsMembers && <QueryState query={members} />}
       {hasRows && <QueryState query={identity} />}
-      {balances.isSuccess && ready && !hasRows && <p>{t.balanceEmpty}</p>}
-      {balances.isSuccess && ready && hasRows && selfId && (
+      {balances.isSuccess && ready && selfId && pairs.size > 0 && (
         <PairList
           pairs={[...pairs.values()]}
           selfId={selfId}
           timeZone={timeZone}
           personal
+          title={t.balanceFormer}
         />
       )}
       {ready && pairs.size > 0 && <PaymentReadLimit payments={payments} />}
@@ -400,6 +427,11 @@ export function ReceivedPayments({ timeZone }: { timeZone: string }) {
   }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const resolved = useRef(false);
+  useEffect(() => {
+    if (dialog || !resolved.current) return;
+    resolved.current = false;
+    heading.current?.focus();
+  }, [dialog]);
   const selfId = identity.data;
   const incoming = balances.data?.reimbursements.filter(
     (payment) =>
@@ -443,13 +475,7 @@ export function ReceivedPayments({ timeZone }: { timeZone: string }) {
           onDone={() => {
             resolved.current = true;
           }}
-          onClose={() => {
-            setDialog(undefined);
-            if (resolved.current) {
-              resolved.current = false;
-              heading.current?.focus();
-            }
-          }}
+          onClose={() => setDialog(undefined)}
         />
       )}
     </section>

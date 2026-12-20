@@ -3,6 +3,7 @@ import { setTestFetch } from "../movement-form/test-request";
 import { settlementError } from "../settlements/payment-dialog";
 import { toApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
+import type { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
   fireEvent,
@@ -13,6 +14,8 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sharedExpenseKeys } from "../../lib/queries/shared-expenses";
+import { settlementKey } from "../settlements/queries";
 import { makeRouter } from "../../router";
 import { todayInTimeZone } from "../movement-form/date";
 import { availableActions } from "./expense-actions";
@@ -90,9 +93,11 @@ function failure(
 
 type Options = {
   path: string;
+  onClient?: (client: QueryClient) => void;
   role?: "ADMIN" | "MEMBER";
   former?: boolean;
   departedCounterparty?: boolean;
+  secondAdmin?: boolean;
   balances?: ApiSchemas["HouseholdPairBalance"][];
   payments?: ApiSchemas["HouseholdReimbursement"][];
   expenses?: Expense[];
@@ -123,7 +128,7 @@ function show(options: Options) {
     {
       id: sam,
       displayName: "Sam",
-      role: role === "ADMIN" ? "MEMBER" : "ADMIN",
+      role: role === "ADMIN" && !options.secondAdmin ? "MEMBER" : "ADMIN",
       joinedAt: "2026-12-02T00:00:00Z",
       isSelf: false,
     },
@@ -293,6 +298,7 @@ function show(options: Options) {
     "en",
     createMemoryHistory({ initialEntries: [options.path] }),
   );
+  options.onClient?.(router.options.context.queryClient);
   render(<RouterProvider router={router} />);
   return writes;
 }
@@ -1788,7 +1794,9 @@ describe("household settlement", () => {
       await screen.findByRole("dialog", { name: "Leave household" }),
     );
     expect(form.getByText(/lose access to the household/)).toBeVisible();
-    fireEvent.click(form.getByRole("button", { name: "Leave household" }));
+    const leave = form.getByRole("button", { name: "Leave household" });
+    await waitFor(() => expect(leave).toBeEnabled());
+    fireEvent.click(leave);
     expect(
       await screen.findByRole("heading", {
         name: "Balances with former household members",
@@ -1819,14 +1827,20 @@ describe("household settlement", () => {
   });
 
   it("shows the last-admin instruction on a stale membership conflict", async () => {
-    show({ path: "/app/household", respond: () => failure(409, "LAST_ADMIN") });
+    show({
+      path: "/app/household",
+      secondAdmin: true,
+      respond: () => failure(409, "LAST_ADMIN"),
+    });
     fireEvent.click(
       await screen.findByRole("button", { name: "Leave household" }),
     );
     const form = within(
       await screen.findByRole("dialog", { name: "Leave household" }),
     );
-    fireEvent.click(form.getByRole("button", { name: "Leave household" }));
+    const leave = form.getByRole("button", { name: "Leave household" });
+    await waitFor(() => expect(leave).toBeEnabled());
+    fireEvent.click(leave);
     expect(
       await form.findByText(
         "Assign another administrator before leaving the household.",
@@ -2012,6 +2026,191 @@ describe("household settlement", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it.each(["Confirm payment", "Dispute payment", "Cancel payment"] as const)(
+    "moves focus after the modal unmounts for %s",
+    async (label) => {
+      const outgoing = label === "Cancel payment";
+      const row = outgoing
+        ? { ...payment }
+        : { ...payment, debtorId: sam, creditorId: alex };
+      show({
+        path: outgoing ? "/app/household/balances" : "/app/inbox",
+        payments: [row],
+        respond: () => {
+          row.status = "CANCELLED";
+          return undefined;
+        },
+      });
+      const heading = await screen.findByRole("heading", {
+        name: outgoing
+          ? "Balances with current members"
+          : "Payments to confirm",
+      });
+      const open = await screen.findByRole("button", { name: label });
+      open.focus();
+      fireEvent.click(open);
+      const modal = await screen.findByRole("dialog", { name: label });
+      const form = within(modal);
+      const focus = HTMLElement.prototype.focus;
+      const duringModal = vi
+        .spyOn(HTMLElement.prototype, "focus")
+        .mockImplementation(function (this: HTMLElement, options) {
+          if (!modal.hasAttribute("open") || modal.contains(this))
+            focus.call(this, options);
+        });
+      try {
+        if (label === "Confirm payment") {
+          await form.findByRole("option", { name: "Checking" });
+          fireEvent.change(
+            form.getByRole("combobox", { name: "Your account" }),
+            { target: { value: accountId } },
+          );
+        }
+        if (label === "Dispute payment")
+          fireEvent.change(
+            form.getByRole("combobox", { name: "Dispute reason" }),
+            { target: { value: "OTHER" } },
+          );
+        fireEvent.click(form.getByRole("button", { name: label }));
+        await waitFor(() => expect(heading).toHaveFocus());
+        expect(modal).not.toBeInTheDocument();
+        expect(open).not.toBeInTheDocument();
+      } finally {
+        duringModal.mockRestore();
+      }
+    },
+  );
+
+  it("keeps a former member's balance on the dashboard only", async () => {
+    show({
+      path: "/app/household/balances",
+      balances: owed,
+      departedCounterparty: true,
+    });
+    const link = await screen.findByRole("link", {
+      name: "Settle balances with former members from your home page",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Record payment" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(link);
+    expect(
+      await screen.findByText("You owe Sam from personal API $10.00"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Record payment" }),
+    ).toBeVisible();
+  });
+
+  it("hides the former-member section when there are only current-member balances", async () => {
+    show({ path: "/app", balances: owed });
+    await waitFor(() => expect(reads).toContain(root + "/members"));
+    expect(
+      screen.queryByRole("heading", {
+        name: "Balances with former household members",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("disables recording when the pair has ten open payments in both directions", async () => {
+    show({
+      path: "/app/household/balances",
+      balances: owed,
+      payments: Array.from({ length: 10 }, (_, index) => ({
+        ...payment,
+        id: String(index),
+        amountMinor: "10",
+        ...(index % 2 && {
+          debtorId: sam,
+          creditorId: alex,
+          status: "DISPUTED" as const,
+        }),
+      })),
+    });
+    expect(
+      await screen.findByRole("button", { name: "Record payment" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/too many open payments with this person/),
+    ).toBeVisible();
+    expect(screen.getAllByText("Dec 10, 2026")).toHaveLength(10);
+  });
+
+  it("clears only the departed household's queries and pending attempts", async () => {
+    const slot = `amuniva:shared-expense-attempt:${alex}/${householdId}:register`;
+    const other = `amuniva:shared-expense-attempt:${alex}/${personalId}:register`;
+    sessionStorage.setItem(slot, "test");
+    sessionStorage.setItem(other, "keep");
+    let client: QueryClient | undefined;
+    try {
+      show({
+        path: "/app/household",
+        role: "MEMBER",
+        balances: owed,
+        onClient: (queryClient) => {
+          client = queryClient;
+          client.setQueryData(
+            sharedExpenseKeys.detail(householdId, expenseId),
+            settledExpense,
+          );
+          client.setQueryData(settlementKey(householdId), []);
+          client.setQueryData(["finance", personalId, "fixture"], "keep");
+        },
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Leave household" }),
+      );
+      const form = within(
+        await screen.findByRole("dialog", { name: "Leave household" }),
+      );
+      const leave = form.getByRole("button", { name: "Leave household" });
+      await waitFor(() => expect(leave).toBeEnabled());
+      fireEvent.click(leave);
+      expect(
+        await screen.findByText("You owe Sam from personal API $10.00"),
+      ).toBeVisible();
+      expect(sessionStorage.getItem(slot)).toBeNull();
+      expect(sessionStorage.getItem(other)).toBe("keep");
+      expect(
+        client?.getQueryData(sharedExpenseKeys.detail(householdId, expenseId)),
+      ).toBeUndefined();
+      expect(client?.getQueryData(settlementKey(householdId))).toBeUndefined();
+      expect(client?.getQueryData(["finance", personalId, "fixture"])).toBe(
+        "keep",
+      );
+    } finally {
+      sessionStorage.removeItem(slot);
+      sessionStorage.removeItem(other);
+    }
+  });
+
+  it("labels adjustments and uses the signed total and share in the list and detail", async () => {
+    show({
+      path: "/app/household/expenses",
+      expenses: [
+        expense({
+          adjustmentOf: sam,
+          deltaMinor: "-10001",
+          allocations: [
+            {
+              userId: alex,
+              displayName: "Alex",
+              amountMinor: "5001",
+              status: "ACCEPTED",
+            },
+          ],
+        }),
+      ],
+    });
+    expect(
+      await screen.findByText("Adjustment", { exact: true }),
+    ).toBeVisible();
+    expect(screen.getByText("-$100.01", { exact: true })).toBeVisible();
+    expect(screen.getByText(/-\$50\.01/)).toBeVisible();
+    fireEvent.click(screen.getByRole("link", { name: /Weekly groceries/ }));
+    expect(await screen.findByText("-$50.01", { exact: true })).toBeVisible();
   });
 
   it("reuses an unresolved payment key across a new router and QueryClient", async () => {

@@ -365,3 +365,7 @@
     border-color: CanvasText;
   }
 }
+
+.former-balances {
+  margin-block-start: var(--space-xl);
+}

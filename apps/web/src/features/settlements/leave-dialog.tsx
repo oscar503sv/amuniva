@@ -3,14 +3,19 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Alert, Button } from "@amuniva/ui";
+import { clearPendingScope } from "../../lib/pending-attempts";
 import { useI18n } from "../../lib/i18n";
 import { householdMembersKey } from "../../lib/queries/household-members";
 import { sharedExpenseKeys } from "../../lib/queries/shared-expenses";
 import { spacesKey } from "../../lib/queries/spaces";
-import { FinanceDialog, FinanceDialogActions } from "../finance";
+import { FinanceDialog, FinanceDialogActions, QueryState } from "../finance";
 import { householdInvitationsKey } from "../household/invitations";
 import { settlementError } from "./payment-dialog";
-import { personalBalancesKey, settlementKey } from "./queries";
+import {
+  personalBalancesKey,
+  settlementKey,
+  useSettlementIdentity,
+} from "./queries";
 
 export function LeaveDialog({
   spaceId,
@@ -24,14 +29,18 @@ export function LeaveDialog({
   const { t } = useI18n();
   const client = useQueryClient();
   const navigate = useNavigate();
+  const identity = useSettlementIdentity();
   const leave = useMutation({
-    mutationFn: async () =>
-      unwrap(
+    mutationFn: async ({ userId }: { userId: string }) => {
+      await unwrap(
         await apiClient.DELETE("/api/v1/spaces/{spaceId}/membership", {
           params: { path: { spaceId } },
         }),
-      ),
-    onSuccess: async () => {
+      );
+      return userId;
+    },
+    onSuccess: async (userId) => {
+      clearPendingScope(client, `${userId}/${spaceId}`);
       const keys = [
         sharedExpenseKeys.household(spaceId),
         settlementKey(spaceId),
@@ -63,14 +72,19 @@ export function LeaveDialog({
       closeDisabled={leave.isPending}
     >
       <p>{t.settlementLeaveHint}</p>
+      <QueryState query={identity} />
       {(error || lastAdmin) && (
         <Alert tone="error">{t[error || "settlementLastAdmin"]}</Alert>
       )}
       <FinanceDialogActions>
         <Button
           busy={leave.isPending}
-          disabled={lastAdmin || error === "settlementLastAdmin"}
-          onClick={() => leave.mutate()}
+          disabled={
+            !identity.data || lastAdmin || error === "settlementLastAdmin"
+          }
+          onClick={() => {
+            if (identity.data) leave.mutate({ userId: identity.data });
+          }}
         >
           {t.settlementLeave}
         </Button>

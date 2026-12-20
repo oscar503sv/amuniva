@@ -1,5 +1,10 @@
 export const settlementMessages = {
   es: {
+    balanceActiveMembers: "Saldos con integrantes actuales",
+    balanceFormerLink:
+      "Los saldos con ex-integrantes se liquidan desde tu inicio",
+    settlementAdjustmentLabel: "Ajuste",
+    settlementDeltaInvalid: "Escribe un importe válido distinto de cero.",
     balances: "Saldos",
     balanceSummary: "Resumen del hogar",
     balanceSummaryHint:
@@ -75,6 +80,11 @@ export const settlementMessages = {
     reimbursementInboxEmpty: "No tienes pagos por confirmar.",
   },
   en: {
+    balanceActiveMembers: "Balances with current members",
+    balanceFormerLink:
+      "Settle balances with former members from your home page",
+    settlementAdjustmentLabel: "Adjustment",
+    settlementDeltaInvalid: "Enter a valid nonzero amount.",
     balances: "Balances",
     balanceSummary: "Household summary",
     balanceSummaryHint:
