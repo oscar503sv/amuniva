@@ -137,7 +137,7 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 
 ## Política y confirmaciones pendientes en hogares
 
-EP-09 resolverá la política `NO_REIMBURSEMENT`. EP-08 registra exclusivamente `REIMBURSE`.
+EP-09 resolverá la política `NO_REIMBURSEMENT`. EP-08 registra exclusivamente `REIMBURSE`. La proyección de presupuesto e historial incluye el consumo contabilizado de EP-08. Al diseñar la liquidación, EP-09 debe conservar la separación entre consumo y pagos de reembolso.
 
 ### Confirmaciones de anulación pendientes tras un retiro
 

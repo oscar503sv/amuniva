@@ -2779,7 +2779,13 @@ export interface components {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
             type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "ADJUSTMENT" | "LOAN_PAYMENT" | "LOAN_DISBURSEMENT" | "RECEIVABLE_COLLECTION" | "REVERSAL";
-            accountId: components["schemas"]["Uuid"];
+            /** @description Cuenta propia de fondeo, si existe. Una parte aceptada del gasto compartido puede tener una contrapartida interna. */
+            accountId: components["schemas"]["Uuid"] | null;
+            /** @description Identificadores para consultar GET /api/v1/spaces/{householdId}/shared-expenses/{expenseId}. El importe de este movimiento es la parte de consumo propia. */
+            sharedExpense?: {
+                expenseId: components["schemas"]["Uuid"];
+                householdId: components["schemas"]["Uuid"];
+            };
             counterAccountId: components["schemas"]["Uuid"] | null;
             categoryId: components["schemas"]["Uuid"] | null;
             amount: components["schemas"]["Money"];

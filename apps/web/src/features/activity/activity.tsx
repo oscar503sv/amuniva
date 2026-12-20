@@ -149,6 +149,8 @@ export function History({
     );
   };
   const movementLabel = (movement: Movement) => {
+    if (movement.sharedExpense && movement.type === "EXPENSE")
+      return t.sharedExpense;
     if (movement.type === "RECEIVABLE_COLLECTION")
       return t.RECEIVABLE_COLLECTION;
     if (
@@ -160,7 +162,9 @@ export function History({
     return t[movement.type];
   };
   const summary = (movement: Movement) => {
-    const primary = accountNames.get(movement.accountId) ?? t.unknownAccount;
+    const primary = movement.accountId
+      ? (accountNames.get(movement.accountId) ?? t.unknownAccount)
+      : t.sharedExpense;
     if (!movement.counterAccountId) return primary;
     const counter =
       accountNames.get(movement.counterAccountId) ?? t.unknownAccount;
@@ -527,12 +531,14 @@ function MovementDetail({
   const editable =
     movement &&
     !movement.reversedBy &&
+    !movement.sharedExpense &&
     movement.type !== "REVERSAL" &&
     movement.type !== "ADJUSTMENT" &&
     movement.type !== "LOAN_PAYMENT" &&
     movement.type !== "LOAN_DISBURSEMENT" &&
     movement.type !== "RECEIVABLE_COLLECTION" &&
     !reversed &&
+    movement.accountId !== null &&
     isAccountActive(movement.accountId) &&
     (!movement.counterAccountId || isAccountActive(movement.counterAccountId));
   const code =
@@ -566,6 +572,7 @@ function MovementDetail({
             {category(movement) ? ` · ${category(movement)}` : ""}
           </p>
           {movement.obligationPayment && <p>{obligationPayment(movement)}</p>}
+          {movement.sharedExpense && <p>{t.sharedExpenseNote}</p>}
           <p>
             <time dateTime={movement.createdAt}>
               {formatDate(new Date(movement.createdAt), locale, timeZone)}
@@ -728,6 +735,7 @@ function MovementDetail({
             />
           )}
           {!movement.reversedBy &&
+            !movement.sharedExpense &&
             movement.type !== "REVERSAL" &&
             !reversed &&
             (confirming ? (

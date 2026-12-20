@@ -168,6 +168,11 @@ WITH spent_rows AS (
           SELECT 1 FROM amuniva.financial_transactions AS r
           WHERE r.reversal_of_transaction_id = t.id AND r.space_id = t.space_id
       )
+    UNION ALL
+    SELECT share.category_id, share.amount_minor
+    FROM amuniva.get_shared_expense_budget_consumption(
+        $1::uuid, $4::uuid, $2::date, $3::date
+    ) AS share
 ), spent AS (
     SELECT category_id, SUM(amount)::bigint AS amount
     FROM spent_rows
@@ -176,7 +181,7 @@ WITH spent_rows AS (
 ), allocated AS (
     SELECT a.category_id, a.amount
     FROM amuniva.budget_allocations AS a
-    WHERE a.space_id = $1::uuid AND a.budget_id = $4::uuid
+    WHERE a.space_id = $1::uuid AND a.budget_id = $5::uuid
 )
 SELECT c.public_id AS category_id,
        COALESCE(a.amount, 0)::bigint AS allocated,
@@ -192,6 +197,7 @@ type GetBudgetBreakdownParams struct {
 	SpaceID     pgtype.UUID
 	PeriodStart pgtype.Date
 	PeriodEnd   pgtype.Date
+	ActorID     pgtype.UUID
 	BudgetID    pgtype.UUID
 }
 
@@ -210,6 +216,7 @@ func (q *Queries) GetBudgetBreakdown(ctx context.Context, arg GetBudgetBreakdown
 		arg.SpaceID,
 		arg.PeriodStart,
 		arg.PeriodEnd,
+		arg.ActorID,
 		arg.BudgetID,
 	)
 	if err != nil {

@@ -50,7 +50,27 @@ type Movement struct {
 	LoanPayment          *LoanPayment          `json:"loanPayment"`
 	ReceivableCollection *ReceivableCollection `json:"receivableCollection"`
 	InstallmentPlan      *InstallmentPlan      `json:"installmentPlan"`
+	SharedExpense        *SharedExpenseLink    `json:"sharedExpense,omitempty"`
 	CreatedAt            time.Time             `json:"createdAt"`
+}
+
+// MarshalJSON keeps the API account nullable for a share settled against a
+// household system account. Ordinary movements always have a financial account.
+func (m Movement) MarshalJSON() ([]byte, error) {
+	type movementJSON Movement
+	var account *string
+	if m.AccountID != "" {
+		account = &m.AccountID
+	}
+	return json.Marshal(struct {
+		movementJSON
+		AccountID *string `json:"accountId"`
+	}{movementJSON(m), account})
+}
+
+type SharedExpenseLink struct {
+	ExpenseID   string `json:"expenseId"`
+	HouseholdID string `json:"householdId"`
 }
 
 type Adjustment struct {
@@ -199,31 +219,13 @@ func (s *Movements) List(ctx context.Context, space spaces.AuthorizedSpace, filt
 	if err := filter.Validate(); err != nil {
 		return nil, err
 	}
-	if cursor.Valid {
-		_, err := getMovement(ctx, s.db, space, cursor)
-		if errors.Is(err, spaces.ErrSpaceNotFound) {
-			return nil, ValidationError("cursor")
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	rows, err := repository.ListMovements(ctx, s.db, space, repository.MovementFilter{
-		AccountID: filter.AccountID, CategoryID: filter.CategoryID, Types: filter.Types,
-		From: filter.From, To: filter.To,
-	}, cursor, limit)
-	if err != nil {
-		return nil, err
-	}
-	today, err := s.todayFor(ctx, s.db, space)
-	if err != nil {
-		return nil, err
-	}
-	result := make([]Movement, len(rows))
-	for i, row := range rows {
-		result[i] = movement(repository.MovementRow(row), today)
-	}
-	return result, nil
+	var result []Movement
+	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		result, err = s.listHistory(ctx, tx, space, filter, cursor, limit)
+		return err
+	})
+	return result, err
 }
 
 func (s *Movements) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) (Movement, error) {
@@ -231,6 +233,13 @@ func (s *Movements) Get(ctx context.Context, space spaces.AuthorizedSpace, id pg
 		return Movement{}, spaces.ErrSpaceNotFound
 	}
 	row, err := getMovement(ctx, s.db, space, id)
+	if errors.Is(err, spaces.ErrSpaceNotFound) {
+		share, err := repository.GetSharedMovement(ctx, s.db, space, id)
+		if err != nil {
+			return Movement{}, err
+		}
+		return sharedMovement(share), nil
+	}
 	if err != nil {
 		return Movement{}, err
 	}

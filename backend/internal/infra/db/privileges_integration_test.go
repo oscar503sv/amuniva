@@ -210,12 +210,12 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "assert_shared_expense_snapshot", "claim_obligation_schedules", "claim_outbox_events", "command_shared_expense", "correct_financial_account_opening", "create_card_installment_plan", "guard_goal_contribution_void", "guard_shared_expense_reversal", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_household_invitation", "issue_user_token",
+		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "assert_shared_expense_snapshot", "claim_obligation_schedules", "claim_outbox_events", "command_shared_expense", "correct_financial_account_opening", "create_card_installment_plan", "get_shared_expense_budget_consumption", "guard_goal_contribution_void", "guard_shared_expense_reversal", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_household_invitation", "issue_user_token",
 		"list_personal_shared_expense_activity", "lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",
 		"purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "put_household_split_rule",
-		"rebuild_ledger_balances", "record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
+		"read_shared_expense_movements", "rebuild_ledger_balances", "record_financial_transaction", "record_loan_movement", "record_receivable_collection", "retry_outbox_event", "reverse_financial_transaction", "reverse_journal_entry",
 		"shared_expense_has_reimbursement", "shared_expense_post", "shared_expense_reverse",
 		"validate_card_installment_plan", "validate_obligation_card_account", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
 	}) {
@@ -226,7 +226,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		runtimeExecutable := routine == "record_financial_transaction" || routine == "reverse_financial_transaction" ||
 			routine == "post_financial_account_opening" || routine == "correct_financial_account_opening" ||
 			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" ||
-			routine == "record_receivable_collection" || routine == "create_card_installment_plan" || routine == "lock_household" || routine == "command_shared_expense" || routine == "put_household_split_rule" || routine == "list_personal_shared_expense_activity" || routine == "is_personal_shared_expense_entry"
+			routine == "record_receivable_collection" || routine == "create_card_installment_plan" || routine == "lock_household" || routine == "command_shared_expense" || routine == "put_household_split_rule" || routine == "list_personal_shared_expense_activity" || routine == "is_personal_shared_expense_entry" || routine == "get_shared_expense_budget_consumption" || routine == "read_shared_expense_movements"
 		workerExecutable := slices.Contains([]string{"ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "materialize_obligation_occurrences", "retry_outbox_event",
 			"issue_household_invitation", "issue_user_token", "outbox_stats", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "verify_ledger_balances"}, routine)
 		migratorExecutable := routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
@@ -270,6 +270,7 @@ func TestRuntimeCannotWriteJournalOrBalances(t *testing.T) {
 		"INSERT INTO amuniva.shared_expense_payments DEFAULT VALUES",
 		"INSERT INTO amuniva.shared_expense_events DEFAULT VALUES",
 		"INSERT INTO amuniva.shared_expense_postings DEFAULT VALUES",
+		"SELECT * FROM amuniva.shared_expense_consumption",
 		"INSERT INTO amuniva.household_split_rule_weights DEFAULT VALUES",
 		"UPDATE amuniva.shared_expenses SET status = 'VOIDED' WHERE false",
 		"UPDATE amuniva.shared_expense_allocations SET status = 'CLOSED' WHERE false",

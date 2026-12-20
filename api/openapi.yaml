@@ -6878,7 +6878,20 @@ components:
           type: string
           enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT, ADJUSTMENT, LOAN_PAYMENT, LOAN_DISBURSEMENT, RECEIVABLE_COLLECTION, REVERSAL]
         accountId:
-          $ref: '#/components/schemas/Uuid'
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Cuenta propia de fondeo, si existe. Una parte aceptada del gasto compartido puede tener una contrapartida interna.
+        sharedExpense:
+          type: object
+          additionalProperties: false
+          required: [expenseId, householdId]
+          description: Identificadores para consultar GET /api/v1/spaces/{householdId}/shared-expenses/{expenseId}. El importe de este movimiento es la parte de consumo propia.
+          properties:
+            expenseId:
+              $ref: '#/components/schemas/Uuid'
+            householdId:
+              $ref: '#/components/schemas/Uuid'
         counterAccountId:
           oneOf:
             - $ref: '#/components/schemas/Uuid'

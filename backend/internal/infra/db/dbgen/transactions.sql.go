@@ -379,31 +379,33 @@ WHERE t.space_id = $1::uuid
        OR t.effective_date >= $5::date)
   AND ($6::date IS NULL
        OR t.effective_date <= $6::date)
+  AND ($7::date IS NULL OR t.effective_date < $7::date)
   AND (t.effective_date, t.id) < (
       COALESCE((SELECT c.effective_date FROM amuniva.financial_transactions AS c
-                WHERE c.public_id = $7::uuid
+                WHERE c.public_id = $8::uuid
                   AND c.space_id = $1::uuid), 'infinity'::date),
       COALESCE((SELECT c.id FROM amuniva.financial_transactions AS c
-                WHERE c.public_id = $7::uuid
+                WHERE c.public_id = $8::uuid
                   AND c.space_id = $1::uuid), 9223372036854775807::bigint)
   )
-  AND ($7::uuid IS NULL
+  AND ($8::uuid IS NULL
        OR EXISTS (SELECT 1 FROM amuniva.financial_transactions AS c
-                  WHERE c.public_id = $7::uuid
+                  WHERE c.public_id = $8::uuid
                     AND c.space_id = $1::uuid))
 ORDER BY t.effective_date DESC, t.id DESC
-LIMIT $8::integer
+LIMIT $9::integer
 `
 
 type ListFinancialTransactionsBySpaceParams struct {
-	SpaceID        pgtype.UUID
-	AccountID      pgtype.UUID
-	CategoryID     pgtype.UUID
-	Types          []string
-	FromDate       pgtype.Date
-	ToDate         pgtype.Date
-	CursorPublicID pgtype.UUID
-	PageSize       int32
+	SpaceID          pgtype.UUID
+	AccountID        pgtype.UUID
+	CategoryID       pgtype.UUID
+	Types            []string
+	FromDate         pgtype.Date
+	ToDate           pgtype.Date
+	SharedCursorDate pgtype.Date
+	CursorPublicID   pgtype.UUID
+	PageSize         int32
 }
 
 type ListFinancialTransactionsBySpaceRow struct {
@@ -466,6 +468,7 @@ func (q *Queries) ListFinancialTransactionsBySpace(ctx context.Context, arg List
 		arg.Types,
 		arg.FromDate,
 		arg.ToDate,
+		arg.SharedCursorDate,
 		arg.CursorPublicID,
 		arg.PageSize,
 	)
@@ -674,6 +677,92 @@ func (q *Queries) LockMovementForObligation(ctx context.Context, arg LockMovemen
 	var i LockMovementForObligationRow
 	err := row.Scan(&i.ID, &i.Kind)
 	return i, err
+}
+
+const readSharedExpenseMovements = `-- name: ReadSharedExpenseMovements :many
+SELECT public_id::uuid, effective_date::date, created_at::timestamptz, kind::text, amount_minor::bigint,
+       account_id::uuid, category_public_id::uuid, description::text, expense_id::uuid, household_id::uuid,
+       reversal_of::uuid, reversed_by::uuid
+FROM amuniva.read_shared_expense_movements(
+    $1::uuid, $2::uuid, $3::uuid,
+    $4::uuid, $5::uuid, $6::text[],
+    $7::date, $8::date, $9::date,
+    $10::uuid, $11::integer
+)
+`
+
+type ReadSharedExpenseMovementsParams struct {
+	SpaceID    pgtype.UUID
+	ActorID    pgtype.UUID
+	MovementID pgtype.UUID
+	AccountID  pgtype.UUID
+	CategoryID pgtype.UUID
+	Types      []string
+	FromDate   pgtype.Date
+	ToDate     pgtype.Date
+	BeforeDate pgtype.Date
+	BeforeID   pgtype.UUID
+	PageSize   int32
+}
+
+type ReadSharedExpenseMovementsRow struct {
+	PublicID         pgtype.UUID
+	EffectiveDate    pgtype.Date
+	CreatedAt        pgtype.Timestamptz
+	Kind             string
+	AmountMinor      int64
+	AccountID        pgtype.UUID
+	CategoryPublicID pgtype.UUID
+	Description      string
+	ExpenseID        pgtype.UUID
+	HouseholdID      pgtype.UUID
+	ReversalOf       pgtype.UUID
+	ReversedBy       pgtype.UUID
+}
+
+func (q *Queries) ReadSharedExpenseMovements(ctx context.Context, arg ReadSharedExpenseMovementsParams) ([]ReadSharedExpenseMovementsRow, error) {
+	rows, err := q.db.Query(ctx, readSharedExpenseMovements,
+		arg.SpaceID,
+		arg.ActorID,
+		arg.MovementID,
+		arg.AccountID,
+		arg.CategoryID,
+		arg.Types,
+		arg.FromDate,
+		arg.ToDate,
+		arg.BeforeDate,
+		arg.BeforeID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadSharedExpenseMovementsRow
+	for rows.Next() {
+		var i ReadSharedExpenseMovementsRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.EffectiveDate,
+			&i.CreatedAt,
+			&i.Kind,
+			&i.AmountMinor,
+			&i.AccountID,
+			&i.CategoryPublicID,
+			&i.Description,
+			&i.ExpenseID,
+			&i.HouseholdID,
+			&i.ReversalOf,
+			&i.ReversedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordFinancialTransaction = `-- name: RecordFinancialTransaction :one

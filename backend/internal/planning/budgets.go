@@ -171,7 +171,7 @@ func (s *Budgets) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgty
 			return notFound(err)
 		}
 		rows, err := q.GetBudgetBreakdown(ctx, repository.GetBudgetBreakdown{
-			SpaceID: space.SpaceID(), BudgetID: id, PeriodStart: row.Period,
+			SpaceID: space.SpaceID(), ActorID: space.ActorUserID(), BudgetID: id, PeriodStart: row.Period,
 			PeriodEnd: pgtype.Date{Time: row.Period.Time.AddDate(0, 1, 0), Valid: true},
 		})
 		if err != nil {

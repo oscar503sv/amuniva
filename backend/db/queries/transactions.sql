@@ -163,6 +163,7 @@ WHERE t.space_id = sqlc.arg(space_id)::uuid
        OR t.effective_date >= sqlc.narg(from_date)::date)
   AND (sqlc.narg(to_date)::date IS NULL
        OR t.effective_date <= sqlc.narg(to_date)::date)
+  AND (sqlc.narg(shared_cursor_date)::date IS NULL OR t.effective_date < sqlc.narg(shared_cursor_date)::date)
   AND (t.effective_date, t.id) < (
       COALESCE((SELECT c.effective_date FROM amuniva.financial_transactions AS c
                 WHERE c.public_id = sqlc.narg(cursor_public_id)::uuid
@@ -258,3 +259,14 @@ FROM amuniva.adjust_financial_account_balance(
 SELECT amuniva.is_personal_shared_expense_entry(
     sqlc.arg(space_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(movement_id)::uuid
 )::boolean;
+
+-- name: ReadSharedExpenseMovements :many
+SELECT public_id::uuid, effective_date::date, created_at::timestamptz, kind::text, amount_minor::bigint,
+       account_id::uuid, category_public_id::uuid, description::text, expense_id::uuid, household_id::uuid,
+       reversal_of::uuid, reversed_by::uuid
+FROM amuniva.read_shared_expense_movements(
+    sqlc.arg(space_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.narg(movement_id)::uuid,
+    sqlc.narg(account_id)::uuid, sqlc.narg(category_id)::uuid, sqlc.narg(types)::text[],
+    sqlc.narg(from_date)::date, sqlc.narg(to_date)::date, sqlc.narg(before_date)::date,
+    sqlc.narg(before_id)::uuid, sqlc.arg(page_size)::integer
+);

@@ -412,6 +412,16 @@ FIN-016 debe comprobar la anulación sin liquidación, la reversión coordinada 
 - Los comandos serializan hogar, gasto, asignación y cuentas personales. El libro mayor bloquea los saldos en orden ascendente de cuenta. El retiro revoca acceso de inmediato y bloquea las partes y confirmaciones pendientes del integrante mientras permanezca inactivo. El titular de una operación de corrección conserva las mismas exigencias de membresía. EP-09 debe definir, antes de cerrarse, un cierre administrativo auditado por ADMIN para gastos `PENDING_PAYER` o `VOIDING` bloqueados por un retiro. El diseño debe preservar la autorización del titular para cualquier reversión en su libro personal.
 - La idempotencia vincula clave, actor, hogar, operación, recurso y entrada canónica. Los eventos internos y auditoría conservan identificadores y tipo de operación. Se confirman junto con el comando y los asientos que corresponda.
 
+## ADR-050 — Consumo compartido en presupuesto e historial personal
+
+**Estado:** Propuesto.
+
+La migración 00047 incorpora dos lecturas sobre los vínculos contables privados de EP-08. Ambas comprueban al titular activo del espacio personal y usan el débito a la cuenta `EXPENSE` del asiento original como importe de consumo. El presupuesto agrega por categoría y fecha efectiva del titular y excluye el original cuando existe su contraasiento. Las obligaciones Por pagar, los anticipos Por cobrar y la financiación quedan fuera del consumo.
+
+El historial general incorpora una proyección identificada por el mismo UUID de movimiento que la actividad de EP-08. La referencia `sharedExpense` identifica el gasto y su hogar. El movimiento conserva su cuenta propia de fondeo cuando existe, su categoría y los vínculos entre original y reversión. La lectura mantiene el orden de cada origen e intercala por fecha, con los movimientos ordinarios primero en un mismo día. Un cursor solo se resuelve en el espacio del titular. La actividad específica conserva el importe financiado además del consumo.
+
+El pago externo carece de asiento en el espacio del pagador, según ADR-049. Por eso, solo los participantes que contabilizan su aceptación producen consumo personal en ese caso. El diseño preserva los asientos y sus referencias, evita duplicar filas de `financial_transactions` y permite retirar la proyección sin eliminar historia. El Down de 00047 elimina solo las dos funciones y la vista, sin tocar asientos, vínculos ni datos, y por eso es seguro en cualquier momento; el código anterior vuelve a leer solo `financial_transactions`.
+
 ## Registro ADR
 
 | ADR | Decisión | Estado |
@@ -465,6 +475,7 @@ FIN-016 debe comprobar la anulación sin liquidación, la reversión coordinada 
 | 047 | Metas financieras con progreso declarado, aportes, retiros y anulaciones (AMU-042/043) | Aprobado 2026-12-19 |
 | 048 | Un hogar activo por usuario y al menos un ADMIN activo por hogar (AMU-051/054/056) | Propuesto 2026-12-19 |
 | 049 | Registro compartido y aceptación individual (EP-08) | Propuesto |
+| 050 | Consumo compartido en presupuesto e historial personal | Propuesto |
 
 ## Herramientas Go (fijadas en DB-01)
 
