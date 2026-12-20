@@ -83,3 +83,9 @@ func AdjustBalance(ctx context.Context, db DB, space spaces.AuthorizedSpace, acc
 		ActualBalance: balance, EffectiveDate: date, Note: note,
 	})
 }
+
+func IsPersonalSharedExpenseEntry(ctx context.Context, db DB, space spaces.AuthorizedSpace, movementID pgtype.UUID) (bool, error) {
+	return dbgen.New(db).IsPersonalSharedExpenseEntry(ctx, dbgen.IsPersonalSharedExpenseEntryParams{
+		SpaceID: space.SpaceID(), ActorID: space.ActorUserID(), MovementID: movementID,
+	})
+}

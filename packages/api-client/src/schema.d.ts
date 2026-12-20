@@ -1211,7 +1211,8 @@ export interface paths {
          *     alta). Acepta cuerpo vacío o `{}`. Devuelve 201 con el movimiento de
          *     tipo `REVERSAL` y `Location` a su detalle. Un original ya revertido
          *     devuelve 409 `ALREADY_REVERSED`; una reversión u otro tipo no
-         *     reversible devuelve 409 `NOT_REVERSIBLE`. Si el original pagó un
+         *     reversible devuelve 409 `NOT_REVERSIBLE`. Un asiento propio de gasto
+         *     compartido devuelve 409 `SHARED_EXPENSE_REVERSAL_REQUIRED`. Si el original pagó un
          *     vencimiento personal, este vuelve a PENDING en la misma transacción.
          */
         post: operations["reverseTransaction"];

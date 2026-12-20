@@ -405,6 +405,8 @@ func (h movementHandlers) writeError(w http.ResponseWriter, r *http.Request, err
 		httpx.WriteError(w, http.StatusConflict, "BALANCE_ADJUSTMENT_UNAVAILABLE", "La cuenta aún no tiene movimientos.", nil)
 	case errors.Is(err, transactions.ErrAlreadyReversed):
 		httpx.WriteError(w, http.StatusConflict, "ALREADY_REVERSED", "El movimiento ya fue revertido.", nil)
+	case errors.Is(err, transactions.ErrSharedExpenseReversal):
+		httpx.WriteError(w, http.StatusConflict, "SHARED_EXPENSE_REVERSAL_REQUIRED", "Anula el gasto desde el hogar para revertir este movimiento.", nil)
 	case errors.Is(err, transactions.ErrNotReversible):
 		httpx.WriteError(w, http.StatusConflict, "NOT_REVERSIBLE", "El movimiento no admite reversión.", nil)
 	case errors.Is(err, transactions.ErrNotEditable):

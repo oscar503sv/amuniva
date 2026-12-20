@@ -253,3 +253,8 @@ FROM amuniva.adjust_financial_account_balance(
     sqlc.arg(space_id)::uuid, sqlc.arg(actor_user_id)::uuid, sqlc.arg(account_id)::uuid,
     sqlc.arg(actual_balance)::bigint, sqlc.arg(effective_date)::date, sqlc.narg(note)::text
 );
+
+-- name: IsPersonalSharedExpenseEntry :one
+SELECT amuniva.is_personal_shared_expense_entry(
+    sqlc.arg(space_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(movement_id)::uuid
+)::boolean;

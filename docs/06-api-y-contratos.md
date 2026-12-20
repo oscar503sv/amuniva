@@ -66,7 +66,7 @@ El listado admite `before` con el `nextCursor` de la página anterior y devuelve
 
 La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. La bandeja personal lista confirmaciones del pagador, respuestas a partes y confirmaciones de anulación pendientes para el actor con membresía activa. Admite el cursor `before` y devuelve hasta 50 tareas por página.
 
-El espacio personal ofrece una vista paginada de los asientos propios originados por gastos compartidos. Expone la categoría personal, el consumo y la financiación como campos separados. Una reversión invierte el signo de los importes y conserva la categoría del original. Las vistas del hogar quedan sin acceso a esos vínculos.
+El espacio personal ofrece una vista paginada de los asientos propios originados por gastos compartidos. Expone la categoría personal, el consumo y la financiación como campos separados. Una reversión invierte el signo de los importes y conserva la categoría del original. Las vistas del hogar quedan sin acceso a esos vínculos. La reversión ordinaria de un asiento compartido propio devuelve `409 SHARED_EXPENSE_REVERSAL_REQUIRED` y se resuelve por el comando de anulación del hogar.
 
 Las aportaciones suman por integrante los gastos `CONFIRMED` y `DISPUTED` financiados. `paidMinor` suma los pagos confirmados, `allocatedMinor` suma el reparto y `netMinor` resta el segundo del primero. Se incluyen integrantes activos sin actividad e integrantes retirados con aportaciones históricas vigentes. Los gastos pendientes de confirmación, rechazados o con anulación iniciada quedan fuera del cálculo.
 

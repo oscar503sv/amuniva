@@ -115,10 +115,11 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	}
 
 	status := int16(200)
+	operation := "shared_expense.command"
 	if command.Action == Register {
 		status = 201
+		operation = "shared_expense.REGISTER"
 	}
-	operation := "shared_expense." + string(command.Action)
 	reservation, replay, err := idempotency.Reserve(ctx, tx, scope.ActorUserID(), operation, resource, key, hash[:], status)
 	if err != nil {
 		return pgtype.UUID{}, err

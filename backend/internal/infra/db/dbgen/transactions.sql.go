@@ -278,6 +278,25 @@ func (q *Queries) IsMovementReversed(ctx context.Context, arg IsMovementReversed
 	return exists, err
 }
 
+const isPersonalSharedExpenseEntry = `-- name: IsPersonalSharedExpenseEntry :one
+SELECT amuniva.is_personal_shared_expense_entry(
+    $1::uuid, $2::uuid, $3::uuid
+)::boolean
+`
+
+type IsPersonalSharedExpenseEntryParams struct {
+	SpaceID    pgtype.UUID
+	ActorID    pgtype.UUID
+	MovementID pgtype.UUID
+}
+
+func (q *Queries) IsPersonalSharedExpenseEntry(ctx context.Context, arg IsPersonalSharedExpenseEntryParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isPersonalSharedExpenseEntry, arg.SpaceID, arg.ActorID, arg.MovementID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listFinancialTransactionsBySpace = `-- name: ListFinancialTransactionsBySpace :many
 SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.primary_account_id, t.other_account_id, t.category_id, t.amount_minor, t.description,

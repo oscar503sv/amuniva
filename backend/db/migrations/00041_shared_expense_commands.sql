@@ -196,9 +196,12 @@ DECLARE
     allocation amuniva.shared_expense_allocations%ROWTYPE;
     event text;
 BEGIN
-    IF amuniva.lock_household(p_household) IS NULL OR NOT EXISTS (
+    -- Use a separate statement so READ COMMITTED rechecks membership with a
+    -- fresh snapshot after waiting for a concurrent household mutation.
+    PERFORM amuniva.lock_household(p_household);
+    IF NOT EXISTS (
         SELECT 1 FROM amuniva.space_memberships
-        WHERE space_id = p_household AND user_id = p_actor AND status = 'ACTIVE'
+        WHERE space_id = p_household AND user_id = p_actor AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
     ) THEN
         RAISE EXCEPTION 'Household unavailable' USING ERRCODE = 'AM130';
     END IF;

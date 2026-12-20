@@ -117,7 +117,7 @@ Las consultas usan los mismos estados en ES y EN. La red, los 5xx y los conflict
 | FIN-015 | Rebuild snapshot | Mismo saldo que ledger |
 | FIN-016 | Corrección tras liquidación | Flujo controlado; no UPDATE silencioso |
 
-Para EP-08, FIN-011 cubre la suma de asignaciones y financiación y FIN-016 cubre la anulación previa a la liquidación con confirmación por titular. El reembolso de FIN-012 y los casos de ajuste tras liquidación de FIN-016 corresponden a EP-09.
+Para EP-08, FIN-011 cubre la suma de asignaciones y financiación y FIN-016 cubre la anulación previa a la liquidación con confirmación por titular. El reembolso de FIN-012 y los casos de ajuste tras liquidación de FIN-016 corresponden a EP-09. Las pruebas de EP-08 fuerzan el orden de los comandos en dos sesiones PostgreSQL y verifican aceptación duplicada, aceptación contra anulación, confirmación del pagador contra anulación, retiro y provisión única de las cuentas del hogar. La financiación con tarjeta acredita el pasivo y deja el consumo propio separado del importe adelantado.
 | FIN-017 | Cross-space posting | FK/servicio rechaza |
 | FIN-018 | Cross-currency posting | FK/servicio rechaza |
 | FIN-019 | Insert posterior al posteo | Rechazado |

@@ -67,6 +67,8 @@ func TestSharedExpenseDateUsesRegistrarProfileAndReplays(t *testing.T) {
 
 	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "confirm-external",
 		`{"action":"CONFIRM_PAYER","externalPayment":true}`), 200, "")
+	f.check(f.send("POST", path+"/"+id+"/commands", payer.token, "confirm-external",
+		`{"action":"REJECT_PAYER"}`), 409, "IDEMPOTENCY_KEY_REUSED")
 	var categoryID string
 	if err := f.runtime.QueryRow(t.Context(), `
 		SELECT public_id::text FROM amuniva.transaction_categories
@@ -283,6 +285,7 @@ func TestSharedExpenseInboxOnlyShowsOwnPendingActions(t *testing.T) {
 	f.check(activity, 200, "")
 	page := decodeBudgetFixture[struct {
 		Items []struct {
+			MovementID   string
 			Kind         string
 			CategoryID   string
 			ExpenseMinor string
@@ -298,6 +301,11 @@ func TestSharedExpenseInboxOnlyShowsOwnPendingActions(t *testing.T) {
 			t.Fatalf("incorrect personal category or funding: %+v", item)
 		}
 	}
+	movementPath := "/transactions/" + page.Items[1].MovementID + "/reversal"
+	f.check(f.send("POST", registrar.path()+movementPath, registrar.token, "normal-shared-reversal", ""),
+		409, "SHARED_EXPENSE_REVERSAL_REQUIRED")
+	f.check(f.send("POST", payer.path()+movementPath, payer.token, "foreign-shared-reversal", ""),
+		404, "NOT_FOUND")
 	f.check(f.send("POST", path, registrar.token, "inbox-pending-removal", body), 201, "")
 	f.check(f.send("DELETE", "/api/v1/spaces/"+home.ID+"/members/"+payer.user, registrar.token, "", ""), 204, "")
 	check(payer, "")
