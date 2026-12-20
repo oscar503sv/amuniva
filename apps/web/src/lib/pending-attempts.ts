@@ -4,6 +4,7 @@ type Attempt = { key: string; fingerprint: string; createdAt: number };
 
 const prefix = "amuniva:shared-expense-attempt:";
 const saltKey = `${prefix}salt`;
+// Keep the client TTL below the server retention period (7 days).
 const ttlMs = 24 * 60 * 60 * 1000;
 let stores = new WeakMap<QueryClient, Map<string, Attempt>>();
 
@@ -97,7 +98,8 @@ function readAttempt(store: Storage, id: string): Attempt | undefined {
   store.removeItem(id);
 }
 
-/** The scope identifies the session user and household. */
+// Each user/household scope has one slot per target. A different payload
+// replaces the slot, so switching from A to B and back to A starts a new A.
 export async function pendingKey(
   client: QueryClient,
   scope: string,
@@ -138,11 +140,11 @@ export async function pendingKey(
   const key = matching?.key ?? crypto.randomUUID();
   const createdAt = matching?.createdAt ?? now;
   memory.set(id, { key, fingerprint: memoryHash, createdAt });
-  if (!persisted || matching !== persisted) {
+  // A failed signature leaves the existing entry intact for a later retry.
+  if (fingerprint && (!persisted || matching !== persisted)) {
     storage((store) => {
-      store.removeItem(id);
-      if (fingerprint)
-        store.setItem(id, JSON.stringify({ key, fingerprint, createdAt }));
+      if (persisted) store.removeItem(id);
+      store.setItem(id, JSON.stringify({ key, fingerprint, createdAt }));
     });
   }
   return key;

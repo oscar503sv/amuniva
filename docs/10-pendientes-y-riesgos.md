@@ -128,6 +128,7 @@ Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional (Rese
 AMU-113 permite editar categoría y descripción con auditoría. Los cambios contables se corrigen con reversión y un movimiento nuevo. Cuando las épicas de obligaciones y gastos compartidos introduzcan sus vínculos, el flujo deberá bloquear las reversiones de pagos de obligaciones o gastos compartidos hasta gestionar su corrección (EP-08 / AMU-114).
 
 - **Idempotencia tras recargar:** los formularios de movimientos, metas y otras operaciones con claves solo en memoria pueden duplicar un registro si el servidor confirma la escritura, se pierde la respuesta y se reenvía el formulario tras recargar.
+- **Gastos compartidos:** se conserva un único intento por usuario, hogar y destino. Si se envía A, luego B y se vuelve a enviar A, el último envío usa otra clave y puede duplicar el primer registro si ya se confirmó.
 
 ## Presupuestos mensuales (ADR-034)
 
