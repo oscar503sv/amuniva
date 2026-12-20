@@ -88,6 +88,10 @@ function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
           return Response.json([]);
         case "/api/v1/household-invitations":
           return Response.json([]);
+        case "/api/v1/me/shared-expense-inbox":
+          return Response.json({ items: [], nextCursor: null });
+        case root + "/shared-expenses/default-split":
+          return Response.json({ splitMethod: "EQUAL", weights: [] });
       }
     }
     const key = request.headers.get("Idempotency-Key");

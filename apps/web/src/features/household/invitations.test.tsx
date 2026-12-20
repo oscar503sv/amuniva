@@ -110,6 +110,10 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
           return Response.json(invitations);
         case "/api/v1/household-invitations":
           return Response.json([]);
+        case "/api/v1/me/shared-expense-inbox":
+          return Response.json({ items: [], nextCursor: null });
+        case root + "/shared-expenses/default-split":
+          return Response.json({ splitMethod: "EQUAL", weights: [] });
       }
     }
     const key = request.headers.get("Idempotency-Key");
@@ -239,6 +243,10 @@ it("shows pending invitations to an invitee without a household and accepts one"
           ]);
         case "/api/v1/household-invitations":
           return Response.json(myInvitations);
+        case "/api/v1/me/shared-expense-inbox":
+          return Response.json({ items: [], nextCursor: null });
+        case root + "/shared-expenses/default-split":
+          return Response.json({ splitMethod: "EQUAL", weights: [] });
       }
     }
     if (

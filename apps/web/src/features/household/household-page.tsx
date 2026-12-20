@@ -13,6 +13,7 @@ import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
 import { spacesKey, useHouseholdSpace } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
+import { DefaultSplitCard } from "../shared-expenses/default-split-card";
 import { FinanceDialog, QueryState } from "../finance";
 import {
   AdminInvitations,
@@ -209,6 +210,13 @@ export function HouseholdPage({
             </ul>
           )}
         </Card>
+      )}
+      {space && members.isSuccess && (
+        <DefaultSplitCard
+          spaceId={space.id}
+          members={members.data}
+          admin={admin}
+        />
       )}
       {admin && space && <AdminInvitations spaceId={space.id} />}
       {editor && (

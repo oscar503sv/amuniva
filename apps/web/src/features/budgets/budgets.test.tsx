@@ -159,6 +159,8 @@ function show(
           return Response.json({ reminders: [], count: 0, nextCursor: null });
         case "/api/v1/household-invitations":
           return Response.json([]);
+        case "/api/v1/me/shared-expense-inbox":
+          return Response.json({ items: [], nextCursor: null });
       }
     }
     const override = options.write?.(call);
