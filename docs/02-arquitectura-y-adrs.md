@@ -541,3 +541,5 @@ La migración 00049 agrega una FK compuesta con el espacio y conserva nula la cu
 Anular un retiro vuelve a apartar dinero. Si su cuenta está archivada, se devuelve 409 `ACCOUNT_ARCHIVED` y se pide reactivarla. Un trigger de inserción con los permisos del invocador y `search_path` fijo comprueba y bloquea la cuenta vinculada, que debe estar activa y ser de un tipo admitido. Los importes de apartado y disponible son nulos para los tipos de cuenta que carecen de esa capacidad.
 
 Las migraciones 00047 y 00048 deben integrarse antes de 00049. Goose se ejecuta sin `-allow-missing`.
+
+El trigger valida los vínculos al insertar. La inmutabilidad posterior de `financial_account_id` se mantiene mediante los grants por columna, que excluyen su actualización por `app_runtime`. Aportar desde una cuenta archivada devuelve 409 `ACCOUNT_ARCHIVED`. Anular un aporte de una cuenta archivada devuelve 422 `INSUFFICIENT_EARMARK` porque su neto debe ser cero. Las cuentas por cobrar se incluyen en el total de activos del resumen. Los totales de apartado y disponible incluyen solo los tipos de cuenta que admiten apartados.

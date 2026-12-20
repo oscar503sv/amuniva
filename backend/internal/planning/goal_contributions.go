@@ -184,6 +184,11 @@ func (s *Goals) VoidContribution(ctx context.Context, space spaces.AuthorizedSpa
 			if err != nil {
 				return notFound(err)
 			}
+			// Archiving requires a zero net earmark. Voiding an original
+			// contribution would subtract from zero even after reactivation.
+			if account.Status != "ACTIVE" && delta < 0 {
+				return ErrGoalInsufficientEarmark
+			}
 			if err := validateEarmarkChange(ctx, tx, space, row.ID, contribution.FinancialAccountID, account, delta); err != nil {
 				return err
 			}

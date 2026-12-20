@@ -1967,3 +1967,41 @@ it("shows an account's balance, earmarks, available funds, and deficit", async (
     expect(screen.getByText(label).nextElementSibling).toHaveTextContent(value);
   }
 });
+
+it("counts receivables as assets without adding them to available or earmarked funds", async () => {
+  const baseGet = get.getMockImplementation();
+  get.mockImplementation((path, options) =>
+    path === "/api/v1/spaces/{spaceId}/accounts"
+      ? Promise.resolve(
+          success({
+            accounts: [
+              {
+                ...account,
+                balance: "100.00",
+                earmarked: "30.00",
+                available: "70.00",
+              },
+              {
+                ...account,
+                id: "receivable",
+                type: "RECEIVABLE",
+                balance: "50.00",
+                earmarked: null,
+                available: null,
+              },
+            ],
+          }),
+        )
+      : baseGet!(path, options),
+  );
+  show("/app");
+  const assets = await screen.findByText("Assets", { selector: "dt" });
+  expect(assets.nextElementSibling).toHaveTextContent("$150.00");
+  expect(
+    screen.getByText("Set aside for goals", { selector: "dt" })
+      .nextElementSibling,
+  ).toHaveTextContent("$30.00");
+  expect(
+    screen.getByText("Available", { selector: "dt" }).nextElementSibling,
+  ).toHaveTextContent("$70.00");
+});
