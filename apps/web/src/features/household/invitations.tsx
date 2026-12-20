@@ -10,6 +10,7 @@ import {
   myHouseholdInvitationsKey,
   useMyHouseholdInvitations,
 } from "../../lib/queries/household-invitations";
+import { householdMembersKey } from "../../lib/queries/household-members";
 import { spacesKey } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import { FinanceDialog, QueryState } from "../finance";
@@ -18,7 +19,7 @@ import "./household.css";
 type Invitation = ApiSchemas["HouseholdInvitation"];
 type PendingInvitation = ApiSchemas["PendingHouseholdInvitation"];
 
-export const householdMembersKey = ["household-members"] as const;
+export { householdMembersKey };
 export const householdInvitationsKey = ["household-invitations"] as const;
 export { myHouseholdInvitationsKey };
 export const adminInvitationsAnchor = "household-invitations";
