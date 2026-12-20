@@ -1013,7 +1013,7 @@ paths:
       tags: [Espacios]
       operationId: putHouseholdDefaultSplit
       summary: Cambiar la regla de reparto del hogar
-      description: Requiere ser ADMIN activo. Cambia el prellenado de gastos futuros.
+      description: Requiere ser ADMIN activo. Cambia el prellenado de gastos futuros. Los pesos inválidos (suma distinta de 10 000, un valor fuera de 0 a 10 000, repetidos, más de seis o con EQUAL) y los integrantes retirados o ajenos al hogar devuelven 400 VALIDATION_FAILED en `body`; no hay 409 ni 422 para esta ruta.
       security:
         - sessionCookie: []
       parameters:
@@ -1107,7 +1107,7 @@ paths:
       tags: [Espacios]
       operationId: commandSharedExpense
       summary: Responder a un gasto compartido
-      description: El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED.
+      description: El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED. Una acción que el estado actual del gasto o de la parte no admite devuelve 409 SHARED_EXPENSE_STATE_CONFLICT. Un gasto o una parte ajenos devuelven 404 NOT_FOUND.
       security:
         - sessionCookie: []
       parameters:
@@ -4881,7 +4881,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE` o `BUDGET_PERIOD_EXISTS` según la operación.'
+      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED` según la operación.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -5713,7 +5713,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [expenseId, householdId, description, expenseDate, totalMinor, allocationMinor, action]
+            required: [expenseId, householdId, description, expenseDate, totalMinor, payerId, payerName, allocationMinor, action]
             properties:
               expenseId:
                 $ref: '#/components/schemas/Uuid'
@@ -5727,9 +5727,15 @@ components:
               totalMinor:
                 type: string
                 pattern: '^[0-9]+$'
+              payerId:
+                $ref: '#/components/schemas/Uuid'
+              payerName:
+                type: [string, 'null']
+                description: Nombre visible del pagador en el hogar. No incluye cuentas ni otros datos personales.
               allocationMinor:
                 type: [string, 'null']
                 pattern: '^[0-9]+$'
+                description: Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte.
               action:
                 type: string
                 enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION]
@@ -5771,7 +5777,7 @@ components:
     HouseholdSharedExpense:
       type: object
       additionalProperties: false
-      required: [id, description, expenseDate, totalMinor, payerId, payerName, splitMethod, status, allocations]
+      required: [id, description, expenseDate, totalMinor, payerId, payerName, registeredById, registeredByName, splitMethod, status, allocations]
       properties:
         id:
           $ref: '#/components/schemas/Uuid'
@@ -5786,6 +5792,11 @@ components:
         payerId:
           $ref: '#/components/schemas/Uuid'
         payerName:
+          type: [string, 'null']
+        registeredById:
+          $ref: '#/components/schemas/Uuid'
+          description: Integrante del hogar que registró el gasto. Puede diferir del pagador mientras el gasto está en PENDING_PAYER, y entonces también puede anularlo.
+        registeredByName:
           type: [string, 'null']
         splitMethod:
           type: string
@@ -5842,10 +5853,9 @@ components:
           $ref: '#/components/schemas/Uuid'
         accountId:
           $ref: '#/components/schemas/Uuid'
+          description: Obligatorio si el actor registra como pagador. Se omite si registra para otro integrante.
         categoryId:
           $ref: '#/components/schemas/Uuid'
-        externalPayment:
-          type: boolean
         description:
           type: string
           minLength: 1
@@ -5885,6 +5895,15 @@ components:
       type: object
       additionalProperties: false
       required: [action]
+      if:
+        properties:
+          action:
+            const: CONFIRM_PAYER
+      then:
+        required: [accountId]
+        properties:
+          accountId:
+            $ref: '#/components/schemas/Uuid'
       properties:
         action:
           type: string
@@ -5893,8 +5912,6 @@ components:
           $ref: '#/components/schemas/Uuid'
         categoryId:
           $ref: '#/components/schemas/Uuid'
-        externalPayment:
-          type: boolean
     HouseholdNameRequest:
       type: object
       additionalProperties: false
@@ -6878,7 +6895,20 @@ components:
           type: string
           enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT, ADJUSTMENT, LOAN_PAYMENT, LOAN_DISBURSEMENT, RECEIVABLE_COLLECTION, REVERSAL]
         accountId:
-          $ref: '#/components/schemas/Uuid'
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Cuenta propia de fondeo, si existe. Una parte aceptada del gasto compartido puede tener una contrapartida interna.
+        sharedExpense:
+          type: object
+          additionalProperties: false
+          required: [expenseId, householdId]
+          description: Identificadores para consultar GET /api/v1/spaces/{householdId}/shared-expenses/{expenseId}. El importe de este movimiento es la parte de consumo propia.
+          properties:
+            expenseId:
+              $ref: '#/components/schemas/Uuid'
+            householdId:
+              $ref: '#/components/schemas/Uuid'
         counterAccountId:
           oneOf:
             - $ref: '#/components/schemas/Uuid'
@@ -7174,6 +7204,9 @@ components:
         - NOT_READY
         - AUTH_UNAVAILABLE
         - TRANSIENT_CONFLICT
+        - FUNDING_ACCOUNT_ARCHIVED
+        - SHARED_EXPENSE_STATE_CONFLICT
+        - SHARED_EXPENSE_REVERSAL_REQUIRED
       description: |
         Catálogo estable de códigos. Estados: 400 `INVALID_REQUEST`,
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
@@ -7182,7 +7215,7 @@ components:
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`; 413 `PAYLOAD_TOO_LARGE`; 422
         `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:

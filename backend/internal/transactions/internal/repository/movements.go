@@ -22,9 +22,9 @@ type MovementFilter struct {
 	To         pgtype.Date
 }
 
-func ListMovements(ctx context.Context, db DB, space spaces.AuthorizedSpace, filter MovementFilter, cursor pgtype.UUID, limit int32) ([]dbgen.ListFinancialTransactionsBySpaceRow, error) {
+func ListMovements(ctx context.Context, db DB, space spaces.AuthorizedSpace, filter MovementFilter, cursor pgtype.UUID, beforeShared pgtype.Date, limit int32) ([]dbgen.ListFinancialTransactionsBySpaceRow, error) {
 	params := dbgen.ListFinancialTransactionsBySpaceParams{
-		SpaceID: space.SpaceID(), CursorPublicID: cursor, PageSize: limit,
+		SpaceID: space.SpaceID(), CursorPublicID: cursor, SharedCursorDate: beforeShared, PageSize: limit,
 		AccountID: filter.AccountID, CategoryID: filter.CategoryID,
 		Types: filter.Types, FromDate: filter.From, ToDate: filter.To,
 	}
@@ -32,6 +32,34 @@ func ListMovements(ctx context.Context, db DB, space spaces.AuthorizedSpace, fil
 		params.Types = nil
 	}
 	return dbgen.New(db).ListFinancialTransactionsBySpace(ctx, params)
+}
+
+type SharedMovementRow = dbgen.ReadSharedExpenseMovementsRow
+
+func GetSharedMovement(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pgtype.UUID) (SharedMovementRow, error) {
+	rows, err := dbgen.New(db).ReadSharedExpenseMovements(ctx, dbgen.ReadSharedExpenseMovementsParams{
+		SpaceID: space.SpaceID(), ActorID: space.ActorUserID(), MovementID: id, PageSize: 1,
+	})
+	if err != nil {
+		return SharedMovementRow{}, err
+	}
+	if len(rows) == 0 {
+		return SharedMovementRow{}, spaces.ErrSpaceNotFound
+	}
+	return rows[0], nil
+}
+
+func ListSharedMovements(ctx context.Context, db DB, space spaces.AuthorizedSpace, filter MovementFilter,
+	before pgtype.Date, beforeID pgtype.UUID, limit int32,
+) ([]SharedMovementRow, error) {
+	if len(filter.Types) == 0 {
+		filter.Types = nil
+	}
+	return dbgen.New(db).ReadSharedExpenseMovements(ctx, dbgen.ReadSharedExpenseMovementsParams{
+		SpaceID: space.SpaceID(), ActorID: space.ActorUserID(),
+		AccountID: filter.AccountID, CategoryID: filter.CategoryID, Types: filter.Types,
+		FromDate: filter.From, ToDate: filter.To, BeforeDate: before, BeforeID: beforeID, PageSize: limit,
+	})
 }
 
 func CurrencyExponent(ctx context.Context, db DB, currency string) (int, error) {

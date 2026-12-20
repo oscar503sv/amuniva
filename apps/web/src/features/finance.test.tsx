@@ -1106,6 +1106,72 @@ it("shows the linked obligation payment in activity rows and details", async () 
   expect(await within(dialog).findByText("Payment of Internet")).toBeVisible();
 });
 
+it("shows a shared expense share without an account and without reversal actions", async () => {
+  const share = {
+    ...movement,
+    id: "share",
+    type: "EXPENSE",
+    accountId: null,
+    categoryId: "food",
+    amount: "60.00",
+    description: "Compra compartida",
+    sharedExpense: {
+      expenseId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6d1",
+      householdId: "household",
+    },
+  };
+  const baseGet = get.getMockImplementation()!;
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces/{spaceId}/transactions")
+      return success({ transactions: [share], nextCursor: null });
+    if (path === "/api/v1/spaces/{spaceId}/transactions/{transactionId}")
+      return success(share);
+    return baseGet(path, options);
+  });
+  show("/app/activity");
+  const row = await screen.findByRole("button", { name: /Shared expense/ });
+  expect(row).toBeVisible();
+  expect(within(row).queryByText("Account")).not.toBeInTheDocument();
+  fireEvent.click(row);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Transaction details",
+  });
+  expect(
+    await within(dialog).findByText(/your share of a household/),
+  ).toBeVisible();
+  expect(
+    within(dialog).queryByRole("button", { name: "Reverse transaction" }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole("button", { name: "Edit" }),
+  ).not.toBeInTheDocument();
+});
+
+it("shows a shared expense reversal as a positive amount when the original is not loaded", async () => {
+  const reversal = {
+    ...movement,
+    id: "share-reversal",
+    type: "REVERSAL",
+    accountId: null,
+    categoryId: "food",
+    amount: "60.00",
+    reversalOf: "share-not-in-page",
+    sharedExpense: {
+      expenseId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6d1",
+      householdId: "household",
+    },
+  };
+  const baseGet = get.getMockImplementation()!;
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces/{spaceId}/transactions")
+      return success({ transactions: [reversal], nextCursor: null });
+    return baseGet(path, options);
+  });
+  show("/app/activity");
+  const row = await screen.findByRole("button", { name: /Reversal/ });
+  expect(within(row).getByText(/^\+/)).toBeVisible();
+});
+
 it("edits movement metadata and refetches finance data", async () => {
   const updated = { ...movement, categoryId: "salary", description: "Payday" };
   const readFixture = get.getMockImplementation()!;

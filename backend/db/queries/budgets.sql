@@ -85,6 +85,11 @@ WITH spent_rows AS (
           SELECT 1 FROM amuniva.financial_transactions AS r
           WHERE r.reversal_of_transaction_id = t.id AND r.space_id = t.space_id
       )
+    UNION ALL
+    SELECT share.category_id, share.amount_minor
+    FROM amuniva.get_shared_expense_budget_consumption(
+        sqlc.arg(space_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(period_start)::date, sqlc.arg(period_end)::date
+    ) AS share
 ), spent AS (
     SELECT category_id, SUM(amount)::bigint AS amount
     FROM spent_rows

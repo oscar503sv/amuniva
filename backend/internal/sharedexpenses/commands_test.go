@@ -27,6 +27,7 @@ func TestMapDatabaseLedgerErrors(t *testing.T) {
 	}{
 		{"AM102", ErrAmount},
 		{"AM105", ErrAccount},
+		{"AM135", ErrAccount},
 		{"AM109", ErrAmount},
 		{"AM111", ErrExpenseDate},
 		{"AM117", posting.ErrInsufficientCash},

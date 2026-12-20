@@ -891,6 +891,7 @@ export function LinkOccurrenceDialog({
   const candidates = [...allMovements.values()]
     .filter(
       (movement) =>
+        !movement.sharedExpense &&
         !movement.reversedBy &&
         movement.type !== "REVERSAL" &&
         !linked.has(movement.id),
@@ -909,7 +910,7 @@ export function LinkOccurrenceDialog({
         movement.effectiveDate,
         formatCivilDate(movement.effectiveDate, locale),
         amount,
-        accountNames.get(movement.accountId) ?? "",
+        accountNames.get(movement.accountId ?? "") ?? "",
         (() => {
           const detailCategoryId =
             movement.categoryId ?? movement.loanPayment?.categoryId;
@@ -1068,7 +1069,7 @@ export function LinkOccurrenceDialog({
                   movement.currency,
                 );
                 const accountName =
-                  accountNames.get(movement.accountId) ??
+                  accountNames.get(movement.accountId ?? "") ??
                   t.paymentsUnknownAccount;
                 const detailCategoryId =
                   movement.categoryId ?? movement.loanPayment?.categoryId;

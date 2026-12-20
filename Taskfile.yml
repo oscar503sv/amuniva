@@ -230,6 +230,13 @@ tasks:
     cmds:
       - bash infrastructure/scripts/db-explain.sh
 
+  db:explain-shared:
+    desc: "Compara los planes del historial compartido en postgres_test (argumento: migración 00047 anterior)"
+    requires:
+      vars: [DB_TEST_MIGRATE_URL]
+    cmds:
+      - bash infrastructure/scripts/db-explain-shared.sh {{.CLI_ARGS}}
+
   db:create:
     desc: "Crea una migración SQL goose secuencial (uso: task db:create -- nombre)"
     dir: backend

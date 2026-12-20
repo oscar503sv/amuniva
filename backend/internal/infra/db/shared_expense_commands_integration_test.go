@@ -25,14 +25,14 @@ func TestSharedExpenseCommandsPostAndReverseInEachPersonalSpace(t *testing.T) {
 	memberCategory := createMovementCategory(t, q, member.params.SpaceID, "EXPENSE", "Mi parte")
 
 	const register = `
-		SELECT amuniva.command_shared_expense($1, $2, NULL, 'REGISTER', $3, $4, false,
+		SELECT amuniva.command_shared_expense($1, $2, NULL, 'REGISTER', $3, $4,
 		    $2, 'Compra', CURRENT_DATE, 100, 'EQUAL', ARRAY[$2, $5]::uuid[],
 		    ARRAY[0, 0]::bigint[], ARRAY[50, 50]::bigint[])`
 	requireSQLState(t, runtime, register, "AM113", household, payerID, member.params.PrimaryAccountID, payerCategory, memberID)
 
 	expense := scalar[pgtype.UUID](t, runtime, register, household, payerID, payer.params.PrimaryAccountID, payerCategory, memberID)
 	const command = `
-		SELECT amuniva.command_shared_expense($1, $2, $3, $4, NULL, $5, NULL,
+		SELECT amuniva.command_shared_expense($1, $2, $3, $4, NULL, $5,
 		    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`
 	requireSQLState(t, runtime, command, "AM114", household, memberID, expense, "ACCEPT", payerCategory)
 	scalar[pgtype.UUID](t, runtime, command, household, memberID, expense, "ACCEPT", memberCategory)
@@ -89,11 +89,14 @@ func TestSharedExpenseCommandsPostAndReverseInEachPersonalSpace(t *testing.T) {
 	}
 }
 
-func TestSharedExpenseCommandsExternalPayerAndDispute(t *testing.T) {
+func TestSharedExpenseCommandsPayerWithoutOwnShareAndDispute(t *testing.T) {
 	runtime := connect(t, "DB_TEST_RUNTIME_URL")
 	owner := connect(t, "DB_TEST_MIGRATE_URL")
 	q := dbgen.New(runtime)
-	payer := createTestUser(t, q).ID
+	// The payer funds the expense from an own account even with no personal share.
+	funding := createMovementFixture(t, runtime)
+	payer := funding.params.ActorUserID
+	addTestMembership(t, q, funding.params.SpaceID, payer, "PERSONAL", "OWNER")
 	member := createTestUser(t, q).ID
 	other := createTestUser(t, q).ID
 	household := createTestHousehold(t, runtime, member)
@@ -102,11 +105,11 @@ func TestSharedExpenseCommandsExternalPayerAndDispute(t *testing.T) {
 	addTestMembership(t, q, household, other, "HOUSEHOLD", "MEMBER")
 
 	const register = `
-		SELECT amuniva.command_shared_expense($1, $2, NULL, 'REGISTER', NULL, NULL, NULL,
-		    $3, 'Compra externa', CURRENT_DATE, 1, 'EQUAL', ARRAY[$2, $4]::uuid[],
+		SELECT amuniva.command_shared_expense($1, $2, NULL, 'REGISTER', NULL, NULL,
+		    $3, 'Compra sin parte del pagador', CURRENT_DATE, 1, 'EQUAL', ARRAY[$2, $4]::uuid[],
 		    ARRAY[0, 0]::bigint[], ARRAY[1, 0]::bigint[])`
 	const command = `
-		SELECT amuniva.command_shared_expense($1, $2, $3, $4, NULL, NULL, $5,
+		SELECT amuniva.command_shared_expense($1, $2, $3, $4, $5, NULL,
 		    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`
 	checkStatus := func(id pgtype.UUID, want string) {
 		t.Helper()
@@ -118,12 +121,12 @@ func TestSharedExpenseCommandsExternalPayerAndDispute(t *testing.T) {
 
 	rejected := scalar[pgtype.UUID](t, runtime, register, household, member, payer, other)
 	requireSQLState(t, runtime, command, "AM133", household, member, rejected, "REJECT", nil)
-	requireSQLState(t, runtime, command, "AM133", household, member, rejected, "CONFIRM_PAYER", true)
+	requireSQLState(t, runtime, command, "AM133", household, member, rejected, "CONFIRM_PAYER", funding.card)
 	scalar[pgtype.UUID](t, runtime, command, household, payer, rejected, "REJECT_PAYER", nil)
 	checkStatus(rejected, "REJECTED")
 
 	expense := scalar[pgtype.UUID](t, runtime, register, household, member, payer, other)
-	scalar[pgtype.UUID](t, runtime, command, household, payer, expense, "CONFIRM_PAYER", true)
+	scalar[pgtype.UUID](t, runtime, command, household, payer, expense, "CONFIRM_PAYER", funding.card)
 	checkStatus(expense, "CONFIRMED")
 	if status := scalar[string](t, runtime, `
 		SELECT a.status FROM amuniva.shared_expenses AS e
@@ -141,9 +144,15 @@ func TestSharedExpenseCommandsExternalPayerAndDispute(t *testing.T) {
 	scalar[pgtype.UUID](t, runtime, command, household, member, pending, "VOID", nil)
 	checkStatus(pending, "VOIDED")
 
+	// Only the payer posted anything: neither the rejected nor the pending expense,
+	// nor the participants who never accepted, left private entries.
 	if count := scalar[int64](t, owner, `
-		SELECT count(*) FROM amuniva.shared_expense_postings WHERE household_id = $1`, household); count != 0 {
-		t.Fatalf("private postings for external and rejected commands = %d", count)
+		SELECT count(*) FROM amuniva.shared_expense_postings WHERE household_id = $1 AND actor_user_id <> $2`, household, payer); count != 0 {
+		t.Fatalf("participant postings for rejected and disputed commands = %d", count)
+	}
+	if count := scalar[int64](t, owner, `
+		SELECT count(*) FROM amuniva.shared_expense_postings WHERE household_id = $1 AND actor_user_id = $2`, household, payer); count != 1 {
+		t.Fatalf("payer postings = %d, want the one funded confirmation", count)
 	}
 }
 
@@ -151,7 +160,9 @@ func TestSharedExpenseInvalidTransitionMatrix(t *testing.T) {
 	runtime := connect(t, "DB_TEST_RUNTIME_URL")
 	owner := connect(t, "DB_TEST_MIGRATE_URL")
 	q := dbgen.New(runtime)
-	payer := createTestUser(t, q).ID
+	funding := createMovementFixture(t, runtime)
+	payer := funding.params.ActorUserID
+	addTestMembership(t, q, funding.params.SpaceID, payer, "PERSONAL", "OWNER")
 	registrar := createTestUser(t, q).ID
 	participant := createTestUser(t, q).ID
 	outsider := createTestUser(t, q).ID
@@ -167,10 +178,10 @@ func TestSharedExpenseInvalidTransitionMatrix(t *testing.T) {
 	category := createMovementCategory(t, q, space, "EXPENSE", "Compartido")
 
 	const register = `
-		SELECT amuniva.command_shared_expense($1, $2, NULL, 'REGISTER', NULL, NULL, NULL,
+		SELECT amuniva.command_shared_expense($1, $2, NULL, 'REGISTER', NULL, NULL,
 		  $3, 'Compra', DATE '2026-11-30', 100, 'EQUAL', ARRAY[$4]::uuid[], ARRAY[0]::bigint[], ARRAY[100]::bigint[])`
 	const execute = `
-		SELECT amuniva.command_shared_expense($1, $2, $3, $4, NULL, $5, $6,
+		SELECT amuniva.command_shared_expense($1, $2, $3, $4, $5, $6,
 		  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)`
 	const snapshot = `
 		SELECT jsonb_build_object(
@@ -188,6 +199,7 @@ func TestSharedExpenseInvalidTransitionMatrix(t *testing.T) {
 		code          string
 	}{
 		{"PENDING_PAYER", "CONFIRM_PAYER", registrar, "AM133"},
+		{"PENDING_PAYER", "CONFIRM_PAYER", payer, "AM135"},
 		{"PENDING_PAYER", "ACCEPT", participant, "AM133"},
 		{"PENDING_PAYER", "VOID", outsider, "AM130"},
 		{"REJECTED", "CONFIRM_PAYER", payer, "AM133"},
@@ -200,20 +212,20 @@ func TestSharedExpenseInvalidTransitionMatrix(t *testing.T) {
 	} {
 		t.Run(tc.state+"/"+tc.action+"/"+tc.code, func(t *testing.T) {
 			id := scalar[pgtype.UUID](t, runtime, register, home, registrar, payer, participant)
-			apply := func(actor pgtype.UUID, action string, categoryID any, external any) {
+			apply := func(actor pgtype.UUID, action string, account, categoryID any) {
 				t.Helper()
-				scalar[pgtype.UUID](t, runtime, execute, home, actor, id, action, categoryID, external)
+				scalar[pgtype.UUID](t, runtime, execute, home, actor, id, action, account, categoryID)
 			}
 			switch tc.state {
 			case "REJECTED":
 				apply(payer, "REJECT_PAYER", nil, nil)
 			case "CONFIRMED", "DISPUTED", "VOIDING", "VOIDED":
-				apply(payer, "CONFIRM_PAYER", nil, true)
+				apply(payer, "CONFIRM_PAYER", funding.card, nil)
 				switch tc.state {
 				case "DISPUTED":
 					apply(participant, "REJECT", nil, nil)
 				case "VOIDING", "VOIDED":
-					apply(participant, "ACCEPT", category, nil)
+					apply(participant, "ACCEPT", nil, category)
 					apply(payer, "VOID", nil, nil)
 					if tc.state == "VOIDED" {
 						apply(participant, "CONFIRM_VOID", nil, nil)

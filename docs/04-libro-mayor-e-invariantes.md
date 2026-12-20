@@ -199,7 +199,7 @@ Los filtros del historial operan sobre movimientos visibles: `accountId` coincid
 
 ### Política contable de gastos compartidos
 
-Los ADR-017 y ADR-049 proponen confirmación del pagador, aceptación individual y anulación coordinada por los titulares. Con pago externo solo se registra la financiación en el hogar. El libro personal de un participante registra su parte al aceptarla. La fachada de 00041 guarda la categoría y la referencia al asiento en un vínculo privado. La fachada 00044 proyecta asientos y reversiones con categorías para el titular del espacio personal. El consumo se obtiene de la partida EXPENSE y se representa por separado de la financiación del pagador. El trigger de reversión exige el estado de anulación del gasto y de la parte correspondiente.
+Los ADR-017 y ADR-049 proponen confirmación del pagador, aceptación individual y anulación coordinada por los titulares. Desde la migración 00048, el pagador confirma desde una cuenta o tarjeta propia activa. Se conserva el historial de gastos con financiación externa anterior a esa migración. El libro personal de un participante registra su parte al aceptarla. La fachada de 00041 guarda la categoría y la referencia al asiento en un vínculo privado. La fachada 00044 proyecta asientos y reversiones con categorías para el titular del espacio personal. La migración 00047 añade al presupuesto y al historial general la parte propia contabilizada en EXPENSE, aunque otros participantes tengan anulaciones pendientes. Cada contraasiento retira el consumo del presupuesto de ese titular en el período de la compra original. El consumo se obtiene de la partida EXPENSE y se representa por separado de la financiación del pagador. El trigger de reversión exige el estado de anulación del gasto y de la parte correspondiente.
 
 Ejemplo $120 financiados por Ana: Ana paga 120, se asignan Ana 72 y Luis 48. Posición: `paid - allocated`; Ana +48, Luis -48. No derivar deuda exigible automáticamente cuando `settlement_policy = NO_REIMBURSEMENT`. Evitar mostrar el `source_account_id` de Ana en la API del hogar.
 
@@ -228,7 +228,7 @@ El hogar guarda solo `shared_expenses`, asignaciones, pagos y liquidaciones. Su 
 
 ## Pendientes que requieren ADR
 
-- Moneda del hogar distinta de la moneda personal de un miembro: exigir igualdad o permitir solo pago externo (ADR-022; no aplica en MVP, todo USD).
+- Moneda del hogar distinta de la moneda personal de un miembro: exigir igualdad o definir contabilización multimoneda (ADR-022; no aplica en MVP, todo USD).
 - Semántica de gasto compartido pagado parcialmente sin vinculación bancaria.
 - Cambios de reglas tras reembolsos o salida de miembros.
 - Reembolsos parcialmente confirmados / disputados y resolución del historial.

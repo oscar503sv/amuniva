@@ -19,9 +19,8 @@ import (
 )
 
 type sharedExpenseFunding struct {
-	AccountID       pgtype.UUID `json:"accountId"`
-	CategoryID      pgtype.UUID `json:"categoryId"`
-	ExternalPayment *bool       `json:"externalPayment"`
+	AccountID  pgtype.UUID `json:"accountId"`
+	CategoryID pgtype.UUID `json:"categoryId"`
 }
 
 type registerSharedExpense struct {
@@ -62,6 +61,11 @@ func RegisterSharedExpenses(mux httpx.Router, service *sharedexpenses.Service, a
 			command, err := parse(w, r)
 			if err != nil {
 				writeSharedExpenseError(w, r, logger, err)
+				return
+			}
+
+			if command.Action == sharedexpenses.Register && command.PayerID == space.ActorUserID() && !command.AccountID.Valid {
+				invalidHouseholdField(w, "accountId")
 				return
 			}
 
@@ -113,7 +117,7 @@ func parseSharedExpenseRegistration(w http.ResponseWriter, r *http.Request) (sha
 	}
 	return sharedexpenses.Command{
 		Action: sharedexpenses.Register, PayerID: input.PayerID, AccountID: input.AccountID, CategoryID: input.CategoryID,
-		ExternalPayment: input.ExternalPayment, Description: input.Description, Date: input.ExpenseDate,
+		Description: input.Description, Date: input.ExpenseDate,
 		TotalMinor: total, Method: input.Method, Members: members,
 	}, nil
 }
@@ -130,12 +134,15 @@ func parseSharedExpenseResponse(w http.ResponseWriter, r *http.Request) (sharede
 
 	switch input.Action {
 	case sharedexpenses.ConfirmPayer:
+		if !input.AccountID.Valid {
+			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("accountId")
+		}
 	case sharedexpenses.Accept:
-		if !input.CategoryID.Valid || input.AccountID.Valid || input.ExternalPayment != nil {
+		if !input.CategoryID.Valid || input.AccountID.Valid {
 			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("categoryId")
 		}
 	case sharedexpenses.RejectPayer, sharedexpenses.Reject, sharedexpenses.Void, sharedexpenses.ConfirmVoid:
-		if input.CategoryID.Valid || input.AccountID.Valid || input.ExternalPayment != nil {
+		if input.CategoryID.Valid || input.AccountID.Valid {
 			return sharedexpenses.Command{}, sharedexpenses.ErrCommand
 		}
 	default:
@@ -143,7 +150,7 @@ func parseSharedExpenseResponse(w http.ResponseWriter, r *http.Request) (sharede
 	}
 	return sharedexpenses.Command{
 		Action: input.Action, ExpenseID: id, AccountID: input.AccountID,
-		CategoryID: input.CategoryID, ExternalPayment: input.ExternalPayment,
+		CategoryID: input.CategoryID,
 	}, nil
 }
 

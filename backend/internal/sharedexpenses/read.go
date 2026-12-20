@@ -14,15 +14,19 @@ import (
 const expensePageSize = 50
 
 type Expense struct {
-	ID          string       `json:"id"`
-	Description string       `json:"description"`
-	ExpenseDate string       `json:"expenseDate"`
-	TotalMinor  string       `json:"totalMinor"`
-	PayerID     string       `json:"payerId"`
-	PayerName   *string      `json:"payerName"`
-	SplitMethod string       `json:"splitMethod"`
-	Status      string       `json:"status"`
-	Allocations []Allocation `json:"allocations"`
+	ID          string  `json:"id"`
+	Description string  `json:"description"`
+	ExpenseDate string  `json:"expenseDate"`
+	TotalMinor  string  `json:"totalMinor"`
+	PayerID     string  `json:"payerId"`
+	PayerName   *string `json:"payerName"`
+	// RegisteredByID is the household member who registered the expense. It
+	// can differ from the payer while the expense awaits the payer.
+	RegisteredByID   string       `json:"registeredById"`
+	RegisteredByName *string      `json:"registeredByName"`
+	SplitMethod      string       `json:"splitMethod"`
+	Status           string       `json:"status"`
+	Allocations      []Allocation `json:"allocations"`
 }
 
 type Allocation struct {

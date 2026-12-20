@@ -405,12 +405,52 @@ FIN-016 debe comprobar la anulación sin liquidación, la reversión coordinada 
 
 - Cualquier integrante activo puede registrar un gasto USD para un solo pagador activo y uno o más participantes activos. El pagador puede quedar fuera del reparto. Si otra persona registra el gasto, el estado inicial es `PENDING_PAYER`. El pagador puede confirmar o rechazar y las partes solo se pueden responder después de la confirmación.
 - Con una cuenta propia activa de banco, efectivo, ahorro u otro activo financiero elegible, el pagador debita Gasto por su parte y Por cobrar (hogar) por lo adelantado y acredita la cuenta por el total. Se admite una tarjeta de crédito propia y activa siguiendo ADR-016 y ADR-023. El crédito aumenta el pasivo de la tarjeta por la compra y el pago posterior de la tarjeta conserva su tratamiento de transferencia entre activo y pasivo. Una parte propia de cero omite el débito de Gasto.
-- Con pago externo se reconoce el total pagado en el hogar sin contabilizar en el espacio del pagador. El resto de los participantes conserva su decisión individual y, si acepta, debita Gasto y acredita Por pagar (hogar) en su espacio. Esta asimetría permite registrar financiación fuera del libro personal. Una parte redondeada a cero queda respondida al confirmar el pagador y carece de asiento. Cada gasto personal contabilizado usa una categoría de gasto activa del titular.
+- Cada participante conserva su decisión individual y, si acepta, debita Gasto y acredita Por pagar (hogar) en su espacio. Una parte redondeada a cero queda respondida al confirmar el pagador y carece de asiento. Cada gasto personal contabilizado usa una categoría de gasto activa del titular.
 - El método y los parámetros forman parte de la instantánea del gasto. `EQUAL` divide entre los participantes seleccionados, `PERCENT` exige puntos básicos no negativos que sumen 10 000 y `AMOUNTS` exige importes positivos que sumen el total. Se calcula el piso en unidades menores y se entrega un centavo a cada integrante en orden de prioridad hasta agotar el sobrante. En `PERCENT`, los pesos de 0 % quedan fuera del sobrante. El pagador tiene prioridad si es elegible, seguido por `joined_at` y UUID del integrante. Se conservan las asignaciones históricas. Los importes JSON son strings.
 - Un ADMIN puede editar la regla de prellenado. Por defecto es `EQUAL`; `PERCENT` guarda pesos por integrante. La creación valida de nuevo la selección y los pesos efectivos. Un cambio de regla carece de efecto retroactivo. EP-08 usa exclusivamente `REIMBURSE`. La política `NO_REIMBURSEMENT` corresponde a EP-09.
 - Pagado, asignado y neto (`pagado - asignado`) son magnitudes distintas. La API de hogar usa una proyección explícita de hechos compartidos y nombres visibles. Cuenta de origen, categoría, identificadores contables y saldos quedan en el espacio personal. La bandeja personal filtra confirmaciones y aceptaciones por actor y membresía activa.
 - Los comandos serializan hogar, gasto, asignación y cuentas personales. El libro mayor bloquea los saldos en orden ascendente de cuenta. El retiro revoca acceso de inmediato y bloquea las partes y confirmaciones pendientes del integrante mientras permanezca inactivo. El titular de una operación de corrección conserva las mismas exigencias de membresía. EP-09 debe definir, antes de cerrarse, un cierre administrativo auditado por ADMIN para gastos `PENDING_PAYER` o `VOIDING` bloqueados por un retiro. El diseño debe preservar la autorización del titular para cualquier reversión en su libro personal.
 - La idempotencia vincula clave, actor, hogar, operación, recurso y entrada canónica. Los eventos internos y auditoría conservan identificadores y tipo de operación. Se confirman junto con el comando y los asientos que corresponda.
+
+**Enmienda del 2026-12-20, decisión del usuario.** El pagador financia desde una cuenta o tarjeta propia activa. El registro propio y la confirmación exigen `accountId`. La migración 00048 conserva los gastos históricos con financiación externa.
+
+## ADR-050 — Consumo compartido en presupuesto e historial personal
+
+**Estado:** Propuesto.
+
+La migración 00047 incorpora dos funciones de lectura sobre los vínculos contables privados de EP-08. Ambas comprueban al titular activo del espacio personal y usan el débito a la cuenta `EXPENSE` del asiento original como importe de consumo. El presupuesto agrega por categoría y fecha efectiva del titular y excluye el original cuando existe su contraasiento. Las obligaciones Por pagar, los anticipos Por cobrar y la financiación quedan fuera del consumo.
+
+El historial general incorpora una proyección identificada por el mismo UUID de movimiento que la actividad de EP-08. La referencia `sharedExpense` identifica el gasto y su hogar. El movimiento conserva su cuenta propia de fondeo cuando existe, su categoría y los vínculos entre original y reversión. La lectura mantiene el orden de cada origen e intercala por fecha, con los movimientos ordinarios primero en un mismo día. Un cursor solo se resuelve en el espacio del titular. La actividad específica (`shared-expense-activity`) se mantiene: conserva el importe financiado además del consumo y comparte el UUID con el historial, por lo que no se duplica ninguna fila persistida.
+
+El diseño preserva los asientos y sus referencias, evita duplicar filas de `financial_transactions` y permite retirar la proyección sin eliminar historia.
+
+**Enmienda del 2026-12-20, decisión del usuario.** Los gastos nuevos usan una cuenta o tarjeta propia activa. La parte positiva del pagador se contabiliza al confirmar y entra en su presupuesto e historial. Los gastos históricos con financiación externa conservan la proyección de las partes que sí fueron contabilizadas.
+
+**Rendimiento.** El detalle resuelve el asiento original por UUID. El historial materializa los vínculos filtrados por titular en `shared_expense_postings` y busca cada asiento por su clave o por la referencia de reversión. Ordena y limita cada rama antes de enriquecer la página. El presupuesto también parte de los vínculos del titular y comprueba fecha y reversión por asiento. El trabajo crece con los vínculos de ese titular.
+
+En PostgreSQL 19.0, la base sintética partió de 90 000 asientos ordinarios y llegó a 94 814 tras añadir los casos compartidos. La tabla compara medianas de tres ejecuciones calientes de `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`. La página tiene un límite de 50 y el presupuesto mide noviembre de 2026.
+
+| Datos del espacio | Historial antes → después | Presupuesto antes → después |
+|---|---:|---:|
+| Denso, 34 830 asientos y 4 000 vínculos compartidos | 8,906 → 9,219 ms | 9,884 → 17,048 ms |
+| Disperso, 30 044 asientos y 12 vínculos compartidos | 0,437 → 0,264 ms | 0,090 → 0,086 ms |
+
+En el caso disperso, el plan anterior de esta corrida recorrió las reversiones de otros espacios y descartó 800 filas. El nuevo plan usó `shared_expense_postings_personal_idx` para obtener 12 vínculos y efectuó búsquedas puntuales de originales y reversiones. El presupuesto denso es más lento en esta muestra porque recorre los vínculos y comprueba sus reversiones individualmente.
+
+Para reproducirlo, extraer la versión anterior en un archivo y copiarlo al proyecto de pruebas aislado. Ejecutar lo siguiente con `postgres_test` recién migrado y vacío.
+
+```bash
+git show 9fabb12:backend/db/migrations/00047_shared_expense_consumption_projection.sql > /tmp/baseline-47.sql
+SYNTH_USERS=1000 SYNTH_LIGHT_PER_SPACE=30 SYNTH_HEAVY_1=30000 SYNTH_HEAVY_2=30000 \
+  SYNTH_IDEMPOTENCY=0 SYNTH_OUTBOX_PROCESSED=0 SYNTH_OUTBOX_PENDING=0 SYNTH_OUTBOX_LEASED=0 task db:synthetic
+task db:explain-shared -- /tmp/baseline-47.sql
+```
+
+La última tarea compara los cuerpos SQL bajo un plan personalizado, revierte los datos compartidos de medición y falla si el plan nuevo vuelve a un recorrido global de `journal_entries`.
+
+**Reversión (Down).** El Down de 00047 elimina solo las dos funciones, sin tocar asientos, vínculos ni datos. Antes de ejecutarlo hay que retirar la versión del backend que invoca esas funciones, porque su presupuesto, su historial y el detalle de movimientos fallarían sin ellas. Con el backend anterior desplegado, el Down es seguro en cualquier momento.
+
+**Despliegue de 00048.** La revisión y las migraciones 00041–00046 solo se han ejecutado en bases locales. Aplicar la migración y desplegar el backend juntos, con el tráfico pausado. La migración retira la firma de 15 argumentos y el backend nuevo usa la de 14. Los reintentos que lleguen a la reserva con una clave anterior al cambio devuelven `409 IDEMPOTENCY_KEY_REUSED` porque cambió la huella al retirar `ExternalPayment`. Una confirmación histórica sin cuenta devuelve `400 VALIDATION_FAILED` en `accountId` antes de consultar la reserva.
 
 ## Registro ADR
 
@@ -465,6 +505,7 @@ FIN-016 debe comprobar la anulación sin liquidación, la reversión coordinada 
 | 047 | Metas financieras con progreso declarado, aportes, retiros y anulaciones (AMU-042/043) | Aprobado 2026-12-19 |
 | 048 | Un hogar activo por usuario y al menos un ADMIN activo por hogar (AMU-051/054/056) | Propuesto 2026-12-19 |
 | 049 | Registro compartido y aceptación individual (EP-08) | Propuesto |
+| 050 | Consumo compartido en presupuesto e historial personal | Propuesto |
 
 ## Herramientas Go (fijadas en DB-01)
 

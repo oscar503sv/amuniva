@@ -14,10 +14,10 @@ import (
 const commandSharedExpense = `-- name: CommandSharedExpense :one
 SELECT amuniva.command_shared_expense(
     $1::uuid, $2::uuid, $3::uuid,
-    $4::text, $5::uuid, $6::uuid, $7::boolean,
-    $8::uuid, $9::text, $10::date,
-    $11::bigint, $12::text, $13::uuid[],
-    $14::bigint[], $15::bigint[]
+    $4::text, $5::uuid, $6::uuid,
+    $7::uuid, $8::text, $9::date,
+    $10::bigint, $11::text, $12::uuid[],
+    $13::bigint[], $14::bigint[]
 )::uuid
 `
 
@@ -28,7 +28,6 @@ type CommandSharedExpenseParams struct {
 	Action          string
 	AccountID       pgtype.UUID
 	CategoryID      pgtype.UUID
-	ExternalPayment pgtype.Bool
 	PayerID         pgtype.UUID
 	Description     pgtype.Text
 	ExpenseDate     pgtype.Date
@@ -47,7 +46,6 @@ func (q *Queries) CommandSharedExpense(ctx context.Context, arg CommandSharedExp
 		arg.Action,
 		arg.AccountID,
 		arg.CategoryID,
-		arg.ExternalPayment,
 		arg.PayerID,
 		arg.Description,
 		arg.ExpenseDate,
@@ -265,6 +263,8 @@ SELECT coalesce((
         'totalMinor', expense.total_minor::text,
         'payerId', expense.payer_user_id,
         'payerName', payer.display_name,
+        'registeredById', expense.registered_by_user_id,
+        'registeredByName', registrar.display_name,
         'splitMethod', expense.split_method,
         'status', expense.status,
         'allocations', (
@@ -292,6 +292,7 @@ SELECT coalesce((
         LIMIT 51
     ) AS expense
     JOIN amuniva.users AS payer ON payer.id = expense.payer_user_id
+    JOIN amuniva.users AS registrar ON registrar.id = expense.registered_by_user_id
 ), '[]'::jsonb)::jsonb AS expenses
 FROM amuniva.space_memberships AS actor
 WHERE actor.space_id = $3::uuid AND actor.user_id = $4::uuid
@@ -327,14 +328,14 @@ WITH membership AS (
     JOIN membership ON membership.space_id = e.space_id
     WHERE e.public_id = $1::uuid
 ), tasks AS (
-    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor,
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
     FROM membership
     JOIN amuniva.shared_expenses AS e ON e.space_id = membership.space_id
     LEFT JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id AND a.user_id = $2::uuid
     WHERE e.payer_user_id = $2::uuid AND e.status = 'PENDING_PAYER'
     UNION ALL
-    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor,
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor,
            CASE a.status WHEN 'PENDING' THEN 'ALLOCATION_RESPONSE' ELSE 'ALLOCATION_VOID_CONFIRMATION' END AS action
     FROM amuniva.shared_expense_allocations AS a
@@ -343,7 +344,7 @@ WITH membership AS (
     WHERE a.user_id = $2::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
       AND ((a.status = 'PENDING' AND e.status = 'CONFIRMED') OR (a.status = 'VOID_PENDING' AND e.status = 'VOIDING'))
 ), pending AS (
-    SELECT tasks.id, tasks.public_id, tasks.space_id, tasks.description, tasks.expense_date, tasks.total_minor, tasks.allocation_minor, tasks.action FROM tasks
+    SELECT tasks.id, tasks.public_id, tasks.space_id, tasks.description, tasks.expense_date, tasks.total_minor, tasks.payer_user_id, tasks.allocation_minor, tasks.action FROM tasks
     WHERE ($1::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
           SELECT expense_date, id FROM cursor_expense
       ))
@@ -351,15 +352,18 @@ WITH membership AS (
     LIMIT 51
 )
 SELECT coalesce(jsonb_agg(jsonb_build_object(
-    'expenseId', public_id,
-    'householdId', space_id,
-    'description', description,
-    'expenseDate', to_char(expense_date, 'YYYY-MM-DD'),
-    'totalMinor', total_minor::text,
-    'allocationMinor', allocation_minor::text,
-    'action', action
-) ORDER BY expense_date DESC, id DESC), '[]'::jsonb)::jsonb AS items
+    'expenseId', pending.public_id,
+    'householdId', pending.space_id,
+    'description', pending.description,
+    'expenseDate', to_char(pending.expense_date, 'YYYY-MM-DD'),
+    'totalMinor', pending.total_minor::text,
+    'payerId', pending.payer_user_id,
+    'payerName', payer.display_name,
+    'allocationMinor', pending.allocation_minor::text,
+    'action', pending.action
+) ORDER BY pending.expense_date DESC, pending.id DESC), '[]'::jsonb)::jsonb AS items
 FROM pending
+JOIN amuniva.users AS payer ON payer.id = pending.payer_user_id
 HAVING $1::uuid IS NULL OR EXISTS (SELECT 1 FROM cursor_expense)
 `
 

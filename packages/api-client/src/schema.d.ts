@@ -498,7 +498,7 @@ export interface paths {
         get: operations["getHouseholdDefaultSplit"];
         /**
          * Cambiar la regla de reparto del hogar
-         * @description Requiere ser ADMIN activo. Cambia el prellenado de gastos futuros.
+         * @description Requiere ser ADMIN activo. Cambia el prellenado de gastos futuros. Los pesos inválidos (suma distinta de 10 000, un valor fuera de 0 a 10 000, repetidos, más de seis o con EQUAL) y los integrantes retirados o ajenos al hogar devuelven 400 VALIDATION_FAILED en `body`; no hay 409 ni 422 para esta ruta.
          */
         put: operations["putHouseholdDefaultSplit"];
         post?: never;
@@ -549,7 +549,7 @@ export interface paths {
         put?: never;
         /**
          * Responder a un gasto compartido
-         * @description El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED.
+         * @description El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED. Una acción que el estado actual del gasto o de la parte no admite devuelve 409 SHARED_EXPENSE_STATE_CONFLICT. Un gasto o una parte ajenos devuelven 404 NOT_FOUND.
          */
         post: operations["commandSharedExpense"];
         delete?: never;
@@ -2301,6 +2301,10 @@ export interface components {
                 /** Format: date */
                 expenseDate: string;
                 totalMinor: string;
+                payerId: components["schemas"]["Uuid"];
+                /** @description Nombre visible del pagador en el hogar. No incluye cuentas ni otros datos personales. */
+                payerName: string | null;
+                /** @description Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte. */
                 allocationMinor: string | null;
                 /** @enum {string} */
                 action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION";
@@ -2329,6 +2333,9 @@ export interface components {
             totalMinor: string;
             payerId: components["schemas"]["Uuid"];
             payerName: string | null;
+            /** @description Integrante del hogar que registró el gasto. Puede diferir del pagador mientras el gasto está en PENDING_PAYER, y entonces también puede anularlo. */
+            registeredById: components["schemas"]["Uuid"];
+            registeredByName: string | null;
             /** @enum {string} */
             splitMethod: "EQUAL" | "PERCENT" | "AMOUNTS";
             /** @enum {string} */
@@ -2352,9 +2359,9 @@ export interface components {
         };
         SharedExpenseRegistration: {
             payerId: components["schemas"]["Uuid"];
+            /** @description Obligatorio si el actor registra como pagador. Se omite si registra para otro integrante. */
             accountId?: components["schemas"]["Uuid"];
             categoryId?: components["schemas"]["Uuid"];
-            externalPayment?: boolean;
             description: string;
             /**
              * Format: date
@@ -2378,7 +2385,6 @@ export interface components {
             action: "CONFIRM_PAYER" | "REJECT_PAYER" | "ACCEPT" | "REJECT" | "VOID" | "CONFIRM_VOID";
             accountId?: components["schemas"]["Uuid"];
             categoryId?: components["schemas"]["Uuid"];
-            externalPayment?: boolean;
         };
         HouseholdNameRequest: {
             /** @description Nombre de 1 a 80 caracteres después de recortar espacios. Se rechazan caracteres de control. */
@@ -2779,7 +2785,13 @@ export interface components {
             id: components["schemas"]["Uuid"];
             /** @enum {string} */
             type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "ADJUSTMENT" | "LOAN_PAYMENT" | "LOAN_DISBURSEMENT" | "RECEIVABLE_COLLECTION" | "REVERSAL";
-            accountId: components["schemas"]["Uuid"];
+            /** @description Cuenta propia de fondeo, si existe. Una parte aceptada del gasto compartido puede tener una contrapartida interna. */
+            accountId: components["schemas"]["Uuid"] | null;
+            /** @description Identificadores para consultar GET /api/v1/spaces/{householdId}/shared-expenses/{expenseId}. El importe de este movimiento es la parte de consumo propia. */
+            sharedExpense?: {
+                expenseId: components["schemas"]["Uuid"];
+                householdId: components["schemas"]["Uuid"];
+            };
             counterAccountId: components["schemas"]["Uuid"] | null;
             categoryId: components["schemas"]["Uuid"] | null;
             amount: components["schemas"]["Money"];
@@ -2908,12 +2920,12 @@ export interface components {
          *     `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
          *     `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
          *     `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`; 413 `PAYLOAD_TOO_LARGE`; 422
          *     `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -2992,7 +3004,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE` o `BUDGET_PERIOD_EXISTS` según la operación. */
+        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED` según la operación. */
         Conflict: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
