@@ -67,10 +67,20 @@ export function SharedExpenseInboxPage({
   }, [settled, query.dataUpdatedAt]);
 
   const canShowDialog =
-    dialog &&
-    household.isSuccess &&
-    household.data?.id === dialog.item.householdId;
+    dialog && household.data?.id === dialog.item.householdId;
   if (dialog && household.isSuccess && !canShowDialog) setDialog(undefined);
+
+  const lastDialogHousehold = useRef<string>(undefined);
+  useEffect(() => {
+    if (dialog) {
+      lastDialogHousehold.current = dialog.item.householdId;
+      return;
+    }
+    const previous = lastDialogHousehold.current;
+    lastDialogHousehold.current = undefined;
+    if (previous && household.isSuccess && household.data?.id !== previous)
+      page.current?.querySelector<HTMLElement>("h1")?.focus();
+  }, [dialog, household.data?.id, household.isSuccess]);
 
   return (
     <div className="shared-page" ref={page}>

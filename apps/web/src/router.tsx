@@ -593,6 +593,7 @@ function ProfilePage() {
   const queryClient = useQueryClient();
   const profile = useCurrentProfile();
   const editingProfile = useIsMutating({ mutationKey: profileEditKey }) > 0;
+  const [membershipLost, setMembershipLost] = useState(false);
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const attachAccountMenu = useCallback((menu: HTMLDetailsElement | null) => {
     accountMenu.current = menu;
@@ -618,6 +619,7 @@ function ProfilePage() {
       (spaceId) => {
         void (async () => {
           await revokeHousehold(queryClient, spaceId);
+          setMembershipLost(true);
           const path = router.state.location.pathname;
           if (path === "/app/household" || path.startsWith("/app/household/")) {
             await navigate({ to: "/app", replace: true });
@@ -795,6 +797,11 @@ function ProfilePage() {
                 )}
             </div>
             <RetryWait wait={localeWait.wait} />
+            {membershipLost && (
+              <p role="status" className="page-description">
+                {t.settlementMembershipLost}
+              </p>
+            )}
             <Outlet />
           </div>
         </AppNavigation>

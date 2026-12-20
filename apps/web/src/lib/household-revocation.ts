@@ -1,3 +1,4 @@
+import { sessionIdentityQuery } from "./profile";
 import { apiClient } from "@amuniva/api-client";
 import { errorStatus } from "./errors";
 import { householdMembersKey } from "./queries/household-members";
@@ -77,13 +78,62 @@ function householdKeys(spaceId: string) {
   ];
 }
 
+const verificationCooldown = 1250;
+
+// Coalesce signals during the cooldown and while verification is in flight.
+// A trailing verification still observes changes that happened during the burst.
+function throttleVerification(verify: () => Promise<unknown>) {
+  let lastStarted = -Infinity;
+  let pending = false;
+  let running = false;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function flush() {
+    if (stopped || !pending || running || timer !== undefined) return;
+    const delay = lastStarted + verificationCooldown - Date.now();
+    if (delay > 0) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        flush();
+      }, delay);
+      return;
+    }
+    pending = false;
+    running = true;
+    lastStarted = Date.now();
+    void verify()
+      .catch(() => undefined)
+      .finally(() => {
+        running = false;
+        flush();
+      });
+  }
+  return {
+    request() {
+      pending = true;
+      flush();
+    },
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+    },
+  };
+}
+
 export function watchHouseholdAccess(
   client: QueryClient,
   onHouseholdLost: (spaceId: string) => void,
   onSessionLost: () => void,
 ) {
   let active = true;
-  let verifyingSession = false;
+  let userId = client.getQueryData(sessionIdentityQuery.queryKey)?.userId;
+  const baseline = client
+    .fetchQuery(sessionIdentityQuery)
+    .then((session) => {
+      userId ??= session.userId;
+    })
+    .catch(() => undefined);
   const knownHouseholds = () =>
     new Set(
       client
@@ -97,8 +147,23 @@ export function watchHouseholdAccess(
     householdKeys(id).some(
       ([key, spaceId]) => queryKey[0] === key && queryKey[1] === spaceId,
     );
-  const revalidateSpaces = () =>
-    client.invalidateQueries({ queryKey: spacesKey });
+  const revalidateSpaces = throttleVerification(() =>
+    client.invalidateQueries({ queryKey: spacesKey }, { cancelRefetch: false }),
+  );
+  const revalidateSession = throttleVerification(async () => {
+    await baseline;
+    if (!active) return;
+    const { response, data } = await apiClient.GET("/api/v1/auth/session");
+    if (!active) return;
+    if (response.status === 401 || (userId && data && userId !== data.userId)) {
+      onSessionLost();
+      return;
+    }
+    if (!userId && data) {
+      userId = data.userId;
+      client.setQueryData(sessionIdentityQuery.queryKey, data);
+    }
+  });
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     const { queryKey } = event.query;
     // A mounted observer can recreate a removed query before React commits
@@ -131,27 +196,19 @@ export function watchHouseholdAccess(
     const status = errorStatus(event.action.error);
     if (status !== 403 && status !== 404) return;
     if ([...known].some((id) => matchesHousehold(queryKey, id)))
-      void revalidateSpaces();
+      revalidateSpaces.request();
   });
   const unlisten = listenForRevocation(({ spaceId }) => {
     if (spaceId !== null) {
-      if (known.has(spaceId)) void revalidateSpaces();
+      if (known.has(spaceId)) revalidateSpaces.request();
       return;
     }
-    if (verifyingSession) return;
-    verifyingSession = true;
-    void apiClient
-      .GET("/api/v1/auth/session")
-      .then(({ response }) => {
-        if (active && response.status === 401) onSessionLost();
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        verifyingSession = false;
-      });
+    revalidateSession.request();
   });
   return () => {
     active = false;
+    revalidateSpaces.stop();
+    revalidateSession.stop();
     unsubscribe();
     unlisten();
   };

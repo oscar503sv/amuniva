@@ -482,7 +482,11 @@ it("does not request history for an account denied by the server", async () => {
   expect(
     get.mock.calls
       .map(([path]) => path)
-      .filter((path) => path !== "/api/v1/spaces/{spaceId}/reminders"),
+      .filter(
+        (path) =>
+          path !== "/api/v1/spaces/{spaceId}/reminders" &&
+          path !== "/api/v1/auth/session",
+      ),
   ).toEqual([
     "/api/v1/spaces",
     "/api/v1/spaces/{spaceId}/accounts/{accountId}",

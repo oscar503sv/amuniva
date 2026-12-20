@@ -122,6 +122,11 @@ function show(
       const override = options.read?.(call);
       if (override) return override;
       switch (call.path) {
+        case "/api/v1/auth/session":
+          return Response.json({
+            userId: spaceId,
+            expiresAt: "2028-04-01T00:00:00Z",
+          });
         case "/api/v1/me/profile":
           return Response.json({
             email: "test@example.test",

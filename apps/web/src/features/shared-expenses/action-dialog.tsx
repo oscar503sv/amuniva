@@ -64,7 +64,7 @@ export function ExpenseActionDialog({
   const client = useQueryClient();
   const retry = useRetryWait();
   const household = useHouseholdSpace();
-  const authorized = household.isSuccess && household.data?.id === spaceId;
+  const authorized = household.data?.id === spaceId;
   const expense = useSharedExpense(authorized ? spaceId : undefined, expenseId);
   const members = useHouseholdMembers(authorized ? spaceId : undefined);
   const personal = usePersonalSpace();

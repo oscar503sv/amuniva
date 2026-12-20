@@ -124,7 +124,7 @@ export function HouseholdPage({
           }
         />
       )}
-      {space && !household.isError && (
+      {space && (
         <Card>
           <div className="household-row">
             <h2>{space.name}</h2>
@@ -221,7 +221,7 @@ export function HouseholdPage({
         />
       )}
       {admin && space && <AdminInvitations spaceId={space.id} />}
-      {space && !household.isError && (
+      {space && (
         <div className="shared-actions">
           <Button variant="secondary" onClick={() => setLeaving(true)}>
             {t.settlementLeave}

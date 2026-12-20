@@ -1,3 +1,4 @@
+import { sessionIdentityQuery } from "../../lib/profile";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQuery } from "@tanstack/react-query";
@@ -25,13 +26,9 @@ export function usePersonalBalances() {
 
 export function useSettlementIdentity(enabled = true) {
   return useQuery({
-    queryKey: ["session", "settlement-identity"],
+    ...sessionIdentityQuery,
     enabled,
-    queryFn: async ({ signal }) =>
-      unwrap(await apiClient.GET("/api/v1/auth/session", { signal })),
     select: (session) => session.userId,
-    staleTime: Infinity,
-    retry: false,
   });
 }
 

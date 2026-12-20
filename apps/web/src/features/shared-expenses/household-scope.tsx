@@ -31,7 +31,7 @@ export function HouseholdScope({
   const space = household.data;
   const members = useHouseholdMembers(space?.id);
 
-  if (household.isPending || household.isError)
+  if (!space && !household.isSuccess)
     return (
       <>
         {fallback}
@@ -53,7 +53,7 @@ export function HouseholdScope({
         />
       </>
     );
-  if (!members.isSuccess)
+  if (!members.data)
     return (
       <>
         {fallback}

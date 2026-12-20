@@ -465,6 +465,9 @@ describe("household membership refresh", () => {
     });
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/app"));
+    expect(
+      await screen.findByText("You no longer belong to this household."),
+    ).toHaveAttribute("role", "status");
     expect(items.queryByRole("link", { name: "Invite members" })).toBeNull();
     expect(
       items.queryByRole("link", { name: "Household overview" }),

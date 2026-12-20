@@ -99,6 +99,7 @@ type Options = {
   former?: boolean;
   isDeparted?: () => boolean;
   isSignedOut?: () => boolean;
+  spacesFailure?: () => number | undefined;
   departedCounterparty?: boolean;
   secondAdmin?: boolean;
   balances?: ApiSchemas["HouseholdPairBalance"][];
@@ -176,7 +177,9 @@ function show(options: Options) {
             remindersEnabled: true,
             emailVerified: true,
           });
-        case "/api/v1/spaces":
+        case "/api/v1/spaces": {
+          const status = options.spacesFailure?.();
+          if (status) return failure(status, "NOT_READY");
           return Response.json([
             {
               id: personalId,
@@ -197,6 +200,7 @@ function show(options: Options) {
                 ]
               : []),
           ]);
+        }
         case `/api/v1/spaces/${personalId}/reminders`:
           return Response.json({ reminders: [], count: 0, nextCursor: null });
         case `/api/v1/spaces/${personalId}/accounts`:
@@ -2588,9 +2592,89 @@ describe("household settlement", () => {
           ).toBeUndefined(),
         );
         expect(sessionStorage.getItem(slot)).toBeNull();
+        expect(
+          await screen.findByText("You no longer belong to this household."),
+        ).toHaveAttribute("role", "status");
+        expect(
+          screen.getByRole("heading", { name: "Personal inbox" }),
+        ).toHaveFocus();
       } finally {
         sessionStorage.removeItem(slot);
       }
+    },
+  );
+
+  it.each(["/app/inbox", `/app/household/expenses/${expenseId}`])(
+    "keeps the funded expense dialog and inputs during a temporary spaces error at %s",
+    async (path) => {
+      let outage = false;
+      let client: QueryClient | undefined;
+      show({
+        path,
+        onClient: (value) => {
+          client = value;
+        },
+        spacesFailure: () => (outage ? 503 : undefined),
+        inbox: [sharedTask({ action: "PAYER_RESPONSE", payerId: alex })],
+        expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Confirm payment" }),
+      );
+      const form = within(
+        await screen.findByRole("dialog", { name: "Confirm you paid" }),
+      );
+      await form.findByRole("option", { name: "Checking" });
+      fireEvent.change(
+        form.getByRole("combobox", { name: "Account or card" }),
+        { target: { value: accountId } },
+      );
+      fireEvent.change(
+        await form.findByRole("combobox", { name: "Your category" }),
+        { target: { value: groceries } },
+      );
+      outage = true;
+      fireEvent.focus(window);
+      await waitFor(() =>
+        expect(client?.getQueryState(["spaces"])?.status).toBe("error"),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Confirm you paid" }),
+      ).toBeVisible();
+      expect(
+        form.getByRole("combobox", { name: "Account or card" }),
+      ).toHaveValue(accountId);
+      expect(form.getByRole("combobox", { name: "Your category" })).toHaveValue(
+        groceries,
+      );
+    },
+  );
+
+  it.each([403, 404])(
+    "rechecks spaces when a household payment command returns %s",
+    async (status) => {
+      show({
+        path: "/app/household/balances",
+        payments: [payment],
+        respond: () =>
+          failure(status, status === 403 ? "FORBIDDEN" : "NOT_FOUND"),
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Cancel payment" }),
+      );
+      const form = within(
+        await screen.findByRole("dialog", { name: "Cancel payment" }),
+      );
+      const count = reads.filter((read) => read === "/api/v1/spaces").length;
+      fireEvent.click(form.getByRole("button", { name: "Cancel payment" }));
+      await waitFor(() =>
+        expect(
+          reads.filter((read) => read === "/api/v1/spaces").length,
+        ).toBeGreaterThan(count),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Cancel payment" }),
+      ).toBeVisible();
     },
   );
 

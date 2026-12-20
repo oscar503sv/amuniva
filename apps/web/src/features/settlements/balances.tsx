@@ -408,7 +408,9 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
   const members = useHouseholdMembers(needsMembers ? currentId : undefined);
   const hasRows = positions.length > 0 || payments.length > 0;
   const identity = useSettlementIdentity(hasRows);
-  const ready = household.isSuccess && (!needsMembers || members.isSuccess);
+  const ready =
+    (household.isSuccess || Boolean(household.data)) &&
+    (!needsMembers || members.data !== undefined);
   const selfId = identity.data;
   const memberIds = new Set(members.data?.map(({ id }) => id));
   const isFormer = (householdId: string, id: string) =>
@@ -455,7 +457,7 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
           {hasRows && <QueryState query={identity} />}
         </div>
       )}
-      {balances.isSuccess && ready && selfId && (
+      {balances.data && ready && selfId && (
         <PairList
           pairs={[...pairs.values()]}
           selfId={selfId}

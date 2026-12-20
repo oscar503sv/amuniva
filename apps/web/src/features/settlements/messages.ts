@@ -1,5 +1,6 @@
 export const settlementMessages = {
   es: {
+    settlementMembershipLost: "Ya no perteneces a este hogar.",
     reimbursementActionUnavailable:
       "Esta acción ya no está disponible. Revisa el estado del pago o del saldo.",
     balanceActiveMembers: "Saldos con integrantes actuales",
@@ -85,6 +86,7 @@ export const settlementMessages = {
     reimbursementInboxEmpty: "No tienes pagos por confirmar.",
   },
   en: {
+    settlementMembershipLost: "You no longer belong to this household.",
     reimbursementActionUnavailable:
       "This action is no longer available. Review the payment or balance status.",
     balanceActiveMembers: "Balances with current members",
