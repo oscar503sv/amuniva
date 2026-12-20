@@ -139,6 +139,8 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 
 EP-09 resolverá la política `NO_REIMBURSEMENT`. EP-08 registra exclusivamente `REIMBURSE`. La proyección de presupuesto e historial incluye el consumo contabilizado de EP-08. Desde 00048, toda financiación nueva usa una cuenta o tarjeta propia activa. El tratamiento de datos anteriores con pago externo se conserva por compatibilidad histórica. Al diseñar la liquidación, EP-09 debe conservar la separación entre consumo y pagos de reembolso.
 
+**Despliegue de 00048.** La revisión y las migraciones 00041–00046 solo se han ejecutado en bases locales. Aplicar la migración y desplegar el backend juntos, con el tráfico pausado. La migración retira la firma de 15 argumentos y el backend nuevo usa la de 14. Los reintentos que lleguen a la reserva con una clave anterior al cambio devuelven `409 IDEMPOTENCY_KEY_REUSED` porque cambió la huella al retirar `ExternalPayment`. Una confirmación histórica sin cuenta devuelve `400 VALIDATION_FAILED` en `accountId` antes de consultar la reserva.
+
 ### Confirmaciones de anulación pendientes tras un retiro
 
 Una parte pendiente queda bloqueada mientras su integrante esté inactivo. El retiro del pagador puede dejar un gasto en `PENDING_PAYER`. El retiro de quien debe confirmar una anulación puede dejarlo en `VOIDING`. Antes de cerrar EP-09 debe definirse el cierre administrativo auditado por ADMIN para ambos estados. Cualquier reversión en un libro personal requiere autorización de su titular y conserva la trazabilidad de los asientos.

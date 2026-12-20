@@ -5,10 +5,9 @@ SET LOCAL lock_timeout = '5s';
 -- consumption amount is the debit to the EXPENSE leg of the personal entry. The
 -- receivable and payment legs stay in the ledger and never reach these reads.
 --
--- Both reads drive from journal_entries_space_id_effective_date_idx (budget and
--- history) or journal_entries_public_id_key (detail) and probe the unique
--- journal_entry_id / reversal_of_id keys, so their cost follows the page or the
--- month and not the whole shared-expense history of the owner.
+-- Start from indexed links for the personal space and actor. Each journal
+-- lookup is correlated to one link, so small pages cannot walk the global
+-- journal index looking for a match. Only the resulting page is enriched.
 
 -- +goose StatementBegin
 CREATE FUNCTION amuniva.get_shared_expense_budget_consumption(p_space uuid, p_actor uuid, p_from date, p_to date)
@@ -17,9 +16,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
     SET plan_cache_mode = force_custom_plan
 AS $$
     SELECT link.category_id, consumption.debit_minor
-    FROM amuniva.journal_entries AS entry
-    JOIN amuniva.shared_expense_postings AS link
-        ON link.journal_entry_id = entry.id AND link.personal_space_id = p_space AND link.actor_user_id = p_actor
+    FROM amuniva.shared_expense_postings AS link
+    JOIN LATERAL (
+        SELECT j.id FROM amuniva.journal_entries AS j
+        WHERE j.id = link.journal_entry_id AND j.space_id = p_space
+          AND j.effective_date >= p_from AND j.effective_date < p_to
+        OFFSET 0
+    ) AS entry ON true
+    LEFT JOIN LATERAL (
+        SELECT true AS present FROM amuniva.journal_entries AS reversal
+        WHERE reversal.reversal_of_id = entry.id
+        LIMIT 1
+    ) AS undo ON true
     JOIN LATERAL (
         SELECT posting.debit_minor
         FROM amuniva.journal_postings AS posting
@@ -27,8 +35,8 @@ AS $$
         WHERE posting.journal_entry_id = entry.id AND posting.debit_minor > 0
         LIMIT 1
     ) AS consumption ON true
-    WHERE entry.space_id = p_space AND entry.effective_date >= p_from AND entry.effective_date < p_to
-      AND NOT EXISTS (SELECT 1 FROM amuniva.journal_entries AS reversal WHERE reversal.reversal_of_id = entry.id)
+    WHERE link.personal_space_id = p_space AND link.actor_user_id = p_actor
+      AND undo.present IS NULL
       AND EXISTS (
           SELECT 1 FROM amuniva.space_memberships AS m
           WHERE m.space_id = p_space AND m.user_id = p_actor
@@ -62,22 +70,35 @@ AS $$
     ), account_filter AS (
         SELECT account.ledger_account_id FROM amuniva.financial_accounts AS account
         WHERE account.space_id = p_space AND account.id = p_account
+    ), detail_entry AS (
+        SELECT coalesce(entry.reversal_of_id, entry.id) AS original_id
+        FROM amuniva.journal_entries AS entry
+        WHERE entry.space_id = p_space AND entry.public_id = p_id
+    ), owner_links AS MATERIALIZED (
+        SELECT link.journal_entry_id, link.expense_id, link.category_id
+        FROM amuniva.shared_expense_postings AS link
+        WHERE link.personal_space_id = p_space AND link.actor_user_id = p_actor
+          AND EXISTS (SELECT 1 FROM owner)
+          AND (p_id IS NULL OR link.journal_entry_id = (SELECT original_id FROM detail_entry))
+          AND (p_category IS NULL OR link.category_id = (SELECT id FROM category_filter))
     ), originals AS (
         -- Each branch applies every filter and takes its own page before the union.
         SELECT entry.id AS journal_id, entry.public_id, entry.effective_date, entry.created_at,
-               'EXPENSE'::text AS kind, entry.id AS original_id, NULL::uuid AS reversal_of
-        FROM amuniva.journal_entries AS entry
-        JOIN amuniva.shared_expense_postings AS link
-            ON link.journal_entry_id = entry.id AND link.personal_space_id = p_space AND link.actor_user_id = p_actor
-        WHERE entry.space_id = p_space AND EXISTS (SELECT 1 FROM owner)
-          AND (p_types IS NULL OR 'EXPENSE' = ANY(p_types))
+               'EXPENSE'::text AS kind, entry.id AS original_id
+        FROM owner_links AS link
+        JOIN LATERAL (
+            SELECT j.id, j.public_id, j.effective_date, j.created_at
+            FROM amuniva.journal_entries AS j
+            WHERE j.id = link.journal_entry_id AND j.space_id = p_space
+            OFFSET 0
+        ) AS entry ON true
+        WHERE (p_types IS NULL OR 'EXPENSE' = ANY(p_types))
           AND (p_id IS NULL OR entry.public_id = p_id)
           AND (p_from IS NULL OR entry.effective_date >= p_from)
           AND (p_to IS NULL OR entry.effective_date <= p_to)
           AND (p_before IS NULL OR entry.effective_date <= p_before)
           AND (p_before IS NULL OR entry.effective_date < p_before
                OR (p_before_id IS NULL OR entry.id < (SELECT id FROM cursor_entry)))
-          AND (p_category IS NULL OR link.category_id = (SELECT id FROM category_filter))
           AND (p_account IS NULL OR EXISTS (
               SELECT 1 FROM amuniva.shared_expenses AS expense
               JOIN amuniva.journal_postings AS payment ON payment.journal_entry_id = entry.id AND payment.credit_minor > 0
@@ -87,23 +108,24 @@ AS $$
         LIMIT least(greatest(p_limit, 0), 101)
     ), reversals AS (
         SELECT entry.id AS journal_id, entry.public_id, entry.effective_date, entry.created_at,
-               'REVERSAL'::text AS kind, original.id AS original_id, original.public_id AS reversal_of
-        FROM amuniva.journal_entries AS entry
-        JOIN amuniva.journal_entries AS original ON original.id = entry.reversal_of_id AND original.space_id = p_space
-        JOIN amuniva.shared_expense_postings AS link
-            ON link.journal_entry_id = original.id AND link.personal_space_id = p_space AND link.actor_user_id = p_actor
-        WHERE entry.space_id = p_space AND EXISTS (SELECT 1 FROM owner)
-          AND (p_types IS NULL OR 'REVERSAL' = ANY(p_types))
+               'REVERSAL'::text AS kind, link.journal_entry_id AS original_id
+        FROM owner_links AS link
+        JOIN LATERAL (
+            SELECT j.id, j.public_id, j.effective_date, j.created_at
+            FROM amuniva.journal_entries AS j
+            WHERE j.reversal_of_id = link.journal_entry_id AND j.space_id = p_space
+            OFFSET 0
+        ) AS entry ON true
+        WHERE (p_types IS NULL OR 'REVERSAL' = ANY(p_types))
           AND (p_id IS NULL OR entry.public_id = p_id)
           AND (p_from IS NULL OR entry.effective_date >= p_from)
           AND (p_to IS NULL OR entry.effective_date <= p_to)
           AND (p_before IS NULL OR entry.effective_date <= p_before)
           AND (p_before IS NULL OR entry.effective_date < p_before
                OR (p_before_id IS NULL OR entry.id < (SELECT id FROM cursor_entry)))
-          AND (p_category IS NULL OR link.category_id = (SELECT id FROM category_filter))
           AND (p_account IS NULL OR EXISTS (
               SELECT 1 FROM amuniva.shared_expenses AS expense
-              JOIN amuniva.journal_postings AS payment ON payment.journal_entry_id = original.id AND payment.credit_minor > 0
+              JOIN amuniva.journal_postings AS payment ON payment.journal_entry_id = link.journal_entry_id AND payment.credit_minor > 0
               WHERE expense.id = link.expense_id AND expense.payer_user_id = p_actor
                 AND payment.ledger_account_id = (SELECT ledger_account_id FROM account_filter)))
         ORDER BY entry.effective_date DESC, entry.id DESC
@@ -117,12 +139,14 @@ AS $$
     )
     SELECT page.journal_id, page.public_id, page.effective_date, page.created_at, page.kind,
            consumption.debit_minor, funding.account_id, category.public_id, expense.description,
-           expense.public_id, expense.space_id, page.reversal_of, reversal.public_id
+           expense.public_id, expense.space_id, original.public_id, reversal.public_id
     FROM page
     JOIN amuniva.shared_expense_postings AS link ON link.journal_entry_id = page.original_id
     JOIN amuniva.shared_expenses AS expense ON expense.id = link.expense_id
     LEFT JOIN amuniva.transaction_categories AS category
         ON category.id = link.category_id AND category.space_id = p_space
+    LEFT JOIN amuniva.journal_entries AS original
+        ON page.kind = 'REVERSAL' AND original.id = page.original_id
     LEFT JOIN amuniva.journal_entries AS reversal
         ON page.kind = 'EXPENSE' AND reversal.reversal_of_id = page.original_id
     CROSS JOIN LATERAL (

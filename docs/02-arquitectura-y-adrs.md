@@ -426,9 +426,31 @@ El diseño preserva los asientos y sus referencias, evita duplicar filas de `fin
 
 **Enmienda del 2026-12-20, decisión del usuario.** Los gastos nuevos usan una cuenta o tarjeta propia activa. La parte positiva del pagador se contabiliza al confirmar y entra en su presupuesto e historial. Los gastos históricos con financiación externa conservan la proyección de las partes que sí fueron contabilizadas.
 
-**Rendimiento.** Las funciones no materializan el historial compartido del titular. El detalle resuelve el asiento por su UUID. El listado recorre `journal_entries_space_id_effective_date_idx` en una rama para originales y otra para reversiones, cada una con su `LIMIT` antes de unirlas y de enriquecer solo la página. El presupuesto acota el rango de fechas del mes. Las funciones declaran `plan_cache_mode = force_custom_plan` para que los filtros opcionales se resuelvan al planificar. Con 4 000 gastos compartidos, 800 reversiones y 4 000 movimientos ordinarios, el detalle y la página pasan de decenas de milisegundos a unos pocos.
+**Rendimiento.** El detalle resuelve el asiento original por UUID. El historial materializa los vínculos filtrados por titular en `shared_expense_postings` y busca cada asiento por su clave o por la referencia de reversión. Ordena y limita cada rama antes de enriquecer la página. El presupuesto también parte de los vínculos del titular y comprueba fecha y reversión por asiento. El trabajo crece con los vínculos de ese titular.
+
+En PostgreSQL 19.0, la base sintética partió de 90 000 asientos ordinarios y llegó a 94 814 tras añadir los casos compartidos. La tabla compara medianas de tres ejecuciones calientes de `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`. La página tiene un límite de 50 y el presupuesto mide noviembre de 2026.
+
+| Datos del espacio | Historial antes → después | Presupuesto antes → después |
+|---|---:|---:|
+| Denso, 34 830 asientos y 4 000 vínculos compartidos | 8,906 → 9,219 ms | 9,884 → 17,048 ms |
+| Disperso, 30 044 asientos y 12 vínculos compartidos | 0,437 → 0,264 ms | 0,090 → 0,086 ms |
+
+En el caso disperso, el plan anterior de esta corrida recorrió las reversiones de otros espacios y descartó 800 filas. El nuevo plan usó `shared_expense_postings_personal_idx` para obtener 12 vínculos y efectuó búsquedas puntuales de originales y reversiones. El presupuesto denso es más lento en esta muestra porque recorre los vínculos y comprueba sus reversiones individualmente.
+
+Para reproducirlo, extraer la versión anterior en un archivo y copiarlo al proyecto de pruebas aislado. Ejecutar lo siguiente con `postgres_test` recién migrado y vacío.
+
+```bash
+git show 9fabb12:backend/db/migrations/00047_shared_expense_consumption_projection.sql > /tmp/baseline-47.sql
+SYNTH_USERS=1000 SYNTH_LIGHT_PER_SPACE=30 SYNTH_HEAVY_1=30000 SYNTH_HEAVY_2=30000 \
+  SYNTH_IDEMPOTENCY=0 SYNTH_OUTBOX_PROCESSED=0 SYNTH_OUTBOX_PENDING=0 SYNTH_OUTBOX_LEASED=0 task db:synthetic
+task db:explain-shared -- /tmp/baseline-47.sql
+```
+
+La última tarea compara los cuerpos SQL bajo un plan personalizado, revierte los datos compartidos de medición y falla si el plan nuevo vuelve a un recorrido global de `journal_entries`.
 
 **Reversión (Down).** El Down de 00047 elimina solo las dos funciones, sin tocar asientos, vínculos ni datos. Antes de ejecutarlo hay que retirar la versión del backend que invoca esas funciones, porque su presupuesto, su historial y el detalle de movimientos fallarían sin ellas. Con el backend anterior desplegado, el Down es seguro en cualquier momento.
+
+**Despliegue de 00048.** La revisión y las migraciones 00041–00046 solo se han ejecutado en bases locales. Aplicar la migración y desplegar el backend juntos, con el tráfico pausado. La migración retira la firma de 15 argumentos y el backend nuevo usa la de 14. Los reintentos que lleguen a la reserva con una clave anterior al cambio devuelven `409 IDEMPOTENCY_KEY_REUSED` porque cambió la huella al retirar `ExternalPayment`. Una confirmación histórica sin cuenta devuelve `400 VALIDATION_FAILED` en `accountId` antes de consultar la reserva.
 
 ## Registro ADR
 

@@ -1,6 +1,9 @@
 -- +goose Up
 SET LOCAL lock_timeout = '5s';
 
+-- Apply this migration and its backend together with traffic paused. The old
+-- backend calls the 15-argument signature, and the new one calls the 14-argument
+-- signature. Neither backend can run against the other schema.
 -- ADR-049 amendment (2026-12-20): external payment is removed. The payer always
 -- funds the expense from an own active account, so the payer's consumption share
 -- always has a ledger entry and an account. Rows that were confirmed as external
