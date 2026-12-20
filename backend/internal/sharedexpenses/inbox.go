@@ -17,6 +17,8 @@ type InboxItem struct {
 	Description     string  `json:"description"`
 	ExpenseDate     string  `json:"expenseDate"`
 	TotalMinor      string  `json:"totalMinor"`
+	PayerID         string  `json:"payerId"`
+	PayerName       *string `json:"payerName"`
 	AllocationMinor *string `json:"allocationMinor"`
 	Action          string  `json:"action"`
 }
