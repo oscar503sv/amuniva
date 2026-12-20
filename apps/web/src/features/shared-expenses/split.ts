@@ -103,13 +103,59 @@ export function basisPointsToPercent(points: bigint | number): string {
   return `${whole}.${digits}`;
 }
 
-// Member order used by the server for remainder cents: join date, then UUID.
+// Canonical, lexicographically sortable UTC form of an RFC 3339 instant that
+// keeps the full fractional precision (Date.parse would truncate to ms).
+// Falls back to the original text when the format is unexpected.
+export function normalizeInstant(value: string): string {
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:[.,](\d+))?(?:([Zz])|([+-])(\d{2}):?(\d{2}))$/.exec(
+      value,
+    );
+  if (!match) return value;
+  const [
+    ,
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    second,
+    fraction = "",
+    zulu,
+    sign,
+    offsetHour,
+    offsetMinute,
+  ] = match;
+  const offset =
+    zulu || sign === undefined
+      ? 0
+      : (sign === "-" ? -1 : 1) *
+        (Number(offsetHour) * 60 + Number(offsetMinute));
+  const seconds = new Date(
+    Date.UTC(
+      Number(year),
+      Number(month) - 1,
+      Number(day),
+      Number(hour),
+      Number(minute),
+      Number(second),
+    ) -
+      offset * 60_000,
+  )
+    .toISOString()
+    .slice(0, 19);
+  return `${seconds}.${fraction.padEnd(9, "0").slice(0, 9)}`;
+}
+
+// Member order used by the server for remainder cents: join instant, then
+// UUID (byte order of a UUID equals its lowercase hex text order).
 export function memberOrder<T extends { id: string; joinedAt: string }>(
   members: readonly T[],
 ): T[] {
+  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return [...members].sort(
     (a, b) =>
-      Date.parse(a.joinedAt) - Date.parse(b.joinedAt) ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      compare(normalizeInstant(a.joinedAt), normalizeInstant(b.joinedAt)) ||
+      compare(a.id.toLowerCase(), b.id.toLowerCase()),
   );
 }

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
+import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
 import type { HouseholdMember } from "../../lib/queries/household-members";
 import type { DefaultSplitRule } from "../../lib/queries/shared-expenses";
@@ -13,11 +14,15 @@ import {
   idempotencyReused,
   invalidateSharedExpenses,
   registerSharedExpense,
+  registerTarget,
+  serverFieldErrors,
   sharedExpenseError,
   useIdempotencyKeys,
 } from "./commands";
+import type { FieldName } from "./commands";
 import { FundingFields } from "./funding-fields";
 import { evaluateForm, initialFormState } from "./register-form";
+import { MIN_EXPENSE_DATE } from "./register-form";
 import type { FormState } from "./register-form";
 import { basisPointsToPercent, memberOrder } from "./split";
 import type { SplitMethod } from "./split";
@@ -57,11 +62,11 @@ export function RegisterExpenseDialog({
   const { renderMoney, moneyText } = useMoneyFormat();
   const client = useQueryClient();
   const retry = useRetryWait();
-  const keys = useIdempotencyKeys();
   const formId = useId();
   const today = todayInTimeZone(timeZone);
   const self = members.find(({ isSelf }) => isSelf);
   const selfId = self?.id ?? "";
+  const keys = useIdempotencyKeys(selfId, spaceId);
   const [state, setState] = useState<FormState>(() =>
     initialFormState({ rule, members, selfId, today }),
   );
@@ -75,17 +80,17 @@ export function RegisterExpenseDialog({
 
   const mutation = useMutation({
     mutationFn: (body: NonNullable<typeof evaluation.body>) =>
-      registerSharedExpense(spaceId, keys.keyFor([spaceId, body]), body),
+      registerSharedExpense(spaceId, keys.keyFor(registerTarget, body), body),
     retry: false,
-    onSuccess: async (id, body) => {
-      keys.forget([spaceId, body]);
+    onSuccess: async (id) => {
+      keys.forget(registerTarget);
       await invalidateSharedExpenses(client, spaceId);
       onRegistered?.(id);
       onClose();
     },
-    onError: (error, body) => {
+    onError: (error) => {
       retry.block(error);
-      if (idempotencyReused(error)) keys.forget([spaceId, body]);
+      if (idempotencyReused(error)) keys.forget(registerTarget);
     },
   });
 
@@ -132,12 +137,18 @@ export function RegisterExpenseDialog({
   }
 
   const show = <T,>(value: T | undefined) => (submitted ? value : undefined);
-  const apiError = mutation.isError
-    ? sharedExpenseError(mutation.error)
-    : undefined;
+  const server = mutation.isError ? serverFieldErrors(mutation.error) : {};
+  // The general notice is only for failures that no control can show.
+  const apiError =
+    mutation.isError && Object.keys(server).length === 0
+      ? sharedExpenseError(mutation.error)
+      : undefined;
+  const fieldError = (name: FieldName, local: Message | undefined) =>
+    (submitted ? local : undefined) ?? server[name];
   const busy = mutation.isPending;
   const percentSum = evaluation.enteredSum ?? 0n;
   const futureDate = state.date > today;
+  const text = (message: Message | undefined) => message && t[message];
 
   return (
     <FinanceDialog
@@ -159,7 +170,7 @@ export function RegisterExpenseDialog({
           autoComplete="off"
           disabled={busy}
           required
-          error={show(errors.description) && t[errors.description!]}
+          error={text(fieldError("description", errors.description))}
           onChange={(event) => update({ description: event.target.value })}
         />
         <div className="shared-form__row">
@@ -171,22 +182,22 @@ export function RegisterExpenseDialog({
             maxLength={32}
             disabled={busy}
             required
-            error={show(errors.amount) && t[errors.amount!]}
+            error={text(fieldError("amount", errors.amount))}
             onChange={(event) => update({ amount: event.target.value })}
           />
           <Field
             label={t.sharedFormDate}
             type="date"
             value={state.date}
-            min="1970-01-01"
+            min={MIN_EXPENSE_DATE}
             max={today}
             disabled={busy}
             required
-            error={
+            error={text(
               errors.date && (futureDate || submitted)
-                ? t[errors.date]
-                : undefined
-            }
+                ? errors.date
+                : server.date,
+            )}
             onChange={(event) => update({ date: event.target.value })}
           />
         </div>
@@ -196,6 +207,12 @@ export function RegisterExpenseDialog({
             id={`${formId}-payer`}
             value={state.payerId}
             disabled={busy}
+            aria-invalid={fieldError("payer", errors.payer) ? true : undefined}
+            aria-describedby={
+              fieldError("payer", errors.payer)
+                ? `${formId}-payer-error`
+                : undefined
+            }
             onChange={(event) => update({ payerId: event.target.value })}
           >
             {ordered.map((member) => (
@@ -204,6 +221,13 @@ export function RegisterExpenseDialog({
               </option>
             ))}
           </Select>
+          <div aria-live="polite">
+            {fieldError("payer", errors.payer) && (
+              <span id={`${formId}-payer-error`} className="ui-field__error">
+                {t[fieldError("payer", errors.payer)!]}
+              </span>
+            )}
+          </div>
         </div>
 
         <SegmentedControl<SplitMethod>
@@ -218,7 +242,15 @@ export function RegisterExpenseDialog({
           onChange={setMethod}
         />
 
-        <fieldset className="shared-fieldset" disabled={busy}>
+        <fieldset
+          className="shared-fieldset"
+          disabled={busy}
+          aria-describedby={
+            fieldError("participants", errors.participants)
+              ? `${formId}-participants-error`
+              : undefined
+          }
+        >
           <legend>{t.sharedFormParticipants}</legend>
           <ul className="shared-participants">
             {ordered.map((member) => {
@@ -252,6 +284,11 @@ export function RegisterExpenseDialog({
                           member.displayName ?? t.householdUnnamedMember,
                         )}
                         aria-invalid={valueError ? true : undefined}
+                        aria-describedby={
+                          valueError
+                            ? `${formId}-${member.id}-error`
+                            : undefined
+                        }
                         value={state.values[member.id] ?? ""}
                         onChange={(event) =>
                           update({
@@ -273,7 +310,10 @@ export function RegisterExpenseDialog({
                     </output>
                   )}
                   {valueError && (
-                    <span className="ui-field__error shared-participant__error">
+                    <span
+                      id={`${formId}-${member.id}-error`}
+                      className="ui-field__error shared-participant__error"
+                    >
                       {t[valueError]}
                     </span>
                   )}
@@ -282,8 +322,13 @@ export function RegisterExpenseDialog({
             })}
           </ul>
           <div aria-live="polite">
-            {show(errors.participants) && (
-              <span className="ui-field__error">{t[errors.participants!]}</span>
+            {fieldError("participants", errors.participants) && (
+              <span
+                id={`${formId}-participants-error`}
+                className="ui-field__error"
+              >
+                {t[fieldError("participants", errors.participants)!]}
+              </span>
             )}
           </div>
         </fieldset>
@@ -329,8 +374,8 @@ export function RegisterExpenseDialog({
             needsCategory={evaluation.needsCategory}
             disabled={busy}
             errors={{
-              account: show(errors.account),
-              category: show(errors.category),
+              account: fieldError("account", errors.account),
+              category: fieldError("category", errors.category),
             }}
             onChange={(change) => update(change)}
           />

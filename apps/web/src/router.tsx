@@ -4,7 +4,10 @@ import {
   invitationTokenStorageKey,
 } from "./features/household/invitation-page";
 import { GoalsPage } from "./features/goals/goals-page";
-import { SharedExpenseDetailPage } from "./features/shared-expenses/expense-detail-page";
+import {
+  InvalidSharedExpense,
+  SharedExpenseDetailPage,
+} from "./features/shared-expenses/expense-detail-page";
 import { SharedExpensesPage } from "./features/shared-expenses/expenses-page";
 import { SharedExpenseInboxPage } from "./features/shared-expenses/inbox-page";
 import { PrivacyProvider } from "./lib/privacy";
@@ -334,6 +337,9 @@ const household = createRoute({
   },
 });
 
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const sharedExpenses = createRoute({
   getParentRoute: () => app,
   path: "household/expenses",
@@ -348,7 +354,11 @@ const sharedExpenseDetail = createRoute({
   path: "household/expenses/$expenseId",
   component: function SharedExpenseDetailRoute() {
     const { expenseId } = sharedExpenseDetail.useParams();
-    return <SharedExpenseDetailPage expenseId={expenseId} />;
+    return uuidPattern.test(expenseId) ? (
+      <SharedExpenseDetailPage expenseId={expenseId} />
+    ) : (
+      <InvalidSharedExpense />
+    );
   },
 });
 

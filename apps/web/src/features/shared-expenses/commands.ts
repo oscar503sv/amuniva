@@ -1,8 +1,9 @@
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
+import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
 import { errorMessage } from "../../lib/errors";
 import type { Message } from "../../lib/messages";
+import { forgetPending, pendingKey } from "../../lib/pending-attempts";
 import {
   defaultSplitPath,
   sharedExpenseCommandsPath,
@@ -81,6 +82,39 @@ const fieldMessages: Record<string, Message | undefined> = {
   members: "sharedErrParticipants",
 };
 
+export type FieldName =
+  | "description"
+  | "amount"
+  | "date"
+  | "payer"
+  | "account"
+  | "category"
+  | "participants";
+
+const serverFields: Record<string, FieldName | undefined> = {
+  description: "description",
+  totalMinor: "amount",
+  expenseDate: "date",
+  payerId: "payer",
+  accountId: "account",
+  categoryId: "category",
+  members: "participants",
+};
+
+// Field-level problems reported by the server (VALIDATION_FAILED), keyed by
+// the control that should show them. Empty when the error has no field.
+export function serverFieldErrors(
+  error: unknown,
+): Partial<Record<FieldName, Message>> {
+  const result: Partial<Record<FieldName, Message>> = {};
+  for (const field of validationFields(error)) {
+    const name = serverFields[field];
+    const message = fieldMessages[field];
+    if (name && message) result[name] = message;
+  }
+  return result;
+}
+
 export function validationFields(error: unknown): string[] {
   if (!(error instanceof ApiError) || error.code !== "VALIDATION_FAILED")
     return [];
@@ -124,20 +158,23 @@ export function idempotencyReused(error: unknown): boolean {
   return error instanceof ApiError && error.code === "IDEMPOTENCY_KEY_REUSED";
 }
 
-// One stable Idempotency-Key per distinct attempt: retrying the same payload
-// (network failure, 503) reuses the key so the server can replay it, while a
-// changed payload gets a fresh one.
-export function useIdempotencyKeys() {
-  const keys = useRef(new Map<string, string>());
+// One stable Idempotency-Key per pending attempt. The attempt outlives the
+// dialog: if the response is lost and the person closes and reopens the form,
+// resending the same payload reuses the key so the server replays instead of
+// creating a second resource. A different payload starts a new attempt.
+export function useIdempotencyKeys(
+  userId: string | undefined,
+  spaceId: string,
+) {
+  const client = useQueryClient();
+  const scope = `${userId ?? ""}/${spaceId}`;
   return {
-    keyFor(payload: unknown) {
-      const id = JSON.stringify(payload);
-      const key = keys.current.get(id) ?? crypto.randomUUID();
-      keys.current.set(id, key);
-      return key;
-    },
-    forget(payload: unknown) {
-      keys.current.delete(JSON.stringify(payload));
-    },
+    keyFor: (target: string, payload: unknown) =>
+      pendingKey(client, scope, target, payload),
+    forget: (target: string) => forgetPending(client, scope, target),
   };
 }
+
+export const registerTarget = "register";
+export const commandTarget = (expenseId: string, action: string) =>
+  `command:${expenseId}:${action}`;

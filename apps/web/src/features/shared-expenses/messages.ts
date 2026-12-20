@@ -112,6 +112,8 @@ export const sharedExpenseMessages = {
       "La cuenta de fondeo está archivada. Reactívala en Mis cuentas y vuelve a intentarlo.",
     sharedStateConflict:
       "Esta acción ya no está disponible porque el gasto cambió. Revisa su estado.",
+    sharedActionUnavailable:
+      "Esta acción ya no está disponible porque el gasto cambió. Cierra este cuadro y revisa su estado.",
     sharedReversalRequired:
       "Este asiento viene de un gasto compartido. Anula el gasto desde el hogar.",
     sharedAccountUnavailable: "La cuenta elegida no está disponible.",
@@ -262,6 +264,8 @@ export const sharedExpenseMessages = {
       "The funding account is archived. Reactivate it in My accounts and try again.",
     sharedStateConflict:
       "This action is no longer available because the expense changed. Check its status.",
+    sharedActionUnavailable:
+      "This action is no longer available because the expense changed. Close this dialog and check its status.",
     sharedReversalRequired:
       "This entry comes from a shared expense. Void the expense from the household.",
     sharedAccountUnavailable: "The chosen account isn’t available.",

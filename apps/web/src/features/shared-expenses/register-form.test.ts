@@ -90,6 +90,13 @@ describe("evaluateForm", () => {
     });
   });
 
+  it("accepts civil dates back to 1900 but not earlier", () => {
+    expect(run({ date: "1900-01-01" }).errors.date).toBeUndefined();
+    expect(run({ date: "1899-12-31" }).errors.date).toBe(
+      "sharedErrDateInvalid",
+    );
+  });
+
   it("rejects a future date", () => {
     const result = run({ date: "2026-12-20" });
     expect(result.errors.date).toBe("sharedErrDateFuture");

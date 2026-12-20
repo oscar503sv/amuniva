@@ -51,6 +51,12 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
 }
 
+.shared-list > li:focus-visible {
+  outline: 2px solid var(--color-green);
+  outline-offset: 4px;
+  border-radius: var(--radius-card);
+}
+
 /* Cards */
 .shared-card,
 .shared-contribution,
@@ -327,6 +333,16 @@
   .shared-card:hover {
     box-shadow: var(--elevation-raised);
     transform: translateY(-1px);
+  }
+}
+
+/* Method pickers stack on narrow screens so no label is cut off. */
+@media (width < 30rem) {
+  .shared-form .ui-segmented,
+  .shared-fieldset .ui-segmented {
+    display: grid;
+    grid-auto-flow: row;
+    border-radius: var(--radius-control);
   }
 }
 

@@ -22,6 +22,7 @@ export type DateValidationError = "empty" | "invalid" | "tooOld" | "future";
 export function validateEffectiveDate(
   value: string,
   today: string,
+  minimum: string = MIN_EFFECTIVE_DATE,
 ): DateValidationError | null {
   if (value === "") return "empty";
   const match = DATE_ONLY_RE.exec(value);
@@ -37,7 +38,7 @@ export function validateEffectiveDate(
   ) {
     return "invalid";
   }
-  if (value < MIN_EFFECTIVE_DATE) return "tooOld";
+  if (value < minimum) return "tooOld";
   if (value > today) return "future";
   return null;
 }

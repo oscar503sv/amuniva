@@ -12,10 +12,16 @@ import { useSharedExpense } from "../../lib/queries/shared-expenses";
 import type { SharedExpenseCommand } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialog, QueryState } from "../finance";
-import { actionLabel, dangerActions } from "./expense-actions";
+import {
+  actionLabel,
+  availableActions,
+  dangerActions,
+} from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import {
   commandSharedExpense,
+  commandTarget,
+  serverFieldErrors,
   idempotencyReused,
   invalidateSharedExpenses,
   sharedExpenseError,
@@ -54,7 +60,6 @@ export function ExpenseActionDialog({
   const { moneyText } = useMoneyFormat();
   const client = useQueryClient();
   const retry = useRetryWait();
-  const keys = useIdempotencyKeys();
   const expense = useSharedExpense(spaceId, expenseId);
   const members = useHouseholdMembers(spaceId);
   const personal = usePersonalSpace();
@@ -64,6 +69,8 @@ export function ExpenseActionDialog({
   const [submitted, setSubmitted] = useState(false);
 
   const selfId = members.data?.find(({ isSelf }) => isSelf)?.id;
+  const keys = useIdempotencyKeys(selfId, spaceId);
+  const target = commandTarget(expenseId, action);
   const ownShare =
     expense.data?.allocations.find(({ userId }) => userId === selfId)
       ?.amountMinor ?? "0";
@@ -76,22 +83,17 @@ export function ExpenseActionDialog({
 
   const mutation = useMutation({
     mutationFn: (body: SharedExpenseCommand) =>
-      commandSharedExpense(
-        spaceId,
-        expenseId,
-        keys.keyFor([spaceId, expenseId, body]),
-        body,
-      ),
+      commandSharedExpense(spaceId, expenseId, keys.keyFor(target, body), body),
     retry: false,
-    onSuccess: async (_, body) => {
-      keys.forget([spaceId, expenseId, body]);
+    onSuccess: async () => {
+      keys.forget(target);
       await invalidateSharedExpenses(client, spaceId);
       onDone?.();
       onClose();
     },
-    onError: (error, body) => {
+    onError: (error) => {
       retry.block(error);
-      if (idempotencyReused(error)) keys.forget([spaceId, expenseId, body]);
+      if (idempotencyReused(error)) keys.forget(target);
       // A stale view (state changed, resource gone, no longer allowed)
       // refreshes so the actions shown match reality.
       void invalidateSharedExpenses(client, spaceId);
@@ -118,10 +120,19 @@ export function ExpenseActionDialog({
     return { action };
   }
 
+  // Revalidate against the freshest data: after a state conflict or any
+  // refetch the action may no longer be allowed for this person.
+  const unavailable =
+    expense.isSuccess &&
+    members.isSuccess &&
+    !mutation.isPending &&
+    !mutation.isSuccess &&
+    !availableActions(expense.data, selfId).includes(action);
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
-    if (mutation.isPending || retry.blocked) return;
+    if (mutation.isPending || retry.blocked || unavailable) return;
     const body = buildBody();
     if (!body) return;
     retry.clear();
@@ -149,9 +160,12 @@ export function ExpenseActionDialog({
   )[action];
 
   const ready = expense.isSuccess && members.isSuccess;
-  const apiError = mutation.isError
-    ? sharedExpenseError(mutation.error)
-    : undefined;
+  const server = mutation.isError ? serverFieldErrors(mutation.error) : {};
+  // The general notice is only for failures that no control can show.
+  const apiError =
+    mutation.isError && Object.keys(server).length === 0 && !unavailable
+      ? sharedExpenseError(mutation.error)
+      : undefined;
   const busy = mutation.isPending;
 
   return (
@@ -183,11 +197,13 @@ export function ExpenseActionDialog({
               disabled={busy}
               errors={{
                 account:
-                  submitted && missingAccount ? "sharedErrAccount" : undefined,
+                  submitted && missingAccount
+                    ? "sharedErrAccount"
+                    : server.account,
                 category:
                   submitted && missingCategory
                     ? "sharedErrCategory"
-                    : undefined,
+                    : server.category,
               }}
               onChange={(change) => {
                 if (change.funding !== undefined) setFunding(change.funding);
@@ -206,7 +222,9 @@ export function ExpenseActionDialog({
               value={categoryId}
               disabled={busy}
               error={
-                submitted && missingCategory ? "sharedErrCategory" : undefined
+                submitted && missingCategory
+                  ? "sharedErrCategory"
+                  : server.category
               }
               onChange={(value) => {
                 setCategoryId(value);
@@ -214,13 +232,15 @@ export function ExpenseActionDialog({
               }}
             />
           )}
-          <Alert>{apiError && t[apiError]}</Alert>
+          <Alert>
+            {unavailable ? t.sharedActionUnavailable : apiError && t[apiError]}
+          </Alert>
           <RetryWait wait={retry.wait} />
           <Button
             type="submit"
             variant={dangerActions.has(action) ? "danger" : "primary"}
             busy={busy}
-            disabled={retry.blocked}
+            disabled={retry.blocked || unavailable}
           >
             {t[actionLabel[action]]}
           </Button>

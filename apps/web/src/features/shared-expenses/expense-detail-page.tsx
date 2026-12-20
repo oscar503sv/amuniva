@@ -1,6 +1,6 @@
 import { Button, Card } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { missingResource } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
@@ -24,6 +24,11 @@ import "./shared-expenses.css";
 function BackLink() {
   const { t } = useI18n();
   return <Link to="/app/household/expenses">{t.sharedExpenseBack}</Link>;
+}
+
+// A malformed id never reaches the API: it is not found by definition.
+export function InvalidSharedExpense() {
+  return <ResourceNotFound back={<BackLink />} />;
 }
 
 export function SharedExpenseDetailPage({ expenseId }: { expenseId: string }) {
@@ -52,6 +57,17 @@ function ExpenseDetail({
   const { renderMoney } = useMoneyFormat();
   const query = useSharedExpense(context.spaceId, expenseId);
   const [action, setAction] = useState<ExpenseAction>();
+  const page = useRef<HTMLDivElement>(null);
+  const resolved = useRef(false);
+
+  // The button that opened the dialog may disappear once the expense
+  // changes, so focus returns to the heading after the refresh.
+  const settled = !action && !query.isFetching;
+  useEffect(() => {
+    if (!resolved.current || !settled) return;
+    resolved.current = false;
+    page.current?.querySelector<HTMLElement>("h1")?.focus();
+  }, [settled, query.dataUpdatedAt]);
 
   if (query.isError && missingResource(query.error))
     return <ResourceNotFound back={<BackLink />} />;
@@ -68,7 +84,7 @@ function ExpenseDetail({
   const expense = query.data;
   const actions = availableActions(expense, context.selfId);
   return (
-    <div className="shared-page">
+    <div className="shared-page" ref={page}>
       <PageHeader actions={null} breadcrumb={<BackLink />}>
         {expense.description}
       </PageHeader>
@@ -148,6 +164,9 @@ function ExpenseDetail({
           spaceId={context.spaceId}
           expenseId={expense.id}
           action={action}
+          onDone={() => {
+            resolved.current = true;
+          }}
           onClose={() => setAction(undefined)}
         />
       )}

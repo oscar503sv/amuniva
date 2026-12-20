@@ -39,7 +39,7 @@ export function CategoryField({
           value={value}
           disabled={disabled || active.length === 0}
           aria-invalid={error ? true : undefined}
-          aria-describedby={`${id}-hint`}
+          aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
           onChange={(event) => onChange(event.target.value)}
         >
           <option value="">{t.sharedCategoryPlaceholder}</option>
@@ -56,7 +56,11 @@ export function CategoryField({
           : t.sharedCategoryHint}
       </span>
       <div aria-live="polite">
-        {error && <span className="ui-field__error">{t[error]}</span>}
+        {error && (
+          <span id={`${id}-error`} className="ui-field__error">
+            {t[error]}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -119,6 +123,7 @@ export function FundingFields({
                 value={accountId}
                 disabled={disabled || eligible.length === 0}
                 aria-invalid={errors.account ? true : undefined}
+                aria-describedby={errors.account ? `${id}-error` : undefined}
                 onChange={(event) =>
                   onChange({ accountId: event.target.value })
                 }
@@ -138,7 +143,9 @@ export function FundingFields({
             )}
             <div aria-live="polite">
               {errors.account && (
-                <span className="ui-field__error">{t[errors.account]}</span>
+                <span id={`${id}-error`} className="ui-field__error">
+                  {t[errors.account]}
+                </span>
               )}
             </div>
           </div>

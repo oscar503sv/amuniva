@@ -56,12 +56,17 @@ function expense(overrides: Partial<Expense> = {}): Expense {
   };
 }
 
-function failure(status: number, code: string, headers?: HeadersInit) {
+function failure(
+  status: number,
+  code: string,
+  headers?: HeadersInit,
+  fields: string[] = [],
+) {
   return Response.json(
     {
       error: {
         code,
-        details: {},
+        details: fields.length ? { fields } : {},
         requestId: "test",
         message: "PRIVATE RAW ERROR",
       },
@@ -79,7 +84,10 @@ type Options = {
   respond?: (write: Write, attempt: number) => Response | undefined;
 };
 
+const reads: string[] = [];
+
 function show(options: Options) {
+  reads.length = 0;
   const role = options.role ?? "ADMIN";
   const expenses = options.expenses ?? [expense()];
   const writes: Write[] = [];
@@ -104,6 +112,7 @@ function show(options: Options) {
       typeof input === "string" ? new Request(input, init) : (input as Request);
     const { pathname } = new URL(request.url);
     if (request.method === "GET") {
+      reads.push(pathname);
       switch (pathname) {
         case "/api/v1/me/profile":
           return Response.json({
@@ -876,5 +885,334 @@ describe("sharedExpenseError", () => {
     [apiError(409, "IDEMPOTENCY_KEY_REUSED"), "sharedIdempotency"],
   ] as const)("maps %#", (error, expected) => {
     expect(sharedExpenseError(error)).toBe(expected);
+  });
+});
+
+describe("pending attempts survive the dialog", () => {
+  async function submitDinner(dialog: ReturnType<typeof within>) {
+    fill(dialog, { description: "Dinner", amount: "10.00" });
+    fireEvent.click(dialog.getByRole("radio", { name: "External payment" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
+  }
+
+  it("reuses the key when a lost response is followed by close, reopen and resend", async () => {
+    const writes = show({
+      path: "/app/household/expenses",
+      respond: (_write, attempt) => {
+        if (attempt === 1) throw new TypeError("connection lost");
+      },
+    });
+    let dialog = await openRegisterDialog();
+    await submitDinner(dialog);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(
+      await dialog.findByText(/couldn’t reach|connection|network/i),
+    ).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    dialog = await openRegisterDialog();
+    await submitDinner(dialog);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[0]?.key).toBeTruthy();
+    expect(writes[1]?.key).toBe(writes[0]?.key);
+    expect(writes[1]?.body).toEqual(writes[0]?.body);
+  });
+
+  it("starts a new attempt when the payload changed", async () => {
+    const writes = show({
+      path: "/app/household/expenses",
+      respond: (_write, attempt) => {
+        if (attempt === 1) throw new TypeError("connection lost");
+      },
+    });
+    let dialog = await openRegisterDialog();
+    await submitDinner(dialog);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    fireEvent.click(await dialog.findByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    dialog = await openRegisterDialog();
+    fill(dialog, { description: "Dinner", amount: "12.00" });
+    fireEvent.click(dialog.getByRole("radio", { name: "External payment" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.key).not.toBe(writes[0]?.key);
+  });
+
+  it("forgets the key after a success so the next expense is a new one", async () => {
+    const writes = show({ path: "/app/household/expenses" });
+    let dialog = await openRegisterDialog();
+    await submitDinner(dialog);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    dialog = await openRegisterDialog();
+    await submitDinner(dialog);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.key).not.toBe(writes[0]?.key);
+  });
+
+  it("reuses the key of a command whose response was lost", async () => {
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [expense({ payerId: alex })],
+      respond: (_write, attempt) => {
+        if (attempt === 1) throw new TypeError("connection lost");
+      },
+    });
+    for (let round = 0; round < 2; round++) {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Void expense" }),
+      );
+      const dialog = within(
+        await screen.findByRole("dialog", { name: "Void expense" }),
+      );
+      fireEvent.click(
+        await dialog.findByRole("button", { name: "Void expense" }),
+      );
+      await waitFor(() => expect(writes).toHaveLength(round + 1));
+      if (round === 0) {
+        await dialog.findByRole("button", { name: "Void expense" });
+        fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      }
+    }
+    expect(writes[1]?.key).toBe(writes[0]?.key);
+  });
+});
+
+describe("after resolving from the inbox", () => {
+  const inboxItems: ApiSchemas["SharedExpenseInbox"]["items"] = [
+    {
+      expenseId,
+      householdId,
+      description: "Weekly groceries",
+      expenseDate: "2026-12-10",
+      totalMinor: "10001",
+      allocationMinor: "5001",
+      action: "ALLOCATION_RESPONSE",
+    },
+    {
+      expenseId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6b2",
+      householdId,
+      description: "Old couch",
+      expenseDate: "2026-12-01",
+      totalMinor: "9000",
+      allocationMinor: "3000",
+      action: "ALLOCATION_RESPONSE",
+    },
+  ];
+
+  async function reject(dialogName = "Reject my share") {
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: dialogName }))[0]!,
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: dialogName }),
+    );
+    fireEvent.click(await dialog.findByRole("button", { name: dialogName }));
+  }
+
+  it("moves focus to the card that took its place", async () => {
+    const inbox = [...inboxItems];
+    show({
+      path: "/app/household/inbox",
+      inbox,
+      respond: () => {
+        inbox.shift();
+        return undefined;
+      },
+    });
+    await reject();
+    await waitFor(() =>
+      expect(screen.queryByText("Weekly groceries")).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Old couch").closest("li")).toHaveFocus(),
+    );
+    expect(document.body).not.toHaveFocus();
+  });
+
+  it("moves focus to the heading when nothing is left", async () => {
+    const inbox = [inboxItems[0]!];
+    show({
+      path: "/app/household/inbox",
+      inbox,
+      respond: () => {
+        inbox.shift();
+        return undefined;
+      },
+    });
+    await reject();
+    expect(await screen.findByText("You have nothing pending.")).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 1, name: "My to-dos" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("returns focus to the heading on the detail page", async () => {
+    const list = [expense()];
+    show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: list,
+      respond: () => {
+        list[0] = expense({
+          allocations: [
+            {
+              userId: alex,
+              displayName: "Alex",
+              amountMinor: "5001",
+              status: "REJECTED",
+            },
+            {
+              userId: sam,
+              displayName: "Sam",
+              amountMinor: "5000",
+              status: "PAYER",
+            },
+          ],
+          status: "DISPUTED",
+        });
+        return undefined;
+      },
+    });
+    await reject();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Weekly groceries" }),
+      ).toHaveFocus(),
+    );
+  });
+});
+
+describe("an action that stopped being valid", () => {
+  it("disables the submit and announces it after a state conflict", async () => {
+    const list = [expense()];
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: list,
+      respond: () => {
+        list[0] = expense({ status: "VOIDED" });
+        return failure(409, "SHARED_EXPENSE_STATE_CONFLICT");
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Accept my share" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Accept my share" }),
+    );
+    fireEvent.change(
+      await dialog.findByRole("combobox", { name: "Your category" }),
+      {
+        target: { value: groceries },
+      },
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Accept my share" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(
+      await dialog.findByText(/Close this dialog and check its status/),
+    ).toBeVisible();
+    const submit = dialog.getByRole("button", { name: "Accept my share" });
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(writes).toHaveLength(1);
+  });
+
+  it("does not offer a submit when fresh data no longer allows the action", async () => {
+    show({
+      path: "/app/household/inbox",
+      inbox: [
+        {
+          expenseId,
+          householdId,
+          description: "Weekly groceries",
+          expenseDate: "2026-12-10",
+          totalMinor: "10001",
+          allocationMinor: "5001",
+          action: "ALLOCATION_RESPONSE",
+        },
+      ],
+      // The inbox is stale: the expense was already voided.
+      expenses: [expense({ status: "VOIDED" })],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reject my share" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Reject my share" }),
+    );
+    expect(
+      await dialog.findByText(/Close this dialog and check its status/),
+    ).toBeVisible();
+    expect(
+      dialog.getByRole("button", { name: "Reject my share" }),
+    ).toBeDisabled();
+  });
+});
+
+describe("server field errors", () => {
+  it("shows an archived category on the category control", async () => {
+    const writes = show({
+      path: "/app/household/expenses",
+      respond: () =>
+        failure(400, "VALIDATION_FAILED", undefined, ["categoryId"]),
+    });
+    const dialog = await openRegisterDialog();
+    fill(dialog, { description: "Market", amount: "20.00" });
+    fireEvent.change(
+      await dialog.findByRole("combobox", { name: "Account or card" }),
+      {
+        target: { value: accountId },
+      },
+    );
+    fireEvent.change(
+      await dialog.findByRole("combobox", { name: "Your category" }),
+      {
+        target: { value: groceries },
+      },
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    const category = await dialog.findByRole("combobox", {
+      name: "Your category",
+    });
+    await waitFor(() =>
+      expect(category).toHaveAttribute("aria-invalid", "true"),
+    );
+    const message = dialog.getByText("The chosen category isn’t available.");
+    expect(category.getAttribute("aria-describedby")).toContain(message.id);
+    // Exactly one place shows it: no duplicate general notice.
+    expect(
+      dialog.getAllByText("The chosen category isn’t available."),
+    ).toHaveLength(1);
+  });
+
+  it("shows a future date reported by the server on the date control", async () => {
+    show({
+      path: "/app/household/expenses",
+      respond: () =>
+        failure(400, "VALIDATION_FAILED", undefined, ["expenseDate"]),
+    });
+    const dialog = await openRegisterDialog();
+    fill(dialog, { description: "Dinner", amount: "10.00" });
+    fireEvent.click(dialog.getByRole("radio", { name: "External payment" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
+    const date = dialog.getByLabelText("Date");
+    await waitFor(() => expect(date).toHaveAttribute("aria-invalid", "true"));
+    expect(date).toHaveAttribute("min", "1900-01-01");
+  });
+});
+
+describe("malformed expense id", () => {
+  it("shows not found without calling the API", async () => {
+    show({ path: "/app/household/expenses/not-a-uuid" });
+    expect(
+      await screen.findByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+    expect(reads.some((path) => path.includes("not-a-uuid"))).toBe(false);
   });
 });

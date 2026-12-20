@@ -14,6 +14,9 @@ import {
 } from "./split";
 import type { SplitMethod } from "./split";
 
+// Shared expenses accept civil dates from 1900 (backend normalize()).
+export const MIN_EXPENSE_DATE = "1900-01-01";
+
 export type Funding = "ACCOUNT" | "EXTERNAL";
 
 export type FormState = {
@@ -118,7 +121,11 @@ export function evaluateForm(
   const total = parsedAmount.ok ? parsedAmount.minor : null;
   if (!parsedAmount.ok) errors.amount = "sharedErrAmount";
 
-  const dateProblem = validateEffectiveDate(state.date, today);
+  const dateProblem = validateEffectiveDate(
+    state.date,
+    today,
+    MIN_EXPENSE_DATE,
+  );
   if (dateProblem === "future") errors.date = "sharedErrDateFuture";
   else if (dateProblem) errors.date = "sharedErrDateInvalid";
 

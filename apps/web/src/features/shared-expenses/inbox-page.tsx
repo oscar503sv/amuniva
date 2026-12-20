@@ -1,6 +1,6 @@
 import { Button, Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -30,8 +30,26 @@ export function SharedExpenseInboxPage() {
     item: SharedExpenseInboxItem;
     action: ExpenseAction;
   }>();
+  const page = useRef<HTMLDivElement>(null);
+  const resolvedAt = useRef<number>(undefined);
+
+  // The resolved card leaves the list, taking the opener (and the focus)
+  // with it. Once the list has refreshed, move focus to the card that took
+  // its place, or to the heading when nothing is left.
+  const settled = !dialog && !query.isFetching;
+  useEffect(() => {
+    if (resolvedAt.current === undefined || !settled) return;
+    const cards =
+      page.current?.querySelectorAll<HTMLElement>(".shared-list > li");
+    const target = cards?.length
+      ? cards[Math.min(resolvedAt.current, cards.length - 1)]
+      : page.current?.querySelector<HTMLElement>("h1");
+    resolvedAt.current = undefined;
+    target?.focus({ preventScroll: false });
+  }, [settled, query.dataUpdatedAt]);
+
   return (
-    <div className="shared-page">
+    <div className="shared-page" ref={page}>
       <PageHeader actions={null}>{t.sharedInbox}</PageHeader>
       <p className="page-description">{t.sharedInboxIntro}</p>
       <QueryState query={query} />
@@ -45,7 +63,7 @@ export function SharedExpenseInboxPage() {
         ) : (
           <ul className="shared-list">
             {items.map((item) => (
-              <li key={`${item.expenseId}/${item.action}`}>
+              <li key={`${item.expenseId}/${item.action}`} tabIndex={-1}>
                 <InboxCard
                   item={item}
                   onAction={(action) => setDialog({ item, action })}
@@ -68,6 +86,16 @@ export function SharedExpenseInboxPage() {
           spaceId={dialog.item.householdId}
           expenseId={dialog.item.expenseId}
           action={dialog.action}
+          onDone={() => {
+            resolvedAt.current = Math.max(
+              0,
+              items.findIndex(
+                ({ expenseId, action }) =>
+                  expenseId === dialog.item.expenseId &&
+                  action === dialog.item.action,
+              ),
+            );
+          }}
           onClose={() => setDialog(undefined)}
         />
       )}
