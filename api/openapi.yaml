@@ -6245,7 +6245,7 @@ components:
                 description: Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte.
               action:
                 type: string
-                enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION, GIFT_CONFIRMATION]
+                enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION, GIFT_CONFIRMATION, ADMIN_VOID_CONFIRMATION]
               message:
                 type: string
                 description: Texto de la acción pendiente cuando corresponde.
@@ -6523,7 +6523,7 @@ components:
       properties:
         action:
           type: string
-          enum: [CONFIRM_PAYER, REJECT_PAYER, ACCEPT, REJECT, VOID, CONFIRM_VOID]
+          enum: [CONFIRM_PAYER, REJECT_PAYER, ACCEPT, REJECT, VOID, CONFIRM_VOID, ADMIN_CLOSE, CONFIRM_ADMIN_VOID]
         accountId:
           $ref: '#/components/schemas/Uuid'
         categoryId:

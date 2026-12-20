@@ -4,6 +4,7 @@ import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 
 type (
 	CommandSharedExpenseGiftParams          = dbgen.CommandSharedExpenseGiftParams
+	CommandSharedExpenseAdminClosureParams  = dbgen.CommandSharedExpenseAdminClosureParams
 	InsertOutboxEventParams                 = dbgen.InsertOutboxEventParams
 	DB                                      = dbgen.DBTX
 	Queries                                 = dbgen.Queries

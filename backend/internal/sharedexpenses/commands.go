@@ -26,13 +26,15 @@ import (
 type Action string
 
 const (
-	Register     Action = "REGISTER"
-	ConfirmPayer Action = "CONFIRM_PAYER"
-	RejectPayer  Action = "REJECT_PAYER"
-	Accept       Action = "ACCEPT"
-	Reject       Action = "REJECT"
-	Void         Action = "VOID"
-	ConfirmVoid  Action = "CONFIRM_VOID"
+	Register         Action = "REGISTER"
+	ConfirmPayer     Action = "CONFIRM_PAYER"
+	RejectPayer      Action = "REJECT_PAYER"
+	Accept           Action = "ACCEPT"
+	Reject           Action = "REJECT"
+	Void             Action = "VOID"
+	ConfirmVoid      Action = "CONFIRM_VOID"
+	AdminClose       Action = "ADMIN_CLOSE"
+	ConfirmAdminVoid Action = "CONFIRM_ADMIN_VOID"
 
 	resource = "SHARED_EXPENSE"
 )
@@ -138,6 +140,18 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		return pgtype.UUID{}, err
 	}
 
+	if command.Action == AdminClose {
+		member, err := q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMemberParams{
+			SpaceID: scope.SpaceID(), UserID: scope.ActorUserID(),
+		})
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if spaces.Role(member.Role) != spaces.RoleAdmin {
+			return pgtype.UUID{}, spaces.ErrHouseholdForbidden
+		}
+	}
+
 	status := int16(200)
 	operation := "shared_expense.command"
 	if command.Action == Register {
@@ -164,7 +178,15 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 			return pgtype.UUID{}, err
 		}
 	}
-	id, err := q.CommandSharedExpense(ctx, params)
+	var id pgtype.UUID
+	if command.Action == AdminClose || command.Action == ConfirmAdminVoid {
+		id, err = q.CommandSharedExpenseAdminClosure(ctx, repository.CommandSharedExpenseAdminClosureParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
+			Confirm: command.Action == ConfirmAdminVoid,
+		})
+	} else {
+		id, err = q.CommandSharedExpense(ctx, params)
+	}
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
@@ -180,8 +202,10 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		}
 	}
 
-	if err := recordChange(ctx, tx, command.Action, scope, id); err != nil {
-		return pgtype.UUID{}, err
+	if command.Action != AdminClose && command.Action != ConfirmAdminVoid {
+		if err := recordChange(ctx, tx, command.Action, scope, id); err != nil {
+			return pgtype.UUID{}, err
+		}
 	}
 	if err := idempotency.Complete(ctx, tx, scope.ActorUserID(), resource, reservation, id, status); err != nil {
 		return pgtype.UUID{}, err
@@ -234,7 +258,7 @@ func (c *Command) normalize() (time.Time, error) {
 			}
 		}
 		return day, nil
-	case ConfirmPayer, RejectPayer, Accept, Reject, Void, ConfirmVoid:
+	case ConfirmPayer, RejectPayer, Accept, Reject, Void, ConfirmVoid, AdminClose, ConfirmAdminVoid:
 		if c.ExpenseID.Valid {
 			return time.Time{}, nil
 		}

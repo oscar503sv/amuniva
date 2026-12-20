@@ -145,7 +145,8 @@ func parseSharedExpenseResponse(w http.ResponseWriter, r *http.Request) (sharede
 		if !input.CategoryID.Valid || input.AccountID.Valid {
 			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("categoryId")
 		}
-	case sharedexpenses.RejectPayer, sharedexpenses.Reject, sharedexpenses.Void, sharedexpenses.ConfirmVoid:
+	case sharedexpenses.RejectPayer, sharedexpenses.Reject, sharedexpenses.Void, sharedexpenses.ConfirmVoid,
+		sharedexpenses.AdminClose, sharedexpenses.ConfirmAdminVoid:
 		if input.CategoryID.Valid || input.AccountID.Valid {
 			return sharedexpenses.Command{}, sharedexpenses.ErrCommand
 		}

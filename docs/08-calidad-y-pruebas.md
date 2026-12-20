@@ -218,3 +218,5 @@ El ciclo de reembolsos verifica conciliación por titular en tres integrantes de
 Los escenarios de salida voluntaria y remoción comprueban el 404 con la misma sesión, el bloqueo de partes pendientes y la confirmación de un pago desde la ruta personal. La carrera entre registrar desde el hogar y salir permite el registro solo si precede a la revocación.
 
 El escenario de perdón fuerza la carrera entre el pago y el perdón de una parte, comprueba la exclusión del neto, y confirma la reversión en la bandeja personal después de salir. El consumo del participante se mantiene hasta confirmar.
+
+El escenario de cierre administrativo comprueba ambos estados bloqueados, deniega el cierre a un miembro y a un tercero, conserva intacto el libro del participante durante el cierre y contabiliza un solo contraasiento tras su reincorporación y confirmación.

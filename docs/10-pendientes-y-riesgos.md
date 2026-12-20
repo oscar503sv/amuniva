@@ -161,3 +161,5 @@ ADR-052 incorpora la lectura inicial de saldos por pareja. La contabilización e
 ADR-053 conserva el agregado contable por hogar y atribuye las aplicaciones por pareja. La conciliación reconoce el adelanto todavía no exigible y el efectivo saliente en tránsito. La migración 00051 rechaza el Down si existen pagos, para preservar el historial que vincula los asientos.
 
 El Down de 00052 se detiene si existe un hogar archivado o un evento de salida voluntaria. La reversión operativa conserva esos hechos mediante una migración posterior.
+
+El cierre administrativo conserva las tareas de reversión hasta que sus titulares confirmen. El Down de 00054 se detiene cuando existe evidencia de un cierre.

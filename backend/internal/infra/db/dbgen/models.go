@@ -424,6 +424,19 @@ type AmunivaSharedExpense struct {
 	CreatedInTransaction pgtype.Uint64
 }
 
+type AmunivaSharedExpenseAdminClosure struct {
+	ExpenseID   int64
+	AdminID     pgtype.UUID
+	PriorStatus string
+	ClosedAt    pgtype.Timestamptz
+}
+
+type AmunivaSharedExpenseAdminReversal struct {
+	ExpenseID     int64
+	ParticipantID pgtype.UUID
+	ConfirmedAt   pgtype.Timestamptz
+}
+
 type AmunivaSharedExpenseAllocation struct {
 	ExpenseID      int64
 	SpaceID        pgtype.UUID

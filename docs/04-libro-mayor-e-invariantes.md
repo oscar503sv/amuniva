@@ -280,3 +280,5 @@ Los pagos EP-09 registran asientos de transferencia y conservan las aplicaciones
 La salida y el archivo del hogar carecen de efecto contable. Las obligaciones propias se siguen conciliando con los mismos hechos compartidos, incluso después de revocar el acceso al hogar.
 
 El perdón debita el gasto propio del titular del adelanto y acredita su Por cobrar. La confirmación personal revierte el asiento de gasto y Por pagar del participante. La diferencia de exigibilidad del ADR-053 conserva el importe pendiente de reversión hasta esa confirmación.
+
+El cierre administrativo conserva el efecto contable que ya existe. Para una anulación interrumpida, la conciliación mantiene el saldo de las partidas personales aún sin reversión en la diferencia de exigibilidad.

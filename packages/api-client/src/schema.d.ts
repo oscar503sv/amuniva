@@ -2517,7 +2517,7 @@ export interface components {
                 /** @description Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte. */
                 allocationMinor: string | null;
                 /** @enum {string} */
-                action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION" | "GIFT_CONFIRMATION";
+                action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION" | "GIFT_CONFIRMATION" | "ADMIN_VOID_CONFIRMATION";
                 /** @description Texto de la acción pendiente cuando corresponde. */
                 message?: string;
             }[];
@@ -2643,7 +2643,7 @@ export interface components {
         };
         SharedExpenseCommand: {
             /** @enum {string} */
-            action: "CONFIRM_PAYER" | "REJECT_PAYER" | "ACCEPT" | "REJECT" | "VOID" | "CONFIRM_VOID";
+            action: "CONFIRM_PAYER" | "REJECT_PAYER" | "ACCEPT" | "REJECT" | "VOID" | "CONFIRM_VOID" | "ADMIN_CLOSE" | "CONFIRM_ADMIN_VOID";
             accountId?: components["schemas"]["Uuid"];
             categoryId?: components["schemas"]["Uuid"];
         };

@@ -115,6 +115,32 @@ func (q *Queries) CommandSharedExpense(ctx context.Context, arg CommandSharedExp
 	return column_1, err
 }
 
+const commandSharedExpenseAdminClosure = `-- name: CommandSharedExpenseAdminClosure :one
+SELECT amuniva.command_shared_expense_admin_closure(
+    $1::uuid, $2::uuid,
+    $3::uuid, $4::boolean
+)::uuid
+`
+
+type CommandSharedExpenseAdminClosureParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+	ExpenseID   pgtype.UUID
+	Confirm     bool
+}
+
+func (q *Queries) CommandSharedExpenseAdminClosure(ctx context.Context, arg CommandSharedExpenseAdminClosureParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, commandSharedExpenseAdminClosure,
+		arg.HouseholdID,
+		arg.ActorID,
+		arg.ExpenseID,
+		arg.Confirm,
+	)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const commandSharedExpenseGift = `-- name: CommandSharedExpenseGift :one
 SELECT amuniva.command_shared_expense_gift(
     $1::uuid, $2::uuid, $3::uuid,
@@ -488,6 +514,20 @@ WITH membership AS (
     JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = gift.expense_id AND a.user_id = gift.participant_id
     JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
     WHERE gift.participant_id = $2::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
+    UNION ALL
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date,
+           e.total_minor, e.payer_user_id, a.amount_minor, 'ADMIN_VOID_CONFIRMATION' AS action
+    FROM amuniva.shared_expense_admin_reversals AS pending_reversal
+    JOIN amuniva.shared_expense_allocations AS a
+        ON a.expense_id = pending_reversal.expense_id AND a.user_id = pending_reversal.participant_id
+    JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
+    JOIN membership ON membership.space_id = e.space_id
+    WHERE pending_reversal.participant_id = $2::uuid AND pending_reversal.confirmed_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+          WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+            AND gift.requires_confirmation AND gift.confirmed_at IS NULL
+      )
 ), pending AS (
     SELECT tasks.id, tasks.public_id, tasks.space_id, tasks.description, tasks.expense_date, tasks.total_minor, tasks.payer_user_id, tasks.allocation_minor, tasks.action FROM tasks
     WHERE ($1::uuid IS NULL OR (tasks.expense_date, tasks.id) < (

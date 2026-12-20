@@ -593,3 +593,11 @@ El pagador puede marcar una parte como `NO_REIMBURSEMENT` al financiar el gasto 
 Para un importe positivo, el titular del adelanto debita Gasto y acredita Por cobrar en su propio espacio, con categoría de gasto. El asiento se atribuye a la fecha del gasto. Una parte pendiente queda cerrada sin asiento del participante. Si se había aceptado, el participante recibe en su bandeja personal una confirmación pendiente, incluso tras salir del hogar. Su presupuesto y libro conservan el cargo hasta que esa persona confirme o autorice la reversión por el flujo de anulación. Si nunca confirma, la deuda sigue cerrada y el asiento personal sigue vigente. Así se preserva su consentimiento.
 
 La conciliación agrega la reclasificación vigente al efecto de asientos propios del gastador y excluye las partes perdonadas de la obligación exigible. Para quien recibió el perdón, la diferencia de exigibilidad conserva el Por pagar mientras su reversión esté pendiente. El Down se detiene si existen hechos de perdón.
+
+## ADR-056 — Cierre administrativo de gastos bloqueados (EP-09)
+
+**Estado** Propuesto.
+
+Un administrador puede cerrar un gasto `PENDING_PAYER` si su pagador salió. El snapshot pasa a `REJECTED` y las partes pendientes quedan cerradas. Puede cerrar un gasto `VOIDING` si salió un titular pendiente de confirmar. El snapshot pasa a `VOIDED` y el sistema guarda una tarea por cada titular cuya reversión aún no se contabilizó. El hecho de cierre registra el administrador, el gasto, la fecha y el estado anterior.
+
+El cierre no contabiliza en ningún espacio personal. Los titulares que sigan activos pueden confirmar desde su bandeja. Un integrante que salió recibe la tarea si se reincorpora, y solo él autoriza el contraasiento de su espacio. Una reversión confirmada en el flujo de perdón también satisface la tarea pendiente del mismo asiento.

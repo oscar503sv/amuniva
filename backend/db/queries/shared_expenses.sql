@@ -150,6 +150,20 @@ WITH membership AS (
     JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = gift.expense_id AND a.user_id = gift.participant_id
     JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
     WHERE gift.participant_id = sqlc.arg(actor_id)::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
+    UNION ALL
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date,
+           e.total_minor, e.payer_user_id, a.amount_minor, 'ADMIN_VOID_CONFIRMATION' AS action
+    FROM amuniva.shared_expense_admin_reversals AS pending_reversal
+    JOIN amuniva.shared_expense_allocations AS a
+        ON a.expense_id = pending_reversal.expense_id AND a.user_id = pending_reversal.participant_id
+    JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
+    JOIN membership ON membership.space_id = e.space_id
+    WHERE pending_reversal.participant_id = sqlc.arg(actor_id)::uuid AND pending_reversal.confirmed_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+          WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+            AND gift.requires_confirmation AND gift.confirmed_at IS NULL
+      )
 ), pending AS (
     SELECT tasks.* FROM tasks
     WHERE (sqlc.narg(before_id)::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
@@ -209,4 +223,10 @@ SELECT EXISTS (
 SELECT amuniva.command_shared_expense_gift(
     sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(expense_id)::uuid,
     sqlc.arg(participant_id)::uuid, sqlc.narg(category_id)::uuid, sqlc.arg(confirm)::boolean
+)::uuid;
+
+-- name: CommandSharedExpenseAdminClosure :one
+SELECT amuniva.command_shared_expense_admin_closure(
+    sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid,
+    sqlc.arg(expense_id)::uuid, sqlc.arg(confirm)::boolean
 )::uuid;

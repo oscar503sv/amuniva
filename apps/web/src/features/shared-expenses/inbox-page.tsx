@@ -11,7 +11,11 @@ import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
 import { formatCivilDate } from "../obligations/dates";
 import { ExpenseActionDialog } from "./action-dialog";
-import { invalidateSharedExpenses, sharedExpenseError } from "./commands";
+import {
+  commandSharedExpense,
+  invalidateSharedExpenses,
+  sharedExpenseError,
+} from "./commands";
 import { actionLabel, dangerActions } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import "./shared-expenses.css";
@@ -24,6 +28,7 @@ const itemActions: Record<
   ALLOCATION_RESPONSE: ["ACCEPT", "REJECT"],
   ALLOCATION_VOID_CONFIRMATION: ["CONFIRM_VOID"],
   GIFT_CONFIRMATION: [],
+  ADMIN_VOID_CONFIRMATION: [],
 };
 
 export function SharedExpenseInboxPage() {
@@ -121,10 +126,19 @@ function InboxCard({
 }) {
   const { t, locale } = useI18n();
   const { moneyText, renderMoney } = useMoneyFormat();
-  if (item.action === "GIFT_CONFIRMATION") {
-    return <GiftConfirmation item={item} onResolved={onResolved} />;
-  }
   const share = item.allocationMinor ?? "0";
+  if (
+    item.action === "GIFT_CONFIRMATION" ||
+    item.action === "ADMIN_VOID_CONFIRMATION"
+  ) {
+    const prompt =
+      item.action === "GIFT_CONFIRMATION"
+        ? item.message
+        : t.sharedInboxVoid.replace("{amount}", moneyText(share, locale));
+    return (
+      <InboxConfirmation item={item} prompt={prompt} onResolved={onResolved} />
+    );
+  }
   const prompt = {
     PAYER_RESPONSE: t.sharedInboxPayer.replace(
       "{total}",
@@ -181,11 +195,13 @@ function InboxCard({
   );
 }
 
-function GiftConfirmation({
+function InboxConfirmation({
   item,
+  prompt,
   onResolved,
 }: {
   item: SharedExpenseInboxItem;
+  prompt: string | undefined;
   onResolved: () => void;
 }) {
   const { t } = useI18n();
@@ -194,6 +210,17 @@ function GiftConfirmation({
   const mutation = useMutation({
     mutationFn: async () => {
       key.current ??= crypto.randomUUID();
+      if (item.action === "ADMIN_VOID_CONFIRMATION") {
+        await commandSharedExpense(
+          item.householdId,
+          item.expenseId,
+          key.current,
+          {
+            action: "CONFIRM_ADMIN_VOID",
+          },
+        );
+        return;
+      }
       await unwrap(
         await apiClient.POST(
           "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift",
@@ -216,7 +243,7 @@ function GiftConfirmation({
   });
   return (
     <Card className="shared-card">
-      {item.message && <p>{item.message}</p>}
+      {prompt && <p>{prompt}</p>}
       {mutation.error && (
         <Alert tone="error">{t[sharedExpenseError(mutation.error)]}</Alert>
       )}
