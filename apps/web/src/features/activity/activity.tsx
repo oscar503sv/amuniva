@@ -581,16 +581,18 @@ function MovementDetail({
           </p>
           {movement.obligationPayment && <p>{obligationPayment(movement)}</p>}
           {movement.sharedExpense && <p>{t.sharedExpenseNote}</p>}
-          {movement.sharedExpense && sharedMember.data && (
-            <p>
-              <Link
-                to="/app/household/expenses/$expenseId"
-                params={{ expenseId: movement.sharedExpense.expenseId }}
-              >
-                {t.sharedExpenseFromMovement}
-              </Link>
-            </p>
-          )}
+          {movement.sharedExpense &&
+            sharedMember.isSuccess &&
+            sharedMember.data && (
+              <p>
+                <Link
+                  to="/app/household/expenses/$expenseId"
+                  params={{ expenseId: movement.sharedExpense.expenseId }}
+                >
+                  {t.sharedExpenseFromMovement}
+                </Link>
+              </p>
+            )}
           <p>
             <time dateTime={movement.createdAt}>
               {formatDate(new Date(movement.createdAt), locale, timeZone)}

@@ -612,6 +612,14 @@ describe("available actions", () => {
 });
 
 describe("expense list and detail", () => {
+  it("shows page not found when the shared expense detail returns 404", async () => {
+    show({ path: `/app/household/expenses/${expenseId}`, expenses: [] });
+    expect(
+      await screen.findByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+    expect(reads).toContain(`${root}/shared-expenses/${expenseId}`);
+  });
+
   it("lists expenses with status chips and contributions as separate amounts", async () => {
     show({
       path: "/app/household/expenses",
@@ -1115,6 +1123,24 @@ describe("pending attempts survive the dialog", () => {
     let dialog = await openRegisterDialog();
     await submitDinner(dialog);
     await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    dialog = await openRegisterDialog();
+    await submitDinner(dialog);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.key).not.toBe(writes[0]?.key);
+  });
+
+  it("forgets the key after the server reports an idempotency conflict", async () => {
+    const writes = show({
+      path: "/app/household/expenses",
+      respond: (_write, attempt) => {
+        if (attempt === 1) return failure(409, "IDEMPOTENCY_KEY_REUSED");
+      },
+    });
+    let dialog = await openRegisterDialog();
+    await submitDinner(dialog);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    fireEvent.click(await dialog.findByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     dialog = await openRegisterDialog();
     await submitDinner(dialog);

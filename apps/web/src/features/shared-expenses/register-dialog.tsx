@@ -11,13 +11,12 @@ import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialog } from "../finance";
 import { todayInTimeZone } from "../movement-form/date";
 import {
-  idempotencyReused,
   invalidateSharedExpenses,
   registerSharedExpense,
   registerTarget,
   serverFieldErrors,
   sharedExpenseError,
-  useIdempotencyKeys,
+  useIdempotentExpenseWrite,
 } from "./commands";
 import type { FieldName } from "./commands";
 import { FundingFields, useFundingAccounts } from "./funding-fields";
@@ -66,7 +65,7 @@ export function RegisterExpenseDialog({
   const today = todayInTimeZone(timeZone);
   const self = members.find(({ isSelf }) => isSelf);
   const selfId = self?.id ?? "";
-  const keys = useIdempotencyKeys(selfId, spaceId);
+  const submitExpenseWrite = useIdempotentExpenseWrite(selfId, spaceId);
   const [state, setState] = useState<FormState>(() =>
     initialFormState({ rule, members, selfId, today }),
   );
@@ -85,17 +84,17 @@ export function RegisterExpenseDialog({
 
   const mutation = useMutation({
     mutationFn: (body: NonNullable<typeof evaluation.body>) =>
-      registerSharedExpense(spaceId, keys.keyFor(registerTarget, body), body),
+      submitExpenseWrite(registerTarget, body, (key) =>
+        registerSharedExpense(spaceId, key, body),
+      ),
     retry: false,
     onSuccess: async (id) => {
-      keys.forget(registerTarget);
       await invalidateSharedExpenses(client, spaceId);
       onRegistered?.(id);
       onClose();
     },
     onError: (error) => {
       retry.block(error);
-      if (idempotencyReused(error)) keys.forget(registerTarget);
     },
   });
 

@@ -5,7 +5,7 @@ import { clearPendingAttempts } from "./pending-attempts";
 export async function clearSessionCache(
   queryClient: QueryClient,
 ): Promise<void> {
+  clearPendingAttempts();
   await queryClient.cancelQueries();
   queryClient.clear();
-  clearPendingAttempts(queryClient);
 }

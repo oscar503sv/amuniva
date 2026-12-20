@@ -22,10 +22,9 @@ import {
   commandSharedExpense,
   commandTarget,
   serverFieldErrors,
-  idempotencyReused,
   invalidateSharedExpenses,
   sharedExpenseError,
-  useIdempotencyKeys,
+  useIdempotentExpenseWrite,
 } from "./commands";
 import {
   CategoryField,
@@ -71,7 +70,7 @@ export function ExpenseActionDialog({
   const [submitted, setSubmitted] = useState(false);
 
   const selfId = members.data?.find(({ isSelf }) => isSelf)?.id;
-  const keys = useIdempotencyKeys(selfId, spaceId);
+  const submitExpenseWrite = useIdempotentExpenseWrite(selfId, spaceId);
   const target = commandTarget(expenseId, action);
   const ownShare =
     expense.data?.allocations.find(({ userId }) => userId === selfId)
@@ -89,17 +88,17 @@ export function ExpenseActionDialog({
 
   const mutation = useMutation({
     mutationFn: (body: SharedExpenseCommand) =>
-      commandSharedExpense(spaceId, expenseId, keys.keyFor(target, body), body),
+      submitExpenseWrite(target, body, (key) =>
+        commandSharedExpense(spaceId, expenseId, key, body),
+      ),
     retry: false,
     onSuccess: async () => {
-      keys.forget(target);
       await invalidateSharedExpenses(client, spaceId);
       onDone?.();
       onClose();
     },
     onError: (error) => {
       retry.block(error);
-      if (idempotencyReused(error)) keys.forget(target);
       // A stale view (state changed, resource gone, no longer allowed)
       // refreshes so the actions shown match reality.
       void invalidateSharedExpenses(client, spaceId);

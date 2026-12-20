@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { watchDashboardInvalidation } from "./dashboard-invalidation.test-support";
 import { apiClient } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
@@ -83,7 +84,7 @@ function failure(status: number, code: string, fields?: string[]) {
   };
 }
 
-function show(path: string) {
+function show(path: string, { refetchOnWindowFocus = true } = {}) {
   vi.stubGlobal(
     "fetch",
     vi
@@ -98,6 +99,11 @@ function show(path: string) {
     "en",
     createMemoryHistory({ initialEntries: [path] }),
   );
+  if (!refetchOnWindowFocus) {
+    router.options.context!.queryClient.setQueryDefaults(["spaces"], {
+      refetchOnWindowFocus: false,
+    });
+  }
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -1191,6 +1197,64 @@ it("does not link a shared expense share once the person left that household", a
     within(dialog).queryByRole("link", { name: "View the shared expense" }),
   ).not.toBeInTheDocument();
 });
+
+it.each(["removed", "request failed"] as const)(
+  "hides the shared expense link after focus revalidation when %s",
+  async (outcome) => {
+    const share = {
+      ...movement,
+      id: "share",
+      type: "EXPENSE",
+      accountId: null,
+      categoryId: "food",
+      amount: "60.00",
+      description: "Compra compartida",
+      sharedExpense: {
+        expenseId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6d1",
+        householdId: "household",
+      },
+    };
+    let revalidate = false;
+    const baseGet = get.getMockImplementation()!;
+    get.mockImplementation(async (path, options) => {
+      if (path === "/api/v1/spaces/{spaceId}/transactions")
+        return success({ transactions: [share], nextCursor: null });
+      if (path === "/api/v1/spaces/{spaceId}/transactions/{transactionId}")
+        return success(share);
+      if (path === "/api/v1/spaces" && revalidate)
+        return outcome === "removed"
+          ? success([{ id: spaceId, kind: "PERSONAL", role: "OWNER" }])
+          : failure(503, "SERVICE_UNAVAILABLE");
+      return baseGet(path, options);
+    });
+    // Exercise the detail's explicit focus refresh independently of the
+    // default focus behavior of the personal page's own space query.
+    show("/app/activity", { refetchOnWindowFocus: false });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Shared expense/ }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Transaction details",
+    });
+    expect(
+      await within(dialog).findByText(/your share of a household/),
+    ).toBeVisible();
+    const link = await within(dialog).findByRole("link", {
+      name: "View the shared expense",
+    });
+    revalidate = true;
+    try {
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      await waitFor(() => expect(link).not.toBeInTheDocument());
+      expect(dialog).toBeVisible();
+    } finally {
+      act(() => focusManager.setFocused(undefined));
+    }
+  },
+);
 
 it("shows a shared expense reversal as a positive amount when the original is not loaded", async () => {
   const reversal = {

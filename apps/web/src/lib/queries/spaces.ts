@@ -3,6 +3,13 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { useQuery } from "@tanstack/react-query";
 
 export const spacesKey = ["spaces"] as const;
+// Keep membership refetch errors from replacing the personal-space query used
+// by the activity page. Space invalidations still match both queries.
+const householdMembershipKey = [...spacesKey, "household-membership"] as const;
+
+async function listSpaces({ signal }: { signal: AbortSignal }) {
+  return unwrap(await apiClient.GET("/api/v1/spaces", { signal }));
+}
 
 // How often the household context re-checks membership, so removal from
 // another session is noticed without a reload.
@@ -26,9 +33,16 @@ export function useHouseholdSpace({
 // True while the actor is still a member of that household: the spaces list
 // only carries the households they currently belong to.
 export function useIsHouseholdMember(householdId: string | undefined) {
-  return useSpace((spaces) =>
-    spaces.some(({ id, kind }) => kind === "HOUSEHOLD" && id === householdId),
-  );
+  return useQuery({
+    queryKey: householdMembershipKey,
+    queryFn: listSpaces,
+    select: (spaces) =>
+      spaces.some(({ id, kind }) => kind === "HOUSEHOLD" && id === householdId),
+    enabled: Boolean(householdId),
+    retry: false,
+    refetchInterval: householdRevalidateMs,
+    refetchOnWindowFocus: "always",
+  });
 }
 
 function useSpace<T>(
@@ -37,8 +51,7 @@ function useSpace<T>(
 ) {
   return useQuery({
     queryKey: spacesKey,
-    queryFn: async ({ signal }) =>
-      unwrap(await apiClient.GET("/api/v1/spaces", { signal })),
+    queryFn: listSpaces,
     select,
     retry: false,
     ...(revalidate

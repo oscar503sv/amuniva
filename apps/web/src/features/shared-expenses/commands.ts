@@ -150,24 +150,35 @@ export function sharedExpenseError(error: unknown): Message {
   return errorMessage(error);
 }
 
-export function idempotencyReused(error: unknown): boolean {
+function idempotencyReused(error: unknown): boolean {
   return error instanceof ApiError && error.code === "IDEMPOTENCY_KEY_REUSED";
 }
 
 // One stable Idempotency-Key per pending attempt. The attempt outlives the
-// dialog: if the response is lost and the person closes and reopens the form,
+// dialog and a reload when tab storage is available. If the response is lost,
 // resending the same payload reuses the key so the server replays instead of
 // creating a second resource. A different payload starts a new attempt.
-export function useIdempotencyKeys(
+export function useIdempotentExpenseWrite(
   userId: string | undefined,
   spaceId: string,
 ) {
   const client = useQueryClient();
-  const scope = `${userId ?? ""}/${spaceId}`;
-  return {
-    keyFor: (target: string, payload: unknown) =>
-      pendingKey(client, scope, target, payload),
-    forget: (target: string) => forgetPending(client, scope, target),
+  const scope = `${userId}/${spaceId}`;
+  return async function submit<T>(
+    target: string,
+    payload: unknown,
+    send: (key: string) => Promise<T>,
+  ): Promise<T> {
+    if (!userId) throw new Error("Missing household member identity");
+    const key = await pendingKey(client, scope, target, payload);
+    try {
+      const result = await send(key);
+      forgetPending(client, scope, target, key);
+      return result;
+    } catch (error) {
+      if (idempotencyReused(error)) forgetPending(client, scope, target, key);
+      throw error;
+    }
   };
 }
 
