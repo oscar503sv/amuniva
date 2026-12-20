@@ -12,6 +12,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/split"
 	identityhttp "github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
 	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
@@ -151,6 +152,16 @@ func writeSharedExpenseError(w http.ResponseWriter, r *http.Request, logger *slo
 	switch {
 	case errors.Is(err, sharedexpenses.ErrUnavailable):
 		writeNotFound(w)
+	case errors.Is(err, sharedexpenses.ErrFundingAccountArchived):
+		httpx.WriteError(w, http.StatusConflict, "FUNDING_ACCOUNT_ARCHIVED", "Reactiva la cuenta de fondeo para anular el gasto.", nil)
+	case errors.Is(err, posting.ErrInsufficientCash):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
+	case errors.Is(err, posting.ErrReceivableOverpayment):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "RECEIVABLE_OVERPAYMENT", "La operación supera el saldo pendiente de la cuenta por cobrar.", nil)
+	case errors.Is(err, sharedexpenses.ErrAmount):
+		invalidHouseholdField(w, "totalMinor")
+	case errors.Is(err, sharedexpenses.ErrCursor):
+		invalidHouseholdField(w, "cursor")
 	case errors.Is(err, sharedexpenses.ErrExpenseDate):
 		invalidHouseholdField(w, "expenseDate")
 	case errors.Is(err, sharedexpenses.ErrCommand):

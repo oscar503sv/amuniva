@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -74,7 +75,7 @@ func RegisterSharedExpenseInbox(mux httpx.Router, service *sharedexpenses.Servic
 		principal, _ := identityhttp.PrincipalFromContext(r.Context())
 		before, err := sharedExpenseCursor(r)
 		if err != nil {
-			writeSharedExpenseError(w, r, logger, err)
+			writeSharedExpenseError(w, r, logger, sharedexpenses.ErrCursor)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -91,8 +92,12 @@ func RegisterSharedExpenseInbox(mux httpx.Router, service *sharedexpenses.Servic
 
 func sharedExpenseCursor(r *http.Request) (pgtype.UUID, error) {
 	var before pgtype.UUID
-	if cursor := r.URL.Query().Get("before"); cursor != "" {
-		if err := before.Scan(cursor); err != nil || !before.Valid || before.String() != cursor {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return pgtype.UUID{}, spaces.InvalidHouseholdField("before")
+	}
+	if cursors, supplied := values["before"]; supplied {
+		if len(cursors) != 1 || before.Scan(cursors[0]) != nil || !before.Valid || before.String() != cursors[0] {
 			return pgtype.UUID{}, spaces.InvalidHouseholdField("before")
 		}
 	}

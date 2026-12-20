@@ -62,9 +62,11 @@ El alta actual de ingresos, gastos, transferencias y pagos de tarjeta es un úni
 
 El listado admite `before` con el `nextCursor` de la página anterior y devuelve hasta 50 gastos en orden descendente por fecha y registro. El detalle se acota al hogar de la ruta. Ambas respuestas se limitan a la descripción, fecha, total, método, estado, nombres visibles y asignaciones.
 
-`expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva; un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
+`expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva. Un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
 
-La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. La bandeja personal lista confirmaciones del pagador, respuestas a partes y confirmaciones de anulación pendientes para el actor con membresía activa. Admite el cursor `before` y devuelve hasta 50 tareas por página.
+El efectivo insuficiente devuelve `422 INSUFFICIENT_CASH`. Si la cuenta de fondeo está archivada, anular devuelve `409 FUNDING_ACCOUNT_ARCHIVED`. El pagador puede reactivarla y volver a solicitar la anulación.
+
+La confirmación del pagador, las respuestas de participantes y la anulación usan la ruta `commands`. Cada mutación se acota al actor y al hogar. La bandeja personal lista confirmaciones del pagador, respuestas a partes y confirmaciones de anulación pendientes para el actor con membresía activa. Admite el cursor `before` y devuelve hasta 50 tareas por página. Un cursor inválido o ajeno devuelve `400 VALIDATION_FAILED` en el campo `cursor`.
 
 El espacio personal ofrece una vista paginada de los asientos propios originados por gastos compartidos. Expone la categoría personal, el consumo y la financiación como campos separados. Una reversión invierte el signo de los importes y conserva la categoría del original. Las vistas del hogar quedan sin acceso a esos vínculos. La reversión ordinaria de un asiento compartido propio devuelve `409 SHARED_EXPENSE_REVERSAL_REQUIRED` y se resuelve por el comando de anulación del hogar.
 

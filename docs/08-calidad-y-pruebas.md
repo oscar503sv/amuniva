@@ -204,3 +204,5 @@ Informe completo con evidencia en [`12-auditoria-esquema-nucleo.md`](12-auditori
 - [x] Hallazgos registrados con severidad y recomendación (ninguno crítico/alto); problemas abiertos y limitaciones (datos sintéticos, no QA de producción) explícitos en el informe.
 
 Herramientas nuevas reutilizables: `infrastructure/scripts/db-synthetic.{sh,sql}` y `infrastructure/scripts/db-explain.{sh,sql}` con guardas que rechazan cualquier URL que no sea `postgres_test`.
+
+Los GET de gastos compartidos, su detalle, aportaciones, bandeja y actividad siguen el mismo patrón de los GET de movimientos, metas y cuentas. El limitador por usuario de esas rutas se aplica a mutaciones.

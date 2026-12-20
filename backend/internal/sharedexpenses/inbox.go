@@ -3,6 +3,8 @@ package sharedexpenses
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
@@ -32,6 +34,9 @@ func (s *Service) Inbox(ctx context.Context, principal identity.Principal, befor
 	raw, err := repository.New(s.db).ReadSharedExpenseInbox(ctx, repository.ReadSharedExpenseInboxParams{
 		ActorID: actor, BeforeID: beforeID,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return InboxPage{}, ErrCursor
+	}
 	if err != nil {
 		return InboxPage{}, mapDatabaseError(err)
 	}

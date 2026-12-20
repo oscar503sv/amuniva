@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -309,4 +310,137 @@ func TestSharedExpenseInboxOnlyShowsOwnPendingActions(t *testing.T) {
 	f.check(f.send("POST", path, registrar.token, "inbox-pending-removal", body), 201, "")
 	f.check(f.send("DELETE", "/api/v1/spaces/"+home.ID+"/members/"+payer.user, registrar.token, "", ""), 204, "")
 	check(payer, "")
+}
+
+func TestSharedExpenseCashAndArchivedFundingErrors(t *testing.T) {
+	f := newBudgetFixture(t)
+	payer := f.register()
+	home := createHouseholdFixture(t, f, payer, "funding-home", `{"name":"Casa"}`)
+	path := "/api/v1/spaces/" + home.ID + "/shared-expenses"
+	accounts := payer.path() + "/accounts"
+	created := f.send("POST", accounts, payer.token, "funding-cash", `{"name":"Efectivo","type":"CASH","openingBalance":"10.00"}`)
+	f.check(created, 201, "")
+	account := decodeBudgetFixture[struct{ ID string }](t, created).ID
+	var category string
+	if err := f.runtime.QueryRow(t.Context(), `
+		SELECT public_id::text FROM amuniva.transaction_categories
+		WHERE space_id = $1 AND kind = 'EXPENSE' AND active ORDER BY id LIMIT 1`, payer.space).Scan(&category); err != nil {
+		t.Fatal(err)
+	}
+	body := func(amount string, external bool) string {
+		return fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"externalPayment":%t,
+			"description":"Compra","expenseDate":"2026-11-30","totalMinor":%q,"splitMethod":"EQUAL","members":[{"userId":%q}]}`,
+			payer.user, account, category, external, amount, payer.user)
+	}
+	f.check(f.send("POST", path, payer.token, "invalid-funding", body("100", true)), 400, "VALIDATION_FAILED")
+	f.check(f.send("POST", path, payer.token, "unfunded", body("1100", false)), 422, "INSUFFICIENT_CASH")
+	expense := f.send("POST", path, payer.token, "funded", body("1000", false))
+	f.check(expense, 201, "")
+	id := decodeBudgetFixture[struct{ ID string }](t, expense).ID
+	f.check(f.send("POST", accounts+"/"+account+"/archive", payer.token, "", ""), 200, "")
+
+	command := path + "/" + id + "/commands"
+	f.check(f.send("POST", command, payer.token, "void-archived", `{"action":"VOID"}`), 409, "FUNDING_ACCOUNT_ARCHIVED")
+	detail := f.send("GET", path+"/"+id, payer.token, "", "")
+	f.check(detail, 200, "")
+	if status := decodeBudgetFixture[struct{ Status string }](t, detail).Status; status != "CONFIRMED" {
+		t.Fatalf("archived funding changed expense state: %s", status)
+	}
+	f.check(f.send("POST", accounts+"/"+account+"/reactivate", payer.token, "", ""), 200, "")
+	f.check(f.send("POST", command, payer.token, "void-archived", `{"action":"VOID"}`), 200, "")
+}
+
+func TestSharedExpenseRemovedActorAndHouseholdIdempotency(t *testing.T) {
+	f := newBudgetFixture(t)
+	admin, member, otherAdmin := f.register(), f.register(), f.register()
+	first := createHouseholdFixture(t, f, admin, "retire-first", `{"name":"Primera casa"}`)
+	second := createHouseholdFixture(t, f, otherAdmin, "retire-second", `{"name":"Segunda casa"}`)
+	addHouseholdFixtureMember(f, first.ID, member.user, "MEMBER")
+	firstSpace := "/api/v1/spaces/" + first.ID
+	originalPath := firstSpace + "/shared-expenses"
+	otherPath := "/api/v1/spaces/" + second.ID + "/shared-expenses"
+	body := func(payer, participant string, external bool) string {
+		return fmt.Sprintf(`{"payerId":%q,"externalPayment":%t,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q}]}`,
+			payer, external, participant)
+	}
+	registered := f.send("POST", originalPath, member.token, "home-bound-key", body(member.user, member.user, true))
+	f.check(registered, 201, "")
+	fundedID := decodeBudgetFixture[struct{ ID string }](t, registered).ID
+	pending := f.send("POST", originalPath, admin.token, "wait-for-member", body(member.user, admin.user, false))
+	f.check(pending, 201, "")
+	pendingID := decodeBudgetFixture[struct{ ID string }](t, pending).ID
+	pendingByMember := f.send("POST", originalPath, member.token, "wait-for-admin", body(admin.user, member.user, false))
+	f.check(pendingByMember, 201, "")
+	registrarID := decodeBudgetFixture[struct{ ID string }](t, pendingByMember).ID
+	f.check(f.send("DELETE", firstSpace+"/members/"+member.user, admin.token, "", ""), 204, "")
+	f.check(f.send("POST", originalPath+"/"+pendingID+"/commands", member.token, "former-payer",
+		`{"action":"CONFIRM_PAYER","externalPayment":true}`), 404, "NOT_FOUND")
+	f.check(f.send("POST", originalPath+"/"+registrarID+"/commands", member.token, "former-registrar",
+		`{"action":"VOID"}`), 404, "NOT_FOUND")
+	original := f.send("GET", originalPath+"/"+pendingID, admin.token, "", "")
+	f.check(original, 200, "")
+	if got := decodeBudgetFixture[struct{ Status string }](t, original).Status; got != "PENDING_PAYER" {
+		t.Fatalf("pending payer state = %q", got)
+	}
+	contributions := f.send("GET", originalPath+"/contributions", admin.token, "", "")
+	f.check(contributions, 200, "")
+	found := slices.ContainsFunc(decodeBudgetFixture[[]struct {
+		UserID, PaidMinor, AllocatedMinor string
+	}](t, contributions), func(contribution struct{ UserID, PaidMinor, AllocatedMinor string }) bool {
+		return contribution.UserID == member.user && contribution.PaidMinor == "100" && contribution.AllocatedMinor == "100"
+	})
+	if !found {
+		t.Fatal("missing historical contribution of withdrawn member")
+	}
+	addHouseholdFixtureMember(f, second.ID, member.user, "MEMBER")
+	f.check(f.send("POST", otherPath, member.token, "home-bound-key", body(member.user, member.user, true)), 409, "IDEMPOTENCY_KEY_REUSED")
+	f.check(f.send("POST", otherPath, member.token, "new-home-key", body(member.user, member.user, true)), 201, "")
+
+	inbox := "/api/v1/me/shared-expense-inbox"
+	foreign := f.send("GET", inbox+"?before="+fundedID, member.token, "", "")
+	missing := f.send("GET", inbox+"?before="+privacyMissingID, member.token, "", "")
+	malformed := f.send("GET", inbox+"?before=invalid", member.token, "", "")
+	for _, response := range []*httptest.ResponseRecorder{foreign, missing, malformed} {
+		f.check(response, 400, "VALIDATION_FAILED")
+		if !strings.Contains(response.Body.String(), `"fields":["cursor"]`) {
+			t.Fatalf("unexpected cursor validation response: %s", response.Body)
+		}
+	}
+	if foreign.Body.String() != missing.Body.String() || missing.Body.String() != malformed.Body.String() {
+		t.Fatal("cursor responses distinguish private resources")
+	}
+}
+
+func TestSharedExpenseVoidWaitsForRemovedParticipant(t *testing.T) {
+	f := newBudgetFixture(t)
+	payer, participant := f.register(), f.register()
+	home := createHouseholdFixture(t, f, payer, "void-home", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, participant.user, "MEMBER")
+	scope := "/api/v1/spaces/" + home.ID
+	path := scope + "/shared-expenses"
+	var category string
+	if err := f.runtime.QueryRow(t.Context(), `
+		SELECT public_id::text FROM amuniva.transaction_categories
+		WHERE space_id = $1 AND kind = 'EXPENSE' AND active ORDER BY id LIMIT 1`, participant.space).Scan(&category); err != nil {
+		t.Fatal(err)
+	}
+	expense := f.send("POST", path, payer.token, "external-void", fmt.Sprintf(
+		`{"payerId":%q,"externalPayment":true,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q}]}`,
+		payer.user, participant.user))
+	f.check(expense, 201, "")
+	id := decodeBudgetFixture[struct{ ID string }](t, expense).ID
+	command := path + "/" + id + "/commands"
+	f.check(f.send("POST", command, participant.token, "before-removal", fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, category)), 200, "")
+	f.check(f.send("DELETE", scope+"/members/"+participant.user, payer.token, "", ""), 204, "")
+	f.check(f.send("POST", command, payer.token, "void-after-removal", `{"action":"VOID"}`), 200, "")
+	f.check(f.send("POST", command, participant.token, "cannot-confirm-after-removal", `{"action":"CONFIRM_VOID"}`), 404, "NOT_FOUND")
+	detail := f.send("GET", path+"/"+id, payer.token, "", "")
+	f.check(detail, 200, "")
+	state := decodeBudgetFixture[struct {
+		Status      string
+		Allocations []struct{ Status string }
+	}](t, detail)
+	if state.Status != "VOIDING" || len(state.Allocations) != 1 || state.Allocations[0].Status != "VOID_PENDING" {
+		t.Fatalf("unexpected state after void: %+v", state)
+	}
 }

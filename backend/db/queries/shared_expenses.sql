@@ -109,6 +109,11 @@ FROM actor;
 WITH membership AS (
     SELECT space_id FROM amuniva.space_memberships
     WHERE user_id = sqlc.arg(actor_id)::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+), cursor_expense AS (
+    SELECT e.expense_date, e.id
+    FROM amuniva.shared_expenses AS e
+    JOIN membership ON membership.space_id = e.space_id
+    WHERE e.public_id = sqlc.narg(before_id)::uuid
 ), tasks AS (
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
@@ -128,10 +133,7 @@ WITH membership AS (
 ), pending AS (
     SELECT tasks.* FROM tasks
     WHERE (sqlc.narg(before_id)::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
-          SELECT cursor_expense.expense_date, cursor_expense.id
-          FROM amuniva.shared_expenses AS cursor_expense
-          JOIN membership AS cursor_member ON cursor_member.space_id = cursor_expense.space_id
-          WHERE cursor_expense.public_id = sqlc.narg(before_id)::uuid
+          SELECT expense_date, id FROM cursor_expense
       ))
     ORDER BY tasks.expense_date DESC, tasks.id DESC
     LIMIT 51
@@ -145,7 +147,8 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     'allocationMinor', allocation_minor::text,
     'action', action
 ) ORDER BY expense_date DESC, id DESC), '[]'::jsonb)::jsonb AS items
-FROM pending;
+FROM pending
+HAVING sqlc.narg(before_id)::uuid IS NULL OR EXISTS (SELECT 1 FROM cursor_expense);
 
 -- name: ListPersonalSharedExpenseActivity :many
 SELECT movement_id::uuid, expense_id::uuid, household_id::uuid, description::text,

@@ -21,6 +21,8 @@ func TestAllocate(t *testing.T) {
 		{"equal with payer first", 101, Equal, []int64{0, 0, 0}, 2, []int64{34, 33, 34}},
 		{"equal without payer", 101, Equal, []int64{0, 0, 0}, -1, []int64{34, 34, 33}},
 		{"percentage with payer first", 101, Percent, []int64{5000, 3000, 2000}, 2, []int64{50, 30, 21}},
+		{"zero weight payer with remainder", 101, Percent, []int64{5000, 0, 5000}, 1, []int64{51, 0, 50}},
+		{"zero weight before remainder recipients", 5, Percent, []int64{0, 2500, 2500, 5000}, -1, []int64{0, 2, 1, 2}},
 		{"zero weight", 101, Percent, []int64{10_000, 0}, -1, []int64{101, 0}},
 		{"percentage without payer", 101, Percent, []int64{5000, 3000, 2000}, -1, []int64{51, 30, 20}},
 		{"amounts", 101, Amounts, []int64{10, 90, 1}, 2, []int64{10, 90, 1}},
@@ -96,6 +98,31 @@ func FuzzAllocate(f *testing.F) {
 			if got[0] != first {
 				t.Fatalf("first allocation = %d, want %d", got[0], first)
 			}
+		}
+	})
+}
+
+func FuzzPercentageZeroWeight(f *testing.F) {
+	f.Add(uint64(101), uint16(4999), uint8(1))
+	f.Fuzz(func(t *testing.T, rawTotal uint64, rawWeight uint16, rawPayer uint8) {
+		total := int64(rawTotal%money.MaxPostingMinor) + 1
+		weight := int64(rawWeight)%(BasisPoints-1) + 1
+		payer := int(rawPayer%4) - 1
+		parameters := []int64{weight, 0, BasisPoints - weight}
+		shares, err := Allocate(total, Percent, parameters, payer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		firstFloor := total * weight / BasisPoints
+		lastFloor := total * (BasisPoints - weight) / BasisPoints
+		remainder := total - firstFloor - lastFloor
+		if payer == 2 {
+			lastFloor += remainder
+		} else {
+			firstFloor += remainder
+		}
+		if want := []int64{firstFloor, 0, lastFloor}; !slices.Equal(shares, want) {
+			t.Fatalf("shares %v, want %v for payer %d and total %d", shares, want, payer, total)
 		}
 	})
 }

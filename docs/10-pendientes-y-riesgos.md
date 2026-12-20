@@ -141,4 +141,4 @@ EP-09 resolverá la política `NO_REIMBURSEMENT`. EP-08 registra exclusivamente 
 
 ### Confirmaciones de anulación pendientes tras un retiro
 
-Una parte pendiente queda bloqueada mientras su integrante esté inactivo. Un gasto con una anulación que espere la confirmación de un integrante retirado permanece en `VOIDING`. EP-09 decidirá cómo resolver ese pendiente con autorización del titular y conservar la trazabilidad de sus asientos.
+Una parte pendiente queda bloqueada mientras su integrante esté inactivo. El retiro del pagador puede dejar un gasto en `PENDING_PAYER`. El retiro de quien debe confirmar una anulación puede dejarlo en `VOIDING`. Antes de cerrar EP-09 debe definirse el cierre administrativo auditado por ADMIN para ambos estados. Cualquier reversión en un libro personal requiere autorización de su titular y conserva la trazabilidad de los asientos.

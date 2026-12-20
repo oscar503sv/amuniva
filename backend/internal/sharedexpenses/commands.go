@@ -18,6 +18,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/split"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses/internal/repository"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
@@ -37,13 +38,16 @@ const (
 )
 
 var (
-	ErrUnavailable = errors.New("shared expense unavailable")
-	ErrCommand     = errors.New("invalid shared expense command")
-	ErrTransient   = errors.New("transient shared expense conflict")
-	ErrState       = errors.New("shared expense action unavailable in current state")
-	ErrAccount     = errors.New("funding account unavailable")
-	ErrExpenseDate = errors.New("invalid expense date")
-	ErrCategory    = errors.New("expense category unavailable")
+	ErrUnavailable            = errors.New("shared expense unavailable")
+	ErrCommand                = errors.New("invalid shared expense command")
+	ErrTransient              = errors.New("transient shared expense conflict")
+	ErrState                  = errors.New("shared expense action unavailable in current state")
+	ErrAccount                = errors.New("funding account unavailable")
+	ErrAmount                 = errors.New("invalid shared expense amount")
+	ErrFundingAccountArchived = errors.New("shared expense funding account archived")
+	ErrCursor                 = errors.New("invalid shared expense inbox cursor")
+	ErrExpenseDate            = errors.New("invalid expense date")
+	ErrCategory               = errors.New("expense category unavailable")
 )
 
 type MemberParameter struct {
@@ -79,6 +83,15 @@ func New(db DB, now func() time.Time) *Service { return &Service{db: db, now: no
 
 func (s *Service) Execute(ctx context.Context, scope spaces.AuthorizedSpace, key string, command Command) (pgtype.UUID, error) {
 	id, err := s.execute(ctx, scope, key, command)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return id, ErrTransient
+	}
+	if command.Action == Void {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "AM106" {
+			return id, ErrFundingAccountArchived
+		}
+	}
 	return id, mapDatabaseError(err)
 }
 
@@ -249,6 +262,10 @@ func (c Command) allocate(ctx context.Context, q *repository.Queries, date time.
 }
 
 func mapDatabaseError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ErrTransient
+	}
+	err = posting.MapError(err)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		return err
@@ -258,13 +275,17 @@ func mapDatabaseError(err error) error {
 		return ErrTransient
 	case "AM107", "AM130":
 		return ErrUnavailable
-	case "AM106", "AM113":
+	case "AM102", "AM109":
+		return ErrAmount
+	case "AM105", "AM106", "AM113":
 		return ErrAccount
+	case "AM111":
+		return ErrExpenseDate
 	case "AM114":
 		return ErrCategory
 	case "AM134":
 		return spaces.ErrHouseholdForbidden
-	case "AM132":
+	case "AM132", "23514":
 		return ErrCommand
 	case "AM131", "AM133":
 		return ErrState

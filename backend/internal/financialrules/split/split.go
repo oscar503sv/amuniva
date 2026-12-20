@@ -22,7 +22,7 @@ var ErrInvalid = errors.New("invalid shared expense allocation")
 // Allocate returns allocations in member order (joined_at, then user ID).
 // payerIndex is -1 if the payer is not a participant. Parameters are zero
 // for Equal, nonnegative basis points for Percent, and positive minor units for
-// Amounts. A rounded allocation may be zero.
+// Amounts. Zero-weight participants in Percent receive no remainder.
 func Allocate(total int64, method Method, parameters []int64, payerIndex int) ([]int64, error) {
 	if total <= 0 || total > money.MaxPostingMinor || len(parameters) == 0 ||
 		payerIndex < -1 || payerIndex >= len(parameters) {
@@ -59,7 +59,7 @@ func Allocate(total int64, method Method, parameters []int64, payerIndex int) ([
 		return nil, ErrInvalid
 	}
 
-	if remaining > 0 && payerIndex >= 0 {
+	if remaining > 0 && payerIndex >= 0 && (method != Percent || parameters[payerIndex] > 0) {
 		shares[payerIndex]++
 		remaining--
 	}
@@ -67,7 +67,7 @@ func Allocate(total int64, method Method, parameters []int64, payerIndex int) ([
 		if remaining == 0 {
 			break
 		}
-		if index != payerIndex {
+		if index != payerIndex && (method != Percent || parameters[index] > 0) {
 			shares[index]++
 			remaining--
 		}

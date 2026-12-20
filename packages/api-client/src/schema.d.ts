@@ -549,7 +549,7 @@ export interface paths {
         put?: never;
         /**
          * Responder a un gasto compartido
-         * @description El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación.
+         * @description El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED.
          */
         post: operations["commandSharedExpense"];
         delete?: never;
@@ -2367,7 +2367,7 @@ export interface components {
             splitMethod: "EQUAL" | "PERCENT" | "AMOUNTS";
             members: {
                 userId: components["schemas"]["Uuid"];
-                /** @description Parámetro de reparto PERCENT. */
+                /** @description Parámetro de reparto PERCENT. Los pesos de 0 % quedan fuera del sobrante de redondeo. */
                 basisPoints?: number;
                 /** @description Centavos positivos de la parte para reparto AMOUNTS. */
                 amountMinor?: string;
@@ -3971,7 +3971,7 @@ export interface operations {
     listMySharedExpenseInbox: {
         parameters: {
             query?: {
-                /** @description Cursor devuelto por la página anterior. */
+                /** @description Cursor devuelto por la página anterior. Un cursor inválido o fuera del hogar activo devuelve 400 VALIDATION_FAILED en cursor. */
                 before?: components["schemas"]["Uuid"];
             };
             header?: {
@@ -4145,6 +4145,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -4374,6 +4375,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];

@@ -778,7 +778,7 @@ paths:
         - $ref: '#/components/parameters/RequestIdHeader'
         - in: query
           name: before
-          description: Cursor devuelto por la página anterior.
+          description: Cursor devuelto por la página anterior. Un cursor inválido o fuera del hogar activo devuelve 400 VALIDATION_FAILED en cursor.
           schema:
             $ref: '#/components/schemas/Uuid'
       responses:
@@ -933,6 +933,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -1105,7 +1107,7 @@ paths:
       tags: [Espacios]
       operationId: commandSharedExpense
       summary: Responder a un gasto compartido
-      description: El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación.
+      description: El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED.
       security:
         - sessionCookie: []
       parameters:
@@ -1149,6 +1151,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -5872,7 +5876,7 @@ components:
                 type: integer
                 minimum: 0
                 maximum: 10000
-                description: Parámetro de reparto PERCENT.
+                description: Parámetro de reparto PERCENT. Los pesos de 0 % quedan fuera del sobrante de redondeo.
               amountMinor:
                 type: string
                 pattern: '^[0-9]+$'
