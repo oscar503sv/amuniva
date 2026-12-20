@@ -1517,6 +1517,7 @@ describe("household settlement", () => {
         displayName: "Sam",
         amountMinor: "5001",
         status: "ACCEPTED",
+        allowedSettlementActions: ["FORGIVE"],
       },
     ],
   });
@@ -1999,9 +2000,10 @@ describe("household settlement", () => {
               payerId: sam,
               payerName: "Legacy payer name",
               displayName: "Sam",
-              description: "Groceries",
+              description: "Groceries under administrative closure",
               expenseDate: "2026-12-10",
-              totalMinor: "1000",
+              occurredOn: "2026-12-18",
+              allocationDeltaMinor: "-500",
               allocationMinor: "500",
               action: "ADMIN_VOID_CONFIRMATION",
             },
@@ -2010,6 +2012,17 @@ describe("household settlement", () => {
         const confirm = await screen.findByRole("button", {
           name: "Confirm void",
         });
+        expect(
+          screen.getByRole("heading", {
+            name: "Groceries under administrative closure",
+          }),
+        ).toBeVisible();
+        expect(screen.getByText("Dec 18, 2026")).toHaveAttribute(
+          "datetime",
+          "2026-12-18",
+        );
+        expect(screen.getByText(/-\$5\.00/)).toBeVisible();
+        expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
         await waitFor(() => expect(confirm).toBeEnabled());
         fireEvent.click(confirm);
         await screen.findByText(/The service is having a temporary problem/);
@@ -2198,6 +2211,7 @@ describe("household settlement", () => {
               userId: alex,
               displayName: "Alex",
               amountMinor: "5001",
+              allocationDeltaMinor: "-4999",
               status: "ACCEPTED",
             },
           ],
@@ -2208,9 +2222,57 @@ describe("household settlement", () => {
       await screen.findByText("Adjustment", { exact: true }),
     ).toBeVisible();
     expect(screen.getByText("-$100.01", { exact: true })).toBeVisible();
-    expect(screen.getByText(/-\$50\.01/)).toBeVisible();
+    expect(screen.getByText(/-\$49\.99/)).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: /Weekly groceries/ }));
-    expect(await screen.findByText("-$50.01", { exact: true })).toBeVisible();
+    expect(await screen.findByText("-$49.99", { exact: true })).toBeVisible();
+  });
+
+  it("shows signed totals and shares on an inbox adjustment", async () => {
+    show({
+      path: "/app/inbox",
+      inbox: [
+        {
+          expenseId,
+          householdId,
+          payerId: sam,
+          payerName: "Sam",
+          displayName: "Sam",
+          description: "Groceries refund",
+          expenseDate: "2026-12-12",
+          action: "ALLOCATION_RESPONSE",
+          adjustmentOf: sam,
+          deltaMinor: "-1000",
+          totalMinor: "1000",
+          allocationMinor: "500",
+          allocationDeltaMinor: "-499",
+        },
+      ],
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Groceries refund" }),
+    ).toBeVisible();
+    expect(screen.getByText("Adjustment", { exact: true })).toBeVisible();
+    expect(screen.getByText("-$10.00", { exact: true })).toBeVisible();
+    expect(screen.getByText(/-\$4\.99/)).toBeVisible();
+  });
+
+  it("hides forgiveness when the server withholds it on an accepted allocation", async () => {
+    show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [
+        {
+          ...settledExpense,
+          allocations: settledExpense.allocations.map((allocation) => ({
+            ...allocation,
+            allowedSettlementActions: [],
+          })),
+        },
+      ],
+    });
+    await screen.findByRole("heading", { name: settledExpense.description });
+    expect(
+      screen.queryByRole("button", { name: "Forgive share" }),
+    ).not.toBeInTheDocument();
   });
 
   it("reuses an unresolved payment key across a new router and QueryClient", async () => {

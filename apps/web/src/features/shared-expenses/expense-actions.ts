@@ -118,12 +118,3 @@ export const methodLabel = {
   PERCENT: "sharedMethodPercent",
   AMOUNTS: "sharedMethodAmounts",
 } as const satisfies Record<SharedExpense["splitMethod"], Message>;
-
-export function signedExpenseShare(
-  expense: Pick<SharedExpense, "deltaMinor">,
-  amount: string,
-) {
-  return expense.deltaMinor?.startsWith("-")
-    ? (-BigInt(amount)).toString()
-    : amount;
-}

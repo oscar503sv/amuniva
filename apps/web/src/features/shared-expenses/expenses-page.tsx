@@ -1,4 +1,3 @@
-import { signedExpenseShare } from "./expense-actions";
 import { Button, Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -167,7 +166,7 @@ function ExpenseCard({
       {mine && expense.payerId !== selfId && (
         <p className="shared-card__meta">
           {t.sharedYou}:{" "}
-          {renderMoney(signedExpenseShare(expense, mine.amountMinor), locale)}
+          {renderMoney(mine.allocationDeltaMinor ?? mine.amountMinor, locale)}
         </p>
       )}
     </Card>

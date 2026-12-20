@@ -73,13 +73,13 @@ export function ExpenseActionDialog({
   const selfId = members.data?.find(({ isSelf }) => isSelf)?.id;
   const submitExpenseWrite = useIdempotentExpenseWrite(selfId, spaceId);
   const target = commandTarget(expenseId, action);
-  const ownShare =
-    expense.data?.allocations.find(({ userId }) => userId === selfId)
-      ?.amountMinor ?? "0";
+  const allocation = expense.data?.allocations.find(
+    ({ userId }) => userId === selfId,
+  );
+  const ownShare = allocation?.amountMinor ?? "0";
   const ownPositive = BigInt(ownShare) > 0n;
   const adjustment = expense.data?.deltaMinor;
-  const signedShare =
-    adjustment?.startsWith("-") && ownPositive ? `-${ownShare}` : ownShare;
+  const signedShare = allocation?.allocationDeltaMinor ?? ownShare;
   const needsFunding = action === "CONFIRM_PAYER";
   const needsCategory =
     action === "ACCEPT" || (action === "CONFIRM_PAYER" && ownPositive);
@@ -152,7 +152,7 @@ export function ExpenseActionDialog({
     {
       CONFIRM_PAYER: t.sharedConfirmPayerBody.replace("{total}", total),
       REJECT_PAYER: t.sharedRejectPayerBody,
-      ACCEPT: (adjustment
+      ACCEPT: (expense.data?.adjustmentOf
         ? t.settlementAdjustInbox
         : t.sharedAcceptBody
       ).replace("{amount}", moneyText(signedShare, locale)),

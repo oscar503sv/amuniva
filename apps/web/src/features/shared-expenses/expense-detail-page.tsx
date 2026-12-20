@@ -19,7 +19,6 @@ import {
   availableActions,
   dangerActions,
   methodLabel,
-  signedExpenseShare,
 } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import { HouseholdScope } from "./household-scope";
@@ -100,9 +99,6 @@ function ExpenseDetail({
 
   const expense = query.data;
   const actions = availableActions(expense, context.selfId);
-  const payer = expense.payerId === context.selfId;
-  const confirmed =
-    expense.status === "CONFIRMED" || expense.status === "DISPUTED";
   const adjust = expense.allowedSettlementActions.includes("ADJUST");
   const close = canCloseExpense(expense, context);
   return (
@@ -157,29 +153,19 @@ function ExpenseDetail({
                 </span>
                 <span className="shared-part__amount">
                   {renderMoney(
-                    signedExpenseShare(expense, allocation.amountMinor),
+                    allocation.allocationDeltaMinor ?? allocation.amountMinor,
                     locale,
                   )}
                 </span>
                 <AllocationStatusChip status={allocation.status} />
-                {payer &&
-                  confirmed &&
-                  !expense.adjustmentOf &&
-                  allocation.userId !== expense.payerId &&
-                  allocation.settlementPolicy !== "NO_REIMBURSEMENT" &&
-                  BigInt(allocation.amountMinor) > 0n &&
-                  ["PENDING", "ACCEPTED", "REJECTED"].includes(
-                    allocation.status,
-                  ) && (
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        setSettlement({ kind: "gift", allocation })
-                      }
-                    >
-                      {t.settlementGift}
-                    </Button>
-                  )}
+                {allocation.allowedSettlementActions?.includes("FORGIVE") && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setSettlement({ kind: "gift", allocation })}
+                  >
+                    {t.settlementGift}
+                  </Button>
+                )}
               </Card>
             </li>
           ))}

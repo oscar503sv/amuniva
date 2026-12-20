@@ -154,10 +154,10 @@ function InboxCard({
       "{total}",
       moneyText(total, locale),
     ),
-    ALLOCATION_RESPONSE: t.sharedInboxAllocation.replace(
-      "{amount}",
-      moneyText(share, locale),
-    ),
+    ALLOCATION_RESPONSE: (item.adjustmentOf
+      ? t.settlementAdjustInbox
+      : t.sharedInboxAllocation
+    ).replace("{amount}", moneyText(share, locale)),
     ALLOCATION_VOID_CONFIRMATION: t.sharedInboxVoid.replace(
       "{amount}",
       moneyText(share, locale),
@@ -171,9 +171,10 @@ function InboxCard({
           {formatCivilDate(item.expenseDate, locale)}
         </time>
       </header>
-      <p className="shared-card__total">
-        {renderMoney(total, locale)}
-      </p>
+      {item.adjustmentOf && (
+        <span className="shared-card__meta">{t.settlementAdjustmentLabel}</span>
+      )}
+      <p className="shared-card__total">{renderMoney(total, locale)}</p>
       <p className="shared-card__meta">
         {item.action === "PAYER_RESPONSE"
           ? `${t.sharedRegisteredBy} · ${item.displayName ?? t.householdUnnamedMember}`
@@ -248,12 +249,19 @@ function InboxConfirmation({
   });
   return (
     <Card className="shared-card">
-      {item.action === "ADMIN_VOID_CONFIRMATION" && item.occurredOn && (
+      {item.action === "ADMIN_VOID_CONFIRMATION" && (
         <header className="shared-card__header">
           <h3>{item.description}</h3>
-          <time className="shared-card__meta" dateTime={item.occurredOn}>
-            {formatCivilDate(item.occurredOn, locale)}
-          </time>
+          {item.adjustmentOf && (
+            <span className="shared-card__meta">
+              {t.settlementAdjustmentLabel}
+            </span>
+          )}
+          {item.occurredOn && (
+            <time className="shared-card__meta" dateTime={item.occurredOn}>
+              {formatCivilDate(item.occurredOn, locale)}
+            </time>
+          )}
         </header>
       )}
       {prompt && <p>{prompt}</p>}
