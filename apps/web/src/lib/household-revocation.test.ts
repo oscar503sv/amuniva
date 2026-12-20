@@ -99,6 +99,54 @@ describe("household access verification", () => {
     }
   });
 
+  it("groups focus and visibility changes from the same tab activation", async () => {
+    vi.useFakeTimers();
+    const { client, stop } = fixture();
+    const read = vi.fn(async () => Response.json(session()));
+    setTestFetch(read);
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(20);
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(read).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+      client.clear();
+    }
+  });
+
+  it.each(["server", "network"])(
+    "preserves a known session on a %s failure and does not reemit the signal",
+    async (failureKind) => {
+      vi.useFakeTimers();
+      const { client, sessionLost, stop } = fixture();
+      const storage = vi.spyOn(Storage.prototype, "setItem");
+      const channel =
+        typeof BroadcastChannel === "function"
+          ? vi.spyOn(BroadcastChannel.prototype, "postMessage")
+          : undefined;
+      const read = vi.fn(async () => {
+        if (failureKind === "network") throw new TypeError("offline fixture");
+        return new Response(null, { status: 503 });
+      });
+      setTestFetch(read);
+      try {
+        signal(null);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(read).toHaveBeenCalledOnce();
+        expect(sessionLost).not.toHaveBeenCalled();
+        expect(storage).not.toHaveBeenCalled();
+        if (channel) expect(channel).not.toHaveBeenCalled();
+      } finally {
+        channel?.mockRestore();
+        storage.mockRestore();
+        stop();
+        client.clear();
+      }
+    },
+  );
+
   it("checks again after a spaces request already in flight has completed", async () => {
     vi.useFakeTimers();
     const { client, householdLost, stop } = fixture();

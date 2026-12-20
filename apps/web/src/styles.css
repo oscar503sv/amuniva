@@ -615,3 +615,21 @@ a {
   text-align: end;
   overflow-wrap: anywhere;
 }
+
+.household-membership-notice {
+  position: fixed;
+  inset-inline-end: var(--space-md);
+  inset-block-end: var(--space-md);
+  z-index: 5;
+}
+
+.household-membership-notice[data-visible] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  max-inline-size: calc(100% - 2 * var(--space-md));
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-raised);
+}

@@ -801,17 +801,22 @@ function ProfilePage() {
                 )}
             </div>
             <RetryWait wait={localeWait.wait} />
-            <div role="status">
-              {showMembershipLost ? t.settlementMembershipLost : ""}
+            <div
+              className="household-membership-notice"
+              data-visible={showMembershipLost || undefined}
+            >
+              <div role="status">
+                {showMembershipLost ? t.settlementMembershipLost : ""}
+              </div>
+              {showMembershipLost && (
+                <Button
+                  variant="quiet"
+                  onClick={() => setMembershipLostPath(undefined)}
+                >
+                  {t.settlementDismissNotice}
+                </Button>
+              )}
             </div>
-            {showMembershipLost && (
-              <Button
-                variant="quiet"
-                onClick={() => setMembershipLostPath(undefined)}
-              >
-                {t.settlementDismissNotice}
-              </Button>
-            )}
             <Outlet />
           </div>
         </AppNavigation>

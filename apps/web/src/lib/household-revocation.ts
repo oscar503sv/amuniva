@@ -162,14 +162,13 @@ export function watchHouseholdAccess(
     if (!active) return;
     const { response, data } = await apiClient.GET("/api/v1/auth/session");
     if (!active) return;
-    if (response.status === 401 || (userId && data && userId !== data.userId)) {
+    // Without a successful baseline there is no user ID in the profile
+    // against which to verify the cookie. Discard its cache on a valid reply.
+    if (
+      response.status === 401 ||
+      (data && (!userId || userId !== data.userId))
+    )
       onSessionLost();
-      return;
-    }
-    if (!userId && data) {
-      userId = data.userId;
-      client.setQueryData(sessionIdentityQuery.queryKey, data);
-    }
   });
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     const { queryKey } = event.query;
@@ -212,13 +211,20 @@ export function watchHouseholdAccess(
     }
     revalidateSession.request();
   });
+  let visibilityTimer: ReturnType<typeof setTimeout> | undefined;
   function revalidateVisibleSession() {
-    if (document.visibilityState === "visible") revalidateSession.request();
+    if (document.visibilityState !== "visible" || visibilityTimer !== undefined)
+      return;
+    visibilityTimer = setTimeout(() => {
+      visibilityTimer = undefined;
+      if (document.visibilityState === "visible") revalidateSession.request();
+    }, 75);
   }
   window.addEventListener("focus", revalidateVisibleSession);
   document.addEventListener("visibilitychange", revalidateVisibleSession);
   return () => {
     active = false;
+    clearTimeout(visibilityTimer);
     window.removeEventListener("focus", revalidateVisibleSession);
     document.removeEventListener("visibilitychange", revalidateVisibleSession);
     revalidateSpaces.stop();

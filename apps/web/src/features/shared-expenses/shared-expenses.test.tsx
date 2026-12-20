@@ -3,11 +3,13 @@ import { setTestFetch } from "../movement-form/test-request";
 import { settlementError } from "../settlements/payment-dialog";
 import { toApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import type { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
   fireEvent,
   cleanup,
+  act,
+  renderHook,
   render,
   screen,
   waitFor,
@@ -15,7 +17,10 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publishRevocation } from "../../lib/household-revocation";
-import { sharedExpenseKeys } from "../../lib/queries/shared-expenses";
+import {
+  sharedExpenseKeys,
+  useSharedExpenseInbox,
+} from "../../lib/queries/shared-expenses";
 import { settlementKey } from "../settlements/queries";
 import { makeRouter } from "../../router";
 import { todayInTimeZone } from "../movement-form/date";
@@ -100,6 +105,7 @@ type Options = {
   isDeparted?: () => boolean;
   isSignedOut?: () => boolean;
   sessionUserId?: () => string;
+  sessionFailure?: () => number | undefined;
   spacesFailure?: () => number | undefined;
   departedCounterparty?: boolean;
   secondAdmin?: boolean;
@@ -146,12 +152,15 @@ function show(options: Options) {
     if (request.method === "GET") {
       reads.push(pathname);
       switch (pathname) {
-        case "/api/v1/auth/session":
+        case "/api/v1/auth/session": {
+          const status = options.sessionFailure?.();
+          if (status) return failure(status, "NOT_READY");
           if (options.isSignedOut?.()) return failure(401, "UNAUTHENTICATED");
           return Response.json({
             userId: options.sessionUserId?.() ?? alex,
             expiresAt: "2027-01-01T00:00:00Z",
           });
+        }
         case "/api/v1/me/household-balances":
           return Response.json({
             balances: (options.balances ?? []).map((row) => ({
@@ -2536,6 +2545,32 @@ describe("household settlement", () => {
     },
   );
 
+  it("discards the previous profile if the first session read failed and a later cookie is valid", async () => {
+    let outage = true;
+    let actor = alex;
+    let client: QueryClient | undefined;
+    show({
+      path: "/app/inbox",
+      sessionFailure: () => (outage ? 503 : undefined),
+      sessionUserId: () => actor,
+      onClient: (value) => {
+        client = value;
+      },
+    });
+    await screen.findByRole("heading", { name: "Personal inbox" });
+    await waitFor(() =>
+      expect(
+        client?.getQueryState(["session", "settlement-identity"])?.status,
+      ).toBe("error"),
+    );
+    client?.setQueryData(["fixture-private"], "old profile");
+    outage = false;
+    actor = sam;
+    fireEvent.focus(window);
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(client?.getQueryData(["fixture-private"])).toBeUndefined();
+  });
+
   it("reuses the mounted membership notice and clears it on dismiss, return and navigation", async () => {
     let departed = false;
     let client: QueryClient | undefined;
@@ -2548,7 +2583,7 @@ describe("household settlement", () => {
     });
     await screen.findByRole("heading", { name: "Personal inbox" });
     const dashboardStatuses = Array.from(
-      document.querySelectorAll(".dashboard > [role=status]"),
+      document.querySelectorAll(".dashboard [role=status]"),
     );
     async function membership(isDeparted: boolean) {
       departed = isDeparted;
@@ -2839,6 +2874,41 @@ describe("household settlement", () => {
     expect(writes).toHaveLength(1);
   });
 
+  it("restarts pagination without an inbox page mounted", async () => {
+    const reads: (string | null)[] = [];
+    setTestFetch(async (input) => {
+      const url = new URL((input as Request).url);
+      const before = url.searchParams.get("before");
+      reads.push(before);
+      if (before) return failure(400, "VALIDATION_FAILED");
+      return Response.json({
+        items: [],
+        nextCursor: reads.length === 1 ? "old.opaque" : null,
+      });
+    });
+    const client = new QueryClient();
+    const { result, unmount } = renderHook(() => useSharedExpenseInbox(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    try {
+      await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+      await act(async () => {
+        await result.current.fetchNextPage();
+      });
+      await waitFor(() =>
+        expect(result.current.isSuccess && !result.current.hasNextPage).toBe(
+          true,
+        ),
+      );
+      expect(reads).toEqual([null, "old.opaque", null]);
+    } finally {
+      unmount();
+      client.clear();
+    }
+  });
+
   it("passes the opaque cursor through and restarts the inbox after a stale cursor", async () => {
     const stale = "opaque.token+segment/with=padding";
     const fresh = "fresh_token.2-04";
@@ -2866,7 +2936,9 @@ describe("household settlement", () => {
       },
     });
     await screen.findByText("Old first task");
-    fireEvent.click(screen.getByRole("button", { name: "Show more to-dos" }));
+    const more = screen.getByRole("button", { name: "Show more to-dos" });
+    more.focus();
+    fireEvent.click(more);
     await screen.findByText("Refreshed first task");
     expect(
       await screen.findByText("The to-do list was updated."),
@@ -2877,6 +2949,9 @@ describe("household settlement", () => {
     expect(screen.queryByText("Old first task")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show more to-dos" }));
     await screen.findByText("Next task");
+    expect(
+      screen.queryByText("The to-do list was updated."),
+    ).not.toBeInTheDocument();
     expect(requests).toEqual([null, stale, null, fresh]);
   });
 
