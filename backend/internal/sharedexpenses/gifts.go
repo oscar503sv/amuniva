@@ -75,3 +75,53 @@ func (s *Service) executeGift(ctx context.Context, key string, command repositor
 	}
 	return tx.Commit(ctx)
 }
+
+func (s *Service) ConfirmPersonalAdminVoid(ctx context.Context, principal identity.Principal, household, expense pgtype.UUID, key string) error {
+	var actor pgtype.UUID
+	if actor.Scan(principal.UserID()) != nil || !actor.Valid {
+		return ErrUnavailable
+	}
+	return mapDatabaseError(s.confirmPersonalAdminVoid(ctx, household, expense, actor, key))
+}
+
+func (s *Service) confirmPersonalAdminVoid(ctx context.Context, household, expense, actor pgtype.UUID, key string) error {
+	if !idempotency.ValidKey(key) {
+		return ErrCommand
+	}
+	command := repository.CommandSharedExpenseAdminClosureParams{
+		HouseholdID: household, ActorID: actor, ExpenseID: expense, Confirm: true,
+	}
+	data, err := json.Marshal(command)
+	if err != nil {
+		return err
+	}
+	hash := sha256.Sum256(data)
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := repository.New(tx)
+	locked, err := q.LockHousehold(ctx, household)
+	if err != nil {
+		return err
+	}
+	if !locked.Valid {
+		return ErrUnavailable
+	}
+	const op = "shared_expense.confirm_personal_admin_void"
+	reservation, replay, err := idempotency.Reserve(ctx, tx, actor, op, resource, key, hash[:], 204)
+	if err != nil {
+		return err
+	}
+	if !replay.Valid {
+		id, err := q.CommandSharedExpenseAdminClosure(ctx, command)
+		if err != nil {
+			return err
+		}
+		if err := idempotency.Complete(ctx, tx, actor, resource, reservation, id, 204); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}

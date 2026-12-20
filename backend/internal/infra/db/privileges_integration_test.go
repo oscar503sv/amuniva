@@ -211,7 +211,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"ack_outbox_event", "adjust_financial_account_balance", "archive_empty_household", "assert_journal_balance", "assert_shared_expense_snapshot", "claim_obligation_schedules", "claim_outbox_events", "command_household_reimbursement", "command_shared_expense", "command_shared_expense_admin_closure", "command_shared_expense_gift", "correct_financial_account_opening", "create_card_installment_plan", "get_shared_expense_budget_consumption", "guard_adjustment_floor", "guard_expense_reimbursement_change", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_shared_expense_reversal", "household_reimbursement_post", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_household_invitation", "issue_user_token",
+		"ack_outbox_event", "adjust_financial_account_balance", "archive_empty_household", "assert_journal_balance", "assert_shared_expense_snapshot", "audit_household_lifecycle", "claim_obligation_schedules", "claim_outbox_events", "command_household_reimbursement", "command_shared_expense", "command_shared_expense_admin_closure", "command_shared_expense_gift", "correct_financial_account_opening", "create_card_installment_plan", "get_shared_expense_budget_consumption", "guard_adjustment_floor", "guard_expense_reimbursement_change", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_household_lifecycle_reversal", "guard_shared_expense_reversal", "household_reimbursement_post", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_household_invitation", "issue_user_token",
 		"list_personal_shared_expense_activity", "lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",
@@ -239,6 +239,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 			config = append(config, "plan_cache_mode=force_custom_plan")
 		}
 		securityDefiner := runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
+			routine == "audit_household_lifecycle" || routine == "guard_household_lifecycle_reversal" ||
 			routine == "post_journal_entry" || routine == "reverse_journal_entry" || routine == "rebuild_ledger_balances"
 		if !scalar[bool](t, conn, `
 			SELECT p.proowner = 'amuniva_owner'::regrole

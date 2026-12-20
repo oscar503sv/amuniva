@@ -16,9 +16,10 @@ AS $$
             'amountMinor', r.amount_minor::text, 'status', r.status
         ) ORDER BY r.id DESC)
         FROM (
-            SELECT * FROM amuniva.household_reimbursements
+            (SELECT * FROM amuniva.household_reimbursements
             WHERE household_id = p_household AND p_actor IN (debtor_id, creditor_id)
               AND status IN ('PENDING_CONFIRMATION', 'DISPUTED')
+            ORDER BY id DESC LIMIT 100)
             UNION ALL
             (SELECT * FROM amuniva.household_reimbursements
              WHERE household_id = p_household AND p_actor IN (debtor_id, creditor_id)
@@ -69,8 +70,9 @@ AS $$
                 'status', r.status
             ) ORDER BY r.id DESC)
             FROM (
-                SELECT * FROM amuniva.household_reimbursements
+                (SELECT * FROM amuniva.household_reimbursements
                 WHERE p_actor IN (debtor_id, creditor_id) AND status IN ('PENDING_CONFIRMATION', 'DISPUTED')
+                ORDER BY id DESC LIMIT 100)
                 UNION ALL
                 (SELECT * FROM amuniva.household_reimbursements
                  WHERE p_actor IN (debtor_id, creditor_id) AND status IN ('CONFIRMED', 'CANCELLED')

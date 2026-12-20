@@ -44,6 +44,7 @@ var (
 	ErrUnavailable            = errors.New("shared expense unavailable")
 	ErrCommand                = errors.New("invalid shared expense command")
 	ErrTransient              = errors.New("transient shared expense conflict")
+	ErrOpenPaymentLimit       = errors.New("too many open reimbursements")
 	ErrState                  = errors.New("shared expense action unavailable in current state")
 	ErrAccount                = errors.New("funding account unavailable")
 	ErrAmount                 = errors.New("invalid shared expense amount")
@@ -354,6 +355,8 @@ func mapDatabaseError(err error) error {
 		return spaces.ErrHouseholdForbidden
 	case "AM132", "23514":
 		return ErrCommand
+	case "AM161":
+		return ErrOpenPaymentLimit
 	case "AM131", "AM133":
 		return ErrState
 	default:
@@ -380,16 +383,18 @@ func (s *Service) validateExpenseDate(ctx context.Context, tx pgx.Tx, actor pgty
 
 func recordChange(ctx context.Context, tx pgx.Tx, action Action, scope spaces.AuthorizedSpace, id pgtype.UUID) error {
 	actions := map[Action]audit.Action{
-		Register: audit.ActionSharedExpenseRegistered, Adjust: audit.ActionSharedExpenseRegistered, ConfirmPayer: audit.ActionSharedExpensePayerConfirmed,
+		Register: audit.ActionSharedExpenseRegistered, ConfirmPayer: audit.ActionSharedExpensePayerConfirmed,
 		RejectPayer: audit.ActionSharedExpensePayerRejected, Accept: audit.ActionSharedExpenseAllocationAccepted,
 		Reject: audit.ActionSharedExpenseAllocationRejected, Void: audit.ActionSharedExpenseVoidRequested,
 		ConfirmVoid: audit.ActionSharedExpenseAllocationVoidConfirmed,
 	}
-	if err := audit.Record(ctx, tx, audit.Event{
-		Action: actions[action], ResourceType: audit.ResourceSharedExpense, ResourceID: id,
-		ActorUserID: scope.ActorUserID(), SpaceID: scope.SpaceID(),
-	}); err != nil {
-		return err
+	if action != Adjust {
+		if err := audit.Record(ctx, tx, audit.Event{
+			Action: actions[action], ResourceType: audit.ResourceSharedExpense, ResourceID: id,
+			ActorUserID: scope.ActorUserID(), SpaceID: scope.SpaceID(),
+		}); err != nil {
+			return err
+		}
 	}
 	payload, err := json.Marshal(struct {
 		ExpenseID   string `json:"expense_id"`

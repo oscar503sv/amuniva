@@ -4,6 +4,7 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE amuniva.shared_expense_gifts (
     expense_id bigint NOT NULL,
     participant_id uuid NOT NULL,
+    marked_by uuid NOT NULL REFERENCES amuniva.users(id),
     payer_entry_id bigint UNIQUE REFERENCES amuniva.journal_entries(id),
     category_id bigint REFERENCES amuniva.transaction_categories(id),
     marked_at timestamptz NOT NULL DEFAULT now(),
@@ -14,6 +15,7 @@ CREATE TABLE amuniva.shared_expense_gifts (
     CHECK ((payer_entry_id IS NULL) = (category_id IS NULL)),
     CHECK (requires_confirmation OR confirmed_at IS NULL)
 );
+CREATE INDEX shared_expense_gifts_marker_idx ON amuniva.shared_expense_gifts (marked_by);
 CREATE INDEX shared_expense_gifts_participant_idx ON amuniva.shared_expense_gifts (participant_id, expense_id);
 CREATE INDEX shared_expense_gifts_category_idx ON amuniva.shared_expense_gifts (category_id);
 GRANT SELECT (expense_id, participant_id, requires_confirmation, confirmed_at) ON amuniva.shared_expense_gifts TO app_runtime;
@@ -120,8 +122,8 @@ BEGIN
                 ARRAY[allocation.amount_minor, 0::bigint], ARRAY[0::bigint, allocation.amount_minor]
             );
         END IF;
-        INSERT INTO amuniva.shared_expense_gifts (expense_id, participant_id, payer_entry_id, category_id, requires_confirmation)
-        VALUES (expense.id, p_participant, entry_id, category_key, allocation.status = 'ACCEPTED' AND allocation.amount_minor > 0);
+        INSERT INTO amuniva.shared_expense_gifts (expense_id, participant_id, marked_by, payer_entry_id, category_id, requires_confirmation)
+        VALUES (expense.id, p_participant, p_actor, entry_id, category_key, allocation.status = 'ACCEPTED' AND allocation.amount_minor > 0);
     END IF;
 
     INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload)

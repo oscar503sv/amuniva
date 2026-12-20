@@ -129,7 +129,9 @@ WITH membership AS (
       AND (EXISTS (SELECT 1 FROM membership WHERE space_id = e.space_id)
         OR EXISTS (SELECT 1 FROM amuniva.shared_expense_gifts
                    WHERE expense_id = e.id AND participant_id = sqlc.arg(actor_id)::uuid
-                     AND requires_confirmation))
+                     AND requires_confirmation)
+        OR EXISTS (SELECT 1 FROM amuniva.shared_expense_admin_reversals
+                   WHERE expense_id = e.id AND participant_id = sqlc.arg(actor_id)::uuid))
 ), tasks AS (
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
@@ -158,13 +160,12 @@ WITH membership AS (
     JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
     WHERE gift.participant_id = sqlc.arg(actor_id)::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
     UNION ALL
-    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date,
-           e.total_minor, e.payer_user_id, a.amount_minor, 'ADMIN_VOID_CONFIRMATION' AS action
+    SELECT e.id, e.public_id, e.space_id, ''::text AS description, e.expense_date,
+           a.amount_minor AS total_minor, e.payer_user_id, a.amount_minor, 'ADMIN_VOID_CONFIRMATION' AS action
     FROM amuniva.shared_expense_admin_reversals AS pending_reversal
     JOIN amuniva.shared_expense_allocations AS a
         ON a.expense_id = pending_reversal.expense_id AND a.user_id = pending_reversal.participant_id
     JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
-    JOIN membership ON membership.space_id = e.space_id
     WHERE pending_reversal.participant_id = sqlc.arg(actor_id)::uuid AND pending_reversal.confirmed_at IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM amuniva.shared_expense_gifts AS gift
@@ -239,11 +240,17 @@ SELECT amuniva.command_shared_expense_admin_closure(
 )::uuid;
 
 -- name: ReadOriginalAdjustmentSplit :many
-SELECT e.split_method, a.user_id, a.split_parameter, a.amount_minor, e.total_minor
+SELECT e.split_method, a.user_id, a.split_parameter, a.amount_minor
 FROM amuniva.shared_expenses AS e
 JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+JOIN amuniva.space_memberships AS m ON m.space_id = a.space_id AND m.user_id = a.user_id
 WHERE e.space_id = sqlc.arg(household_id)::uuid AND e.public_id = sqlc.arg(expense_id)::uuid
-  AND e.payer_user_id = sqlc.arg(actor_id)::uuid
+  AND e.payer_user_id = sqlc.arg(actor_id)::uuid AND m.status = 'ACTIVE'
+  AND a.status IN ('ACCEPTED', 'PAYER')
+  AND NOT EXISTS (
+      SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+      WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+  )
 ORDER BY a.member_order;
 
 -- name: RegisterSharedExpenseAdjustment :one

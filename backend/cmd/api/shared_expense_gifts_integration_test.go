@@ -104,6 +104,11 @@ func TestSharedExpenseGiftAfterDeparture(t *testing.T) {
 	f.check(f.send("POST", confirm, participant.token, "confirm", ""), 204, "")
 	f.check(f.send("POST", confirm, participant.token, "confirm", ""), 204, "")
 	f.check(f.send("POST", confirm, participant.token, "confirm-again", ""), 409, "SHARED_EXPENSE_STATE_CONFLICT")
+	assertLifecycleAudit(t, f, home.ID, expense, "SHARED_EXPENSE_GIFT_MARKED", payer.user, participant.user, "")
+	assertLifecycleAudit(t, f, home.ID, expense, "SHARED_EXPENSE_GIFT_CONFIRMED", participant.user, payer.user, "")
+	assertOrdinaryHouseholdReversalBlocked(t, f, `
+		SELECT gift.payer_entry_id FROM amuniva.shared_expense_gifts AS gift
+		JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id WHERE e.public_id = $1`, expense)
 	budgetConsumption(0)
 	check()
 }

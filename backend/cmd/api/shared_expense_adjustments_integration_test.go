@@ -76,6 +76,8 @@ func TestSettledSharedExpenseAdjustments(t *testing.T) {
 		}
 	}
 	positive := adjust("extra-charge", "30", "", 201, "")
+	assertLifecycleAudit(t, f, home.ID, positive, "SHARED_EXPENSE_ADJUSTMENT_REGISTERED", payer.user, "", original)
+	adjust("cannot-use-unaccepted-positive", "-150", "", 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	net("-20")
 	cmd(member, positive, "accept-extra", "ACCEPT", memberCategory, 200, "")
 	net("-30")
@@ -138,4 +140,84 @@ func TestSettledSharedExpenseAdjustments(t *testing.T) {
 	net(beforeVoid)
 	cmd(member, later, "reverse-refund", "CONFIRM_VOID", "", 200, "")
 	net(afterVoid)
+}
+
+func FuzzSharedExpenseRefundFloor(fuzz *testing.F) {
+	fuzz.Add(uint8(0), uint8(39))
+	fuzz.Add(uint8(0), uint8(79))
+	fuzz.Add(uint8(1), uint8(119))
+	fuzz.Add(uint8(2), uint8(80))
+	fuzz.Add(uint8(3), uint8(79))
+	fuzz.Fuzz(func(t *testing.T, inputState, inputAmount uint8) {
+		state := inputState % 4
+		amount := int(inputAmount%160) + 1
+		f := newBudgetFixture(t)
+		payer, member, third := f.register(), f.register(), f.register()
+		home := createHouseholdFixture(t, f, payer, "refund-floor-home", `{"name":"Casa"}`)
+		addHouseholdFixtureMember(f, home.ID, member.user, "MEMBER")
+		addHouseholdFixtureMember(f, home.ID, third.user, "MEMBER")
+		root := "/api/v1/spaces/" + home.ID
+		expenses := root + "/shared-expenses"
+		payerAccount, payerCategory := f.account(payer, "BANK", "0"), f.category(payer, "EXPENSE", 0)
+		memberAccount, memberCategory := f.account(member, "BANK", "0"), f.category(member, "EXPENSE", 0)
+		body := fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"Original","expenseDate":"2026-11-30","totalMinor":"120","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q},{"userId":%q}]}`,
+			payer.user, payerAccount, payerCategory, payer.user, member.user, third.user)
+		expense := f.send("POST", expenses, payer.token, "original", body)
+		f.check(expense, 201, "")
+		id := decodeBudgetFixture[struct{ ID string }](t, expense).ID
+		original := expenses + "/" + id
+		accept := fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, memberCategory)
+		f.check(f.send("POST", original+"/commands", member.token, "accept", accept), 200, "")
+		payment := fmt.Sprintf(`{"counterpartyId":%q,"accountId":%q,"amountMinor":"20","effectiveDate":"2026-11-30"}`,
+			payer.user, memberAccount)
+		pay := f.send("POST", root+"/reimbursements", member.token, "pay", payment)
+		f.check(pay, 201, "")
+		paymentID := decodeBudgetFixture[struct{ ID string }](t, pay).ID
+		confirm := fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, member.user, payerAccount)
+		f.check(f.send("POST", root+"/reimbursements/"+paymentID+"/commands", payer.token, "confirm", confirm), 200, "")
+
+		switch state {
+		case 1:
+			f.check(f.send("POST", original+"/commands", third.token, "reject", `{"action":"REJECT"}`), 200, "")
+			f.check(f.send("POST", original+"/commands", payer.token, "void", `{"action":"VOID"}`), 409, "SHARED_EXPENSE_STATE_CONFLICT")
+		case 2:
+			gift := fmt.Sprintf(`{"participantId":%q,"categoryId":%q}`, third.user, payerCategory)
+			f.check(f.send("POST", original+"/gift", payer.token, "gift", gift), 204, "")
+		case 3:
+			thirdAccept := fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, f.category(third, "EXPENSE", 0))
+			f.check(f.send("POST", original+"/commands", third.token, "accept", thirdAccept), 200, "")
+			f.check(f.send("DELETE", root+"/membership", third.token, "", ""), 204, "")
+			manual := fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"description":"Manual","expenseDate":"2026-11-30","deltaMinor":"-1","splitMethod":"AMOUNTS","members":[{"userId":%q,"amountMinor":"1"}]}`,
+				payerAccount, payerCategory, third.user)
+			f.check(f.send("POST", original+"/adjustments", payer.token, "manual-third", manual), 400, "VALIDATION_FAILED")
+		}
+		assertHouseholdReconciliation(t, f, home.ID, payer, member, third)
+
+		extra := fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"description":"Extra pendiente","expenseDate":"2026-11-30","deltaMinor":"30"}`, payerAccount, payerCategory)
+		positive := f.send("POST", original+"/adjustments", payer.token, "pending-extra", extra)
+		f.check(positive, 201, "")
+		extraID := decodeBudgetFixture[struct{ ID string }](t, positive).ID
+		refund := fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"description":"Devolución","expenseDate":"2026-11-30","deltaMinor":"-%d"}`, payerAccount, payerCategory, amount)
+		result := f.send("POST", original+"/adjustments", payer.token, "refund", refund)
+		if amount > 80 {
+			f.check(result, 409, "SHARED_EXPENSE_STATE_CONFLICT")
+		} else {
+			f.check(result, 201, "")
+			refundID := decodeBudgetFixture[struct{ ID string }](t, result).ID
+			if amount > 1 {
+				f.check(f.send("POST", expenses+"/"+refundID+"/commands", member.token, "accept-refund", accept), 200, "")
+			}
+			var count int
+			if err := f.owner.QueryRow(t.Context(), `
+				SELECT count(*) FROM amuniva.shared_expenses AS e
+				JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+				WHERE e.public_id = $1 AND a.user_id = $2`, refundID, third.user).Scan(&count); err != nil || count != 0 {
+				t.Fatalf("excluded participant has %d refund allocations: %v", count, err)
+			}
+		}
+		assertHouseholdReconciliation(t, f, home.ID, payer, member, third)
+		f.check(f.send("POST", expenses+"/"+extraID+"/commands", member.token, "reject-extra", `{"action":"REJECT"}`), 200, "")
+		f.check(f.send("POST", expenses+"/"+extraID+"/commands", payer.token, "void-extra", `{"action":"VOID"}`), 200, "")
+		assertHouseholdReconciliation(t, f, home.ID, payer, member, third)
+	})
 }

@@ -1056,6 +1056,59 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void:
+    parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del reembolso.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: confirmPersonalSharedExpenseVoid
+      summary: Confirmar mi reversión tras un cierre administrativo
+      description: El titular confirma su reversión pendiente, incluso después de salir del hogar.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '204':
+          description: Reversión confirmada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/shared-expenses/balances:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -1321,7 +1374,7 @@ paths:
       tags: [Espacios]
       operationId: registerPersonalHouseholdReimbursement
       summary: Registrar un pago de reembolso
-      description: La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas.
+      description: La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas. Diez pagos abiertos por pareja impiden registrar otro y devuelven 409 OPEN_REIMBURSEMENT_LIMIT.
       security:
         - sessionCookie: []
       parameters:
@@ -1449,7 +1502,7 @@ paths:
       tags: [Espacios]
       operationId: listHouseholdReimbursements
       summary: Consultar mis reembolsos
-      description: Devuelve todos los pagos pendientes o disputados y hasta 50 pagos terminales recientes del solicitante.
+      description: Devuelve hasta 100 pagos pendientes o disputados y hasta 50 terminales recientes del solicitante.
       security:
         - sessionCookie: []
       parameters:
@@ -1482,7 +1535,7 @@ paths:
       tags: [Espacios]
       operationId: registerHouseholdReimbursement
       summary: Registrar un pago de reembolso
-      description: La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas.
+      description: La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas. Diez pagos abiertos por pareja impiden registrar otro y devuelven 409 OPEN_REIMBURSEMENT_LIMIT.
       security:
         - sessionCookie: []
       parameters:

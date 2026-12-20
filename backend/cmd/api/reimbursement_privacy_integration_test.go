@@ -87,6 +87,7 @@ func TestPersonalHouseholdPrivacyMatrix(t *testing.T) {
 		"POST /api/v1/me/household-balances/{householdId}/reimbursements",
 		"POST /api/v1/me/household-balances/{householdId}/reimbursements/{reimbursementId}/commands",
 		"POST /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift",
+		"POST /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void",
 	}
 	var routes []string
 	for _, route := range readOpenAPIRoutes(t) {
@@ -202,4 +203,10 @@ func TestReimbursementInboxKeepsOlderPendingPayments(t *testing.T) {
 			t.Fatalf("oldest pending payment missing from %d results", len(rows))
 		}
 	}
+	for i := range 9 {
+		register(fmt.Sprintf("open-payment-%d", i))
+	}
+	f.check(f.send("POST", path, debtor.token, "too-many-open", body), 409, "OPEN_REIMBURSEMENT_LIMIT")
+	assertLifecycleAudit(t, f, home.ID, oldest, "HOUSEHOLD_REIMBURSEMENT_REGISTERED", debtor.user, creditor.user, "")
+
 }

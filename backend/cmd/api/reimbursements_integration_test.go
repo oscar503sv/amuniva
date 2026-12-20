@@ -100,6 +100,14 @@ func TestHouseholdReimbursementLifecycle(t *testing.T) {
 	command(creditor, payment, "confirm", "CONFIRM", debtor.user, true, 200, "")
 	command(creditor, payment, "repeat", "CONFIRM", debtor.user, true, 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	command(debtor, payment, "cancel-confirmed", "CANCEL", creditor.user, false, 409, "SHARED_EXPENSE_STATE_CONFLICT")
+	assertLifecycleAudit(t, f, home.ID, firstPayment, "HOUSEHOLD_REIMBURSEMENT_DISPUTED", creditor.user, debtor.user, "")
+	assertLifecycleAudit(t, f, home.ID, firstPayment, "HOUSEHOLD_REIMBURSEMENT_CANCELLED", debtor.user, creditor.user, "")
+	assertLifecycleAudit(t, f, home.ID, payment, "HOUSEHOLD_REIMBURSEMENT_CONFIRMED", creditor.user, debtor.user, "")
+	assertOrdinaryHouseholdReversalBlocked(t, f, `
+		SELECT outbound_entry_id FROM amuniva.household_reimbursements WHERE id = $1`, payment)
+	assertOrdinaryHouseholdReversalBlocked(t, f, `
+		SELECT journal_entry_id FROM amuniva.household_reimbursement_events WHERE reimbursement_id = $1 AND status = 'CONFIRMED'`, payment)
+
 	check(debtor, "-15")
 	race := func(send func(int) *httptest.ResponseRecorder) []*httptest.ResponseRecorder {
 		t.Helper()

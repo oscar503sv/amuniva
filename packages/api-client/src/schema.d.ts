@@ -507,6 +507,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["schemas"]["Uuid"];
+                /** @description Identificador público del reembolso. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmar mi reversión tras un cierre administrativo
+         * @description El titular confirma su reversión pendiente, incluso después de salir del hogar.
+         */
+        post: operations["confirmPersonalSharedExpenseVoid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/shared-expenses/balances": {
         parameters: {
             query?: never;
@@ -658,7 +682,7 @@ export interface paths {
         put?: never;
         /**
          * Registrar un pago de reembolso
-         * @description La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas.
+         * @description La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas. Diez pagos abiertos por pareja impiden registrar otro y devuelven 409 OPEN_REIMBURSEMENT_LIMIT.
          */
         post: operations["registerPersonalHouseholdReimbursement"];
         delete?: never;
@@ -703,13 +727,13 @@ export interface paths {
         };
         /**
          * Consultar mis reembolsos
-         * @description Devuelve todos los pagos pendientes o disputados y hasta 50 pagos terminales recientes del solicitante.
+         * @description Devuelve hasta 100 pagos pendientes o disputados y hasta 50 terminales recientes del solicitante.
          */
         get: operations["listHouseholdReimbursements"];
         put?: never;
         /**
          * Registrar un pago de reembolso
-         * @description La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas.
+         * @description La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas. Diez pagos abiertos por pareja impiden registrar otro y devuelven 409 OPEN_REIMBURSEMENT_LIMIT.
          */
         post: operations["registerHouseholdReimbursement"];
         delete?: never;
@@ -4551,6 +4575,62 @@ export interface operations {
         };
     };
     confirmSharedExpenseGift: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                householdId: components["schemas"]["Uuid"];
+                /** @description Identificador público del reembolso. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reversión confirmada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    confirmPersonalSharedExpenseVoid: {
         parameters: {
             query?: never;
             header: {

@@ -80,7 +80,7 @@ $$;
 REVOKE ALL ON FUNCTION amuniva.guard_expense_reimbursement_change() FROM PUBLIC;
 CREATE TRIGGER guard_expense_reimbursement_change
     BEFORE UPDATE OF status ON amuniva.shared_expenses
-    FOR EACH ROW WHEN (OLD.status = 'CONFIRMED' AND NEW.status IS DISTINCT FROM OLD.status)
+    FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status AND NEW.status IN ('VOIDING', 'VOIDED'))
     EXECUTE FUNCTION amuniva.guard_expense_reimbursement_change();
 
 -- +goose StatementBegin

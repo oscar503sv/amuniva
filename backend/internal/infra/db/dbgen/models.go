@@ -20,6 +20,8 @@ type AmunivaAuditEvent struct {
 	PreviousOpeningBalanceMinor pgtype.Int8
 	NewOpeningBalanceMinor      pgtype.Int8
 	RelatedTransactionPublicID  pgtype.UUID
+	CounterpartyUserID          pgtype.UUID
+	RelatedResourceID           pgtype.UUID
 }
 
 type AmunivaAuthEvent struct {
@@ -465,6 +467,7 @@ type AmunivaSharedExpenseEvent struct {
 type AmunivaSharedExpenseGift struct {
 	ExpenseID            int64
 	ParticipantID        pgtype.UUID
+	MarkedBy             pgtype.UUID
 	PayerEntryID         pgtype.Int8
 	CategoryID           pgtype.Int8
 	MarkedAt             pgtype.Timestamptz
@@ -489,6 +492,12 @@ type AmunivaSharedExpensePosting struct {
 	JournalEntryID  int64
 	CategoryID      pgtype.Int8
 	CategoryKind    string
+}
+
+type AmunivaSharedExpenseRefundCapacity struct {
+	OriginalID int64
+	UserID     pgtype.UUID
+	Available  int64
 }
 
 type AmunivaSharedExpenseReimbursableAllocation struct {

@@ -21,7 +21,15 @@ func (c *Command) loadAdjustmentSplit(ctx context.Context, q *repository.Queries
 	}
 	c.Method = split.Method(rows[0].SplitMethod)
 	c.Members = make([]MemberParameter, len(rows))
-	if c.Method != split.Amounts {
+	var weightTotal int64
+	for _, row := range rows {
+		if c.Method == split.Percent {
+			weightTotal += row.SplitParameter
+		} else {
+			weightTotal += row.AmountMinor
+		}
+	}
+	if c.Method == split.Equal || (c.Method == split.Percent && weightTotal == split.BasisPoints) {
 		for i, row := range rows {
 			c.Members[i] = MemberParameter{UserID: row.UserID, Value: row.SplitParameter}
 		}
@@ -31,15 +39,24 @@ func (c *Command) loadAdjustmentSplit(ctx context.Context, q *repository.Queries
 	// Fixed original amounts become proportional weights for the smaller or
 	// larger delta. Floor each share exactly, then use the same remainder
 	// order as the other rules, starting with the payer.
+	if weightTotal == 0 {
+		return ErrCommand
+	}
+	method := c.Method
+	c.Method = split.Amounts
 	remaining := c.TotalMinor
 	payerIndex := -1
 	for i, row := range rows {
-		scaled := new(big.Int).Mul(big.NewInt(c.TotalMinor), big.NewInt(row.AmountMinor))
-		scaled.Quo(scaled, big.NewInt(row.TotalMinor))
+		weight := row.AmountMinor
+		if method == split.Percent {
+			weight = row.SplitParameter
+		}
+		scaled := new(big.Int).Mul(big.NewInt(c.TotalMinor), big.NewInt(weight))
+		scaled.Quo(scaled, big.NewInt(weightTotal))
 		value := scaled.Int64()
 		c.Members[i] = MemberParameter{UserID: row.UserID, Value: value}
 		remaining -= value
-		if row.UserID == c.PayerID {
+		if row.UserID == c.PayerID && weight > 0 {
 			payerIndex = i
 		}
 	}
@@ -51,7 +68,7 @@ func (c *Command) loadAdjustmentSplit(ctx context.Context, q *repository.Queries
 		if remaining == 0 {
 			break
 		}
-		if i != payerIndex {
+		if i != payerIndex && (method != split.Percent || rows[i].SplitParameter > 0) {
 			c.Members[i].Value++
 			remaining--
 		}

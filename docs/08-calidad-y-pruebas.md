@@ -224,3 +224,5 @@ El escenario de cierre administrativo comprueba ambos estados bloqueados, denieg
 FIN-016 cubre el bloqueo por aplicaciones, la conciliación de deltas positivos y negativos, el rechazo con una parte aceptada, la reversión coordinada y la carrera entre aceptación de un delta y pago. También comprueba el límite inferior del total y de cada parte.
 
 La matriz de EP-09 compara respuestas a recursos ajenos e inexistentes. Usa centinelas para cuentas, categorías, descripciones y otras referencias privadas. Verifica las rutas personales además de las rutas del hogar, y compara snapshots solo de los hogares, actores y registros derivados del escenario. La matriz de reembolsos recorre las acciones de confirmación, disputa y cancelación como deudor, acreedor y tercero en los cuatro estados persistidos.
+
+El fuzz de devoluciones contrasta el piso por participante con la conciliación e incluye partes pendientes, rechazadas, perdonadas y de exintegrantes en sus semillas. Las pruebas de auditoría comprueban los identificadores de cada transición y la defensa a nivel de base contra la reversión ordinaria de asientos de reembolso y perdón.

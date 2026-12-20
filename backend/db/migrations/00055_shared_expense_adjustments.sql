@@ -16,6 +16,35 @@ CREATE TRIGGER shared_expense_adjustments_no_truncate
     FOR EACH STATEMENT EXECUTE FUNCTION amuniva.prevent_event_mutation();
 GRANT SELECT ON amuniva.shared_expense_adjustments TO app_runtime;
 
+-- Only accepted original shares and completed positive adjustments fund refunds.
+-- Pending negative shares reserve that capacity until rejected or reversed.
+CREATE VIEW amuniva.shared_expense_refund_capacity AS
+SELECT original_id, user_id, sum(amount) AS available
+FROM (
+    SELECT e.id AS original_id, a.user_id, a.amount_minor AS amount
+    FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_reimbursable_allocations AS a ON a.expense_id = e.id
+    WHERE e.status IN ('CONFIRMED', 'DISPUTED') AND a.status IN ('ACCEPTED', 'PAYER')
+    UNION ALL
+    SELECT h.original_id, a.user_id, CASE WHEN h.negative THEN -a.amount_minor ELSE a.amount_minor END
+    FROM amuniva.shared_expense_adjustments AS h
+    JOIN amuniva.shared_expenses AS e ON e.id = h.expense_id
+    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = h.expense_id
+    LEFT JOIN amuniva.shared_expense_admin_reversals AS pending
+        ON pending.expense_id = a.expense_id AND pending.participant_id = a.user_id
+    WHERE (h.negative AND (
+           (e.status IN ('CONFIRMED', 'DISPUTED') AND a.status IN ('PENDING', 'PAYER', 'ACCEPTED'))
+           OR (e.status = 'VOIDING' AND (a.status = 'VOID_PENDING' OR a.user_id = e.payer_user_id))
+           OR (e.status = 'VOIDED' AND pending.expense_id IS NOT NULL AND pending.confirmed_at IS NULL)
+       ))
+       OR (NOT h.negative AND e.status = 'CONFIRMED' AND a.status IN ('PAYER', 'ACCEPTED')
+           AND NOT EXISTS (
+               SELECT 1 FROM amuniva.shared_expense_allocations AS pending_share
+               WHERE pending_share.expense_id = h.expense_id AND pending_share.status = 'PENDING'
+           ))
+) AS parts
+GROUP BY original_id, user_id;
+
 CREATE VIEW amuniva.shared_expense_reimbursement_claims AS
 SELECT e.id AS expense_id, e.space_id, a.user_id AS participant_id, a.amount_minor,
        CASE WHEN adjustment.negative THEN e.payer_user_id ELSE a.user_id END AS debtor_id,
@@ -28,7 +57,10 @@ LEFT JOIN amuniva.shared_expense_admin_reversals AS pending
     ON pending.expense_id = e.id AND pending.participant_id = a.user_id
 WHERE a.user_id <> e.payer_user_id AND e.settlement_policy = 'REIMBURSE'
   AND (
-      (e.status = 'CONFIRMED' AND a.status = 'ACCEPTED')
+      (a.status = 'ACCEPTED' AND (e.status = 'CONFIRMED'
+          OR (e.status = 'DISPUTED' AND EXISTS (
+              SELECT 1 FROM amuniva.household_reimbursement_applications AS applied WHERE applied.expense_id = e.id
+          ))))
       OR (adjustment.expense_id IS NOT NULL AND (
           (e.status = 'DISPUTED' AND a.status = 'ACCEPTED')
           OR (e.status = 'VOIDING' AND a.status = 'VOID_PENDING')
@@ -169,23 +201,14 @@ BEGIN
     END IF;
 
     IF p_negative THEN
-        SELECT original.total_minor + coalesce(sum(CASE WHEN h.negative THEN -e.total_minor ELSE e.total_minor END), 0)
-        INTO available FROM amuniva.shared_expense_adjustments AS h
-        JOIN amuniva.shared_expenses AS e ON e.id = h.expense_id
-        WHERE h.original_id = original.id AND (e.status IN ('CONFIRMED', 'DISPUTED') OR (h.negative AND e.status = 'VOIDING'));
+        SELECT coalesce(sum(capacity.available), 0) INTO available
+        FROM amuniva.shared_expense_refund_capacity AS capacity
+        WHERE capacity.original_id = original.id;
         IF p_total > available OR EXISTS (
             SELECT 1 FROM unnest(p_members, p_amounts) AS requested(user_id, amount)
-            WHERE requested.amount > coalesce((
-                SELECT amount_minor FROM amuniva.shared_expense_allocations
-                WHERE expense_id = original.id AND user_id = requested.user_id
-            ), 0) + coalesce((
-                SELECT sum(CASE WHEN h.negative THEN -a.amount_minor ELSE a.amount_minor END)
-                FROM amuniva.shared_expense_adjustments AS h
-                JOIN amuniva.shared_expenses AS e ON e.id = h.expense_id
-                JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
-                WHERE h.original_id = original.id AND a.user_id = requested.user_id
-                  AND (e.status IN ('CONFIRMED', 'DISPUTED') OR (h.negative AND e.status = 'VOIDING'))
-            ), 0)
+            LEFT JOIN amuniva.shared_expense_refund_capacity AS capacity
+                ON capacity.original_id = original.id AND capacity.user_id = requested.user_id
+            WHERE requested.amount > coalesce(capacity.available, 0)
         ) THEN
             RAISE EXCEPTION 'Negative adjustment exceeds expense or allocation' USING ERRCODE = 'AM133';
         END IF;
@@ -331,6 +354,15 @@ BEGIN
             RAISE EXCEPTION 'Counterparty unavailable' USING ERRCODE = 'AM130';
         END IF;
 
+        IF (
+            SELECT count(*) FROM amuniva.household_reimbursements
+            WHERE household_id = p_household AND status IN ('PENDING_CONFIRMATION', 'DISPUTED')
+              AND least(debtor_id, creditor_id) = least(p_actor, p_counterparty)
+              AND greatest(debtor_id, creditor_id) = greatest(p_actor, p_counterparty)
+        ) >= 10 THEN
+            RAISE EXCEPTION 'Too many open reimbursements' USING ERRCODE = 'AM161';
+        END IF;
+
         WITH positions AS (
             SELECT c.debtor_id, c.settleable, c.amount_minor - coalesce((
                 SELECT sum(ap.amount_minor) FROM amuniva.household_reimbursement_applications AS ap
@@ -416,6 +448,7 @@ BEGIN
                 IF payment.status NOT IN ('PENDING_CONFIRMATION', 'DISPUTED') THEN
                     RAISE EXCEPTION 'Cancellation unavailable' USING ERRCODE = 'AM133';
                 END IF;
+                UPDATE amuniva.household_reimbursements SET status = 'CANCELLED' WHERE id = payment.id;
                 SELECT * INTO STRICT original FROM amuniva.journal_entries WHERE id = payment.outbound_entry_id;
                 SELECT id INTO STRICT entry_id FROM amuniva.reverse_journal_entry(
                     original.space_id, original.public_id, p_actor, original.effective_date
@@ -590,11 +623,6 @@ CREATE OR REPLACE FUNCTION amuniva.guard_expense_reimbursement_change() RETURNS 
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    IF NEW.status = 'DISPUTED' AND EXISTS (
-        SELECT 1 FROM amuniva.shared_expense_adjustments WHERE expense_id = OLD.id
-    ) THEN
-        RETURN NEW;
-    END IF;
     IF amuniva.shared_expense_has_reimbursement(OLD.id) THEN
         RAISE EXCEPTION 'Expense has an applied reimbursement' USING ERRCODE = 'AM133';
     END IF;
@@ -706,8 +734,8 @@ BEGIN
                 ARRAY[allocation.amount_minor, 0::bigint], ARRAY[0::bigint, allocation.amount_minor]
             );
         END IF;
-        INSERT INTO amuniva.shared_expense_gifts (expense_id, participant_id, payer_entry_id, category_id, requires_confirmation)
-        VALUES (expense.id, p_participant, entry_id, category_key, allocation.status = 'ACCEPTED' AND allocation.amount_minor > 0);
+        INSERT INTO amuniva.shared_expense_gifts (expense_id, participant_id, marked_by, payer_entry_id, category_id, requires_confirmation)
+        VALUES (expense.id, p_participant, p_actor, entry_id, category_key, allocation.status = 'ACCEPTED' AND allocation.amount_minor > 0);
     END IF;
 
     INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload)
@@ -725,34 +753,33 @@ AS $$
 DECLARE
     original_key bigint;
 BEGIN
-    SELECT original_id INTO original_key FROM amuniva.shared_expense_adjustments
-    WHERE expense_id = OLD.id AND NOT negative;
-    IF NOT FOUND THEN
-        RETURN NEW;
+    IF TG_TABLE_NAME = 'shared_expense_gifts' THEN
+        original_key := NEW.expense_id;
+    ELSIF TG_TABLE_NAME = 'shared_expense_allocations' THEN
+        SELECT original_id INTO original_key FROM amuniva.shared_expense_adjustments
+        WHERE expense_id = NEW.expense_id AND negative;
+    ELSE
+        SELECT original_id INTO original_key FROM amuniva.shared_expense_adjustments
+        WHERE expense_id = NEW.id AND NOT negative;
     END IF;
     IF EXISTS (
-        WITH parts AS (
-            SELECT user_id, amount_minor::numeric AS amount
-            FROM amuniva.shared_expense_allocations WHERE expense_id = original_key
-            UNION ALL
-            SELECT a.user_id, CASE WHEN h.negative THEN -a.amount_minor ELSE a.amount_minor END
-            FROM amuniva.shared_expense_adjustments AS h
-            JOIN amuniva.shared_expenses AS e ON e.id = h.expense_id
-            JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
-            WHERE h.original_id = original_key AND e.id <> OLD.id
-              AND (e.status IN ('CONFIRMED', 'DISPUTED') OR (h.negative AND e.status = 'VOIDING'))
-        )
-        SELECT 1 FROM parts GROUP BY user_id HAVING sum(amount) < 0
+        SELECT 1 FROM amuniva.shared_expense_refund_capacity
+        WHERE original_id = original_key AND available < 0
     ) THEN
-        RAISE EXCEPTION 'Voiding adjustment would make an allocation negative' USING ERRCODE = 'AM133';
+        RAISE EXCEPTION 'Adjustment would make an allocation negative' USING ERRCODE = 'AM133';
     END IF;
     RETURN NEW;
 END;
 $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION amuniva.guard_adjustment_floor() FROM PUBLIC;
-CREATE TRIGGER guard_adjustment_floor BEFORE UPDATE OF status ON amuniva.shared_expenses
-    FOR EACH ROW WHEN (OLD.status IN ('CONFIRMED', 'DISPUTED') AND NEW.status = 'VOIDING')
+CREATE TRIGGER guard_gift_refund_floor AFTER INSERT ON amuniva.shared_expense_gifts
+    FOR EACH ROW EXECUTE FUNCTION amuniva.guard_adjustment_floor();
+CREATE TRIGGER guard_adjustment_acceptance_floor AFTER UPDATE OF status ON amuniva.shared_expense_allocations
+    FOR EACH ROW WHEN (OLD.status = 'PENDING' AND NEW.status = 'ACCEPTED')
+    EXECUTE FUNCTION amuniva.guard_adjustment_floor();
+CREATE TRIGGER guard_adjustment_floor AFTER UPDATE OF status ON amuniva.shared_expenses
+    FOR EACH ROW WHEN (OLD.status IN ('CONFIRMED', 'DISPUTED') AND NEW.status IN ('DISPUTED', 'VOIDING'))
     EXECUTE FUNCTION amuniva.guard_adjustment_floor();
 
 -- +goose Down
@@ -1252,8 +1279,8 @@ BEGIN
                 ARRAY[allocation.amount_minor, 0::bigint], ARRAY[0::bigint, allocation.amount_minor]
             );
         END IF;
-        INSERT INTO amuniva.shared_expense_gifts (expense_id, participant_id, payer_entry_id, category_id, requires_confirmation)
-        VALUES (expense.id, p_participant, entry_id, category_key, allocation.status = 'ACCEPTED' AND allocation.amount_minor > 0);
+        INSERT INTO amuniva.shared_expense_gifts (expense_id, participant_id, marked_by, payer_entry_id, category_id, requires_confirmation)
+        VALUES (expense.id, p_participant, p_actor, entry_id, category_key, allocation.status = 'ACCEPTED' AND allocation.amount_minor > 0);
     END IF;
 
     INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload)
@@ -1265,7 +1292,10 @@ $$;
 -- +goose StatementEnd
 DROP FUNCTION amuniva.register_shared_expense_adjustment(uuid, uuid, uuid, boolean, uuid, uuid, text, date, bigint, text, uuid[], bigint[], bigint[]);
 DROP FUNCTION amuniva.shared_expense_post_refund(amuniva.shared_expenses, uuid, uuid, uuid);
+DROP TRIGGER guard_gift_refund_floor ON amuniva.shared_expense_gifts;
+DROP TRIGGER guard_adjustment_acceptance_floor ON amuniva.shared_expense_allocations;
 DROP TRIGGER guard_adjustment_floor ON amuniva.shared_expenses;
 DROP FUNCTION amuniva.guard_adjustment_floor();
 DROP VIEW amuniva.shared_expense_reimbursement_claims;
+DROP VIEW amuniva.shared_expense_refund_capacity;
 DROP TABLE amuniva.shared_expense_adjustments;

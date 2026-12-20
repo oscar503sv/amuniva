@@ -166,6 +166,9 @@ El Down de 00052 se detiene si existe un hogar archivado o un evento de salida v
 
 El Down de 00053 se detiene si hay perdones registrados.
 
-El cierre administrativo conserva las tareas de reversión hasta que sus titulares confirmen. El Down de 00054 se detiene cuando existe evidencia de un cierre.
+El cierre administrativo conserva las tareas de reversión hasta que sus titulares confirmen desde su bandeja personal, incluso si salieron. El Down de 00054 se detiene cuando existe evidencia de un cierre.
 
 El Down de 00055 se detiene si existe un ajuste vinculado. Las partes de ajustes con reversión pendiente mantienen su efecto exigible hasta la autorización de su titular. Se excluyen de nuevas aplicaciones durante la reversión.
+
+
+La migración 00057 registra los cambios del ciclo en `audit_events` en la misma transacción, con identificadores del actor, hogar, recurso, contraparte y original cuando corresponde. Protege los asientos de reembolso y perdón contra la reversión ordinaria. Restaurar las restricciones anteriores falla de forma atómica si hay historial auditado de EP-09.

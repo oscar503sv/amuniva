@@ -37,7 +37,7 @@ DECLARE
 BEGIN
     PERFORM amuniva.lock_household(p_household);
     SELECT role INTO actor_role FROM amuniva.space_memberships
-    WHERE space_id = p_household AND user_id = p_actor AND status = 'ACTIVE';
+    WHERE space_id = p_household AND user_id = p_actor AND (p_confirm OR status = 'ACTIVE');
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Household unavailable' USING ERRCODE = 'AM130';
     END IF;

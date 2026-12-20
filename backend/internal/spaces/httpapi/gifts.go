@@ -17,7 +17,7 @@ func RegisterSharedExpenseGifts(mux httpx.Router, service *sharedexpenses.Servic
 	sessions identityhttp.SessionValidator, logger *slog.Logger, origin string, limits *identityhttp.UserRateLimiters,
 ) {
 	guard := limits.Guard(identityhttp.UserRateLimitGroupLedger, identityhttp.UserMutationLimit, logger)
-	wrap := func(confirm bool) http.Handler {
+	wrap := func(confirmation string) http.Handler {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			keys := r.Header.Values("Idempotency-Key")
 			if len(keys) != 1 || !idempotency.ValidKey(keys[0]) {
@@ -32,14 +32,18 @@ func RegisterSharedExpenseGifts(mux httpx.Router, service *sharedexpenses.Servic
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
 			var err error
-			if confirm {
+			if confirmation != "" {
 				var household pgtype.UUID
 				if raw := r.PathValue("householdId"); household.Scan(raw) != nil || !household.Valid || household.String() != raw {
 					writeNotFound(w)
 					return
 				}
 				principal, _ := identityhttp.PrincipalFromContext(ctx)
-				err = service.ConfirmGift(ctx, principal, household, expense, keys[0])
+				if confirmation == "void" {
+					err = service.ConfirmPersonalAdminVoid(ctx, principal, household, expense, keys[0])
+				} else {
+					err = service.ConfirmGift(ctx, principal, household, expense, keys[0])
+				}
 			} else {
 				var input struct {
 					ParticipantID pgtype.UUID `json:"participantId"`
@@ -59,11 +63,12 @@ func RegisterSharedExpenseGifts(mux httpx.Router, service *sharedexpenses.Servic
 			w.WriteHeader(http.StatusNoContent)
 		})
 		guarded := httpx.RequireSameOrigin(origin, guard(handler))
-		if !confirm {
+		if confirmation == "" {
 			guarded = RequireSpace(authorizer, logger)(guarded)
 		}
 		return identityhttp.RequireSession(sessions, logger, guarded)
 	}
-	mux.Handle("POST /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/gift", wrap(false))
-	mux.Handle("POST /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift", wrap(true))
+	mux.Handle("POST /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/gift", wrap(""))
+	mux.Handle("POST /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift", wrap("gift"))
+	mux.Handle("POST /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void", wrap("void"))
 }

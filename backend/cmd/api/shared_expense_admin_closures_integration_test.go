@@ -56,16 +56,6 @@ func TestSharedExpenseAdministrativeClosure(t *testing.T) {
 	assertHouseholdReconciliation(t, f, home.ID, admin, member)
 	send(member, voiding, "inactive-confirm", "CONFIRM_ADMIN_VOID", 404, "NOT_FOUND")
 
-	var email string
-	if err := f.owner.QueryRow(t.Context(), "SELECT email FROM amuniva.users WHERE id = $1", member.user).Scan(&email); err != nil {
-		t.Fatal(err)
-	}
-	invitation := createInvitationFixture(t, f, admin, home.ID, "rejoin", email)
-	invitationID, ok := invitation["id"].(string)
-	if !ok {
-		t.Fatal("invitation lacks id")
-	}
-	f.check(f.send("POST", "/api/v1/household-invitations/"+invitationID+"/accept", member.token, "", ""), 204, "")
 	inbox := f.send("GET", "/api/v1/me/shared-expense-inbox", member.token, "", "")
 	f.check(inbox, 200, "")
 	items := decodeBudgetFixture[struct {
@@ -74,7 +64,14 @@ func TestSharedExpenseAdministrativeClosure(t *testing.T) {
 	if len(items) != 1 || items[0].ExpenseID != voiding || items[0].Action != "ADMIN_VOID_CONFIRMATION" {
 		t.Fatalf("unexpected administrative reversal tasks: %+v", items)
 	}
-	send(member, voiding, "confirm-returned", "CONFIRM_ADMIN_VOID", 200, "")
+	personal := "/api/v1/me/shared-expense-inbox/" + home.ID + "/" + voiding + "/confirm-void"
+	f.check(f.send("POST", personal, admin.token, "not-holder", ""), 404, "NOT_FOUND")
+	f.check(f.send("POST", personal, outsider.token, "outsider", ""), 404, "NOT_FOUND")
+	f.check(f.send("POST", personal, member.token, "personal-confirm", ""), 204, "")
+	f.check(f.send("POST", personal, member.token, "personal-confirm", ""), 204, "")
+	assertLifecycleAudit(t, f, home.ID, pending, "SHARED_EXPENSE_ADMIN_CLOSED", admin.user, "", "")
+	assertLifecycleAudit(t, f, home.ID, voiding, "SHARED_EXPENSE_ADMIN_VOID_CONFIRMED", member.user, admin.user, "")
+	assertLifecycleAudit(t, f, home.ID, member.user, "HOUSEHOLD_MEMBER_LEFT", member.user, "", "")
 	if personalJournal() != count+1 {
 		t.Fatal("participant confirmation did not record a unique contra-entry")
 	}

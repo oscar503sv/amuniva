@@ -11,11 +11,7 @@ import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
 import { formatCivilDate } from "../obligations/dates";
 import { ExpenseActionDialog } from "./action-dialog";
-import {
-  commandSharedExpense,
-  invalidateSharedExpenses,
-  sharedExpenseError,
-} from "./commands";
+import { invalidateSharedExpenses, sharedExpenseError } from "./commands";
 import { actionLabel, dangerActions } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import "./shared-expenses.css";
@@ -210,30 +206,20 @@ function InboxConfirmation({
   const mutation = useMutation({
     mutationFn: async () => {
       key.current ??= crypto.randomUUID();
-      if (item.action === "ADMIN_VOID_CONFIRMATION") {
-        await commandSharedExpense(
-          item.householdId,
-          item.expenseId,
-          key.current,
-          {
-            action: "CONFIRM_ADMIN_VOID",
-          },
-        );
-        return;
-      }
+      const path =
+        item.action === "ADMIN_VOID_CONFIRMATION"
+          ? "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void"
+          : "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift";
       await unwrap(
-        await apiClient.POST(
-          "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift",
-          {
-            params: {
-              path: {
-                householdId: item.householdId,
-                expenseId: item.expenseId,
-              },
-              header: { "Idempotency-Key": key.current },
+        await apiClient.POST(path, {
+          params: {
+            path: {
+              householdId: item.householdId,
+              expenseId: item.expenseId,
             },
+            header: { "Idempotency-Key": key.current },
           },
-        ),
+        }),
       );
     },
     onSuccess: async () => {
