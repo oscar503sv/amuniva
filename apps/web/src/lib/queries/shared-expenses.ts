@@ -1,6 +1,12 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  skipToken,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect } from "react";
 
 export type SharedExpense = ApiSchemas["HouseholdSharedExpense"];
 export type SharedExpenseStatus = SharedExpense["status"];
@@ -103,25 +109,42 @@ export function useDefaultSplit(spaceId: string | undefined) {
   });
 }
 
-// The inbox is personal and spans households the actor belongs to, so it is
-// keyed by user context rather than by space. It is only fetched while the
-// actor has a household.
+class StaleInboxCursor extends Error {}
+
+// This personal inbox can include tasks from former households as well.
 export function useSharedExpenseInbox(enabled = true) {
-  return useInfiniteQuery({
+  const client = useQueryClient();
+  const query = useInfiniteQuery({
     queryKey: sharedExpenseKeys.inbox,
     enabled,
     initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam, signal }) =>
-      unwrap(
-        await apiClient.GET("/api/v1/me/shared-expense-inbox", {
-          params: { query: { before: pageParam } },
-          signal,
-        }),
-      ),
+    queryFn: async ({ pageParam, signal }) => {
+      const result = await apiClient.GET("/api/v1/me/shared-expense-inbox", {
+        params: { query: { before: pageParam } },
+        signal,
+      });
+      if (pageParam !== undefined && result.response.status === 400)
+        throw new StaleInboxCursor();
+      return unwrap(result);
+    },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
     staleTime: 30_000,
   });
+  const { error } = query;
+  useEffect(() => {
+    // The inbox page and its badge may observe the same failed request.
+    if (
+      error instanceof StaleInboxCursor &&
+      client.getQueryState(sharedExpenseKeys.inbox)?.error === error
+    ) {
+      void client.resetQueries({
+        queryKey: sharedExpenseKeys.inbox,
+        exact: true,
+      });
+    }
+  }, [client, error]);
+  return query;
 }
 
 // Counts only the loaded first page: the badge shows "50+" when more exist.

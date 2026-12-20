@@ -105,6 +105,7 @@ type Options = {
   payments?: ApiSchemas["HouseholdReimbursement"][];
   expenses?: Expense[];
   inbox?: ApiSchemas["SharedExpenseInbox"]["items"];
+  inboxPage?: (before: string | null) => Response;
   rule?: ApiSchemas["HouseholdDefaultSplitRule"];
   // Active accounts of the personal space; defaults to one bank account and
   // one receivable (not eligible to pay).
@@ -268,6 +269,10 @@ function show(options: Options) {
             options.rule ?? { splitMethod: "EQUAL", weights: [] },
           );
         case "/api/v1/me/shared-expense-inbox":
+          if (options.inboxPage)
+            return options.inboxPage(
+              new URL(request.url).searchParams.get("before"),
+            );
           return Response.json({
             items: options.inbox ?? [],
             nextCursor: null,
@@ -2670,13 +2675,81 @@ describe("household settlement", () => {
     fireEvent.change(reason, { target: { value: "OTHER" } });
     const confirm = form.getByRole("button", { name: "Dispute payment" });
     fireEvent.click(confirm);
-    expect(
-      await form.findByText(/This action is no longer available/),
-    ).toBeVisible();
-    expect(confirm).toBeDisabled();
+    await waitFor(() => {
+      expect(
+        form.getByText(/This action is no longer available/),
+      ).toBeVisible();
+      expect(
+        form.getByRole("button", { name: "Dispute payment" }),
+      ).toBeDisabled();
+    });
     expect(reason).toHaveValue("OTHER");
     expect(writes).toHaveLength(1);
   });
+
+  it("passes the opaque cursor through and restarts the inbox after a stale cursor", async () => {
+    const stale = "opaque.token+segment/with=padding";
+    const fresh = "fresh_token.2-04";
+    const requests: (string | null)[] = [];
+    const page = (description: string, nextCursor: string | null) =>
+      Response.json({
+        items: [
+          sharedTask({
+            description,
+            ...(description === "Next task" && { expenseId: sam }),
+          }),
+        ],
+        nextCursor,
+      });
+    show({
+      path: "/app/inbox",
+      inboxPage: (before) => {
+        requests.push(before);
+        if (before === stale)
+          return failure(400, "VALIDATION_FAILED", undefined, ["before"]);
+        if (before === fresh) return page("Next task", null);
+        return requests.length === 1
+          ? page("Old first task", stale)
+          : page("Refreshed first task", fresh);
+      },
+    });
+    await screen.findByText("Old first task");
+    fireEvent.click(screen.getByRole("button", { name: "Show more to-dos" }));
+    await screen.findByText("Refreshed first task");
+    expect(screen.queryByText("Old first task")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show more to-dos" }));
+    await screen.findByText("Next task");
+    expect(requests).toEqual([null, stale, null, fresh]);
+  });
+
+  it.each([false, true])(
+    "shows open payments at zero net and follows eligibility (%s)",
+    async (canRegisterReimbursement) => {
+      show({
+        path: "/app/household/balances",
+        balances: [
+          {
+            ...owed[0]!,
+            netMinor: "0",
+            maxPayableMinor: canRegisterReimbursement ? "250" : "0",
+            canRegisterReimbursement,
+            openReimbursementCount: 1,
+          },
+        ],
+        payments: [payment],
+      });
+      expect(await screen.findByText("You're even")).toBeVisible();
+      expect(
+        screen.getByText("Payment of $2.50 awaiting confirmation"),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(/owes you \$0\.00|owe Sam \$0\.00/),
+      ).not.toBeInTheDocument();
+      expect(
+        Boolean(screen.queryByRole("button", { name: "Record payment" })),
+      ).toBe(canRegisterReimbursement);
+    },
+  );
 
   it("revalidates the membership and inbox when the window receives focus", async () => {
     show({ path: "/app/inbox", inbox: [sharedTask()] });
