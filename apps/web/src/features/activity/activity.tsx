@@ -135,6 +135,10 @@ export function History({
     ),
   );
   const originalType = (movement: Movement): Movement["type"] | undefined => {
+    // Every reversal projected from a shared expense reverses an EXPENSE, even
+    // when the original is outside the loaded page or filtered out.
+    if (movement.type === "REVERSAL" && movement.sharedExpense)
+      return "EXPENSE";
     if (movement.type !== "REVERSAL" || !movement.reversalOf)
       return movement.type;
     const originalId = movement.reversalOf;

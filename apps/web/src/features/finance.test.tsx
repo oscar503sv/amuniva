@@ -1147,6 +1147,31 @@ it("shows a shared expense share without an account and without reversal actions
   ).not.toBeInTheDocument();
 });
 
+it("shows a shared expense reversal as a positive amount when the original is not loaded", async () => {
+  const reversal = {
+    ...movement,
+    id: "share-reversal",
+    type: "REVERSAL",
+    accountId: null,
+    categoryId: "food",
+    amount: "60.00",
+    reversalOf: "share-not-in-page",
+    sharedExpense: {
+      expenseId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6d1",
+      householdId: "household",
+    },
+  };
+  const baseGet = get.getMockImplementation()!;
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces/{spaceId}/transactions")
+      return success({ transactions: [reversal], nextCursor: null });
+    return baseGet(path, options);
+  });
+  show("/app/activity");
+  const row = await screen.findByRole("button", { name: /Reversal/ });
+  expect(within(row).getByText(/^\+/)).toBeVisible();
+});
+
 it("edits movement metadata and refetches finance data", async () => {
   const updated = { ...movement, categoryId: "salary", description: "Payday" };
   const readFixture = get.getMockImplementation()!;
