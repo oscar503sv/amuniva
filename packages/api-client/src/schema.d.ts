@@ -784,8 +784,8 @@ export interface paths {
          * Archivar una cuenta financiera personal
          * @description Acepta cuerpo vacío o `{}` con `Content-Type: application/json` cuando
          *     se envía el objeto. Es idempotente: repetir el estado archivado devuelve
-         *     la cuenta actual sin otro evento de auditoría. Se puede archivar con
-         *     cualquier saldo.
+         *     la cuenta actual sin otro evento de auditoría. Para archivar, primero
+         *     libera los apartados vigentes de la cuenta.
          */
         post: operations["archiveAccount"];
         delete?: never;
@@ -1638,7 +1638,7 @@ export interface paths {
         };
         /**
          * Listar metas
-         * @description Lista metas del espacio personal por estado. Los importes representan progreso declarado.
+         * @description Lista metas del espacio personal por estado, con progreso y apartados vigentes.
          */
         get: operations["listGoals"];
         put?: never;
@@ -1666,7 +1666,7 @@ export interface paths {
         };
         /**
          * Consultar una meta
-         * @description Consulta objetivo y progreso declarado en el espacio personal del titular.
+         * @description Consulta el objetivo, el progreso y los apartados en el espacio personal del titular.
          */
         get: operations["getGoal"];
         put?: never;
@@ -1693,14 +1693,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Listar aportes declarados
+         * Listar aportes y retiros
          * @description Incluye los registros anulados. Se ordena por fecha declarada e identificador descendentes.
          */
         get: operations["listGoalContributions"];
         put?: never;
         /**
          * Registrar aporte o retiro
-         * @description Registra progreso declarado. Una meta archivada rechaza nuevos registros. Un retiro no puede dejar el progreso por debajo de cero.
+         * @description Aparta saldo disponible de una cuenta personal de activo o libera parte del apartado de la misma cuenta para la meta. No crea asientos ni afecta el presupuesto.
          */
         post: operations["createGoalContribution"];
         delete?: never;
@@ -1725,7 +1725,7 @@ export interface paths {
         put?: never;
         /**
          * Anular aporte o retiro
-         * @description Repetir una anulación en una meta activa devuelve 204. Una meta archivada rechaza anulaciones. El progreso debe quedar dentro del rango permitido.
+         * @description La anulación conserva el historial. Los registros anteriores sin cuenta se pueden anular incluso en metas archivadas. Se mantienen los límites de progreso y de apartado.
          */
         post: operations["voidGoalContribution"];
         delete?: never;
@@ -2480,6 +2480,12 @@ export interface components {
             includeInOverview: boolean;
             currency: string;
             balance: components["schemas"]["Money"];
+            /** @description Total apartado para metas personales. */
+            earmarked: components["schemas"]["Money"];
+            /** @description Saldo menos los apartados vigentes. Puede ser negativo. */
+            available: components["schemas"]["Money"];
+            /** @description Hay apartados vigentes y superan el saldo. */
+            earmarksOverdrawn: boolean;
             /** @description La cuenta está activa y no tiene movimientos visibles. En ese caso, balance es el saldo inicial vigente. */
             openingBalanceEditable: boolean;
             creditCard: components["schemas"]["CreditCard"] | null;
@@ -2853,7 +2859,7 @@ export interface components {
             /** @enum {string} */
             currency: "USD";
             target: components["schemas"]["GoalAmount"];
-            /** @description Progreso declarado real, incluso si supera la meta. */
+            /** @description Apartados vigentes más el progreso anterior sin cuenta. Puede superar el objetivo. */
             progress: string;
             /** @description Porcentaje redondeado a dos decimales, con tope de 100.00. */
             percentage: string;
@@ -2869,6 +2875,14 @@ export interface components {
             updatedAt: string;
             /** Format: date-time */
             archivedAt: string | null;
+            earmarks: components["schemas"]["GoalEarmark"][];
+        };
+        GoalEarmark: {
+            accountId: components["schemas"]["Uuid"];
+            accountName: string;
+            amount: components["schemas"]["Money"];
+            /** @description Los apartados de todas las metas superan el saldo de la cuenta. */
+            overdrawn: boolean;
         };
         CreateGoalRequest: {
             name: string;
@@ -2889,6 +2903,7 @@ export interface components {
         /** @enum {string} */
         GoalContributionKind: "CONTRIBUTION" | "WITHDRAWAL";
         CreateGoalContributionRequest: {
+            accountId: components["schemas"]["Uuid"];
             kind: components["schemas"]["GoalContributionKind"];
             amount: components["schemas"]["GoalAmount"];
             /** Format: date */
@@ -2896,6 +2911,11 @@ export interface components {
             note?: string;
         };
         GoalContribution: {
+            /**
+             * Format: uuid
+             * @description Nulo para registros anteriores sin cuenta.
+             */
+            accountId: string | null;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["GoalContributionKind"];
@@ -2920,12 +2940,12 @@ export interface components {
          *     `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
          *     `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
          *     `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`; 413 `PAYLOAD_TOO_LARGE`; 422
-         *     `INSUFFICIENT_CASH`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -4959,6 +4979,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];

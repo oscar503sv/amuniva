@@ -188,3 +188,7 @@ Las descripciones de ingresos y gastos se conservan en el movimiento privado. So
 ## Obligaciones personales (ADR-036)
 
 La API revalida al titular activo dentro de la transacción antes de consultar o materializar vencimientos, cambiar su estado o contabilizar un pago. Las referencias a cuentas, categorías y movimientos están acotadas al espacio personal. Los vínculos validan la vigencia del movimiento bajo bloqueo y las FK compuestas impiden cruces de espacio o moneda. La auditoría de obligaciones guarda identificadores y acciones. Los nombres, importes y cuerpos HTTP se excluyen de los logs.
+
+## Apartados personales (AMUNI-149)
+
+Solo el titular activo del espacio personal puede consultar o modificar un apartado. Cada escritura valida la meta y la cuenta dentro de ese espacio. Una cuenta ajena devuelve el mismo 404 que una cuenta inexistente. La FK compuesta impide referencias entre espacios. La vista de agregados usa permisos del invocador y concede lectura solo a `app_runtime`. Las consultas del hogar, del worker y de soporte no exponen los apartados. Los eventos de auditoría de metas y anulaciones registran identificadores. Los logs omiten importes, descripciones y notas.

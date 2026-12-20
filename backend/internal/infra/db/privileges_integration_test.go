@@ -41,7 +41,7 @@ func TestSchemaGrants(t *testing.T) {
 			want[grant{grantee: "app_runtime", table: "credit_card_details", column: column, privilege: privilege}] = true
 		}
 	}
-	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans", "shared_expenses", "shared_expense_allocations", "shared_expense_payments", "household_split_rule_weights"} {
+	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans", "shared_expenses", "shared_expense_allocations", "shared_expense_payments", "household_split_rule_weights", "goal_earmarks"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 	}
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
@@ -60,7 +60,7 @@ func TestSchemaGrants(t *testing.T) {
 		"transaction_categories": {"space_id", "kind", "name"},
 		"outbox_events":          {"event_type", "aggregate_type", "aggregate_public_id", "payload"},
 		"goals":                  {"space_id", "name", "target_minor", "target_date", "note"},
-		"goal_contributions":     {"goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note"},
+		"goal_contributions":     {"goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note", "financial_account_id"},
 		"idempotency_records":    {"actor_user_id", "operation", "idempotency_key", "request_hash"},
 		"household_invitations":  {"household_space_id", "email", "invited_by_user_id", "expires_at"},
 		"audit_events":           {"actor_user_id", "action", "resource_type", "resource_id", "space_id", "request_id", "related_transaction_public_id"},
@@ -108,7 +108,7 @@ func TestSchemaGrants(t *testing.T) {
 		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
 		"users":                  {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled", "avatar_icon", "avatar_color", "week_start", "hide_amounts_by_default"},
 		"goals":                  {"id", "public_id", "space_id", "name", "target_minor", "target_date", "note", "status", "created_at", "updated_at", "archived_at", "featured"},
-		"goal_contributions":     {"public_id", "goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note", "created_at", "voided_at"},
+		"goal_contributions":     {"public_id", "goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note", "created_at", "voided_at", "financial_account_id"},
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
 	} {
@@ -312,6 +312,7 @@ func TestWorkerCannotAccessObligationTables(t *testing.T) {
 		"SELECT * FROM amuniva.obligations",
 		"SELECT * FROM amuniva.goals",
 		"SELECT * FROM amuniva.goal_contributions",
+		"SELECT * FROM amuniva.goal_earmarks",
 		"SELECT * FROM amuniva.obligation_occurrences",
 		"UPDATE amuniva.obligations SET materialized_through = CURRENT_DATE WHERE false",
 		"INSERT INTO amuniva.obligation_occurrences DEFAULT VALUES",

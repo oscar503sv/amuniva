@@ -525,3 +525,15 @@ La última tarea compara los cuerpos SQL bajo un plan personalizado, revierte lo
 - Performance: medir con 1M y 10M partidas antes de optimizaciones como particionamiento.
 - Disponibilidad: VPS único es punto único de falla explícito; no anunciar HA.
 - Evolución: API versionada, migraciones auditadas y despliegues reversibles (sin suponer rollback simple de datos).
+
+## ADR-050 — Apartados para metas en cuentas personales (AMUNI-149)
+
+**Estado** Propuesto.
+
+Enmienda ADR-047. Cada aporte nuevo reserva dinero de una cuenta activa de banco, efectivo u otro activo del espacio personal. El retiro reduce lo reservado para esa meta en la cuenta indicada. Los aportes anteriores conservan su historial y su efecto en el progreso. Se pueden anular incluso si la meta está archivada. El progreso suma el neto de los aportes anteriores y los apartados vigentes por cuenta.
+
+El apartado es planificación. El dinero sigue en su cuenta real y su saldo contable se conserva. Crear una cuenta contable por meta duplicaría la representación de los fondos. La reserva no crea movimientos ni consume presupuesto. El disponible es el saldo menos los apartados de todas las metas en la cuenta. Si una contabilización posterior reduce el saldo por debajo del apartado, se conserva el movimiento y se muestra el déficit.
+
+Las altas y anulaciones con cuenta toman el bloqueo de la meta y luego el de la cuenta antes de leer los agregados. La contabilización y el archivo de cuenta coordinan con el mismo bloqueo de cuenta. Se exige liberar los apartados antes de archivar una meta o cuenta. Deshacer un retiro vuelve a reservar fondos y comprueba el disponible.
+
+La migración 00049 agrega una FK compuesta con el espacio y conserva nula la cuenta de los registros anteriores. El Down se puede ejecutar en desarrollo y CI sin historial vinculado. Con registros vinculados, incluso anulados, falla de forma atómica. Si se requiere una reversión de despliegue con datos, se conserva la migración y se corrige hacia adelante. El código anterior volvería a admitir aportes sin cuenta, por lo que no se debe restaurar ese escritor sin un parche.

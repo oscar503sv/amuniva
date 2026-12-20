@@ -65,6 +65,9 @@ const account = (
   includeInOverview: true,
   currency: "USD",
   balance,
+  available: balance,
+  earmarked: "0.00",
+  earmarksOverdrawn: false,
   creditCard:
     type === "CREDIT_CARD"
       ? { limit: "1000.00", statementDay: 10, paymentDueDay: 20 }

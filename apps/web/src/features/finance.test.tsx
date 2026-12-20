@@ -39,6 +39,9 @@ const account = {
   class: "ASSET",
   status: "ACTIVE",
   balance: "99999999999999.99",
+  available: "99999999999999.99",
+  earmarked: "0.00",
+  earmarksOverdrawn: false,
   openingBalanceEditable: false,
   currency: "USD",
   includeInOverview: true,
@@ -1936,4 +1939,31 @@ it("treats a forbidden goal deep link like a missing goal", async () => {
       name: "Back to goals",
     }),
   ).toHaveAttribute("href", "/app/goals");
+});
+
+it("shows an account's balance, earmarks, available funds, and deficit", async () => {
+  const earmarked = {
+    ...account,
+    balance: "5.00",
+    earmarked: "7.00",
+    available: "-2.00",
+    earmarksOverdrawn: true,
+  };
+  const baseGet = get.getMockImplementation();
+  get.mockImplementation((path, options) =>
+    path.endsWith("/accounts/{accountId}")
+      ? Promise.resolve(success(earmarked))
+      : baseGet!(path, options),
+  );
+  show("/app/accounts/primary");
+  expect(
+    await screen.findByText("Your earmarks exceed your balance"),
+  ).toBeVisible();
+  for (const [label, value] of [
+    ["Balance", "$5.00"],
+    ["Set aside for goals", "$7.00"],
+    ["Available", "-$2.00"],
+  ] as const) {
+    expect(screen.getByText(label).nextElementSibling).toHaveTextContent(value);
+  }
 });

@@ -266,3 +266,7 @@ Runbook operativo:
 7. Repite `task ops:ledger-verify` hasta obtener `mismatched_accounts = 0` y `missing_balance_rows = 0`, y vuelve a revisar la causa raíz antes de cerrar el incidente.
 
 La función `rebuild_ledger_balances(p_space_id, p_dry_run)` exige un espacio personal concreto (`NULL` devuelve `22004`); el modo global es exclusivo del comando, que itera espacios y agrupa los conteos (`spaces_processed`, `accounts_checked`, `accounts_repaired`) con el `run_id` de la ejecución. En dry-run `accounts_repaired` indica cuentas que se repararían, sin escribir.
+
+## Apartados de metas (ADR-050)
+
+Los aportes y retiros vigentes se compensan por meta y cuenta. Ese neto nunca queda por debajo de cero. El saldo contable y el presupuesto se calculan sin esos registros. El disponible de una cuenta resulta de restar la suma de sus apartados al saldo, y puede quedar negativo si después se contabiliza un gasto. La lectura usa aritmética decimal exacta para representar también el caso extremo en que esa diferencia exceda el rango de BIGINT. El bloqueo de la cuenta serializa el control de fondos, las escrituras de apartados y el archivo con la contabilización. El bloqueo de la meta protege su progreso y evita archivarla mientras tenga apartados.

@@ -147,3 +147,7 @@ EP-09 resolverá la política `NO_REIMBURSEMENT`. EP-08 registra exclusivamente 
 ### Confirmaciones de anulación pendientes tras un retiro
 
 Una parte pendiente queda bloqueada mientras su integrante esté inactivo. El retiro del pagador puede dejar un gasto en `PENDING_PAYER`. El retiro de quien debe confirmar una anulación puede dejarlo en `VOIDING`. Antes de cerrar EP-09 debe definirse el cierre administrativo auditado por ADMIN para ambos estados. Cualquier reversión en un libro personal requiere autorización de su titular y conserva la trazabilidad de los asientos.
+
+## Usar el dinero de una meta (AMUNI-149)
+
+Queda pendiente un comando único que contabilice un gasto personal y libere el apartado en la misma transacción. El servicio actual de movimientos es dueño de su transacción e idempotencia. La ampliación debe reutilizar su autorización, contabilización y auditoría dentro del comando compuesto y definir qué sucede con el apartado si después se revierte el gasto. El usuario puede liberar el apartado y registrar un gasto mediante las operaciones existentes.

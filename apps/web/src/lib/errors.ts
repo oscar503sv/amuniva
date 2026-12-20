@@ -10,7 +10,8 @@ const errorMessages: Record<string, Message | undefined> = {
   AUTH_UNAVAILABLE: "unavailable",
 };
 
-const householdErrors: Record<string, Message | undefined> = {
+const clientErrors: Record<string, Message | undefined> = {
+  ACCOUNT_HAS_EARMARKS: "accountHasEarmarks",
   HOUSEHOLD_LIMIT_REACHED: "householdLimit",
   HOUSEHOLD_FULL: "householdFull",
   HOUSEHOLD_MEMBER_EXISTS: "householdMemberExists",
@@ -36,7 +37,7 @@ export function errorMessage(
   fallback: Message = "genericError",
 ): Message {
   if (error instanceof ClientError) {
-    const message = householdErrors[error.code];
+    const message = clientErrors[error.code];
     if (message) return message;
   }
   if (error instanceof ApiError) {

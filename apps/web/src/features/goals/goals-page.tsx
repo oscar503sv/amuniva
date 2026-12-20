@@ -14,6 +14,7 @@ import {
   useGoals,
 } from "../../lib/queries/goals";
 import type { Goal, GoalStatus } from "../../lib/queries/goals";
+import { useAccounts } from "../../lib/queries/accounts";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { missingResource } from "../../lib/errors";
 import { PersonalSpace, QueryState, ResourceNotFound } from "../finance";
@@ -109,6 +110,8 @@ function GoalWorkspace({
         error instanceof ApiError &&
         (error.status === 404 ||
           error.code === "GOAL_STATE_CONFLICT" ||
+          error.code === "INSUFFICIENT_AVAILABLE" ||
+          error.code === "GOAL_HAS_EARMARKS" ||
           error.code === "GOAL_FEATURE_CONFLICT")
       ) {
         void invalidate();
@@ -168,6 +171,7 @@ function GoalWorkspace({
       {dialog ? (
         <GoalDialog
           action={dialog}
+          spaceId={spaceId}
           timeZone={timeZone}
           pending={mutation.isPending}
           blocked={retry.blocked}
@@ -461,6 +465,7 @@ function GoalDetail({
               )}
             </div>
           </Card>
+          {goal.earmarks.length > 0 && <GoalEarmarks goal={goal} />}
           <GoalHistory
             spaceId={spaceId}
             goal={goal}
@@ -472,6 +477,36 @@ function GoalDetail({
         </>
       )}
     </>
+  );
+}
+
+function GoalEarmarks({ goal }: { goal: Goal }) {
+  const { t, locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
+  return (
+    <Card className="goal-card">
+      <h3>{t.goalEarmarkAccounts}</h3>
+      <ul className="goal-history">
+        {goal.earmarks.map((earmark) => (
+          <li key={earmark.accountId}>
+            <Link
+              to="/app/accounts/$accountId"
+              params={{ accountId: earmark.accountId }}
+            >
+              {earmark.accountName}
+            </Link>
+            <span>
+              {renderMoney(
+                moneyStringToMinor(earmark.amount, goal.currency),
+                locale,
+                goal.currency,
+              )}
+            </span>
+            {earmark.overdrawn && <span>{t.goalOverdrawn}</span>}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
@@ -489,6 +524,7 @@ function GoalHistory({
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const query = useGoalContributions(spaceId, goal.id);
+  const accounts = useAccounts(spaceId, "ALL");
   const contributions =
     query.data?.pages.flatMap((page) => page.contributions) ?? [];
   return (
@@ -510,6 +546,13 @@ function GoalHistory({
                   <time dateTime={row.contributionDate}>
                     {formatCivilDate(row.contributionDate, locale)}
                   </time>
+                  <p>
+                    {row.accountId
+                      ? (accounts.data?.find(
+                          (account) => account.id === row.accountId,
+                        )?.name ?? t.account)
+                      : t.goalLegacy}
+                  </p>
                   {row.note && <p>{row.note}</p>}
                 </div>
                 <span>
@@ -522,7 +565,7 @@ function GoalHistory({
                 {row.voidedAt ? (
                   <span>{t.goalVoided}</span>
                 ) : (
-                  goal.status === "ACTIVE" && (
+                  (goal.status === "ACTIVE" || row.accountId === null) && (
                     <Button
                       variant="secondary"
                       onClick={() => onVoid(row.id)}

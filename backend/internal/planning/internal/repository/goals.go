@@ -3,6 +3,10 @@ package repository
 import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 
 type (
+	LockEarmarkAccount     = dbgen.LockUserFinancialAccountParams
+	EarmarkAccount         = dbgen.LockUserFinancialAccountRow
+	GetGoalAccountFunds    = dbgen.GetGoalAccountFundsParams
+	GetLegacyGoalProgress  = dbgen.GetLegacyGoalProgressParams
 	ReadGoals              = dbgen.ReadGoalsParams
 	Goal                   = dbgen.ReadGoalsRow
 	LockGoal               = dbgen.LockGoalParams

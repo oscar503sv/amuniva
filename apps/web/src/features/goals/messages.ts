@@ -1,11 +1,23 @@
 export const goalMessages = {
   es: {
+    goalEarmarked: "Apartado para metas",
+    goalAvailable: "Disponible",
+    goalOverdrawn: "Tus apartados superan el saldo",
+    goalEarmarkAccounts: "Cuentas con apartados",
+    goalLegacy: "Sin cuenta (anterior)",
+    goalNoAccounts: "Necesitas una cuenta de activo activa para aportar.",
+    goalInsufficientAvailable: "El saldo disponible es insuficiente.",
+    goalInsufficientEarmark:
+      "El importe supera lo apartado en esta cuenta para la meta.",
+    goalHasEarmarks: "Libera los apartados antes de archivar la meta.",
+    accountHasEarmarks: "Libera los apartados antes de archivar la cuenta.",
     goals: "Metas",
-    goalDeclared: "Progreso declarado, no es saldo bancario.",
+    goalDeclared:
+      "Aparta dinero para tus metas en tus propias cuentas. El saldo de la cuenta se conserva.",
     goalNew: "Crear meta",
     goalCreateFromOverview: "Crear una meta",
     goalFeatured: "Meta destacada",
-    goalDeclaredProgress: "Progreso declarado",
+    goalDeclaredProgress: "Progreso de la meta",
     goalFeatureConflict:
       "Se destacó otra meta al mismo tiempo. Intenta de nuevo.",
     goalEdit: "Editar meta",
@@ -35,8 +47,8 @@ export const goalMessages = {
     goalVoidConfirm: "¿Anular este registro de progreso?",
     goalArchiveConfirm:
       "Los aportes y retiros se conservan al archivar la meta.",
-    goalNegative: "El progreso declarado quedaría por debajo de cero.",
-    goalOverflow: "El progreso declarado supera el límite permitido.",
+    goalNegative: "El progreso quedaría por debajo de cero.",
+    goalOverflow: "El progreso supera el límite permitido.",
     goalArchivedError:
       "La meta está archivada. Reactívala para cambiar su progreso.",
     goalIdempotency: "La solicitud cambió. Intenta guardarla de nuevo.",
@@ -48,12 +60,24 @@ export const goalMessages = {
     goalLoadMore: "Cargar más",
   },
   en: {
+    goalEarmarked: "Set aside for goals",
+    goalAvailable: "Available",
+    goalOverdrawn: "Your earmarks exceed your balance",
+    goalEarmarkAccounts: "Accounts holding earmarks",
+    goalLegacy: "No account (legacy)",
+    goalNoAccounts: "You need an active asset account to contribute.",
+    goalInsufficientAvailable: "The available balance is too low.",
+    goalInsufficientEarmark:
+      "The amount exceeds what this account holds for the goal.",
+    goalHasEarmarks: "Release the earmarks before archiving this goal.",
+    accountHasEarmarks: "Release the earmarks before archiving this account.",
     goals: "Goals",
-    goalDeclared: "Declared progress, not a bank balance.",
+    goalDeclared:
+      "Set money aside for goals in your own accounts. Your account balance stays the same.",
     goalNew: "Create goal",
     goalCreateFromOverview: "Create a goal",
     goalFeatured: "Featured goal",
-    goalDeclaredProgress: "Declared progress",
+    goalDeclaredProgress: "Goal progress",
     goalFeatureConflict:
       "Another goal was featured at the same time. Try again.",
     goalEdit: "Edit goal",
@@ -83,8 +107,8 @@ export const goalMessages = {
     goalVoidConfirm: "Void this progress record?",
     goalArchiveConfirm:
       "Contributions and withdrawals are kept when you archive the goal.",
-    goalNegative: "Declared progress would fall below zero.",
-    goalOverflow: "Declared progress exceeds the allowed limit.",
+    goalNegative: "Progress would fall below zero.",
+    goalOverflow: "Progress exceeds the allowed limit.",
     goalArchivedError:
       "This goal is archived. Reactivate it to change its progress.",
     goalIdempotency: "The request changed. Try saving it again.",

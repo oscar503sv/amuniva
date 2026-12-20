@@ -137,7 +137,7 @@ func seedPrivacyData(t *testing.T, f budgetFixture, user budgetUser, label, amou
 		data.ids["accountId"], data.ids["categoryId"], amount, note))
 	data.ids["budgetId"] = f.create(user, "private-budget", `{"period":"2026-11","totalLimit":"990000"}`).ID
 	data.ids["goalId"] = create("/goals", "private-goal", fmt.Sprintf(`{"name":%q,"target":"100","note":%q}`, "Private goal "+label, "Private goal note "+label))
-	data.ids["contributionId"] = create("/goals/"+data.ids["goalId"]+"/contributions", "private-contribution", goalContributionBody("CONTRIBUTION", "7"))
+	data.ids["contributionId"] = create("/goals/"+data.ids["goalId"]+"/contributions", "private-contribution", goalContributionBody(data.ids["accountId"], "CONTRIBUTION", "7"))
 	obligations := obligationFixture{budgetFixture: f, user: user}
 	data.ids["obligationId"] = obligations.createWeekly("private-obligation").ID
 	occurrences := obligations.occurrences()

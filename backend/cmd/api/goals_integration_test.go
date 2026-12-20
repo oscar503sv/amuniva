@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oscar503sv/amuniva/backend/internal/ledger"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 )
 
@@ -25,13 +26,14 @@ func createTestGoal(t *testing.T, f budgetFixture, user budgetUser, key, body st
 	return goal, path
 }
 
-func goalContributionBody(kind, amount string) string {
-	return fmt.Sprintf(`{"kind":%q,"amount":%q,"contributionDate":"2026-11-30","note":"Private contribution"}`, kind, amount)
+func goalContributionBody(accountID, kind, amount string) string {
+	return fmt.Sprintf(`{"accountId":%q,"kind":%q,"amount":%q,"contributionDate":"2026-11-30","note":"Private contribution"}`, accountID, kind, amount)
 }
 
 func TestGoalRoutesAndProgress(t *testing.T) {
 	f := newBudgetFixture(t)
 	a, b := f.register(), f.register()
+	account := f.account(a, "BANK", "10")
 	const createBody = `{"name":"  Private goal  ","target":"3","targetDate":"2027-02-01","note":"Private goal note"}`
 	goal, path := createTestGoal(t, f, a, "create", createBody)
 	if goal.Name != "Private goal" || goal.Target != "3.00" || goal.Progress != "0.00" || goal.Percentage != "0.00" ||
@@ -61,11 +63,11 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 	}
 	f.check(f.send("POST", a.path()+"/goals", a.token, "", createBody), 400, "VALIDATION_FAILED")
 	history := path + "/contributions"
-	f.check(f.send("POST", history, a.token, "", goalContributionBody("CONTRIBUTION", "1")), 400, "VALIDATION_FAILED")
+	f.check(f.send("POST", history, a.token, "", goalContributionBody(account, "CONTRIBUTION", "1")), 400, "VALIDATION_FAILED")
 	f.check(f.send("POST", history, a.token, "invalid", `{"kind":"CONTRIBUTION","amount":"1","contributionDate":"2026-02-30"}`), 400, "VALIDATION_FAILED")
 	add := func(key, kind, amount string) planning.GoalContribution {
 		t.Helper()
-		w := f.send("POST", history, a.token, key, goalContributionBody(kind, amount))
+		w := f.send("POST", history, a.token, key, goalContributionBody(account, kind, amount))
 		f.check(w, 201, "")
 		contribution := decodeBudgetFixture[planning.GoalContribution](t, w)
 		if !planning.ParseID(contribution.ID).Valid || contribution.ID[14] != '7' {
@@ -86,12 +88,12 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 	if again := add("first", "CONTRIBUTION", "1.00"); first.ID != again.ID {
 		t.Fatal("contribution replay created another record")
 	}
-	f.check(f.send("POST", history, a.token, "first", goalContributionBody("CONTRIBUTION", "2")), 409, "IDEMPOTENCY_KEY_REUSED")
+	f.check(f.send("POST", history, a.token, "first", goalContributionBody(account, "CONTRIBUTION", "2")), 409, "IDEMPOTENCY_KEY_REUSED")
 	checkProgress("1.00", "33.33", false)
-	f.check(f.send("POST", history, a.token, "excess", goalContributionBody("WITHDRAWAL", "1.01")), 422, "GOAL_PROGRESS_NEGATIVE")
+	f.check(f.send("POST", history, a.token, "excess", goalContributionBody(account, "WITHDRAWAL", "1.01")), 422, "INSUFFICIENT_EARMARK")
 	withdrawal := add("withdrawal", "WITHDRAWAL", "0.90")
 	firstVoid := history + "/" + first.ID + "/void"
-	f.check(f.send("POST", firstVoid, a.token, "", "{}"), 422, "GOAL_PROGRESS_NEGATIVE")
+	f.check(f.send("POST", firstVoid, a.token, "", "{}"), 422, "INSUFFICIENT_EARMARK")
 	withdrawalVoid := history + "/" + withdrawal.ID + "/void"
 	f.check(f.send("POST", withdrawalVoid, a.token, "", "{}"), 204, "")
 	f.check(f.send("POST", withdrawalVoid, a.token, "", ""), 204, "")
@@ -124,9 +126,11 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 		t.Fatalf("second page: %+v", rest)
 	}
 
+	f.check(f.send("PATCH", path, a.token, "", `{"status":"ARCHIVED"}`), 409, "GOAL_HAS_EARMARKS")
+	released := add("release", "WITHDRAWAL", "4")
 	f.check(f.send("PATCH", path, a.token, "", `{"status":"ARCHIVED"}`), 200, "")
-	checkProgress("4.00", "100.00", true)
-	f.check(f.send("POST", history, a.token, "archived", goalContributionBody("CONTRIBUTION", "1")), 409, "GOAL_STATE_CONFLICT")
+	checkProgress("0.00", "0.00", false)
+	f.check(f.send("POST", history, a.token, "archived", goalContributionBody(account, "CONTRIBUTION", "1")), 409, "GOAL_STATE_CONFLICT")
 	f.check(f.send("POST", firstVoid, a.token, "", ""), 409, "GOAL_STATE_CONFLICT")
 	f.check(f.send("POST", withdrawalVoid, a.token, "", ""), 409, "GOAL_STATE_CONFLICT")
 	f.check(f.send("POST", history+"/"+goal.ID+"/void", a.token, "", ""), 404, "NOT_FOUND")
@@ -142,6 +146,7 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 	}
 	f.check(f.send("GET", a.path()+"/goals?status=ACTIVE&status=ARCHIVED", a.token, "", ""), 400, "VALIDATION_FAILED")
 	f.check(f.send("PATCH", path, a.token, "", `{"status":"ACTIVE"}`), 200, "")
+	f.check(f.send("POST", history+"/"+released.ID+"/void", a.token, "", ""), 204, "")
 	f.check(f.send("POST", firstVoid, a.token, "", ""), 204, "")
 	checkProgress("3.00", "75.00", false)
 
@@ -161,7 +166,7 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 		{"GET", "/goals/" + goal.ID, ""}, {"PATCH", "/goals/" + goal.ID, `{"name":"Forbidden"}`},
 		{"PATCH", "/goals/" + goal.ID, `{"featured":true}`},
 		{"GET", "/goals/" + goal.ID + "/contributions", ""},
-		{"POST", "/goals/" + goal.ID + "/contributions", goalContributionBody("CONTRIBUTION", "1")},
+		{"POST", "/goals/" + goal.ID + "/contributions", goalContributionBody(account, "CONTRIBUTION", "1")},
 		{"POST", "/goals/" + goal.ID + "/contributions/" + first.ID + "/void", ""},
 	} {
 		f.check(f.send(operation.method, a.path()+operation.path, b.token, "cross", operation.body), 404, "NOT_FOUND")
@@ -171,7 +176,7 @@ func TestGoalRoutesAndProgress(t *testing.T) {
 		}
 	}
 	_, otherPath := createTestGoal(t, f, a, "other", `{"name":"Other","target":"1"}`)
-	f.check(f.send("POST", otherPath+"/contributions", a.token, "first", goalContributionBody("CONTRIBUTION", "1")), 409, "IDEMPOTENCY_KEY_REUSED")
+	f.check(f.send("POST", otherPath+"/contributions", a.token, "first", goalContributionBody(account, "CONTRIBUTION", "1")), 409, "IDEMPOTENCY_KEY_REUSED")
 	f.check(f.send("POST", otherPath+"/contributions/"+first.ID+"/void", a.token, "", ""), 404, "NOT_FOUND")
 	f.check(f.send("GET", otherPath+"/contributions?cursor="+*page.NextCursor, a.token, "", ""), 400, "VALIDATION_FAILED")
 
@@ -226,14 +231,15 @@ func TestGoalConcurrentWithdrawals(t *testing.T) {
 	users := [2]budgetUser{f.register(), f.register()}
 	for i := range 20 {
 		user := users[i%len(users)]
+		account := f.account(user, "BANK", "100")
 		_, path := createTestGoal(t, f, user, fmt.Sprintf("goal-%d", i), `{"name":"Concurrent","target":"1"}`)
 		history := path + "/contributions"
-		f.check(f.send("POST", history, user.token, fmt.Sprintf("seed-%d", i), goalContributionBody("CONTRIBUTION", "1")), 201, "")
+		f.check(f.send("POST", history, user.token, fmt.Sprintf("seed-%d", i), goalContributionBody(account, "CONTRIBUTION", "1")), 201, "")
 		var responses [2]*httptest.ResponseRecorder
 		var wg sync.WaitGroup
 		for j := range responses {
 			wg.Go(func() {
-				responses[j] = f.send("POST", history, user.token, fmt.Sprintf("withdraw-%d-%d", i, j), goalContributionBody("WITHDRAWAL", "0.60"))
+				responses[j] = f.send("POST", history, user.token, fmt.Sprintf("withdraw-%d-%d", i, j), goalContributionBody(account, "WITHDRAWAL", "0.60"))
 			})
 		}
 		wg.Wait()
@@ -241,7 +247,7 @@ func TestGoalConcurrentWithdrawals(t *testing.T) {
 			responses[0], responses[1] = responses[1], responses[0]
 		}
 		f.check(responses[0], 201, "")
-		f.check(responses[1], 422, "GOAL_PROGRESS_NEGATIVE")
+		f.check(responses[1], 422, "INSUFFICIENT_EARMARK")
 		w := f.send("GET", path, user.token, "", "")
 		f.check(w, 200, "")
 		if goal := decodeBudgetFixture[planning.Goal](t, w); goal.Progress != "0.40" || goal.Percentage != "40.00" {
@@ -382,8 +388,9 @@ func TestGoalContributionDateValidation(t *testing.T) {
 	f.exec("UPDATE amuniva.users SET time_zone = 'UTC' WHERE id = $1", user.user)
 	_, path := createTestGoal(t, f, user, "goal", `{"name":"Contributions","target":"10"}`)
 	history := path + "/contributions"
+	account := f.account(user, "BANK", "10")
 	body := func(kind, date string) string {
-		return fmt.Sprintf(`{"kind":%q,"amount":"1","contributionDate":%q}`, kind, date)
+		return fmt.Sprintf(`{"accountId":%q,"kind":%q,"amount":"1","contributionDate":%q}`, account, kind, date)
 	}
 
 	w := f.send("POST", history, user.token, "tomorrow", body("CONTRIBUTION", "2026-12-20"))
@@ -417,11 +424,91 @@ func TestGoalContributionDateTimezone(t *testing.T) {
 	f.exec("UPDATE amuniva.users SET time_zone = 'Pacific/Pago_Pago' WHERE id = $1", pagoPago.user)
 	_, kiritimatiPath := createTestGoal(t, f, kiritimati, "zone", `{"name":"Zone","target":"1"}`)
 	_, pagoPagoPath := createTestGoal(t, f, pagoPago, "zone", `{"name":"Zone","target":"1"}`)
-	body := `{"kind":"CONTRIBUTION","amount":"1","contributionDate":"2026-12-20"}`
-	f.check(f.send("POST", kiritimatiPath+"/contributions", kiritimati.token, "zone", body), 201, "")
-	w := f.send("POST", pagoPagoPath+"/contributions", pagoPago.token, "zone", body)
+	body := func(user budgetUser) string {
+		return fmt.Sprintf(`{"accountId":%q,"kind":"CONTRIBUTION","amount":"1","contributionDate":"2026-12-20"}`, f.account(user, "BANK", "10"))
+	}
+	f.check(f.send("POST", kiritimatiPath+"/contributions", kiritimati.token, "zone", body(kiritimati)), 201, "")
+	w := f.send("POST", pagoPagoPath+"/contributions", pagoPago.token, "zone", body(pagoPago))
 	f.check(w, 400, "VALIDATION_FAILED")
 	if !strings.Contains(w.Body.String(), `"contributionDate"`) {
 		t.Fatalf("missing contributionDate field: %s", w.Body)
+	}
+}
+
+func TestGoalEarmarksAcrossGoalsAndAccounts(t *testing.T) {
+	f := newBudgetFixture(t)
+	user, other := f.register(), f.register()
+	account := f.account(user, "BANK", "10")
+	cash := f.account(user, "CASH", "10")
+	card := f.account(user, "CREDIT_CARD", "0")
+	foreign := f.account(other, "BANK", "10")
+	_, first := createTestGoal(t, f, user, "first", `{"name":"First","target":"10"}`)
+	_, second := createTestGoal(t, f, user, "second", `{"name":"Second","target":"10"}`)
+	paths := []string{first, second}
+	contribute := func(path, key, from string) *httptest.ResponseRecorder {
+		return f.send("POST", path+"/contributions", user.token, key, goalContributionBody(from, "CONTRIBUTION", "7"))
+	}
+	f.check(contribute(first, "foreign", foreign), 404, "NOT_FOUND")
+	f.check(contribute(first, "card", card), 400, "VALIDATION_FAILED")
+
+	var responses [2]*httptest.ResponseRecorder
+	var wg sync.WaitGroup
+	for i, path := range paths {
+		wg.Go(func() { responses[i] = contribute(path, fmt.Sprintf("race-%d", i), account) })
+	}
+	wg.Wait()
+	winner := 0
+	if responses[1].Code == 201 {
+		winner = 1
+	}
+	f.check(responses[winner], 201, "")
+	f.check(responses[1-winner], 422, "INSUFFICIENT_AVAILABLE")
+	goalPath := paths[winner]
+	key := fmt.Sprintf("race-%d", winner)
+	f.check(contribute(goalPath, key, account), 201, "")
+	f.check(contribute(goalPath, key, cash), 409, "IDEMPOTENCY_KEY_REUSED")
+	f.check(f.send("POST", goalPath+"/contributions", user.token, "wrong-account", goalContributionBody(cash, "WITHDRAWAL", "1")), 422, "INSUFFICIENT_EARMARK")
+
+	accountPath := user.path() + "/accounts/" + account
+	assertAccount := func(balance, available string, overdrawn bool) {
+		t.Helper()
+		got := decodeBudgetFixture[ledger.Account](t, f.send("GET", accountPath, user.token, "", ""))
+		if got.Balance != balance || got.Available != available || got.Earmarked != "7.00" || got.EarmarksOverdrawn != overdrawn {
+			t.Fatalf("unexpected account funds: %+v", got)
+		}
+	}
+	assertAccount("10.00", "3.00", false)
+	f.check(f.send("POST", accountPath+"/archive", user.token, "", ""), 409, "ACCOUNT_HAS_EARMARKS")
+	f.check(f.send("PATCH", goalPath, user.token, "", `{"status":"ARCHIVED"}`), 409, "GOAL_HAS_EARMARKS")
+	f.movement(user, "spend", "EXPENSE", account, "", f.category(user, "EXPENSE", 0), "5", "2026-11-30")
+	assertAccount("5.00", "-2.00", true)
+	goal := decodeBudgetFixture[planning.Goal](t, f.send("GET", goalPath, user.token, "", ""))
+	if len(goal.Earmarks) != 1 || !goal.Earmarks[0].Overdrawn || goal.Earmarks[0].AccountID != account || goal.Progress != "7.00" {
+		t.Fatalf("unexpected goal earmarks: %+v", goal)
+	}
+	f.check(f.send("POST", goalPath+"/contributions", user.token, "release", goalContributionBody(account, "WITHDRAWAL", "7")), 201, "")
+	f.check(f.send("POST", accountPath+"/archive", user.token, "", ""), 200, "")
+}
+
+func TestLegacyGoalContributionCanBeVoidedWhenArchived(t *testing.T) {
+	f := newBudgetFixture(t)
+	user := f.register()
+	goal, path := createTestGoal(t, f, user, "legacy", `{"name":"Legacy","target":"10"}`)
+	var contributionID string
+	if err := f.owner.QueryRow(t.Context(), `
+  INSERT INTO amuniva.goal_contributions (goal_id, space_id, kind, amount_minor, contribution_date)
+  SELECT id, space_id, 'CONTRIBUTION', 500, DATE '2026-11-30' FROM amuniva.goals WHERE public_id = $1
+  RETURNING public_id::text`, goal.ID).Scan(&contributionID); err != nil {
+		t.Fatal(err)
+	}
+	f.check(f.send("PATCH", path, user.token, "", `{"status":"ARCHIVED"}`), 200, "")
+	history := decodeBudgetFixture[planning.GoalContributionPage](t, f.send("GET", path+"/contributions", user.token, "", ""))
+	if len(history.Contributions) != 1 || history.Contributions[0].AccountID != nil {
+		t.Fatalf("unexpected legacy history: %+v", history)
+	}
+	f.check(f.send("POST", path+"/contributions/"+contributionID+"/void", user.token, "", ""), 204, "")
+	got := decodeBudgetFixture[planning.Goal](t, f.send("GET", path, user.token, "", ""))
+	if got.Progress != "0.00" || len(got.Earmarks) != 0 {
+		t.Fatalf("unexpected legacy progress: %+v", got)
 	}
 }

@@ -1,12 +1,19 @@
 import { Alert, Button, Field, Select } from "@amuniva/ui";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { PrivateMovementNotice } from "../../layout/private-movement-notice";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
-import { usePrivacy } from "../../lib/privacy";
+import { useMoneyFormat, usePrivacy } from "../../lib/privacy";
 import type { Goal } from "../../lib/queries/goals";
-import { FinanceDialog } from "../finance";
-import { parseAmountToMinor } from "../movement-form/amount";
+import { useAccounts } from "../../lib/queries/accounts";
+import { supportsEarmarks } from "../accounts/earmarks";
+import { FinanceDialog, QueryState } from "../finance";
+import {
+  moneyStringToMinor,
+  parseAmountToMinor,
+} from "../movement-form/amount";
 import { todayInTimeZone } from "../movement-form/date";
 import { isCivilDate } from "../obligations/dates";
 import type { GoalCommand } from "./commands";
@@ -26,6 +33,7 @@ const title: Record<GoalDialogAction["kind"], Message> = {
 
 export function GoalDialog({
   action,
+  spaceId,
   timeZone,
   pending,
   blocked,
@@ -36,6 +44,7 @@ export function GoalDialog({
   onClose,
 }: {
   action: GoalDialogAction;
+  spaceId: string;
   timeZone: string;
   pending: boolean;
   blocked: boolean;
@@ -45,13 +54,18 @@ export function GoalDialog({
   idempotencyKey: (kind: "create" | "contribute", body: object) => string;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { moneyText } = useMoneyFormat();
   const { hidden } = usePrivacy();
   const goal = "goal" in action ? action.goal : undefined;
   const [localError, setLocalError] = useState<Message>();
   const contribution = action.kind === "add";
   const confirmation = action.kind === "void" || action.kind === "archive";
   const currency = goal?.currency ?? "USD";
+  const query = useAccounts(spaceId, "ACTIVE", contribution);
+  const accounts = (query.data ?? []).filter(
+    (account) => account.currency === currency && supportsEarmarks(account),
+  );
   const today = todayInTimeZone(timeZone);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -110,7 +124,13 @@ export function GoalDialog({
       return;
     }
     if (action.kind === "add" && parsed.ok) {
+      const accountId = text("accountId");
+      if (!accounts.some((account) => account.id === accountId)) {
+        setLocalError("selectAccount");
+        return;
+      }
       const body = {
+        accountId,
         kind:
           form.get("kind") === "WITHDRAWAL"
             ? ("WITHDRAWAL" as const)
@@ -157,13 +177,13 @@ export function GoalDialog({
       onClose={onClose}
       closeDisabled={pending}
     >
+      {contribution && <PrivateMovementNotice badgeOnly />}
       <form
         className="finance-form"
         noValidate
         onSubmit={submit}
         onChange={() => setLocalError(undefined)}
       >
-        <p>{t.goalDeclared}</p>
         {confirmation ? (
           <p>
             {action.kind === "void" ? t.goalVoidConfirm : t.goalArchiveConfirm}
@@ -171,13 +191,48 @@ export function GoalDialog({
         ) : (
           <>
             {contribution ? (
-              <label className="ui-field">
-                {t.goalKind}
-                <Select name="kind" disabled={pending}>
-                  <option value="CONTRIBUTION">{t.goalContribution}</option>
-                  <option value="WITHDRAWAL">{t.goalWithdrawal}</option>
-                </Select>
-              </label>
+              <>
+                <QueryState query={query} />
+                {query.isSuccess && accounts.length === 0 ? (
+                  <p>
+                    {t.goalNoAccounts}{" "}
+                    <Link to="/app/accounts" search={{ create: true }}>
+                      {t.createAccount}
+                    </Link>
+                  </p>
+                ) : (
+                  <label className="ui-field">
+                    {t.account}
+                    <Select
+                      name="accountId"
+                      required
+                      disabled={pending || !accounts.length}
+                    >
+                      <option value="">{t.accountPlaceholder}</option>
+                      {accounts.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name} · {t.goalAvailable}{" "}
+                          {moneyText(
+                            moneyStringToMinor(
+                              account.available,
+                              account.currency,
+                            ),
+                            locale,
+                            account.currency,
+                          )}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                )}
+                <label className="ui-field">
+                  {t.goalKind}
+                  <Select name="kind" disabled={pending}>
+                    <option value="CONTRIBUTION">{t.goalContribution}</option>
+                    <option value="WITHDRAWAL">{t.goalWithdrawal}</option>
+                  </Select>
+                </label>
+              </>
             ) : (
               <Field
                 name="name"
@@ -236,17 +291,9 @@ export function GoalDialog({
             type="submit"
             variant={confirmation ? "danger" : "primary"}
             busy={pending}
-            disabled={blocked}
+            disabled={blocked || (contribution && accounts.length === 0)}
           >
             {confirmation ? t[title[action.kind]] : t.save}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={onClose}
-            disabled={pending}
-          >
-            {t.cancel}
           </Button>
         </div>
       </form>

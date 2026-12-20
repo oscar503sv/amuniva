@@ -22,13 +22,15 @@ const (
 )
 
 type CreateGoalContribution struct {
-	Kind   string  `json:"kind"`
-	Amount string  `json:"amount"`
-	Date   string  `json:"contributionDate"`
-	Note   *string `json:"note"`
+	AccountID string  `json:"accountId"`
+	Kind      string  `json:"kind"`
+	Amount    string  `json:"amount"`
+	Date      string  `json:"contributionDate"`
+	Note      *string `json:"note"`
 }
 
 type GoalContribution struct {
+	AccountID *string    `json:"accountId"`
 	ID        string     `json:"id"`
 	Kind      string     `json:"kind"`
 	Amount    string     `json:"amount"`
@@ -44,7 +46,12 @@ type GoalContributionPage struct {
 }
 
 func goalContribution(row repository.GoalContribution) GoalContribution {
-	return GoalContribution{ID: row.PublicID.String(), Kind: row.Kind,
+	var accountID *string
+	if row.FinancialAccountID.Valid {
+		id := row.FinancialAccountID.String()
+		accountID = &id
+	}
+	return GoalContribution{AccountID: accountID, ID: row.PublicID.String(), Kind: row.Kind,
 		Amount: money.Format(row.AmountMinor, goalExponent), Date: row.ContributionDate.Time.Format(time.DateOnly),
 		Note: goalNote(row.Note), CreatedAt: row.CreatedAt.Time.UTC(), VoidedAt: goalTimestamp(row.VoidedAt)}
 }
@@ -83,6 +90,10 @@ func contributionValues(input CreateGoalContribution) (repository.CreateGoalCont
 		return values, ValidationError("kind")
 	}
 	values.Kind = input.Kind
+	values.FinancialAccountID = ParseID(input.AccountID)
+	if !values.FinancialAccountID.Valid {
+		return values, ValidationError("accountId")
+	}
 	var err error
 	if values.AmountMinor, err = positiveAmount(input.Amount, goalExponent, "amount"); err != nil {
 		return values, err
@@ -109,12 +120,16 @@ func (s *Goals) AddContribution(ctx context.Context, space spaces.AuthorizedSpac
 			return err
 		}
 		values.GoalID, values.SpaceID = row.ID, space.SpaceID()
+		q := repository.New(tx)
+		account, err := q.LockUserFinancialAccount(ctx, repository.LockEarmarkAccount{SpaceID: space.SpaceID(), ID: values.FinancialAccountID})
+		if err != nil {
+			return notFound(err)
+		}
 		resource := string(audit.ResourceGoalContribution)
 		reservation, contributionID, err := reserveGoalCommand(ctx, tx, space, "create-goal-contribution", resource, key, values)
 		if err != nil {
 			return err
 		}
-		q := repository.New(tx)
 		if !contributionID.Valid {
 			if row.Status == goalArchived {
 				return ErrGoalArchived
@@ -122,7 +137,11 @@ func (s *Goals) AddContribution(ctx context.Context, space spaces.AuthorizedSpac
 			if err := validateGoalContributionDate(ctx, tx, space, s.now, values.ContributionDate); err != nil {
 				return err
 			}
-			if err := validateGoalDelta(row.ProgressMinor, goalDelta(values.Kind, values.AmountMinor)); err != nil {
+			delta := goalDelta(values.Kind, values.AmountMinor)
+			if err := validateEarmarkChange(ctx, tx, space, row.ID, values.FinancialAccountID, account, delta); err != nil {
+				return err
+			}
+			if err := validateGoalDelta(row.ProgressMinor, delta); err != nil {
 				return err
 			}
 			contributionID, err = q.CreateGoalContribution(ctx, values)
@@ -153,13 +172,31 @@ func (s *Goals) VoidContribution(ctx context.Context, space spaces.AuthorizedSpa
 		if err != nil {
 			return notFound(err)
 		}
-		if row.Status == goalArchived {
+		if row.Status == goalArchived && contribution.FinancialAccountID.Valid {
 			return ErrGoalArchived
 		}
 		if contribution.VoidedAt.Valid {
 			return nil
 		}
-		if err := validateGoalDelta(row.ProgressMinor, -goalDelta(contribution.Kind, contribution.AmountMinor)); err != nil {
+		delta := -goalDelta(contribution.Kind, contribution.AmountMinor)
+		if contribution.FinancialAccountID.Valid {
+			account, err := q.LockUserFinancialAccount(ctx, repository.LockEarmarkAccount{SpaceID: space.SpaceID(), ID: contribution.FinancialAccountID})
+			if err != nil {
+				return notFound(err)
+			}
+			if err := validateEarmarkChange(ctx, tx, space, row.ID, contribution.FinancialAccountID, account, delta); err != nil {
+				return err
+			}
+		} else {
+			legacy, err := q.GetLegacyGoalProgress(ctx, repository.GetLegacyGoalProgress{SpaceID: space.SpaceID(), GoalID: row.ID})
+			if err != nil {
+				return err
+			}
+			if err := validateGoalDelta(legacy, delta); err != nil {
+				return err
+			}
+		}
+		if err := validateGoalDelta(row.ProgressMinor, delta); err != nil {
 			return err
 		}
 		if err := q.VoidGoalContribution(ctx, repository.VoidGoalContribution{
@@ -222,4 +259,30 @@ func (s *Goals) ListContributions(ctx context.Context, space spaces.AuthorizedSp
 		return nil
 	})
 	return result, err
+}
+
+// The account lock is shared with posting and account archival. Read the funds
+// in a separate statement so a waiter sees changes committed by the lock holder.
+func validateEarmarkChange(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, goalID int64, accountID pgtype.UUID, account repository.EarmarkAccount, delta int64) error {
+	switch account.Kind {
+	case "BANK", "CASH", "OTHER_ASSET":
+	default:
+		return ValidationError("accountId")
+	}
+	if account.Status != "ACTIVE" {
+		return ValidationError("accountId")
+	}
+	funds, err := repository.New(tx).GetGoalAccountFunds(ctx, repository.GetGoalAccountFunds{
+		SpaceID: space.SpaceID(), AccountID: accountID, GoalID: goalID, Delta: delta, CheckBalance: delta > 0,
+	})
+	if err != nil {
+		return notFound(err)
+	}
+	if delta < -funds.GoalMinor {
+		return ErrGoalInsufficientEarmark
+	}
+	if !funds.Fits {
+		return ErrGoalInsufficientAvailable
+	}
+	return nil
 }

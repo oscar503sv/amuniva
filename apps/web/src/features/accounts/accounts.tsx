@@ -11,7 +11,7 @@ import { useRef, useState } from "react";
 import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
-import { missingResource } from "../../lib/errors";
+import { errorMessage, missingResource } from "../../lib/errors";
 import {
   FinanceDialog,
   PersonalSpace,
@@ -19,6 +19,7 @@ import {
   ResourceNotFound,
 } from "../finance";
 import { History } from "../activity/activity";
+import { AccountFunds } from "./earmarks";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
 import { AccountActions } from "./account-actions";
@@ -47,10 +48,12 @@ export function accountTotal(
 }
 
 export function AccountsPage({
+  create,
   archived,
   timeZone,
   onStatus,
 }: {
+  create?: boolean;
   archived: boolean;
   timeZone: string;
   onStatus: (archived: boolean) => void;
@@ -62,6 +65,7 @@ export function AccountsPage({
     >
       {(spaceId, currency) => (
         <AccountsList
+          create={create}
           spaceId={spaceId}
           currency={currency}
           timeZone={timeZone}
@@ -74,6 +78,7 @@ export function AccountsPage({
 }
 
 function AccountsList({
+  create,
   spaceId,
   currency,
   timeZone,
@@ -83,13 +88,14 @@ function AccountsList({
   spaceId: string;
   currency: string;
   timeZone: string;
+  create?: boolean;
   archived: boolean;
   onStatus: (archived: boolean) => void;
 }) {
   const { locale, t } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const result = useAccounts(spaceId, archived ? "ARCHIVED" : "ACTIVE");
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(create ?? false);
   const [saved, setSaved] = useState(false);
   const saving = useRef(false);
   const retryWait = useRetryWait();
@@ -183,13 +189,7 @@ function AccountsList({
                           <strong>{account.name}</strong>
                           <small>{t[account.type]}</small>
                         </span>
-                        <strong className="finance-money">
-                          {renderMoney(
-                            usdMinor(account.balance).toString(),
-                            locale,
-                            account.currency,
-                          )}
-                        </strong>
+                        <AccountFunds account={account} compact />
                       </Link>
                     </li>
                   ))}
@@ -256,8 +256,7 @@ function AccountDetail({
   accountId: string;
   timeZone: string;
 }) {
-  const { locale, t } = useI18n();
-  const { renderMoney } = useMoneyFormat();
+  const { t } = useI18n();
   const result = useAccount(spaceId, accountId);
   const account = result.data;
   const isActiveCard =
@@ -315,8 +314,6 @@ function AccountDetail({
         <QueryState query={result} />
       </>
     );
-  const money = (decimal: string) =>
-    renderMoney(usdMinor(decimal).toString(), locale, account.currency);
   const card = account.creditCard;
   const archive = account.status === "ACTIVE";
   const statusAction = archive ? t.archive : t.reactivate;
@@ -442,10 +439,7 @@ function AccountDetail({
                     />
                     {t[account.type]} · {archive ? t.active : t.archived}
                   </p>
-                  <dl>
-                    <dt>{t.balance}</dt>
-                    <dd className="finance-total">{money(account.balance)}</dd>
-                  </dl>
+                  <AccountFunds account={account} />
                 </>
               )}
               <AccountActions
@@ -559,7 +553,7 @@ function AccountDetail({
               <p>{account.name}</p>
               <Alert>
                 {mutation.isError && !retryWait.wait
-                  ? t.genericError
+                  ? t[errorMessage(mutation.error)]
                   : undefined}
               </Alert>
               <RetryWait wait={retryWait.wait} />
