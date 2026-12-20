@@ -190,15 +190,9 @@ func assertHouseholdReconciliation(t *testing.T, f budgetFixture, householdID st
 				          WHERE reversal.space_id = $1 AND reversal.reversal_of_id = own.journal_entry_id
 				      )
 				), eligible AS (
-				    SELECT coalesce(sum(CASE WHEN e.payer_user_id = $3 THEN a.amount_minor ELSE -a.amount_minor END), 0) AS net
-				    FROM amuniva.shared_expenses AS e
-				    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
-				    WHERE e.space_id = $2 AND e.status = 'CONFIRMED' AND a.status = 'ACCEPTED'
-				      AND $3 IN (e.payer_user_id, a.user_id)
-				      AND NOT EXISTS (
-				          SELECT 1 FROM amuniva.shared_expense_gifts AS gift
-				          WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
-				      )
+				    SELECT coalesce(sum(CASE WHEN c.creditor_id = $3 THEN c.amount_minor ELSE -c.amount_minor END), 0) AS net
+				    FROM amuniva.shared_expense_reimbursement_claims AS c
+				    WHERE c.space_id = $2 AND $3 IN (c.creditor_id, c.debtor_id)
 				), in_transit AS (
 				    SELECT coalesce(sum(amount_minor), 0) AS net
 				    FROM amuniva.household_reimbursements

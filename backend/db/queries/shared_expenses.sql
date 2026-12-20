@@ -37,6 +37,9 @@ SELECT coalesce((
         'description', expense.description,
         'expenseDate', to_char(expense.expense_date, 'YYYY-MM-DD'),
         'totalMinor', expense.total_minor::text,
+        'adjustmentOf', original.public_id,
+        'deltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
+                           THEN (CASE WHEN adjustment.negative THEN -expense.total_minor ELSE expense.total_minor END)::text END,
         'payerId', expense.payer_user_id,
         'payerName', payer.display_name,
         'registeredById', expense.registered_by_user_id,
@@ -70,6 +73,8 @@ SELECT coalesce((
         ORDER BY e.expense_date DESC, e.id DESC
         LIMIT 51
     ) AS expense
+    LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = expense.id
+    LEFT JOIN amuniva.shared_expenses AS original ON original.id = adjustment.original_id
     JOIN amuniva.users AS payer ON payer.id = expense.payer_user_id
     JOIN amuniva.users AS registrar ON registrar.id = expense.registered_by_user_id
 ), '[]'::jsonb)::jsonb AS expenses
@@ -83,14 +88,16 @@ WITH actor AS (
     WHERE space_id = sqlc.arg(household_id)::uuid AND user_id = sqlc.arg(actor_id)::uuid
       AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
 ), confirmed AS (
-    SELECT e.id FROM amuniva.shared_expenses AS e
+    SELECT e.id, CASE WHEN adjustment.negative THEN -1 ELSE 1 END AS direction
+    FROM amuniva.shared_expenses AS e
     JOIN actor ON actor.space_id = e.space_id
+    LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = e.id
     WHERE e.status IN ('CONFIRMED', 'DISPUTED')
 ), activity AS (
-    SELECT p.payer_user_id AS user_id, p.amount_minor AS paid, 0::bigint AS allocated
+    SELECT p.payer_user_id AS user_id, confirmed.direction * p.amount_minor AS paid, 0::bigint AS allocated
     FROM confirmed JOIN amuniva.shared_expense_payments AS p ON p.expense_id = confirmed.id
     UNION ALL
-    SELECT a.user_id, 0::bigint AS paid, a.amount_minor AS allocated
+    SELECT a.user_id, 0::bigint AS paid, confirmed.direction * a.amount_minor AS allocated
     FROM confirmed JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = confirmed.id
 ), totals AS (
     SELECT user_id, sum(paid) AS paid, sum(allocated) AS allocated
@@ -229,4 +236,20 @@ SELECT amuniva.command_shared_expense_gift(
 SELECT amuniva.command_shared_expense_admin_closure(
     sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid,
     sqlc.arg(expense_id)::uuid, sqlc.arg(confirm)::boolean
+)::uuid;
+
+-- name: ReadOriginalAdjustmentSplit :many
+SELECT e.split_method, a.user_id, a.split_parameter, a.amount_minor, e.total_minor
+FROM amuniva.shared_expenses AS e
+JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+WHERE e.space_id = sqlc.arg(household_id)::uuid AND e.public_id = sqlc.arg(expense_id)::uuid
+  AND e.payer_user_id = sqlc.arg(actor_id)::uuid
+ORDER BY a.member_order;
+
+-- name: RegisterSharedExpenseAdjustment :one
+SELECT amuniva.register_shared_expense_adjustment(
+    sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(original_id)::uuid, sqlc.arg(negative)::boolean,
+    sqlc.arg(account_id)::uuid, sqlc.narg(category_id)::uuid, sqlc.arg(description)::text,
+    sqlc.arg(expense_date)::date, sqlc.arg(total_minor)::bigint, sqlc.arg(split_method)::text,
+    sqlc.arg(member_ids)::uuid[], sqlc.arg(split_parameters)::bigint[], sqlc.arg(allocations)::bigint[]
 )::uuid;

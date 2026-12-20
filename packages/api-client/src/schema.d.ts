@@ -743,6 +743,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar un ajuste de un gasto liquidado
+         * @description El pagador registra un cobro adicional o devolución real. Si omite splitMethod y members, se reutiliza el reparto original.
+         */
+        post: operations["registerSharedExpenseAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/commands": {
         parameters: {
             query?: never;
@@ -2583,6 +2608,8 @@ export interface components {
             nextCursor: string | null;
         };
         HouseholdSharedExpense: {
+            adjustmentOf?: components["schemas"]["Uuid"];
+            deltaMinor?: string;
             id: components["schemas"]["Uuid"];
             description: string;
             /** Format: date */
@@ -2639,6 +2666,21 @@ export interface components {
                 basisPoints?: number;
                 /** @description Centavos positivos de la parte para reparto AMOUNTS. */
                 amountMinor?: string;
+            }[];
+        };
+        SharedExpenseAdjustmentRegistration: {
+            accountId: components["schemas"]["Uuid"];
+            categoryId?: components["schemas"]["Uuid"];
+            description: string;
+            /** Format: date */
+            expenseDate: string;
+            deltaMinor: string;
+            /** @enum {string} */
+            splitMethod?: "EQUAL" | "PERCENT" | "AMOUNTS";
+            members?: {
+                userId: components["schemas"]["Uuid"];
+                amountMinor?: string;
+                basisPoints?: number;
             }[];
         };
         SharedExpenseCommand: {
@@ -5114,6 +5156,72 @@ export interface operations {
         responses: {
             /** @description Identificador del reembolso. */
             200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: components["schemas"]["Uuid"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    registerSharedExpenseAdjustment: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedExpenseAdjustmentRegistration"];
+            };
+        };
+        responses: {
+            /** @description Identificador del gasto compartido. */
+            201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
                     "X-Request-ID": components["headers"]["XRequestID"];

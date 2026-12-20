@@ -282,3 +282,5 @@ La salida y el archivo del hogar carecen de efecto contable. Las obligaciones pr
 El perdón debita el gasto propio del titular del adelanto y acredita su Por cobrar. La confirmación personal revierte el asiento de gasto y Por pagar del participante. La diferencia de exigibilidad del ADR-053 conserva el importe pendiente de reversión hasta esa confirmación.
 
 El cierre administrativo conserva el efecto contable que ya existe. Para una anulación interrumpida, la conciliación mantiene el saldo de las partidas personales aún sin reversión en la diferencia de exigibilidad.
+
+Los ajustes de gastos liquidados conservan los asientos originales. El signo del delta determina la dirección de la obligación. El cobro adicional aumenta gasto y Por cobrar para el pagador según el reparto. La devolución reduce gasto y genera Por pagar por los importes que el pagador debe distribuir. Los participantes registran su efecto al aceptar. El asiento se concilia dentro del espacio de su titular y el presupuesto incluye el crédito al gasto como consumo negativo.

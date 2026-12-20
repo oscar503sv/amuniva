@@ -3,6 +3,8 @@ package repository
 import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 
 type (
+	ReadOriginalAdjustmentSplitParams       = dbgen.ReadOriginalAdjustmentSplitParams
+	RegisterSharedExpenseAdjustmentParams   = dbgen.RegisterSharedExpenseAdjustmentParams
 	CommandSharedExpenseGiftParams          = dbgen.CommandSharedExpenseGiftParams
 	CommandSharedExpenseAdminClosureParams  = dbgen.CommandSharedExpenseAdminClosureParams
 	InsertOutboxEventParams                 = dbgen.InsertOutboxEventParams

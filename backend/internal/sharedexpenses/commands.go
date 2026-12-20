@@ -27,6 +27,7 @@ type Action string
 
 const (
 	Register         Action = "REGISTER"
+	Adjust           Action = "ADJUST"
 	ConfirmPayer     Action = "CONFIRM_PAYER"
 	RejectPayer      Action = "REJECT_PAYER"
 	Accept           Action = "ACCEPT"
@@ -59,6 +60,7 @@ type MemberParameter struct {
 }
 
 type Command struct {
+	Negative    bool `json:",omitempty"`
 	Action      Action
 	ExpenseID   pgtype.UUID
 	AccountID   pgtype.UUID
@@ -115,7 +117,7 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	}
 
 	for _, member := range command.Members {
-		if member.Gift && (command.PayerID != scope.ActorUserID() || member.UserID == command.PayerID) {
+		if member.Gift && (command.Action != Register || command.PayerID != scope.ActorUserID() || member.UserID == command.PayerID) {
 			return pgtype.UUID{}, ErrCommand
 		}
 	}
@@ -154,9 +156,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 
 	status := int16(200)
 	operation := "shared_expense.command"
-	if command.Action == Register {
+	if command.Action == Register || command.Action == Adjust {
 		status = 201
-		operation = "shared_expense.REGISTER"
+		operation = "shared_expense." + string(command.Action)
 	}
 	reservation, replay, err := idempotency.Reserve(ctx, tx, scope.ActorUserID(), operation, resource, key, hash[:], status)
 	if err != nil {
@@ -170,21 +172,34 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), Action: string(command.Action),
 		ExpenseID: command.ExpenseID, AccountID: command.AccountID, CategoryID: command.CategoryID,
 	}
-	if command.Action == Register {
+	if command.Action == Register || command.Action == Adjust {
 		if err := s.validateExpenseDate(ctx, tx, scope.ActorUserID(), date); err != nil {
 			return pgtype.UUID{}, err
+		}
+		if command.Action == Adjust && len(command.Members) == 0 {
+			if err := command.loadAdjustmentSplit(ctx, q, scope); err != nil {
+				return pgtype.UUID{}, err
+			}
 		}
 		if err := command.allocate(ctx, q, date, &params); err != nil {
 			return pgtype.UUID{}, err
 		}
 	}
 	var id pgtype.UUID
-	if command.Action == AdminClose || command.Action == ConfirmAdminVoid {
+	switch command.Action {
+	case AdminClose, ConfirmAdminVoid:
 		id, err = q.CommandSharedExpenseAdminClosure(ctx, repository.CommandSharedExpenseAdminClosureParams{
 			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
 			Confirm: command.Action == ConfirmAdminVoid,
 		})
-	} else {
+	case Adjust:
+		id, err = q.RegisterSharedExpenseAdjustment(ctx, repository.RegisterSharedExpenseAdjustmentParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), OriginalID: command.ExpenseID,
+			Negative: command.Negative, AccountID: command.AccountID, CategoryID: command.CategoryID,
+			Description: command.Description, ExpenseDate: params.ExpenseDate, TotalMinor: command.TotalMinor, SplitMethod: string(command.Method),
+			MemberIds: params.MemberIds, SplitParameters: params.SplitParameters, Allocations: params.Allocations,
+		})
+	default:
 		id, err = q.CommandSharedExpense(ctx, params)
 	}
 	if err != nil {
@@ -235,9 +250,10 @@ func lockMembership(ctx context.Context, q *repository.Queries, scope spaces.Aut
 
 func (c *Command) normalize() (time.Time, error) {
 	switch c.Action {
-	case Register:
-		if c.ExpenseID.Valid || !c.PayerID.Valid || len(c.Members) < 1 ||
-			len(c.Members) > spaces.MaxActiveHouseholdMembers || !utf8.ValidString(c.Description) {
+	case Register, Adjust:
+		if (c.Action == Register && (c.ExpenseID.Valid || c.Negative || len(c.Members) == 0)) ||
+			(c.Action == Adjust && (!c.ExpenseID.Valid || !c.AccountID.Valid || (len(c.Members) == 0 && c.Method != ""))) ||
+			!c.PayerID.Valid || len(c.Members) > spaces.MaxActiveHouseholdMembers || !utf8.ValidString(c.Description) {
 			return time.Time{}, ErrCommand
 		}
 		c.Description = strings.TrimSpace(c.Description)
@@ -364,7 +380,7 @@ func (s *Service) validateExpenseDate(ctx context.Context, tx pgx.Tx, actor pgty
 
 func recordChange(ctx context.Context, tx pgx.Tx, action Action, scope spaces.AuthorizedSpace, id pgtype.UUID) error {
 	actions := map[Action]audit.Action{
-		Register: audit.ActionSharedExpenseRegistered, ConfirmPayer: audit.ActionSharedExpensePayerConfirmed,
+		Register: audit.ActionSharedExpenseRegistered, Adjust: audit.ActionSharedExpenseRegistered, ConfirmPayer: audit.ActionSharedExpensePayerConfirmed,
 		RejectPayer: audit.ActionSharedExpensePayerRejected, Accept: audit.ActionSharedExpenseAllocationAccepted,
 		Reject: audit.ActionSharedExpenseAllocationRejected, Void: audit.ActionSharedExpenseVoidRequested,
 		ConfirmVoid: audit.ActionSharedExpenseAllocationVoidConfirmed,

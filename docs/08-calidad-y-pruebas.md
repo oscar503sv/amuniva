@@ -220,3 +220,5 @@ Los escenarios de salida voluntaria y remoción comprueban el 404 con la misma s
 El escenario de perdón fuerza la carrera entre el pago y el perdón de una parte, comprueba la exclusión del neto, y confirma la reversión en la bandeja personal después de salir. El consumo del participante se mantiene hasta confirmar.
 
 El escenario de cierre administrativo comprueba ambos estados bloqueados, deniega el cierre a un miembro y a un tercero, conserva intacto el libro del participante durante el cierre y contabiliza un solo contraasiento tras su reincorporación y confirmación.
+
+FIN-016 cubre el bloqueo por aplicaciones, la conciliación de deltas positivos y negativos, el rechazo con una parte aceptada, la reversión coordinada y la carrera entre aceptación de un delta y pago. También comprueba el límite inferior del total y de cada parte.

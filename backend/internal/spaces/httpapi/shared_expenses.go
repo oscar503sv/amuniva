@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -23,19 +24,30 @@ type sharedExpenseFunding struct {
 	CategoryID pgtype.UUID `json:"categoryId"`
 }
 
+type expenseMemberInput struct {
+	UserID           pgtype.UUID `json:"userId"`
+	AmountMinor      *string     `json:"amountMinor"`
+	BasisPoints      *int64      `json:"basisPoints"`
+	SettlementPolicy string      `json:"settlementPolicy"`
+}
+
 type registerSharedExpense struct {
 	sharedExpenseFunding
-	PayerID     pgtype.UUID  `json:"payerId"`
-	Description string       `json:"description"`
-	ExpenseDate string       `json:"expenseDate"`
-	TotalMinor  string       `json:"totalMinor"`
-	Method      split.Method `json:"splitMethod"`
-	Members     []struct {
-		UserID           pgtype.UUID `json:"userId"`
-		AmountMinor      *string     `json:"amountMinor"`
-		BasisPoints      *int64      `json:"basisPoints"`
-		SettlementPolicy string      `json:"settlementPolicy"`
-	} `json:"members"`
+	PayerID     pgtype.UUID          `json:"payerId"`
+	Description string               `json:"description"`
+	ExpenseDate string               `json:"expenseDate"`
+	TotalMinor  string               `json:"totalMinor"`
+	Method      split.Method         `json:"splitMethod"`
+	Members     []expenseMemberInput `json:"members"`
+}
+
+type registerAdjustment struct {
+	sharedExpenseFunding
+	Description string               `json:"description"`
+	ExpenseDate string               `json:"expenseDate"`
+	DeltaMinor  string               `json:"deltaMinor"`
+	Method      split.Method         `json:"splitMethod"`
+	Members     []expenseMemberInput `json:"members"`
 }
 
 type respondSharedExpense struct {
@@ -86,6 +98,7 @@ func RegisterSharedExpenses(mux httpx.Router, service *sharedexpenses.Service, a
 	}
 	const path = "/api/v1/spaces/{spaceId}/shared-expenses"
 	mux.Handle("POST "+path, wrap(parseSharedExpenseRegistration, http.StatusCreated))
+	mux.Handle("POST "+path+"/{expenseId}/adjustments", wrap(parseSharedExpenseAdjustment, http.StatusCreated))
 	mux.Handle("POST "+path+"/{expenseId}/commands", wrap(parseSharedExpenseResponse, http.StatusOK))
 }
 
@@ -98,31 +111,65 @@ func parseSharedExpenseRegistration(w http.ResponseWriter, r *http.Request) (sha
 	if err != nil || total == 0 {
 		return sharedexpenses.Command{}, spaces.InvalidHouseholdField("totalMinor")
 	}
-	members := make([]sharedexpenses.MemberParameter, len(input.Members))
-	for index, member := range input.Members {
-		if member.SettlementPolicy != "" && member.SettlementPolicy != "REIMBURSE" && member.SettlementPolicy != "NO_REIMBURSEMENT" {
-			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("settlementPolicy")
-		}
-		parameter := sharedexpenses.MemberParameter{UserID: member.UserID, Gift: member.SettlementPolicy == "NO_REIMBURSEMENT"}
-		switch {
-		case input.Method == split.Equal && member.AmountMinor == nil && member.BasisPoints == nil:
-		case input.Method == split.Percent && member.AmountMinor == nil && member.BasisPoints != nil:
-			parameter.Value = *member.BasisPoints
-		case input.Method == split.Amounts && member.AmountMinor != nil && member.BasisPoints == nil:
-			amount, err := money.Parse(*member.AmountMinor, 0)
-			if err != nil {
-				return sharedexpenses.Command{}, spaces.InvalidHouseholdField("members")
-			}
-			parameter.Value = amount
-		default:
-			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("members")
-		}
-		members[index] = parameter
+	members, err := parseExpenseMembers(input.Method, input.Members)
+	if err != nil {
+		return sharedexpenses.Command{}, err
 	}
 	return sharedexpenses.Command{
 		Action: sharedexpenses.Register, PayerID: input.PayerID, AccountID: input.AccountID, CategoryID: input.CategoryID,
 		Description: input.Description, Date: input.ExpenseDate,
 		TotalMinor: total, Method: input.Method, Members: members,
+	}, nil
+}
+
+func parseExpenseMembers(method split.Method, inputs []expenseMemberInput) ([]sharedexpenses.MemberParameter, error) {
+	members := make([]sharedexpenses.MemberParameter, len(inputs))
+	for index, member := range inputs {
+		if member.SettlementPolicy != "" && member.SettlementPolicy != "REIMBURSE" && member.SettlementPolicy != "NO_REIMBURSEMENT" {
+			return nil, spaces.InvalidHouseholdField("settlementPolicy")
+		}
+		parameter := sharedexpenses.MemberParameter{UserID: member.UserID, Gift: member.SettlementPolicy == "NO_REIMBURSEMENT"}
+		switch {
+		case method == split.Equal && member.AmountMinor == nil && member.BasisPoints == nil:
+		case method == split.Percent && member.AmountMinor == nil && member.BasisPoints != nil:
+			parameter.Value = *member.BasisPoints
+		case method == split.Amounts && member.AmountMinor != nil && member.BasisPoints == nil:
+			amount, err := money.Parse(*member.AmountMinor, 0)
+			if err != nil {
+				return nil, spaces.InvalidHouseholdField("members")
+			}
+			parameter.Value = amount
+		default:
+			return nil, spaces.InvalidHouseholdField("members")
+		}
+		members[index] = parameter
+	}
+	return members, nil
+}
+
+func parseSharedExpenseAdjustment(w http.ResponseWriter, r *http.Request) (sharedexpenses.Command, error) {
+	var original pgtype.UUID
+	if raw := r.PathValue("expenseId"); original.Scan(raw) != nil || !original.Valid || original.String() != raw {
+		return sharedexpenses.Command{}, sharedexpenses.ErrUnavailable
+	}
+	var input registerAdjustment
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		return sharedexpenses.Command{}, err
+	}
+	absolute, negative := strings.CutPrefix(input.DeltaMinor, "-")
+	total, err := money.Parse(absolute, 0)
+	if err != nil || total == 0 {
+		return sharedexpenses.Command{}, spaces.InvalidHouseholdField("deltaMinor")
+	}
+	members, err := parseExpenseMembers(input.Method, input.Members)
+	if err != nil {
+		return sharedexpenses.Command{}, err
+	}
+	scope, _ := AuthorizedSpaceFromContext(r.Context())
+	return sharedexpenses.Command{
+		Action: sharedexpenses.Adjust, ExpenseID: original, PayerID: scope.ActorUserID(), AccountID: input.AccountID,
+		CategoryID: input.CategoryID, Description: input.Description, Date: input.ExpenseDate,
+		TotalMinor: total, Method: input.Method, Members: members, Negative: negative,
 	}, nil
 }
 

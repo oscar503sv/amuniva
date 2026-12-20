@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -41,6 +42,7 @@ var privacyRoutes = map[string]privacyScope{
 	"POST /reimbursements/{reimbursementId}/commands":          household,
 	"DELETE /membership":                                       household,
 	"POST /shared-expenses/{expenseId}/gift":                   household,
+	"POST /shared-expenses/{expenseId}/adjustments":            household,
 	"POST /shared-expenses":                                    household,
 	"POST /shared-expenses/{expenseId}/commands":               household,
 	"GET /members":                                             household,
@@ -199,7 +201,7 @@ func privacyBody(route string) string {
 		return `{"role":"MEMBER"}`
 	case "PUT /shared-expenses/default-split":
 		return `{"splitMethod":"EQUAL","weights":[]}`
-	case "POST /shared-expenses", "POST /reimbursements":
+	case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments":
 		return `{}`
 	case "POST /reimbursements/{reimbursementId}/commands":
 		return `{"action":"DISPUTE","counterpartyId":"` + privacyMissingID + `"}`
@@ -276,7 +278,8 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 		}
 	}
 
-	f := newBudgetFixture(t)
+	clock := time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC)
+	f := newBudgetFixtureWithClock(t, func() time.Time { return clock })
 	a := seedPrivacyData(t, f, f.register(), "Alpha", "712345")
 	b := seedPrivacyData(t, f, f.register(), "Bravo", "612345")
 	c := f.register()
@@ -367,7 +370,7 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)
-				case "POST /shared-expenses", "POST /reimbursements":
+				case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments":
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
 				case "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands", "POST /shared-expenses/{expenseId}/gift":
 					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
@@ -379,10 +382,16 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 	}
 
 	assertPrivacyDBUnchanged(t, before, privacyDBSnapshot(t, f, actors, homes))
+	// These independent authorization phases share identities but are not
+	// intended to share a request-rate window.
+	clock = clock.Add(time.Minute)
 	testPrivacyChildIDs(t, f, a, b)
+	clock = clock.Add(time.Minute)
 	testPrivacyBodyReferences(t, f, a, b)
+	clock = clock.Add(time.Minute)
 	testPrivacyRemoval(t, f, routes, a, b, home.ID)
 	checkPrivacySpaces(t, f, b, append(slices.Clone(a.private), home.ID), []string{b.user.space})
+	clock = clock.Add(time.Minute)
 	testPrivacyAdminResponses(t, f, a.user, home.ID, a.ids["invitationId"], inviteEmail, private)
 }
 

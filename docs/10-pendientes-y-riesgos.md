@@ -163,3 +163,5 @@ ADR-053 conserva el agregado contable por hogar y atribuye las aplicaciones por 
 El Down de 00052 se detiene si existe un hogar archivado o un evento de salida voluntaria. La reversión operativa conserva esos hechos mediante una migración posterior.
 
 El cierre administrativo conserva las tareas de reversión hasta que sus titulares confirmen. El Down de 00054 se detiene cuando existe evidencia de un cierre.
+
+El Down de 00055 se detiene si existe un ajuste vinculado. Las partes de ajustes con reversión pendiente mantienen su efecto exigible hasta la autorización de su titular. Se excluyen de nuevas aplicaciones durante la reversión.

@@ -424,6 +424,12 @@ type AmunivaSharedExpense struct {
 	CreatedInTransaction pgtype.Uint64
 }
 
+type AmunivaSharedExpenseAdjustment struct {
+	ExpenseID  int64
+	OriginalID int64
+	Negative   bool
+}
+
 type AmunivaSharedExpenseAdminClosure struct {
 	ExpenseID   int64
 	AdminID     pgtype.UUID
@@ -493,6 +499,16 @@ type AmunivaSharedExpenseReimbursableAllocation struct {
 	SplitParameter int64
 	AmountMinor    int64
 	Status         string
+}
+
+type AmunivaSharedExpenseReimbursementClaim struct {
+	ExpenseID     int64
+	SpaceID       pgtype.UUID
+	ParticipantID pgtype.UUID
+	AmountMinor   int64
+	DebtorID      interface{}
+	CreditorID    interface{}
+	Settleable    bool
 }
 
 type AmunivaSpace struct {

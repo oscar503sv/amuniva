@@ -601,3 +601,13 @@ La conciliación agrega la reclasificación vigente al efecto de asientos propio
 Un administrador puede cerrar un gasto `PENDING_PAYER` si su pagador salió. El snapshot pasa a `REJECTED` y las partes pendientes quedan cerradas. Puede cerrar un gasto `VOIDING` si salió un titular pendiente de confirmar. El snapshot pasa a `VOIDED` y el sistema guarda una tarea por cada titular cuya reversión aún no se contabilizó. El hecho de cierre registra el administrador, el gasto, la fecha y el estado anterior.
 
 El cierre no contabiliza en ningún espacio personal. Los titulares que sigan activos pueden confirmar desde su bandeja. Un integrante que salió recibe la tarea si se reincorpora, y solo él autoriza el contraasiento de su espacio. Una reversión confirmada en el flujo de perdón también satisface la tarea pendiente del mismo asiento.
+
+### ADR-017 · Ajustes de gastos liquidados
+
+**Estado de la implementación EP-09** Propuesto.
+
+Un pago confirmado y aplicado protege el gasto original. El pagador puede registrar un nuevo snapshot vinculado con un delta positivo por un cobro adicional o negativo por una devolución. Usa una cuenta propia activa y autoriza su asiento al registrar. Se conserva el reparto original si no se envía otro. Un reparto original por importes fijos se reutiliza como proporción, con redondeo determinista.
+
+Cada participante acepta su delta y contabiliza su propio asiento en la misma operación. El saldo exigible cambia por esa parte desde la aceptación. El rechazo disputa el ajuste sin retirar los deltas ya aceptados. Si el pagador lo anula, cada parte aceptada conserva su efecto exigible hasta la confirmación de su reversión. Las aplicaciones de reembolso se reservan sobre partes disponibles para liquidar. Un delta en reversión conserva su efecto en el neto, pero su parte no admite una nueva aplicación mientras se revierte.
+
+Un cobro adicional usa el asiento ordinario de EP-08. Una devolución debita la cuenta que recibió la devolución, acredita el gasto propio y acredita Por pagar por las partes de los participantes. Cada participante que acepta debita Por cobrar y acredita su gasto. La conciliación resta con signo los movimientos propios todavía no exigibles. La validación bajo el bloqueo del hogar impide un total o una parte negativos y una anulación posterior que cruzaría ese límite.
