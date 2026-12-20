@@ -23,8 +23,16 @@ export function useHouseholdSpace({
   );
 }
 
-function useSpace(
-  select: (spaces: ApiSchemas["Space"][]) => ApiSchemas["Space"] | undefined,
+// True while the actor is still a member of that household: the spaces list
+// only carries the households they currently belong to.
+export function useIsHouseholdMember(householdId: string | undefined) {
+  return useSpace((spaces) =>
+    spaces.some(({ id, kind }) => kind === "HOUSEHOLD" && id === householdId),
+  );
+}
+
+function useSpace<T>(
+  select: (spaces: ApiSchemas["Space"][]) => T,
   revalidate = false,
 ) {
   return useQuery({

@@ -46,6 +46,7 @@ export const activityMessages = {
     obligationPayment: "Pago de {name}",
     unknownAccount: "Cuenta",
     sharedExpense: "Gasto compartido",
+    sharedExpenseFromMovement: "Ver el gasto compartido",
     sharedExpenseNote:
       "Es tu parte de un gasto del hogar. Se anula desde el gasto compartido.",
     unknownCategory: "Categoría",
@@ -101,6 +102,7 @@ export const activityMessages = {
     obligationPayment: "Payment of {name}",
     unknownAccount: "Account",
     sharedExpense: "Shared expense",
+    sharedExpenseFromMovement: "View the shared expense",
     sharedExpenseNote:
       "This is your share of a household expense. Void it from the shared expense.",
     unknownCategory: "Category",

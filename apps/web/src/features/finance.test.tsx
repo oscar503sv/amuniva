@@ -1145,6 +1145,51 @@ it("shows a shared expense share without an account and without reversal actions
   expect(
     within(dialog).queryByRole("button", { name: "Edit" }),
   ).not.toBeInTheDocument();
+  expect(
+    await within(dialog).findByRole("link", {
+      name: "View the shared expense",
+    }),
+  ).toHaveAttribute(
+    "href",
+    "/app/household/expenses/0193d88a-9e4b-7ade-9856-a9c7ba23e6d1",
+  );
+});
+
+it("does not link a shared expense share once the person left that household", async () => {
+  const share = {
+    ...movement,
+    id: "share",
+    type: "EXPENSE",
+    accountId: null,
+    categoryId: "food",
+    amount: "60.00",
+    description: "Compra compartida",
+    sharedExpense: {
+      expenseId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6d1",
+      householdId: "former-household",
+    },
+  };
+  const baseGet = get.getMockImplementation()!;
+  get.mockImplementation(async (path, options) => {
+    if (path === "/api/v1/spaces/{spaceId}/transactions")
+      return success({ transactions: [share], nextCursor: null });
+    if (path === "/api/v1/spaces/{spaceId}/transactions/{transactionId}")
+      return success(share);
+    return baseGet(path, options);
+  });
+  show("/app/activity");
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Shared expense/ }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Transaction details",
+  });
+  expect(
+    await within(dialog).findByText(/your share of a household/),
+  ).toBeVisible();
+  expect(
+    within(dialog).queryByRole("link", { name: "View the shared expense" }),
+  ).not.toBeInTheDocument();
 });
 
 it("shows a shared expense reversal as a positive amount when the original is not loaded", async () => {

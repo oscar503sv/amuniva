@@ -20,6 +20,7 @@ import type { ReactNode, RefObject } from "react";
 import { formatDate, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccounts } from "../../lib/queries/accounts";
+import { useIsHouseholdMember } from "../../lib/queries/spaces";
 import { useTransactions } from "../../lib/queries/transactions";
 import type { TransactionFilters } from "../../lib/queries/transactions";
 import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
@@ -532,6 +533,9 @@ function MovementDetail({
     },
   });
   const movement = detail.data;
+  const sharedMember = useIsHouseholdMember(
+    movement?.sharedExpense?.householdId,
+  );
   const editable =
     movement &&
     !movement.reversedBy &&
@@ -577,6 +581,16 @@ function MovementDetail({
           </p>
           {movement.obligationPayment && <p>{obligationPayment(movement)}</p>}
           {movement.sharedExpense && <p>{t.sharedExpenseNote}</p>}
+          {movement.sharedExpense && sharedMember.data && (
+            <p>
+              <Link
+                to="/app/household/expenses/$expenseId"
+                params={{ expenseId: movement.sharedExpense.expenseId }}
+              >
+                {t.sharedExpenseFromMovement}
+              </Link>
+            </p>
+          )}
           <p>
             <time dateTime={movement.createdAt}>
               {formatDate(new Date(movement.createdAt), locale, timeZone)}
