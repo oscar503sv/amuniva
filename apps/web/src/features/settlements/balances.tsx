@@ -20,14 +20,14 @@ import {
   usePersonalBalances,
   useSettlementIdentity,
 } from "./queries";
-import type { Payment } from "./queries";
+import type { Payment, Position } from "./queries";
 import "../shared-expenses/shared-expenses.css";
 
 type Pair = {
   householdId: string;
   id: string;
   name: string;
-  net: bigint;
+  position?: Position;
   payments: Payment[];
 };
 
@@ -39,20 +39,6 @@ function activePayment(payment: Payment) {
 
 function otherParty(payment: Payment, selfId: string) {
   return payment.creditorId === selfId ? payment.debtorId : payment.creditorId;
-}
-
-export function payableBalance(
-  net: bigint,
-  payments: Payment[],
-  selfId: string,
-) {
-  return payments.reduce(
-    (available, payment) =>
-      payment.debtorId === selfId && activePayment(payment)
-        ? available - BigInt(payment.amountMinor)
-        : available,
-    -net,
-  );
 }
 
 function PairList({
@@ -89,14 +75,20 @@ function PairList({
       ) : (
         <ul className="shared-list">
           {pairs.map((pair) => {
+            const net = BigInt(pair.position?.netMinor ?? "0");
             const amount = moneyText(
-              (pair.net < 0n ? -pair.net : pair.net).toString(),
+              (net < 0n ? -net : net).toString(),
               locale,
             );
             const open = pair.payments.filter(activePayment);
-            const limitReached = pair.net < 0n && open.length >= 10;
+            const canRegister =
+              pair.position?.canRegisterReimbursement ?? false;
+            const limitReached =
+              !canRegister &&
+              net < 0n &&
+              (pair.position?.openReimbursementCount ?? 0) >= 10;
             const limitId = `payment-limit-${pair.householdId}-${pair.id}`;
-            const maximum = payableBalance(pair.net, pair.payments, selfId);
+            const maximum = BigInt(pair.position?.maxPayableMinor ?? "0");
             return (
               <li key={`${pair.householdId}/${pair.id}`}>
                 <Card className="shared-card">
@@ -104,9 +96,9 @@ function PairList({
                     <h3>{pair.name}</h3>
                   </header>
                   <p>
-                    {pair.net === 0n
+                    {net === 0n
                       ? t.balanceEven
-                      : (pair.net < 0n ? t.balanceOwe : t.balanceDue)
+                      : (net < 0n ? t.balanceOwe : t.balanceDue)
                           .replace("{amount}", amount)
                           .replace("{name}", () => pair.name)}
                   </p>
@@ -122,10 +114,10 @@ function PairList({
                     />
                   ))}
                   <PaymentHistory payments={pair.payments} />
-                  {pair.net < 0n && (maximum > 0n || limitReached) && (
+                  {(canRegister || limitReached) && (
                     <div className="shared-actions">
                       <Button
-                        disabled={limitReached}
+                        disabled={!canRegister}
                         aria-describedby={limitReached ? limitId : undefined}
                         onClick={() =>
                           setDialog({
@@ -314,9 +306,8 @@ function HouseholdBalances({
         name:
           members.find((member) => member.id === id)?.displayName ??
           t.balanceOther,
-        net: BigInt(
-          balances.data?.find((balance) => balance.counterpartyId === id)
-            ?.netMinor ?? "0",
+        position: balances.data?.find(
+          (balance) => balance.counterpartyId === id,
         ),
         payments: ownPayments.filter(
           (payment) => otherParty(payment, selfId) === id,
@@ -371,11 +362,10 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
   const pairs = new Map<string, Pair>();
   function ensure(householdId: string, id: string, displayName: string | null) {
     const key = `${householdId}/${id}`;
-    const pair = pairs.get(key) ?? {
+    const pair: Pair = pairs.get(key) ?? {
       householdId,
       id,
       name: displayName ?? t.balanceOther,
-      net: 0n,
       payments: [],
     };
     if (displayName) pair.name = displayName;
@@ -389,7 +379,7 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
           balance.householdId,
           balance.counterpartyId,
           balance.displayName,
-        ).net = BigInt(balance.netMinor);
+        ).position = balance;
     }
     for (const payment of payments) {
       if (payment.creditorId !== selfId && payment.debtorId !== selfId)

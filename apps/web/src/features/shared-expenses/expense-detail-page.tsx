@@ -166,7 +166,7 @@ function ExpenseDetail({
                   )}
                 </span>
                 <AllocationStatusChip status={allocation.status} />
-                {allocation.allowedSettlementActions?.includes("FORGIVE") && (
+                {allocation.allowedSettlementActions.includes("FORGIVE") && (
                   <Button
                     variant="secondary"
                     onClick={() => setSettlement({ kind: "gift", allocation })}

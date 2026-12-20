@@ -233,7 +233,16 @@ function show(options: Options) {
         case root + "/invitations":
           return Response.json([]);
         case root + "/shared-expenses":
-          return Response.json({ items: expenses, nextCursor: null });
+          return Response.json({
+            items: expenses.map((item) => ({
+              ...item,
+              allocations: item.allocations.map((part) => ({
+                ...part,
+                allowedSettlementActions: [],
+              })),
+            })),
+            nextCursor: null,
+          });
         case root + "/shared-expenses/contributions":
           return Response.json([
             {
@@ -1501,7 +1510,15 @@ describe("household settlement", () => {
     status: "PENDING_CONFIRMATION",
     disputeReason: null,
   };
-  const owed = [{ counterpartyId: sam, netMinor: "-1000" }];
+  const owed = [
+    {
+      counterpartyId: sam,
+      netMinor: "-1000",
+      maxPayableMinor: "1000",
+      openReimbursementCount: 0,
+      canRegisterReimbursement: true,
+    },
+  ];
   const settledExpense = expense({
     allowedSettlementActions: ["ADJUST"],
     payerId: alex,
@@ -1511,6 +1528,7 @@ describe("household settlement", () => {
         userId: alex,
         displayName: "Alex",
         amountMinor: "5000",
+        allowedSettlementActions: [],
         status: "PAYER",
       },
       {
@@ -1532,7 +1550,14 @@ describe("household settlement", () => {
     async (netMinor, label) => {
       show({
         path: "/app/household/balances",
-        balances: [{ counterpartyId: sam, netMinor }],
+        balances: [
+          {
+            ...owed[0]!,
+            netMinor,
+            maxPayableMinor: "0",
+            canRegisterReimbursement: false,
+          },
+        ],
       });
       expect(await screen.findByText(label)).toBeVisible();
       expect(
@@ -1545,7 +1570,9 @@ describe("household settlement", () => {
   it("validates the reserved maximum, a private asset account and the profile date", async () => {
     const writes = show({
       path: "/app/household/balances",
-      balances: owed,
+      balances: [
+        { ...owed[0]!, maxPayableMinor: "750", openReimbursementCount: 1 },
+      ],
       payments: [payment],
       accounts: [
         { id: accountId, name: "Checking", type: "BANK" },
@@ -2136,8 +2163,14 @@ describe("household settlement", () => {
   it("disables recording when the pair has ten open payments in both directions", async () => {
     show({
       path: "/app/household/balances",
-      balances: owed,
-      payments: Array.from({ length: 10 }, (_, index) => ({
+      balances: [
+        {
+          ...owed[0]!,
+          openReimbursementCount: 10,
+          canRegisterReimbursement: false,
+        },
+      ],
+      payments: Array.from({ length: 2 }, (_, index) => ({
         ...payment,
         id: String(index),
         amountMinor: "10",
@@ -2157,7 +2190,52 @@ describe("household settlement", () => {
     expect(
       screen.getByRole("button", { name: "Record payment" }),
     ).toHaveAccessibleDescription(/too many open payments with this person/);
-    expect(screen.getAllByText("Dec 10, 2026")).toHaveLength(10);
+    expect(screen.getAllByText("Dec 10, 2026")).toHaveLength(2);
+  });
+
+  it.each([false, true])(
+    "uses the server maximum with a VOIDING adjustment (former member: %s)",
+    async (former) => {
+      show({
+        path: former ? "/app" : "/app/household/balances",
+        former,
+        expenses: [
+          expense({ status: "VOIDING", adjustmentOf: sam, deltaMinor: "1244" }),
+        ],
+        balances: [
+          { ...owed[0]!, maxPayableMinor: "378", openReimbursementCount: 3 },
+        ],
+        payments: [{ ...payment, status: "DISPUTED", amountMinor: "25" }],
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Record payment" }),
+      );
+      const form = within(
+        await screen.findByRole("dialog", { name: "Record payment" }),
+      );
+      expect(form.getByLabelText("Amount")).toHaveValue("3.78");
+      expect(form.getByText("Maximum available: $3.78")).toBeVisible();
+    },
+  );
+
+  it("hides registration and the limit notice when the server blocks a pair below ten open payments", async () => {
+    show({
+      path: "/app/household/balances",
+      balances: [
+        {
+          ...owed[0]!,
+          openReimbursementCount: 9,
+          canRegisterReimbursement: false,
+        },
+      ],
+    });
+    await screen.findByText("You owe Sam $10.00");
+    expect(
+      screen.queryByRole("button", { name: "Record payment" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/too many open payments/),
+    ).not.toBeInTheDocument();
   });
 
   it("clears only the departed household's queries and pending attempts", async () => {
@@ -2220,6 +2298,7 @@ describe("household settlement", () => {
               userId: alex,
               displayName: "Alex",
               amountMinor: "5001",
+              allowedSettlementActions: [],
               allocationDeltaMinor: "-4999",
               status: "ACCEPTED",
             },

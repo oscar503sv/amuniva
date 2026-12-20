@@ -13,7 +13,6 @@ import { usePersonalSpace } from "../../lib/queries/spaces";
 import { FinanceDialog, FinanceDialogActions, QueryState } from "../finance";
 import {
   formatMinorToDecimal,
-  MAX_MINOR_UNITS,
   parseAmountToMinor,
 } from "../movement-form/amount";
 import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
@@ -98,10 +97,7 @@ export function PaymentDialog({
   const today = todayInTimeZone(timeZone);
   const register = action.kind === "REGISTER";
   const needsAccount = register || action.kind === "CONFIRM";
-  const maximum =
-    register && action.maximum < MAX_MINOR_UNITS
-      ? action.maximum
-      : MAX_MINOR_UNITS;
+  const maximum = action.kind === "REGISTER" ? action.maximum : 0n;
   const accounts = useAccounts(space.data?.id ?? "", "ACTIVE", needsAccount);
   const eligible =
     accounts.data?.filter(
