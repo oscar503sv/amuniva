@@ -190,3 +190,178 @@ func TestSharedExpenseConsumptionInBudgetsAndHistory(t *testing.T) {
 		}
 	}
 }
+
+type projectionHousehold struct {
+	f                    budgetFixture
+	home                 householdResponse
+	payer, participant   budgetUser
+	payerCat, partnerCat string
+	path                 string
+}
+
+func newProjectionHousehold(t *testing.T, key string) projectionHousehold {
+	t.Helper()
+	f := newBudgetFixture(t)
+	payer, participant := f.register(), f.register()
+	home := createHouseholdFixture(t, f, payer, key, `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, participant.user, "MEMBER")
+	return projectionHousehold{
+		f: f, home: home, payer: payer, participant: participant,
+		payerCat: f.category(payer, "EXPENSE", 0), partnerCat: f.category(participant, "EXPENSE", 1),
+		path: "/api/v1/spaces/" + home.ID + "/shared-expenses",
+	}
+}
+
+// share registers an expense dated date where the participant's share is 60 and
+// the participant accepts it. It returns the expense ID.
+func (h projectionHousehold) share(t *testing.T, key, date string) string {
+	t.Helper()
+	body := fmt.Sprintf(`{"payerId":%q,"externalPayment":true,"description":"Compra %s","expenseDate":%q,
+		"totalMinor":"10000","splitMethod":"AMOUNTS","members":[{"userId":%q,"amountMinor":"4000"},{"userId":%q,"amountMinor":"6000"}]}`,
+		h.payer.user, key, date, h.payer.user, h.participant.user)
+	response := h.f.send("POST", h.path, h.payer.token, key, body)
+	h.f.check(response, 201, "")
+	id := decodeBudgetFixture[struct{ ID string }](t, response).ID
+	h.f.check(h.f.send("POST", h.path+"/"+id+"/commands", h.participant.token, key+"-accept",
+		fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, h.partnerCat)), 200, "")
+	return id
+}
+
+type historyPage struct {
+	Transactions []transactions.Movement
+	NextCursor   *string
+}
+
+func (h projectionHousehold) history(t *testing.T, user budgetUser, suffix string) historyPage {
+	t.Helper()
+	response := h.f.send("GET", user.path()+"/transactions"+suffix, user.token, "", "")
+	h.f.check(response, 200, "")
+	return decodeBudgetFixture[historyPage](t, response)
+}
+
+func TestSharedExpenseHistoryPagesSameDayWithoutLossOrDuplicates(t *testing.T) {
+	h := newProjectionHousehold(t, "paging-household")
+	f := h.f
+	for _, key := range []string{"paging-a", "paging-b", "paging-c", "paging-d"} {
+		h.share(t, key, "2026-11-30")
+	}
+	cash := f.account(h.participant, "BANK", "0")
+	f.movement(h.participant, "paging-ordinary-1", "EXPENSE", cash, "", h.partnerCat, "1", "2026-11-30")
+	f.movement(h.participant, "paging-ordinary-2", "EXPENSE", cash, "", h.partnerCat, "2", "2026-11-30")
+	f.movement(h.participant, "paging-older", "INCOME", cash, "", "", "1", "2026-11-29")
+
+	want := h.history(t, h.participant, "?limit=100")
+	if len(want.Transactions) != 7 || want.NextCursor != nil {
+		t.Fatalf("expected 7 movements in one page, got %d", len(want.Transactions))
+	}
+	for _, limit := range []int{1, 2, 3, 4} {
+		var got []string
+		suffix := fmt.Sprintf("?limit=%d", limit)
+		for pages := 0; ; pages++ {
+			page := h.history(t, h.participant, suffix)
+			for _, m := range page.Transactions {
+				got = append(got, m.ID)
+			}
+			if page.NextCursor == nil {
+				break
+			}
+			if pages > 10 {
+				t.Fatalf("limit %d never ended", limit)
+			}
+			suffix = fmt.Sprintf("?limit=%d&cursor=%s", limit, *page.NextCursor)
+		}
+		wantIDs := make([]string, len(want.Transactions))
+		for i, m := range want.Transactions {
+			wantIDs[i] = m.ID
+		}
+		if !slices.Equal(got, wantIDs) {
+			t.Fatalf("limit %d paged differently from the full list:\n got %v\nwant %v", limit, got, wantIDs)
+		}
+	}
+}
+
+func TestSharedExpenseHistoryCursorsAreOwnerScoped(t *testing.T) {
+	h := newProjectionHousehold(t, "cursor-household")
+	f := h.f
+	id := h.share(t, "cursor-share", "2026-11-30")
+	h.share(t, "cursor-share-2", "2026-11-29")
+	first := h.history(t, h.participant, "?limit=1")
+	if len(first.Transactions) != 1 || first.Transactions[0].SharedExpense == nil ||
+		first.Transactions[0].SharedExpense.ExpenseID != id || first.NextCursor == nil {
+		t.Fatalf("expected the newest share first with a cursor: %+v", first)
+	}
+	shared, cursor := first.Transactions[0], "&cursor="+*first.NextCursor
+	// Another user's shared movement is not a valid cursor and is indistinguishable
+	// from a malformed one.
+	for name, user := range map[string]budgetUser{"payer": h.payer, "outsider": f.register()} {
+		foreign := f.send("GET", user.path()+"/transactions?limit=1"+cursor, user.token, "", "")
+		f.check(foreign, 400, "VALIDATION_FAILED")
+		malformed := f.send("GET", user.path()+"/transactions?limit=1&cursor=invalid", user.token, "", "")
+		f.check(malformed, 400, "VALIDATION_FAILED")
+		if foreign.Body.String() != malformed.Body.String() {
+			t.Fatalf("%s: a foreign cursor differs from a malformed one:\n%s\n%s", name, foreign.Body, malformed.Body)
+		}
+		checkPrivacySentinels(t, foreign, []string{shared.ID, id, h.home.ID, h.participant.space})
+	}
+	next := f.send("GET", h.participant.path()+"/transactions?limit=1"+cursor, h.participant.token, "", "")
+	f.check(next, 200, "")
+}
+
+func TestSharedExpenseBudgetUsesCivilExpenseDateAcrossTimeZones(t *testing.T) {
+	h := newProjectionHousehold(t, "timezone-household")
+	f := h.f
+	// The fixture clock is 2026-12-01 00:30 UTC: it is already December in Tokyo
+	// but still 30 November in El Salvador, where the participant lives.
+	f.exec("UPDATE amuniva.users SET time_zone = 'Asia/Tokyo' WHERE id = $1", h.payer.user)
+	f.exec("UPDATE amuniva.users SET time_zone = 'Pacific/Honolulu' WHERE id = $1", h.participant.user)
+
+	november := f.create(h.participant, "timezone-november", `{"period":"2026-11","totalLimit":"200"}`)
+	december := f.create(h.participant, "timezone-december", `{"period":"2026-12","totalLimit":"200"}`)
+	for _, budget := range []string{november.ID, december.ID} {
+		f.check(f.send("PUT", h.participant.path()+"/budgets/"+budget+"/allocations/"+h.partnerCat, h.participant.token, "", `{"amount":"200"}`), 204, "")
+	}
+	h.share(t, "timezone-first-of-month", "2026-12-01")
+	if got := f.detail(h.participant, november.ID).Totals.Spent; got != "0.00" {
+		t.Fatalf("a 1 December expense counted in November: %s", got)
+	}
+	if got := f.detail(h.participant, december.ID).Totals.Spent; got != "60.00" {
+		t.Fatalf("a 1 December expense did not count in December: %s", got)
+	}
+	h.share(t, "timezone-last-of-month", "2026-11-30")
+	if got := f.detail(h.participant, november.ID).Totals.Spent; got != "60.00" {
+		t.Fatalf("a 30 November expense did not count in November: %s", got)
+	}
+	if got := f.detail(h.participant, december.ID).Totals.Spent; got != "60.00" {
+		t.Fatalf("a 30 November expense counted in December: %s", got)
+	}
+	moved := h.history(t, h.participant, "?from=2026-12-01&to=2026-12-01").Transactions
+	if len(moved) != 1 || moved[0].EffectiveDate != "2026-12-01" {
+		t.Fatalf("history ignores the civil expense date: %+v", moved)
+	}
+}
+
+func TestSharedExpenseHistoryAndBudgetSurviveLeavingTheHousehold(t *testing.T) {
+	h := newProjectionHousehold(t, "leave-household")
+	f := h.f
+	budget := f.create(h.participant, "leave-budget", `{"period":"2026-11","totalLimit":"200"}`)
+	f.check(f.send("PUT", h.participant.path()+"/budgets/"+budget.ID+"/allocations/"+h.partnerCat, h.participant.token, "", `{"amount":"200"}`), 204, "")
+	id := h.share(t, "leave-share", "2026-11-30")
+
+	f.check(f.send("DELETE", "/api/v1/spaces/"+h.home.ID+"/members/"+h.participant.user, h.payer.token, "", ""), 204, "")
+	f.check(f.send("GET", h.path+"/"+id, h.participant.token, "", ""), 404, "NOT_FOUND")
+
+	rows := h.history(t, h.participant, "").Transactions
+	if len(rows) != 1 || rows[0].SharedExpense == nil || rows[0].SharedExpense.ExpenseID != id || rows[0].Amount != "60.00" {
+		t.Fatalf("own history lost after leaving the household: %+v", rows)
+	}
+	f.check(f.send("GET", h.participant.path()+"/transactions/"+rows[0].ID, h.participant.token, "", ""), 200, "")
+	if got := f.detail(h.participant, budget.ID).Totals.Spent; got != "60.00" {
+		t.Fatalf("budget lost the share after leaving the household: %s", got)
+	}
+	// The payer's history never exposes the departed participant's entry.
+	for _, m := range h.history(t, h.payer, "").Transactions {
+		if m.ID == rows[0].ID {
+			t.Fatal("payer history exposes the participant movement")
+		}
+	}
+}
