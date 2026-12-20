@@ -1,15 +1,16 @@
+import type { DialogHandle } from "@amuniva/ui";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
 import type { Obligation } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 import { moneyStringToMinor } from "../movement-form/amount";
 import { todayInTimeZone } from "../movement-form/date";
 import {
@@ -76,6 +77,7 @@ export function ObligationsView({
   const queryClient = useQueryClient();
   const retryWait = useRetryWait();
   const [editing, setEditing] = useState<Obligation>();
+  const dialogRef = useRef<DialogHandle>(null);
   const [archiving, setArchiving] = useState<Obligation>();
   const [actionFailure, setActionFailure] = useState<Message>();
   const today = todayInTimeZone(timeZone);
@@ -103,8 +105,10 @@ export function ObligationsView({
       await mutation.mutateAsync(command);
       await invalidateObligationFinance(queryClient, spaceId);
       if (command.kind === "archive") {
-        setArchiving(undefined);
-        onAnnounce("obligationsArchivedSuccess");
+        dialogRef.current?.close(() => {
+          setArchiving(undefined);
+          onAnnounce("obligationsArchivedSuccess");
+        });
       } else if (command.status === "PAUSED") {
         onAnnounce("obligationsPausedSuccess");
       } else {
@@ -323,9 +327,8 @@ export function ObligationsView({
         <FinanceDialog
           title={t.obligationsArchiveTitle}
           focusKey={t.obligationsArchiveTitle}
-          onClose={() => {
-            if (!mutation.isPending) setArchiving(undefined);
-          }}
+          ref={dialogRef}
+          onClose={() => setArchiving(undefined)}
           closeDisabled={mutation.isPending}
         >
           <p>{t.obligationsArchiveHint}</p>
@@ -336,16 +339,18 @@ export function ObligationsView({
             {actionFailure && !retryWait.wait ? t[actionFailure] : undefined}
           </Alert>
           <RetryWait wait={retryWait.wait} />
-          <Button
-            variant="danger"
-            busy={mutation.isPending}
-            disabled={retryWait.blocked}
-            onClick={() =>
-              void runCommand({ kind: "archive", obligation: archiving })
-            }
-          >
-            {t.obligationsArchive}
-          </Button>
+          <FinanceDialogActions>
+            <Button
+              variant="danger"
+              busy={mutation.isPending}
+              disabled={retryWait.blocked}
+              onClick={() =>
+                void runCommand({ kind: "archive", obligation: archiving })
+              }
+            >
+              {t.obligationsArchive}
+            </Button>
+          </FinanceDialogActions>
         </FinanceDialog>
       )}
     </section>

@@ -1,14 +1,20 @@
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, DateInput, Field } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  DateInput,
+  Field,
+} from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Receivable } from "../../lib/queries/receivables";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 import { parseAmountToMinor } from "../movement-form/amount";
 import { FieldFrame } from "../obligations/field-frame";
 import { invalidateReceivableFinance, updateReceivable } from "./commands";
@@ -41,6 +47,7 @@ export function ReceivableEditDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const baseId = useId();
@@ -136,7 +143,7 @@ export function ReceivableEditDialog({
       return;
     }
     if (Object.keys(result.body).length === 0) {
-      onDone("receivableEditSaved");
+      dialogRef.current?.close(() => onDone("receivableEditSaved"));
       return;
     }
     inFlight.current = true;
@@ -146,7 +153,7 @@ export function ReceivableEditDialog({
     try {
       await updateReceivable(spaceId, receivable.accountId, result.body);
       await invalidateReceivableFinance(queryClient, spaceId);
-      onDone("receivableEditSaved");
+      dialogRef.current?.close(() => onDone("receivableEditSaved"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
@@ -197,6 +204,7 @@ export function ReceivableEditDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={dialogTitle}
       focusKey={dialogTitle}
       onClose={onClose}
@@ -268,9 +276,11 @@ export function ReceivableEditDialog({
             onChange={(event) => update("note", event.target.value)}
           />
         </fieldset>
-        <Button type="submit" busy={busy} disabled={retryWait.blocked}>
-          {t.save}
-        </Button>
+        <FinanceDialogActions>
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+            {t.save}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );

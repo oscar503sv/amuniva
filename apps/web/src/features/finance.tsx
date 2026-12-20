@@ -1,4 +1,4 @@
-import { Alert, Dialog, LoadingState } from "@amuniva/ui";
+import { Alert, Dialog, DialogCancel, LoadingState } from "@amuniva/ui";
 import { PageHeader } from "../layout/page-header";
 import { PrivateMovementNotice } from "../layout/private-movement-notice";
 import type { ComponentProps, ReactNode } from "react";
@@ -89,5 +89,19 @@ export function FinanceDialog({
       {privateMovement && <PrivateMovementNotice />}
       {children}
     </Dialog>
+  );
+}
+
+export function FinanceDialogCancel() {
+  const { t } = useI18n();
+  return <DialogCancel>{t.cancel}</DialogCancel>;
+}
+
+export function FinanceDialogActions({ children }: { children: ReactNode }) {
+  return (
+    <div className="finance-dialog-actions">
+      <FinanceDialogCancel />
+      {children}
+    </div>
   );
 }

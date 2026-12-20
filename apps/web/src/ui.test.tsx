@@ -5,6 +5,8 @@ import {
   Card,
   DateInput,
   Dialog,
+  DialogCancel,
+  type DialogHandle,
   EmptyState,
   Field,
   Icon,
@@ -15,9 +17,9 @@ import {
   Select,
   Skeleton,
 } from "@amuniva/ui";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 
 it("associates a field with its label, hint, and live validation error", () => {
   render(
@@ -260,7 +262,7 @@ it("keeps icons decorative and the password toggle disabled with its field", () 
   expect(container.querySelector("svg:not([aria-hidden=true])")).toBeNull();
 });
 
-it("names modal dialogs and respects pending close guards for both close paths", () => {
+beforeAll(() => {
   // JSDOM lacks the native modal methods. Keep focus and cancel events real.
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: {
@@ -276,6 +278,9 @@ it("names modal dialogs and respects pending close guards for both close paths",
       },
     },
   });
+});
+
+it("names modal dialogs and respects pending close guards for both close paths", () => {
   const close = vi.fn();
   const modal = (pending: boolean) => (
     <Dialog
@@ -292,13 +297,115 @@ it("names modal dialogs and respects pending close guards for both close paths",
   const dialog = screen.getByRole("dialog", { name: "Asignar" });
   expect(screen.getByRole("heading")).toHaveFocus();
   fireEvent(dialog, new Event("cancel", { cancelable: true }));
-  expect(screen.getByRole("button", { name: "Cerrar" })).toBeDisabled();
+  const button = screen.getByRole("button", { name: "Cerrar" });
+  expect(button).toBeDisabled();
+  expect(button).toHaveTextContent(/^$/);
+  fireEvent.click(button);
   expect(close).not.toHaveBeenCalled();
   rerender(modal(false));
   fireEvent(dialog, new Event("cancel", { cancelable: true }));
   expect(close).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
   expect(close).toHaveBeenCalledTimes(2);
+});
+
+it.each(["X", "Escape", "Cancel", "success"] as const)(
+  "waits for the exit animation when closing via %s",
+  (path) => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: true })),
+    );
+    try {
+      const close = vi.fn();
+      const saved = vi.fn();
+      const ref = createRef<DialogHandle>();
+      const { rerender } = render(
+        <Dialog ref={ref} title="Edit" closeLabel="Close" onClose={close}>
+          <DialogCancel>Cancel</DialogCancel>
+        </Dialog>,
+      );
+      const dialog = screen.getByRole("dialog");
+      if (path === "success") {
+        rerender(
+          <Dialog
+            ref={ref}
+            title="Edit"
+            closeLabel="Close"
+            onClose={close}
+            closeDisabled
+          >
+            <DialogCancel>Cancel</DialogCancel>
+          </Dialog>,
+        );
+        act(() => ref.current?.close(saved));
+      } else if (path === "Escape") {
+        fireEvent(dialog, new Event("cancel", { cancelable: true }));
+      } else {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: path === "X" ? "Close" : "Cancel",
+          }),
+        );
+      }
+      expect(dialog).toHaveAttribute("open");
+      expect(dialog).toHaveAttribute("data-closing", "true");
+      expect(close).not.toHaveBeenCalled();
+      expect(saved).not.toHaveBeenCalled();
+
+      const target = path === "success" ? saved : close;
+      if (path === "Escape") {
+        act(() => vi.advanceTimersByTime(250));
+      } else {
+        const exit = new Event("animationend", { bubbles: true });
+        Object.defineProperty(exit, "animationName", {
+          value: "ui-dialog-exit",
+        });
+        fireEvent(screen.getByRole("heading"), exit);
+        expect(target).not.toHaveBeenCalled();
+        fireEvent(dialog, exit);
+        act(() => vi.advanceTimersByTime(250));
+      }
+      expect(target).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("closes immediately and restores opener focus with reduced motion", () => {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+    })),
+  );
+  try {
+    const opener = <Button>Open</Button>;
+    const { rerender } = render(opener);
+    const open = screen.getByRole("button", { name: "Open" });
+    open.focus();
+    rerender(
+      <>
+        {opener}
+        <Dialog
+          title="Edit"
+          closeLabel="Close"
+          focusKey="edit"
+          onClose={() => rerender(opener)}
+        >
+          <DialogCancel>Cancel</DialogCancel>
+        </Dialog>
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(open).toHaveFocus();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("announces loading outside the inert skeletons", () => {
@@ -370,11 +477,11 @@ it("wraps dialog focus in both directions and returns it after Escape", () => {
       { width: 44 },
     ] as unknown as DOMRectList);
   }
-  close.focus();
-  fireEvent.keyDown(close, { key: "Tab" });
-  expect(input).toHaveFocus();
-  fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+  input.focus();
+  fireEvent.keyDown(input, { key: "Tab" });
   expect(close).toHaveFocus();
+  fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+  expect(input).toHaveFocus();
   fireEvent(dialog, new Event("cancel", { cancelable: true }));
   expect(open).toHaveFocus();
 });

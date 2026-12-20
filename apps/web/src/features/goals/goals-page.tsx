@@ -1,6 +1,14 @@
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError } from "@amuniva/api-client";
-import { Alert, Button, Card, EmptyState, Icon, Select } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  Card,
+  EmptyState,
+  Icon,
+  Select,
+} from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -75,6 +83,7 @@ function GoalWorkspace({
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
+  const dialogRef = useRef<DialogHandle>(null);
   const [dialog, setDialog] = useState<GoalDialogAction | undefined>(
     create ? { kind: "create" } : undefined,
   );
@@ -100,7 +109,7 @@ function GoalWorkspace({
     onSuccess: async (_, command) => {
       forgetKey(command);
       await invalidate();
-      setDialog(undefined);
+      dialogRef.current?.close();
     },
     onError: (error, command) => {
       retry.block(error);
@@ -170,6 +179,7 @@ function GoalWorkspace({
       )}
       {dialog ? (
         <GoalDialog
+          ref={dialogRef}
           action={dialog}
           spaceId={spaceId}
           timeZone={timeZone}

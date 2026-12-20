@@ -2,6 +2,7 @@ import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  type DialogHandle,
   Alert,
   Button,
   DateInput,
@@ -23,7 +24,7 @@ import type {
 } from "../../lib/queries/obligations";
 import { useTransactions } from "../../lib/queries/transactions";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 import { isLoanAccountType } from "../loans/form";
 import { isReceivableAccountType } from "../receivables/form";
 import { LoanPaymentDialog } from "../loans/LoanPaymentDialog";
@@ -98,6 +99,7 @@ export function CardPaymentDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
@@ -234,7 +236,7 @@ export function CardPaymentDialog({
       await mutation.mutateAsync({ body: result.body, key });
       idempotencyKey.current = null;
       await invalidateObligationFinance(queryClient, spaceId);
-      onDone(successMessage);
+      dialogRef.current?.close(() => onDone(successMessage));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
@@ -307,6 +309,7 @@ export function CardPaymentDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       privateMovement
       title={title}
       focusKey={title}
@@ -405,9 +408,11 @@ export function CardPaymentDialog({
           )}
         </p>
         <CardInstallmentsDueNote occurrence={occurrence} />
-        <Button type="submit" busy={busy} disabled={retryWait.blocked}>
-          {t.paymentsPay}
-        </Button>
+        <FinanceDialogActions>
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+            {t.paymentsPay}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );
@@ -432,6 +437,7 @@ export function PayOccurrenceDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
@@ -578,7 +584,7 @@ export function PayOccurrenceDialog({
       await mutation.mutateAsync({ body: result.body, key });
       idempotencyKey.current = null;
       await invalidateObligationFinance(queryClient, spaceId);
-      onDone("paymentsPaidSuccess");
+      dialogRef.current?.close(() => onDone("paymentsPaidSuccess"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
@@ -697,6 +703,7 @@ export function PayOccurrenceDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       privateMovement
       title={title}
       focusKey={title}
@@ -813,9 +820,11 @@ export function PayOccurrenceDialog({
           )}
         </p>
         <CardInstallmentsDueNote occurrence={occurrence} />
-        <Button type="submit" busy={busy} disabled={retryWait.blocked}>
-          {t.paymentsPay}
-        </Button>
+        <FinanceDialogActions>
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+            {t.paymentsPay}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );
@@ -842,6 +851,7 @@ export function LinkOccurrenceDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { hidden, moneyText, renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
@@ -962,7 +972,7 @@ export function LinkOccurrenceDialog({
       await mutation.mutateAsync({ transactionId: selectedId, key });
       idempotencyKey.current = null;
       await invalidateObligationFinance(queryClient, spaceId);
-      onDone("paymentsLinkedSuccess");
+      dialogRef.current?.close(() => onDone("paymentsLinkedSuccess"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 409) {
@@ -997,6 +1007,7 @@ export function LinkOccurrenceDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={`${t.paymentsLinkTitle} · ${obligationName}`}
       focusKey={t.paymentsLinkTitle}
       onClose={onClose}
@@ -1129,13 +1140,15 @@ export function LinkOccurrenceDialog({
             </span>
           )}
         </div>
-        <Button
-          type="submit"
-          busy={busy}
-          disabled={retryWait.blocked || transactions.isPending}
-        >
-          {t.paymentsLink}
-        </Button>
+        <FinanceDialogActions>
+          <Button
+            type="submit"
+            busy={busy}
+            disabled={retryWait.blocked || transactions.isPending}
+          >
+            {t.paymentsLink}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );
@@ -1152,6 +1165,7 @@ export function AdjustOccurrenceDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const baseId = useId();
@@ -1184,7 +1198,7 @@ export function AdjustOccurrenceDialog({
     try {
       await mutation.mutateAsync(parsed.canonical);
       await invalidateObligationFinance(queryClient, spaceId);
-      onDone("paymentsAdjustedSuccess");
+      dialogRef.current?.close(() => onDone("paymentsAdjustedSuccess"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400) {
@@ -1214,6 +1228,7 @@ export function AdjustOccurrenceDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={t.paymentsAdjustTitle}
       focusKey={t.paymentsAdjustTitle}
       onClose={onClose}
@@ -1262,9 +1277,11 @@ export function AdjustOccurrenceDialog({
             />
           )}
         </FieldFrame>
-        <Button type="submit" busy={busy} disabled={retryWait.blocked}>
-          {t.save}
-        </Button>
+        <FinanceDialogActions>
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+            {t.save}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );
@@ -1283,6 +1300,7 @@ export function UnlinkOccurrenceDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const { retryWait, error, setError } = useMutationError();
@@ -1301,7 +1319,7 @@ export function UnlinkOccurrenceDialog({
     try {
       await mutation.mutateAsync();
       await invalidateObligationFinance(queryClient, spaceId);
-      onDone("paymentsUnlinkedSuccess");
+      dialogRef.current?.close(() => onDone("paymentsUnlinkedSuccess"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 409) {
@@ -1327,6 +1345,7 @@ export function UnlinkOccurrenceDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={t.paymentsUnlinkTitle}
       focusKey={t.paymentsUnlinkTitle}
       onClose={onClose}
@@ -1339,14 +1358,16 @@ export function UnlinkOccurrenceDialog({
       </p>
       <Alert>{error && !retryWait.wait ? t[error.message] : undefined}</Alert>
       <RetryWait wait={retryWait.wait} />
-      <Button
-        variant="danger"
-        busy={busy}
-        disabled={retryWait.blocked}
-        onClick={() => void confirm()}
-      >
-        {t.paymentsUnlinkConfirm}
-      </Button>
+      <FinanceDialogActions>
+        <Button
+          variant="danger"
+          busy={busy}
+          disabled={retryWait.blocked}
+          onClick={() => void confirm()}
+        >
+          {t.paymentsUnlinkConfirm}
+        </Button>
+      </FinanceDialogActions>
     </FinanceDialog>
   );
 }

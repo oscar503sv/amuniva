@@ -2,12 +2,12 @@ import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Field, Select } from "@amuniva/ui";
-import { useState } from "react";
+import { type DialogHandle, Alert, Button, Field, Select } from "@amuniva/ui";
+import { useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { RetryWait } from "../../lib/retry-wait";
 import type { useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 
 export const movementDetailPath =
   "/api/v1/spaces/{spaceId}/transactions/{transactionId}";
@@ -27,6 +27,7 @@ export function EditMovement({
   onClose: () => void;
   onReverse: () => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t } = useI18n();
   const client = useQueryClient();
   const supportsCategory =
@@ -51,12 +52,9 @@ export function EditMovement({
         updated,
       );
       void invalidateSpaceFinance(client, spaceId);
-      onClose();
+      dialogRef.current?.close();
     },
   });
-  const close = () => {
-    if (!edit.isPending) onClose();
-  };
   const options = categories?.filter(
     (item) => item.active && item.kind === movement.type,
   );
@@ -65,10 +63,11 @@ export function EditMovement({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       privateMovement
       title={t.editMovement}
       closeDisabled={edit.isPending}
-      onClose={close}
+      onClose={onClose}
     >
       <form
         className="finance-form"
@@ -136,20 +135,22 @@ export function EditMovement({
             : undefined}
         </Alert>
         <RetryWait wait={wait.wait} />
-        <Button
-          type="submit"
-          busy={edit.isPending}
-          disabled={!changed || wait.blocked}
-        >
-          {t.save}
-        </Button>
+        <FinanceDialogActions>
+          <Button
+            type="submit"
+            busy={edit.isPending}
+            disabled={!changed || wait.blocked}
+          >
+            {t.save}
+          </Button>
+        </FinanceDialogActions>
       </form>
       <p>{t.reverseToCorrect}</p>
       <Button
         variant="secondary"
         icon="reverse"
         disabled={edit.isPending}
-        onClick={onReverse}
+        onClick={() => dialogRef.current?.close(onReverse)}
       >
         {t.reverse}
       </Button>
