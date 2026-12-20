@@ -458,6 +458,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/gift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del reembolso. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Perdonar una parte del gasto compartido
+         * @description El pagador reclasifica el adelanto propio y cierra la deuda de la parte.
+         */
+        post: operations["giftSharedExpenseAllocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: components["schemas"]["Uuid"];
+                /** @description Identificador público del reembolso. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmar un perdón de deuda en mi presupuesto
+         * @description El participante autoriza la reversión de su propio asiento.
+         */
+        post: operations["confirmSharedExpenseGift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/shared-expenses/balances": {
         parameters: {
             query?: never;
@@ -2468,7 +2517,9 @@ export interface components {
                 /** @description Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte. */
                 allocationMinor: string | null;
                 /** @enum {string} */
-                action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION";
+                action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION" | "GIFT_CONFIRMATION";
+                /** @description Texto de la acción pendiente cuando corresponde. */
+                message?: string;
             }[];
             /** Format: uuid */
             nextCursor: string | null;
@@ -2551,6 +2602,8 @@ export interface components {
                 displayName: string | null;
                 amountMinor: string;
                 /** @enum {string} */
+                settlementPolicy?: "REIMBURSE" | "NO_REIMBURSEMENT";
+                /** @enum {string} */
                 status: "PENDING" | "PAYER" | "ACCEPTED" | "REJECTED" | "CLOSED" | "VOID_PENDING" | "VOIDED";
             }[];
         };
@@ -2579,6 +2632,8 @@ export interface components {
             /** @enum {string} */
             splitMethod: "EQUAL" | "PERCENT" | "AMOUNTS";
             members: {
+                /** @enum {string} */
+                settlementPolicy?: "REIMBURSE" | "NO_REIMBURSEMENT";
                 userId: components["schemas"]["Uuid"];
                 /** @description Parámetro de reparto PERCENT. Los pesos de 0 % quedan fuera del sobrante de redondeo. */
                 basisPoints?: number;
@@ -4376,6 +4431,126 @@ export interface operations {
                         id: components["schemas"]["Uuid"];
                     };
                 };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    giftSharedExpenseAllocation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del reembolso. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    participantId: components["schemas"]["Uuid"];
+                    categoryId?: components["schemas"]["Uuid"];
+                };
+            };
+        };
+        responses: {
+            /** @description Perdón registrado. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    confirmSharedExpenseGift: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                householdId: components["schemas"]["Uuid"];
+                /** @description Identificador público del reembolso. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reversión confirmada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];

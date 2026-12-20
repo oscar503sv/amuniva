@@ -115,6 +115,36 @@ func (q *Queries) CommandSharedExpense(ctx context.Context, arg CommandSharedExp
 	return column_1, err
 }
 
+const commandSharedExpenseGift = `-- name: CommandSharedExpenseGift :one
+SELECT amuniva.command_shared_expense_gift(
+    $1::uuid, $2::uuid, $3::uuid,
+    $4::uuid, $5::uuid, $6::boolean
+)::uuid
+`
+
+type CommandSharedExpenseGiftParams struct {
+	HouseholdID   pgtype.UUID
+	ActorID       pgtype.UUID
+	ExpenseID     pgtype.UUID
+	ParticipantID pgtype.UUID
+	CategoryID    pgtype.UUID
+	Confirm       bool
+}
+
+func (q *Queries) CommandSharedExpenseGift(ctx context.Context, arg CommandSharedExpenseGiftParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, commandSharedExpenseGift,
+		arg.HouseholdID,
+		arg.ActorID,
+		arg.ExpenseID,
+		arg.ParticipantID,
+		arg.CategoryID,
+		arg.Confirm,
+	)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getHouseholdSplitRule = `-- name: GetHouseholdSplitRule :one
 SELECT coalesce(array_agg(w.user_id ORDER BY member.joined_at, w.user_id)
            FILTER (WHERE w.user_id IS NOT NULL AND member.status = 'ACTIVE'), '{}'::uuid[])::uuid[] AS member_ids,
@@ -359,10 +389,13 @@ SELECT coalesce((
                 'userId', allocation.user_id,
                 'displayName', member.display_name,
                 'amountMinor', allocation.amount_minor::text,
-                'status', allocation.status
+                'status', CASE WHEN gift.expense_id IS NOT NULL THEN 'CLOSED' ELSE allocation.status END,
+                'settlementPolicy', CASE WHEN gift.expense_id IS NOT NULL THEN 'NO_REIMBURSEMENT' ELSE 'REIMBURSE' END
             ) ORDER BY allocation.member_order)
             FROM amuniva.shared_expense_allocations AS allocation
             JOIN amuniva.users AS member ON member.id = allocation.user_id
+            LEFT JOIN amuniva.shared_expense_gifts AS gift
+                ON gift.expense_id = allocation.expense_id AND gift.participant_id = allocation.user_id
             WHERE allocation.expense_id = expense.id
         )
     ) ORDER BY expense.expense_date DESC, expense.id DESC)
@@ -423,8 +456,11 @@ WITH membership AS (
 ), cursor_expense AS (
     SELECT e.expense_date, e.id
     FROM amuniva.shared_expenses AS e
-    JOIN membership ON membership.space_id = e.space_id
     WHERE e.public_id = $1::uuid
+      AND (EXISTS (SELECT 1 FROM membership WHERE space_id = e.space_id)
+        OR EXISTS (SELECT 1 FROM amuniva.shared_expense_gifts
+                   WHERE expense_id = e.id AND participant_id = $2::uuid
+                     AND requires_confirmation))
 ), tasks AS (
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
@@ -441,6 +477,17 @@ WITH membership AS (
     JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
     WHERE a.user_id = $2::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
       AND ((a.status = 'PENDING' AND e.status = 'CONFIRMED') OR (a.status = 'VOID_PENDING' AND e.status = 'VOIDING'))
+      AND NOT EXISTS (
+          SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+          WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+      )
+    UNION ALL
+    SELECT e.id, e.public_id, e.space_id, ''::text AS description, e.expense_date,
+           a.amount_minor AS total_minor, e.payer_user_id, a.amount_minor, 'GIFT_CONFIRMATION' AS action
+    FROM amuniva.shared_expense_gifts AS gift
+    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = gift.expense_id AND a.user_id = gift.participant_id
+    JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
+    WHERE gift.participant_id = $2::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
 ), pending AS (
     SELECT tasks.id, tasks.public_id, tasks.space_id, tasks.description, tasks.expense_date, tasks.total_minor, tasks.payer_user_id, tasks.allocation_minor, tasks.action FROM tasks
     WHERE ($1::uuid IS NULL OR (tasks.expense_date, tasks.id) < (

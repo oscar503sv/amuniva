@@ -941,6 +941,121 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/gift:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del reembolso.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: giftSharedExpenseAllocation
+      summary: Perdonar una parte del gasto compartido
+      description: El pagador reclasifica el adelanto propio y cierra la deuda de la parte.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [participantId]
+              properties:
+                participantId:
+                  $ref: '#/components/schemas/Uuid'
+                categoryId:
+                  $ref: '#/components/schemas/Uuid'
+      responses:
+        '204':
+          description: Perdón registrado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift:
+    parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del reembolso.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: confirmSharedExpenseGift
+      summary: Confirmar un perdón de deuda en mi presupuesto
+      description: El participante autoriza la reversión de su propio asiento.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '204':
+          description: Reversión confirmada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/shared-expenses/balances:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -6130,7 +6245,10 @@ components:
                 description: Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte.
               action:
                 type: string
-                enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION]
+                enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION, GIFT_CONFIRMATION]
+              message:
+                type: string
+                description: Texto de la acción pendiente cuando corresponde.
         nextCursor:
           type: [string, 'null']
           format: uuid
@@ -6310,6 +6428,9 @@ components:
               amountMinor:
                 type: string
                 pattern: '^[0-9]+$'
+              settlementPolicy:
+                type: string
+                enum: [REIMBURSE, NO_REIMBURSEMENT]
               status:
                 type: string
                 enum: [PENDING, PAYER, ACCEPTED, REJECTED, CLOSED, VOID_PENDING, VOIDED]
@@ -6372,6 +6493,9 @@ components:
             additionalProperties: false
             required: [userId]
             properties:
+              settlementPolicy:
+                type: string
+                enum: [REIMBURSE, NO_REIMBURSEMENT]
               userId:
                 $ref: '#/components/schemas/Uuid'
               basisPoints:

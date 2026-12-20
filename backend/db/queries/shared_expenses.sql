@@ -48,10 +48,13 @@ SELECT coalesce((
                 'userId', allocation.user_id,
                 'displayName', member.display_name,
                 'amountMinor', allocation.amount_minor::text,
-                'status', allocation.status
+                'status', CASE WHEN gift.expense_id IS NOT NULL THEN 'CLOSED' ELSE allocation.status END,
+                'settlementPolicy', CASE WHEN gift.expense_id IS NOT NULL THEN 'NO_REIMBURSEMENT' ELSE 'REIMBURSE' END
             ) ORDER BY allocation.member_order)
             FROM amuniva.shared_expense_allocations AS allocation
             JOIN amuniva.users AS member ON member.id = allocation.user_id
+            LEFT JOIN amuniva.shared_expense_gifts AS gift
+                ON gift.expense_id = allocation.expense_id AND gift.participant_id = allocation.user_id
             WHERE allocation.expense_id = expense.id
         )
     ) ORDER BY expense.expense_date DESC, expense.id DESC)
@@ -115,8 +118,11 @@ WITH membership AS (
 ), cursor_expense AS (
     SELECT e.expense_date, e.id
     FROM amuniva.shared_expenses AS e
-    JOIN membership ON membership.space_id = e.space_id
     WHERE e.public_id = sqlc.narg(before_id)::uuid
+      AND (EXISTS (SELECT 1 FROM membership WHERE space_id = e.space_id)
+        OR EXISTS (SELECT 1 FROM amuniva.shared_expense_gifts
+                   WHERE expense_id = e.id AND participant_id = sqlc.arg(actor_id)::uuid
+                     AND requires_confirmation))
 ), tasks AS (
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
@@ -133,6 +139,17 @@ WITH membership AS (
     JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
     WHERE a.user_id = sqlc.arg(actor_id)::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
       AND ((a.status = 'PENDING' AND e.status = 'CONFIRMED') OR (a.status = 'VOID_PENDING' AND e.status = 'VOIDING'))
+      AND NOT EXISTS (
+          SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+          WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+      )
+    UNION ALL
+    SELECT e.id, e.public_id, e.space_id, ''::text AS description, e.expense_date,
+           a.amount_minor AS total_minor, e.payer_user_id, a.amount_minor, 'GIFT_CONFIRMATION' AS action
+    FROM amuniva.shared_expense_gifts AS gift
+    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = gift.expense_id AND a.user_id = gift.participant_id
+    JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
+    WHERE gift.participant_id = sqlc.arg(actor_id)::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
 ), pending AS (
     SELECT tasks.* FROM tasks
     WHERE (sqlc.narg(before_id)::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
@@ -186,3 +203,10 @@ SELECT EXISTS (
     WHERE space_id = sqlc.arg(household_id)::uuid AND user_id = sqlc.arg(actor_id)::uuid
       AND space_kind = 'HOUSEHOLD'
 )::boolean;
+
+
+-- name: CommandSharedExpenseGift :one
+SELECT amuniva.command_shared_expense_gift(
+    sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(expense_id)::uuid,
+    sqlc.arg(participant_id)::uuid, sqlc.narg(category_id)::uuid, sqlc.arg(confirm)::boolean
+)::uuid;

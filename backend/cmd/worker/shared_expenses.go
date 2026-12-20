@@ -20,12 +20,25 @@ func (h sharedExpenseChangeHandler) Handle(ctx context.Context, event outbox.Eve
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	aggregate, resourceKey := "shared_expense", "expense_id"
+	required := []string{"household_id"}
+	switch event.Type {
+	case "household.reimbursement.changed":
+		aggregate, resourceKey = "household_reimbursement", "reimbursement_id"
+	case "household.shared_expense.gift_changed":
+		required = append(required, "participant_id")
+	}
+	required = append(required, resourceKey)
 	var ids map[string]string
-	if event.AggregateType != "shared_expense" || json.Unmarshal([]byte(event.Payload), &ids) != nil ||
-		len(ids) != 2 || ids["expense_id"] != event.AggregateID {
+	if event.AggregateType != aggregate || json.Unmarshal([]byte(event.Payload), &ids) != nil ||
+		len(ids) != len(required) || ids[resourceKey] != event.AggregateID {
 		return errors.New("invalid shared expense change event")
 	}
-	for _, value := range []string{ids["expense_id"], ids["household_id"], event.EventID} {
+	values := []string{event.EventID}
+	for _, key := range required {
+		values = append(values, ids[key])
+	}
+	for _, value := range values {
 		var id pgtype.UUID
 		if id.Scan(value) != nil || !id.Valid || id.Bytes == [16]byte{} || id.String() != value {
 			return errors.New("invalid shared expense change event identifier")

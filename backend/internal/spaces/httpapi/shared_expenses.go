@@ -31,9 +31,10 @@ type registerSharedExpense struct {
 	TotalMinor  string       `json:"totalMinor"`
 	Method      split.Method `json:"splitMethod"`
 	Members     []struct {
-		UserID      pgtype.UUID `json:"userId"`
-		AmountMinor *string     `json:"amountMinor"`
-		BasisPoints *int64      `json:"basisPoints"`
+		UserID           pgtype.UUID `json:"userId"`
+		AmountMinor      *string     `json:"amountMinor"`
+		BasisPoints      *int64      `json:"basisPoints"`
+		SettlementPolicy string      `json:"settlementPolicy"`
 	} `json:"members"`
 }
 
@@ -99,7 +100,10 @@ func parseSharedExpenseRegistration(w http.ResponseWriter, r *http.Request) (sha
 	}
 	members := make([]sharedexpenses.MemberParameter, len(input.Members))
 	for index, member := range input.Members {
-		parameter := sharedexpenses.MemberParameter{UserID: member.UserID}
+		if member.SettlementPolicy != "" && member.SettlementPolicy != "REIMBURSE" && member.SettlementPolicy != "NO_REIMBURSEMENT" {
+			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("settlementPolicy")
+		}
+		parameter := sharedexpenses.MemberParameter{UserID: member.UserID, Gift: member.SettlementPolicy == "NO_REIMBURSEMENT"}
 		switch {
 		case input.Method == split.Equal && member.AmountMinor == nil && member.BasisPoints == nil:
 		case input.Method == split.Percent && member.AmountMinor == nil && member.BasisPoints != nil:

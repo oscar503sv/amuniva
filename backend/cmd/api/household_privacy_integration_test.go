@@ -40,6 +40,7 @@ var privacyRoutes = map[string]privacyScope{
 	"POST /reimbursements":                                     household,
 	"POST /reimbursements/{reimbursementId}/commands":          household,
 	"DELETE /membership":                                       household,
+	"POST /shared-expenses/{expenseId}/gift":                   household,
 	"POST /shared-expenses":                                    household,
 	"POST /shared-expenses/{expenseId}/commands":               household,
 	"GET /members":                                             household,
@@ -202,6 +203,8 @@ func privacyBody(route string) string {
 		return `{}`
 	case "POST /reimbursements/{reimbursementId}/commands":
 		return `{"action":"DISPUTE","counterpartyId":"` + privacyMissingID + `"}`
+	case "POST /shared-expenses/{expenseId}/gift":
+		return `{"participantId":"` + privacyMissingID + `"}`
 	case "POST /shared-expenses/{expenseId}/commands":
 		return `{"action":"VOID"}`
 	case "POST /invitations":
@@ -366,7 +369,7 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					checkPrivacySentinels(t, w, private)
 				case "POST /shared-expenses", "POST /reimbursements":
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
-				case "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands":
+				case "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands", "POST /shared-expenses/{expenseId}/gift":
 					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
 				default:
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 403, "FORBIDDEN")

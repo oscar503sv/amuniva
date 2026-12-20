@@ -1,0 +1,109 @@
+//go:build integration
+
+package main
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestSharedExpenseGiftAfterDeparture(t *testing.T) {
+	f := newBudgetFixture(t)
+	payer, participant, third := f.register(), f.register(), f.register()
+	home := createHouseholdFixture(t, f, payer, "gift-home", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, participant.user, "MEMBER")
+	addHouseholdFixtureMember(f, home.ID, third.user, "MEMBER")
+	root := "/api/v1/spaces/" + home.ID
+	payerAccount := f.account(payer, "BANK", "0")
+	payerCategory := f.category(payer, "EXPENSE", 0)
+	participantAccount := f.account(participant, "BANK", "0")
+	participantCategory := f.category(participant, "EXPENSE", 0)
+	check := func() { assertHouseholdReconciliation(t, f, home.ID, payer, participant, third) }
+	create := func(target budgetUser, policy, key string) string {
+		t.Helper()
+		body := fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"gift-expense-sentinel","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q,"settlementPolicy":%q}]}`,
+			payer.user, payerAccount, payerCategory, payer.user, target.user, policy)
+		res := f.send("POST", root+"/shared-expenses", payer.token, key, body)
+		f.check(res, 201, "")
+		check()
+		return decodeBudgetFixture[struct{ ID string }](t, res).ID
+	}
+	accept := func(user budgetUser, category, expense, key string, expected int, reason string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, category)
+		f.check(f.send("POST", root+"/shared-expenses/"+expense+"/commands", user.token, key, body), expected, reason)
+		check()
+	}
+	fromStart := create(third, "NO_REIMBURSEMENT", "gift-at-registration")
+	accept(third, f.category(third, "EXPENSE", 0), fromStart, "invalid-accept", 409, "SHARED_EXPENSE_STATE_CONFLICT")
+	expense := create(participant, "REIMBURSE", "fund")
+	accept(participant, participantCategory, expense, "accept", 200, "")
+
+	payment := fmt.Sprintf(`{"counterpartyId":%q,"accountId":%q,"effectiveDate":"2026-11-30","amountMinor":"50"}`, payer.user, participantAccount)
+	gift := fmt.Sprintf(`{"participantId":%q,"categoryId":%q}`, participant.user, payerCategory)
+	giftPath := root + "/shared-expenses/" + expense + "/gift"
+	start := make(chan struct{})
+	ready := make(chan struct{}, 2)
+	paid := make(chan *httptest.ResponseRecorder, 1)
+	gifted := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		ready <- struct{}{}
+		<-start
+		paid <- f.send("POST", root+"/reimbursements", participant.token, "race-payment", payment)
+	}()
+	go func() {
+		ready <- struct{}{}
+		<-start
+		gifted <- f.send("POST", giftPath, payer.token, "race-gift", gift)
+	}()
+	<-ready
+	<-ready
+	close(start)
+	paymentResponse, giftResponse := <-paid, <-gifted
+	switch {
+	case paymentResponse.Code == 201:
+		f.check(giftResponse, 409, "SHARED_EXPENSE_STATE_CONFLICT")
+		id := decodeBudgetFixture[struct{ ID string }](t, paymentResponse).ID
+		cancel := fmt.Sprintf(`{"action":"CANCEL","counterpartyId":%q}`, payer.user)
+		f.check(f.send("POST", root+"/reimbursements/"+id+"/commands", participant.token, "cancel", cancel), 200, "")
+	case giftResponse.Code == 204:
+		f.check(paymentResponse, 404, "NOT_FOUND")
+	default:
+		t.Fatalf("payment and gift race returned %d and %d", paymentResponse.Code, giftResponse.Code)
+	}
+	check()
+	f.check(f.send("DELETE", root+"/membership", participant.token, "", ""), 204, "")
+	if giftResponse.Code != 204 {
+		f.check(f.send("POST", giftPath, payer.token, "after-departure", gift), 204, "")
+	}
+	check()
+	var consumption int64
+	budgetConsumption := func(want int64) {
+		t.Helper()
+		if err := f.runtime.QueryRow(t.Context(), `
+			SELECT coalesce(sum(amount_minor), 0)::bigint FROM amuniva.get_shared_expense_budget_consumption(
+			    $1, $2, DATE '2026-11-01', DATE '2026-12-01'
+			)`, participant.space, participant.user).Scan(&consumption); err != nil || consumption != want {
+			t.Fatalf("participant consumption = %d, want %d, error = %v", consumption, want, err)
+		}
+	}
+	budgetConsumption(50)
+	inboxPath := "/api/v1/me/shared-expense-inbox"
+	inbox := f.send("GET", inboxPath, participant.token, "", "")
+	f.check(inbox, 200, "")
+	checkPrivacySentinels(t, inbox, []string{payerAccount, payerCategory, "gift-expense-sentinel"})
+	items := decodeBudgetFixture[struct {
+		Items []struct{ Action, ExpenseID string }
+	}](t, inbox).Items
+	if len(items) != 1 || items[0].Action != "GIFT_CONFIRMATION" || items[0].ExpenseID != expense {
+		t.Fatalf("expected gift confirmation in personal inbox, got %+v", items)
+	}
+	confirm := inboxPath + "/" + home.ID + "/" + expense + "/confirm-gift"
+	f.check(f.send("POST", confirm, third.token, "foreign", ""), 404, "NOT_FOUND")
+	f.check(f.send("POST", confirm, participant.token, "confirm", ""), 204, "")
+	f.check(f.send("POST", confirm, participant.token, "confirm", ""), 204, "")
+	f.check(f.send("POST", confirm, participant.token, "confirm-again", ""), 409, "SHARED_EXPENSE_STATE_CONFLICT")
+	budgetConsumption(0)
+	check()
+}

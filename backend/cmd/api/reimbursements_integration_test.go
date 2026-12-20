@@ -32,59 +32,8 @@ func TestHouseholdReimbursementLifecycle(t *testing.T) {
 		CounterpartyID string
 		NetMinor       string
 	}
-	assertReconciled := func() {
-		t.Helper()
-		for _, actor := range []budgetUser{creditor, debtor, third} {
-			var reconciled int64
-			err := f.owner.QueryRow(t.Context(), `
-				WITH ledger AS (
-				    SELECT coalesce(sum(b.debit_total_minor - b.credit_total_minor), 0) AS net
-				    FROM amuniva.ledger_accounts AS a
-				    JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = a.id
-				    WHERE a.space_id = $1 AND a.counterparty_space_id = $2
-				      AND a.system_key IN ('HOUSEHOLD_RECEIVABLE', 'HOUSEHOLD_PAYABLE')
-				), personal_expense_postings AS (
-				    SELECT coalesce(sum(p.debit_minor - p.credit_minor), 0) AS net
-				    FROM amuniva.shared_expense_postings AS own
-				    JOIN amuniva.journal_postings AS p ON p.journal_entry_id = own.journal_entry_id
-				    JOIN amuniva.ledger_accounts AS a ON a.id = p.ledger_account_id
-				    WHERE own.personal_space_id = $1 AND own.household_id = $2
-				      AND a.system_key IN ('HOUSEHOLD_RECEIVABLE', 'HOUSEHOLD_PAYABLE')
-				      AND NOT EXISTS (
-				          SELECT 1 FROM amuniva.journal_entries AS reversal
-				          WHERE reversal.space_id = $1 AND reversal.reversal_of_id = own.journal_entry_id
-				      )
-				), eligible AS (
-				    SELECT coalesce(sum(CASE WHEN e.payer_user_id = $3 THEN a.amount_minor ELSE -a.amount_minor END), 0) AS net
-				    FROM amuniva.shared_expenses AS e
-				    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
-				    WHERE e.space_id = $2 AND e.status = 'CONFIRMED' AND a.status = 'ACCEPTED'
-				      AND $3 IN (e.payer_user_id, a.user_id)
-				), in_transit AS (
-				    SELECT coalesce(sum(amount_minor), 0) AS net
-				    FROM amuniva.household_reimbursements
-				    WHERE household_id = $2 AND debtor_id = $3 AND status IN ('PENDING_CONFIRMATION', 'DISPUTED')
-				)
-				SELECT (ledger.net - (personal_expense_postings.net - eligible.net) - in_transit.net)::bigint
-				FROM ledger, personal_expense_postings, eligible, in_transit`, actor.space, home.ID, actor.user).Scan(&reconciled)
-			if err != nil {
-				t.Fatal(err)
-			}
-			response := f.send("GET", base+"/shared-expenses/balances", actor.token, "", "")
-			f.check(response, 200, "")
-			var expected int64
-			for _, row := range decodeBudgetFixture[[]balance](t, response) {
-				minor, err := strconv.ParseInt(row.NetMinor, 10, 64)
-				if err != nil {
-					t.Fatal(err)
-				}
-				expected += minor
-			}
-			if reconciled != expected {
-				t.Fatalf("reconciled ledger = %d, sum of pair balances = %d", reconciled, expected)
-			}
-		}
-	}
+	assertReconciled := func() { assertHouseholdReconciliation(t, f, home.ID, creditor, debtor, third) }
+
 	createExpense := func(payer, participant budgetUser, amount, key string) string {
 		t.Helper()
 		body := fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"Compra","expenseDate":"2026-11-30","totalMinor":%q,"splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`,
@@ -209,4 +158,75 @@ func TestHouseholdReimbursementLifecycle(t *testing.T) {
 	assertReconciled()
 	f.check(f.send("POST", base+"/shared-expenses/"+voiding+"/commands", third.token, "confirm-void", `{"action":"CONFIRM_VOID"}`), 200, "")
 	assertReconciled()
+}
+
+func assertHouseholdReconciliation(t *testing.T, f budgetFixture, householdID string, actors ...budgetUser) {
+	t.Helper()
+	for _, actor := range actors {
+		var reconciled int64
+		err := f.owner.QueryRow(t.Context(), `
+				WITH ledger AS (
+				    SELECT coalesce(sum(b.debit_total_minor - b.credit_total_minor), 0) AS net
+				    FROM amuniva.ledger_accounts AS a
+				    JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = a.id
+				    WHERE a.space_id = $1 AND a.counterparty_space_id = $2
+				      AND a.system_key IN ('HOUSEHOLD_RECEIVABLE', 'HOUSEHOLD_PAYABLE')
+				), personal_expense_postings AS (
+				    SELECT coalesce(sum(p.debit_minor - p.credit_minor), 0) AS net
+				    FROM (
+				         SELECT household_id, personal_space_id, journal_entry_id FROM amuniva.shared_expense_postings
+				         UNION ALL
+				         SELECT e.space_id, j.space_id, j.id FROM amuniva.shared_expense_gifts AS gift
+				         JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
+				         JOIN amuniva.journal_entries AS j ON j.id = gift.payer_entry_id
+				         WHERE j.space_id = $1
+				    ) AS own
+				    JOIN amuniva.journal_postings AS p ON p.journal_entry_id = own.journal_entry_id
+				    JOIN amuniva.ledger_accounts AS a ON a.id = p.ledger_account_id
+				    WHERE own.personal_space_id = $1 AND own.household_id = $2
+				      AND a.system_key IN ('HOUSEHOLD_RECEIVABLE', 'HOUSEHOLD_PAYABLE')
+				      AND NOT EXISTS (
+				          SELECT 1 FROM amuniva.journal_entries AS reversal
+				          WHERE reversal.space_id = $1 AND reversal.reversal_of_id = own.journal_entry_id
+				      )
+				), eligible AS (
+				    SELECT coalesce(sum(CASE WHEN e.payer_user_id = $3 THEN a.amount_minor ELSE -a.amount_minor END), 0) AS net
+				    FROM amuniva.shared_expenses AS e
+				    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+				    WHERE e.space_id = $2 AND e.status = 'CONFIRMED' AND a.status = 'ACCEPTED'
+				      AND $3 IN (e.payer_user_id, a.user_id)
+				      AND NOT EXISTS (
+				          SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+				          WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+				      )
+				), in_transit AS (
+				    SELECT coalesce(sum(amount_minor), 0) AS net
+				    FROM amuniva.household_reimbursements
+				    WHERE household_id = $2 AND debtor_id = $3 AND status IN ('PENDING_CONFIRMATION', 'DISPUTED')
+				)
+				SELECT (ledger.net - (personal_expense_postings.net - eligible.net) - in_transit.net)::bigint
+				FROM ledger, personal_expense_postings, eligible, in_transit`, actor.space, householdID, actor.user).Scan(&reconciled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := f.send("GET", "/api/v1/me/household-balances", actor.token, "", "")
+		f.check(response, 200, "")
+		var expected int64
+		payload := decodeBudgetFixture[struct {
+			Balances []struct{ HouseholdID, NetMinor string }
+		}](t, response)
+		for _, row := range payload.Balances {
+			if row.HouseholdID != householdID {
+				continue
+			}
+			minor, err := strconv.ParseInt(row.NetMinor, 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected += minor
+		}
+		if reconciled != expected {
+			t.Fatalf("reconciled ledger = %d, sum of pair balances = %d", reconciled, expected)
+		}
+	}
 }

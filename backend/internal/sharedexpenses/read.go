@@ -30,10 +30,11 @@ type Expense struct {
 }
 
 type Allocation struct {
-	UserID      string  `json:"userId"`
-	DisplayName *string `json:"displayName"`
-	AmountMinor string  `json:"amountMinor"`
-	Status      string  `json:"status"`
+	SettlementPolicy string  `json:"settlementPolicy"`
+	UserID           string  `json:"userId"`
+	DisplayName      *string `json:"displayName"`
+	AmountMinor      string  `json:"amountMinor"`
+	Status           string  `json:"status"`
 }
 
 type ExpensePage struct {

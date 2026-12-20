@@ -443,6 +443,16 @@ type AmunivaSharedExpenseEvent struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type AmunivaSharedExpenseGift struct {
+	ExpenseID            int64
+	ParticipantID        pgtype.UUID
+	PayerEntryID         pgtype.Int8
+	CategoryID           pgtype.Int8
+	MarkedAt             pgtype.Timestamptz
+	RequiresConfirmation bool
+	ConfirmedAt          pgtype.Timestamptz
+}
+
 type AmunivaSharedExpensePayment struct {
 	ExpenseID   int64
 	SpaceID     pgtype.UUID
@@ -460,6 +470,16 @@ type AmunivaSharedExpensePosting struct {
 	JournalEntryID  int64
 	CategoryID      pgtype.Int8
 	CategoryKind    string
+}
+
+type AmunivaSharedExpenseReimbursableAllocation struct {
+	ExpenseID      int64
+	SpaceID        pgtype.UUID
+	UserID         pgtype.UUID
+	MemberOrder    int16
+	SplitParameter int64
+	AmountMinor    int64
+	Status         string
 }
 
 type AmunivaSpace struct {

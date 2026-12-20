@@ -1,0 +1,77 @@
+package sharedexpenses
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
+)
+
+func (s *Service) GiftAllocation(ctx context.Context, scope spaces.AuthorizedSpace, expense, participant, category pgtype.UUID, key string) error {
+	if scope.Kind() != spaces.KindHousehold {
+		return ErrUnavailable
+	}
+	return mapDatabaseError(s.executeGift(ctx, key, repository.CommandSharedExpenseGiftParams{
+		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: expense,
+		ParticipantID: participant, CategoryID: category,
+	}))
+}
+
+func (s *Service) ConfirmGift(ctx context.Context, principal identity.Principal, household, expense pgtype.UUID, key string) error {
+	var actor pgtype.UUID
+	if actor.Scan(principal.UserID()) != nil || !actor.Valid {
+		return ErrUnavailable
+	}
+	return mapDatabaseError(s.executeGift(ctx, key, repository.CommandSharedExpenseGiftParams{
+		HouseholdID: household, ActorID: actor, ExpenseID: expense, ParticipantID: actor, Confirm: true,
+	}))
+}
+
+func (s *Service) executeGift(ctx context.Context, key string, command repository.CommandSharedExpenseGiftParams) error {
+	if !idempotency.ValidKey(key) || !command.ParticipantID.Valid {
+		return ErrCommand
+	}
+	data, err := json.Marshal(command)
+	if err != nil {
+		return err
+	}
+	hash := sha256.Sum256(data)
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := repository.New(tx)
+	locked, err := q.LockHousehold(ctx, command.HouseholdID)
+	if err != nil {
+		return err
+	}
+	if !locked.Valid {
+		return ErrUnavailable
+	}
+	const resource = "SHARED_EXPENSE_GIFT"
+	op := "shared_expense.gift"
+	if command.Confirm {
+		op += ".confirm"
+	}
+	reservation, replay, err := idempotency.Reserve(ctx, tx, command.ActorID, op, resource, key, hash[:], 204)
+	if err != nil {
+		return err
+	}
+	if !replay.Valid {
+		id, err := q.CommandSharedExpenseGift(ctx, command)
+		if err != nil {
+			return err
+		}
+		if err := idempotency.Complete(ctx, tx, command.ActorID, resource, reservation, id, 204); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}

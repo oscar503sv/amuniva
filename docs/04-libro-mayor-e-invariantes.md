@@ -278,3 +278,5 @@ La lectura suma las partes aceptadas de gastos confirmados a favor de quien fina
 Los pagos EP-09 registran asientos de transferencia y conservan las aplicaciones a las partes como evidencia de la reserva. La compensación cruzada cancela Por cobrar y Por pagar por igual dentro de cada libro. La diferencia de exigibilidad de las partes y los pagos emitidos en tránsito son las partidas de conciliación del ADR-053.
 
 La salida y el archivo del hogar carecen de efecto contable. Las obligaciones propias se siguen conciliando con los mismos hechos compartidos, incluso después de revocar el acceso al hogar.
+
+El perdón debita el gasto propio del titular del adelanto y acredita su Por cobrar. La confirmación personal revierte el asiento de gasto y Por pagar del participante. La diferencia de exigibilidad del ADR-053 conserva el importe pendiente de reversión hasta esa confirmación.

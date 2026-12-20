@@ -1,4 +1,6 @@
-import { Button, Card, EmptyState } from "@amuniva/ui";
+import { apiClient, unwrap } from "@amuniva/api-client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
@@ -9,6 +11,7 @@ import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
 import { formatCivilDate } from "../obligations/dates";
 import { ExpenseActionDialog } from "./action-dialog";
+import { invalidateSharedExpenses, sharedExpenseError } from "./commands";
 import { actionLabel, dangerActions } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import "./shared-expenses.css";
@@ -20,6 +23,7 @@ const itemActions: Record<
   PAYER_RESPONSE: ["CONFIRM_PAYER", "REJECT_PAYER"],
   ALLOCATION_RESPONSE: ["ACCEPT", "REJECT"],
   ALLOCATION_VOID_CONFIRMATION: ["CONFIRM_VOID"],
+  GIFT_CONFIRMATION: [],
 };
 
 export function SharedExpenseInboxPage() {
@@ -67,6 +71,9 @@ export function SharedExpenseInboxPage() {
                 <InboxCard
                   item={item}
                   onAction={(action) => setDialog({ item, action })}
+                  onResolved={() => {
+                    resolvedAt.current = items.indexOf(item);
+                  }}
                 />
               </li>
             ))}
@@ -106,12 +113,17 @@ export function SharedExpenseInboxPage() {
 function InboxCard({
   item,
   onAction,
+  onResolved,
 }: {
   item: SharedExpenseInboxItem;
   onAction: (action: ExpenseAction) => void;
+  onResolved: () => void;
 }) {
   const { t, locale } = useI18n();
   const { moneyText, renderMoney } = useMoneyFormat();
+  if (item.action === "GIFT_CONFIRMATION") {
+    return <GiftConfirmation item={item} onResolved={onResolved} />;
+  }
   const share = item.allocationMinor ?? "0";
   const prompt = {
     PAYER_RESPONSE: t.sharedInboxPayer.replace(
@@ -165,6 +177,52 @@ function InboxCard({
           <span className="ui-button__label">{t.sharedInboxOpen}</span>
         </Link>
       </div>
+    </Card>
+  );
+}
+
+function GiftConfirmation({
+  item,
+  onResolved,
+}: {
+  item: SharedExpenseInboxItem;
+  onResolved: () => void;
+}) {
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const key = useRef<string>(undefined);
+  const mutation = useMutation({
+    mutationFn: async () => {
+      key.current ??= crypto.randomUUID();
+      await unwrap(
+        await apiClient.POST(
+          "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift",
+          {
+            params: {
+              path: {
+                householdId: item.householdId,
+                expenseId: item.expenseId,
+              },
+              header: { "Idempotency-Key": key.current },
+            },
+          },
+        ),
+      );
+    },
+    onSuccess: async () => {
+      onResolved();
+      await invalidateSharedExpenses(client, item.householdId);
+    },
+  });
+  return (
+    <Card className="shared-card">
+      {item.message && <p>{item.message}</p>}
+      {mutation.error && (
+        <Alert tone="error">{t[sharedExpenseError(mutation.error)]}</Alert>
+      )}
+      <Button busy={mutation.isPending} onClick={() => mutation.mutate()}>
+        {t.sharedConfirmVoid}
+      </Button>
     </Card>
   );
 }

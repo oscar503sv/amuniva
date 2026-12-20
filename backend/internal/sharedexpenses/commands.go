@@ -53,6 +53,7 @@ var (
 type MemberParameter struct {
 	UserID pgtype.UUID
 	Value  int64
+	Gift   bool `json:",omitempty"`
 }
 
 type Command struct {
@@ -111,6 +112,12 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		return pgtype.UUID{}, ErrAccount
 	}
 
+	for _, member := range command.Members {
+		if member.Gift && (command.PayerID != scope.ActorUserID() || member.UserID == command.PayerID) {
+			return pgtype.UUID{}, ErrCommand
+		}
+	}
+
 	fingerprint, err := json.Marshal(struct {
 		Household, Actor pgtype.UUID
 		Command          Command
@@ -160,6 +167,17 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	id, err := q.CommandSharedExpense(ctx, params)
 	if err != nil {
 		return pgtype.UUID{}, err
+	}
+
+	for _, member := range command.Members {
+		if member.Gift {
+			if _, err := q.CommandSharedExpenseGift(ctx, repository.CommandSharedExpenseGiftParams{
+				HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: id,
+				ParticipantID: member.UserID, CategoryID: command.CategoryID,
+			}); err != nil {
+				return pgtype.UUID{}, err
+			}
+		}
 	}
 
 	if err := recordChange(ctx, tx, command.Action, scope, id); err != nil {
@@ -253,6 +271,14 @@ func (c Command) allocate(ctx context.Context, q *repository.Queries, date time.
 		return ErrCommand
 	}
 
+	if payerIndex < 0 || allocations[payerIndex] == 0 {
+		for _, member := range c.Members {
+			if member.Gift {
+				p.CategoryID = pgtype.UUID{}
+				break
+			}
+		}
+	}
 	p.PayerID = c.PayerID
 	p.Description = pgtype.Text{String: c.Description, Valid: true}
 	p.ExpenseDate = pgtype.Date{Time: date, Valid: true}

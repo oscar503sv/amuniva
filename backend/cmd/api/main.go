@@ -176,6 +176,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	spaceshttp.RegisterInvitations(mux, households, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	sharedExpenses := sharedexpenses.New(pool, now)
 	spaceshttp.RegisterSharedExpenses(mux, sharedExpenses, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
+	spaceshttp.RegisterSharedExpenseGifts(mux, sharedExpenses, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	spaceshttp.RegisterHouseholdReimbursements(mux, sharedExpenses, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	spaceshttp.RegisterSharedExpenseRules(mux, sharedExpenses, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	spaceshttp.RegisterSharedExpenseReads(mux, sharedExpenses, spaceService, sessions, logger)

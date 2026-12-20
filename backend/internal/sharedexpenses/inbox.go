@@ -21,6 +21,7 @@ type InboxItem struct {
 	PayerName       *string `json:"payerName"`
 	AllocationMinor *string `json:"allocationMinor"`
 	Action          string  `json:"action"`
+	Message         string  `json:"message,omitempty"`
 }
 
 type InboxPage struct {
@@ -46,6 +47,16 @@ func (s *Service) Inbox(ctx context.Context, principal identity.Principal, befor
 	var page InboxPage
 	if err := json.Unmarshal(raw, &page.Items); err != nil {
 		return InboxPage{}, err
+	}
+	for i := range page.Items {
+		item := &page.Items[i]
+		if item.Action == "GIFT_CONFIRMATION" {
+			payer := "Quien pagó el gasto"
+			if item.PayerName != nil {
+				payer = *item.PayerName
+			}
+			item.Message = payer + " te perdonó tu parte. Confirma para quitarla de tu presupuesto."
+		}
 	}
 	if len(page.Items) > expensePageSize {
 		cursor := page.Items[expensePageSize-1].ExpenseID

@@ -583,3 +583,13 @@ Al restar al neto del libro la diferencia de exigibilidad y el efecto en tránsi
 La salida registra un evento `LEFT` y revoca la membresía en la misma transacción que bloquea el hogar. Un administrador debe designar a otro si quedan integrantes. Si sale el único integrante, el hogar se archiva y se revocan las invitaciones pendientes. El archivo conserva la fila del hogar, sus membresías históricas y sus hechos compartidos.
 
 El acceso desde una sesión ya abierta depende de la membresía activa y se pierde al confirmarse la salida. La remoción por administrador conserva el mismo acceso personal a los saldos y al historial de pagos propios. Las partes pendientes quedan bloqueadas hasta una eventual reincorporación. La liquidación personal verifica el vínculo histórico, la contraparte y el rol respecto del pago. Expone el identificador del hogar como referencia de liquidación y excluye nombres del hogar, gastos, categorías y cuentas.
+
+## ADR-055 — Perdón de partes de un gasto compartido (EP-09)
+
+**Estado** Propuesto.
+
+El pagador puede marcar una parte como `NO_REIMBURSEMENT` al financiar el gasto o después. Se rechaza si una aplicación de reembolso vigente ya consume parte de esa obligación. Se serializa con los pagos bajo el mismo bloqueo de hogar. El snapshot de reparto se conserva y la parte queda cerrada para el cálculo del saldo y para la aceptación.
+
+Para un importe positivo, el titular del adelanto debita Gasto y acredita Por cobrar en su propio espacio, con categoría de gasto. El asiento se atribuye a la fecha del gasto. Una parte pendiente queda cerrada sin asiento del participante. Si se había aceptado, el participante recibe en su bandeja personal una confirmación pendiente, incluso tras salir del hogar. Su presupuesto y libro conservan el cargo hasta que esa persona confirme o autorice la reversión por el flujo de anulación. Si nunca confirma, la deuda sigue cerrada y el asiento personal sigue vigente. Así se preserva su consentimiento.
+
+La conciliación agrega la reclasificación vigente al efecto de asientos propios del gastador y excluye las partes perdonadas de la obligación exigible. Para quien recibió el perdón, la diferencia de exigibilidad conserva el Por pagar mientras su reversión esté pendiente. El Down se detiene si existen hechos de perdón.
