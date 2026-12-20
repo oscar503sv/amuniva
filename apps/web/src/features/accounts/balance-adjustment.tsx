@@ -1,3 +1,4 @@
+import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -220,9 +221,11 @@ export function BalanceAdjustmentForm({
       />
       <Alert>{mutation.isError && !wait.wait ? error : undefined}</Alert>
       <RetryWait wait={wait.wait} />
-      <Button type="submit" busy={mutation.isPending} disabled={blocked}>
-        {t.adjustBalance}
-      </Button>
+      <FinanceDialogActions>
+        <Button type="submit" busy={mutation.isPending} disabled={blocked}>
+          {t.adjustBalance}
+        </Button>
+      </FinanceDialogActions>
     </form>
   );
 }

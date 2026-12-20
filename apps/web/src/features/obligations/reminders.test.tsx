@@ -639,7 +639,10 @@ it("loads more reminders with an accessible announcement and focus", async () =>
       (call) => call.path === base + "/reminders" && call.query.cursor === "2",
     ),
   ).toBe(true);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  const close = within(dialog).getByRole("button", { name: "Close" });
+  expect(close).toHaveTextContent(/^$/);
+  expect(within(dialog).queryByRole("button", { name: "Cancel" })).toBeNull();
+  fireEvent.click(close);
   expect(
     screen.queryByText("Loaded 1 more reminders."),
   ).not.toBeInTheDocument();

@@ -1,6 +1,13 @@
-import { Alert, Button, Field, SegmentedControl, Select } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  Field,
+  SegmentedControl,
+  Select,
+} from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useRef, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
@@ -8,7 +15,7 @@ import { useMoneyFormat } from "../../lib/privacy";
 import type { HouseholdMember } from "../../lib/queries/household-members";
 import type { DefaultSplitRule } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 import { todayInTimeZone } from "../movement-form/date";
 import {
   invalidateSharedExpenses,
@@ -57,6 +64,7 @@ export function RegisterExpenseDialog({
   onClose: () => void;
   onRegistered?: (id: string) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { renderMoney, moneyText } = useMoneyFormat();
   const client = useQueryClient();
@@ -91,7 +99,7 @@ export function RegisterExpenseDialog({
     onSuccess: async (id) => {
       await invalidateSharedExpenses(client, spaceId);
       onRegistered?.(id);
-      onClose();
+      dialogRef.current?.close();
     },
     onError: (error) => {
       retry.block(error);
@@ -157,6 +165,7 @@ export function RegisterExpenseDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={t.sharedExpenseNew}
       onClose={onClose}
       closeDisabled={busy}
@@ -387,13 +396,15 @@ export function RegisterExpenseDialog({
 
         <Alert>{apiError && t[apiError]}</Alert>
         <RetryWait wait={retry.wait} />
-        <Button
-          type="submit"
-          busy={busy}
-          disabled={retry.blocked || noAccounts}
-        >
-          {t.sharedFormSubmit}
-        </Button>
+        <FinanceDialogActions>
+          <Button
+            type="submit"
+            busy={busy}
+            disabled={retry.blocked || noAccounts}
+          >
+            {t.sharedFormSubmit}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );

@@ -1,7 +1,14 @@
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, DateInput, Field, Select } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  DateInput,
+  Field,
+  Select,
+} from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -9,7 +16,7 @@ import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
 import type { Category } from "../../lib/queries/categories";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 import {
   FORBIDDEN_DESCRIPTION_RE,
   moneyStringToMinor,
@@ -50,6 +57,7 @@ export function ReceivableForgiveDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
@@ -187,7 +195,7 @@ export function ReceivableForgiveDialog({
       await createMovement(spaceId, body, key);
       attempt.current = undefined;
       await invalidateReceivableFinance(queryClient, spaceId);
-      onDone("receivableForgiveSaved");
+      dialogRef.current?.close(() => onDone("receivableForgiveSaved"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
@@ -259,6 +267,7 @@ export function ReceivableForgiveDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       privateMovement
       title={dialogTitle}
       focusKey={dialogTitle}
@@ -353,14 +362,16 @@ export function ReceivableForgiveDialog({
             onChange={(event) => update("description", event.target.value)}
           />
         </fieldset>
-        <Button
-          type="submit"
-          variant="danger"
-          busy={busy}
-          disabled={retryWait.blocked}
-        >
-          {t.receivableForgiveSubmit}
-        </Button>
+        <FinanceDialogActions>
+          <Button
+            type="submit"
+            variant="danger"
+            busy={busy}
+            disabled={retryWait.blocked}
+          >
+            {t.receivableForgiveSubmit}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );

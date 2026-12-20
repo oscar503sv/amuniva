@@ -1,7 +1,14 @@
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, DateInput, Field, Select } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  DateInput,
+  Field,
+  Select,
+} from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -12,7 +19,7 @@ import type {
   ObligationRecurrence,
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 import { parseAmountToMinor } from "../movement-form/amount";
 import { todayInTimeZone } from "../movement-form/date";
 import {
@@ -209,6 +216,7 @@ export function ObligationFormDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const baseId = useId();
@@ -481,7 +489,7 @@ export function ObligationFormDialog({
       if (obligation) {
         const body = buildUpdatePayload(obligation, result.body);
         if (Object.keys(body).length === 0) {
-          onDone("obligationsSaved");
+          dialogRef.current?.close(() => onDone("obligationsSaved"));
           return;
         }
         await mutation.mutateAsync({
@@ -498,7 +506,7 @@ export function ObligationFormDialog({
         idempotencyKey.current = null;
       }
       await invalidateObligationFinance(queryClient, spaceId);
-      onDone("obligationsSaved");
+      dialogRef.current?.close(() => onDone("obligationsSaved"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
@@ -599,6 +607,7 @@ export function ObligationFormDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={title}
       focusKey={title}
       onClose={onClose}
@@ -953,9 +962,11 @@ export function ObligationFormDialog({
             <p className="payments-dialog-hint">{t.obligationsPreviewNote}</p>
           </section>
         </fieldset>
-        <Button type="submit" busy={busy} disabled={retryWait.blocked}>
-          {busy ? t.obligationsSaving : t.obligationsSave}
-        </Button>
+        <FinanceDialogActions>
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+            {busy ? t.obligationsSaving : t.obligationsSave}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );

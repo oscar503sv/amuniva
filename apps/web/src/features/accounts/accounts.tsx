@@ -7,6 +7,7 @@ import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, Card, EmptyState, Icon, Select } from "@amuniva/ui";
+import type { DialogHandle } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -14,6 +15,7 @@ import { useAccount, useAccounts } from "../../lib/queries/accounts";
 import { errorMessage, missingResource } from "../../lib/errors";
 import {
   FinanceDialog,
+  FinanceDialogActions,
   PersonalSpace,
   QueryState,
   ResourceNotFound,
@@ -98,6 +100,7 @@ function AccountsList({
   const [creating, setCreating] = useState(create ?? false);
   const [saved, setSaved] = useState(false);
   const saving = useRef(false);
+  const dialogRef = useRef<DialogHandle>(null);
   const retryWait = useRetryWait();
   const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
     undefined,
@@ -202,9 +205,9 @@ function AccountsList({
       {creating && (
         <FinanceDialog
           title={t.createAccount}
-          onClose={() => {
-            if (!saving.current) setCreating(false);
-          }}
+          ref={dialogRef}
+          canClose={() => !saving.current}
+          onClose={() => setCreating(false)}
         >
           <AccountForm
             submittingRef={saving}
@@ -214,9 +217,11 @@ function AccountsList({
             timeZone={timeZone}
             currency={currency}
             onSaved={() => {
-              if (archived) onStatus(false);
-              setCreating(false);
-              setSaved(true);
+              dialogRef.current?.close(() => {
+                if (archived) onStatus(false);
+                setCreating(false);
+                setSaved(true);
+              });
             }}
           />
         </FinanceDialog>
@@ -267,6 +272,7 @@ function AccountDetail({
   const [creatingObligation, setCreatingObligation] = useState(false);
   const [obligationSaved, setObligationSaved] = useState(false);
   const saving = useRef(false);
+  const dialogRef = useRef<DialogHandle>(null);
   const retryWait = useRetryWait();
   const editWait = useRetryWait();
   const adjustmentWait = useRetryWait();
@@ -289,8 +295,10 @@ function AccountDetail({
     onError: retryWait.block,
     onSuccess: async () => {
       await invalidateSpaceFinance(client, spaceId);
-      setPanel(undefined);
-      setSaved("account");
+      dialogRef.current?.close(() => {
+        setPanel(undefined);
+        setSaved("account");
+      });
     },
   });
   if (missingResource(result.error))
@@ -518,9 +526,10 @@ function AccountDetail({
                 : statusAction
           }
           focusKey={panel === "status" ? panel : undefined}
-          onClose={() => {
-            if (!saving.current && !mutation.isPending) setPanel(undefined);
-          }}
+          ref={dialogRef}
+          closeDisabled={mutation.isPending}
+          canClose={() => !saving.current}
+          onClose={() => setPanel(undefined)}
         >
           {panel === "edit" ? (
             <AccountForm
@@ -531,8 +540,10 @@ function AccountDetail({
               spaceId={spaceId}
               timeZone={timeZone}
               onSaved={() => {
-                setPanel(undefined);
-                setSaved("account");
+                dialogRef.current?.close(() => {
+                  setPanel(undefined);
+                  setSaved("account");
+                });
               }}
             />
           ) : panel === "adjust" ? (
@@ -544,8 +555,10 @@ function AccountDetail({
               attemptRef={adjustmentAttempt}
               wait={adjustmentWait}
               onSaved={() => {
-                setPanel(undefined);
-                setSaved("adjustment");
+                dialogRef.current?.close(() => {
+                  setPanel(undefined);
+                  setSaved("adjustment");
+                });
               }}
             />
           ) : (
@@ -557,18 +570,20 @@ function AccountDetail({
                   : undefined}
               </Alert>
               <RetryWait wait={retryWait.wait} />
-              <Button
-                variant={archive ? "danger" : "primary"}
-                busy={mutation.isPending}
-                disabled={retryWait.blocked}
-                onClick={() => {
-                  if (retryWait.blocked || mutation.isPending) return;
-                  retryWait.clear();
-                  mutation.mutate(archive);
-                }}
-              >
-                {t.confirm}
-              </Button>
+              <FinanceDialogActions>
+                <Button
+                  variant={archive ? "danger" : "primary"}
+                  busy={mutation.isPending}
+                  disabled={retryWait.blocked}
+                  onClick={() => {
+                    if (retryWait.blocked || mutation.isPending) return;
+                    retryWait.clear();
+                    mutation.mutate(archive);
+                  }}
+                >
+                  {t.confirm}
+                </Button>
+              </FinanceDialogActions>
             </>
           )}
         </FinanceDialog>

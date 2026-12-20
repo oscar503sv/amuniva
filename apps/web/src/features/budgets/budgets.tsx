@@ -3,7 +3,14 @@ import { useMoneyFormat } from "../../lib/privacy";
 import { moneyStringToMinor } from "../movement-form/amount";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
-import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  Card,
+  EmptyState,
+  Icon,
+} from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -78,6 +85,7 @@ function BudgetMonth({
           (allocation) => allocation.categoryId === category.id,
         ),
     ) ?? [];
+  const dialogRef = useRef<DialogHandle>(null);
   const [edit, setEdit] = useState<BudgetEdit>();
   const [saveCount, setSaveCount] = useState(0);
   const [saved, setSaved] = useState(false);
@@ -113,18 +121,23 @@ function BudgetMonth({
         creationKeys.current.delete(JSON.stringify([command.period, true]));
       }
       await invalidate();
-      setEdit(undefined);
-      setSaved(true);
-      if (
-        command.kind === "create" ||
-        command.kind === "delete" ||
-        command.kind === "remove" ||
-        (command.kind === "assign" &&
-          edit?.kind === "assign" &&
-          !edit.categoryId)
-      ) {
-        setSaveCount((count) => count + 1);
+      function finishSave() {
+        setEdit(undefined);
+        setSaved(true);
+        if (
+          command.kind === "create" ||
+          command.kind === "delete" ||
+          command.kind === "remove" ||
+          (command.kind === "assign" &&
+            edit?.kind === "assign" &&
+            !edit.categoryId)
+        ) {
+          setSaveCount((count) => count + 1);
+        }
       }
+
+      if (dialogRef.current) dialogRef.current.close(finishSave);
+      else finishSave();
     },
   });
 
@@ -241,6 +254,7 @@ function BudgetMonth({
       )}
       {edit && (
         <BudgetDialog
+          ref={dialogRef}
           edit={edit}
           categories={unassigned}
           currency={budget?.currency ?? currency}

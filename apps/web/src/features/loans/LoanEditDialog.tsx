@@ -1,14 +1,20 @@
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, DateInput, Field } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  DateInput,
+  Field,
+} from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Loan } from "../../lib/queries/loans";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 import { parseAmountToMinor } from "../movement-form/amount";
 import { FieldFrame } from "../obligations/field-frame";
 import { invalidateLoanFinance, updateLoan } from "./commands";
@@ -54,6 +60,7 @@ export function LoanEditDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const baseId = useId();
@@ -193,7 +200,7 @@ export function LoanEditDialog({
       return;
     }
     if (Object.keys(result.body).length === 0) {
-      onDone("loanEditSaved");
+      dialogRef.current?.close(() => onDone("loanEditSaved"));
       return;
     }
     inFlight.current = true;
@@ -203,7 +210,7 @@ export function LoanEditDialog({
     try {
       await updateLoan(spaceId, loan.accountId, result.body);
       await invalidateLoanFinance(queryClient, spaceId);
-      onDone("loanEditSaved");
+      dialogRef.current?.close(() => onDone("loanEditSaved"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
@@ -254,6 +261,7 @@ export function LoanEditDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={t.loanEditTitle}
       focusKey={t.loanEditTitle}
       onClose={onClose}
@@ -355,9 +363,11 @@ export function LoanEditDialog({
             )}
           </FieldFrame>
         </fieldset>
-        <Button type="submit" busy={busy} disabled={retryWait.blocked}>
-          {t.save}
-        </Button>
+        <FinanceDialogActions>
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+            {t.save}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );

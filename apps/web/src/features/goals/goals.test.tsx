@@ -769,7 +769,11 @@ it.each([
     fireEvent.click(await screen.findByRole("button", { name: title }));
     const dialog = within(screen.getByRole("dialog", { name: title }));
     expect(dialog.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
-    expect(dialog.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    const close = dialog.getByRole("button", { name: "Close" });
+    expect(close).toHaveTextContent(/^$/);
+    expect(close.closest(".ui-dialog__header")).toContainElement(
+      dialog.getByRole("heading"),
+    );
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   },

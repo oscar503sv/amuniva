@@ -394,6 +394,12 @@ a {
   display: grid;
   gap: var(--space-lg);
 }
+.finance-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
 .balance-adjustment-preview {
   margin: 0;
   min-block-size: 1.5em;

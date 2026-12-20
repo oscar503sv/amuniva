@@ -1,6 +1,6 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { Button, Card, EmptyState } from "@amuniva/ui";
+import { type DialogHandle, Button, Card, EmptyState } from "@amuniva/ui";
 import {
   skipToken,
   useMutation,
@@ -14,7 +14,7 @@ import { useI18n } from "../../lib/i18n";
 import { spacesKey, useHouseholdSpace } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import { DefaultSplitCard } from "../shared-expenses/default-split-card";
-import { FinanceDialog, QueryState } from "../finance";
+import { FinanceDialogActions, FinanceDialog, QueryState } from "../finance";
 import {
   AdminInvitations,
   householdMembersKey,
@@ -249,6 +249,7 @@ function HouseholdEditor({
   onCreated: () => void;
   getCreateKey: (name: string) => string;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t } = useI18n();
   const client = useQueryClient();
   const nameId = useId();
@@ -268,7 +269,7 @@ function HouseholdEditor({
       }
       await Promise.all(invalidations);
       if (command.kind === "create") onCreated();
-      onClose();
+      dialogRef.current?.close();
     },
   });
 
@@ -334,6 +335,7 @@ function HouseholdEditor({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={title}
       onClose={onClose}
       closeDisabled={mutation.isPending}
@@ -383,18 +385,20 @@ function HouseholdEditor({
             }}
           />
         )}
-        <Button
-          type="submit"
-          busy={mutation.isPending}
-          disabled={mutation.isError}
-          variant={editor.kind === "remove" ? "danger" : "primary"}
-        >
-          {editor.kind === "rename"
-            ? t.householdSave
-            : editor.kind === "remove"
-              ? t.householdRemove
-              : title}
-        </Button>
+        <FinanceDialogActions>
+          <Button
+            type="submit"
+            busy={mutation.isPending}
+            disabled={mutation.isError}
+            variant={editor.kind === "remove" ? "danger" : "primary"}
+          >
+            {editor.kind === "rename"
+              ? t.householdSave
+              : editor.kind === "remove"
+                ? t.householdRemove
+                : title}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );
