@@ -29,6 +29,7 @@ const (
 )
 
 var (
+	ErrGoalAccountArchived       = errors.New("goal account archived")
 	ErrGoalInsufficientAvailable = errors.New("insufficient available balance")
 	ErrGoalInsufficientEarmark   = errors.New("insufficient goal earmark")
 	ErrGoalHasEarmarks           = errors.New("goal has active earmarks")

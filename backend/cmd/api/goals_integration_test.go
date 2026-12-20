@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 )
@@ -473,7 +475,7 @@ func TestGoalEarmarksAcrossGoalsAndAccounts(t *testing.T) {
 	assertAccount := func(balance, available string, overdrawn bool) {
 		t.Helper()
 		got := decodeBudgetFixture[ledger.Account](t, f.send("GET", accountPath, user.token, "", ""))
-		if got.Balance != balance || got.Available != available || got.Earmarked != "7.00" || got.EarmarksOverdrawn != overdrawn {
+		if got.Balance != balance || got.Available == nil || *got.Available != available || got.Earmarked == nil || *got.Earmarked != "7.00" || got.EarmarksOverdrawn != overdrawn {
 			t.Fatalf("unexpected account funds: %+v", got)
 		}
 	}
@@ -511,4 +513,131 @@ func TestLegacyGoalContributionCanBeVoidedWhenArchived(t *testing.T) {
 	if got.Progress != "0.00" || len(got.Earmarks) != 0 {
 		t.Fatalf("unexpected legacy progress: %+v", got)
 	}
+}
+
+func TestGoalEarmarkRaces(t *testing.T) {
+	for _, operation := range []string{"archive-account", "archive-goal", "withdraw", "expense", "void"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newBudgetFixture(t)
+			user := f.register()
+			account := f.account(user, "BANK", "10")
+			_, goalPath := createTestGoal(t, f, user, "goal", `{"name":"Savings","target":"10"}`)
+			history, accountPath := goalPath+"/contributions", user.path()+"/accounts/"+account
+			send := func(method, path, key, body string) *httptest.ResponseRecorder {
+				return f.send(method, path, user.token, key, body)
+			}
+			add := func(key, kind, amount string) *httptest.ResponseRecorder {
+				return send("POST", history, key, goalContributionBody(account, kind, amount))
+			}
+			var compete func() *httptest.ResponseRecorder
+			switch operation {
+			case "archive-account":
+				compete = func() *httptest.ResponseRecorder { return send("POST", accountPath+"/archive", "", "") }
+			case "archive-goal":
+				compete = func() *httptest.ResponseRecorder { return send("PATCH", goalPath, "", `{"status":"ARCHIVED"}`) }
+			case "withdraw":
+				compete = func() *httptest.ResponseRecorder { return add("withdraw", "WITHDRAWAL", "7") }
+			case "expense":
+				category := f.category(user, "EXPENSE", 0)
+				body := fmt.Sprintf(`{"type":"EXPENSE","accountId":%q,"categoryId":%q,"amount":"5","effectiveDate":"2026-11-30"}`, account, category)
+				compete = func() *httptest.ResponseRecorder { return send("POST", user.path()+"/transactions", "expense", body) }
+			case "void":
+				seed := add("seed", "CONTRIBUTION", "5")
+				f.check(seed, 201, "")
+				record := decodeBudgetFixture[planning.GoalContribution](t, seed)
+				compete = func() *httptest.ResponseRecorder { return send("POST", history+"/"+record.ID+"/void", "", "") }
+			}
+			var added, competing *httptest.ResponseRecorder
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			wg.Go(func() { <-start; added = add("concurrent", "CONTRIBUTION", "7") })
+			wg.Go(func() { <-start; competing = compete() })
+			close(start)
+			wg.Wait()
+
+			balance, earmarked, available := "10.00", "7.00", "3.00"
+			switch operation {
+			case "archive-account", "archive-goal":
+				switch {
+				case added.Code == 201 && operation == "archive-account":
+					f.check(competing, 409, "ACCOUNT_HAS_EARMARKS")
+				case added.Code == 201:
+					f.check(competing, 409, "GOAL_HAS_EARMARKS")
+				default:
+					f.check(competing, 200, "")
+					code := "GOAL_STATE_CONFLICT"
+					if operation == "archive-account" {
+						code = "ACCOUNT_ARCHIVED"
+					}
+					f.check(added, 409, code)
+					earmarked, available = "0.00", "10.00"
+				}
+			case "withdraw":
+				f.check(added, 201, "")
+				if competing.Code == 201 {
+					earmarked, available = "0.00", "10.00"
+				} else {
+					f.check(competing, 422, "INSUFFICIENT_EARMARK")
+				}
+			case "expense":
+				f.check(competing, 201, "")
+				balance, available = "5.00", "-2.00"
+				if added.Code != 201 {
+					f.check(added, 422, "INSUFFICIENT_AVAILABLE")
+					earmarked, available = "0.00", "5.00"
+				}
+			case "void":
+				f.check(competing, 204, "")
+				if added.Code != 201 {
+					f.check(added, 422, "INSUFFICIENT_AVAILABLE")
+					earmarked, available = "0.00", "10.00"
+				}
+			}
+			response := send("GET", accountPath, "", "")
+			f.check(response, 200, "")
+			got := decodeBudgetFixture[ledger.Account](t, response)
+			if got.Balance != balance || got.Earmarked == nil || *got.Earmarked != earmarked ||
+				got.Available == nil || *got.Available != available || got.EarmarksOverdrawn != strings.HasPrefix(available, "-") {
+				t.Fatalf("unexpected account funds: %s", response.Body)
+			}
+			response = send("GET", goalPath, "", "")
+			f.check(response, 200, "")
+			if got := decodeBudgetFixture[planning.Goal](t, response); got.Progress != earmarked {
+				t.Fatalf("goal progress = %s, want %s", got.Progress, earmarked)
+			}
+		})
+	}
+}
+
+func TestArchivedGoalAccountBlocksRestoringEarmark(t *testing.T) {
+	f := newBudgetFixture(t)
+	user := f.register()
+	account := f.account(user, "BANK", "10")
+	card := f.account(user, "CREDIT_CARD", "0")
+	goal, path := createTestGoal(t, f, user, "goal", `{"name":"Savings","target":"10"}`)
+	history, accountPath := path+"/contributions", user.path()+"/accounts/"+account
+	f.check(f.send("POST", history, user.token, "contribute", goalContributionBody(account, "CONTRIBUTION", "5")), 201, "")
+	withdraw := f.send("POST", history, user.token, "withdraw", goalContributionBody(account, "WITHDRAWAL", "5"))
+	f.check(withdraw, 201, "")
+	record := decodeBudgetFixture[planning.GoalContribution](t, withdraw)
+	f.check(f.send("POST", accountPath+"/archive", user.token, "", ""), 200, "")
+	void := history + "/" + record.ID + "/void"
+	f.check(f.send("POST", void, user.token, "", ""), 409, "ACCOUNT_ARCHIVED")
+
+	for _, invalid := range []string{account, card} {
+		_, err := f.runtime.Exec(t.Context(), `
+			INSERT INTO amuniva.goal_contributions (goal_id, space_id, kind, amount_minor, contribution_date, financial_account_id)
+			SELECT id, space_id, 'CONTRIBUTION', 100, DATE '2026-11-30', $2 FROM amuniva.goals WHERE public_id = $1`, goal.ID, invalid)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+			t.Fatalf("expected account trigger rejection, got %v", err)
+		}
+	}
+	response := f.send("GET", user.path()+"/accounts/"+card, user.token, "", "")
+	f.check(response, 200, "")
+	if got := decodeBudgetFixture[ledger.Account](t, response); got.Available != nil || got.Earmarked != nil {
+		t.Fatalf("unexpected card funds: %s", response.Body)
+	}
+	f.check(f.send("POST", accountPath+"/reactivate", user.token, "", ""), 200, "")
+	f.check(f.send("POST", void, user.token, "", ""), 204, "")
 }

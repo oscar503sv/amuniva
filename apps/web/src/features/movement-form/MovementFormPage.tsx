@@ -1,4 +1,3 @@
-import { supportsEarmarks } from "../accounts/earmarks";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { PageHeader } from "../../layout/page-header";
 import { PrivateMovementNotice } from "../../layout/private-movement-notice";
@@ -419,7 +418,7 @@ function MovementFormContent({
       locale,
       account.currency,
     );
-    const earmarks = values.type === "EXPENSE" && supportsEarmarks(account);
+    const { earmarked, available } = account;
     const format = (amount: string) =>
       visualMoney(
         moneyStringToMinor(amount, account.currency),
@@ -433,8 +432,8 @@ function MovementFormContent({
         aria-label={hidden ? `${name} · ${t.amountHidden}` : undefined}
       >
         {name} ·{" "}
-        {earmarks
-          ? `${t.balance} ${balance} · ${t.goalEarmarked} ${format(account.earmarked)} · ${t.goalAvailable} ${format(account.available)}`
+        {values.type === "EXPENSE" && earmarked != null && available != null
+          ? `${t.balance} ${balance} · ${t.goalEarmarked} ${format(earmarked)} · ${t.goalAvailable} ${format(available)}`
           : balance}
       </option>
     );

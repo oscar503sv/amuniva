@@ -2480,10 +2480,10 @@ export interface components {
             includeInOverview: boolean;
             currency: string;
             balance: components["schemas"]["Money"];
-            /** @description Total apartado para metas personales. */
-            earmarked: components["schemas"]["Money"];
-            /** @description Saldo menos los apartados vigentes. Puede ser negativo. */
-            available: components["schemas"]["Money"];
+            /** @description Total apartado para metas personales. Nulo si la cuenta no admite apartados. */
+            earmarked: components["schemas"]["Money"] | null;
+            /** @description Saldo menos los apartados vigentes. Puede ser negativo. Nulo si la cuenta no admite apartados. */
+            available: components["schemas"]["Money"] | null;
             /** @description Hay apartados vigentes y superan el saldo. */
             earmarksOverdrawn: boolean;
             /** @description La cuenta está activa y no tiene movimientos visibles. En ese caso, balance es el saldo inicial vigente. */

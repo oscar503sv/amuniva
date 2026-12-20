@@ -537,3 +537,7 @@ El apartado es planificación. El dinero sigue en su cuenta real y su saldo cont
 Las altas y anulaciones con cuenta toman el bloqueo de la meta y luego el de la cuenta antes de leer los agregados. La contabilización y el archivo de cuenta coordinan con el mismo bloqueo de cuenta. Se exige liberar los apartados antes de archivar una meta o cuenta. Deshacer un retiro vuelve a reservar fondos y comprueba el disponible.
 
 La migración 00049 agrega una FK compuesta con el espacio y conserva nula la cuenta de los registros anteriores. El Down se puede ejecutar en desarrollo y CI sin historial vinculado. Con registros vinculados, incluso anulados, falla de forma atómica. Si se requiere una reversión de despliegue con datos, se conserva la migración y se corrige hacia adelante. El código anterior volvería a admitir aportes sin cuenta, por lo que no se debe restaurar ese escritor sin un parche.
+
+Anular un retiro vuelve a apartar dinero. Si su cuenta está archivada, se devuelve 409 `ACCOUNT_ARCHIVED` y se pide reactivarla. Un trigger de inserción con los permisos del invocador y `search_path` fijo comprueba y bloquea la cuenta vinculada, que debe estar activa y ser de un tipo admitido. Los importes de apartado y disponible son nulos para los tipos de cuenta que carecen de esa capacidad.
+
+Las migraciones 00047 y 00048 deben integrarse antes de 00049. Goose se ejecuta sin `-allow-missing`.

@@ -484,3 +484,5 @@ Los importes de entrada son strings decimales positivos hasta 10¹⁴ unidades m
 
 
 Los aportes aceptan BANK, CASH u OTHER_ASSET activas. Un saldo disponible insuficiente devuelve 422 `INSUFFICIENT_AVAILABLE`. Un retiro o anulación que dejaría el apartado de esa cuenta y meta por debajo de cero devuelve 422 `INSUFFICIENT_EARMARK`. Los GET de metas incluyen `earmarks` con `accountId`, `accountName`, `amount` y `overdrawn`. Los objetos de cuenta incluyen `balance`, `earmarked`, `available` y `earmarksOverdrawn`. Los indicadores de déficit comparan el saldo con la suma de apartados de todas las metas de esa cuenta. Archivar con apartados vigentes devuelve 409 `GOAL_HAS_EARMARKS` o `ACCOUNT_HAS_EARMARKS`.
+
+`earmarked` y `available` son nulos para tipos de cuenta que no admiten apartados. Anular un retiro de una cuenta archivada devuelve 409 `ACCOUNT_ARCHIVED` y requiere reactivarla primero.

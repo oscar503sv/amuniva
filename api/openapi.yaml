@@ -6142,11 +6142,15 @@ components:
         balance:
           $ref: '#/components/schemas/Money'
         earmarked:
-          $ref: '#/components/schemas/Money'
-          description: Total apartado para metas personales.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+          description: Total apartado para metas personales. Nulo si la cuenta no admite apartados.
         available:
-          $ref: '#/components/schemas/Money'
-          description: Saldo menos los apartados vigentes. Puede ser negativo.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+          description: Saldo menos los apartados vigentes. Puede ser negativo. Nulo si la cuenta no admite apartados.
         earmarksOverdrawn:
           type: boolean
           description: Hay apartados vigentes y superan el saldo.

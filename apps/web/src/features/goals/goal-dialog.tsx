@@ -8,7 +8,6 @@ import type { Message } from "../../lib/messages";
 import { useMoneyFormat, usePrivacy } from "../../lib/privacy";
 import type { Goal } from "../../lib/queries/goals";
 import { useAccounts } from "../../lib/queries/accounts";
-import { supportsEarmarks } from "../accounts/earmarks";
 import { FinanceDialog, QueryState } from "../finance";
 import {
   moneyStringToMinor,
@@ -59,13 +58,26 @@ export function GoalDialog({
   const { hidden } = usePrivacy();
   const goal = "goal" in action ? action.goal : undefined;
   const [localError, setLocalError] = useState<Message>();
+  const [kind, setKind] = useState<"CONTRIBUTION" | "WITHDRAWAL">(
+    "CONTRIBUTION",
+  );
+  const withdrawal = kind === "WITHDRAWAL";
   const contribution = action.kind === "add";
   const confirmation = action.kind === "void" || action.kind === "archive";
   const currency = goal?.currency ?? "USD";
   const query = useAccounts(spaceId, "ACTIVE", contribution);
-  const accounts = (query.data ?? []).filter(
-    (account) => account.currency === currency && supportsEarmarks(account),
-  );
+  const accounts = withdrawal
+    ? (goal?.earmarks ?? []).map(({ accountId, accountName, amount }) => ({
+        id: accountId,
+        name: accountName,
+        amount,
+      }))
+    : (query.data ?? []).flatMap(
+        ({ currency: accountCurrency, available, id, name }) =>
+          accountCurrency === currency && available != null
+            ? [{ id, name, amount: available }]
+            : [],
+      );
   const today = todayInTimeZone(timeZone);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -131,10 +143,7 @@ export function GoalDialog({
       }
       const body = {
         accountId,
-        kind:
-          form.get("kind") === "WITHDRAWAL"
-            ? ("WITHDRAWAL" as const)
-            : ("CONTRIBUTION" as const),
+        kind,
         amount: parsed.canonical,
         contributionDate: date,
         note: note || undefined,
@@ -192,46 +201,65 @@ export function GoalDialog({
           <>
             {contribution ? (
               <>
-                <QueryState query={query} />
-                {query.isSuccess && accounts.length === 0 ? (
-                  <p>
-                    {t.goalNoAccounts}{" "}
-                    <Link to="/app/accounts" search={{ create: true }}>
-                      {t.createAccount}
-                    </Link>
-                  </p>
+                <label className="ui-field">
+                  {t.goalKind}
+                  <Select
+                    name="kind"
+                    value={kind}
+                    onChange={(event) =>
+                      setKind(
+                        event.target.value === "WITHDRAWAL"
+                          ? "WITHDRAWAL"
+                          : "CONTRIBUTION",
+                      )
+                    }
+                    disabled={pending}
+                  >
+                    <option value="CONTRIBUTION">{t.goalContribution}</option>
+                    <option value="WITHDRAWAL">{t.goalWithdrawal}</option>
+                  </Select>
+                </label>
+                {!withdrawal && <QueryState query={query} />}
+                {(withdrawal || query.isSuccess) && accounts.length === 0 ? (
+                  withdrawal ? (
+                    <p>{t.goalNoEarmarks}</p>
+                  ) : (
+                    <p>
+                      {t.goalNoAccounts}{" "}
+                      <Link to="/app/accounts" search={{ create: true }}>
+                        {t.createAccount}
+                      </Link>
+                    </p>
+                  )
                 ) : (
                   <label className="ui-field">
                     {t.account}
                     <Select
+                      key={kind}
                       name="accountId"
+                      defaultValue={
+                        withdrawal && accounts.length === 1
+                          ? accounts[0]?.id
+                          : ""
+                      }
                       required
                       disabled={pending || !accounts.length}
                     >
                       <option value="">{t.accountPlaceholder}</option>
                       {accounts.map((account) => (
                         <option key={account.id} value={account.id}>
-                          {account.name} · {t.goalAvailable}{" "}
+                          {account.name} ·{" "}
+                          {withdrawal ? t.goalEarmarked : t.goalAvailable}{" "}
                           {moneyText(
-                            moneyStringToMinor(
-                              account.available,
-                              account.currency,
-                            ),
+                            moneyStringToMinor(account.amount, currency),
                             locale,
-                            account.currency,
+                            currency,
                           )}
                         </option>
                       ))}
                     </Select>
                   </label>
                 )}
-                <label className="ui-field">
-                  {t.goalKind}
-                  <Select name="kind" disabled={pending}>
-                    <option value="CONTRIBUTION">{t.goalContribution}</option>
-                    <option value="WITHDRAWAL">{t.goalWithdrawal}</option>
-                  </Select>
-                </label>
               </>
             ) : (
               <Field
@@ -287,6 +315,14 @@ export function GoalDialog({
         <Alert>{localError ? t[localError] : error && t[error]}</Alert>
         {retryNotice}
         <div className="goal-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={pending}
+          >
+            {t.cancel}
+          </Button>
           <Button
             type="submit"
             variant={confirmation ? "danger" : "primary"}

@@ -5,14 +5,6 @@ import { moneyStringToMinor } from "../movement-form/amount";
 
 type Account = ApiSchemas["Account"];
 
-export function supportsEarmarks(account: Account) {
-  return (
-    account.type === "BANK" ||
-    account.type === "CASH" ||
-    account.type === "OTHER_ASSET"
-  );
-}
-
 export function AccountFunds({
   account,
   compact = false,
@@ -29,7 +21,7 @@ export function AccountFunds({
       account.currency,
     );
   const fields: [string, string][] = [[t.balance, account.balance]];
-  if (supportsEarmarks(account)) {
+  if (account.earmarked != null && account.available != null) {
     fields.push(
       [t.goalEarmarked, account.earmarked],
       [t.goalAvailable, account.available],

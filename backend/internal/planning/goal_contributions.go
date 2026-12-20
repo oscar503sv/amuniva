@@ -270,7 +270,7 @@ func validateEarmarkChange(ctx context.Context, tx pgx.Tx, space spaces.Authoriz
 		return ValidationError("accountId")
 	}
 	if account.Status != "ACTIVE" {
-		return ValidationError("accountId")
+		return ErrGoalAccountArchived
 	}
 	funds, err := repository.New(tx).GetGoalAccountFunds(ctx, repository.GetGoalAccountFunds{
 		SpaceID: space.SpaceID(), AccountID: accountID, GoalID: goalID, Delta: delta, CheckBalance: delta > 0,

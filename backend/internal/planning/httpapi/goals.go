@@ -178,6 +178,8 @@ func (h goalHandlers) voidContribution(w http.ResponseWriter, r *http.Request, s
 
 func (h goalHandlers) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, planning.ErrGoalAccountArchived):
+		httpx.WriteError(w, http.StatusConflict, "ACCOUNT_ARCHIVED", "Reactiva la cuenta para cambiar su apartado.", nil)
 	case errors.Is(err, planning.ErrGoalInsufficientAvailable):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_AVAILABLE", "Saldo disponible insuficiente.", nil)
 	case errors.Is(err, planning.ErrGoalInsufficientEarmark):

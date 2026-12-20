@@ -51,7 +51,7 @@ function OverviewContent({
   );
   const totals = (accounts ?? []).reduce(
     (total, account) =>
-      account.class === "ASSET"
+      account.earmarked != null && account.available != null
         ? {
             earmarked: total.earmarked + usdMinor(account.earmarked),
             available: total.available + usdMinor(account.available),

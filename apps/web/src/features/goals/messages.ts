@@ -5,6 +5,8 @@ export const goalMessages = {
     goalOverdrawn: "Tus apartados superan el saldo",
     goalEarmarkAccounts: "Cuentas con apartados",
     goalLegacy: "Sin cuenta (anterior)",
+    goalNoEarmarks: "Esta meta no tiene dinero apartado para retirar.",
+    goalAccountArchived: "Reactiva la cuenta para cambiar su apartado.",
     goalNoAccounts: "Necesitas una cuenta de activo activa para aportar.",
     goalInsufficientAvailable: "El saldo disponible es insuficiente.",
     goalInsufficientEarmark:
@@ -65,6 +67,8 @@ export const goalMessages = {
     goalOverdrawn: "Your earmarks exceed your balance",
     goalEarmarkAccounts: "Accounts holding earmarks",
     goalLegacy: "No account (legacy)",
+    goalNoEarmarks: "This goal has no earmarks to withdraw.",
+    goalAccountArchived: "Reactivate the account to change its earmark.",
     goalNoAccounts: "You need an active asset account to contribute.",
     goalInsufficientAvailable: "The available balance is too low.",
     goalInsufficientEarmark:

@@ -71,6 +71,8 @@ export async function writeGoal(spaceId: string, command: GoalCommand) {
 export function goalError(error: Error): Message {
   if (error instanceof ApiError) {
     switch (error.code) {
+      case "ACCOUNT_ARCHIVED":
+        return "goalAccountArchived";
       case "INSUFFICIENT_AVAILABLE":
         return "goalInsufficientAvailable";
       case "INSUFFICIENT_EARMARK":

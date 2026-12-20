@@ -21,6 +21,26 @@ GROUP BY space_id, financial_account_id, goal_id;
 
 GRANT SELECT ON amuniva.goal_earmarks TO app_runtime;
 
+-- +goose StatementBegin
+CREATE FUNCTION amuniva.guard_goal_contribution_account() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    PERFORM 1 FROM amuniva.financial_accounts
+    WHERE id = NEW.financial_account_id AND space_id = NEW.space_id
+      AND kind IN ('BANK', 'CASH', 'OTHER_ASSET') AND status = 'ACTIVE'
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Goal contribution needs an active asset account' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+-- +goose StatementEnd
+CREATE TRIGGER goal_contribution_account BEFORE INSERT ON amuniva.goal_contributions
+    FOR EACH ROW WHEN (NEW.financial_account_id IS NOT NULL)
+    EXECUTE FUNCTION amuniva.guard_goal_contribution_account();
+REVOKE ALL ON FUNCTION amuniva.guard_goal_contribution_account() FROM PUBLIC;
+
 -- +goose Down
 -- Keep the schema and correct forward once account-backed history exists.
 SET LOCAL lock_timeout = '5s';
@@ -36,6 +56,8 @@ END;
 $$;
 -- +goose StatementEnd
 
+DROP TRIGGER goal_contribution_account ON amuniva.goal_contributions;
+DROP FUNCTION amuniva.guard_goal_contribution_account();
 DROP VIEW amuniva.goal_earmarks;
 DROP INDEX amuniva.goal_contributions_account_idx;
 ALTER TABLE amuniva.goal_contributions DROP COLUMN financial_account_id;

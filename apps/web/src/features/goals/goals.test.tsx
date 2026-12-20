@@ -129,6 +129,17 @@ function show({
                     available: "237.00",
                     earmarked: "13.00",
                   },
+                  {
+                    id: "other-account",
+                    name: "Checking",
+                    status: "ACTIVE",
+                    type: "BANK",
+                    class: "ASSET",
+                    currency: "USD",
+                    balance: "100.00",
+                    available: "100.00",
+                    earmarked: "0.00",
+                  },
                 ]
               : [],
         });
@@ -221,6 +232,17 @@ it("renders an accessible progress bar and filters archived goals", async () => 
 it("records a withdrawal, shows domain errors and retries unchanged input with the same key", async () => {
   const writes: { path: string; key: string | null; body: unknown }[] = [];
   const { router } = show({
+    detail: {
+      ...goal,
+      earmarks: [
+        {
+          accountId,
+          accountName: "Savings",
+          amount: "125.50",
+          overdrawn: false,
+        },
+      ],
+    },
     write: async (request) => {
       writes.push({
         path: new URL(request.url).pathname,
@@ -242,7 +264,7 @@ it("records a withdrawal, shows domain errors and retries unchanged input with t
   });
   const form = within(dialog);
   expect(form.getByText("My space · Private")).toBeTruthy();
-  expect(form.queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(form.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
   expect(form.getByRole("button", { name: "Close" })).toBeTruthy();
   expect(
     await form.findByRole("option", { name: /Savings.*237.00/ }),
@@ -253,6 +275,12 @@ it("records a withdrawal, shows domain errors and retries unchanged input with t
   fireEvent.change(form.getByRole("combobox", { name: "Record type" }), {
     target: { value: "WITHDRAWAL" },
   });
+  expect(form.getByRole("combobox", { name: "Account" })).toHaveValue(
+    accountId,
+  );
+  expect(form.getAllByRole("option", { name: /Savings/ })).toHaveLength(1);
+  expect(form.getByRole("option", { name: /Savings.*125.50/ })).toBeTruthy();
+  expect(form.queryByRole("option", { name: /Checking/ })).toBeNull();
   fireEvent.change(form.getByLabelText("Amount (USD)"), {
     target: { value: "130.25" },
   });
@@ -726,4 +754,41 @@ it("shows per-account earmarks, a deficit, and legacy history", async () => {
   expect(await screen.findByRole("link", { name: "Savings" })).toBeTruthy();
   expect(screen.getByText("Your earmarks exceed your balance")).toBeTruthy();
   expect(await screen.findByText("No account (legacy)")).toBeTruthy();
+});
+
+it.each([
+  ["Create goal", true],
+  ["Edit goal", false],
+  ["Record a contribution or withdrawal", false],
+  ["Void record", false],
+  ["Archive goal", false],
+] as const)(
+  "shows one footer cancellation action and the X for %s",
+  async (title, list) => {
+    show({ list });
+    fireEvent.click(await screen.findByRole("button", { name: title }));
+    const dialog = within(screen.getByRole("dialog", { name: title }));
+    expect(dialog.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+    expect(dialog.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
+
+it("offers no withdrawal when the goal has no earmarks", async () => {
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Record a contribution or withdrawal",
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByRole("combobox", { name: "Record type" }), {
+    target: { value: "WITHDRAWAL" },
+  });
+  expect(
+    dialog.getByText("This goal has no earmarks to withdraw."),
+  ).toBeTruthy();
+  expect(dialog.queryByRole("combobox", { name: "Account" })).toBeNull();
+  expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
 });

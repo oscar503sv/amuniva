@@ -210,7 +210,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "assert_shared_expense_snapshot", "claim_obligation_schedules", "claim_outbox_events", "command_shared_expense", "correct_financial_account_opening", "create_card_installment_plan", "get_shared_expense_budget_consumption", "guard_goal_contribution_void", "guard_shared_expense_reversal", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_household_invitation", "issue_user_token",
+		"ack_outbox_event", "adjust_financial_account_balance", "assert_journal_balance", "assert_shared_expense_snapshot", "claim_obligation_schedules", "claim_outbox_events", "command_shared_expense", "correct_financial_account_opening", "create_card_installment_plan", "get_shared_expense_budget_consumption", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_shared_expense_reversal", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_household_invitation", "issue_user_token",
 		"list_personal_shared_expense_activity", "lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",
