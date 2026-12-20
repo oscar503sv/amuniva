@@ -551,3 +551,27 @@ El trigger valida los vínculos al insertar. La inmutabilidad posterior de `fina
 El hogar conserva los hechos compartidos. El saldo por pareja se calcula a partir de las partes aceptadas de gastos confirmados y se presenta desde la perspectiva del solicitante. Por ejemplo, una parte aceptada de 50 centavos a favor de Ana y otra de 20 en sentido contrario dejan 30 por cobrar para Ana y 30 por pagar para la contraparte. Se omiten los pares con neto cero. La consulta exige una membresía activa y solo devuelve pares del solicitante.
 
 Las aportaciones del hogar conservan su significado en EP-08: resumen del importe financiado y del reparto registrado. Los pagos, reservas y ajustes se incorporarán al saldo por pareja conforme entren en vigor sus respectivos comandos.
+
+## ADR-053 — Contabilización y conciliación de reembolsos (EP-09)
+
+**Estado** Propuesto.
+
+Cada pago enlaza al deudor y al acreedor mediante los registros compartidos. El hogar se bloquea antes de contabilizar. Las aplicaciones reservan en orden de ID interno las partes aceptadas de gastos confirmados de ese par. Cada aplicación consume un importe específico de una parte. Las reservas de pagos pendientes y disputados reducen la capacidad para registrar otro pago. Solo el efectivo confirmado modifica el neto visible. Un gasto con aplicaciones vigentes conserva la obligación que respalda esas aplicaciones. La anulación y los cambios de estado que retirarían esa obligación quedan bloqueados.
+
+Cada titular usa una cuenta activa de banco, efectivo u otro activo en su propio espacio. La tarjeta queda excluida porque un pago de reembolso registra salida y recepción de fondos. La compensación de créditos cruzados debita Por pagar y acredita Por cobrar por la misma cuantía en ambos libros, cada uno cuando actúa su titular. El registro debita Por pagar contra el activo pagador. La confirmación debita el activo del receptor contra Por cobrar. Una cancelación invierte el asiento original del deudor y libera sus aplicaciones. Se conservan eventos con estado, actor y referencia al asiento. Una corrección usa la cancelación y un pago nuevo.
+
+| Estado actual | Deudor | Acreedor |
+|---|---|---|
+| Sin pago | Registrar | |
+| PENDING_CONFIRMATION | Cancelar | Confirmar o disputar |
+| DISPUTED | Cancelar | |
+| CONFIRMED | | |
+| CANCELLED | | |
+
+Para cada titular y hogar, la prueba concilia el neto compartido con estas fuentes:
+
+- El libro aporta Por cobrar menos Por pagar, calculado como débitos menos créditos en las dos cuentas de sistema del hogar del titular.
+- La diferencia de exigibilidad es el efecto neto de los asientos propios vigentes de gastos compartidos menos la obligación exigible del titular según las partes `ACCEPTED` de gastos `CONFIRMED`. Incluye el Por cobrar provisionado de partes pendientes o rechazadas y lo que permanezca contabilizado durante `DISPUTED` o `VOIDING`. Una parte `VOID_PENDING` puede dejar una corrección negativa mientras su titular aún conserva el Por pagar. Una vez contabilizada la reversión, el asiento original deja de contribuir. Los regalos y ajustes deberán extender las referencias de asientos y la obligación exigible al entrar en vigor.
+- El efecto en tránsito es la suma de pagos salientes `PENDING_CONFIRMATION` y `DISPUTED` del titular. El asiento del deudor ya reduce Por pagar. Un pago cancelado queda fuera por su contraasiento. La compensación cruzada aporta cero al neto de cada libro.
+
+Al restar al neto del libro la diferencia de exigibilidad y el efecto en tránsito, queda la suma de netos por pareja. La fecha efectiva se valida según la zona IANA del actor al reservar una clave nueva. La lectura de pagos permite ver los pendientes y disputados sin acceder a cuentas, partidas ni categorías de terceros.

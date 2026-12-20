@@ -492,3 +492,5 @@ Aportar desde una cuenta archivada devuelve 409 `ACCOUNT_ARCHIVED`. Anular un ap
 ### Saldos compartidos por contraparte (EP-09)
 
 `GET /api/v1/spaces/{spaceId}/shared-expenses/balances` requiere una membresía activa y devuelve únicamente los pares del solicitante con saldo distinto de cero. Cada fila contiene `counterpartyId` y `netMinor` en centavos de USD como string decimal. Un saldo positivo es por cobrar y uno negativo es por pagar. Las partes aceptadas de gastos `CONFIRMED` se compensan entre sí. El resumen de aportaciones sigue disponible en `/shared-expenses/contributions` y conserva su definición de pagado, asignado y neto del reparto.
+
+`GET /api/v1/spaces/{spaceId}/reimbursements` devuelve hasta 50 pagos recientes del solicitante. `POST` en la misma ruta recibe `counterpartyId`, `accountId`, `effectiveDate` y `amountMinor`. En `POST /api/v1/spaces/{spaceId}/reimbursements/{reimbursementId}/commands`, el acreedor usa `CONFIRM` con `accountId` o `DISPUTE`, y el deudor usa `CANCEL`. Los comandos requieren `counterpartyId` e `Idempotency-Key`. Para un actor ajeno al recurso se devuelve 404.

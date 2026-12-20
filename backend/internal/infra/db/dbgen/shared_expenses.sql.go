@@ -11,6 +11,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const commandHouseholdReimbursement = `-- name: CommandHouseholdReimbursement :one
+SELECT amuniva.command_household_reimbursement(
+    $1::uuid, $2::uuid,
+    $3::uuid, $4::uuid, $5::text,
+    $6::uuid, $7::date, $8::bigint
+)::uuid
+`
+
+type CommandHouseholdReimbursementParams struct {
+	HouseholdID     pgtype.UUID
+	ActorID         pgtype.UUID
+	ReimbursementID pgtype.UUID
+	CounterpartyID  pgtype.UUID
+	Action          string
+	AccountID       pgtype.UUID
+	EffectiveDate   pgtype.Date
+	AmountMinor     int64
+}
+
+func (q *Queries) CommandHouseholdReimbursement(ctx context.Context, arg CommandHouseholdReimbursementParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, commandHouseholdReimbursement,
+		arg.HouseholdID,
+		arg.ActorID,
+		arg.ReimbursementID,
+		arg.CounterpartyID,
+		arg.Action,
+		arg.AccountID,
+		arg.EffectiveDate,
+		arg.AmountMinor,
+	)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const commandSharedExpense = `-- name: CommandSharedExpense :one
 SELECT amuniva.command_shared_expense(
     $1::uuid, $2::uuid, $3::uuid,
@@ -265,6 +300,22 @@ type ReadHouseholdPairBalancesParams struct {
 
 func (q *Queries) ReadHouseholdPairBalances(ctx context.Context, arg ReadHouseholdPairBalancesParams) ([]byte, error) {
 	row := q.db.QueryRow(ctx, readHouseholdPairBalances, arg.HouseholdID, arg.ActorID)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const readHouseholdReimbursements = `-- name: ReadHouseholdReimbursements :one
+SELECT amuniva.read_household_reimbursements($1::uuid, $2::uuid)::jsonb
+`
+
+type ReadHouseholdReimbursementsParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) ReadHouseholdReimbursements(ctx context.Context, arg ReadHouseholdReimbursementsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readHouseholdReimbursements, arg.HouseholdID, arg.ActorID)
 	var column_1 []byte
 	err := row.Scan(&column_1)
 	return column_1, err

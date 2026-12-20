@@ -172,6 +172,34 @@ type AmunivaHouseholdInvitation struct {
 	UpdatedAt        pgtype.Timestamptz
 }
 
+type AmunivaHouseholdReimbursement struct {
+	ID              pgtype.UUID
+	HouseholdID     pgtype.UUID
+	DebtorID        pgtype.UUID
+	CreditorID      pgtype.UUID
+	AmountMinor     int64
+	OffsetMinor     int64
+	EffectiveDate   pgtype.Date
+	Status          string
+	OutboundEntryID int64
+}
+
+type AmunivaHouseholdReimbursementApplication struct {
+	ReimbursementID pgtype.UUID
+	ExpenseID       int64
+	ParticipantID   pgtype.UUID
+	AmountMinor     int64
+}
+
+type AmunivaHouseholdReimbursementEvent struct {
+	ID              pgtype.UUID
+	ReimbursementID pgtype.UUID
+	ActorID         pgtype.UUID
+	Status          string
+	JournalEntryID  pgtype.Int8
+	CreatedAt       pgtype.Timestamptz
+}
+
 type AmunivaHouseholdSplitRuleWeight struct {
 	SpaceID     pgtype.UUID
 	UserID      pgtype.UUID

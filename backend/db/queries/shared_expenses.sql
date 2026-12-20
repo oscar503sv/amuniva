@@ -166,3 +166,13 @@ FROM amuniva.list_personal_shared_expense_activity(
 
 -- name: ReadHouseholdPairBalances :one
 SELECT amuniva.read_household_pair_balances(sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid)::jsonb;
+
+-- name: CommandHouseholdReimbursement :one
+SELECT amuniva.command_household_reimbursement(
+    sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid,
+    sqlc.narg(reimbursement_id)::uuid, sqlc.narg(counterparty_id)::uuid, sqlc.arg(action)::text,
+    sqlc.narg(account_id)::uuid, sqlc.narg(effective_date)::date, sqlc.arg(amount_minor)::bigint
+)::uuid;
+
+-- name: ReadHouseholdReimbursements :one
+SELECT amuniva.read_household_reimbursements(sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid)::jsonb;

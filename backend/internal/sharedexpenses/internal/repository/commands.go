@@ -7,6 +7,7 @@ type (
 	DB                                      = dbgen.DBTX
 	Queries                                 = dbgen.Queries
 	CommandSharedExpenseParams              = dbgen.CommandSharedExpenseParams
+	CommandHouseholdReimbursementParams     = dbgen.CommandHouseholdReimbursementParams
 	ListSharedExpenseMemberOrderParams      = dbgen.ListSharedExpenseMemberOrderParams
 	GetActiveHouseholdMemberParams          = dbgen.GetActiveHouseholdMemberParams
 	GetHouseholdSplitRuleParams             = dbgen.GetHouseholdSplitRuleParams
@@ -15,6 +16,7 @@ type (
 	ListPersonalSharedExpenseActivityParams = dbgen.ListPersonalSharedExpenseActivityParams
 	ReadHouseholdContributionsParams        = dbgen.ReadHouseholdContributionsParams
 	ReadHouseholdPairBalancesParams         = dbgen.ReadHouseholdPairBalancesParams
+	ReadHouseholdReimbursementsParams       = dbgen.ReadHouseholdReimbursementsParams
 	PutHouseholdSplitRuleParams             = dbgen.PutHouseholdSplitRuleParams
 )
 
