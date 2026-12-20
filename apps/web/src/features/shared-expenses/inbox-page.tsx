@@ -1,3 +1,4 @@
+import { listenForRevocation } from "../../lib/household-revocation";
 import { ReceivedPayments } from "../settlements/balances";
 import { useSettlementIdentity } from "../settlements/queries";
 import { apiClient, unwrap } from "@amuniva/api-client";
@@ -44,6 +45,7 @@ export function SharedExpenseInboxPage({
     action: ExpenseAction;
   }>();
   const page = useRef<HTMLDivElement>(null);
+  const expenseList = useRef<HTMLUListElement>(null);
   const resolvedAt = useRef<number>(undefined);
 
   // The resolved card leaves the list, taking the opener (and the focus)
@@ -52,14 +54,28 @@ export function SharedExpenseInboxPage({
   const settled = !dialog && !query.isFetching;
   useEffect(() => {
     if (resolvedAt.current === undefined || !settled) return;
-    const cards =
-      page.current?.querySelectorAll<HTMLElement>(".shared-list > li");
+    const cards = expenseList.current?.children;
     const target = cards?.length
       ? cards[Math.min(resolvedAt.current, cards.length - 1)]
-      : page.current?.querySelector<HTMLElement>("h1");
+      : undefined;
     resolvedAt.current = undefined;
-    target?.focus({ preventScroll: false });
+    if (target instanceof HTMLElement && target.hasAttribute("tabindex"))
+      target.focus();
+    if (document.activeElement !== target)
+      page.current?.querySelector<HTMLElement>("h1")?.focus();
   }, [settled, query.dataUpdatedAt]);
+
+  useEffect(
+    () =>
+      listenForRevocation(({ spaceId }) => {
+        setDialog((current) =>
+          spaceId === null || current?.item.householdId === spaceId
+            ? undefined
+            : current,
+        );
+      }),
+    [],
+  );
 
   return (
     <div className="shared-page" ref={page}>
@@ -77,7 +93,7 @@ export function SharedExpenseInboxPage({
             description={t.sharedInboxEmptyHint}
           />
         ) : (
-          <ul className="shared-list">
+          <ul className="shared-list" ref={expenseList}>
             {items.map((item) => (
               <li key={`${item.expenseId}/${item.action}`} tabIndex={-1}>
                 <InboxCard

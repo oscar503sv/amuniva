@@ -6,7 +6,7 @@ const prefix = "amuniva:shared-expense-attempt:";
 const saltKey = `${prefix}salt`;
 // Keep the client TTL below the server retention period (7 days).
 const ttlMs = 24 * 60 * 60 * 1000;
-const scopeVersions = new Map<string, number>();
+const householdVersions = new Map<string, number>();
 let stores = new WeakMap<QueryClient, Map<string, Attempt>>();
 
 function storage<T>(operation: (store: Storage) => T): T | undefined {
@@ -108,7 +108,8 @@ export async function pendingKey(
   payload: unknown,
 ): Promise<string> {
   const session = stores;
-  const scopeVersion = scopeVersions.get(scope);
+  const spaceId = scope.slice(scope.indexOf("/") + 1);
+  const householdVersion = householdVersions.get(spaceId);
   const memory = storeOf(client);
   const id = entry(scope, target);
   const text = payloadJson(payload);
@@ -124,7 +125,7 @@ export async function pendingKey(
   const fingerprint = salt
     ? await signPayload(text, salt).catch(() => undefined)
     : undefined;
-  if (session !== stores || scopeVersion !== scopeVersions.get(scope))
+  if (session !== stores || householdVersion !== householdVersions.get(spaceId))
     throw new DOMException("Attempt scope ended", "AbortError");
 
   const persisted = fingerprint
@@ -167,23 +168,27 @@ export function forgetPending(
   });
 }
 
-export function clearPendingScope(client: QueryClient, scope: string) {
-  const scopePrefix = entry(scope, "");
-  scopeVersions.set(scope, (scopeVersions.get(scope) ?? 0) + 1);
+export function clearPendingHousehold(client: QueryClient, spaceId: string) {
+  const belongsToHousehold = (key: string) => {
+    if (!key.startsWith(prefix)) return false;
+    const scope = key.slice(prefix.length).split(":", 1)[0] ?? "";
+    return scope.slice(scope.indexOf("/") + 1) === spaceId;
+  };
+  householdVersions.set(spaceId, (householdVersions.get(spaceId) ?? 0) + 1);
   const memory = stores.get(client);
   for (const key of memory?.keys() ?? []) {
-    if (key.startsWith(scopePrefix)) memory?.delete(key);
+    if (belongsToHousehold(key)) memory?.delete(key);
   }
   storage((store) => {
     for (let index = store.length - 1; index >= 0; index--) {
       const key = store.key(index);
-      if (key?.startsWith(scopePrefix)) store.removeItem(key);
+      if (key && belongsToHousehold(key)) store.removeItem(key);
     }
   });
 }
 
 export function clearPendingAttempts() {
-  scopeVersions.clear();
+  householdVersions.clear();
   stores = new WeakMap();
   storage((store) => {
     for (let index = store.length - 1; index >= 0; index--) {

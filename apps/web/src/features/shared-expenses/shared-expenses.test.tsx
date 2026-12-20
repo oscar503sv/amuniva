@@ -14,6 +14,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { publishRevocation } from "../../lib/household-revocation";
 import { sharedExpenseKeys } from "../../lib/queries/shared-expenses";
 import { settlementKey } from "../settlements/queries";
 import { makeRouter } from "../../router";
@@ -2115,6 +2116,11 @@ describe("household settlement", () => {
     expect(
       screen.getByRole("button", { name: "Record payment" }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: "Balances with former household members",
+      }),
+    ).toHaveFocus();
   });
 
   it("hides the former-member section when there are only current-member balances", async () => {
@@ -2148,6 +2154,9 @@ describe("household settlement", () => {
     expect(
       screen.getByText(/too many open payments with this person/),
     ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Record payment" }),
+    ).toHaveAccessibleDescription(/too many open payments with this person/);
     expect(screen.getAllByText("Dec 10, 2026")).toHaveLength(10);
   });
 
@@ -2225,6 +2234,9 @@ describe("household settlement", () => {
     expect(screen.getByText(/-\$49\.99/)).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: /Weekly groceries/ }));
     expect(await screen.findByText("-$49.99", { exact: true })).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /Adjustment.*View original expense/ }),
+    ).toHaveAttribute("href", `/app/household/expenses/${sam}`);
   });
 
   it("shows signed totals and shares on an inbox adjustment", async () => {
@@ -2274,6 +2286,237 @@ describe("household settlement", () => {
       screen.queryByRole("button", { name: "Forgive share" }),
     ).not.toBeInTheDocument();
   });
+
+  const sharedTask = (
+    overrides: Partial<ApiSchemas["SharedExpenseInbox"]["items"][number]> = {},
+  ): ApiSchemas["SharedExpenseInbox"]["items"][number] => ({
+    expenseId,
+    householdId,
+    payerId: sam,
+    payerName: "Sam",
+    displayName: "Sam",
+    description: "Private household groceries",
+    expenseDate: "2026-12-10",
+    totalMinor: "10001",
+    allocationMinor: "5001",
+    action: "ALLOCATION_RESPONSE",
+    ...overrides,
+  });
+
+  it.each(["broadcast", "storage"] as const)(
+    "clears another tab's household snapshot via %s",
+    async (transport) => {
+      const messages: unknown[] = [];
+      class Channel {
+        static channels = new Set<Channel>();
+        onmessage?: (event: MessageEvent) => void;
+        constructor() {
+          Channel.channels.add(this);
+        }
+        postMessage(data: unknown) {
+          messages.push(data);
+          for (const peer of Channel.channels)
+            if (peer !== this)
+              peer.onmessage?.(new MessageEvent("message", { data }));
+        }
+        close() {
+          Channel.channels.delete(this);
+        }
+      }
+      vi.stubGlobal(
+        "BroadcastChannel",
+        transport === "broadcast" ? Channel : undefined,
+      );
+      const slot = `amuniva:shared-expense-attempt:${alex}/${householdId}:register`;
+      sessionStorage.setItem(slot, "test");
+      const inbox = [sharedTask()];
+      let client: QueryClient | undefined;
+      try {
+        show({
+          path: "/app/inbox",
+          inbox,
+          onClient: (queryClient) => {
+            client = queryClient;
+            client.setQueryData(
+              sharedExpenseKeys.detail(householdId, expenseId),
+              expense(),
+            );
+          },
+        });
+        await screen.findByRole("heading", {
+          name: "Private household groceries",
+        });
+        fireEvent.click(
+          screen.getByRole("button", { name: "Accept my share" }),
+        );
+        await screen.findByRole("dialog", { name: "Accept my share" });
+        inbox.length = 0;
+        if (transport === "broadcast") {
+          publishRevocation(householdId);
+          expect(messages).toEqual([{ spaceId: householdId }]);
+        } else {
+          const writes = vi.spyOn(Storage.prototype, "setItem");
+          publishRevocation(householdId);
+          expect(writes).toHaveBeenCalledWith(
+            "amuniva:revocation",
+            JSON.stringify({ spaceId: householdId }),
+          );
+          writes.mockRestore();
+          fireEvent(
+            window,
+            new StorageEvent("storage", {
+              key: "amuniva:revocation",
+              newValue: JSON.stringify({ spaceId: householdId }),
+            }),
+          );
+        }
+        await waitFor(() =>
+          expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+        );
+        await waitFor(() =>
+          expect(
+            screen.queryByText("Private household groceries"),
+          ).not.toBeInTheDocument(),
+        );
+        expect(
+          client?.getQueryData(
+            sharedExpenseKeys.detail(householdId, expenseId),
+          ),
+        ).toBeUndefined();
+        expect(sessionStorage.getItem(slot)).toBeNull();
+        fireEvent(
+          window,
+          new StorageEvent("storage", {
+            key: "amuniva:revocation",
+            newValue: JSON.stringify({ spaceId: null }),
+          }),
+        );
+        await screen.findByRole("heading", { name: "Sign in" });
+      } finally {
+        cleanup();
+        vi.unstubAllGlobals();
+        sessionStorage.removeItem(slot);
+      }
+    },
+  );
+
+  it("revalidates the membership and inbox when the window receives focus", async () => {
+    show({ path: "/app/inbox", inbox: [sharedTask()] });
+    await screen.findByRole("heading", { name: "Private household groceries" });
+    const membershipReads = reads.filter(
+      (path) => path === "/api/v1/spaces",
+    ).length;
+    const inboxReads = reads.filter(
+      (path) => path === "/api/v1/me/shared-expense-inbox",
+    ).length;
+    fireEvent.focus(window);
+    await waitFor(() => {
+      expect(
+        reads.filter((path) => path === "/api/v1/spaces").length,
+      ).toBeGreaterThan(membershipReads);
+      expect(
+        reads.filter((path) => path === "/api/v1/me/shared-expense-inbox")
+          .length,
+      ).toBeGreaterThan(inboxReads);
+    });
+  });
+
+  it("keeps focus in the expense list when incoming payments remain", async () => {
+    const remaining = sharedTask({
+      expenseId: "0193d88a-9e4b-7ade-9856-a9c7ba23e6b1",
+      description: "Remaining expense",
+    });
+    const tasks = [sharedTask(), remaining];
+    show({
+      path: "/app/inbox",
+      inbox: tasks,
+      payments: [{ ...payment, debtorId: sam, creditorId: alex }],
+      respond: () => {
+        tasks.shift();
+        return undefined;
+      },
+    });
+    await screen.findByText(/Sam from personal API says they paid you/);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Accept my share" }))[0]!,
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Accept my share" }),
+    );
+    fireEvent.change(
+      await form.findByRole("combobox", { name: "Your category" }),
+      { target: { value: groceries } },
+    );
+    fireEvent.click(form.getByRole("button", { name: "Accept my share" }));
+    const heading = await screen.findByRole("heading", {
+      name: "Remaining expense",
+    });
+    await waitFor(() => expect(heading.closest("li")).toHaveFocus());
+  });
+
+  it("forgives a zero share without choosing or sending a category", async () => {
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [
+        {
+          ...settledExpense,
+          allocations: settledExpense.allocations.map((allocation) =>
+            allocation.userId === sam
+              ? { ...allocation, amountMinor: "0" }
+              : allocation,
+          ),
+        },
+      ],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Forgive share" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Forgive share" }),
+    );
+    expect(
+      form.queryByRole("combobox", { name: "Your category" }),
+    ).not.toBeInTheDocument();
+    expect(form.queryByText(/budget/i)).not.toBeInTheDocument();
+    fireEvent.click(form.getByRole("button", { name: "Forgive share" }));
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({ participantId: sam }),
+    );
+  });
+
+  it.each([409, 422])(
+    "refreshes balances while preserving a payment conflict (%s)",
+    async (status) => {
+      show({
+        path: "/app/household/balances",
+        balances: owed,
+        respond: () =>
+          failure(
+            status,
+            status === 409 ? "OPEN_REIMBURSEMENT_LIMIT" : "INSUFFICIENT_CASH",
+          ),
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Record payment" }),
+      );
+      const form = within(
+        await screen.findByRole("dialog", { name: "Record payment" }),
+      );
+      await form.findByRole("option", { name: "Checking" });
+      fireEvent.change(form.getByRole("combobox", { name: "Your account" }), {
+        target: { value: accountId },
+      });
+      fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+      await waitFor(() =>
+        expect(
+          reads.filter((path) => path === root + "/shared-expenses/balances"),
+        ).toHaveLength(2),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Record payment" }),
+      ).toBeVisible();
+    },
+  );
 
   it("reuses an unresolved payment key across a new router and QueryClient", async () => {
     vi.stubGlobal("crypto", webcrypto);

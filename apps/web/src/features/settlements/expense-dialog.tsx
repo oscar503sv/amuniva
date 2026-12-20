@@ -95,8 +95,9 @@ export function ExpenseSettlementDialog({
     adjusting ? personalSpaceId : undefined,
   );
   const invalidAccount = !eligible.some(({ id }) => id === accountId);
+  const giftNeedsCategory = gift !== undefined && BigInt(gift.amountMinor) > 0n;
   const needsCategory =
-    Boolean(gift) ||
+    giftNeedsCategory ||
     (adjusting &&
       (split === "equal"
         ? selected.includes(expense.payerId)
@@ -107,7 +108,7 @@ export function ExpenseSettlementDialog({
   const mutation = useMutation({
     mutationFn: (
       body:
-        Adjustment | { participantId: string; categoryId: string } | undefined,
+        Adjustment | { participantId: string; categoryId?: string } | undefined,
     ) =>
       write(
         `expense-settlement:${expenseId}:${action.kind}:${gift?.userId ?? ""}`,
@@ -191,7 +192,10 @@ export function ExpenseSettlementDialog({
     mutation.reset();
     if (needsCategory && !categoryId) return;
     if (gift) {
-      mutation.mutate({ participantId: gift.userId, categoryId });
+      mutation.mutate({
+        participantId: gift.userId,
+        ...(giftNeedsCategory && { categoryId }),
+      });
     } else if (adjusting) {
       if (
         invalidAccount ||
@@ -231,12 +235,15 @@ export function ExpenseSettlementDialog({
       title={title}
       onClose={onClose}
       closeDisabled={busy}
-      privateMovement={Boolean(gift)}
+      privateMovement={giftNeedsCategory}
     >
       <form className="shared-form" onSubmit={submit} noValidate>
         <p>
           {gift
-            ? t.settlementGiftHint
+            ? (giftNeedsCategory
+                ? t.settlementGiftHint
+                : t.settlementGiftZeroHint
+              )
                 .replace("{amount}", moneyText(gift.amountMinor, locale))
                 .replace("{name}", () => gift.displayName ?? t.balanceOther)
             : adjusting
@@ -386,7 +393,7 @@ export function ExpenseSettlementDialog({
             )}
           </>
         )}
-        {gift && personalSpaceId && (
+        {giftNeedsCategory && personalSpaceId && (
           <CategoryField
             personalSpaceId={personalSpaceId}
             value={categoryId}
@@ -410,7 +417,7 @@ export function ExpenseSettlementDialog({
             type="submit"
             busy={busy}
             disabled={
-              (adjusting || Boolean(gift)) && (!personalSpaceId || empty)
+              (adjusting || giftNeedsCategory) && (!personalSpaceId || empty)
             }
           >
             {title}

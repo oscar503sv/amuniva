@@ -113,6 +113,14 @@ function ExpenseDetail({
           </p>
           <ExpenseStatusChip status={expense.status} />
         </div>
+        {expense.adjustmentOf && (
+          <Link
+            to="/app/household/expenses/$expenseId"
+            params={{ expenseId: expense.adjustmentOf }}
+          >
+            {t.settlementAdjustmentLabel} · {t.settlementOriginalExpense}
+          </Link>
+        )}
         <dl className="shared-facts">
           <div>
             <dt>{t.sharedExpenseDate}</dt>

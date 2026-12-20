@@ -1,4 +1,11 @@
 import {
+  listenForRevocation,
+  publishRevocation,
+  revokeHousehold,
+} from "./lib/household-revocation";
+import { sharedExpenseKeys } from "./lib/queries/shared-expenses";
+import { spacesKey } from "./lib/queries/spaces";
+import {
   FormerBalances,
   HouseholdBalancesPage,
 } from "./features/settlements/balances";
@@ -605,6 +612,46 @@ function ProfilePage() {
   useEffect(() => {
     if (accountMenu.current) accountMenu.current.open = false;
   }, [pathname]);
+  useEffect(() => {
+    return listenForRevocation(({ spaceId }) => {
+      if (spaceId === null) {
+        void (async () => {
+          await navigate({ to: "/login", replace: true });
+          await clearSessionCache(queryClient);
+          router.clearCache();
+        })();
+        return;
+      }
+      void (async () => {
+        await revokeHousehold(queryClient, spaceId);
+        const path = router.state.location.pathname;
+        if (path === "/app/household" || path.startsWith("/app/household/")) {
+          await navigate({ to: "/app", replace: true });
+        }
+      })();
+    });
+  }, [navigate, queryClient, router]);
+
+  useEffect(() => {
+    function revalidate() {
+      if (document.visibilityState !== "visible") return;
+      void queryClient.invalidateQueries(
+        { queryKey: spacesKey },
+        { cancelRefetch: false },
+      );
+      void queryClient.invalidateQueries(
+        { queryKey: sharedExpenseKeys.inbox },
+        { cancelRefetch: false },
+      );
+    }
+    window.addEventListener("focus", revalidate);
+    document.addEventListener("visibilitychange", revalidate);
+    return () => {
+      window.removeEventListener("focus", revalidate);
+      document.removeEventListener("visibilitychange", revalidate);
+    };
+  }, [queryClient]);
+
   const userName = profile.displayName ?? profile.email;
   const localeWait = useRetryWait();
   const logoutWait = useRetryWait();
@@ -657,6 +704,7 @@ function ProfilePage() {
     setFailure(undefined);
     try {
       await postAuth("logout");
+      publishRevocation(null);
       await navigate({ to: "/login", replace: true });
       await clearSessionCache(queryClient);
       router.clearCache();

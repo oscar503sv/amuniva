@@ -7,6 +7,7 @@ import { useMoneyFormat } from "../../lib/privacy";
 import { useHouseholdMembers } from "../../lib/queries/household-members";
 import { useHouseholdSpace } from "../../lib/queries/spaces";
 import { QueryState } from "../finance";
+import { useAnchorHeading } from "../household/anchor-heading";
 import { formatCivilDate } from "../obligations/dates";
 import { Contributions } from "../shared-expenses/contributions";
 import { HouseholdScope } from "../shared-expenses/household-scope";
@@ -70,13 +71,13 @@ function PairList({
   const { t, locale } = useI18n();
   const { moneyText } = useMoneyFormat();
   const [dialog, setDialog] = useState<{ pair: Pair; action: PaymentAction }>();
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useAnchorHeading(personal ? "former-balances" : undefined);
   const restoreFocus = useRef(false);
   useEffect(() => {
     if (dialog || !restoreFocus.current) return;
     restoreFocus.current = false;
     heading.current?.focus();
-  }, [dialog]);
+  }, [dialog, heading]);
 
   return (
     <div className="shared-section">
@@ -93,7 +94,8 @@ function PairList({
               locale,
             );
             const open = pair.payments.filter(activePayment);
-            const limitReached = open.length >= 10;
+            const limitReached = pair.net < 0n && open.length >= 10;
+            const limitId = `payment-limit-${pair.householdId}-${pair.id}`;
             const maximum = payableBalance(pair.net, pair.payments, selfId);
             return (
               <li key={`${pair.householdId}/${pair.id}`}>
@@ -124,6 +126,7 @@ function PairList({
                     <div className="shared-actions">
                       <Button
                         disabled={limitReached}
+                        aria-describedby={limitReached ? limitId : undefined}
                         onClick={() =>
                           setDialog({
                             pair,
@@ -136,7 +139,9 @@ function PairList({
                     </div>
                   )}
                   {limitReached && (
-                    <p className="shared-hint">{t.reimbursementOpenLimit}</p>
+                    <p className="shared-hint" id={limitId}>
+                      {t.reimbursementOpenLimit}
+                    </p>
                   )}
                 </Card>
               </li>
@@ -149,6 +154,7 @@ function PairList({
           action={dialog.action}
           householdId={dialog.pair.householdId}
           counterpartyId={dialog.pair.id}
+          counterpartyName={dialog.pair.name}
           selfId={selfId}
           timeZone={timeZone}
           personal={personal}
@@ -472,6 +478,7 @@ export function ReceivedPayments({ timeZone }: { timeZone: string }) {
           personal
           householdId={dialog.payment.householdId}
           counterpartyId={dialog.payment.debtorId}
+          counterpartyName={dialog.payment.displayName ?? t.balanceOther}
           onDone={() => {
             resolved.current = true;
           }}

@@ -3,6 +3,9 @@ export const settlementMessages = {
     balanceActiveMembers: "Saldos con integrantes actuales",
     balanceFormerLink:
       "Los saldos con ex-integrantes se liquidan desde tu inicio",
+    settlementOriginalExpense: "Ver gasto original",
+    settlementGiftZeroHint: "Confirma el perdón de esta parte para {name}.",
+    reimbursementCounterparty: "Contraparte",
     settlementAdjustmentLabel: "Ajuste",
     settlementDeltaInvalid: "Escribe un importe válido distinto de cero.",
     balances: "Saldos",
@@ -83,6 +86,9 @@ export const settlementMessages = {
     balanceActiveMembers: "Balances with current members",
     balanceFormerLink:
       "Settle balances with former members from your home page",
+    settlementOriginalExpense: "View original expense",
+    settlementGiftZeroHint: "Confirm forgiveness of this share for {name}.",
+    reimbursementCounterparty: "Counterparty",
     settlementAdjustmentLabel: "Adjustment",
     settlementDeltaInvalid: "Enter a valid nonzero amount.",
     balances: "Balances",

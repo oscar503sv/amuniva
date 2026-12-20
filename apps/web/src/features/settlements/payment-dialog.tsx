@@ -1,3 +1,4 @@
+import { formatCivilDate } from "../obligations/dates";
 import { ApiError } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, DateInput, Select } from "@amuniva/ui";
@@ -70,6 +71,7 @@ export function settlementError(error: unknown): Message {
 export function PaymentDialog({
   action,
   counterpartyId,
+  counterpartyName,
   householdId,
   selfId,
   timeZone,
@@ -79,6 +81,7 @@ export function PaymentDialog({
 }: {
   action: PaymentAction;
   counterpartyId: string;
+  counterpartyName: string;
   householdId: string;
   selfId: string;
   timeZone: string;
@@ -121,6 +124,13 @@ export function PaymentDialog({
         request,
         (key) => writePayment(householdId, personal, key, request),
       ),
+    onError: (error) => {
+      if (
+        error instanceof ApiError &&
+        (error.status === 409 || error.status === 422)
+      )
+        void invalidateSharedExpenses(client, householdId);
+    },
     onSuccess: async () => {
       onDone();
       await invalidateSharedExpenses(client, householdId);
@@ -208,6 +218,26 @@ export function PaymentDialog({
       privateMovement={needsAccount}
     >
       <form className="shared-fieldset" onSubmit={submit} noValidate>
+        {action.kind !== "REGISTER" && (
+          <dl className="shared-facts">
+            <div>
+              <dt>{t.settlementAmount}</dt>
+              <dd>{moneyText(action.payment.amountMinor, locale)}</dd>
+            </div>
+            <div>
+              <dt>{t.settlementDate}</dt>
+              <dd>
+                <time dateTime={action.payment.effectiveDate}>
+                  {formatCivilDate(action.payment.effectiveDate, locale)}
+                </time>
+              </dd>
+            </div>
+            <div>
+              <dt>{t.reimbursementCounterparty}</dt>
+              <dd>{counterpartyName}</dd>
+            </div>
+          </dl>
+        )}
         {action.kind === "DISPUTE" && (
           <>
             <p>{t.reimbursementDisputeHint}</p>
