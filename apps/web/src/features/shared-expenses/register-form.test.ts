@@ -85,7 +85,6 @@ describe("evaluateForm", () => {
       totalMinor: "101",
       splitMethod: "EQUAL",
       members: [{ userId: alex }, { userId: sam }, { userId: kim }],
-      externalPayment: false,
       accountId: "acc-1",
       categoryId: "cat-1",
     });
@@ -183,7 +182,6 @@ describe("evaluateForm", () => {
     const complete = run({});
     expect(complete.valid).toBe(true);
     expect(complete.body).toMatchObject({
-      externalPayment: false,
       accountId: "acc-1",
       categoryId: "cat-1",
     });

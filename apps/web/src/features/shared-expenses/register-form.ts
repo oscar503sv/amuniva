@@ -221,11 +221,8 @@ export function evaluateForm(
           return { userId, amountMinor: parameters[index]!.toString() };
         return { userId };
       }),
-      // The payer always pays from one of their own accounts. The current
-      // contract still requires `externalPayment` to be sent explicitly as
-      // false; drop it once the backend stops accepting the field.
+      // The payer always pays from one of their own accounts.
       ...(needsFunding && {
-        externalPayment: false,
         accountId: state.accountId,
         ...(needsCategory && { categoryId: state.categoryId }),
       }),

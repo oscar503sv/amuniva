@@ -108,6 +108,12 @@ function ExpenseDetail({
             <dt>{t.sharedFormPayer}</dt>
             <dd>{expense.payerName ?? t.householdUnnamedMember}</dd>
           </div>
+          {expense.registeredById !== expense.payerId && (
+            <div>
+              <dt>{t.sharedRegisteredBy}</dt>
+              <dd>{expense.registeredByName ?? t.householdUnnamedMember}</dd>
+            </div>
+          )}
           <div>
             <dt>{t.sharedExpenseMethod}</dt>
             <dd>{t[methodLabel[expense.splitMethod]]}</dd>

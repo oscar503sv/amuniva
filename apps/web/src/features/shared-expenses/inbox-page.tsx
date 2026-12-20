@@ -138,6 +138,14 @@ function InboxCard({
       <p className="shared-card__total">
         {renderMoney(item.totalMinor, locale)}
       </p>
+      {item.action !== "PAYER_RESPONSE" && (
+        <p className="shared-card__meta">
+          {t.sharedExpensePaidBy.replace(
+            "{name}",
+            item.payerName ?? t.householdUnnamedMember,
+          )}
+        </p>
+      )}
       <p className="shared-card__meta">{prompt}</p>
       <div className="shared-actions">
         {itemActions[item.action].map((action) => (

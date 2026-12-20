@@ -114,9 +114,6 @@ export function ExpenseActionDialog({
       if (missingAccount || missingCategory) return;
       return {
         action,
-        // The contract still wants the flag explicit; remove it when the
-        // backend drops the field.
-        externalPayment: false,
         accountId,
         ...(needsCategory && { categoryId }),
       };

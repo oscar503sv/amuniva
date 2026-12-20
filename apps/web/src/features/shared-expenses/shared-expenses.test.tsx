@@ -41,6 +41,8 @@ function expense(overrides: Partial<Expense> = {}): Expense {
     totalMinor: "10001",
     payerId: sam,
     payerName: "Sam",
+    registeredById: sam,
+    registeredByName: "Sam",
     splitMethod: "EQUAL",
     status: "CONFIRMED",
     allocations: [
@@ -353,7 +355,6 @@ describe("registering a shared expense", () => {
           { userId: alex, basisPoints: 6000 },
           { userId: sam, basisPoints: 4000 },
         ],
-        externalPayment: false,
         accountId,
         categoryId: groceries,
       },
@@ -453,7 +454,6 @@ describe("registering a shared expense", () => {
     expect(writes[1]).toEqual(writes[0]);
     expect(writes[0]?.body).toMatchObject({
       payerId: alex,
-      externalPayment: false,
       accountId,
       categoryId: groceries,
     });
@@ -534,6 +534,21 @@ describe("available actions", () => {
       ["CONFIRM_PAYER", "REJECT_PAYER", "VOID"],
     ],
     ["member, waiting for the payer", { status: "PENDING_PAYER" }, []],
+    [
+      "registrant who is not the payer, waiting for the payer",
+      { status: "PENDING_PAYER", payerId: sam, registeredById: alex },
+      ["VOID"],
+    ],
+    [
+      "payer who did not register, waiting for confirmation",
+      { status: "PENDING_PAYER", payerId: alex, registeredById: sam },
+      ["CONFIRM_PAYER", "REJECT_PAYER", "VOID"],
+    ],
+    [
+      "registrant of a confirmed expense paid by someone else",
+      { status: "CONFIRMED", payerId: sam, registeredById: alex },
+      ["ACCEPT", "REJECT"],
+    ],
     ["participant with a pending share", {}, ["ACCEPT", "REJECT"]],
     ["payer of a confirmed expense", { payerId: alex }, ["VOID"]],
     [
@@ -781,7 +796,6 @@ describe("expense list and detail", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]?.body).toEqual({
       action: "CONFIRM_PAYER",
-      externalPayment: false,
       accountId,
       categoryId: groceries,
     });
@@ -822,6 +836,43 @@ describe("expense list and detail", () => {
   });
 });
 
+describe("a registrant who is not the payer", () => {
+  const pending = () =>
+    expense({
+      status: "PENDING_PAYER",
+      payerId: sam,
+      payerName: "Sam",
+      registeredById: alex,
+      registeredByName: "Alex",
+    });
+
+  it("can void the expense while the payer has not answered, and sees who registered it", async () => {
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [pending()],
+    });
+    expect(await screen.findByText("Registered by")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Confirm payment" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Void expense" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Void expense" }),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Void expense" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]?.body).toEqual({ action: "VOID" });
+  });
+
+  it("loses the void once the payer confirmed", () => {
+    expect(
+      availableActions({ ...pending(), status: "CONFIRMED" }, alex),
+    ).toEqual(["ACCEPT", "REJECT"]);
+  });
+});
+
 describe("personal inbox", () => {
   const items: ApiSchemas["SharedExpenseInbox"]["items"] = [
     {
@@ -830,6 +881,8 @@ describe("personal inbox", () => {
       description: "Weekly groceries",
       expenseDate: "2026-12-10",
       totalMinor: "10001",
+      payerId: sam,
+      payerName: "Sam",
       allocationMinor: "5001",
       action: "ALLOCATION_RESPONSE",
     },
@@ -839,6 +892,8 @@ describe("personal inbox", () => {
       description: "Internet",
       expenseDate: "2026-12-11",
       totalMinor: "4000",
+      payerId: alex,
+      payerName: "Alex",
       allocationMinor: null,
       action: "PAYER_RESPONSE",
     },
@@ -848,6 +903,8 @@ describe("personal inbox", () => {
       description: "Old couch",
       expenseDate: "2026-12-01",
       totalMinor: "9000",
+      payerId: sam,
+      payerName: "Sam",
       allocationMinor: "3000",
       action: "ALLOCATION_VOID_CONFIRMATION",
     },
@@ -859,6 +916,10 @@ describe("personal inbox", () => {
     expect(
       screen.getByText("Accept or reject your share: $50.01"),
     ).toBeVisible();
+    // Context comes from the inbox item itself: who paid, without a detail
+    // request per card.
+    expect(screen.getAllByText("Paid by Sam")).toHaveLength(2);
+    expect(screen.queryByText("Paid by Alex")).not.toBeInTheDocument();
     expect(
       screen.getByText("Confirm whether you paid this expense ($40.00)"),
     ).toBeVisible();
@@ -1098,6 +1159,8 @@ describe("after resolving from the inbox", () => {
       description: "Weekly groceries",
       expenseDate: "2026-12-10",
       totalMinor: "10001",
+      payerId: sam,
+      payerName: "Sam",
       allocationMinor: "5001",
       action: "ALLOCATION_RESPONSE",
     },
@@ -1107,6 +1170,8 @@ describe("after resolving from the inbox", () => {
       description: "Old couch",
       expenseDate: "2026-12-01",
       totalMinor: "9000",
+      payerId: sam,
+      payerName: "Sam",
       allocationMinor: "3000",
       action: "ALLOCATION_RESPONSE",
     },
@@ -1241,6 +1306,8 @@ describe("an action that stopped being valid", () => {
           description: "Weekly groceries",
           expenseDate: "2026-12-10",
           totalMinor: "10001",
+          payerId: sam,
+          payerName: "Sam",
           allocationMinor: "5001",
           action: "ALLOCATION_RESPONSE",
         },

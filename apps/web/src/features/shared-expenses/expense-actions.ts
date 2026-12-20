@@ -16,10 +16,13 @@ export type ExpenseAction =
 // Mirrors the server rules (ADR-017, ADR-049) so the UI only offers actions
 // the actor can take. The server still authorizes every command.
 //
-// Contract gap: the projection does not say who registered the expense, so a
-// registrant who is not the payer cannot be offered VOID on PENDING_PAYER.
+// While the payer has not answered, whoever registered the expense on their
+// behalf can also void it.
 export function availableActions(
-  expense: Pick<SharedExpense, "status" | "payerId" | "allocations">,
+  expense: Pick<
+    SharedExpense,
+    "status" | "payerId" | "registeredById" | "allocations"
+  >,
   selfId: string | undefined,
 ): ExpenseAction[] {
   if (!selfId) return [];
@@ -27,7 +30,8 @@ export function availableActions(
   const mine = expense.allocations.find(({ userId }) => userId === selfId);
   switch (expense.status) {
     case "PENDING_PAYER":
-      return isPayer ? ["CONFIRM_PAYER", "REJECT_PAYER", "VOID"] : [];
+      if (isPayer) return ["CONFIRM_PAYER", "REJECT_PAYER", "VOID"];
+      return expense.registeredById === selfId ? ["VOID"] : [];
     case "CONFIRMED":
       if (isPayer) return ["VOID"];
       return mine?.status === "PENDING" ? ["ACCEPT", "REJECT"] : [];

@@ -122,14 +122,10 @@ export function validationFields(error: unknown): string[] {
   return Array.isArray(fields) ? fields : [];
 }
 
-// Maps an API failure to a user message. Contract codes that the OpenAPI
-// ErrorCode enum does not list yet (FUNDING_ACCOUNT_ARCHIVED,
-// SHARED_EXPENSE_STATE_CONFLICT, SHARED_EXPENSE_REVERSAL_REQUIRED) are
-// compared as plain strings.
+// Maps an API failure to a user message.
 export function sharedExpenseError(error: unknown): Message {
   if (error instanceof ApiError) {
-    const code: string = error.code;
-    switch (code) {
+    switch (error.code) {
       case "INSUFFICIENT_CASH":
         return "sharedInsufficientCash";
       case "FUNDING_ACCOUNT_ARCHIVED":
