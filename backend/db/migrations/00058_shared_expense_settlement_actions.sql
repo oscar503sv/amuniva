@@ -21,9 +21,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     payment amuniva.household_reimbursements%ROWTYPE;
-    outgoing numeric;
-    open_net numeric;
-    incoming numeric;
+    capacity record;
     offset_amount bigint;
     entry_id bigint;
     original amuniva.journal_entries%ROWTYPE;
@@ -42,49 +40,27 @@ BEGIN
     END IF;
 
     IF p_action = 'REGISTER' THEN
-        IF p_counterparty IS NULL OR p_counterparty = p_actor OR NOT EXISTS (
-            SELECT 1 FROM amuniva.space_memberships
-            WHERE space_id = p_household AND user_id = p_counterparty
-        ) THEN
+        SELECT * INTO capacity
+        FROM amuniva.household_reimbursement_capacity(p_household, p_actor, p_counterparty);
+        IF NOT capacity.pair_has_membership THEN
             RAISE EXCEPTION 'Counterparty unavailable' USING ERRCODE = 'AM130';
         END IF;
 
-        IF (
-            SELECT count(*) FROM amuniva.household_reimbursements
-            WHERE household_id = p_household AND status IN ('PENDING_CONFIRMATION', 'DISPUTED')
-              AND least(debtor_id, creditor_id) = least(p_actor, p_counterparty)
-              AND greatest(debtor_id, creditor_id) = greatest(p_actor, p_counterparty)
-        ) >= 10 THEN
+        IF capacity.open_limit_reached THEN
             RAISE EXCEPTION 'Too many open reimbursements' USING ERRCODE = 'AM161';
         END IF;
 
-        WITH positions AS (
-            SELECT c.debtor_id, c.settleable, c.amount_minor - coalesce((
-                SELECT sum(ap.amount_minor) FROM amuniva.household_reimbursement_applications AS ap
-                JOIN amuniva.household_reimbursements AS r ON r.id = ap.reimbursement_id
-                WHERE ap.expense_id = c.expense_id AND ap.participant_id = c.participant_id AND r.status <> 'CANCELLED'
-            ), 0) AS available
-            FROM amuniva.shared_expense_reimbursement_claims AS c
-            WHERE c.space_id = p_household AND ((c.debtor_id = p_actor AND c.creditor_id = p_counterparty)
-                OR (c.debtor_id = p_counterparty AND c.creditor_id = p_actor))
-        )
-        SELECT coalesce(sum(available) FILTER (WHERE debtor_id = p_actor AND settleable), 0),
-               coalesce(sum(available) FILTER (WHERE debtor_id = p_counterparty AND settleable), 0),
-               coalesce(sum(CASE WHEN debtor_id = p_actor THEN available ELSE -available END), 0)
-        INTO outgoing, incoming, open_net FROM positions;
-
-        IF outgoing = 0 AND incoming = 0 AND NOT EXISTS (
+        IF capacity.outgoing = 0 AND capacity.incoming = 0 AND NOT EXISTS (
             SELECT 1 FROM amuniva.household_reimbursements
             WHERE household_id = p_household AND p_actor IN (debtor_id, creditor_id)
               AND p_counterparty IN (debtor_id, creditor_id)
         ) THEN
             RAISE EXCEPTION 'Counterparty unavailable' USING ERRCODE = 'AM130';
         END IF;
-        IF p_amount IS NULL OR p_amount NOT BETWEEN 1 AND 100000000000000
-           OR p_amount > outgoing - incoming OR p_amount > open_net THEN
+        IF p_amount IS NULL OR p_amount NOT BETWEEN 1 AND capacity.max_payable THEN
             RAISE EXCEPTION 'Payment exceeds available balance' USING ERRCODE = 'AM133';
         END IF;
-        offset_amount := least(greatest(incoming, 0), 100000000000000)::bigint;
+        offset_amount := least(greatest(capacity.incoming, 0), 100000000000000)::bigint;
         entry_id := amuniva.household_reimbursement_post(
             p_household, p_actor, p_account, p_date, p_amount, offset_amount, true
         );
@@ -228,8 +204,12 @@ AS $$
         'balances', coalesce((
             SELECT jsonb_agg(jsonb_build_object(
                 'householdId', household_id, 'counterpartyId', counterparty_id, 'netMinor', net::bigint::text,
-                'displayName', counterparty.display_name
+                'displayName', counterparty.display_name,
+                'maxPayableMinor', capacity.max_payable::text,
+                'openReimbursementCount', capacity.open_count,
+                'canRegisterReimbursement', capacity.can_register
             ) ORDER BY household_id, counterparty_id) FROM totals
+            CROSS JOIN LATERAL amuniva.household_reimbursement_capacity(totals.household_id, p_actor, totals.counterparty_id) AS capacity
             JOIN amuniva.users AS counterparty ON counterparty.id = totals.counterparty_id
         ), '[]'::jsonb),
         'reimbursements', coalesce((

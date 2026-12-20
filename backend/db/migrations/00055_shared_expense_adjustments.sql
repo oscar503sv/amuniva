@@ -308,6 +308,49 @@ $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
+CREATE FUNCTION amuniva.household_reimbursement_capacity(p_household uuid, p_actor uuid, p_counterparty uuid)
+RETURNS TABLE (
+    outgoing numeric, incoming numeric, max_payable bigint, open_count bigint,
+    pair_has_membership boolean, open_limit_reached boolean, can_register boolean
+)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
+AS $$
+    WITH positions AS (
+        SELECT c.debtor_id, c.settleable, c.amount_minor - coalesce((
+            SELECT sum(ap.amount_minor) FROM amuniva.household_reimbursement_applications AS ap
+            JOIN amuniva.household_reimbursements AS r ON r.id = ap.reimbursement_id
+            WHERE ap.expense_id = c.expense_id AND ap.participant_id = c.participant_id AND r.status <> 'CANCELLED'
+        ), 0) AS available
+        FROM amuniva.shared_expense_reimbursement_claims AS c
+        WHERE c.space_id = p_household AND ((c.debtor_id = p_actor AND c.creditor_id = p_counterparty)
+            OR (c.debtor_id = p_counterparty AND c.creditor_id = p_actor))
+    ), totals AS (
+        SELECT coalesce(sum(available) FILTER (WHERE debtor_id = p_actor AND settleable), 0) AS outgoing,
+               coalesce(sum(available) FILTER (WHERE debtor_id = p_counterparty AND settleable), 0) AS incoming,
+               coalesce(sum(CASE WHEN debtor_id = p_actor THEN available ELSE -available END), 0) AS open_net
+        FROM positions
+    ), limits AS (
+        SELECT outgoing, incoming,
+               greatest(0, least(100000000000000, outgoing - incoming, open_net))::bigint AS max_payable,
+               (SELECT count(*) FROM amuniva.household_reimbursements
+                WHERE household_id = p_household AND status IN ('PENDING_CONFIRMATION', 'DISPUTED')
+                  AND least(debtor_id, creditor_id) = least(p_actor, p_counterparty)
+                  AND greatest(debtor_id, creditor_id) = greatest(p_actor, p_counterparty)) AS open_count,
+               (SELECT count(*) = 2 FROM amuniva.space_memberships
+                WHERE space_id = p_household AND space_kind = 'HOUSEHOLD'
+                  AND user_id IN (p_actor, p_counterparty)) AS pair_has_membership
+        FROM totals
+    ), eligibility AS (
+        SELECT limits.*, open_count >= 10 AS open_limit_reached FROM limits
+    )
+    SELECT outgoing, incoming, max_payable, open_count, pair_has_membership, open_limit_reached,
+           pair_has_membership AND NOT open_limit_reached AND max_payable > 0
+    FROM eligibility;
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.household_reimbursement_capacity(uuid, uuid, uuid) FROM PUBLIC;
+
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION amuniva.read_household_pair_balances(p_household uuid, p_actor uuid)
 RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
@@ -333,8 +376,12 @@ AS $$
     SELECT coalesce((
         SELECT jsonb_agg(jsonb_build_object(
             'counterpartyId', counterparty,
-            'netMinor', net::bigint::text
+            'netMinor', net::bigint::text,
+            'maxPayableMinor', capacity.max_payable::text,
+            'openReimbursementCount', capacity.open_count,
+            'canRegisterReimbursement', capacity.can_register
         ) ORDER BY counterparty) FROM totals
+        CROSS JOIN LATERAL amuniva.household_reimbursement_capacity(p_household, p_actor, totals.counterparty) AS capacity
     ), '[]'::jsonb)
     FROM actor;
 $$;
@@ -1338,6 +1385,7 @@ DROP FUNCTION amuniva.shared_expense_post_refund(amuniva.shared_expenses, uuid, 
 DROP TRIGGER guard_gift_refund_floor ON amuniva.shared_expense_gifts;
 DROP TRIGGER guard_adjustment_floor ON amuniva.shared_expenses;
 DROP FUNCTION amuniva.guard_adjustment_floor();
+DROP FUNCTION amuniva.household_reimbursement_capacity(uuid, uuid, uuid);
 DROP VIEW amuniva.shared_expense_reimbursement_claims;
 DROP FUNCTION amuniva.read_shared_expense_refund_split(uuid, uuid, uuid);
 DROP FUNCTION amuniva.read_shared_expense_allocation_settlement_actions(uuid, uuid, bigint, uuid);

@@ -2593,6 +2593,15 @@ export interface components {
                 householdId: components["schemas"]["Uuid"];
                 counterpartyId: components["schemas"]["Uuid"];
                 netMinor: string;
+                /** @description Máximo en centavos que el actor puede pagar según los saldos y reservas actuales. */
+                maxPayableMinor: string;
+                /**
+                 * Format: int64
+                 * @description Pagos pendientes de confirmación o disputados entre ambos integrantes.
+                 */
+                openReimbursementCount: number;
+                /** @description Indica un máximo positivo, vínculo de ambos integrantes y menos de diez pagos abiertos. */
+                canRegisterReimbursement: boolean;
             }[];
             reimbursements: {
                 /** @description Nombre visible de la contraparte. */
@@ -2639,6 +2648,15 @@ export interface components {
         HouseholdPairBalance: {
             counterpartyId: components["schemas"]["Uuid"];
             netMinor: string;
+            /** @description Máximo en centavos que el actor puede pagar según los saldos y reservas actuales. */
+            maxPayableMinor: string;
+            /**
+             * Format: int64
+             * @description Pagos pendientes de confirmación o disputados entre ambos integrantes.
+             */
+            openReimbursementCount: number;
+            /** @description Indica un máximo positivo, vínculo de ambos integrantes y menos de diez pagos abiertos. */
+            canRegisterReimbursement: boolean;
         };
         HouseholdSharedExpenseContribution: {
             userId: components["schemas"]["Uuid"];

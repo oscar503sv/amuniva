@@ -6398,7 +6398,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [householdId, counterpartyId, netMinor, displayName]
+            required: [householdId, counterpartyId, netMinor, displayName, maxPayableMinor, openReimbursementCount, canRegisterReimbursement]
             properties:
               displayName:
                 type: [string, 'null']
@@ -6410,6 +6410,18 @@ components:
               netMinor:
                 type: string
                 pattern: '^-?[1-9][0-9]*$'
+              maxPayableMinor:
+                type: string
+                pattern: '^[0-9]+$'
+                description: Máximo en centavos que el actor puede pagar según los saldos y reservas actuales.
+              openReimbursementCount:
+                type: integer
+                format: int64
+                minimum: 0
+                description: Pagos pendientes de confirmación o disputados entre ambos integrantes.
+              canRegisterReimbursement:
+                type: boolean
+                description: Indica un máximo positivo, vínculo de ambos integrantes y menos de diez pagos abiertos.
         reimbursements:
           type: array
           items:
@@ -6515,13 +6527,25 @@ components:
     HouseholdPairBalance:
       type: object
       additionalProperties: false
-      required: [counterpartyId, netMinor]
+      required: [counterpartyId, netMinor, maxPayableMinor, openReimbursementCount, canRegisterReimbursement]
       properties:
         counterpartyId:
           $ref: '#/components/schemas/Uuid'
         netMinor:
           type: string
           pattern: '^-?[1-9][0-9]*$'
+        maxPayableMinor:
+          type: string
+          pattern: '^[0-9]+$'
+          description: Máximo en centavos que el actor puede pagar según los saldos y reservas actuales.
+        openReimbursementCount:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Pagos pendientes de confirmación o disputados entre ambos integrantes.
+        canRegisterReimbursement:
+          type: boolean
+          description: Indica un máximo positivo, vínculo de ambos integrantes y menos de diez pagos abiertos.
     HouseholdSharedExpenseContribution:
       type: object
       additionalProperties: false

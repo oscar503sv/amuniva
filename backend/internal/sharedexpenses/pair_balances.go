@@ -9,8 +9,11 @@ import (
 )
 
 type PairBalance struct {
-	CounterpartyID string `json:"counterpartyId"`
-	NetMinor       string `json:"netMinor"`
+	MaxPayableMinor          string `json:"maxPayableMinor"`
+	OpenReimbursementCount   int64  `json:"openReimbursementCount"`
+	CanRegisterReimbursement bool   `json:"canRegisterReimbursement"`
+	CounterpartyID           string `json:"counterpartyId"`
+	NetMinor                 string `json:"netMinor"`
 }
 
 func (s *Service) PairBalances(ctx context.Context, scope spaces.AuthorizedSpace) ([]PairBalance, error) {

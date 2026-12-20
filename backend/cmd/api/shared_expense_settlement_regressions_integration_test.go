@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -227,4 +228,110 @@ func TestPersonalReimbursementRejectsOutsiderBeforeHouseholdLock(t *testing.T) {
 	if elapsed := time.Since(start); elapsed >= time.Second {
 		t.Fatalf("unauthorized requests took %s while the household lock was held", elapsed)
 	}
+}
+
+func TestReimbursementCapacityMatchesRegistration(t *testing.T) {
+	f := newSettlementRegressionFixture(t)
+	f.accept(f.member, f.original, "member-share")
+	root := "/api/v1/spaces/" + f.home
+	personal := "/api/v1/me/household-balances"
+	account := f.account(f.member, "BANK", "0")
+	payments := root + "/reimbursements"
+	register := func(path, key, amount string, status int, reason string) string {
+		t.Helper()
+		body := fmt.Sprintf(`{"counterpartyId":%q,"accountId":%q,"effectiveDate":"2026-11-30","amountMinor":%q}`, f.payer.user, account, amount)
+		response := f.send("POST", path, f.member.token, key, body)
+		f.check(response, status, reason)
+		if status != 201 {
+			return ""
+		}
+		return decodeBudgetFixture[struct{ ID string }](t, response).ID
+	}
+	cancel := func(path, id, key string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":"CANCEL","counterpartyId":%q}`, f.payer.user)
+		f.check(f.send("POST", path+"/"+id+"/commands", f.member.token, key, body), 200, "")
+	}
+	type balance struct {
+		HouseholdID, CounterpartyID, NetMinor, MaxPayableMinor string
+		OpenReimbursementCount                                 int64
+		CanRegisterReimbursement                               *bool
+	}
+	assertRows := func(rows []balance, net, max string, open int64) {
+		t.Helper()
+		for _, row := range rows {
+			if row.CounterpartyID == f.payer.user && (row.HouseholdID == "" || row.HouseholdID == f.home) {
+				if row.NetMinor != net || row.MaxPayableMinor != max || row.OpenReimbursementCount != open ||
+					row.CanRegisterReimbursement == nil || *row.CanRegisterReimbursement != (max != "0" && open < 10) {
+					t.Fatalf("unexpected capacity: %+v, want net=%s max=%s open=%d", row, net, max, open)
+				}
+				return
+			}
+		}
+		t.Fatalf("missing balance with payer: %+v", rows)
+	}
+	check := func(net string, max, open int64, departed bool) {
+		t.Helper()
+		maxString := strconv.FormatInt(max, 10)
+		response := f.send("GET", personal, f.member.token, "", "")
+		f.check(response, 200, "")
+		assertRows(decodeBudgetFixture[struct{ Balances []balance }](t, response).Balances, net, maxString, open)
+		response = f.send("GET", root+"/shared-expenses/balances", f.member.token, "", "")
+		if departed {
+			f.check(response, 404, "NOT_FOUND")
+		} else {
+			f.check(response, 200, "")
+			assertRows(decodeBudgetFixture[[]balance](t, response), net, maxString, open)
+		}
+	}
+	probe := func(path, key, net string, max, open int64, departed bool) {
+		t.Helper()
+		check(net, max, open, departed)
+		register(path, key+"-over", strconv.FormatInt(max+1, 10), 409, "SHARED_EXPENSE_STATE_CONFLICT")
+		id := register(path, key+"-exact", strconv.FormatInt(max, 10), 201, "")
+		check(net, 0, open+1, departed)
+		cancel(path, id, key+"-cancel")
+	}
+
+	payment := register(payments, "partial-payment", "20", 201, "")
+	probe(payments, "pending", "-40", 20, 1, false)
+	dispute := fmt.Sprintf(`{"action":"DISPUTE","counterpartyId":%q,"reason":"NOT_RECEIVED"}`, f.member.user)
+	f.check(f.send("POST", payments+"/"+payment+"/commands", f.payer.token, "dispute", dispute), 200, "")
+	probe(payments, "disputed", "-40", 20, 1, false)
+	cancel(payments, payment, "cancel-disputed")
+
+	for i := range 10 {
+		register(payments, fmt.Sprintf("open-limit-%d", i), "1", 201, "")
+	}
+	check("-40", 30, 10, false)
+	register(payments, "above-count-limit", "1", 409, "OPEN_REIMBURSEMENT_LIMIT")
+
+	// Use a different pair in the same household for the remaining scenarios.
+	f.member = f.third
+	f.accept(f.member, f.original, "third-share")
+	account = f.account(f.member, "BANK", "0")
+	body := fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"Regalo","expenseDate":"2026-11-30","totalMinor":"24",
+		"splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`, f.payer.user, f.payerAccount, f.payerCategory, f.payer.user, f.member.user)
+	response := f.send("POST", root+"/shared-expenses", f.payer.token, "gift-expense", body)
+	f.check(response, 201, "")
+	gift := decodeBudgetFixture[struct{ ID string }](t, response).ID
+	f.accept(f.member, gift, "accept-then-forgive")
+	check("-52", 52, 0, false)
+	body = fmt.Sprintf(`{"participantId":%q,"categoryId":%q}`, f.member.user, f.payerCategory)
+	f.check(f.send("POST", f.expensePath(gift)+"/gift", f.payer.token, "forgive", body), 204, "")
+	probe(payments, "gift", "-40", 40, 0, false)
+
+	payment = register(payments, "settle-part", "20", 201, "")
+	confirmation := fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, f.member.user, f.payerAccount)
+	f.check(f.send("POST", payments+"/"+payment+"/commands", f.payer.token, "confirm-part", confirmation), 200, "")
+	body = fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"description":"Incremento","expenseDate":"2026-11-30","deltaMinor":"24"}`, f.payerAccount, f.payerCategory)
+	response = f.send("POST", f.expensePath(f.original)+"/adjustments", f.payer.token, "increase-to-void", body)
+	f.check(response, 201, "")
+	adjustment := decodeBudgetFixture[struct{ ID string }](t, response).ID
+	f.accept(f.member, adjustment, "accept-increase")
+	f.check(f.send("POST", f.expensePath(adjustment)+"/commands", f.payer.token, "void-increase", `{"action":"VOID"}`), 200, "")
+	probe(payments, "voiding", "-28", 20, 0, false)
+
+	f.check(f.send("DELETE", root+"/membership", f.member.token, "", ""), 204, "")
+	probe(personal+"/"+f.home+"/reimbursements", "departed", "-28", 20, 0, true)
 }
