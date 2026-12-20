@@ -59,12 +59,8 @@ func (s *Service) executeGift(ctx context.Context, key string, command repositor
 			return ErrUnavailable
 		}
 	}
-	locked, err := q.LockHousehold(ctx, command.HouseholdID)
-	if err != nil {
+	if err := lockHousehold(ctx, q, command.HouseholdID); err != nil {
 		return err
-	}
-	if !locked.Valid {
-		return ErrUnavailable
 	}
 	const resource = "SHARED_EXPENSE_GIFT"
 	op := "shared_expense.gift"
@@ -122,12 +118,8 @@ func (s *Service) confirmPersonalAdminVoid(ctx context.Context, household, expen
 	if !allowed {
 		return ErrUnavailable
 	}
-	locked, err := q.LockHousehold(ctx, household)
-	if err != nil {
+	if err := lockHousehold(ctx, q, household); err != nil {
 		return err
-	}
-	if !locked.Valid {
-		return ErrUnavailable
 	}
 	const op = "shared_expense.confirm_personal_admin_void"
 	reservation, replay, err := idempotency.Reserve(ctx, tx, actor, op, resource, key, hash[:], 204)

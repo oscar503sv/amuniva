@@ -96,21 +96,22 @@ func (s *Service) executeReimbursement(ctx context.Context, householdID, actorID
 			return pgtype.UUID{}, err
 		}
 	} else {
-		locked, err := q.LockHousehold(ctx, householdID)
-		if err != nil {
+		membership := repository.CheckHouseholdMembershipHistoryParams{HouseholdID: householdID, ActorID: actorID}
+		checkHistory := func() error {
+			member, err := q.CheckHouseholdMembershipHistory(ctx, membership)
+			if err == nil && !member {
+				return ErrUnavailable
+			}
+			return err
+		}
+		if err := checkHistory(); err != nil {
 			return pgtype.UUID{}, err
 		}
-		if !locked.Valid {
-			return pgtype.UUID{}, ErrUnavailable
-		}
-		member, err := q.CheckHouseholdMembershipHistory(ctx, repository.CheckHouseholdMembershipHistoryParams{
-			HouseholdID: householdID, ActorID: actorID,
-		})
-		if err != nil {
+		if err := lockHousehold(ctx, q, householdID); err != nil {
 			return pgtype.UUID{}, err
 		}
-		if !member {
-			return pgtype.UUID{}, ErrUnavailable
+		if err := checkHistory(); err != nil {
+			return pgtype.UUID{}, err
 		}
 	}
 	reservation, replay, err := idempotency.Reserve(ctx, tx, actorID, "reimbursement."+command.Action, resourceReimbursement, key, hash[:], status)

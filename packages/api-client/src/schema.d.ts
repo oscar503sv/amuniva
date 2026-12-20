@@ -397,7 +397,7 @@ export interface paths {
         };
         /**
          * Consultar tareas pendientes de mis gastos compartidos
-         * @description Devuelve acciones pendientes para el actor en hogares de los que es integrante activo.
+         * @description Devuelve las tareas pendientes del actor. Las confirmaciones de partes perdonadas y cierres administrativos pueden seguir disponibles después de salir del hogar.
          */
         get: operations["listMySharedExpenseInbox"];
         put?: never;
@@ -2567,7 +2567,7 @@ export interface components {
                 adjustmentOf?: components["schemas"]["Uuid"];
                 /** @description Delta global firmado del ajuste. Se omite en un cierre administrativo. */
                 deltaMinor?: string;
-                /** @description Importe absoluto. Se omite en un cierre administrativo. */
+                /** @description Importe absoluto. Se omite en un cierre administrativo o si el titular ya salió del hogar. */
                 totalMinor?: string;
                 payerId: components["schemas"]["Uuid"];
                 /** @description Nombre visible del pagador en el hogar. No incluye cuentas ni otros datos personales. */
@@ -2678,8 +2678,8 @@ export interface components {
                 amountMinor: string;
                 /** @description Delta firmado de la parte si el gasto es un ajuste. amountMinor conserva la magnitud absoluta. */
                 allocationDeltaMinor?: string;
-                /** @description Acciones de liquidación para esta parte según el actor y el estado. */
-                allowedSettlementActions?: "FORGIVE"[];
+                /** @description Acciones de liquidación para esta parte según el actor y el estado. La lista de gastos devuelve un arreglo vacío. */
+                allowedSettlementActions: "FORGIVE"[];
                 /** @enum {string} */
                 settlementPolicy?: "REIMBURSE" | "NO_REIMBURSEMENT";
                 /** @enum {string} */
@@ -4358,7 +4358,7 @@ export interface operations {
     listMySharedExpenseInbox: {
         parameters: {
             query?: {
-                /** @description Cursor devuelto por la página anterior. Un cursor inválido o fuera del hogar activo devuelve 400 VALIDATION_FAILED en cursor. */
+                /** @description Cursor devuelto por la página anterior. Si no identifica una tarea pendiente del actor, devuelve 400 VALIDATION_FAILED en cursor. */
                 before?: components["schemas"]["Uuid"];
             };
             header?: {

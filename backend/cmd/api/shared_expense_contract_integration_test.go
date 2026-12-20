@@ -151,9 +151,21 @@ func TestSharedExpenseInboxNeverCrossesHouseholds(t *testing.T) {
 			t.Fatalf("%s received a task that is not theirs: %+v", name, items)
 		}
 	}
-	// A cursor from another household is rejected without disclosing that it exists.
-	f.check(f.send("GET", "/api/v1/me/shared-expense-inbox?before="+expenseB, payerA.token, "", ""), 400, "VALIDATION_FAILED")
-	f.check(f.send("GET", "/api/v1/me/shared-expense-inbox?before="+expenseA, outsider.token, "", ""), 400, "VALIDATION_FAILED")
+	const inbox = "/api/v1/me/shared-expense-inbox?before="
+	for _, tc := range []struct {
+		actor budgetUser
+		id    string
+	}{
+		{payerA, expenseB},
+		{adminA, expenseA}, // Same household, but no inbox item.
+		{adminA, privacyMissingID},
+		{outsider, expenseA},
+	} {
+		f.check(f.send("GET", inbox+tc.id, tc.actor.token, "", ""), 400, "VALIDATION_FAILED")
+	}
+	if items := contractInbox(t, f, payerA, "?before="+expenseA); len(items) != 0 {
+		t.Fatalf("expected an empty page after the last visible task: %+v", items)
+	}
 	f.check(f.send("GET", "/api/v1/spaces/"+homeA.ID+"/shared-expenses/"+expenseB, adminA.token, "", ""), 404, "NOT_FOUND")
 }
 

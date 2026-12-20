@@ -233,18 +233,23 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	return id, nil
 }
 
+// Household routes first authorize active membership in RequireSpace.
 func lockMembership(ctx context.Context, q *repository.Queries, scope spaces.AuthorizedSpace) error {
-	id, err := q.LockHousehold(ctx, scope.SpaceID())
-	if err != nil {
+	if err := lockHousehold(ctx, q, scope.SpaceID()); err != nil {
 		return err
 	}
-	if !id.Valid {
-		return ErrUnavailable
-	}
-	_, err = q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMemberParams{
+	_, err := q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMemberParams{
 		SpaceID: scope.SpaceID(), UserID: scope.ActorUserID(),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUnavailable
+	}
+	return err
+}
+
+func lockHousehold(ctx context.Context, q *repository.Queries, household pgtype.UUID) error {
+	id, err := q.LockHousehold(ctx, household)
+	if err == nil && !id.Valid {
 		return ErrUnavailable
 	}
 	return err

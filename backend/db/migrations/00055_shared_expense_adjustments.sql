@@ -50,18 +50,16 @@ CREATE FUNCTION amuniva.read_shared_expense_refund_split(p_household uuid, p_act
 RETURNS TABLE (user_id uuid, available text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT a.user_id, capacity.available::text
+    SELECT capacity.user_id, capacity.available::text
     FROM amuniva.shared_expenses AS e
     JOIN amuniva.space_memberships AS payer
       ON payer.space_id = e.space_id AND payer.user_id = p_actor AND payer.status = 'ACTIVE'
-    JOIN amuniva.shared_expense_reimbursable_allocations AS a ON a.expense_id = e.id
+    JOIN amuniva.shared_expense_refund_capacity AS capacity ON capacity.original_id = e.id
     JOIN amuniva.space_memberships AS member
-      ON member.space_id = e.space_id AND member.user_id = a.user_id AND member.status = 'ACTIVE'
-    JOIN amuniva.shared_expense_refund_capacity AS capacity
-      ON capacity.original_id = e.id AND capacity.user_id = a.user_id
+      ON member.space_id = e.space_id AND member.user_id = capacity.user_id AND member.status = 'ACTIVE'
     WHERE e.space_id = p_household AND e.public_id = p_expense AND e.payer_user_id = p_actor
-      AND a.status IN ('ACCEPTED', 'PAYER') AND capacity.available > 0
-    ORDER BY member.joined_at, member.user_id;
+      AND capacity.available > 0
+    ORDER BY member.joined_at, capacity.user_id;
 $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION amuniva.read_shared_expense_refund_split(uuid, uuid, uuid) FROM PUBLIC;

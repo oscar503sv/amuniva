@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"testing"
+	"time"
 )
 
 type settlementRegressionFixture struct {
@@ -159,5 +160,71 @@ func assertHouseholdRefundFloor(t *testing.T, f budgetFixture, household string)
 		) AS violations`, household).Scan(&count)
 	if err != nil || count != 0 {
 		t.Fatalf("independent accepted/reserved adjustment floor found %d violations: %v", count, err)
+	}
+}
+
+func TestDefaultRefundIncludesAcceptedIncreaseCapacity(t *testing.T) {
+	f := newSettlementRegressionFixture(t)
+	f.accept(f.member, f.original, "member-share")
+	payment := f.registerPayment()
+	confirmation := fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, f.member.user, f.payerAccount)
+	f.check(f.send("POST", payment, f.payer.token, "confirm-payment", confirmation), 200, "")
+
+	path := f.expensePath(f.original) + "/adjustments"
+	body := fmt.Sprintf(`{"accountId":%q,"description":"Incremento","expenseDate":"2026-11-30","deltaMinor":"20",
+		"splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`,
+		f.payerAccount, f.member.user, f.third.user)
+	increase := f.send("POST", path, f.payer.token, "increase", body)
+	f.check(increase, 201, "")
+	id := decodeBudgetFixture[struct{ ID string }](t, increase).ID
+	f.accept(f.member, id, "accept-increase")
+	f.accept(f.third, id, "accept-increase")
+
+	body = fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"description":"Devolución","expenseDate":"2026-11-30","deltaMinor":"-100"}`, f.payerAccount, f.payerCategory)
+	refund := f.send("POST", path, f.payer.token, "refund-increase", body)
+	f.check(refund, 201, "")
+	detail := f.send("GET", f.expensePath(decodeBudgetFixture[struct{ ID string }](t, refund).ID), f.payer.token, "", "")
+	f.check(detail, 200, "")
+	allocations := decodeBudgetFixture[struct {
+		Allocations []struct{ UserID, AmountMinor string }
+	}](t, detail).Allocations
+	want := map[string]string{f.payer.user: "40", f.member.user: "50", f.third.user: "10"}
+	for _, allocation := range allocations {
+		if want[allocation.UserID] != allocation.AmountMinor {
+			t.Fatalf("unexpected refund allocation: %+v", allocation)
+		}
+		delete(want, allocation.UserID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing refund allocations: %+v", want)
+	}
+	assertHouseholdRefundFloor(t, f.budgetFixture, f.home)
+}
+
+func TestPersonalReimbursementRejectsOutsiderBeforeHouseholdLock(t *testing.T) {
+	f := newSettlementRegressionFixture(t)
+	outsider := f.register()
+	account := f.account(outsider, "BANK", "0")
+	tx, err := f.owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	if _, err := tx.Exec(t.Context(), "SELECT amuniva.lock_household($1)", f.home); err != nil {
+		t.Fatal(err)
+	}
+	register := fmt.Sprintf(`{"counterpartyId":%q,"accountId":%q,"amountMinor":"1","effectiveDate":"2026-11-30"}`, f.payer.user, account)
+	transition := fmt.Sprintf(`{"action":"CANCEL","counterpartyId":%q}`, f.payer.user)
+	start := time.Now()
+	for _, tc := range []struct{ suffix, body string }{
+		{"/reimbursements", register},
+		{"/reimbursements/" + privacyMissingID + "/commands", transition},
+	} {
+		root := "/api/v1/me/household-balances/"
+		checkPrivacy404(t, f.budgetFixture, f.send("POST", root+f.home+tc.suffix, outsider.token, "foreign", tc.body),
+			f.send("POST", root+privacyMissingID+tc.suffix, outsider.token, "missing", tc.body))
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second {
+		t.Fatalf("unauthorized requests took %s while the household lock was held", elapsed)
 	}
 }

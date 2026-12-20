@@ -771,14 +771,14 @@ paths:
       tags: [Espacios]
       operationId: listMySharedExpenseInbox
       summary: Consultar tareas pendientes de mis gastos compartidos
-      description: Devuelve acciones pendientes para el actor en hogares de los que es integrante activo.
+      description: Devuelve las tareas pendientes del actor. Las confirmaciones de partes perdonadas y cierres administrativos pueden seguir disponibles después de salir del hogar.
       security:
         - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/RequestIdHeader'
         - in: query
           name: before
-          description: Cursor devuelto por la página anterior. Un cursor inválido o fuera del hogar activo devuelve 400 VALIDATION_FAILED en cursor.
+          description: Cursor devuelto por la página anterior. Si no identifica una tarea pendiente del actor, devuelve 400 VALIDATION_FAILED en cursor.
           schema:
             $ref: '#/components/schemas/Uuid'
       responses:
@@ -6362,7 +6362,7 @@ components:
               totalMinor:
                 type: string
                 pattern: '^[0-9]+$'
-                description: Importe absoluto. Se omite en un cierre administrativo.
+                description: Importe absoluto. Se omite en un cierre administrativo o si el titular ya salió del hogar.
               payerId:
                 $ref: '#/components/schemas/Uuid'
               payerName:
@@ -6601,7 +6601,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [userId, displayName, amountMinor, status]
+            required: [userId, displayName, amountMinor, allowedSettlementActions, status]
             properties:
               userId:
                 $ref: '#/components/schemas/Uuid'
@@ -6615,7 +6615,7 @@ components:
                 pattern: '^(0|-?[1-9][0-9]*)$'
                 description: Delta firmado de la parte si el gasto es un ajuste. amountMinor conserva la magnitud absoluta.
               allowedSettlementActions:
-                description: Acciones de liquidación para esta parte según el actor y el estado.
+                description: Acciones de liquidación para esta parte según el actor y el estado. La lista de gastos devuelve un arreglo vacío.
                 type: array
                 maxItems: 1
                 items:

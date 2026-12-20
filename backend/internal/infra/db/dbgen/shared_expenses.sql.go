@@ -509,9 +509,10 @@ SELECT coalesce((
                 'amountMinor', allocation.amount_minor::text,
                 'allocationDeltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
                     THEN (CASE WHEN adjustment.negative THEN -allocation.amount_minor ELSE allocation.amount_minor END)::text END,
-                'allowedSettlementActions', amuniva.read_shared_expense_allocation_settlement_actions(
-                    actor.space_id, actor.user_id, expense.id, allocation.user_id
-                ),
+                'allowedSettlementActions', CASE WHEN $1::uuid IS NOT NULL
+                    THEN amuniva.read_shared_expense_allocation_settlement_actions(
+                        actor.space_id, actor.user_id, expense.id, allocation.user_id
+                    ) ELSE ARRAY[]::text[] END,
                 'status', CASE WHEN gift.expense_id IS NOT NULL THEN 'CLOSED' ELSE allocation.status END,
                 'settlementPolicy', CASE WHEN gift.expense_id IS NOT NULL THEN 'NO_REIMBURSEMENT' ELSE 'REIMBURSE' END
             ) ORDER BY allocation.member_order)
@@ -631,16 +632,6 @@ const readSharedExpenseInbox = `-- name: ReadSharedExpenseInbox :one
 WITH membership AS (
     SELECT space_id FROM amuniva.space_memberships
     WHERE user_id = $2::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
-), cursor_expense AS (
-    SELECT e.expense_date, e.id
-    FROM amuniva.shared_expenses AS e
-    WHERE e.public_id = $1::uuid
-      AND (EXISTS (SELECT 1 FROM membership WHERE space_id = e.space_id)
-        OR EXISTS (SELECT 1 FROM amuniva.shared_expense_gifts
-                   WHERE expense_id = e.id AND participant_id = $2::uuid
-                     AND requires_confirmation)
-        OR EXISTS (SELECT 1 FROM amuniva.shared_expense_admin_reversals
-                   WHERE expense_id = e.id AND participant_id = $2::uuid))
 ), tasks AS (
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
@@ -663,7 +654,8 @@ WITH membership AS (
       )
     UNION ALL
     SELECT e.id, e.public_id, e.space_id, ''::text AS description, e.expense_date,
-           a.amount_minor AS total_minor, e.payer_user_id, a.amount_minor, 'GIFT_CONFIRMATION' AS action
+           CASE WHEN EXISTS (SELECT 1 FROM membership WHERE space_id = e.space_id) THEN a.amount_minor END AS total_minor,
+           e.payer_user_id, a.amount_minor, 'GIFT_CONFIRMATION' AS action
     FROM amuniva.shared_expense_gifts AS gift
     JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = gift.expense_id AND a.user_id = gift.participant_id
     JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
@@ -681,6 +673,10 @@ WITH membership AS (
           WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
             AND gift.requires_confirmation AND gift.confirmed_at IS NULL
       )
+), cursor_expense AS (
+    SELECT expense_date, id FROM tasks
+    WHERE public_id = $1::uuid
+    LIMIT 1
 ), pending AS (
     SELECT tasks.id, tasks.public_id, tasks.space_id, tasks.description, tasks.expense_date, tasks.total_minor, tasks.payer_user_id, tasks.allocation_minor, tasks.action FROM tasks
     WHERE ($1::uuid IS NULL OR (tasks.expense_date, tasks.id) < (

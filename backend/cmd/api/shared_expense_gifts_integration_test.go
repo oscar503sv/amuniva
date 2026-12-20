@@ -149,6 +149,22 @@ func TestGiftSettlementActionsMatchCommands(t *testing.T) {
 		}
 		t.Fatalf("missing participant allocation: %+v", detail)
 	}
+	list := f.send("GET", "/api/v1/spaces/"+f.home+"/shared-expenses", f.payer.token, "", "")
+	f.check(list, 200, "")
+	page := decodeBudgetFixture[struct {
+		Items []struct {
+			Allocations []struct{ AllowedSettlementActions []string }
+		}
+	}](t, list)
+	if len(page.Items) != 1 || len(page.Items[0].Allocations) != 3 {
+		t.Fatalf("unexpected expense page: %+v", page)
+	}
+	for _, allocation := range page.Items[0].Allocations {
+		if allocation.AllowedSettlementActions == nil || len(allocation.AllowedSettlementActions) != 0 {
+			t.Fatalf("list allocation must return an empty array: %+v", allocation)
+		}
+	}
+
 	checkAction(f.payer, f.member, "FORGIVE")
 	checkAction(f.member, f.member, "")
 
