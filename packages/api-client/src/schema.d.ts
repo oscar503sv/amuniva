@@ -1473,6 +1473,11 @@ export interface paths {
          *     reversible devuelve 409 `NOT_REVERSIBLE`. Un asiento propio de gasto
          *     compartido devuelve 409 `SHARED_EXPENSE_REVERSAL_REQUIRED`. Si el original pagó un
          *     vencimiento personal, este vuelve a PENDING en la misma transacción.
+         *     Si el original usó dinero de una meta, la reversión vuelve a apartar
+         *     el importe liberado. Si la cuenta o meta está archivada, devuelve 409
+         *     `ACCOUNT_ARCHIVED` o `GOAL_STATE_CONFLICT` respectivamente. Si los fondos
+         *     tras el contraasiento no cubren el apartado, devuelve 422
+         *     `INSUFFICIENT_AVAILABLE` y revierte todos los cambios.
          */
         post: operations["reverseTransaction"];
         delete?: never;
@@ -1940,6 +1945,34 @@ export interface paths {
         patch: operations["updateGoal"];
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/goals/{goalId}/uses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Registrar un gasto con dinero apartado para una meta
+         * @description Solo para el titular del espacio PERSONAL. Contabiliza el gasto y libera
+         *     el menor importe entre el gasto y el apartado vigente para esa meta en
+         *     la cuenta. El excedente sale del disponible libre. La fecha efectiva
+         *     debe ser igual o anterior al día civil actual del perfil. La misma clave
+         *     y solicitud devuelven la respuesta original.
+         */
+        post: operations["useGoalMoney"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/goals/{goalId}/contributions": {
         parameters: {
             query?: never;
@@ -1984,7 +2017,7 @@ export interface paths {
         put?: never;
         /**
          * Anular aporte o retiro
-         * @description La anulación conserva el historial. Los registros anteriores sin cuenta se pueden anular incluso en metas archivadas. Se mantienen los límites de progreso y de apartado.
+         * @description La anulación conserva el historial. Los registros anteriores sin cuenta se pueden anular incluso en metas archivadas. Se mantienen los límites de progreso y de apartado. Los registros USE se anulan mediante la reversión de su gasto.
          */
         post: operations["voidGoalContribution"];
         delete?: never;
@@ -3170,6 +3203,14 @@ export interface components {
                 expenseId: components["schemas"]["Uuid"];
                 householdId: components["schemas"]["Uuid"];
             };
+            /** @description Solo en el detalle de un gasto vigente vinculado a un uso de meta. */
+            goalUse?: {
+                amount: components["schemas"]["Money"];
+                goalName: string;
+                accountName: string;
+                goalArchived: boolean;
+                accountArchived: boolean;
+            };
             counterAccountId: components["schemas"]["Uuid"] | null;
             categoryId: components["schemas"]["Uuid"] | null;
             amount: components["schemas"]["Money"];
@@ -3231,8 +3272,10 @@ export interface components {
             /** @enum {string} */
             currency: "USD";
             target: components["schemas"]["GoalAmount"];
-            /** @description Apartados vigentes más el progreso anterior sin cuenta. Puede superar el objetivo. */
+            /** @description Apartados vigentes, dinero usado y progreso anterior sin cuenta. Puede superar el objetivo. */
             progress: string;
+            /** @description Importe apartado que ya se usó en gastos vigentes de la meta. */
+            used: string;
             /** @description Porcentaje redondeado a dos decimales, con tope de 100.00. */
             percentage: string;
             achieved: boolean;
@@ -3273,10 +3316,11 @@ export interface components {
             status?: components["schemas"]["GoalStatus"];
         };
         /** @enum {string} */
-        GoalContributionKind: "CONTRIBUTION" | "WITHDRAWAL";
+        GoalContributionKind: "CONTRIBUTION" | "WITHDRAWAL" | "USE";
         CreateGoalContributionRequest: {
             accountId: components["schemas"]["Uuid"];
-            kind: components["schemas"]["GoalContributionKind"];
+            /** @enum {string} */
+            kind: "CONTRIBUTION" | "WITHDRAWAL";
             amount: components["schemas"]["GoalAmount"];
             /** Format: date */
             contributionDate: string;
@@ -3288,6 +3332,11 @@ export interface components {
              * @description Nulo para registros anteriores sin cuenta.
              */
             accountId: string | null;
+            /**
+             * Format: uuid
+             * @description Gasto asociado al uso. En un registro USE, amount es lo liberado para la meta.
+             */
+            movementId: string | null;
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["GoalContributionKind"];
@@ -3299,6 +3348,18 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             voidedAt: string | null;
+        };
+        CreateGoalUseRequest: {
+            accountId: components["schemas"]["Uuid"];
+            categoryId: components["schemas"]["Uuid"];
+            amount: components["schemas"]["GoalAmount"];
+            /** Format: date */
+            effectiveDate: string;
+            description?: string;
+        };
+        GoalUseResult: {
+            movement: components["schemas"]["Movement"];
+            goal: components["schemas"]["Goal"];
         };
         GoalContributionPage: {
             contributions: components["schemas"]["GoalContribution"][];
@@ -3312,12 +3373,12 @@ export interface components {
          *     `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
          *     `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
          *     `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
-         *     `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -3396,7 +3457,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED` según la operación. */
+        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación. */
         Conflict: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
@@ -3418,7 +3479,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el asiento, ajuste, cobro, condonación, transferencia o reversión dejaría una cuenta por cobrar con saldo pendiente negativo. */
+        /** @description `INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el asiento, ajuste, cobro, condonación, transferencia o reversión dejaría una cuenta por cobrar con saldo pendiente negativo; `NO_EARMARK`: la meta carece de apartado en la cuenta; `INSUFFICIENT_AVAILABLE`: el disponible no cubre el excedente del gasto o el reapartado. */
         UnprocessableEntity: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
@@ -8235,6 +8296,70 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    useGoalMoney: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGoalUseRequest"];
+            };
+        };
+        responses: {
+            /** @description Gasto registrado y meta actualizada. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    Location: components["headers"]["Location"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalUseResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
         };
     };
     listGoalContributions: {

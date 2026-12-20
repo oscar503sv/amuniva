@@ -3,6 +3,7 @@ package planning
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -19,7 +20,10 @@ import (
 const (
 	goalDeposit    = "CONTRIBUTION"
 	goalWithdrawal = "WITHDRAWAL"
+	goalUse        = "USE"
 )
+
+var ErrGoalUseReversalRequired = errors.New("goal use must be reversed through its expense")
 
 type CreateGoalContribution struct {
 	AccountID string  `json:"accountId"`
@@ -30,14 +34,15 @@ type CreateGoalContribution struct {
 }
 
 type GoalContribution struct {
-	AccountID *string    `json:"accountId"`
-	ID        string     `json:"id"`
-	Kind      string     `json:"kind"`
-	Amount    string     `json:"amount"`
-	Date      string     `json:"contributionDate"`
-	Note      *string    `json:"note"`
-	CreatedAt time.Time  `json:"createdAt"`
-	VoidedAt  *time.Time `json:"voidedAt"`
+	AccountID  *string    `json:"accountId"`
+	MovementID *string    `json:"movementId"`
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
+	Amount     string     `json:"amount"`
+	Date       string     `json:"contributionDate"`
+	Note       *string    `json:"note"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	VoidedAt   *time.Time `json:"voidedAt"`
 }
 
 type GoalContributionPage struct {
@@ -51,7 +56,12 @@ func goalContribution(row repository.GoalContribution) GoalContribution {
 		id := row.FinancialAccountID.String()
 		accountID = &id
 	}
-	return GoalContribution{AccountID: accountID, ID: row.PublicID.String(), Kind: row.Kind,
+	var movementID *string
+	if row.MovementID.Valid {
+		id := row.MovementID.String()
+		movementID = &id
+	}
+	return GoalContribution{MovementID: movementID, AccountID: accountID, ID: row.PublicID.String(), Kind: row.Kind,
 		Amount: money.Format(row.AmountMinor, goalExponent), Date: row.ContributionDate.Time.Format(time.DateOnly),
 		Note: goalNote(row.Note), CreatedAt: row.CreatedAt.Time.UTC(), VoidedAt: goalTimestamp(row.VoidedAt)}
 }
@@ -171,6 +181,9 @@ func (s *Goals) VoidContribution(ctx context.Context, space spaces.AuthorizedSpa
 		contribution, err := q.GetGoalContribution(ctx, repository.GetGoalContribution{GoalID: row.ID, SpaceID: space.SpaceID(), PublicID: contributionID})
 		if err != nil {
 			return notFound(err)
+		}
+		if contribution.Kind == goalUse {
+			return ErrGoalUseReversalRequired
 		}
 		if row.Status == goalArchived && contribution.FinancialAccountID.Valid {
 			return ErrGoalArchived

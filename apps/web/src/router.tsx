@@ -299,7 +299,19 @@ const account = createRoute({
 const activity = createRoute({
   getParentRoute: () => app,
   path: "activity",
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    movementId?: string;
+    categoryId?: string;
+    from?: string;
+    to?: string;
+  } => ({
+    movementId:
+      typeof search.movementId === "string" &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(search.movementId)
+        ? search.movementId.toLowerCase()
+        : undefined,
     categoryId:
       typeof search.categoryId === "string" &&
       /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(search.categoryId)
@@ -318,12 +330,13 @@ const activity = createRoute({
   }),
   component: function ActivityRoute() {
     const { timeZone } = useCurrentProfile();
-    const filters = activity.useSearch();
+    const { movementId, ...filters } = activity.useSearch();
     return (
       <ActivityPage
-        key={JSON.stringify(filters)}
+        key={JSON.stringify([movementId, filters])}
         timeZone={timeZone}
         initialFilters={filters}
+        initialMovementId={movementId}
       />
     );
   },

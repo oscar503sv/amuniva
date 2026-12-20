@@ -65,6 +65,16 @@ LEFT JOIN amuniva.obligations AS linked_obligation
     ON linked_obligation.id = linked_occurrence.obligation_id AND linked_obligation.space_id = linked_occurrence.space_id
 WHERE t.public_id = sqlc.arg(public_id)::uuid AND t.space_id = sqlc.arg(space_id)::uuid;
 
+-- name: GetMovementGoalUse :one
+SELECT c.amount_minor, g.name AS goal_name, a.name AS account_name,
+       (g.status = 'ARCHIVED')::boolean AS goal_archived,
+       (a.status = 'ARCHIVED')::boolean AS account_archived
+FROM amuniva.financial_transactions t
+JOIN amuniva.goal_contributions c ON c.financial_transaction_id = t.id AND c.space_id = t.space_id
+JOIN amuniva.goals g ON g.id = c.goal_id AND g.space_id = c.space_id
+JOIN amuniva.financial_accounts a ON a.id = c.financial_account_id AND a.space_id = c.space_id
+WHERE t.public_id = sqlc.arg(movement_id)::uuid AND t.space_id = sqlc.arg(space_id)::uuid;
+
 -- name: ListFinancialTransactionsBySpace :many
 -- Historial paginado por cursor opaco construido con public_id. El id BIGINT
 -- interno no se expone: se resuelve dentro del mismo espacio y solo alimenta la

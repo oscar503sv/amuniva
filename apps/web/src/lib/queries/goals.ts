@@ -7,6 +7,7 @@ export type GoalStatus = ApiSchemas["GoalStatus"];
 
 export const goalsPath = "/api/v1/spaces/{spaceId}/goals";
 export const goalPath = "/api/v1/spaces/{spaceId}/goals/{goalId}";
+export const goalUsesPath = "/api/v1/spaces/{spaceId}/goals/{goalId}/uses";
 export const goalContributionsPath =
   "/api/v1/spaces/{spaceId}/goals/{goalId}/contributions";
 export const voidGoalContributionPath =

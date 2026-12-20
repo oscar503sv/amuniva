@@ -4,8 +4,9 @@ VALUES ($1, $2, $3, $4) ON CONFLICT (actor_user_id, operation, idempotency_key) 
 RETURNING id;
 
 -- name: GetIdempotencyRecord :one
-SELECT request_hash, resource_type, resource_public_id, response_code
-FROM amuniva.idempotency_records WHERE actor_user_id = $1 AND operation = $2 AND idempotency_key = $3;
+SELECT id, request_hash, resource_type, resource_public_id, response_code
+FROM amuniva.idempotency_records WHERE actor_user_id = $1 AND operation = $2 AND idempotency_key = $3
+FOR KEY SHARE;
 
 -- name: CompleteIdempotencyRecord :execrows
 UPDATE amuniva.idempotency_records SET resource_type = $1, resource_public_id = $2, response_code = $3

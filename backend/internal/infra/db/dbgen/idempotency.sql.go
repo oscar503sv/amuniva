@@ -39,8 +39,9 @@ func (q *Queries) CompleteIdempotencyRecord(ctx context.Context, arg CompleteIde
 }
 
 const getIdempotencyRecord = `-- name: GetIdempotencyRecord :one
-SELECT request_hash, resource_type, resource_public_id, response_code
+SELECT id, request_hash, resource_type, resource_public_id, response_code
 FROM amuniva.idempotency_records WHERE actor_user_id = $1 AND operation = $2 AND idempotency_key = $3
+FOR KEY SHARE
 `
 
 type GetIdempotencyRecordParams struct {
@@ -50,6 +51,7 @@ type GetIdempotencyRecordParams struct {
 }
 
 type GetIdempotencyRecordRow struct {
+	ID               int64
 	RequestHash      []byte
 	ResourceType     pgtype.Text
 	ResourcePublicID pgtype.UUID
@@ -60,6 +62,7 @@ func (q *Queries) GetIdempotencyRecord(ctx context.Context, arg GetIdempotencyRe
 	row := q.db.QueryRow(ctx, getIdempotencyRecord, arg.ActorUserID, arg.Operation, arg.IdempotencyKey)
 	var i GetIdempotencyRecordRow
 	err := row.Scan(
+		&i.ID,
 		&i.RequestHash,
 		&i.ResourceType,
 		&i.ResourcePublicID,

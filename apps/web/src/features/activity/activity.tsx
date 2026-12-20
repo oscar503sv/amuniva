@@ -46,9 +46,11 @@ const symbols = {
 export function ActivityPage({
   timeZone,
   initialFilters,
+  initialMovementId,
 }: {
   timeZone: string;
   initialFilters: TransactionFilters;
+  initialMovementId?: string;
 }) {
   const { t } = useI18n();
   return (
@@ -62,6 +64,7 @@ export function ActivityPage({
               timeZone={timeZone}
               filterable
               initialFilters={initialFilters}
+              initialMovementId={initialMovementId}
             />
           </Card>
         )}
@@ -76,6 +79,7 @@ export function History({
   accountId,
   filterable = false,
   initialFilters = {},
+  initialMovementId,
   limit,
   dateHeading = filterable ? "h2" : "h3",
 }: {
@@ -84,6 +88,7 @@ export function History({
   accountId?: string;
   filterable?: boolean;
   initialFilters?: TransactionFilters;
+  initialMovementId?: string;
   limit?: number;
   dateHeading?: "h2" | "h3" | "h4";
 }) {
@@ -103,7 +108,7 @@ export function History({
     retry: false,
   });
   const [filters, setFilters] = useState<TransactionFilters>(initialFilters);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialMovementId);
   const [success, setSuccess] = useState(false);
   const reversalWait = useRetryWait();
   const editWait = useRetryWait();
@@ -485,7 +490,7 @@ function MovementDetail({
 }) {
   const { t, locale } = useI18n();
   const transactionId = id;
-  const { renderMoney } = useMoneyFormat();
+  const { renderMoney, moneyText } = useMoneyFormat();
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -533,6 +538,13 @@ function MovementDetail({
     },
   });
   const movement = detail.data;
+  const goalUse = movement?.goalUse;
+  const reactivateAccount = goalUse
+    ? t.goalUseReactivateAccount.replace("{name}", () => goalUse.accountName)
+    : t.adjustmentArchived;
+  const reactivateGoal = goalUse
+    ? t.goalUseReactivateGoal.replace("{name}", () => goalUse.goalName)
+    : t.goalUseReactivateBeforeReversal;
   const sharedMember = useIsHouseholdMember(
     movement?.sharedExpense?.householdId,
   );
@@ -559,8 +571,12 @@ function MovementDetail({
         : code === "INSUFFICIENT_CASH"
           ? t.insufficientCash
           : code === "ACCOUNT_ARCHIVED"
-            ? t.adjustmentArchived
-            : t.genericError;
+            ? reactivateAccount
+            : code === "GOAL_STATE_CONFLICT"
+              ? reactivateGoal
+              : code === "INSUFFICIENT_AVAILABLE"
+                ? t.goalUseReversalInsufficient
+                : t.genericError;
   return (
     <>
       <div>
@@ -761,8 +777,21 @@ function MovementDetail({
             (confirming ? (
               <div className="finance-form reversal-confirmation">
                 <p role="status" tabIndex={-1} ref={confirmation}>
-                  {t.confirmReverse}
+                  {goalUse
+                    ? t.goalUseConfirmReverse
+                        .replace(
+                          "{amount}",
+                          moneyText(
+                            usdMinor(goalUse.amount).toString(),
+                            locale,
+                            movement.currency,
+                          ),
+                        )
+                        .replace("{goal}", () => goalUse.goalName)
+                    : t.confirmReverse}
                 </p>
+                {goalUse?.accountArchived && <p>{reactivateAccount}</p>}
+                {goalUse?.goalArchived && <p>{reactivateGoal}</p>}
                 <Button
                   variant="danger"
                   busy={reversal.isPending}

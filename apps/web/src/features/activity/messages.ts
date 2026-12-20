@@ -20,6 +20,12 @@ export const activityMessages = {
     reversalOf: "Movimiento original",
     reversedBy: "Ver reversión",
     reverse: "Revertir movimiento",
+    goalUseConfirmReverse:
+      "Revertirlo volverá a apartar {amount} para la meta «{goal}».",
+    goalUseReactivateAccount:
+      "Reactiva la cuenta «{name}» para volver a apartar el dinero.",
+    goalUseReactivateGoal:
+      "Reactiva la meta «{name}» para volver a apartar el dinero.",
     confirmReverse:
       "Se registrará una reversión que ajustará los saldos de las cuentas afectadas.",
     reversedSuccess: "Reversión registrada.",
@@ -76,6 +82,12 @@ export const activityMessages = {
     reversalOf: "Original transaction",
     reversedBy: "View reversal",
     reverse: "Reverse transaction",
+    goalUseConfirmReverse:
+      "Reversing it will set aside {amount} again for the goal “{goal}”.",
+    goalUseReactivateAccount:
+      "Reactivate the account “{name}” to set aside the money again.",
+    goalUseReactivateGoal:
+      "Reactivate the goal “{name}” to set aside the money again.",
     confirmReverse:
       "A reversal will adjust the balances of the affected accounts.",
     reversedSuccess: "Reversal recorded.",

@@ -41,7 +41,7 @@ func Reserve(ctx context.Context, tx pgx.Tx, actor pgtype.UUID, operation, resou
 	case !record.ResourcePublicID.Valid || record.ResourceType.String != resource || record.ResponseCode.Int16 != status:
 		return 0, pgtype.UUID{}, errors.New("invalid idempotency replay reference")
 	default:
-		return 0, record.ResourcePublicID, nil
+		return record.ID, record.ResourcePublicID, nil
 	}
 }
 
