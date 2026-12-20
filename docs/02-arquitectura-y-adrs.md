@@ -526,7 +526,7 @@ La última tarea compara los cuerpos SQL bajo un plan personalizado, revierte lo
 - Disponibilidad: VPS único es punto único de falla explícito; no anunciar HA.
 - Evolución: API versionada, migraciones auditadas y despliegues reversibles (sin suponer rollback simple de datos).
 
-## ADR-050 — Apartados para metas en cuentas personales (AMUNI-149)
+## ADR-051 — Apartados para metas en cuentas personales (AMUNI-149)
 
 **Estado** Propuesto.
 
