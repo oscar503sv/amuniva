@@ -51,10 +51,12 @@ function SpaceOption({
 export function SpaceSelector({
   context,
   pendingInvitations,
+  pendingExpenses = 0,
   onNavigate,
 }: {
   context: SpaceContext;
   pendingInvitations: number;
+  pendingExpenses?: number;
   onNavigate?: () => void;
 }) {
   const { t } = useI18n();
@@ -78,15 +80,28 @@ export function SpaceSelector({
             label={t.spaceHousehold}
             onNavigate={onNavigate}
           >
-            {pendingInvitations > 0 && (
+            {(pendingInvitations > 0 || pendingExpenses > 0) && (
               <>
                 <span className="space-selector__dot" aria-hidden="true" />
                 <span className="visually-hidden">
-                  {", "}
-                  {(pendingInvitations === 1
-                    ? t.spaceHouseholdInvitation
-                    : t.spaceHouseholdInvitations
-                  ).replace("{count}", String(pendingInvitations))}
+                  {pendingInvitations > 0 && (
+                    <>
+                      {", "}
+                      {(pendingInvitations === 1
+                        ? t.spaceHouseholdInvitation
+                        : t.spaceHouseholdInvitations
+                      ).replace("{count}", String(pendingInvitations))}
+                    </>
+                  )}
+                  {pendingExpenses > 0 && (
+                    <>
+                      {", "}
+                      {(pendingExpenses === 1
+                        ? t.sharedInboxBadge1
+                        : t.sharedInboxBadgeN
+                      ).replace("{count}", String(pendingExpenses))}
+                    </>
+                  )}
                 </span>
               </>
             )}

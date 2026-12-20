@@ -1,0 +1,351 @@
+.shared-page {
+  display: grid;
+  gap: var(--space-xl);
+  max-inline-size: 64rem;
+}
+
+.shared-page > .page-description {
+  margin-block: 0;
+}
+
+.shared-section {
+  display: grid;
+  gap: var(--space-md);
+  min-inline-size: 0;
+}
+
+.shared-section > h2,
+.shared-section > p,
+.shared-card h3,
+.shared-contribution h3,
+.shared-rule h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.shared-hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.shared-list,
+.shared-parts,
+.shared-contributions,
+.shared-participants,
+.shared-rule__weights {
+  display: grid;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shared-list > li,
+.shared-parts > li,
+.shared-contributions > li {
+  min-inline-size: 0;
+}
+
+.shared-contributions {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+
+/* Cards */
+.shared-card,
+.shared-contribution,
+.shared-summary,
+.shared-rule {
+  display: grid;
+  gap: var(--space-sm);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-low);
+}
+
+.shared-card__header,
+.shared-summary__top,
+.shared-rule__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-inline-size: 0;
+}
+
+.shared-card__header > h3 {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.shared-card__total,
+.shared-summary__total {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--font-subtitle);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.shared-summary__total {
+  font-size: clamp(1.5rem, 4vw, 2.25rem);
+}
+
+.shared-card__meta {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  overflow-wrap: anywhere;
+}
+
+.shared-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-md);
+  margin: 0;
+}
+
+.shared-facts dt,
+.shared-contribution dt {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.shared-facts dd,
+.shared-contribution dd {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.shared-contribution dl {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.shared-contribution dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.shared-net {
+  color: var(--color-green);
+}
+
+.shared-net--negative {
+  color: var(--color-danger);
+}
+
+/* Parts */
+.shared-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-card);
+}
+
+.shared-part__name {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.shared-part__you {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.shared-part__amount {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Chips: state is always text plus an icon, never color alone. */
+.shared-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-md);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-caption);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.shared-chip .ui-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.shared-chip--ok {
+  background: var(--skin-sage-bg);
+  color: var(--skin-sage-fg);
+}
+
+.shared-chip--wait {
+  background: var(--skin-sand-bg);
+  color: var(--skin-sand-fg);
+}
+
+.shared-chip--bad {
+  background: var(--skin-clay-bg);
+  color: var(--skin-clay-fg);
+}
+
+.shared-chip--muted {
+  background: var(--color-ivory);
+  color: var(--color-muted);
+}
+
+/* Actions */
+.shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* Forms */
+.shared-form {
+  display: grid;
+  gap: var(--space-lg);
+  min-inline-size: 0;
+}
+
+.shared-form__row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-lg);
+}
+
+.shared-fieldset {
+  display: grid;
+  gap: var(--space-md);
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--space-lg);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control);
+}
+
+.shared-fieldset > legend {
+  padding-inline: var(--space-xs);
+  font-weight: 700;
+}
+
+.shared-participant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.shared-participant__input {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.shared-participant__input .ui-control {
+  inline-size: 7rem;
+  text-align: end;
+}
+
+.shared-participant__error {
+  grid-column: 1 / -1;
+}
+
+.shared-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-block-size: 2.75rem;
+  min-inline-size: 0;
+}
+
+.shared-check input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  accent-color: var(--color-green);
+}
+
+.shared-check input:focus-visible {
+  outline: 2px solid var(--color-green);
+  outline-offset: 2px;
+}
+
+.shared-share {
+  grid-column: 1 / -1;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.shared-sum {
+  margin: 0;
+  font-size: var(--font-caption);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.shared-sum--invalid {
+  color: var(--color-danger);
+}
+
+.shared-rule__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-md);
+}
+
+/* Subtle entrance for list items; tokens collapse to zero when the system
+   asks for reduced motion, and the media query makes it explicit. */
+@media (prefers-reduced-motion: no-preference) {
+  .shared-list > li,
+  .shared-parts > li,
+  .shared-contributions > li {
+    animation: ui-enter var(--motion-normal) var(--motion-enter) backwards;
+  }
+
+  .shared-card {
+    transition:
+      box-shadow var(--motion-normal) var(--motion-state),
+      transform var(--motion-normal) var(--motion-state);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .shared-card:hover {
+    box-shadow: var(--elevation-raised);
+    transform: translateY(-1px);
+  }
+}
+
+@media (width < 480px) {
+  .shared-participant {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shared-participant__input .ui-control {
+    inline-size: 100%;
+  }
+
+  .shared-participant__input {
+    inline-size: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .shared-chip {
+    border-color: CanvasText;
+  }
+}

@@ -20,6 +20,7 @@ import { RemindersBell } from "../features/obligations/reminders-bell";
 import { useI18n } from "../lib/i18n";
 import { useMyHouseholdInvitations } from "../lib/queries/household-invitations";
 import { useReminderSummary } from "../lib/queries/reminders";
+import { useSharedExpenseInboxCount } from "../lib/queries/shared-expenses";
 import { useHouseholdSpace, usePersonalSpace } from "../lib/queries/spaces";
 import { spaceContextForPath } from "../lib/space-context";
 import { PageChrome } from "./page-header";
@@ -83,6 +84,8 @@ function NavItem({
     | "/app/budgets"
     | "/app/goals"
     | "/app/household"
+    | "/app/household/expenses"
+    | "/app/household/inbox"
     | "/app/payments"
     | "/app/settings/profile";
   hash?: string;
@@ -98,7 +101,7 @@ function NavItem({
         hash={hash}
         onClick={onClick}
         activeOptions={{
-          exact: to === "/app",
+          exact: to === "/app" || to === "/app/household",
           includeSearch: false,
           includeHash: to === "/app/household",
         }}
@@ -192,6 +195,7 @@ export function AppNavigation({
     revalidate: context === "household",
   });
   const invitations = useMyHouseholdInvitations(emailVerified);
+  const inbox = useSharedExpenseInboxCount(Boolean(household.data));
   const pendingInvitations = invitations.data?.length ?? 0;
   const { count, overdue } = useReminderSummary(
     space.data?.id,
@@ -262,6 +266,7 @@ export function AppNavigation({
       <SpaceSelector
         context={context}
         pendingInvitations={pendingInvitations}
+        pendingExpenses={inbox.count}
         onNavigate={closeDrawer}
       />
       <nav id={navId} className="sidebar-nav" aria-label={t.navigation}>
@@ -273,6 +278,45 @@ export function AppNavigation({
               icon="household"
               onClick={closeDrawer}
             />
+            {household.data && (
+              <>
+                <NavItem
+                  to="/app/household/expenses"
+                  label={t.sharedExpensesNav}
+                  icon="expense"
+                  onClick={closeDrawer}
+                />
+                <NavItem
+                  to="/app/household/inbox"
+                  label={t.sharedInboxNav}
+                  icon="bell"
+                  onClick={closeDrawer}
+                >
+                  {inbox.count > 0 && (
+                    <span className="sidebar-count">
+                      <span className="visually-hidden">
+                        {inbox.more
+                          ? t.sharedInboxBadgeMore.replace(
+                              "{count}",
+                              String(inbox.count),
+                            )
+                          : (inbox.count === 1
+                              ? t.sharedInboxBadge1
+                              : t.sharedInboxBadgeN
+                            ).replace("{count}", String(inbox.count))}
+                      </span>
+                      <span aria-hidden="true">
+                        {inbox.more
+                          ? `${inbox.count}+`
+                          : inbox.count > 99
+                            ? "99+"
+                            : inbox.count}
+                      </span>
+                    </span>
+                  )}
+                </NavItem>
+              </>
+            )}
             {pendingInvitations > 0 && (
               <NavItem
                 to="/app/household"

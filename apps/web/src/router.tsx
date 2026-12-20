@@ -4,6 +4,9 @@ import {
   invitationTokenStorageKey,
 } from "./features/household/invitation-page";
 import { GoalsPage } from "./features/goals/goals-page";
+import { SharedExpenseDetailPage } from "./features/shared-expenses/expense-detail-page";
+import { SharedExpensesPage } from "./features/shared-expenses/expenses-page";
+import { SharedExpenseInboxPage } from "./features/shared-expenses/inbox-page";
 import { PrivacyProvider } from "./lib/privacy";
 import { ApiError as ClientError } from "@amuniva/api-client";
 import { AccountPage, AccountsPage } from "./features/accounts/accounts";
@@ -331,6 +334,30 @@ const household = createRoute({
   },
 });
 
+const sharedExpenses = createRoute({
+  getParentRoute: () => app,
+  path: "household/expenses",
+  component: function SharedExpensesRoute() {
+    const { timeZone } = useCurrentProfile();
+    return <SharedExpensesPage timeZone={timeZone} />;
+  },
+});
+
+const sharedExpenseDetail = createRoute({
+  getParentRoute: () => app,
+  path: "household/expenses/$expenseId",
+  component: function SharedExpenseDetailRoute() {
+    const { expenseId } = sharedExpenseDetail.useParams();
+    return <SharedExpenseDetailPage expenseId={expenseId} />;
+  },
+});
+
+const sharedExpenseInbox = createRoute({
+  getParentRoute: () => app,
+  path: "household/inbox",
+  component: SharedExpenseInboxPage,
+});
+
 const goals = createRoute({
   getParentRoute: () => app,
   path: "goals",
@@ -446,6 +473,8 @@ function RouteTitle() {
       ["/app/budgets", "budgets"],
       ["/app/goals", "goals"],
       ["/app/household", "household"],
+      ["/app/household/expenses", "sharedExpenses"],
+      ["/app/household/inbox", "sharedInbox"],
       ["/app/payments", "payments"],
       ["/app/movements/new", "movementTitle"],
       ["/app/settings/profile", "profileSettings"],
@@ -454,7 +483,9 @@ function RouteTitle() {
       ? "accounts"
       : pathname.startsWith("/app/goals/")
         ? "goals"
-        : (titles.get(pathname) ?? "notFound");
+        : pathname.startsWith("/app/household/expenses/")
+          ? "sharedExpenseDetail"
+          : (titles.get(pathname) ?? "notFound");
     document.title = `${t[title]} · ${t.brand}`;
   }, [locale, pathname, t]);
   return null;
@@ -776,6 +807,9 @@ const routeTree = root.addChildren([
     goals,
     goalDetail,
     household,
+    sharedExpenses,
+    sharedExpenseDetail,
+    sharedExpenseInbox,
     payments,
     movementNew,
     profileSettings,

@@ -1,0 +1,134 @@
+import { Button, Card, EmptyState } from "@amuniva/ui";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { PageHeader } from "../../layout/page-header";
+import { useI18n } from "../../lib/i18n";
+import { useMoneyFormat } from "../../lib/privacy";
+import { useSharedExpenseInbox } from "../../lib/queries/shared-expenses";
+import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
+import { QueryState } from "../finance";
+import { formatCivilDate } from "../obligations/dates";
+import { ExpenseActionDialog } from "./action-dialog";
+import { actionLabel, dangerActions } from "./expense-actions";
+import type { ExpenseAction } from "./expense-actions";
+import "./shared-expenses.css";
+
+const itemActions: Record<
+  SharedExpenseInboxItem["action"],
+  readonly ExpenseAction[]
+> = {
+  PAYER_RESPONSE: ["CONFIRM_PAYER", "REJECT_PAYER"],
+  ALLOCATION_RESPONSE: ["ACCEPT", "REJECT"],
+  ALLOCATION_VOID_CONFIRMATION: ["CONFIRM_VOID"],
+};
+
+export function SharedExpenseInboxPage() {
+  const { t } = useI18n();
+  const query = useSharedExpenseInbox();
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const [dialog, setDialog] = useState<{
+    item: SharedExpenseInboxItem;
+    action: ExpenseAction;
+  }>();
+  return (
+    <div className="shared-page">
+      <PageHeader actions={null}>{t.sharedInbox}</PageHeader>
+      <p className="page-description">{t.sharedInboxIntro}</p>
+      <QueryState query={query} />
+      {query.isSuccess &&
+        (items.length === 0 ? (
+          <EmptyState
+            icon="check"
+            title={t.sharedInboxEmpty}
+            description={t.sharedInboxEmptyHint}
+          />
+        ) : (
+          <ul className="shared-list">
+            {items.map((item) => (
+              <li key={`${item.expenseId}/${item.action}`}>
+                <InboxCard
+                  item={item}
+                  onAction={(action) => setDialog({ item, action })}
+                />
+              </li>
+            ))}
+          </ul>
+        ))}
+      {query.hasNextPage && (
+        <Button
+          variant="secondary"
+          busy={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+        >
+          {t.sharedInboxMore}
+        </Button>
+      )}
+      {dialog && (
+        <ExpenseActionDialog
+          spaceId={dialog.item.householdId}
+          expenseId={dialog.item.expenseId}
+          action={dialog.action}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+    </div>
+  );
+}
+
+function InboxCard({
+  item,
+  onAction,
+}: {
+  item: SharedExpenseInboxItem;
+  onAction: (action: ExpenseAction) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { moneyText, renderMoney } = useMoneyFormat();
+  const share = item.allocationMinor ?? "0";
+  const prompt = {
+    PAYER_RESPONSE: t.sharedInboxPayer.replace(
+      "{total}",
+      moneyText(item.totalMinor, locale),
+    ),
+    ALLOCATION_RESPONSE: t.sharedInboxAllocation.replace(
+      "{amount}",
+      moneyText(share, locale),
+    ),
+    ALLOCATION_VOID_CONFIRMATION: t.sharedInboxVoid.replace(
+      "{amount}",
+      moneyText(share, locale),
+    ),
+  }[item.action];
+  return (
+    <Card className="shared-card">
+      <header className="shared-card__header">
+        <h3>{item.description}</h3>
+        <time className="shared-card__meta" dateTime={item.expenseDate}>
+          {formatCivilDate(item.expenseDate, locale)}
+        </time>
+      </header>
+      <p className="shared-card__total">
+        {renderMoney(item.totalMinor, locale)}
+      </p>
+      <p className="shared-card__meta">{prompt}</p>
+      <div className="shared-actions">
+        {itemActions[item.action].map((action) => (
+          <Button
+            key={action}
+            variant={dangerActions.has(action) ? "secondary" : "primary"}
+            onClick={() => onAction(action)}
+          >
+            {t[actionLabel[action]]}
+          </Button>
+        ))}
+        <Link
+          to="/app/household/expenses/$expenseId"
+          params={{ expenseId: item.expenseId }}
+          className="ui-button ui-button--quiet"
+        >
+          <span className="ui-button__label">{t.sharedInboxOpen}</span>
+        </Link>
+      </div>
+    </Card>
+  );
+}
