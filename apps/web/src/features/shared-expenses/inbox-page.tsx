@@ -1,3 +1,5 @@
+import { ReceivedPayments } from "../settlements/balances";
+import { useSettlementIdentity } from "../settlements/queries";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, EmptyState } from "@amuniva/ui";
@@ -11,7 +13,11 @@ import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
 import { formatCivilDate } from "../obligations/dates";
 import { ExpenseActionDialog } from "./action-dialog";
-import { invalidateSharedExpenses, sharedExpenseError } from "./commands";
+import {
+  invalidateSharedExpenses,
+  sharedExpenseError,
+  useIdempotentExpenseWrite,
+} from "./commands";
 import { actionLabel, dangerActions } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import "./shared-expenses.css";
@@ -27,7 +33,9 @@ const itemActions: Record<
   ADMIN_VOID_CONFIRMATION: [],
 };
 
-export function SharedExpenseInboxPage() {
+export function SharedExpenseInboxPage({
+  timeZone,
+}: { timeZone?: string } = {}) {
   const { t } = useI18n();
   const query = useSharedExpenseInbox();
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
@@ -55,7 +63,10 @@ export function SharedExpenseInboxPage() {
 
   return (
     <div className="shared-page" ref={page}>
-      <PageHeader actions={null}>{t.sharedInbox}</PageHeader>
+      <PageHeader actions={null}>
+        {timeZone ? t.settlementInbox : t.sharedInbox}
+      </PageHeader>
+      {timeZone && <ReceivedPayments timeZone={timeZone} />}
       <p className="page-description">{t.sharedInboxIntro}</p>
       <QueryState query={query} />
       {query.isSuccess &&
@@ -130,7 +141,9 @@ function InboxCard({
   ) {
     const prompt =
       item.action === "GIFT_CONFIRMATION"
-        ? item.message
+        ? t.settlementGiftInbox
+            .replace("{amount}", moneyText(share, locale))
+            .replace("{name}", () => item.displayName ?? t.balanceOther)
         : t.sharedInboxVoid.replace("{amount}", moneyText(share, locale));
     return (
       <InboxConfirmation item={item} prompt={prompt} onResolved={onResolved} />
@@ -158,15 +171,17 @@ function InboxCard({
           {formatCivilDate(item.expenseDate, locale)}
         </time>
       </header>
-      <p className="shared-card__total">{renderMoney(total, locale)}</p>
-      {item.action !== "PAYER_RESPONSE" && (
-        <p className="shared-card__meta">
-          {t.sharedExpensePaidBy.replace(
-            "{name}",
-            item.payerName ?? t.householdUnnamedMember,
-          )}
-        </p>
-      )}
+      <p className="shared-card__total">
+        {renderMoney(total, locale)}
+      </p>
+      <p className="shared-card__meta">
+        {item.action === "PAYER_RESPONSE"
+          ? `${t.sharedRegisteredBy} · ${item.displayName ?? t.householdUnnamedMember}`
+          : t.sharedExpensePaidBy.replace(
+              "{name}",
+              () => item.displayName ?? t.householdUnnamedMember,
+            )}
+      </p>
       <p className="shared-card__meta">{prompt}</p>
       <div className="shared-actions">
         {itemActions[item.action].map((action) => (
@@ -201,26 +216,31 @@ function InboxConfirmation({
 }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
-  const key = useRef<string>(undefined);
+  const identity = useSettlementIdentity();
+  const write = useIdempotentExpenseWrite(identity.data, item.householdId);
   const mutation = useMutation({
-    mutationFn: async () => {
-      key.current ??= crypto.randomUUID();
-      const path =
-        item.action === "ADMIN_VOID_CONFIRMATION"
-          ? "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void"
-          : "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift";
-      await unwrap(
-        await apiClient.POST(path, {
-          params: {
-            path: {
-              householdId: item.householdId,
-              expenseId: item.expenseId,
-            },
-            header: { "Idempotency-Key": key.current },
-          },
-        }),
-      );
-    },
+    mutationFn: () =>
+      write(
+        `inbox-confirm:${item.expenseId}:${item.action}`,
+        { action: item.action },
+        async (key) => {
+          const path =
+            item.action === "ADMIN_VOID_CONFIRMATION"
+              ? "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void"
+              : "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift";
+          await unwrap(
+            await apiClient.POST(path, {
+              params: {
+                path: {
+                  householdId: item.householdId,
+                  expenseId: item.expenseId,
+                },
+                header: { "Idempotency-Key": key },
+              },
+            }),
+          );
+        },
+      ),
     onSuccess: async () => {
       onResolved();
       await invalidateSharedExpenses(client, item.householdId);
@@ -240,8 +260,15 @@ function InboxConfirmation({
       {mutation.error && (
         <Alert tone="error">{t[sharedExpenseError(mutation.error)]}</Alert>
       )}
-      <Button busy={mutation.isPending} onClick={() => mutation.mutate()}>
-        {t.sharedConfirmVoid}
+      <QueryState query={identity} />
+      <Button
+        busy={mutation.isPending}
+        disabled={!identity.data}
+        onClick={() => mutation.mutate()}
+      >
+        {item.action === "GIFT_CONFIRMATION"
+          ? t.settlementGiftConfirm
+          : t.sharedConfirmVoid}
       </Button>
     </Card>
   );

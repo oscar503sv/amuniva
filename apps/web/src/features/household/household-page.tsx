@@ -1,3 +1,4 @@
+import { LeaveDialog } from "../settlements/leave-dialog";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { type DialogHandle, Button, Card, EmptyState } from "@amuniva/ui";
@@ -86,6 +87,7 @@ export function HouseholdPage({
   const { t, locale } = useI18n();
   const household = useHouseholdSpace();
   const [editor, setEditor] = useState<Editor>();
+  const [leaving, setLeaving] = useState(false);
   const createRequest = useRef<{ name: string; key: string }>(undefined);
   const space = household.data;
   const members = useQuery({
@@ -219,6 +221,26 @@ export function HouseholdPage({
         />
       )}
       {admin && space && <AdminInvitations spaceId={space.id} />}
+      {space && !household.isError && (
+        <div className="shared-actions">
+          <Button variant="secondary" onClick={() => setLeaving(true)}>
+            {t.settlementLeave}
+          </Button>
+        </div>
+      )}
+      {space && leaving && (
+        <LeaveDialog
+          spaceId={space.id}
+          lastAdmin={
+            admin &&
+            (members.data?.length ?? 0) > 1 &&
+            !members.data?.some(
+              ({ isSelf, role }) => !isSelf && role === "ADMIN",
+            )
+          }
+          onClose={() => setLeaving(false)}
+        />
+      )}
       {editor && (
         <HouseholdEditor
           editor={editor}

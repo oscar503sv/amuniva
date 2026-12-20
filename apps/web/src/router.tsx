@@ -1,3 +1,7 @@
+import {
+  FormerBalances,
+  HouseholdBalancesPage,
+} from "./features/settlements/balances";
 import { HouseholdPage } from "./features/household/household-page";
 import {
   HouseholdInvitationPage,
@@ -358,11 +362,28 @@ const sharedExpenseDetail = createRoute({
   path: "household/expenses/$expenseId",
   component: function SharedExpenseDetailRoute() {
     const { expenseId } = sharedExpenseDetail.useParams();
+    const { timeZone } = useCurrentProfile();
     return uuidPattern.test(expenseId) ? (
-      <SharedExpenseDetailPage expenseId={expenseId} />
+      <SharedExpenseDetailPage expenseId={expenseId} timeZone={timeZone} />
     ) : (
       <InvalidSharedExpense />
     );
+  },
+});
+
+const householdBalances = createRoute({
+  getParentRoute: () => app,
+  path: "household/balances",
+  component: function HouseholdBalancesRoute() {
+    return <HouseholdBalancesPage timeZone={useCurrentProfile().timeZone} />;
+  },
+});
+
+const personalInbox = createRoute({
+  getParentRoute: () => app,
+  path: "inbox",
+  component: function PersonalInboxRoute() {
+    return <SharedExpenseInboxPage timeZone={useCurrentProfile().timeZone} />;
   },
 });
 
@@ -489,6 +510,8 @@ function RouteTitle() {
       ["/app/household", "household"],
       ["/app/household/expenses", "sharedExpenses"],
       ["/app/household/inbox", "sharedInbox"],
+      ["/app/household/balances", "balances"],
+      ["/app/inbox", "settlementInbox"],
       ["/app/payments", "payments"],
       ["/app/movements/new", "movementTitle"],
       ["/app/settings/profile", "profileSettings"],
@@ -774,6 +797,7 @@ function Dashboard() {
           </dl>
         </Card>
       </div>
+      <FormerBalances timeZone={profile.timeZone} />
     </>
   );
 }
@@ -824,6 +848,8 @@ const routeTree = root.addChildren([
     sharedExpenses,
     sharedExpenseDetail,
     sharedExpenseInbox,
+    householdBalances,
+    personalInbox,
     payments,
     movementNew,
     profileSettings,

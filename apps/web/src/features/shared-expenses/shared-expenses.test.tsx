@@ -1,15 +1,18 @@
+import { webcrypto } from "node:crypto";
 import { setTestFetch } from "../movement-form/test-request";
+import { settlementError } from "../settlements/payment-dialog";
 import { toApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
   fireEvent,
+  cleanup,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeRouter } from "../../router";
 import { todayInTimeZone } from "../movement-form/date";
 import { availableActions } from "./expense-actions";
@@ -88,6 +91,10 @@ function failure(
 type Options = {
   path: string;
   role?: "ADMIN" | "MEMBER";
+  former?: boolean;
+  departedCounterparty?: boolean;
+  balances?: ApiSchemas["HouseholdPairBalance"][];
+  payments?: ApiSchemas["HouseholdReimbursement"][];
   expenses?: Expense[];
   inbox?: ApiSchemas["SharedExpenseInbox"]["items"];
   rule?: ApiSchemas["HouseholdDefaultSplitRule"];
@@ -104,6 +111,7 @@ function show(options: Options) {
   const role = options.role ?? "ADMIN";
   const expenses = options.expenses ?? [expense()];
   const writes: Write[] = [];
+  let departed = options.former ?? false;
   const members: ApiSchemas["HouseholdMember"][] = [
     {
       id: alex,
@@ -127,6 +135,28 @@ function show(options: Options) {
     if (request.method === "GET") {
       reads.push(pathname);
       switch (pathname) {
+        case "/api/v1/auth/session":
+          return Response.json({
+            userId: alex,
+            expiresAt: "2027-01-01T00:00:00Z",
+          });
+        case "/api/v1/me/household-balances":
+          return Response.json({
+            balances: (options.balances ?? []).map((row) => ({
+              ...row,
+              displayName: "Sam from personal API",
+              householdId,
+            })),
+            reimbursements: (options.payments ?? []).map((row) => ({
+              ...row,
+              displayName: "Sam from personal API",
+              householdId,
+            })),
+          });
+        case root + "/shared-expenses/balances":
+          return Response.json(options.balances ?? []);
+        case root + "/reimbursements":
+          return Response.json(options.payments ?? []);
         case "/api/v1/me/profile":
           return Response.json({
             email: "fixture@example.test",
@@ -145,13 +175,17 @@ function show(options: Options) {
               currencyCode: "USD",
               name: "Personal",
             },
-            {
-              id: householdId,
-              kind: "HOUSEHOLD",
-              role,
-              currencyCode: "USD",
-              name: "My home",
-            },
+            ...(!departed
+              ? [
+                  {
+                    id: householdId,
+                    kind: "HOUSEHOLD",
+                    role,
+                    currencyCode: "USD",
+                    name: "My home",
+                  },
+                ]
+              : []),
           ]);
         case `/api/v1/spaces/${personalId}/reminders`:
           return Response.json({ reminders: [], count: 0, nextCursor: null });
@@ -187,7 +221,9 @@ function show(options: Options) {
         case "/api/v1/household-invitations":
           return Response.json([]);
         case root + "/members":
-          return Response.json(members);
+          return Response.json(
+            options.departedCounterparty ? members.slice(0, 1) : members,
+          );
         case root + "/invitations":
           return Response.json([]);
         case root + "/shared-expenses":
@@ -223,8 +259,7 @@ function show(options: Options) {
         ({ id }) => pathname === `${root}/shared-expenses/${id}`,
       );
       if (detail) return Response.json(detail);
-      if (pathname.startsWith(root + "/shared-expenses/"))
-        return failure(404, "NOT_FOUND");
+      return failure(404, "NOT_FOUND");
     }
     const text = await request.text();
     const write: Write = {
@@ -236,6 +271,16 @@ function show(options: Options) {
     writes.push(write);
     const override = options.respond?.(write, writes.length);
     if (override) return override;
+    if (request.method === "DELETE" && pathname === root + "/membership") {
+      departed = true;
+      return new Response(null, { status: 204 });
+    }
+    if (
+      pathname.endsWith("/gift") ||
+      pathname.endsWith("/confirm-gift") ||
+      pathname.endsWith("/confirm-void")
+    )
+      return new Response(null, { status: 204 });
     if (request.method === "PUT") return new Response(null, { status: 204 });
     if (request.method === "POST")
       return Response.json(
@@ -1436,5 +1481,569 @@ describe("malformed expense id", () => {
       await screen.findByRole("heading", { name: "Page not found" }),
     ).toBeVisible();
     expect(reads.some((path) => path.includes("not-a-uuid"))).toBe(false);
+  });
+});
+
+describe("household settlement", () => {
+  const payment: ApiSchemas["HouseholdReimbursement"] = {
+    id: expenseId,
+    debtorId: alex,
+    creditorId: sam,
+    effectiveDate: "2026-12-10",
+    amountMinor: "250",
+    status: "PENDING_CONFIRMATION",
+    disputeReason: null,
+  };
+  const owed = [{ counterpartyId: sam, netMinor: "-1000" }];
+  const settledExpense = expense({
+    allowedSettlementActions: ["ADJUST"],
+    payerId: alex,
+    payerName: "Alex",
+    allocations: [
+      {
+        userId: alex,
+        displayName: "Alex",
+        amountMinor: "5000",
+        status: "PAYER",
+      },
+      {
+        userId: sam,
+        displayName: "Sam",
+        amountMinor: "5001",
+        status: "ACCEPTED",
+      },
+    ],
+  });
+
+  it.each([
+    ["-1000", "You owe Sam $10.00"],
+    ["1000", "Sam owes you $10.00"],
+    ["0", "You're even"],
+  ])(
+    "presents signed balances from the actor's perspective (%s)",
+    async (netMinor, label) => {
+      show({
+        path: "/app/household/balances",
+        balances: [{ counterpartyId: sam, netMinor }],
+      });
+      expect(await screen.findByText(label)).toBeVisible();
+      expect(
+        screen.getByRole("heading", { name: "Household summary" }),
+      ).toBeVisible();
+      expect(reads).not.toContain(`${root}/accounts`);
+    },
+  );
+
+  it("validates the reserved maximum, a private asset account and the profile date", async () => {
+    const writes = show({
+      path: "/app/household/balances",
+      balances: owed,
+      payments: [payment],
+      accounts: [
+        { id: accountId, name: "Checking", type: "BANK" },
+        { id: "card", name: "Credit card", type: "CREDIT_CARD" },
+      ],
+    });
+    expect(
+      await screen.findByText("Payment of $2.50 awaiting confirmation"),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+    const form = within(
+      await screen.findByRole("dialog", { name: "Record payment" }),
+    );
+    const amount = form.getByLabelText("Amount");
+    const date = form.getByLabelText("Date");
+    const submit = form.getByRole("button", { name: "Record payment" });
+    expect(amount).toHaveValue("7.50");
+    expect(date).toHaveValue(todayInTimeZone(timeZone));
+    const account = await form.findByRole("combobox", {
+      name: "Your account",
+    });
+    expect(
+      form.queryByRole("option", { name: "Credit card" }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(amount, { target: { value: "7.51" } });
+    fireEvent.change(date, {
+      target: { value: addDays(todayInTimeZone(timeZone), 1) },
+    });
+    fireEvent.click(submit);
+    expect(
+      await form.findByText("The amount exceeds the balance available to pay."),
+    ).toBeVisible();
+    expect(account).toHaveAttribute("aria-invalid", "true");
+    expect(date).toHaveAttribute("aria-invalid", "true");
+    expect(writes).toHaveLength(0);
+    fireEvent.change(amount, { target: { value: "7.50" } });
+    fireEvent.change(date, { target: { value: todayInTimeZone(timeZone) } });
+    fireEvent.change(account, { target: { value: accountId } });
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(writes).toEqual([
+        expect.objectContaining({
+          path: root + "/reimbursements",
+          key: expect.any(String),
+          body: {
+            amountMinor: "750",
+            accountId,
+            counterpartyId: sam,
+            effectiveDate: todayInTimeZone(timeZone),
+          },
+        }),
+      ]),
+    );
+  });
+
+  it("shows the empty asset-account state", async () => {
+    show({
+      path: "/app/household/balances",
+      balances: owed,
+      accounts: [{ id: "card", type: "CREDIT_CARD", name: "Card" }],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Record payment" }),
+    );
+    expect(await form.findByText(/Add an active bank/)).toBeVisible();
+    expect(form.getByRole("button", { name: "Record payment" })).toBeDisabled();
+  });
+
+  it.each(["Confirm payment", "Dispute payment"] as const)(
+    "handles an incoming payment in the personal inbox: %s",
+    async (label) => {
+      const writes = show({
+        path: "/app/inbox",
+        payments: [{ ...payment, debtorId: sam, creditorId: alex }],
+      });
+      expect(
+        await screen.findByText(/Sam from personal API says they paid you/),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      const form = within(await screen.findByRole("dialog", { name: label }));
+      const confirm = label === "Confirm payment";
+      if (confirm) {
+        const account = await form.findByRole("combobox", {
+          name: "Your account",
+        });
+        await form.findByRole("option", { name: "Checking" });
+        fireEvent.change(account, { target: { value: accountId } });
+      } else {
+        const reason = form.getByRole("combobox", { name: "Dispute reason" });
+        fireEvent.click(form.getByRole("button", { name: label }));
+        expect(reason).toHaveAttribute("aria-invalid", "true");
+        expect(writes).toHaveLength(0);
+        expect(
+          form.getByRole("option", { name: "Other reason" }),
+        ).toBeVisible();
+        expect(
+          form.getByRole("option", { name: "I did not receive the payment" }),
+        ).toBeVisible();
+        fireEvent.change(reason, { target: { value: "WRONG_AMOUNT" } });
+      }
+      fireEvent.click(form.getByRole("button", { name: label }));
+      await waitFor(() =>
+        expect(writes).toEqual([
+          expect.objectContaining({
+            path: `/api/v1/me/household-balances/${householdId}/reimbursements/${expenseId}/commands`,
+            body: {
+              action: confirm ? "CONFIRM" : "DISPUTE",
+              counterpartyId: sam,
+              ...(confirm ? { accountId } : { reason: "WRONG_AMOUNT" }),
+            },
+          }),
+        ]),
+      );
+    },
+  );
+
+  it("allows a payer to cancel a disputed payment", async () => {
+    const writes = show({
+      path: "/app/household/balances",
+      payments: [{ ...payment, status: "DISPUTED" }],
+    });
+    expect(await screen.findByText("Disputed payment of $2.50")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel payment" }));
+    const form = within(
+      await screen.findByRole("dialog", { name: "Cancel payment" }),
+    );
+    fireEvent.click(form.getByRole("button", { name: "Cancel payment" }));
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({
+        action: "CANCEL",
+        counterpartyId: sam,
+      }),
+    );
+  });
+
+  it("forgives an allocation using the payer's category", async () => {
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [settledExpense],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Forgive share" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Forgive share" }),
+    );
+    expect(form.getByText(/Sam will no longer owe you/)).toBeVisible();
+    fireEvent.change(
+      await form.findByRole("combobox", { name: "Your category" }),
+      { target: { value: groceries } },
+    );
+    fireEvent.click(form.getByRole("button", { name: "Forgive share" }));
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({
+        path: `${root}/shared-expenses/${expenseId}/gift`,
+        body: { participantId: sam, categoryId: groceries },
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Forgive share" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("confirms a forgiven share from the personal inbox after leaving", async () => {
+    const writes = show({
+      path: "/app/inbox",
+      former: true,
+      inbox: [
+        {
+          expenseId,
+          householdId,
+          payerId: sam,
+          payerName: "Legacy payer name",
+          displayName: "Sam",
+          description: "Groceries",
+          expenseDate: "2026-12-10",
+          totalMinor: "1000",
+          allocationMinor: "500",
+          action: "GIFT_CONFIRMATION",
+        },
+      ],
+    });
+    expect(
+      await screen.findByText(
+        "Sam forgave your $5.00 share. Confirm to remove it from your budget.",
+      ),
+    ).toBeVisible();
+    const confirm = screen.getByRole("button", { name: "Confirm forgiveness" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({
+        path: `/api/v1/me/shared-expense-inbox/${householdId}/${expenseId}/confirm-gift`,
+        key: expect.any(String),
+      }),
+    );
+    expect(reads).not.toContain(root + "/members");
+  });
+
+  it("registers a signed adjustment against the original expense", async () => {
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [settledExpense],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record adjustment" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Record adjustment" }),
+    );
+    fireEvent.change(form.getByLabelText("Adjustment amount"), {
+      target: { value: "-2.35" },
+    });
+    fireEvent.change(form.getByRole("combobox", { name: "Split" }), {
+      target: { value: "equal" },
+    });
+    await chooseFunding(form);
+    fireEvent.click(form.getByRole("button", { name: "Record adjustment" }));
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({
+        path: `${root}/shared-expenses/${expenseId}/adjustments`,
+        body: {
+          deltaMinor: "-235",
+          accountId,
+          categoryId: groceries,
+          splitMethod: "EQUAL",
+          members: [{ userId: alex }, { userId: sam }],
+        },
+      }),
+    );
+  });
+
+  it("redirects to the personal space and keeps former household balances payable", async () => {
+    const writes = show({
+      path: "/app/household",
+      role: "MEMBER",
+      balances: owed,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Leave household" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Leave household" }),
+    );
+    expect(form.getByText(/lose access to the household/)).toBeVisible();
+    fireEvent.click(form.getByRole("button", { name: "Leave household" }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Balances with former household members",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText("My home")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("You owe Sam from personal API $10.00"),
+    ).toBeVisible();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    const pay = within(
+      await screen.findByRole("dialog", { name: "Record payment" }),
+    );
+    const account = await pay.findByRole("combobox", {
+      name: "Your account",
+    });
+    await pay.findByRole("option", { name: "Checking" });
+    fireEvent.change(account, { target: { value: accountId } });
+    fireEvent.click(pay.getByRole("button", { name: "Record payment" }));
+    await waitFor(() =>
+      expect(writes.map(({ path }) => path)).toEqual([
+        root + "/membership",
+        `/api/v1/me/household-balances/${householdId}/reimbursements`,
+      ]),
+    );
+  });
+
+  it("shows the last-admin instruction on a stale membership conflict", async () => {
+    show({ path: "/app/household", respond: () => failure(409, "LAST_ADMIN") });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Leave household" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Leave household" }),
+    );
+    fireEvent.click(form.getByRole("button", { name: "Leave household" }));
+    expect(
+      await form.findByText(
+        "Assign another administrator before leaving the household.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("offers administrative close when a pending payer has left", async () => {
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      departedCounterparty: true,
+      expenses: [expense({ status: "PENDING_PAYER" })],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Close expense" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Close expense" }),
+    );
+    expect(
+      form.getByText(/former member left this expense blocked/),
+    ).toBeVisible();
+    fireEvent.click(form.getByRole("button", { name: "Close expense" }));
+    await waitFor(() =>
+      expect(writes[0]?.body).toEqual({ action: "ADMIN_CLOSE" }),
+    );
+  });
+
+  it("places validation errors on the corresponding control", async () => {
+    show({
+      path: "/app/household/balances",
+      balances: owed,
+      respond: () =>
+        failure(400, "VALIDATION_FAILED", undefined, ["effectiveDate"]),
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Record payment" }),
+    );
+    const account = await form.findByRole("combobox", {
+      name: "Your account",
+    });
+    await form.findByRole("option", { name: "Checking" });
+    fireEvent.change(account, { target: { value: accountId } });
+    fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+    await waitFor(() =>
+      expect(form.getByLabelText("Date")).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      ),
+    );
+    expect(form.queryByText("PRIVATE RAW ERROR")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [403, "FORBIDDEN", "permissionError"],
+    [404, "NOT_FOUND", "notFound"],
+    [422, "INSUFFICIENT_AVAILABLE", "settlementAvailable"],
+    [422, "INSUFFICIENT_EARMARK", "settlementEarmark"],
+    [422, "INSUFFICIENT_CASH", "sharedInsufficientCash"],
+    [409, "SHARED_EXPENSE_STATE_CONFLICT", "sharedStateConflict"],
+    [409, "OPEN_REIMBURSEMENT_LIMIT", "reimbursementOpenLimit"],
+  ] as const)("maps payment errors (%s %s)", (status, code, message) => {
+    expect(
+      settlementError(
+        toApiError(new Response(null, { status }), {
+          error: {
+            code,
+            details: {},
+            requestId: "test",
+            message: "PRIVATE RAW ERROR",
+          },
+        }),
+      ),
+    ).toBe(message);
+  });
+
+  it.each([true, false])(
+    "keeps the dispute reason visible after cancellation (debtor: %s)",
+    async (debtor) => {
+      const parties = debtor
+        ? { debtorId: alex, creditorId: sam }
+        : { debtorId: sam, creditorId: alex };
+      show({
+        path: "/app/household/balances",
+        payments: [
+          {
+            ...payment,
+            ...parties,
+            status: "CANCELLED",
+            disputeReason: "NOT_RECEIVED",
+          },
+        ],
+      });
+      fireEvent.click(await screen.findByText("Payment history"));
+      expect(screen.getByText("Cancelled payment of $2.50")).toBeVisible();
+      expect(screen.getByText(/I did not receive the payment/)).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Cancel payment" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["VOID", "ADJUST", undefined] as const)(
+    "gates settlement actions on server eligibility (%s)",
+    async (action) => {
+      show({
+        path: `/app/household/expenses/${expenseId}`,
+        expenses: [
+          {
+            ...settledExpense,
+            allowedSettlementActions: action ? [action] : [],
+          },
+        ],
+      });
+      await screen.findByRole("heading", { name: settledExpense.description });
+      expect(
+        Boolean(screen.queryByRole("button", { name: "Void expense" })),
+      ).toBe(action === "VOID");
+      expect(
+        Boolean(screen.queryByRole("button", { name: "Record adjustment" })),
+      ).toBe(action === "ADJUST");
+    },
+  );
+
+  it("explains the bounded payment history when a read reaches its limit", async () => {
+    show({
+      path: "/app/household/balances",
+      payments: Array.from({ length: 50 }, (_, index) => ({
+        ...payment,
+        id: String(index),
+        status: "CONFIRMED",
+      })),
+    });
+    expect(
+      await screen.findByText(
+        /Showing up to 100 open payments and the 50 most recent/,
+      ),
+    ).toBeVisible();
+  });
+
+  it("replays a personal administrative confirmation across a new router after departure", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    try {
+      async function attempt() {
+        const writes = show({
+          path: "/app/inbox",
+          former: true,
+          respond: () => failure(503, "NOT_READY"),
+          inbox: [
+            {
+              expenseId,
+              householdId,
+              payerId: sam,
+              payerName: "Legacy payer name",
+              displayName: "Sam",
+              description: "Groceries",
+              expenseDate: "2026-12-10",
+              totalMinor: "1000",
+              allocationMinor: "500",
+              action: "ADMIN_VOID_CONFIRMATION",
+            },
+          ],
+        });
+        const confirm = await screen.findByRole("button", {
+          name: "Confirm void",
+        });
+        await waitFor(() => expect(confirm).toBeEnabled());
+        fireEvent.click(confirm);
+        await screen.findByText(/The service is having a temporary problem/);
+        expect(writes[0]?.path).toBe(
+          `/api/v1/me/shared-expense-inbox/${householdId}/${expenseId}/confirm-void`,
+        );
+        expect(reads).not.toContain(root + "/members");
+        return writes[0]?.key;
+      }
+      const first = await attempt();
+      cleanup();
+      expect(first).toEqual(expect.any(String));
+      expect(await attempt()).toBe(first);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reuses an unresolved payment key across a new router and QueryClient", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    try {
+      async function attempt() {
+        const writes = show({
+          path: "/app/household/balances",
+          balances: owed,
+          respond: () => failure(503, "NOT_READY"),
+        });
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Record payment" }),
+        );
+        const form = within(
+          await screen.findByRole("dialog", { name: "Record payment" }),
+        );
+        const account = await form.findByRole("combobox", {
+          name: "Your account",
+        });
+        await form.findByRole("option", { name: "Checking" });
+        fireEvent.change(account, { target: { value: accountId } });
+        fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+        await form.findByText(/The service is having a temporary problem/);
+        return writes[0]?.key;
+      }
+      const first = await attempt();
+      cleanup();
+      expect(first).toEqual(expect.any(String));
+      expect(await attempt()).toBe(first);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -77,6 +77,9 @@ export function ExpenseActionDialog({
     expense.data?.allocations.find(({ userId }) => userId === selfId)
       ?.amountMinor ?? "0";
   const ownPositive = BigInt(ownShare) > 0n;
+  const adjustment = expense.data?.deltaMinor;
+  const signedShare =
+    adjustment?.startsWith("-") && ownPositive ? `-${ownShare}` : ownShare;
   const needsFunding = action === "CONFIRM_PAYER";
   const needsCategory =
     action === "ACCEPT" || (action === "CONFIRM_PAYER" && ownPositive);
@@ -142,21 +145,23 @@ export function ExpenseActionDialog({
     mutation.mutate(body);
   }
 
-  const total = expense.data ? moneyText(expense.data.totalMinor, locale) : "";
+  const total = expense.data
+    ? moneyText(adjustment ?? expense.data.totalMinor, locale)
+    : "";
   const body = (
     {
       CONFIRM_PAYER: t.sharedConfirmPayerBody.replace("{total}", total),
       REJECT_PAYER: t.sharedRejectPayerBody,
-      ACCEPT: t.sharedAcceptBody.replace(
-        "{amount}",
-        moneyText(ownShare, locale),
-      ),
+      ACCEPT: (adjustment
+        ? t.settlementAdjustInbox
+        : t.sharedAcceptBody
+      ).replace("{amount}", moneyText(signedShare, locale)),
       REJECT: t.sharedRejectBody,
       VOID: t.sharedVoidBody,
       CONFIRM_VOID: ownPositive
         ? t.sharedConfirmVoidBody.replace(
             "{amount}",
-            moneyText(ownShare, locale),
+            moneyText(signedShare, locale),
           )
         : t.sharedConfirmVoidNoAmount,
     } satisfies Record<ExpenseAction, string>

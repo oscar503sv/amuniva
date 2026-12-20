@@ -1,6 +1,7 @@
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
+import { personalBalancesKey, settlementKey } from "../settlements/queries";
 import { errorMessage } from "../../lib/errors";
 import type { Message } from "../../lib/messages";
 import { forgetPending, pendingKey } from "../../lib/pending-attempts";
@@ -69,6 +70,8 @@ export function invalidateSharedExpenses(client: QueryClient, spaceId: string) {
     }),
     client.invalidateQueries({ queryKey: sharedExpenseKeys.inbox }),
     client.invalidateQueries({ queryKey: ["finance"] }),
+    client.invalidateQueries({ queryKey: settlementKey(spaceId) }),
+    client.invalidateQueries({ queryKey: personalBalancesKey }),
   ]);
 }
 
