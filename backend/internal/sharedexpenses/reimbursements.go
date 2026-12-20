@@ -17,6 +17,7 @@ import (
 const resourceReimbursement = "HOUSEHOLD_REIMBURSEMENT"
 
 type ReimbursementCommand struct {
+	Reason         string `json:",omitempty"`
 	Action         string
 	ID             pgtype.UUID
 	CounterpartyID pgtype.UUID
@@ -45,6 +46,15 @@ func (s *Service) ExecutePersonalReimbursement(ctx context.Context, principal id
 func (s *Service) executeReimbursement(ctx context.Context, householdID, actorID pgtype.UUID, scope spaces.AuthorizedSpace, key string, command ReimbursementCommand) (pgtype.UUID, error) {
 	if !idempotency.ValidKey(key) {
 		return pgtype.UUID{}, ErrCommand
+	}
+	if command.Action == "DISPUTE" {
+		switch command.Reason {
+		case "NOT_RECEIVED", "WRONG_AMOUNT", "OTHER":
+		default:
+			return pgtype.UUID{}, ErrDisputeReason
+		}
+	} else if command.Reason != "" {
+		return pgtype.UUID{}, ErrDisputeReason
 	}
 	var date pgtype.Date
 	status := int16(200)
@@ -119,6 +129,7 @@ func (s *Service) executeReimbursement(ctx context.Context, householdID, actorID
 		HouseholdID: householdID, ActorID: actorID, ReimbursementID: command.ID,
 		CounterpartyID: command.CounterpartyID, Action: command.Action, AccountID: command.AccountID,
 		EffectiveDate: date, AmountMinor: command.AmountMinor,
+		Reason: pgtype.Text{String: command.Reason, Valid: command.Reason != ""},
 	})
 	if err != nil {
 		return pgtype.UUID{}, err
@@ -130,12 +141,13 @@ func (s *Service) executeReimbursement(ctx context.Context, householdID, actorID
 }
 
 type Reimbursement struct {
-	ID            string `json:"id"`
-	DebtorID      string `json:"debtorId"`
-	CreditorID    string `json:"creditorId"`
-	EffectiveDate string `json:"effectiveDate"`
-	AmountMinor   string `json:"amountMinor"`
-	Status        string `json:"status"`
+	DisputeReason *string `json:"disputeReason"`
+	ID            string  `json:"id"`
+	DebtorID      string  `json:"debtorId"`
+	CreditorID    string  `json:"creditorId"`
+	EffectiveDate string  `json:"effectiveDate"`
+	AmountMinor   string  `json:"amountMinor"`
+	Status        string  `json:"status"`
 }
 
 func (s *Service) Reimbursements(ctx context.Context, scope spaces.AuthorizedSpace) ([]Reimbursement, error) {

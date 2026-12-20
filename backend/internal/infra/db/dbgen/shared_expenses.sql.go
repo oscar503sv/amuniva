@@ -35,7 +35,7 @@ const commandHouseholdReimbursement = `-- name: CommandHouseholdReimbursement :o
 SELECT amuniva.command_household_reimbursement(
     $1::uuid, $2::uuid,
     $3::uuid, $4::uuid, $5::text,
-    $6::uuid, $7::date, $8::bigint
+    $6::uuid, $7::date, $8::bigint, $9::text
 )::uuid
 `
 
@@ -48,6 +48,7 @@ type CommandHouseholdReimbursementParams struct {
 	AccountID       pgtype.UUID
 	EffectiveDate   pgtype.Date
 	AmountMinor     int64
+	Reason          pgtype.Text
 }
 
 func (q *Queries) CommandHouseholdReimbursement(ctx context.Context, arg CommandHouseholdReimbursementParams) (pgtype.UUID, error) {
@@ -60,6 +61,7 @@ func (q *Queries) CommandHouseholdReimbursement(ctx context.Context, arg Command
 		arg.AccountID,
 		arg.EffectiveDate,
 		arg.AmountMinor,
+		arg.Reason,
 	)
 	var column_1 pgtype.UUID
 	err := row.Scan(&column_1)
@@ -415,6 +417,7 @@ SELECT coalesce((
         'registeredByName', registrar.display_name,
         'splitMethod', expense.split_method,
         'status', expense.status,
+        'allowedSettlementActions', amuniva.read_shared_expense_settlement_actions(actor.space_id, actor.user_id, expense.public_id),
         'allocations', (
             SELECT jsonb_agg(jsonb_build_object(
                 'userId', allocation.user_id,
@@ -605,6 +608,11 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     'totalMinor', pending.total_minor::text,
     'payerId', pending.payer_user_id,
     'payerName', payer.display_name,
+    'displayName', CASE WHEN pending.action = 'PAYER_RESPONSE' THEN (
+        SELECT registrar.display_name FROM amuniva.shared_expenses AS snapshot
+        JOIN amuniva.users AS registrar ON registrar.id = snapshot.registered_by_user_id
+        WHERE snapshot.id = pending.id
+    ) ELSE payer.display_name END,
     'allocationMinor', pending.allocation_minor::text,
     'action', pending.action
 ) ORDER BY pending.expense_date DESC, pending.id DESC), '[]'::jsonb)::jsonb AS items

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"time"
@@ -16,11 +17,12 @@ import (
 )
 
 type reimbursementInput struct {
-	Action         string      `json:"action"`
-	CounterpartyID pgtype.UUID `json:"counterpartyId"`
-	AccountID      pgtype.UUID `json:"accountId"`
-	EffectiveDate  string      `json:"effectiveDate"`
-	AmountMinor    string      `json:"amountMinor"`
+	Reason         json.RawMessage `json:"reason"`
+	Action         string          `json:"action"`
+	CounterpartyID pgtype.UUID     `json:"counterpartyId"`
+	AccountID      pgtype.UUID     `json:"accountId"`
+	EffectiveDate  string          `json:"effectiveDate"`
+	AmountMinor    string          `json:"amountMinor"`
 }
 
 func RegisterHouseholdReimbursements(mux httpx.Router, service *sharedexpenses.Service, authorizer Authorizer,
@@ -53,6 +55,11 @@ func RegisterHouseholdReimbursements(mux httpx.Router, service *sharedexpenses.S
 			}
 			command := sharedexpenses.ReimbursementCommand{
 				Action: input.Action, ID: id, CounterpartyID: input.CounterpartyID, AccountID: input.AccountID, Date: input.EffectiveDate,
+			}
+			if len(input.Reason) != 0 &&
+				(input.Action != "DISPUTE" || json.Unmarshal(input.Reason, &command.Reason) != nil || command.Reason == "") {
+				invalidHouseholdField(w, "reason")
+				return
 			}
 			if status == http.StatusCreated {
 				if input.Action != "" {

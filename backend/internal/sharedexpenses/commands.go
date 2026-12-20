@@ -44,6 +44,7 @@ var (
 	ErrUnavailable            = errors.New("shared expense unavailable")
 	ErrCommand                = errors.New("invalid shared expense command")
 	ErrTransient              = errors.New("transient shared expense conflict")
+	ErrDisputeReason          = errors.New("invalid reimbursement dispute reason")
 	ErrOpenPaymentLimit       = errors.New("too many open reimbursements")
 	ErrState                  = errors.New("shared expense action unavailable in current state")
 	ErrAccount                = errors.New("funding account unavailable")

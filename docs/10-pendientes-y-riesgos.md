@@ -172,3 +172,8 @@ El Down de 00055 se detiene si existe un ajuste vinculado. Las partes de ajustes
 
 
 La migración 00057 registra los cambios del ciclo en `audit_events` en la misma transacción, con identificadores del actor, hogar, recurso, contraparte y original cuando corresponde. Protege los asientos de reembolso y perdón contra la reversión ordinaria. Restaurar las restricciones anteriores falla de forma atómica si hay historial auditado de EP-09.
+
+
+La migración 00058 conserva las disputas anteriores sin motivo registrado. Las nuevas exigen un motivo enumerado. El Down se detiene si existen motivos registrados para conservar ese historial.
+
+La 00058 cambia la firma de la fachada de comandos de reembolso. La API que aporta `reason` y la migración se despliegan juntas.

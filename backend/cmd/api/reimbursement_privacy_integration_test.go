@@ -38,6 +38,9 @@ func TestReimbursementStateActorMatrix(t *testing.T) {
 					counterparty = creditor.user
 				}
 				body := fmt.Sprintf(`{"action":%q,"counterpartyId":%q}`, action, counterparty)
+				if action == "DISPUTE" {
+					body = fmt.Sprintf(`{"action":"DISPUTE","reason":"NOT_RECEIVED","counterpartyId":%q}`, counterparty)
+				}
 				if action == "CONFIRM" {
 					body = fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, counterparty, accounts[actor.user])
 				}
@@ -129,6 +132,8 @@ func TestPersonalHouseholdPrivacyMatrix(t *testing.T) {
 	payment := f.send("POST", paymentPath, member.user.token, "payment", body)
 	f.check(payment, 201, "")
 	paymentID := decodeBudgetFixture[struct{ ID string }](t, payment).ID
+	dispute := fmt.Sprintf(`{"action":"DISPUTE","counterpartyId":%q,"reason":"WRONG_AMOUNT"}`, member.user.user)
+	f.check(f.send("POST", paymentPath+"/"+paymentID+"/commands", payer.user.token, "dispute-visible", dispute), 200, "")
 
 	actors := []budgetUser{payer.user, member.user, stranger}
 	before := privacyDBSnapshot(t, f, actors, []string{home.ID})
@@ -137,7 +142,7 @@ func TestPersonalHouseholdPrivacyMatrix(t *testing.T) {
 	requests := []struct{ path, missing, body string }{
 		{paymentPath, "/api/v1/me/household-balances/" + privacyMissingID + "/reimbursements", body},
 		{paymentPath + "/" + paymentID + "/commands", paymentPath + "/" + privacyMissingID + "/commands",
-			fmt.Sprintf(`{"action":"DISPUTE","counterpartyId":%q}`, member.user.user)},
+			fmt.Sprintf(`{"action":"DISPUTE","reason":"NOT_RECEIVED","counterpartyId":%q}`, member.user.user)},
 		{"/api/v1/me/shared-expense-inbox/" + home.ID + "/" + giftExpense + "/confirm-gift",
 			"/api/v1/me/shared-expense-inbox/" + home.ID + "/" + privacyMissingID + "/confirm-gift", ""},
 	}
@@ -147,13 +152,37 @@ func TestPersonalHouseholdPrivacyMatrix(t *testing.T) {
 		checkPrivacy404(t, f, actual, missing)
 		checkPrivacySentinels(t, actual, private)
 	}
-	for _, path := range []string{"/api/v1/me/household-balances", "/api/v1/me/shared-expense-inbox"} {
-		own := f.send("GET", path, member.user.token, "", "")
+	for _, tc := range []struct {
+		actor budgetUser
+		name  string
+	}{{member.user, "Member Gift payer"}, {payer.user, "Member Gift member"}} {
+		own := f.send("GET", "/api/v1/me/household-balances", tc.actor.token, "", "")
 		f.check(own, 200, "")
 		checkPrivacySentinels(t, own, private)
+		data := decodeBudgetFixture[struct {
+			Balances       []struct{ DisplayName string }
+			Reimbursements []struct{ DisplayName, DisputeReason string }
+		}](t, own)
+		if len(data.Balances) != 1 || data.Balances[0].DisplayName != tc.name ||
+			len(data.Reimbursements) != 1 || data.Reimbursements[0].DisplayName != tc.name ||
+			data.Reimbursements[0].DisputeReason != "WRONG_AMOUNT" {
+			t.Fatalf("unexpected visible counterpart or dispute details: %+v", data)
+		}
+	}
+	inbox := f.send("GET", "/api/v1/me/shared-expense-inbox", member.user.token, "", "")
+	f.check(inbox, 200, "")
+	checkPrivacySentinels(t, inbox, private)
+	items := decodeBudgetFixture[struct {
+		Items []struct{ DisplayName string }
+	}](t, inbox).Items
+	if len(items) != 1 || items[0].DisplayName != "Member Gift payer" {
+		t.Fatalf("unexpected counterpart in former member inbox: %+v", items)
+	}
+	for _, path := range []string{"/api/v1/me/household-balances", "/api/v1/me/shared-expense-inbox"} {
 		foreign := f.send("GET", path, stranger.token, "", "")
 		f.check(foreign, 200, "")
-		checkPrivacySentinels(t, foreign, append(slices.Clone(private), home.ID, paymentID, giftExpense))
+		checkPrivacySentinels(t, foreign, append(slices.Clone(private), home.ID, paymentID, giftExpense,
+			"Member Gift payer", "Member Gift member", "WRONG_AMOUNT"))
 	}
 	assertPrivacyDBUnchanged(t, before, privacyDBSnapshot(t, f, actors, []string{home.ID}))
 }

@@ -232,6 +232,8 @@ func writeSharedExpenseError(w http.ResponseWriter, r *http.Request, logger *slo
 	case errors.Is(err, sharedexpenses.ErrTransient):
 		w.Header().Set("Retry-After", "1")
 		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
+	case errors.Is(err, sharedexpenses.ErrDisputeReason):
+		invalidHouseholdField(w, "reason")
 	case errors.Is(err, sharedexpenses.ErrOpenPaymentLimit):
 		httpx.WriteError(w, http.StatusConflict, "OPEN_REIMBURSEMENT_LIMIT", "Confirma o cancela un reembolso abierto antes de registrar otro.", nil)
 	case errors.Is(err, sharedexpenses.ErrState):

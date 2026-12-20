@@ -201,6 +201,7 @@ type AmunivaHouseholdReimbursementEvent struct {
 	Status          string
 	JournalEntryID  pgtype.Int8
 	CreatedAt       pgtype.Timestamptz
+	DisputeReason   pgtype.Text
 }
 
 type AmunivaHouseholdSplitRuleWeight struct {

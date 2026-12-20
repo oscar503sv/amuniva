@@ -12,6 +12,7 @@ import (
 )
 
 type InboxItem struct {
+	DisplayName     *string `json:"displayName"`
 	ExpenseID       string  `json:"expenseId"`
 	HouseholdID     string  `json:"householdId"`
 	Description     string  `json:"description"`

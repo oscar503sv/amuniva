@@ -46,6 +46,7 @@ SELECT coalesce((
         'registeredByName', registrar.display_name,
         'splitMethod', expense.split_method,
         'status', expense.status,
+        'allowedSettlementActions', amuniva.read_shared_expense_settlement_actions(actor.space_id, actor.user_id, expense.public_id),
         'allocations', (
             SELECT jsonb_agg(jsonb_build_object(
                 'userId', allocation.user_id,
@@ -188,6 +189,11 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     'totalMinor', pending.total_minor::text,
     'payerId', pending.payer_user_id,
     'payerName', payer.display_name,
+    'displayName', CASE WHEN pending.action = 'PAYER_RESPONSE' THEN (
+        SELECT registrar.display_name FROM amuniva.shared_expenses AS snapshot
+        JOIN amuniva.users AS registrar ON registrar.id = snapshot.registered_by_user_id
+        WHERE snapshot.id = pending.id
+    ) ELSE payer.display_name END,
     'allocationMinor', pending.allocation_minor::text,
     'action', pending.action
 ) ORDER BY pending.expense_date DESC, pending.id DESC), '[]'::jsonb)::jsonb AS items
@@ -210,7 +216,7 @@ SELECT amuniva.read_household_pair_balances(sqlc.arg(household_id)::uuid, sqlc.a
 SELECT amuniva.command_household_reimbursement(
     sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid,
     sqlc.narg(reimbursement_id)::uuid, sqlc.narg(counterparty_id)::uuid, sqlc.arg(action)::text,
-    sqlc.narg(account_id)::uuid, sqlc.narg(effective_date)::date, sqlc.arg(amount_minor)::bigint
+    sqlc.narg(account_id)::uuid, sqlc.narg(effective_date)::date, sqlc.arg(amount_minor)::bigint, sqlc.narg(reason)::text
 )::uuid;
 
 -- name: ReadHouseholdReimbursements :one

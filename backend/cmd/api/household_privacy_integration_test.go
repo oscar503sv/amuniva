@@ -204,7 +204,7 @@ func privacyBody(route string) string {
 	case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments":
 		return `{}`
 	case "POST /reimbursements/{reimbursementId}/commands":
-		return `{"action":"DISPUTE","counterpartyId":"` + privacyMissingID + `"}`
+		return `{"action":"DISPUTE","reason":"NOT_RECEIVED","counterpartyId":"` + privacyMissingID + `"}`
 	case "POST /shared-expenses/{expenseId}/gift":
 		return `{"participantId":"` + privacyMissingID + `"}`
 	case "POST /shared-expenses/{expenseId}/commands":

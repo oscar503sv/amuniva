@@ -2563,6 +2563,8 @@ export interface components {
                 payerId: components["schemas"]["Uuid"];
                 /** @description Nombre visible del pagador en el hogar. No incluye cuentas ni otros datos personales. */
                 payerName: string | null;
+                /** @description Nombre visible de la contraparte de la acción. */
+                displayName: string | null;
                 /** @description Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte. */
                 allocationMinor: string | null;
                 /** @enum {string} */
@@ -2575,11 +2577,15 @@ export interface components {
         };
         PersonalHouseholdBalances: {
             balances: {
+                /** @description Nombre visible de la contraparte. */
+                displayName: string | null;
                 householdId: components["schemas"]["Uuid"];
                 counterpartyId: components["schemas"]["Uuid"];
                 netMinor: string;
             }[];
             reimbursements: {
+                /** @description Nombre visible de la contraparte. */
+                displayName: string | null;
                 householdId: components["schemas"]["Uuid"];
                 id: components["schemas"]["Uuid"];
                 debtorId: components["schemas"]["Uuid"];
@@ -2589,6 +2595,7 @@ export interface components {
                 amountMinor: string;
                 /** @enum {string} */
                 status: "PENDING_CONFIRMATION" | "CONFIRMED" | "DISPUTED" | "CANCELLED";
+                disputeReason: components["schemas"]["ReimbursementDisputeReason"] | null;
             }[];
         };
         ReimbursementRegistration: {
@@ -2598,11 +2605,14 @@ export interface components {
             /** Format: date */
             effectiveDate: string;
         };
+        /** @enum {string} */
+        ReimbursementDisputeReason: "NOT_RECEIVED" | "WRONG_AMOUNT" | "OTHER";
         ReimbursementCommand: {
             /** @enum {string} */
             action: "CONFIRM" | "DISPUTE" | "CANCEL";
             counterpartyId: components["schemas"]["Uuid"];
             accountId?: components["schemas"]["Uuid"];
+            reason?: components["schemas"]["ReimbursementDisputeReason"];
         };
         HouseholdReimbursement: {
             id: components["schemas"]["Uuid"];
@@ -2613,6 +2623,7 @@ export interface components {
             amountMinor: string;
             /** @enum {string} */
             status: "PENDING_CONFIRMATION" | "CONFIRMED" | "DISPUTED" | "CANCELLED";
+            disputeReason: components["schemas"]["ReimbursementDisputeReason"] | null;
         };
         HouseholdPairBalance: {
             counterpartyId: components["schemas"]["Uuid"];
@@ -2632,6 +2643,8 @@ export interface components {
             nextCursor: string | null;
         };
         HouseholdSharedExpense: {
+            /** @description Acciones de liquidación disponibles para el solicitante en el estado actual. */
+            allowedSettlementActions: ("VOID" | "ADJUST")[];
             adjustmentOf?: components["schemas"]["Uuid"];
             deltaMinor?: string;
             id: components["schemas"]["Uuid"];

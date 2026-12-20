@@ -63,8 +63,19 @@ func TestHouseholdReimbursementLifecycle(t *testing.T) {
 		}
 		t.Fatal("debtor net missing")
 	}
+	checkActions := func(actor budgetUser, expense string, expected ...string) {
+		t.Helper()
+		response := f.send("GET", base+"/shared-expenses/"+expense, actor.token, "", "")
+		f.check(response, 200, "")
+		detail := decodeBudgetFixture[struct{ AllowedSettlementActions []string }](t, response)
+		if detail.AllowedSettlementActions == nil || !slices.Equal(detail.AllowedSettlementActions, expected) {
+			t.Fatalf("settlement actions = %v, want %v", detail.AllowedSettlementActions, expected)
+		}
+	}
 	first := createExpense(creditor, debtor, "100", "first")
 	accept(debtor, first, "accept-first")
+	checkActions(creditor, first, "VOID")
+	checkActions(debtor, first)
 	accept(creditor, createExpense(debtor, creditor, "20", "reverse"), "accept-reverse")
 	accept(third, createExpense(creditor, third, "30", "third"), "accept-third")
 	check(debtor, "-40")
@@ -75,6 +86,9 @@ func TestHouseholdReimbursementLifecycle(t *testing.T) {
 	command := func(actor budgetUser, id, key, action, counterparty string, account bool, code int, reason string) {
 		t.Helper()
 		body := fmt.Sprintf(`{"action":%q,"counterpartyId":%q}`, action, counterparty)
+		if action == "DISPUTE" {
+			body = fmt.Sprintf(`{"action":"DISPUTE","reason":"NOT_RECEIVED","counterpartyId":%q}`, counterparty)
+		}
 		if account {
 			body = fmt.Sprintf(`{"action":%q,"counterpartyId":%q,"accountId":%q}`, action, counterparty, accounts[actor.user])
 		}
@@ -85,10 +99,28 @@ func TestHouseholdReimbursementLifecycle(t *testing.T) {
 	f.check(res, 201, "")
 	assertReconciled()
 	firstPayment := decodeBudgetFixture[struct{ ID string }](t, res).ID
+	checkActions(creditor, first)
+	disputePath := path + "/" + firstPayment + "/commands"
+	for _, reasonField := range []string{"", `,"reason":"private free text"`, `,"reason":null`} {
+		body := fmt.Sprintf(`{"action":"DISPUTE","counterpartyId":%q%s}`, debtor.user, reasonField)
+		f.check(f.send("POST", disputePath, creditor.token, "invalid-reason", body), 400, "VALIDATION_FAILED")
+	}
+	var disputedEvents int
+	if err := f.owner.QueryRow(t.Context(), "SELECT count(*) FROM amuniva.household_reimbursement_events WHERE reimbursement_id = $1 AND status = 'DISPUTED'", firstPayment).Scan(&disputedEvents); err != nil || disputedEvents != 0 {
+		t.Fatalf("invalid dispute created %d events: %v", disputedEvents, err)
+	}
 	f.check(f.send("POST", path, debtor.token, "over", registerBody("11")), 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	check(debtor, "-40")
 	command(third, firstPayment, "foreign", "CONFIRM", debtor.user, true, 404, "NOT_FOUND")
 	command(creditor, firstPayment, "dispute", "DISPUTE", debtor.user, false, 200, "")
+	for _, actor := range []budgetUser{creditor, debtor} {
+		list := f.send("GET", path, actor.token, "", "")
+		f.check(list, 200, "")
+		rows := decodeBudgetFixture[[]struct{ ID, DisputeReason string }](t, list)
+		if len(rows) != 1 || rows[0].ID != firstPayment || rows[0].DisputeReason != "NOT_RECEIVED" {
+			t.Fatalf("participant did not receive dispute reason for own reimbursement: %+v", rows)
+		}
+	}
 	command(creditor, firstPayment, "disputed-confirm", "CONFIRM", debtor.user, true, 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	check(debtor, "-40")
 	command(debtor, firstPayment, "cancel", "CANCEL", creditor.user, false, 200, "")
@@ -98,6 +130,8 @@ func TestHouseholdReimbursementLifecycle(t *testing.T) {
 	assertReconciled()
 	payment := decodeBudgetFixture[struct{ ID string }](t, res).ID
 	command(creditor, payment, "confirm", "CONFIRM", debtor.user, true, 200, "")
+	checkActions(creditor, first, "ADJUST")
+	checkActions(third, first)
 	command(creditor, payment, "repeat", "CONFIRM", debtor.user, true, 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	command(debtor, payment, "cancel-confirmed", "CANCEL", creditor.user, false, 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	assertLifecycleAudit(t, f, home.ID, firstPayment, "HOUSEHOLD_REIMBURSEMENT_DISPUTED", creditor.user, debtor.user, "")
