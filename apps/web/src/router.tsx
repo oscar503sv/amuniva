@@ -814,7 +814,9 @@ function ProfilePage() {
                   onClick={() => {
                     setMembershipLostPath(undefined);
                     const main = document.getElementById("main-content");
-                    (main?.querySelector("h1[tabindex]") ?? main)?.focus();
+                    (
+                      main?.querySelector<HTMLElement>("h1[tabindex]") ?? main
+                    )?.focus();
                   }}
                 >
                   {t.settlementDismissNotice}

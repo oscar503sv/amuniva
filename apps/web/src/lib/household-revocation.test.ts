@@ -3,7 +3,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { watchHouseholdAccess } from "./household-revocation";
-import { sessionIdentityQuery } from "./profile";
+import { profileKey, sessionIdentityQuery } from "./profile";
 import { sharedExpenseKeys } from "./queries/shared-expenses";
 import { spacesKey } from "./queries/spaces";
 
@@ -30,13 +30,22 @@ function signal(spaceId: string | null) {
   );
 }
 
+function waitForAbort({ signal }: Request) {
+  return new Promise<Response>((_, reject) =>
+    signal.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    }),
+  );
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
 
-function fixture() {
+function fixture(seedSession = true) {
   const client = new QueryClient();
-  client.setQueryData(sessionIdentityQuery.queryKey, session());
+  if (seedSession)
+    client.setQueryData(sessionIdentityQuery.queryKey, session());
   client.setQueryData(spacesKey, [household]);
   const householdLost = vi.fn();
   const sessionLost = vi.fn();
@@ -206,12 +215,7 @@ describe("household access verification", () => {
       .mockReturnValueOnce(deadline.signal);
     const read = vi.fn(async (input: RequestInfo | URL) => {
       if (read.mock.calls.length > 1) return Response.json(session());
-      const { signal } = input as Request;
-      return new Promise<Response>((_, reject) =>
-        signal.addEventListener("abort", () => reject(signal.reason), {
-          once: true,
-        }),
-      );
+      return waitForAbort(input as Request);
     });
     setTestFetch(read);
     try {
@@ -226,6 +230,137 @@ describe("household access verification", () => {
       expect(sessionLost).not.toHaveBeenCalled();
     } finally {
       timeout.mockRestore();
+      stop();
+      client.clear();
+    }
+  });
+
+  it("retries after a baseline network abort and a subsequent session 503", async () => {
+    vi.useFakeTimers();
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new DOMException("Connection closed", "AbortError"),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(session()))
+      .mockResolvedValueOnce(Response.json({ email: "cached@example.test" }));
+    setTestFetch(read);
+    const { client, sessionLost, stop } = fixture(false);
+    client.setQueryData(profileKey, { email: "cached@example.test" });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(
+        client.getQueryState(sessionIdentityQuery.queryKey)?.error,
+      ).toMatchObject({
+        name: "AbortError",
+      });
+      signal(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(sessionLost).not.toHaveBeenCalled();
+      expect(client.getQueryData(profileKey)).toEqual({
+        email: "cached@example.test",
+      });
+      signal(null);
+      await vi.advanceTimersByTimeAsync(1250);
+      expect(read).toHaveBeenCalledTimes(4);
+      expect(client.getQueryData(sessionIdentityQuery.queryKey)).toEqual(
+        session(),
+      );
+    } finally {
+      stop();
+      client.clear();
+    }
+  });
+
+  it.each(["baseline", "profile"] as const)(
+    "aborts a stalled %s after 10 seconds without dropping the session",
+    async (stalled) => {
+      vi.useFakeTimers();
+      // Exercise the timer fallback even when this runtime has AbortSignal.any.
+      const originalAny = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+      Object.defineProperty(AbortSignal, "any", {
+        value: undefined,
+        configurable: true,
+      });
+      let request: Request | undefined;
+      const read = vi.fn(async (input: RequestInfo | URL) => {
+        if (stalled === "profile") {
+          if (read.mock.calls.length === 1)
+            return new Response(null, { status: 503 });
+          if (read.mock.calls.length === 2) return Response.json(session());
+        }
+        request = input as Request;
+        return waitForAbort(request);
+      });
+      setTestFetch(read);
+      const { client, sessionLost, stop } = fixture(false);
+      client.setQueryData(profileKey, { email: "cached@example.test" });
+      try {
+        if (stalled === "profile") signal(null);
+        await vi.advanceTimersByTimeAsync(9999);
+        expect(request?.url).toMatch(
+          stalled === "baseline" ? /\/auth\/session$/ : /\/me\/profile$/,
+        );
+        expect(request?.signal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(request?.signal.reason).toMatchObject({ name: "TimeoutError" });
+        expect(sessionLost).not.toHaveBeenCalled();
+        expect(
+          client.getQueryData(sessionIdentityQuery.queryKey),
+        ).toBeUndefined();
+      } finally {
+        stop();
+        client.clear();
+        if (originalAny) Object.defineProperty(AbortSignal, "any", originalAny);
+        else Reflect.deleteProperty(AbortSignal, "any");
+      }
+    },
+  );
+
+  it("aborts an in-flight verification when the watcher stops", async () => {
+    vi.useFakeTimers();
+    let request: Request | undefined;
+    setTestFetch(async (input) => {
+      request = input as Request;
+      return waitForAbort(request);
+    });
+    const { client, sessionLost, stop } = fixture();
+    try {
+      signal(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(request?.signal.aborted).toBe(false);
+      stop();
+      expect(request?.signal.reason).toMatchObject({ name: "AbortError" });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(sessionLost).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      client.clear();
+    }
+  });
+
+  it("adopts the live identity when the cached profile already belongs to the new user", async () => {
+    vi.useFakeTimers();
+    const profile = { email: "new@example.test" };
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(session(home)))
+      .mockResolvedValueOnce(Response.json(profile));
+    setTestFetch(read);
+    const { client, sessionLost, stop } = fixture(false);
+    client.setQueryData(profileKey, profile);
+    try {
+      signal(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(client.getQueryData(sessionIdentityQuery.queryKey)).toEqual(
+        session(home),
+      );
+      expect(sessionLost).not.toHaveBeenCalled();
+    } finally {
       stop();
       client.clear();
     }

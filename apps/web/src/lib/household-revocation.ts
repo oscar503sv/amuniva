@@ -183,6 +183,8 @@ export function watchHouseholdAccess(
     if (!userId) {
       // A late identity query may already have used the new cookie.
       // Verify it against the profile that belongs to this page first.
+      // If the cached profile has already switched accounts, this comparison
+      // cannot detect the preceding account change.
       const cachedEmail =
         client.getQueryData<ApiSchemas["Profile"]>(profileKey)?.email;
       const fresh = await apiClient.GET("/api/v1/me/profile", {

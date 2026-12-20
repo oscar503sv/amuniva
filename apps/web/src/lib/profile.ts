@@ -10,11 +10,32 @@ export const profileQuery = queryOptions({
   gcTime: 0,
 });
 
-// The profile response has no user ID. Cache the identity of its authenticated session separately.
 export function sessionRequestSignal(signal: AbortSignal) {
-  return AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+  const timeoutMs = 10_000;
+  if (
+    typeof AbortSignal.any === "function" &&
+    typeof AbortSignal.timeout === "function"
+  ) {
+    return AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  }
+  if (signal.aborted) return signal;
+
+  const combined = new AbortController();
+  const cancel = () => {
+    clearTimeout(timer);
+    combined.abort(signal.reason);
+  };
+  const timer = setTimeout(() => {
+    signal.removeEventListener("abort", cancel);
+    combined.abort(
+      new DOMException("Session request timed out", "TimeoutError"),
+    );
+  }, timeoutMs);
+  signal.addEventListener("abort", cancel, { once: true });
+  return combined.signal;
 }
 
+// The profile response has no user ID. Cache the identity of its authenticated session separately.
 export const sessionIdentityQuery = queryOptions({
   queryKey: ["session", "settlement-identity"] as const,
   queryFn: async ({ signal }) =>
