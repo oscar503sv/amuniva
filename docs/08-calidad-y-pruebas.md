@@ -210,3 +210,23 @@ Los GET de gastos compartidos, su detalle, aportaciones, bandeja y actividad sig
 ## Apartados de metas (AMUNI-149)
 
 La integración con PostgreSQL prueba aportes concurrentes en metas distintas sobre una cuenta común, retiro contra la cuenta equivocada, archivo de meta y cuenta, rechazo de tarjeta y de cuenta ajena, replay canónico y conflicto al cambiar de cuenta con la misma clave. También comprueba que un gasto posterior se contabiliza y activa el aviso, que el apartado conserva el saldo y que un aporte anterior se puede anular estando archivada la meta. Las pruebas de interfaz cubren selección de cuenta, privacidad, estado sin cuentas, historial anterior y detalle de saldos.
+
+La lectura de saldos por pareja en EP-09 se prueba con deudas cruzadas, partes pendientes, rechazadas y anuladas, y tres integrantes para comprobar que el tercero no recibe el saldo del par. La ruta también se incluye en la matriz de privacidad del hogar.
+
+El ciclo de reembolsos verifica conciliación por titular en tres integrantes después de registrar partes, aceptar, disputar, cancelar y confirmar. Las barreras cubren pagos simultáneos que superarían el neto y dos confirmaciones del mismo pago.
+
+Los escenarios de salida voluntaria y remoción comprueban el 404 con la misma sesión, el bloqueo de partes pendientes y la confirmación de un pago desde la ruta personal. La carrera entre registrar desde el hogar y salir permite el registro solo si precede a la revocación.
+
+El escenario de perdón fuerza la carrera entre el pago y el perdón de una parte, comprueba la exclusión del neto, y confirma la reversión en la bandeja personal después de salir. El consumo del participante se mantiene hasta confirmar.
+
+El escenario de cierre administrativo comprueba ambos estados bloqueados, deniega el cierre a un miembro y a un tercero, conserva intacto el libro del participante durante el cierre y contabiliza un solo contraasiento tras su reincorporación y confirmación.
+
+FIN-016 cubre el bloqueo por aplicaciones, la conciliación de deltas positivos y negativos, el rechazo con una parte aceptada, la reversión coordinada y la carrera entre aceptación de un delta y pago. También comprueba el límite inferior del total y de cada parte.
+
+La matriz de EP-09 compara respuestas a recursos ajenos e inexistentes. Usa centinelas para cuentas, categorías, descripciones y otras referencias privadas. Verifica las rutas personales además de las rutas del hogar, y compara snapshots solo de los hogares, actores y registros derivados del escenario. La matriz de reembolsos recorre las acciones de confirmación, disputa y cancelación como deudor, acreedor y tercero en los cuatro estados persistidos.
+
+El fuzz de devoluciones contrasta el piso por participante con la conciliación e incluye partes pendientes, rechazadas, perdonadas y de exintegrantes en sus semillas. Las pruebas de auditoría comprueban los identificadores de cada transición y la defensa a nivel de base contra la reversión ordinaria de asientos de reembolso y perdón.
+
+Las pruebas del contrato de liquidación comprueban el motivo enumerado, la visibilidad del motivo para ambas partes, las acciones disponibles antes y después de aplicar un pago, y los nombres visibles en saldos, pagos y bandeja tras la salida. Los centinelas verifican que las mismas respuestas excluyan cuentas, notas y datos de terceros.
+
+El piso de los ajustes se verifica también sin consultar la vista de capacidad. La prueba suma las partes aceptadas con su signo y comprueba que las devoluciones reservadas mantengan el resultado no negativo por participante y gasto original. Las pruebas de cierre administrativo enfrentan la confirmación personal con la del hogar y comprueban que solo se contabilice una reversión.

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -28,6 +29,7 @@ const (
 // Keep this inventory in sync with the contract and the matrix in docs/08.
 var privacyRoutes = map[string]privacyScope{
 	"GET /shared-expense-activity":                             personal,
+	"GET /shared-expenses/balances":                            household,
 	"GET /shared-expenses/contributions":                       household,
 	"GET /shared-expenses":                                     household,
 	"GET /shared-expenses/{expenseId}":                         household,
@@ -35,6 +37,12 @@ var privacyRoutes = map[string]privacyScope{
 	"PUT /shared-expenses/default-split":                       household,
 	"GET ":                                                     both,
 	"PATCH ":                                                   household,
+	"GET /reimbursements":                                      household,
+	"POST /reimbursements":                                     household,
+	"POST /reimbursements/{reimbursementId}/commands":          household,
+	"DELETE /membership":                                       household,
+	"POST /shared-expenses/{expenseId}/gift":                   household,
+	"POST /shared-expenses/{expenseId}/adjustments":            household,
 	"POST /shared-expenses":                                    household,
 	"POST /shared-expenses/{expenseId}/commands":               household,
 	"GET /members":                                             household,
@@ -165,6 +173,7 @@ func privacySuffix(path string, ids map[string]string) string {
 	}
 	path = strings.ReplaceAll(path, "{accountId}", account)
 	path = strings.ReplaceAll(path, "{expenseId}", privacyMissingID)
+	path = strings.ReplaceAll(path, "{reimbursementId}", privacyMissingID)
 	for key, id := range ids {
 		path = strings.ReplaceAll(path, "{"+key+"}", id)
 	}
@@ -192,8 +201,12 @@ func privacyBody(route string) string {
 		return `{"role":"MEMBER"}`
 	case "PUT /shared-expenses/default-split":
 		return `{"splitMethod":"EQUAL","weights":[]}`
-	case "POST /shared-expenses":
+	case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments":
 		return `{}`
+	case "POST /reimbursements/{reimbursementId}/commands":
+		return `{"action":"DISPUTE","reason":"NOT_RECEIVED","counterpartyId":"` + privacyMissingID + `"}`
+	case "POST /shared-expenses/{expenseId}/gift":
+		return `{"participantId":"` + privacyMissingID + `"}`
 	case "POST /shared-expenses/{expenseId}/commands":
 		return `{"action":"VOID"}`
 	case "POST /invitations":
@@ -265,7 +278,8 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 		}
 	}
 
-	f := newBudgetFixture(t)
+	clock := time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC)
+	f := newBudgetFixtureWithClock(t, func() time.Time { return clock })
 	a := seedPrivacyData(t, f, f.register(), "Alpha", "712345")
 	b := seedPrivacyData(t, f, f.register(), "Bravo", "612345")
 	c := f.register()
@@ -321,6 +335,11 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 				suffix := privacySuffix(path, ids)
 				checkPrivacy404(t, f, send(actor, spaceID, suffix), send(actor, privacyMissingID, suffix))
 			}
+			if route == "DELETE /membership" {
+				denied(c, home.ID)
+				denied(b.user, a.user.space)
+				return
+			}
 			switch privacyRoutes[route] {
 			case personal:
 				denied(b.user, a.user.space)
@@ -347,13 +366,13 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					if route == "GET /members" && (!strings.Contains(w.Body.String(), "Member Alpha") || !strings.Contains(w.Body.String(), "Member Bravo")) {
 						t.Error("member listing did not expose the fixture display names")
 					}
-				case "GET /shared-expenses/default-split", "GET /shared-expenses", "GET /shared-expenses/contributions":
+				case "GET /shared-expenses/default-split", "GET /shared-expenses", "GET /shared-expenses/contributions", "GET /shared-expenses/balances", "GET /reimbursements":
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)
-				case "POST /shared-expenses":
+				case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments":
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
-				case "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}":
+				case "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands", "POST /shared-expenses/{expenseId}/gift":
 					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
 				default:
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 403, "FORBIDDEN")
@@ -363,10 +382,16 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 	}
 
 	assertPrivacyDBUnchanged(t, before, privacyDBSnapshot(t, f, actors, homes))
+	// These independent authorization phases share identities but are not
+	// intended to share a request-rate window.
+	clock = clock.Add(time.Minute)
 	testPrivacyChildIDs(t, f, a, b)
+	clock = clock.Add(time.Minute)
 	testPrivacyBodyReferences(t, f, a, b)
+	clock = clock.Add(time.Minute)
 	testPrivacyRemoval(t, f, routes, a, b, home.ID)
 	checkPrivacySpaces(t, f, b, append(slices.Clone(a.private), home.ID), []string{b.user.space})
+	clock = clock.Add(time.Minute)
 	testPrivacyAdminResponses(t, f, a.user, home.ID, a.ids["invitationId"], inviteEmail, private)
 }
 
@@ -440,6 +465,22 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 			UNION ALL SELECT 'shared_event', to_jsonb(r) FROM amuniva.shared_expense_events r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'shared_posting', to_jsonb(r) FROM amuniva.shared_expense_postings r
 				WHERE household_id = ANY($1::uuid[]) OR personal_space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_gift', to_jsonb(g) FROM amuniva.shared_expense_gifts g
+				JOIN amuniva.shared_expenses e ON e.id = g.expense_id WHERE e.space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_admin_closure', to_jsonb(c) FROM amuniva.shared_expense_admin_closures c
+				JOIN amuniva.shared_expenses e ON e.id = c.expense_id WHERE e.space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_admin_reversal', to_jsonb(r) FROM amuniva.shared_expense_admin_reversals r
+				JOIN amuniva.shared_expenses e ON e.id = r.expense_id WHERE e.space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'shared_adjustment', to_jsonb(a) FROM amuniva.shared_expense_adjustments a
+				JOIN amuniva.shared_expenses e ON e.id = a.expense_id WHERE e.space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'reimbursement', to_jsonb(r) FROM amuniva.household_reimbursements r
+				WHERE household_id = ANY($1::uuid[])
+			UNION ALL SELECT 'reimbursement_event', to_jsonb(e) FROM amuniva.household_reimbursement_events e
+				JOIN amuniva.household_reimbursements r ON r.id = e.reimbursement_id
+				WHERE r.household_id = ANY($1::uuid[])
+			UNION ALL SELECT 'reimbursement_application', to_jsonb(a) FROM amuniva.household_reimbursement_applications a
+				JOIN amuniva.household_reimbursements r ON r.id = a.reimbursement_id
+				WHERE r.household_id = ANY($1::uuid[])
 			UNION ALL SELECT 'shared_split_weight', to_jsonb(r) FROM amuniva.household_split_rule_weights r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'membership', to_jsonb(r) FROM amuniva.space_memberships r WHERE space_id = ANY($1::uuid[]) OR user_id = ANY($2::uuid[])
 			UNION ALL SELECT 'membership_event', to_jsonb(r) FROM amuniva.space_membership_events r WHERE space_id = ANY($1::uuid[]) OR actor_user_id = ANY($2::uuid[])
@@ -454,6 +495,7 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 				OR aggregate_public_id IN (SELECT id FROM amuniva.household_invitations WHERE household_space_id = ANY($1::uuid[]) OR invited_by_user_id = ANY($2::uuid[]))
 				OR aggregate_public_id IN (SELECT public_id FROM amuniva.financial_transactions WHERE space_id = ANY($1::uuid[]))
 				OR aggregate_public_id IN (SELECT public_id FROM amuniva.shared_expenses WHERE space_id = ANY($1::uuid[]))
+				OR aggregate_public_id IN (SELECT id FROM amuniva.household_reimbursements WHERE household_id = ANY($1::uuid[]))
 			UNION ALL SELECT 'ledger_account', to_jsonb(r) FROM amuniva.ledger_accounts r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'ledger_repair', to_jsonb(r) FROM amuniva.ledger_balance_repairs r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'allocation', to_jsonb(r) FROM amuniva.budget_allocations r WHERE space_id = ANY($1::uuid[])

@@ -270,3 +270,17 @@ La función `rebuild_ledger_balances(p_space_id, p_dry_run)` exige un espacio pe
 ## Apartados de metas (ADR-051)
 
 Los aportes y retiros vigentes se compensan por meta y cuenta. Ese neto nunca queda por debajo de cero. El saldo contable y el presupuesto se calculan sin esos registros. El disponible de una cuenta resulta de restar la suma de sus apartados al saldo, y puede quedar negativo si después se contabiliza un gasto. La lectura usa aritmética decimal exacta para representar también el caso extremo en que esa diferencia exceda el rango de BIGINT. El bloqueo de la cuenta serializa el control de fondos, las escrituras de apartados y el archivo con la contabilización. El bloqueo de la meta protege su progreso y evita archivarla mientras tenga apartados.
+
+### Saldos compartidos por pareja (ADR-052)
+
+La lectura suma las partes aceptadas de gastos confirmados a favor de quien financió el gasto y a cargo de la contraparte. Compensa ambas direcciones en aritmética exacta y PostgreSQL comprueba el rango de `BIGINT` al convertir el neto. El cálculo usa exclusivamente snapshots compartidos y la membresía del solicitante.
+
+Los pagos EP-09 registran asientos de transferencia y conservan las aplicaciones a las partes como evidencia de la reserva. La compensación cruzada cancela Por cobrar y Por pagar por igual dentro de cada libro. La diferencia de exigibilidad de las partes y los pagos emitidos en tránsito son las partidas de conciliación del ADR-053.
+
+La salida y el archivo del hogar carecen de efecto contable. Las obligaciones propias se siguen conciliando con los mismos hechos compartidos, incluso después de revocar el acceso al hogar.
+
+El perdón debita el gasto propio del titular del adelanto y acredita su Por cobrar. La confirmación personal revierte el asiento de gasto y Por pagar del participante. La diferencia de exigibilidad del ADR-053 conserva el importe pendiente de reversión hasta esa confirmación.
+
+El cierre administrativo conserva el efecto contable que ya existe. Para una anulación interrumpida, la conciliación mantiene el saldo de las partidas personales aún sin reversión en la diferencia de exigibilidad.
+
+Los ajustes de gastos liquidados conservan los asientos originales. El signo del delta determina la dirección de la obligación. El cobro adicional aumenta gasto y Por cobrar para el pagador según el reparto. La devolución reduce gasto y genera Por pagar por los importes que el pagador debe distribuir. Los participantes registran su efecto al aceptar. El asiento se concilia dentro del espacio de su titular y el presupuesto incluye el crédito al gasto como consumo negativo.

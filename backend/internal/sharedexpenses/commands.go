@@ -26,13 +26,16 @@ import (
 type Action string
 
 const (
-	Register     Action = "REGISTER"
-	ConfirmPayer Action = "CONFIRM_PAYER"
-	RejectPayer  Action = "REJECT_PAYER"
-	Accept       Action = "ACCEPT"
-	Reject       Action = "REJECT"
-	Void         Action = "VOID"
-	ConfirmVoid  Action = "CONFIRM_VOID"
+	Register         Action = "REGISTER"
+	Adjust           Action = "ADJUST"
+	ConfirmPayer     Action = "CONFIRM_PAYER"
+	RejectPayer      Action = "REJECT_PAYER"
+	Accept           Action = "ACCEPT"
+	Reject           Action = "REJECT"
+	Void             Action = "VOID"
+	ConfirmVoid      Action = "CONFIRM_VOID"
+	AdminClose       Action = "ADMIN_CLOSE"
+	ConfirmAdminVoid Action = "CONFIRM_ADMIN_VOID"
 
 	resource = "SHARED_EXPENSE"
 )
@@ -41,6 +44,8 @@ var (
 	ErrUnavailable            = errors.New("shared expense unavailable")
 	ErrCommand                = errors.New("invalid shared expense command")
 	ErrTransient              = errors.New("transient shared expense conflict")
+	ErrDisputeReason          = errors.New("invalid reimbursement dispute reason")
+	ErrOpenPaymentLimit       = errors.New("too many open reimbursements")
 	ErrState                  = errors.New("shared expense action unavailable in current state")
 	ErrAccount                = errors.New("funding account unavailable")
 	ErrAmount                 = errors.New("invalid shared expense amount")
@@ -53,9 +58,11 @@ var (
 type MemberParameter struct {
 	UserID pgtype.UUID
 	Value  int64
+	Gift   bool `json:",omitempty"`
 }
 
 type Command struct {
+	Negative    bool `json:",omitempty"`
 	Action      Action
 	ExpenseID   pgtype.UUID
 	AccountID   pgtype.UUID
@@ -101,6 +108,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	if !idempotency.ValidKey(key) {
 		return pgtype.UUID{}, ErrCommand
 	}
+	if command.Action == AdminClose && scope.Role() != spaces.RoleAdmin {
+		return pgtype.UUID{}, spaces.ErrHouseholdForbidden
+	}
 	date, err := command.normalize()
 	if err != nil {
 		return pgtype.UUID{}, err
@@ -109,6 +119,12 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	if (command.Action == ConfirmPayer || (command.Action == Register && command.PayerID == scope.ActorUserID())) &&
 		!command.AccountID.Valid {
 		return pgtype.UUID{}, ErrAccount
+	}
+
+	for _, member := range command.Members {
+		if member.Gift && (command.Action != Register || command.PayerID != scope.ActorUserID() || member.UserID == command.PayerID) {
+			return pgtype.UUID{}, ErrCommand
+		}
 	}
 
 	fingerprint, err := json.Marshal(struct {
@@ -127,15 +143,57 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	q := repository.New(tx)
+	switch command.Action {
+	case Adjust:
+		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, false, ErrUnavailable); err != nil {
+			return pgtype.UUID{}, err
+		}
+	case ConfirmPayer, RejectPayer, Void:
+		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, command.Action == Void, ErrState); err != nil {
+			return pgtype.UUID{}, err
+		}
+	case Accept, Reject, ConfirmVoid:
+		allowed, err := q.HasSharedExpenseAllocation(ctx, repository.HasSharedExpenseAllocationParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
+		})
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if !allowed {
+			return pgtype.UUID{}, ErrUnavailable
+		}
+	case ConfirmAdminVoid:
+		allowed, err := q.HasPersonalAdminVoid(ctx, repository.HasPersonalAdminVoidParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
+		})
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if !allowed {
+			return pgtype.UUID{}, ErrUnavailable
+		}
+	}
 	if err := lockMembership(ctx, q, scope); err != nil {
 		return pgtype.UUID{}, err
 	}
 
+	if command.Action == AdminClose {
+		member, err := q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMemberParams{
+			SpaceID: scope.SpaceID(), UserID: scope.ActorUserID(),
+		})
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if spaces.Role(member.Role) != spaces.RoleAdmin {
+			return pgtype.UUID{}, spaces.ErrHouseholdForbidden
+		}
+	}
+
 	status := int16(200)
 	operation := "shared_expense.command"
-	if command.Action == Register {
+	if command.Action == Register || command.Action == Adjust {
 		status = 201
-		operation = "shared_expense.REGISTER"
+		operation = "shared_expense." + string(command.Action)
 	}
 	reservation, replay, err := idempotency.Reserve(ctx, tx, scope.ActorUserID(), operation, resource, key, hash[:], status)
 	if err != nil {
@@ -149,21 +207,55 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), Action: string(command.Action),
 		ExpenseID: command.ExpenseID, AccountID: command.AccountID, CategoryID: command.CategoryID,
 	}
-	if command.Action == Register {
+	if command.Action == Register || command.Action == Adjust {
 		if err := s.validateExpenseDate(ctx, tx, scope.ActorUserID(), date); err != nil {
 			return pgtype.UUID{}, err
+		}
+		if command.Action == Adjust && len(command.Members) == 0 {
+			if err := command.loadAdjustmentSplit(ctx, q, scope); err != nil {
+				return pgtype.UUID{}, err
+			}
 		}
 		if err := command.allocate(ctx, q, date, &params); err != nil {
 			return pgtype.UUID{}, err
 		}
 	}
-	id, err := q.CommandSharedExpense(ctx, params)
+	var id pgtype.UUID
+	switch command.Action {
+	case AdminClose, ConfirmAdminVoid:
+		id, err = q.CommandSharedExpenseAdminClosure(ctx, repository.CommandSharedExpenseAdminClosureParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
+			Confirm: command.Action == ConfirmAdminVoid,
+		})
+	case Adjust:
+		id, err = q.RegisterSharedExpenseAdjustment(ctx, repository.RegisterSharedExpenseAdjustmentParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), OriginalID: command.ExpenseID,
+			Negative: command.Negative, AccountID: command.AccountID, CategoryID: command.CategoryID,
+			Description: command.Description, ExpenseDate: params.ExpenseDate, TotalMinor: command.TotalMinor, SplitMethod: string(command.Method),
+			MemberIds: params.MemberIds, SplitParameters: params.SplitParameters, Allocations: params.Allocations,
+		})
+	default:
+		id, err = q.CommandSharedExpense(ctx, params)
+	}
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
 
-	if err := recordChange(ctx, tx, command.Action, scope, id); err != nil {
-		return pgtype.UUID{}, err
+	for _, member := range command.Members {
+		if member.Gift {
+			if _, err := q.CommandSharedExpenseGift(ctx, repository.CommandSharedExpenseGiftParams{
+				HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: id,
+				ParticipantID: member.UserID, CategoryID: command.CategoryID,
+			}); err != nil {
+				return pgtype.UUID{}, err
+			}
+		}
+	}
+
+	if command.Action != AdminClose && command.Action != ConfirmAdminVoid {
+		if err := recordChange(ctx, tx, command.Action, scope, id); err != nil {
+			return pgtype.UUID{}, err
+		}
 	}
 	if err := idempotency.Complete(ctx, tx, scope.ActorUserID(), resource, reservation, id, status); err != nil {
 		return pgtype.UUID{}, err
@@ -174,15 +266,12 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	return id, nil
 }
 
+// Household routes first authorize active membership in RequireSpace.
 func lockMembership(ctx context.Context, q *repository.Queries, scope spaces.AuthorizedSpace) error {
-	id, err := q.LockHousehold(ctx, scope.SpaceID())
-	if err != nil {
+	if err := lockHousehold(ctx, q, scope.SpaceID()); err != nil {
 		return err
 	}
-	if !id.Valid {
-		return ErrUnavailable
-	}
-	_, err = q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMemberParams{
+	_, err := q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMemberParams{
 		SpaceID: scope.SpaceID(), UserID: scope.ActorUserID(),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -191,11 +280,20 @@ func lockMembership(ctx context.Context, q *repository.Queries, scope spaces.Aut
 	return err
 }
 
+func lockHousehold(ctx context.Context, q *repository.Queries, household pgtype.UUID) error {
+	id, err := q.LockHousehold(ctx, household)
+	if err == nil && !id.Valid {
+		return ErrUnavailable
+	}
+	return err
+}
+
 func (c *Command) normalize() (time.Time, error) {
 	switch c.Action {
-	case Register:
-		if c.ExpenseID.Valid || !c.PayerID.Valid || len(c.Members) < 1 ||
-			len(c.Members) > spaces.MaxActiveHouseholdMembers || !utf8.ValidString(c.Description) {
+	case Register, Adjust:
+		if (c.Action == Register && (c.ExpenseID.Valid || c.Negative || len(c.Members) == 0)) ||
+			(c.Action == Adjust && (!c.ExpenseID.Valid || !c.AccountID.Valid || (len(c.Members) == 0 && c.Method != ""))) ||
+			!c.PayerID.Valid || len(c.Members) > spaces.MaxActiveHouseholdMembers || !utf8.ValidString(c.Description) {
 			return time.Time{}, ErrCommand
 		}
 		c.Description = strings.TrimSpace(c.Description)
@@ -216,7 +314,7 @@ func (c *Command) normalize() (time.Time, error) {
 			}
 		}
 		return day, nil
-	case ConfirmPayer, RejectPayer, Accept, Reject, Void, ConfirmVoid:
+	case ConfirmPayer, RejectPayer, Accept, Reject, Void, ConfirmVoid, AdminClose, ConfirmAdminVoid:
 		if c.ExpenseID.Valid {
 			return time.Time{}, nil
 		}
@@ -253,6 +351,14 @@ func (c Command) allocate(ctx context.Context, q *repository.Queries, date time.
 		return ErrCommand
 	}
 
+	if payerIndex < 0 || allocations[payerIndex] == 0 {
+		for _, member := range c.Members {
+			if member.Gift {
+				p.CategoryID = pgtype.UUID{}
+				break
+			}
+		}
+	}
 	p.PayerID = c.PayerID
 	p.Description = pgtype.Text{String: c.Description, Valid: true}
 	p.ExpenseDate = pgtype.Date{Time: date, Valid: true}
@@ -288,6 +394,8 @@ func mapDatabaseError(err error) error {
 		return spaces.ErrHouseholdForbidden
 	case "AM132", "23514":
 		return ErrCommand
+	case "AM161":
+		return ErrOpenPaymentLimit
 	case "AM131", "AM133":
 		return ErrState
 	default:
@@ -319,11 +427,13 @@ func recordChange(ctx context.Context, tx pgx.Tx, action Action, scope spaces.Au
 		Reject: audit.ActionSharedExpenseAllocationRejected, Void: audit.ActionSharedExpenseVoidRequested,
 		ConfirmVoid: audit.ActionSharedExpenseAllocationVoidConfirmed,
 	}
-	if err := audit.Record(ctx, tx, audit.Event{
-		Action: actions[action], ResourceType: audit.ResourceSharedExpense, ResourceID: id,
-		ActorUserID: scope.ActorUserID(), SpaceID: scope.SpaceID(),
-	}); err != nil {
-		return err
+	if action != Adjust {
+		if err := audit.Record(ctx, tx, audit.Event{
+			Action: actions[action], ResourceType: audit.ResourceSharedExpense, ResourceID: id,
+			ActorUserID: scope.ActorUserID(), SpaceID: scope.SpaceID(),
+		}); err != nil {
+			return err
+		}
 	}
 	payload, err := json.Marshal(struct {
 		ExpenseID   string `json:"expense_id"`

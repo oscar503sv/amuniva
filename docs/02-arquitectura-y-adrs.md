@@ -395,7 +395,7 @@ Un gasto compartido conserva su descripción, fecha, pagador, regla y asignacion
 
 La solicitud revierte el asiento del pagador, si existe, con el mecanismo auditado de reversión. Las partes pendientes o rechazadas se cierran. Cada parte aceptada queda en `VOID_PENDING` y solo su titular puede confirmar la anulación y revertir su asiento personal, si existe. El gasto permanece en `VOIDING` mientras queden confirmaciones y pasa a `VOIDED` al completar la última. Las restricciones contables de la reversión siguen vigentes. Una operación que falle conserva el estado previo para permitir un nuevo intento. La reversión personal ordinaria rechaza asientos de este flujo (ADR-032).
 
-EP-09 incorporará el bloqueo cuando exista un reembolso o una liquidación vinculada. La comprobación y la futura creación de liquidaciones deben serializarse con el mismo bloqueo de hogar y gasto. Se conserva la liquidación original y se propone un ajuste vinculado que especifica diferencias por integrante. Cada afectado confirma su diferencia y cualquier asiento de ajuste se contabiliza únicamente en el espacio de su titular. Un rechazo conserva los hechos y saldos anteriores y obliga a emitir una propuesta nueva. Los ajustes de reembolso mueven cuentas financieras contra Por cobrar o Por pagar y siguen FIN-012.
+EP-09 bloquea la anulación cuando existe una aplicación vigente de reembolso. La comprobación y el registro de pagos se serializan bajo el bloqueo del hogar. Para un gasto con un pago confirmado se conserva la liquidación original y se registra un ajuste vinculado. Cada titular contabiliza su diferencia según la enmienda de ajustes de este ADR.
 
 FIN-016 debe comprobar la anulación sin liquidación, la reversión coordinada de partes aceptadas y la conservación del original. EP-09 debe cubrir bloqueo tras liquidación parcial y total, carrera liquidación contra anulación, ajuste aceptado por todos, rechazo y reintento, y conservación de los asientos y del historial de pagos originales.
 
@@ -408,8 +408,8 @@ FIN-016 debe comprobar la anulación sin liquidación, la reversión coordinada 
 - Cada participante conserva su decisión individual y, si acepta, debita Gasto y acredita Por pagar (hogar) en su espacio. Una parte redondeada a cero queda respondida al confirmar el pagador y carece de asiento. Cada gasto personal contabilizado usa una categoría de gasto activa del titular.
 - El método y los parámetros forman parte de la instantánea del gasto. `EQUAL` divide entre los participantes seleccionados, `PERCENT` exige puntos básicos no negativos que sumen 10 000 y `AMOUNTS` exige importes positivos que sumen el total. Se calcula el piso en unidades menores y se entrega un centavo a cada integrante en orden de prioridad hasta agotar el sobrante. En `PERCENT`, los pesos de 0 % quedan fuera del sobrante. El pagador tiene prioridad si es elegible, seguido por `joined_at` y UUID del integrante. Se conservan las asignaciones históricas. Los importes JSON son strings.
 - Un ADMIN puede editar la regla de prellenado. Por defecto es `EQUAL`; `PERCENT` guarda pesos por integrante. La creación valida de nuevo la selección y los pesos efectivos. Un cambio de regla carece de efecto retroactivo. EP-08 usa exclusivamente `REIMBURSE`. La política `NO_REIMBURSEMENT` corresponde a EP-09.
-- Pagado, asignado y neto (`pagado - asignado`) son magnitudes distintas. La API de hogar usa una proyección explícita de hechos compartidos y nombres visibles. Cuenta de origen, categoría, identificadores contables y saldos quedan en el espacio personal. La bandeja personal filtra confirmaciones y aceptaciones por actor y membresía activa.
-- Los comandos serializan hogar, gasto, asignación y cuentas personales. El libro mayor bloquea los saldos en orden ascendente de cuenta. El retiro revoca acceso de inmediato y bloquea las partes y confirmaciones pendientes del integrante mientras permanezca inactivo. El titular de una operación de corrección conserva las mismas exigencias de membresía. EP-09 debe definir, antes de cerrarse, un cierre administrativo auditado por ADMIN para gastos `PENDING_PAYER` o `VOIDING` bloqueados por un retiro. El diseño debe preservar la autorización del titular para cualquier reversión en su libro personal.
+- Pagado, asignado y neto (`pagado - asignado`) son magnitudes distintas. La API de hogar usa una proyección explícita de hechos compartidos y nombres visibles. Cuenta de origen, categoría, identificadores contables y saldos privados quedan en el espacio personal. Todo integrante activo puede ver el total, las asignaciones y los deltas de ajustes de los gastos del hogar, incluidos los registrados antes de su ingreso y aquellos en los que no participa. Tras salir, conserva únicamente sus tareas personales habilitadas y sus liquidaciones con las contrapartes. Las tareas personales tras la salida omiten el total del gasto y el delta global. Las rutas del hogar devuelven 404 a los retirados y a los extraños.
+- Los comandos serializan hogar, gasto, asignación y cuentas personales. El libro mayor bloquea los saldos en orden ascendente de cuenta. El retiro revoca acceso de inmediato y bloquea las partes y confirmaciones pendientes del integrante mientras permanezca inactivo. El titular de una operación de corrección conserva las mismas exigencias de membresía. ADR-056 define el cierre administrativo auditado para gastos `PENDING_PAYER` o `VOIDING` bloqueados por un retiro. El diseño debe preservar la autorización del titular para cualquier reversión en su libro personal.
 - La idempotencia vincula clave, actor, hogar, operación, recurso y entrada canónica. Los eventos internos y auditoría conservan identificadores y tipo de operación. Se confirman junto con el comando y los asientos que corresponda.
 
 **Enmienda del 2026-12-20, decisión del usuario.** El pagador financia desde una cuenta o tarjeta propia activa. El registro propio y la confirmación exigen `accountId`. La migración 00048 conserva los gastos históricos con financiación externa.
@@ -543,3 +543,71 @@ Anular un retiro vuelve a apartar dinero. Si su cuenta está archivada, se devue
 Las migraciones 00047 y 00048 deben integrarse antes de 00049. Goose se ejecuta sin `-allow-missing`.
 
 El trigger valida los vínculos al insertar. La inmutabilidad posterior de `financial_account_id` se mantiene mediante los grants por columna, que excluyen su actualización por `app_runtime`. Aportar desde una cuenta archivada devuelve 409 `ACCOUNT_ARCHIVED`. Anular un aporte de una cuenta archivada devuelve 422 `INSUFFICIENT_EARMARK` porque su neto debe ser cero. Las cuentas por cobrar se incluyen en el total de activos del resumen. Los totales de apartado y disponible incluyen solo los tipos de cuenta que admiten apartados.
+
+## ADR-052 — Saldos del hogar por pareja (EP-09)
+
+**Estado:** Propuesto.
+
+El hogar conserva los hechos compartidos. El saldo por pareja se calcula a partir de las partes aceptadas de gastos confirmados y se presenta desde la perspectiva del solicitante. Por ejemplo, una parte aceptada de 50 centavos a favor de Ana y otra de 20 en sentido contrario dejan 30 por cobrar para Ana y 30 por pagar para la contraparte. Se omiten los pares con neto cero. La consulta exige una membresía activa y solo devuelve pares del solicitante.
+
+Las aportaciones del hogar conservan su significado en EP-08: resumen del importe financiado y del reparto registrado. Los pagos confirmados y los ajustes aceptados se incorporan al saldo por pareja. Las aplicaciones no canceladas reservan la capacidad de pago conforme a ADR-053.
+
+## ADR-053 — Contabilización y conciliación de reembolsos (EP-09)
+
+**Estado** Propuesto.
+
+Cada pago enlaza al deudor y al acreedor mediante los registros compartidos. El hogar se bloquea antes de contabilizar. Las aplicaciones reservan en orden de ID interno las partes aceptadas de gastos confirmados de ese par. Cada aplicación consume un importe específico de una parte. Las reservas de pagos pendientes y disputados reducen la capacidad para registrar otro pago. Solo el efectivo confirmado modifica el neto visible. Un gasto con aplicaciones vigentes conserva la obligación que respalda esas aplicaciones. La anulación y los cambios de estado que retirarían esa obligación quedan bloqueados.
+
+Cada titular usa una cuenta activa de banco, efectivo u otro activo en su propio espacio. La tarjeta queda excluida porque un pago de reembolso registra salida y recepción de fondos. La compensación de créditos cruzados debita Por pagar y acredita Por cobrar por la misma cuantía en ambos libros, cada uno cuando actúa su titular. El registro debita Por pagar contra el activo pagador. La confirmación debita el activo del receptor contra Por cobrar. Una cancelación invierte el asiento original del deudor y libera sus aplicaciones. Se conservan eventos con estado, actor y referencia al asiento. La reversión conserva la fecha efectiva de su asiento original. Un pago disputado solo admite cancelación. Una corrección usa la cancelación y un pago nuevo. La pareja admite hasta diez pagos abiertos, incluidos los disputados.
+
+| Estado actual | Deudor | Acreedor |
+|---|---|---|
+| Sin pago | Registrar | |
+| PENDING_CONFIRMATION | Cancelar | Confirmar o disputar |
+| DISPUTED | Cancelar | |
+| CONFIRMED | | |
+| CANCELLED | | |
+
+Para cada titular y hogar, la prueba concilia el neto compartido con estas fuentes:
+
+- El libro aporta Por cobrar menos Por pagar, calculado como débitos menos créditos en las dos cuentas de sistema del hogar del titular.
+- La diferencia de exigibilidad es el efecto neto de los asientos propios vigentes de gastos compartidos menos la obligación exigible del titular según las partes `ACCEPTED` de gastos `CONFIRMED`. Incluye el Por cobrar provisionado de partes pendientes o rechazadas y lo que permanezca contabilizado durante `DISPUTED` o `VOIDING`. Una parte `VOID_PENDING` puede dejar una corrección negativa mientras su titular aún conserva el Por pagar. Una vez contabilizada la reversión, el asiento original deja de contribuir. Los regalos y ajustes se concilian con el signo de sus asientos propios vigentes.
+- El efecto en tránsito es la suma de pagos salientes `PENDING_CONFIRMATION` y `DISPUTED` del titular. El asiento del deudor ya reduce Por pagar. Un pago cancelado queda fuera por su contraasiento. La compensación cruzada aporta cero al neto de cada libro.
+
+Al restar al neto del libro la diferencia de exigibilidad y el efecto en tránsito, queda la suma de netos por pareja. La fecha efectiva se valida según la zona IANA del actor al reservar una clave nueva. La lectura de pagos permite ver los pendientes y disputados sin acceder a cuentas, partidas ni categorías de terceros.
+
+## ADR-054 — Salida y liquidación personal tras la salida (EP-09)
+
+**Estado** Propuesto.
+
+La salida registra un evento `LEFT` y revoca la membresía en la misma transacción que bloquea el hogar. Un administrador debe designar a otro si quedan integrantes. Si sale el único integrante, el hogar se archiva y se revocan las invitaciones pendientes. El archivo conserva la fila del hogar, sus membresías históricas y sus hechos compartidos.
+
+El acceso desde una sesión ya abierta depende de la membresía activa y se pierde al confirmarse la salida. La remoción por administrador conserva el mismo acceso personal a los saldos y al historial de pagos propios. Las partes pendientes quedan bloqueadas hasta una eventual reincorporación. La liquidación personal verifica el vínculo histórico, la contraparte y el rol respecto del pago. Expone el identificador del hogar como referencia de liquidación y excluye nombres del hogar, gastos, categorías y cuentas.
+
+## ADR-055 — Perdón de partes de un gasto compartido (EP-09)
+
+**Estado** Propuesto.
+
+El pagador puede marcar una parte como `NO_REIMBURSEMENT` al financiar el gasto o después. Se rechaza si una aplicación de reembolso vigente ya consume parte de esa obligación. Se serializa con los pagos bajo el mismo bloqueo de hogar. El snapshot de reparto se conserva y la parte queda cerrada para el cálculo del saldo y para la aceptación. La política `NO_REIMBURSEMENT` y el estado `CLOSED` son hechos compartidos visibles en el hogar.
+
+Para un importe positivo, el titular del adelanto debita Gasto y acredita Por cobrar en su propio espacio, con categoría de gasto. El asiento se atribuye a la fecha del gasto. Una parte pendiente queda cerrada sin asiento del participante. Si se había aceptado, el participante recibe en su bandeja personal una confirmación pendiente, incluso tras salir del hogar. Su presupuesto y libro conservan el cargo hasta que esa persona confirme o autorice la reversión por el flujo de anulación. Si nunca confirma, la deuda sigue cerrada y el asiento personal sigue vigente. Así se preserva su consentimiento.
+
+La conciliación agrega la reclasificación vigente al efecto de asientos propios del gastador y excluye las partes perdonadas de la obligación exigible. Para quien recibió el perdón, la diferencia de exigibilidad conserva el Por pagar mientras su reversión esté pendiente. El Down se detiene si existen hechos de perdón.
+
+## ADR-056 — Cierre administrativo de gastos bloqueados (EP-09)
+
+**Estado** Propuesto.
+
+Un administrador puede cerrar un gasto `PENDING_PAYER` si su pagador salió. El snapshot pasa a `REJECTED` y las partes pendientes quedan cerradas. Puede cerrar un gasto `VOIDING` si salió un titular pendiente de confirmar. El snapshot pasa a `VOIDED` y el sistema guarda una tarea por cada titular cuya reversión aún no se contabilizó. El hecho de cierre registra el administrador, el gasto, la fecha y el estado anterior.
+
+El cierre no contabiliza en ningún espacio personal. Cada titular puede confirmar desde su bandeja personal, incluso después de salir. Solo ese titular autoriza el contraasiento de su espacio. Una reversión confirmada en el flujo de perdón también satisface la tarea pendiente del mismo asiento.
+
+### ADR-017 · Ajustes de gastos liquidados
+
+**Estado de la implementación EP-09** Propuesto.
+
+Un pago confirmado y aplicado protege el gasto original. El pagador puede registrar un nuevo snapshot vinculado con un delta positivo por un cobro adicional o negativo por una devolución. Usa una cuenta propia activa y autoriza su asiento al registrar. Se conserva el reparto original si no se envía otro. Un reparto original por importes fijos se reutiliza como proporción, con redondeo determinista.
+
+Cada participante acepta su delta y contabiliza su propio asiento en la misma operación. El saldo exigible cambia por esa parte desde la aceptación. El rechazo disputa el ajuste sin retirar los deltas ya aceptados. También se puede rechazar la parte pendiente de un gasto original con pagos aplicados. Sus partes aceptadas siguen exigibles mientras exista una aplicación vigente. Un pago cancelado no mantiene exigible el gasto disputado. La corrección del gasto liquidado usa un ajuste, porque una aplicación vigente impide la anulación. Si el pagador lo anula, cada parte aceptada conserva su efecto exigible hasta la confirmación de su reversión. Las aplicaciones de reembolso se reservan sobre partes disponibles para liquidar. Un delta en reversión conserva su efecto en el neto, pero su parte no admite una nueva aplicación mientras se revierte.
+
+Un cobro adicional usa el asiento ordinario de EP-08. Una devolución debita la cuenta que recibió la devolución, acredita el gasto propio y acredita Por pagar por las partes de los participantes. Cada participante que acepta debita Por cobrar y acredita su gasto. La conciliación resta con signo los movimientos propios todavía no exigibles. La validación bajo el bloqueo del hogar impide un total o una parte negativos al registrar y al aceptar una devolución, y al rechazar o anular un incremento. El tope parte del reparto aceptado o propio del pagador, excluye los perdones y reserva las devoluciones pendientes. Un incremento con partes pendientes o rechazadas queda fuera de la capacidad de devolución hasta que todas sus partes se acepten. Esto permite anular un incremento rechazado. En una devolución con el reparto por defecto, las partes aceptadas y activas se ponderan por su capacidad restante después de descontar devoluciones aceptadas y reservas. Se redondea hacia abajo y se entrega el sobrante primero al pagador si conserva capacidad y luego por orden de membresía. El reparto por defecto también omite a quienes salieron. Incluirlos explícitamente devuelve 400.

@@ -13,6 +13,8 @@ type (
 	ListHouseholdMembers                     = dbgen.ListHouseholdMembersParams
 	RenameHouseholdSpace                     = dbgen.RenameHouseholdSpaceParams
 	GetActiveHouseholdMember                 = dbgen.GetActiveHouseholdMemberParams
+	LeaveHouseholdMembershipParams           = dbgen.LeaveHouseholdMembershipParams
+	ArchiveEmptyHouseholdParams              = dbgen.ArchiveEmptyHouseholdParams
 	RemoveHouseholdMember                    = dbgen.RemoveHouseholdMemberParams
 	UpdateHouseholdMemberRole                = dbgen.UpdateHouseholdMemberRoleParams
 	InsertHouseholdInvitation                = dbgen.InsertHouseholdInvitationParams

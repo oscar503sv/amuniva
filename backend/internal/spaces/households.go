@@ -341,3 +341,57 @@ func mapHouseholdError(err error) error {
 	}
 	return err
 }
+
+func (s *Households) Leave(ctx context.Context, space AuthorizedSpace) error {
+	if space.Kind() != KindHousehold {
+		return ErrSpaceNotFound
+	}
+	return householdTx(ctx, s.db, func(tx pgx.Tx) error {
+		q := repository.New(tx)
+		householdID, actorID := space.SpaceID(), space.ActorUserID()
+		if err := lockHousehold(ctx, q, householdID); err != nil {
+			return err
+		}
+		member, err := q.GetActiveHouseholdMember(ctx, repository.GetActiveHouseholdMember{SpaceID: householdID, UserID: actorID})
+		if err != nil {
+			return householdNotFound(err)
+		}
+		count, err := q.CountActiveHouseholdMembers(ctx, householdID)
+		if err != nil {
+			return err
+		}
+		if count.Total > 1 && count.Admins == 1 && Role(member.Role) == RoleAdmin {
+			return ErrLastAdmin
+		}
+		if err := q.LeaveHouseholdMembership(ctx, repository.LeaveHouseholdMembershipParams{
+			HouseholdID: householdID, ActorID: actorID,
+		}); err != nil {
+			return err
+		}
+		if err := q.InsertHouseholdMembershipEvent(ctx, repository.InsertHouseholdMembershipEvent{
+			MembershipID: member.ID, SpaceID: householdID, UserID: actorID, ActorUserID: actorID, EventType: "LEFT",
+		}); err != nil {
+			return err
+		}
+		if count.Total == 1 {
+			return q.ArchiveEmptyHousehold(ctx, repository.ArchiveEmptyHouseholdParams{
+				HouseholdID: householdID, ActorID: actorID,
+			})
+		}
+		revoked, err := q.RevokePendingHouseholdInvitationsForUserEmail(ctx, repository.RevokePendingHouseholdInvitationsForUserEmailParams{
+			HouseholdSpaceID: householdID, ID: actorID,
+		})
+		if err != nil {
+			return err
+		}
+		for _, invitationID := range revoked {
+			if err := audit.Record(ctx, tx, audit.Event{
+				ActorUserID: actorID, SpaceID: householdID, ResourceID: invitationID,
+				ResourceType: audit.ResourceHouseholdInvitation, Action: audit.ActionHouseholdInvitationRevoked,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

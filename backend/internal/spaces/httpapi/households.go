@@ -59,6 +59,19 @@ func RegisterHouseholds(mux httpx.Router, service *spaces.Households, authorizer
 	mux.Handle("GET "+root+"/members", wrap(h.members, false, true))
 	mux.Handle("PATCH "+root+"/members/{memberId}", wrap(h.changeRole, true, true))
 	mux.Handle("DELETE "+root+"/members/{memberId}", wrap(h.remove, true, true))
+	leave := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		space, _ := AuthorizedSpaceFromContext(r.Context())
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := service.Leave(ctx, space); err != nil {
+			h.writeError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.Handle("DELETE "+root+"/membership", identityhttp.RequireSession(sessions, logger,
+		RequireSpace(authorizer, logger)(httpx.RequireSameOrigin(origin, guard(leave)))))
+
 }
 
 type householdNameBody struct {
@@ -174,7 +187,7 @@ func (h householdHandlers) writeError(w http.ResponseWriter, r *http.Request, er
 	case errors.As(err, &throttled):
 		httpx.WriteRateLimit(w, throttled.RetryAfter)
 	case errors.Is(err, spaces.ErrLastAdmin):
-		httpx.WriteError(w, http.StatusConflict, "LAST_ADMIN", "El hogar necesita al menos un administrador.", nil)
+		httpx.WriteError(w, http.StatusConflict, "LAST_ADMIN", "Nombra a otro administrador antes de salir o retirar al último administrador.", nil)
 	case errors.Is(err, spaces.ErrSelfRemoval):
 		httpx.WriteError(w, http.StatusConflict, "HOUSEHOLD_SELF_REMOVAL", "No puedes retirarte del hogar desde esta operación.", nil)
 	case errors.Is(err, idempotency.ErrConflict):

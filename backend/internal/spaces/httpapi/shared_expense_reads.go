@@ -54,6 +54,14 @@ func RegisterSharedExpenseReads(mux httpx.Router, service *sharedexpenses.Servic
 		}
 		return err
 	}))
+	mux.Handle("GET "+path+"/balances", wrap(func(w http.ResponseWriter, r *http.Request) error {
+		scope, _ := AuthorizedSpaceFromContext(r.Context())
+		balances, err := service.PairBalances(r.Context(), scope)
+		if err == nil {
+			writeJSONStatus(w, http.StatusOK, balances)
+		}
+		return err
+	}))
 	mux.Handle("GET "+path+"/{expenseId}", wrap(func(w http.ResponseWriter, r *http.Request) error {
 		scope, _ := AuthorizedSpaceFromContext(r.Context())
 		var id pgtype.UUID
@@ -73,14 +81,15 @@ func RegisterSharedExpenseInbox(mux httpx.Router, service *sharedexpenses.Servic
 ) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		principal, _ := identityhttp.PrincipalFromContext(r.Context())
-		before, err := sharedExpenseCursor(r)
-		if err != nil {
+		values, err := url.ParseQuery(r.URL.RawQuery)
+		cursors, supplied := values["before"]
+		if err != nil || (supplied && (len(cursors) != 1 || cursors[0] == "")) {
 			writeSharedExpenseError(w, r, logger, sharedexpenses.ErrCursor)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		page, err := service.Inbox(ctx, principal, before)
+		page, err := service.Inbox(ctx, principal, values.Get("before"))
 		if err != nil {
 			writeSharedExpenseError(w, r, logger, err)
 			return

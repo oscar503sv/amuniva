@@ -1,4 +1,6 @@
-import { Button, Card, EmptyState } from "@amuniva/ui";
+import { apiClient, unwrap } from "@amuniva/api-client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
@@ -9,6 +11,7 @@ import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
 import { formatCivilDate } from "../obligations/dates";
 import { ExpenseActionDialog } from "./action-dialog";
+import { invalidateSharedExpenses, sharedExpenseError } from "./commands";
 import { actionLabel, dangerActions } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import "./shared-expenses.css";
@@ -20,6 +23,8 @@ const itemActions: Record<
   PAYER_RESPONSE: ["CONFIRM_PAYER", "REJECT_PAYER"],
   ALLOCATION_RESPONSE: ["ACCEPT", "REJECT"],
   ALLOCATION_VOID_CONFIRMATION: ["CONFIRM_VOID"],
+  GIFT_CONFIRMATION: [],
+  ADMIN_VOID_CONFIRMATION: [],
 };
 
 export function SharedExpenseInboxPage() {
@@ -67,6 +72,9 @@ export function SharedExpenseInboxPage() {
                 <InboxCard
                   item={item}
                   onAction={(action) => setDialog({ item, action })}
+                  onResolved={() => {
+                    resolvedAt.current = items.indexOf(item);
+                  }}
                 />
               </li>
             ))}
@@ -106,17 +114,32 @@ export function SharedExpenseInboxPage() {
 function InboxCard({
   item,
   onAction,
+  onResolved,
 }: {
   item: SharedExpenseInboxItem;
   onAction: (action: ExpenseAction) => void;
+  onResolved: () => void;
 }) {
   const { t, locale } = useI18n();
   const { moneyText, renderMoney } = useMoneyFormat();
-  const share = item.allocationMinor ?? "0";
+  const share = item.allocationDeltaMinor ?? item.allocationMinor ?? "0";
+  const total = item.deltaMinor ?? item.totalMinor ?? "0";
+  if (
+    item.action === "GIFT_CONFIRMATION" ||
+    item.action === "ADMIN_VOID_CONFIRMATION"
+  ) {
+    const prompt =
+      item.action === "GIFT_CONFIRMATION"
+        ? item.message
+        : t.sharedInboxVoid.replace("{amount}", moneyText(share, locale));
+    return (
+      <InboxConfirmation item={item} prompt={prompt} onResolved={onResolved} />
+    );
+  }
   const prompt = {
     PAYER_RESPONSE: t.sharedInboxPayer.replace(
       "{total}",
-      moneyText(item.totalMinor, locale),
+      moneyText(total, locale),
     ),
     ALLOCATION_RESPONSE: t.sharedInboxAllocation.replace(
       "{amount}",
@@ -135,9 +158,7 @@ function InboxCard({
           {formatCivilDate(item.expenseDate, locale)}
         </time>
       </header>
-      <p className="shared-card__total">
-        {renderMoney(item.totalMinor, locale)}
-      </p>
+      <p className="shared-card__total">{renderMoney(total, locale)}</p>
       {item.action !== "PAYER_RESPONSE" && (
         <p className="shared-card__meta">
           {t.sharedExpensePaidBy.replace(
@@ -165,6 +186,63 @@ function InboxCard({
           <span className="ui-button__label">{t.sharedInboxOpen}</span>
         </Link>
       </div>
+    </Card>
+  );
+}
+
+function InboxConfirmation({
+  item,
+  prompt,
+  onResolved,
+}: {
+  item: SharedExpenseInboxItem;
+  prompt: string | undefined;
+  onResolved: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const client = useQueryClient();
+  const key = useRef<string>(undefined);
+  const mutation = useMutation({
+    mutationFn: async () => {
+      key.current ??= crypto.randomUUID();
+      const path =
+        item.action === "ADMIN_VOID_CONFIRMATION"
+          ? "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void"
+          : "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift";
+      await unwrap(
+        await apiClient.POST(path, {
+          params: {
+            path: {
+              householdId: item.householdId,
+              expenseId: item.expenseId,
+            },
+            header: { "Idempotency-Key": key.current },
+          },
+        }),
+      );
+    },
+    onSuccess: async () => {
+      onResolved();
+      await invalidateSharedExpenses(client, item.householdId);
+    },
+  });
+  return (
+    <Card className="shared-card">
+      {item.action === "ADMIN_VOID_CONFIRMATION" && item.occurredOn && (
+        <header className="shared-card__header">
+          <h3>{item.description}</h3>
+          <time className="shared-card__meta" dateTime={item.occurredOn}>
+            {formatCivilDate(item.occurredOn, locale)}
+          </time>
+        </header>
+      )}
+      {prompt && <p>{prompt}</p>}
+      {mutation.error && (
+        <Alert tone="error">{t[sharedExpenseError(mutation.error)]}</Alert>
+      )}
+      <Button busy={mutation.isPending} onClick={() => mutation.mutate()}>
+        {t.sharedConfirmVoid}
+      </Button>
     </Card>
   );
 }

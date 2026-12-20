@@ -20,6 +20,8 @@ type AmunivaAuditEvent struct {
 	PreviousOpeningBalanceMinor pgtype.Int8
 	NewOpeningBalanceMinor      pgtype.Int8
 	RelatedTransactionPublicID  pgtype.UUID
+	CounterpartyUserID          pgtype.UUID
+	RelatedResourceID           pgtype.UUID
 }
 
 type AmunivaAuthEvent struct {
@@ -157,6 +159,7 @@ type AmunivaHousehold struct {
 	SpaceKind       string
 	CreatedByUserID pgtype.UUID
 	CreatedAt       pgtype.Timestamptz
+	ArchivedAt      pgtype.Timestamptz
 }
 
 type AmunivaHouseholdInvitation struct {
@@ -170,6 +173,35 @@ type AmunivaHouseholdInvitation struct {
 	ExpiresAt        pgtype.Timestamptz
 	RespondedAt      pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+}
+
+type AmunivaHouseholdReimbursement struct {
+	ID              pgtype.UUID
+	HouseholdID     pgtype.UUID
+	DebtorID        pgtype.UUID
+	CreditorID      pgtype.UUID
+	AmountMinor     int64
+	OffsetMinor     int64
+	EffectiveDate   pgtype.Date
+	Status          string
+	OutboundEntryID int64
+}
+
+type AmunivaHouseholdReimbursementApplication struct {
+	ReimbursementID pgtype.UUID
+	ExpenseID       int64
+	ParticipantID   pgtype.UUID
+	AmountMinor     int64
+}
+
+type AmunivaHouseholdReimbursementEvent struct {
+	ID              pgtype.UUID
+	ReimbursementID pgtype.UUID
+	ActorID         pgtype.UUID
+	Status          string
+	JournalEntryID  pgtype.Int8
+	CreatedAt       pgtype.Timestamptz
+	DisputeReason   pgtype.Text
 }
 
 type AmunivaHouseholdSplitRuleWeight struct {
@@ -395,6 +427,25 @@ type AmunivaSharedExpense struct {
 	CreatedInTransaction pgtype.Uint64
 }
 
+type AmunivaSharedExpenseAdjustment struct {
+	ExpenseID  int64
+	OriginalID int64
+	Negative   bool
+}
+
+type AmunivaSharedExpenseAdminClosure struct {
+	ExpenseID   int64
+	AdminID     pgtype.UUID
+	PriorStatus string
+	ClosedAt    pgtype.Timestamptz
+}
+
+type AmunivaSharedExpenseAdminReversal struct {
+	ExpenseID     int64
+	ParticipantID pgtype.UUID
+	ConfirmedAt   pgtype.Timestamptz
+}
+
 type AmunivaSharedExpenseAllocation struct {
 	ExpenseID      int64
 	SpaceID        pgtype.UUID
@@ -414,6 +465,17 @@ type AmunivaSharedExpenseEvent struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type AmunivaSharedExpenseGift struct {
+	ExpenseID            int64
+	ParticipantID        pgtype.UUID
+	MarkedBy             pgtype.UUID
+	PayerEntryID         pgtype.Int8
+	CategoryID           pgtype.Int8
+	MarkedAt             pgtype.Timestamptz
+	RequiresConfirmation bool
+	ConfirmedAt          pgtype.Timestamptz
+}
+
 type AmunivaSharedExpensePayment struct {
 	ExpenseID   int64
 	SpaceID     pgtype.UUID
@@ -431,6 +493,32 @@ type AmunivaSharedExpensePosting struct {
 	JournalEntryID  int64
 	CategoryID      pgtype.Int8
 	CategoryKind    string
+}
+
+type AmunivaSharedExpenseRefundCapacity struct {
+	OriginalID int64
+	UserID     pgtype.UUID
+	Available  int64
+}
+
+type AmunivaSharedExpenseReimbursableAllocation struct {
+	ExpenseID      int64
+	SpaceID        pgtype.UUID
+	UserID         pgtype.UUID
+	MemberOrder    int16
+	SplitParameter int64
+	AmountMinor    int64
+	Status         string
+}
+
+type AmunivaSharedExpenseReimbursementClaim struct {
+	ExpenseID     int64
+	SpaceID       pgtype.UUID
+	ParticipantID pgtype.UUID
+	AmountMinor   int64
+	DebtorID      interface{}
+	CreditorID    interface{}
+	Settleable    bool
 }
 
 type AmunivaSpace struct {

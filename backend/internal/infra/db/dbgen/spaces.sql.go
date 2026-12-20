@@ -11,6 +11,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const archiveEmptyHousehold = `-- name: ArchiveEmptyHousehold :exec
+SELECT amuniva.archive_empty_household($1::uuid, $2::uuid)
+`
+
+type ArchiveEmptyHouseholdParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) ArchiveEmptyHousehold(ctx context.Context, arg ArchiveEmptyHouseholdParams) error {
+	_, err := q.db.Exec(ctx, archiveEmptyHousehold, arg.HouseholdID, arg.ActorID)
+	return err
+}
+
 const countActiveHouseholdMembers = `-- name: CountActiveHouseholdMembers :one
 SELECT count(*) FILTER (WHERE role = 'ADMIN') AS admins, count(*) AS total
 FROM amuniva.space_memberships WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
@@ -517,6 +531,22 @@ func (q *Queries) InsertHouseholdMembershipEvent(ctx context.Context, arg Insert
 		arg.ActorUserID,
 		arg.EventType,
 	)
+	return err
+}
+
+const leaveHouseholdMembership = `-- name: LeaveHouseholdMembership :exec
+UPDATE amuniva.space_memberships SET status = 'LEFT', left_at = now(), updated_at = now()
+WHERE space_id = $1::uuid AND user_id = $2::uuid
+  AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+`
+
+type LeaveHouseholdMembershipParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) LeaveHouseholdMembership(ctx context.Context, arg LeaveHouseholdMembershipParams) error {
+	_, err := q.db.Exec(ctx, leaveHouseholdMembership, arg.HouseholdID, arg.ActorID)
 	return err
 }
 

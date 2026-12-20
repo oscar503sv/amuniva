@@ -460,3 +460,53 @@ func TestSharedExpenseVoidWaitsForRemovedParticipant(t *testing.T) {
 		t.Fatalf("unexpected state after void: %+v", state)
 	}
 }
+
+func TestHouseholdPairBalances(t *testing.T) {
+	f := newBudgetFixture(t)
+	a, b, c, outsider := f.register(), f.register(), f.register(), f.register()
+	home := createHouseholdFixture(t, f, a, "pair-balance-home", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, b.user, "MEMBER")
+	addHouseholdFixtureMember(f, home.ID, c.user, "MEMBER")
+	path := "/api/v1/spaces/" + home.ID + "/shared-expenses"
+	create := func(payer, participant budgetUser, key, total string) string {
+		t.Helper()
+		body := fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"Compra","expenseDate":"2026-11-30","totalMinor":%q,"splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`,
+			payer.user, f.account(payer, "BANK", "0"), f.category(payer, "EXPENSE", 0), total, payer.user, participant.user)
+		response := f.send("POST", path, payer.token, key, body)
+		f.check(response, 201, "")
+		return decodeBudgetFixture[struct{ ID string }](t, response).ID
+	}
+	accept := func(actor budgetUser, id, key string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, f.category(actor, "EXPENSE", 0))
+		f.check(f.send("POST", path+"/"+id+"/commands", actor.token, key, body), 200, "")
+	}
+	type balance struct {
+		CounterpartyID string
+		NetMinor       string
+	}
+	check := func(actor budgetUser, expected ...balance) {
+		t.Helper()
+		response := f.send("GET", path+"/balances", actor.token, "", "")
+		f.check(response, 200, "")
+		rows := decodeBudgetFixture[[]balance](t, response)
+		if rows == nil || !slices.Equal(rows, expected) {
+			t.Fatalf("balances = %+v, want %+v", rows, expected)
+		}
+	}
+
+	f.check(f.send("GET", path+"/balances", outsider.token, "", ""), 404, "NOT_FOUND")
+	first := create(a, b, "a-paid", "100")
+	reverse := create(b, a, "b-paid", "40")
+	rejected := create(a, b, "rejected", "20")
+	f.check(f.send("POST", path+"/"+rejected+"/commands", b.token, "reject", `{"action":"REJECT"}`), 200, "")
+	voided := create(a, b, "voided", "20")
+	f.check(f.send("POST", path+"/"+voided+"/commands", a.token, "void", `{"action":"VOID"}`), 200, "")
+	check(a)
+	accept(b, first, "accept-first")
+	check(a, balance{b.user, "50"})
+	accept(a, reverse, "accept-reverse")
+	check(a, balance{b.user, "30"})
+	check(b, balance{a.user, "-30"})
+	check(c)
+}

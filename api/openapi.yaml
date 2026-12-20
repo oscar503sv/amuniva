@@ -771,16 +771,17 @@ paths:
       tags: [Espacios]
       operationId: listMySharedExpenseInbox
       summary: Consultar tareas pendientes de mis gastos compartidos
-      description: Devuelve acciones pendientes para el actor en hogares de los que es integrante activo.
+      description: Devuelve las tareas pendientes del actor. Las confirmaciones de partes perdonadas y cierres administrativos pueden seguir disponibles después de salir del hogar.
       security:
         - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/RequestIdHeader'
         - in: query
           name: before
-          description: Cursor devuelto por la página anterior. Un cursor inválido o fuera del hogar activo devuelve 400 VALIDATION_FAILED en cursor.
+          description: Cursor devuelto por la página anterior. Token de paginación opaco. Un token inválido devuelve 400 VALIDATION_FAILED en cursor.
           schema:
-            $ref: '#/components/schemas/Uuid'
+            type: string
+            pattern: '^[A-Za-z0-9_-]{62}$'
       responses:
         '200':
           description: Bandeja personal.
@@ -941,6 +942,210 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/gift:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: giftSharedExpenseAllocation
+      summary: Perdonar una parte del gasto compartido
+      description: El pagador reclasifica el adelanto propio y cierra la deuda de la parte.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [participantId]
+              properties:
+                participantId:
+                  $ref: '#/components/schemas/Uuid'
+                categoryId:
+                  $ref: '#/components/schemas/Uuid'
+      responses:
+        '204':
+          description: Perdón registrado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift:
+    parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: confirmSharedExpenseGift
+      summary: Confirmar un perdón de deuda en mi presupuesto
+      description: El participante autoriza la reversión de su propio asiento.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '204':
+          description: Reversión confirmada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void:
+    parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: confirmPersonalSharedExpenseVoid
+      summary: Confirmar mi reversión tras un cierre administrativo
+      description: El titular confirma su reversión pendiente, incluso después de salir del hogar.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '204':
+          description: Reversión confirmada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/balances:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: listHouseholdPairBalances
+      summary: Consultar mis saldos por contraparte
+      description: Devuelve los saldos del solicitante con neto distinto de cero o pagos abiertos, en centavos de USD. Un neto positivo significa que la contraparte le debe al solicitante.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Saldos por contraparte del solicitante.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HouseholdPairBalance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/shared-expenses/contributions:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -1090,6 +1295,425 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/membership:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    delete:
+      tags: [Espacios]
+      operationId: leaveHousehold
+      summary: Salir de mi hogar
+      description: El último administrador debe designar a otro si quedan integrantes. La salida del único integrante archiva el hogar.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '204':
+          description: Membresía finalizada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/household-balances:
+    get:
+      tags: [Espacios]
+      operationId: listPersonalHouseholdBalances
+      summary: Consultar mis saldos y pagos de hogares actuales y anteriores
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Saldos y pagos propios.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonalHouseholdBalances'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/household-balances/{householdId}/reimbursements:
+    parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: registerPersonalHouseholdReimbursement
+      summary: Registrar un pago de reembolso
+      description: La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas. Diez pagos abiertos por pareja impiden registrar otro y devuelven 409 OPEN_REIMBURSEMENT_LIMIT.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReimbursementRegistration'
+      responses:
+        '201':
+          description: Identificador del reembolso.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/household-balances/{householdId}/reimbursements/{reimbursementId}/commands:
+    parameters:
+      - name: householdId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+      - name: reimbursementId
+        in: path
+        required: true
+        description: Identificador público del reembolso.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: commandPersonalHouseholdReimbursement
+      summary: Responder a un pago de reembolso
+      description: La contraparte receptora confirma o disputa. El pagador puede cancelar un pago pendiente o disputado.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReimbursementCommand'
+      responses:
+        '200':
+          description: Identificador del reembolso.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/reimbursements:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: listHouseholdReimbursements
+      summary: Consultar mis reembolsos
+      description: Devuelve hasta 100 pagos pendientes o disputados y hasta 50 terminales recientes del solicitante.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Pagos del solicitante.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HouseholdReimbursement'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Espacios]
+      operationId: registerHouseholdReimbursement
+      summary: Registrar un pago de reembolso
+      description: La fecha no puede superar el día civil de quien registra según la zona IANA de su perfil. Se permiten fechas pasadas. Diez pagos abiertos por pareja impiden registrar otro y devuelven 409 OPEN_REIMBURSEMENT_LIMIT.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReimbursementRegistration'
+      responses:
+        '201':
+          description: Identificador del reembolso.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/reimbursements/{reimbursementId}/commands:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: reimbursementId
+        in: path
+        required: true
+        description: Identificador público del reembolso.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: commandHouseholdReimbursement
+      summary: Responder a un pago de reembolso
+      description: La contraparte receptora confirma o disputa. El pagador puede cancelar un pago pendiente o disputado.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReimbursementCommand'
+      responses:
+        '200':
+          description: Identificador del reembolso.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/adjustments:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: registerSharedExpenseAdjustment
+      summary: Registrar un ajuste de un gasto liquidado
+      description: El pagador registra un cobro adicional o devolución real. Si omite splitMethod y members, se reutiliza el reparto original.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedExpenseAdjustmentRegistration'
+      responses:
+        '201':
+          description: Identificador del gasto compartido.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -5715,7 +6339,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [expenseId, householdId, description, expenseDate, totalMinor, payerId, payerName, allocationMinor, action]
+            required: [expenseId, householdId, description, expenseDate, payerId, payerName, displayName, allocationMinor, action]
             properties:
               expenseId:
                 $ref: '#/components/schemas/Uuid'
@@ -5726,24 +6350,203 @@ components:
               expenseDate:
                 type: string
                 format: date
+              occurredOn:
+                type: string
+                format: date
+                description: Fecha del gasto en una confirmación de cierre administrativo.
+              adjustmentOf:
+                $ref: '#/components/schemas/Uuid'
+              deltaMinor:
+                type: string
+                pattern: '^-?[1-9][0-9]*$'
+                description: Delta global firmado del ajuste. Se omite en un cierre administrativo.
               totalMinor:
                 type: string
                 pattern: '^[0-9]+$'
+                description: Importe absoluto. Se omite en un cierre administrativo o si el titular ya salió del hogar.
               payerId:
                 $ref: '#/components/schemas/Uuid'
               payerName:
                 type: [string, 'null']
                 description: Nombre visible del pagador en el hogar. No incluye cuentas ni otros datos personales.
+              displayName:
+                type: [string, 'null']
+                description: Nombre visible de la contraparte de la acción.
               allocationMinor:
                 type: [string, 'null']
                 pattern: '^[0-9]+$'
                 description: Parte del actor en el gasto. Es nula si el actor, como pagador, no tiene parte.
+              allocationDeltaMinor:
+                type: string
+                pattern: '^(0|-?[1-9][0-9]*)$'
+                description: Delta firmado de la parte del solicitante si la acción corresponde a un ajuste.
               action:
                 type: string
-                enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION]
+                enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION, GIFT_CONFIRMATION, ADMIN_VOID_CONFIRMATION]
+              message:
+                type: string
+                description: Texto de la acción pendiente cuando corresponde.
         nextCursor:
           type: [string, 'null']
-          format: uuid
+          pattern: '^[A-Za-z0-9_-]{62}$'
+    PersonalHouseholdBalances:
+      type: object
+      additionalProperties: false
+      required: [balances, reimbursements]
+      properties:
+        balances:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [householdId, counterpartyId, netMinor, displayName, maxPayableMinor, openReimbursementCount, canRegisterReimbursement]
+            properties:
+              displayName:
+                type: [string, 'null']
+                description: Nombre visible de la contraparte.
+              householdId:
+                $ref: '#/components/schemas/Uuid'
+              counterpartyId:
+                $ref: '#/components/schemas/Uuid'
+              netMinor:
+                type: string
+                pattern: '^(0|-?[1-9][0-9]*)$'
+              maxPayableMinor:
+                type: string
+                pattern: '^[0-9]+$'
+                description: Máximo en centavos que el actor puede pagar según los saldos y reservas actuales.
+              openReimbursementCount:
+                type: integer
+                format: int64
+                minimum: 0
+                description: Pagos pendientes de confirmación o disputados entre ambos integrantes.
+              canRegisterReimbursement:
+                type: boolean
+                description: Indica un máximo positivo, vínculo de ambos integrantes y menos de diez pagos abiertos.
+        reimbursements:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [householdId, id, debtorId, creditorId, effectiveDate, amountMinor, status, displayName, disputeReason]
+            properties:
+              displayName:
+                type: [string, 'null']
+                description: Nombre visible de la contraparte.
+              householdId:
+                $ref: '#/components/schemas/Uuid'
+              id:
+                $ref: '#/components/schemas/Uuid'
+              debtorId:
+                $ref: '#/components/schemas/Uuid'
+              creditorId:
+                $ref: '#/components/schemas/Uuid'
+              effectiveDate:
+                type: string
+                format: date
+              amountMinor:
+                type: string
+                pattern: '^[1-9][0-9]*$'
+              status:
+                type: string
+                enum: [PENDING_CONFIRMATION, CONFIRMED, DISPUTED, CANCELLED]
+              disputeReason:
+                anyOf:
+                  - $ref: '#/components/schemas/ReimbursementDisputeReason'
+                  - type: 'null'
+    ReimbursementRegistration:
+      type: object
+      additionalProperties: false
+      required: [counterpartyId, accountId, amountMinor, effectiveDate]
+      properties:
+        counterpartyId:
+          $ref: '#/components/schemas/Uuid'
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        amountMinor:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        effectiveDate:
+          type: string
+          format: date
+    ReimbursementDisputeReason:
+      type: string
+      enum: [NOT_RECEIVED, WRONG_AMOUNT, OTHER]
+    ReimbursementCommand:
+      type: object
+      additionalProperties: false
+      required: [action, counterpartyId]
+      if:
+        properties:
+          action:
+            const: DISPUTE
+      then:
+        required: [reason]
+        properties:
+          reason:
+            $ref: '#/components/schemas/ReimbursementDisputeReason'
+      else:
+        not:
+          required: [reason]
+          properties:
+            reason:
+              $ref: '#/components/schemas/ReimbursementDisputeReason'
+      properties:
+        action:
+          type: string
+          enum: [CONFIRM, DISPUTE, CANCEL]
+        counterpartyId:
+          $ref: '#/components/schemas/Uuid'
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        reason:
+          $ref: '#/components/schemas/ReimbursementDisputeReason'
+    HouseholdReimbursement:
+      type: object
+      additionalProperties: false
+      required: [id, debtorId, creditorId, effectiveDate, amountMinor, status, disputeReason]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        debtorId:
+          $ref: '#/components/schemas/Uuid'
+        creditorId:
+          $ref: '#/components/schemas/Uuid'
+        effectiveDate:
+          type: string
+          format: date
+        amountMinor:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        status:
+          type: string
+          enum: [PENDING_CONFIRMATION, CONFIRMED, DISPUTED, CANCELLED]
+        disputeReason:
+          anyOf:
+            - $ref: '#/components/schemas/ReimbursementDisputeReason'
+            - type: 'null'
+    HouseholdPairBalance:
+      type: object
+      additionalProperties: false
+      required: [counterpartyId, netMinor, maxPayableMinor, openReimbursementCount, canRegisterReimbursement]
+      properties:
+        counterpartyId:
+          $ref: '#/components/schemas/Uuid'
+        netMinor:
+          type: string
+          pattern: '^(0|-?[1-9][0-9]*)$'
+        maxPayableMinor:
+          type: string
+          pattern: '^[0-9]+$'
+          description: Máximo en centavos que el actor puede pagar según los saldos y reservas actuales.
+        openReimbursementCount:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Pagos pendientes de confirmación o disputados entre ambos integrantes.
+        canRegisterReimbursement:
+          type: boolean
+          description: Indica un máximo positivo, vínculo de ambos integrantes y menos de diez pagos abiertos.
     HouseholdSharedExpenseContribution:
       type: object
       additionalProperties: false
@@ -5779,8 +6582,20 @@ components:
     HouseholdSharedExpense:
       type: object
       additionalProperties: false
-      required: [id, description, expenseDate, totalMinor, payerId, payerName, registeredById, registeredByName, splitMethod, status, allocations]
+      required: [id, description, expenseDate, totalMinor, payerId, payerName, registeredById, registeredByName, splitMethod, status, allocations, allowedSettlementActions]
       properties:
+        allowedSettlementActions:
+          description: Acciones de liquidación disponibles para el solicitante en el estado actual.
+          type: array
+          maxItems: 1
+          items:
+            type: string
+            enum: [VOID, ADJUST]
+        adjustmentOf:
+          $ref: '#/components/schemas/Uuid'
+        deltaMinor:
+          type: string
+          pattern: '^-?[1-9][0-9]*$'
         id:
           $ref: '#/components/schemas/Uuid'
         description:
@@ -5811,7 +6626,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [userId, displayName, amountMinor, status]
+            required: [userId, displayName, amountMinor, allowedSettlementActions, status]
             properties:
               userId:
                 $ref: '#/components/schemas/Uuid'
@@ -5820,6 +6635,20 @@ components:
               amountMinor:
                 type: string
                 pattern: '^[0-9]+$'
+              allocationDeltaMinor:
+                type: string
+                pattern: '^(0|-?[1-9][0-9]*)$'
+                description: Delta firmado de la parte si el gasto es un ajuste. amountMinor conserva la magnitud absoluta.
+              allowedSettlementActions:
+                description: Acciones de liquidación para esta parte según el actor y el estado. La lista de gastos devuelve un arreglo vacío.
+                type: array
+                maxItems: 1
+                items:
+                  type: string
+                  enum: [FORGIVE]
+              settlementPolicy:
+                type: string
+                enum: [REIMBURSE, NO_REIMBURSEMENT]
               status:
                 type: string
                 enum: [PENDING, PAYER, ACCEPTED, REJECTED, CLOSED, VOID_PENDING, VOIDED]
@@ -5882,6 +6711,9 @@ components:
             additionalProperties: false
             required: [userId]
             properties:
+              settlementPolicy:
+                type: string
+                enum: [REIMBURSE, NO_REIMBURSEMENT]
               userId:
                 $ref: '#/components/schemas/Uuid'
               basisPoints:
@@ -5893,6 +6725,45 @@ components:
                 type: string
                 pattern: '^[0-9]+$'
                 description: Centavos positivos de la parte para reparto AMOUNTS.
+    SharedExpenseAdjustmentRegistration:
+      type: object
+      additionalProperties: false
+      required: [accountId, description, expenseDate, deltaMinor]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        categoryId:
+          $ref: '#/components/schemas/Uuid'
+        description:
+          type: string
+          maxLength: 500
+        expenseDate:
+          type: string
+          format: date
+        deltaMinor:
+          type: string
+          pattern: '^-?[1-9][0-9]*$'
+        splitMethod:
+          type: string
+          enum: [EQUAL, PERCENT, AMOUNTS]
+        members:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            additionalProperties: false
+            required: [userId]
+            properties:
+              userId:
+                $ref: '#/components/schemas/Uuid'
+              amountMinor:
+                type: string
+                pattern: '^[1-9][0-9]*$'
+              basisPoints:
+                type: integer
+                minimum: 0
+                maximum: 10000
     SharedExpenseCommand:
       type: object
       additionalProperties: false
@@ -5909,7 +6780,7 @@ components:
       properties:
         action:
           type: string
-          enum: [CONFIRM_PAYER, REJECT_PAYER, ACCEPT, REJECT, VOID, CONFIRM_VOID]
+          enum: [CONFIRM_PAYER, REJECT_PAYER, ACCEPT, REJECT, VOID, CONFIRM_VOID, ADMIN_CLOSE, CONFIRM_ADMIN_VOID]
         accountId:
           $ref: '#/components/schemas/Uuid'
         categoryId:

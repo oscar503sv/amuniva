@@ -11,6 +11,63 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const checkHouseholdMembershipHistory = `-- name: CheckHouseholdMembershipHistory :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.space_memberships
+    WHERE space_id = $1::uuid AND user_id = $2::uuid
+      AND space_kind = 'HOUSEHOLD'
+)::boolean
+`
+
+type CheckHouseholdMembershipHistoryParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) CheckHouseholdMembershipHistory(ctx context.Context, arg CheckHouseholdMembershipHistoryParams) (bool, error) {
+	row := q.db.QueryRow(ctx, checkHouseholdMembershipHistory, arg.HouseholdID, arg.ActorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const commandHouseholdReimbursement = `-- name: CommandHouseholdReimbursement :one
+SELECT amuniva.command_household_reimbursement(
+    $1::uuid, $2::uuid,
+    $3::uuid, $4::uuid, $5::text,
+    $6::uuid, $7::date, $8::bigint, $9::text
+)::uuid
+`
+
+type CommandHouseholdReimbursementParams struct {
+	HouseholdID     pgtype.UUID
+	ActorID         pgtype.UUID
+	ReimbursementID pgtype.UUID
+	CounterpartyID  pgtype.UUID
+	Action          string
+	AccountID       pgtype.UUID
+	EffectiveDate   pgtype.Date
+	AmountMinor     int64
+	Reason          pgtype.Text
+}
+
+func (q *Queries) CommandHouseholdReimbursement(ctx context.Context, arg CommandHouseholdReimbursementParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, commandHouseholdReimbursement,
+		arg.HouseholdID,
+		arg.ActorID,
+		arg.ReimbursementID,
+		arg.CounterpartyID,
+		arg.Action,
+		arg.AccountID,
+		arg.EffectiveDate,
+		arg.AmountMinor,
+		arg.Reason,
+	)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const commandSharedExpense = `-- name: CommandSharedExpense :one
 SELECT amuniva.command_shared_expense(
     $1::uuid, $2::uuid, $3::uuid,
@@ -60,6 +117,62 @@ func (q *Queries) CommandSharedExpense(ctx context.Context, arg CommandSharedExp
 	return column_1, err
 }
 
+const commandSharedExpenseAdminClosure = `-- name: CommandSharedExpenseAdminClosure :one
+SELECT amuniva.command_shared_expense_admin_closure(
+    $1::uuid, $2::uuid,
+    $3::uuid, $4::boolean
+)::uuid
+`
+
+type CommandSharedExpenseAdminClosureParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+	ExpenseID   pgtype.UUID
+	Confirm     bool
+}
+
+func (q *Queries) CommandSharedExpenseAdminClosure(ctx context.Context, arg CommandSharedExpenseAdminClosureParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, commandSharedExpenseAdminClosure,
+		arg.HouseholdID,
+		arg.ActorID,
+		arg.ExpenseID,
+		arg.Confirm,
+	)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const commandSharedExpenseGift = `-- name: CommandSharedExpenseGift :one
+SELECT amuniva.command_shared_expense_gift(
+    $1::uuid, $2::uuid, $3::uuid,
+    $4::uuid, $5::uuid, $6::boolean
+)::uuid
+`
+
+type CommandSharedExpenseGiftParams struct {
+	HouseholdID   pgtype.UUID
+	ActorID       pgtype.UUID
+	ExpenseID     pgtype.UUID
+	ParticipantID pgtype.UUID
+	CategoryID    pgtype.UUID
+	Confirm       bool
+}
+
+func (q *Queries) CommandSharedExpenseGift(ctx context.Context, arg CommandSharedExpenseGiftParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, commandSharedExpenseGift,
+		arg.HouseholdID,
+		arg.ActorID,
+		arg.ExpenseID,
+		arg.ParticipantID,
+		arg.CategoryID,
+		arg.Confirm,
+	)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getHouseholdSplitRule = `-- name: GetHouseholdSplitRule :one
 SELECT coalesce(array_agg(w.user_id ORDER BY member.joined_at, w.user_id)
            FILTER (WHERE w.user_id IS NOT NULL AND member.status = 'ACTIVE'), '{}'::uuid[])::uuid[] AS member_ids,
@@ -89,6 +202,144 @@ func (q *Queries) GetHouseholdSplitRule(ctx context.Context, arg GetHouseholdSpl
 	var i GetHouseholdSplitRuleRow
 	err := row.Scan(&i.MemberIds, &i.BasisPoints, &i.MembersActive)
 	return i, err
+}
+
+const hasHouseholdReimbursementRelationship = `-- name: HasHouseholdReimbursementRelationship :one
+SELECT amuniva.has_household_reimbursement_relationship(
+    $1::uuid, $2::uuid, $3::uuid
+)::boolean
+`
+
+type HasHouseholdReimbursementRelationshipParams struct {
+	HouseholdID    pgtype.UUID
+	ActorID        pgtype.UUID
+	CounterpartyID pgtype.UUID
+}
+
+func (q *Queries) HasHouseholdReimbursementRelationship(ctx context.Context, arg HasHouseholdReimbursementRelationshipParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasHouseholdReimbursementRelationship, arg.HouseholdID, arg.ActorID, arg.CounterpartyID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasHouseholdReimbursementRole = `-- name: HasHouseholdReimbursementRole :one
+SELECT amuniva.has_household_reimbursement_role(
+    $1::uuid, $2::uuid, $3::uuid, $4::uuid
+)::boolean
+`
+
+type HasHouseholdReimbursementRoleParams struct {
+	HouseholdID     pgtype.UUID
+	ReimbursementID pgtype.UUID
+	DebtorID        pgtype.UUID
+	CreditorID      pgtype.UUID
+}
+
+func (q *Queries) HasHouseholdReimbursementRole(ctx context.Context, arg HasHouseholdReimbursementRoleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasHouseholdReimbursementRole,
+		arg.HouseholdID,
+		arg.ReimbursementID,
+		arg.DebtorID,
+		arg.CreditorID,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasPersonalAdminVoid = `-- name: HasPersonalAdminVoid :one
+SELECT EXISTS (
+    SELECT 1
+    FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_admin_reversals AS r ON r.expense_id = e.id
+    WHERE e.space_id = $1::uuid AND e.public_id = $2::uuid
+      AND r.participant_id = $3::uuid
+)::boolean
+`
+
+type HasPersonalAdminVoidParams struct {
+	HouseholdID pgtype.UUID
+	ExpenseID   pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) HasPersonalAdminVoid(ctx context.Context, arg HasPersonalAdminVoidParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPersonalAdminVoid, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasPersonalGift = `-- name: HasPersonalGift :one
+SELECT EXISTS (
+    SELECT 1
+    FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_gifts AS g ON g.expense_id = e.id
+    WHERE e.space_id = $1::uuid AND e.public_id = $2::uuid
+      AND g.participant_id = $3::uuid
+)::boolean
+`
+
+type HasPersonalGiftParams struct {
+	HouseholdID pgtype.UUID
+	ExpenseID   pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) HasPersonalGift(ctx context.Context, arg HasPersonalGiftParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPersonalGift, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasSharedExpenseAllocation = `-- name: HasSharedExpenseAllocation :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.shared_expenses AS e
+    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+    WHERE e.space_id = $1::uuid AND e.public_id = $2::uuid
+      AND a.user_id = $3::uuid AND a.user_id <> e.payer_user_id
+)::boolean
+`
+
+type HasSharedExpenseAllocationParams struct {
+	HouseholdID pgtype.UUID
+	ExpenseID   pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) HasSharedExpenseAllocation(ctx context.Context, arg HasSharedExpenseAllocationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSharedExpenseAllocation, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const isSharedExpensePayer = `-- name: IsSharedExpensePayer :one
+SELECT (payer_user_id = $1::uuid OR ($2::boolean
+        AND registered_by_user_id = $1::uuid))::boolean AS is_payer
+FROM amuniva.shared_expenses
+WHERE space_id = $3::uuid AND public_id = $4::uuid
+`
+
+type IsSharedExpensePayerParams struct {
+	ActorID        pgtype.UUID
+	AllowRegistrar bool
+	HouseholdID    pgtype.UUID
+	ExpenseID      pgtype.UUID
+}
+
+func (q *Queries) IsSharedExpensePayer(ctx context.Context, arg IsSharedExpensePayerParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSharedExpensePayer,
+		arg.ActorID,
+		arg.AllowRegistrar,
+		arg.HouseholdID,
+		arg.ExpenseID,
+	)
+	var is_payer bool
+	err := row.Scan(&is_payer)
+	return is_payer, err
 }
 
 const listPersonalSharedExpenseActivity = `-- name: ListPersonalSharedExpenseActivity :many
@@ -207,20 +458,60 @@ func (q *Queries) PutHouseholdSplitRule(ctx context.Context, arg PutHouseholdSpl
 	return err
 }
 
+const readAdjustmentRefundSplit = `-- name: ReadAdjustmentRefundSplit :many
+SELECT user_id::uuid, available::text
+FROM amuniva.read_shared_expense_refund_split(
+    $1::uuid, $2::uuid, $3::uuid
+)
+`
+
+type ReadAdjustmentRefundSplitParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+	ExpenseID   pgtype.UUID
+}
+
+type ReadAdjustmentRefundSplitRow struct {
+	UserID    pgtype.UUID
+	Available string
+}
+
+func (q *Queries) ReadAdjustmentRefundSplit(ctx context.Context, arg ReadAdjustmentRefundSplitParams) ([]ReadAdjustmentRefundSplitRow, error) {
+	rows, err := q.db.Query(ctx, readAdjustmentRefundSplit, arg.HouseholdID, arg.ActorID, arg.ExpenseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadAdjustmentRefundSplitRow
+	for rows.Next() {
+		var i ReadAdjustmentRefundSplitRow
+		if err := rows.Scan(&i.UserID, &i.Available); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const readHouseholdContributions = `-- name: ReadHouseholdContributions :one
 WITH actor AS (
     SELECT space_id FROM amuniva.space_memberships
     WHERE space_id = $1::uuid AND user_id = $2::uuid
       AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
 ), confirmed AS (
-    SELECT e.id FROM amuniva.shared_expenses AS e
+    SELECT e.id, CASE WHEN adjustment.negative THEN -1 ELSE 1 END AS direction
+    FROM amuniva.shared_expenses AS e
     JOIN actor ON actor.space_id = e.space_id
+    LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = e.id
     WHERE e.status IN ('CONFIRMED', 'DISPUTED')
 ), activity AS (
-    SELECT p.payer_user_id AS user_id, p.amount_minor AS paid, 0::bigint AS allocated
+    SELECT p.payer_user_id AS user_id, confirmed.direction * p.amount_minor AS paid, 0::bigint AS allocated
     FROM confirmed JOIN amuniva.shared_expense_payments AS p ON p.expense_id = confirmed.id
     UNION ALL
-    SELECT a.user_id, 0::bigint AS paid, a.amount_minor AS allocated
+    SELECT a.user_id, 0::bigint AS paid, confirmed.direction * a.amount_minor AS allocated
     FROM confirmed JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = confirmed.id
 ), totals AS (
     SELECT user_id, sum(paid) AS paid, sum(allocated) AS allocated
@@ -254,6 +545,38 @@ func (q *Queries) ReadHouseholdContributions(ctx context.Context, arg ReadHouseh
 	return contributions, err
 }
 
+const readHouseholdPairBalances = `-- name: ReadHouseholdPairBalances :one
+SELECT amuniva.read_household_pair_balances($1::uuid, $2::uuid)::jsonb
+`
+
+type ReadHouseholdPairBalancesParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) ReadHouseholdPairBalances(ctx context.Context, arg ReadHouseholdPairBalancesParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readHouseholdPairBalances, arg.HouseholdID, arg.ActorID)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const readHouseholdReimbursements = `-- name: ReadHouseholdReimbursements :one
+SELECT amuniva.read_household_reimbursements($1::uuid, $2::uuid)::jsonb
+`
+
+type ReadHouseholdReimbursementsParams struct {
+	HouseholdID pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) ReadHouseholdReimbursements(ctx context.Context, arg ReadHouseholdReimbursementsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readHouseholdReimbursements, arg.HouseholdID, arg.ActorID)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const readHouseholdSharedExpenses = `-- name: ReadHouseholdSharedExpenses :one
 SELECT coalesce((
     SELECT jsonb_agg(jsonb_build_object(
@@ -261,21 +584,34 @@ SELECT coalesce((
         'description', expense.description,
         'expenseDate', to_char(expense.expense_date, 'YYYY-MM-DD'),
         'totalMinor', expense.total_minor::text,
+        'adjustmentOf', original.public_id,
+        'deltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
+                           THEN (CASE WHEN adjustment.negative THEN -expense.total_minor ELSE expense.total_minor END)::text END,
         'payerId', expense.payer_user_id,
         'payerName', payer.display_name,
         'registeredById', expense.registered_by_user_id,
         'registeredByName', registrar.display_name,
         'splitMethod', expense.split_method,
         'status', expense.status,
+        'allowedSettlementActions', amuniva.read_shared_expense_settlement_actions(actor.space_id, actor.user_id, expense.public_id),
         'allocations', (
             SELECT jsonb_agg(jsonb_build_object(
                 'userId', allocation.user_id,
                 'displayName', member.display_name,
                 'amountMinor', allocation.amount_minor::text,
-                'status', allocation.status
+                'allocationDeltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
+                    THEN (CASE WHEN adjustment.negative THEN -allocation.amount_minor ELSE allocation.amount_minor END)::text END,
+                'allowedSettlementActions', CASE WHEN $1::uuid IS NOT NULL
+                    THEN amuniva.read_shared_expense_allocation_settlement_actions(
+                        actor.space_id, actor.user_id, expense.id, allocation.user_id
+                    ) ELSE ARRAY[]::text[] END,
+                'status', CASE WHEN gift.expense_id IS NOT NULL THEN 'CLOSED' ELSE allocation.status END,
+                'settlementPolicy', CASE WHEN gift.expense_id IS NOT NULL THEN 'NO_REIMBURSEMENT' ELSE 'REIMBURSE' END
             ) ORDER BY allocation.member_order)
             FROM amuniva.shared_expense_allocations AS allocation
             JOIN amuniva.users AS member ON member.id = allocation.user_id
+            LEFT JOIN amuniva.shared_expense_gifts AS gift
+                ON gift.expense_id = allocation.expense_id AND gift.participant_id = allocation.user_id
             WHERE allocation.expense_id = expense.id
         )
     ) ORDER BY expense.expense_date DESC, expense.id DESC)
@@ -291,6 +627,8 @@ SELECT coalesce((
         ORDER BY e.expense_date DESC, e.id DESC
         LIMIT 51
     ) AS expense
+    LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = expense.id
+    LEFT JOIN amuniva.shared_expenses AS original ON original.id = adjustment.original_id
     JOIN amuniva.users AS payer ON payer.id = expense.payer_user_id
     JOIN amuniva.users AS registrar ON registrar.id = expense.registered_by_user_id
 ), '[]'::jsonb)::jsonb AS expenses
@@ -318,22 +656,81 @@ func (q *Queries) ReadHouseholdSharedExpenses(ctx context.Context, arg ReadHouse
 	return expenses, err
 }
 
+const readOriginalAdjustmentSplit = `-- name: ReadOriginalAdjustmentSplit :many
+SELECT e.split_method, a.user_id, a.split_parameter, a.amount_minor
+FROM amuniva.shared_expenses AS e
+JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id
+JOIN amuniva.space_memberships AS m ON m.space_id = a.space_id AND m.user_id = a.user_id
+WHERE e.space_id = $1::uuid AND e.public_id = $2::uuid
+  AND e.payer_user_id = $3::uuid AND m.status = 'ACTIVE'
+  AND a.status IN ('ACCEPTED', 'PAYER')
+  AND NOT EXISTS (
+      SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+      WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+  )
+ORDER BY a.member_order
+`
+
+type ReadOriginalAdjustmentSplitParams struct {
+	HouseholdID pgtype.UUID
+	ExpenseID   pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+type ReadOriginalAdjustmentSplitRow struct {
+	SplitMethod    string
+	UserID         pgtype.UUID
+	SplitParameter int64
+	AmountMinor    int64
+}
+
+func (q *Queries) ReadOriginalAdjustmentSplit(ctx context.Context, arg ReadOriginalAdjustmentSplitParams) ([]ReadOriginalAdjustmentSplitRow, error) {
+	rows, err := q.db.Query(ctx, readOriginalAdjustmentSplit, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReadOriginalAdjustmentSplitRow
+	for rows.Next() {
+		var i ReadOriginalAdjustmentSplitRow
+		if err := rows.Scan(
+			&i.SplitMethod,
+			&i.UserID,
+			&i.SplitParameter,
+			&i.AmountMinor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const readPersonalHouseholdBalances = `-- name: ReadPersonalHouseholdBalances :one
+SELECT amuniva.read_personal_household_balances($1::uuid)::jsonb
+`
+
+func (q *Queries) ReadPersonalHouseholdBalances(ctx context.Context, actorID pgtype.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, readPersonalHouseholdBalances, actorID)
+	var column_1 []byte
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const readSharedExpenseInbox = `-- name: ReadSharedExpenseInbox :one
 WITH membership AS (
     SELECT space_id FROM amuniva.space_memberships
-    WHERE user_id = $2::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
-), cursor_expense AS (
-    SELECT e.expense_date, e.id
-    FROM amuniva.shared_expenses AS e
-    JOIN membership ON membership.space_id = e.space_id
-    WHERE e.public_id = $1::uuid
+    WHERE user_id = $1::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
 ), tasks AS (
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
     FROM membership
     JOIN amuniva.shared_expenses AS e ON e.space_id = membership.space_id
-    LEFT JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id AND a.user_id = $2::uuid
-    WHERE e.payer_user_id = $2::uuid AND e.status = 'PENDING_PAYER'
+    LEFT JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id AND a.user_id = $1::uuid
+    WHERE e.payer_user_id = $1::uuid AND e.status = 'PENDING_PAYER'
     UNION ALL
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor,
@@ -341,14 +738,38 @@ WITH membership AS (
     FROM amuniva.shared_expense_allocations AS a
     JOIN membership ON membership.space_id = a.space_id
     JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
-    WHERE a.user_id = $2::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
+    WHERE a.user_id = $1::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
       AND ((a.status = 'PENDING' AND e.status = 'CONFIRMED') OR (a.status = 'VOID_PENDING' AND e.status = 'VOIDING'))
+      AND NOT EXISTS (
+          SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+          WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+      )
+    UNION ALL
+    SELECT e.id, e.public_id, e.space_id, ''::text AS description, e.expense_date,
+           CASE WHEN EXISTS (SELECT 1 FROM membership WHERE space_id = e.space_id) THEN a.amount_minor END AS total_minor,
+           e.payer_user_id, a.amount_minor, 'GIFT_CONFIRMATION' AS action
+    FROM amuniva.shared_expense_gifts AS gift
+    JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = gift.expense_id AND a.user_id = gift.participant_id
+    JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
+    WHERE gift.participant_id = $1::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
+    UNION ALL
+    SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date,
+           NULL::bigint AS total_minor, e.payer_user_id, a.amount_minor, 'ADMIN_VOID_CONFIRMATION' AS action
+    FROM amuniva.shared_expense_admin_reversals AS pending_reversal
+    JOIN amuniva.shared_expense_allocations AS a
+        ON a.expense_id = pending_reversal.expense_id AND a.user_id = pending_reversal.participant_id
+    JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
+    WHERE pending_reversal.participant_id = $1::uuid AND pending_reversal.confirmed_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM amuniva.shared_expense_gifts AS gift
+          WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
+            AND gift.requires_confirmation AND gift.confirmed_at IS NULL
+      )
 ), pending AS (
     SELECT tasks.id, tasks.public_id, tasks.space_id, tasks.description, tasks.expense_date, tasks.total_minor, tasks.payer_user_id, tasks.allocation_minor, tasks.action FROM tasks
-    WHERE ($1::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
-          SELECT expense_date, id FROM cursor_expense
-      ))
-    ORDER BY tasks.expense_date DESC, tasks.id DESC
+    WHERE $2::date IS NULL OR (tasks.expense_date, tasks.public_id) <
+          ($2::date, $3::uuid)
+    ORDER BY tasks.expense_date DESC, tasks.public_id DESC
     LIMIT 51
 )
 SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -356,25 +777,86 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     'householdId', pending.space_id,
     'description', pending.description,
     'expenseDate', to_char(pending.expense_date, 'YYYY-MM-DD'),
+    'occurredOn', CASE WHEN pending.action = 'ADMIN_VOID_CONFIRMATION'
+        THEN to_char(pending.expense_date, 'YYYY-MM-DD') END,
+    'adjustmentOf', original.public_id,
+    'deltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL AND pending.action <> 'ADMIN_VOID_CONFIRMATION'
+        THEN (CASE WHEN adjustment.negative THEN -snapshot.total_minor ELSE snapshot.total_minor END)::text END,
+    'allocationDeltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
+        THEN (CASE WHEN adjustment.negative THEN -pending.allocation_minor ELSE pending.allocation_minor END)::text END,
     'totalMinor', pending.total_minor::text,
     'payerId', pending.payer_user_id,
     'payerName', payer.display_name,
+    'displayName', CASE WHEN pending.action = 'PAYER_RESPONSE' THEN (
+        SELECT registrar.display_name FROM amuniva.shared_expenses AS snapshot
+        JOIN amuniva.users AS registrar ON registrar.id = snapshot.registered_by_user_id
+        WHERE snapshot.id = pending.id
+    ) ELSE payer.display_name END,
     'allocationMinor', pending.allocation_minor::text,
     'action', pending.action
-) ORDER BY pending.expense_date DESC, pending.id DESC), '[]'::jsonb)::jsonb AS items
+) ORDER BY pending.expense_date DESC, pending.public_id DESC), '[]'::jsonb)::jsonb AS items
 FROM pending
+LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = pending.id
+LEFT JOIN amuniva.shared_expenses AS original ON original.id = adjustment.original_id
+LEFT JOIN amuniva.shared_expenses AS snapshot ON snapshot.id = adjustment.expense_id
 JOIN amuniva.users AS payer ON payer.id = pending.payer_user_id
-HAVING $1::uuid IS NULL OR EXISTS (SELECT 1 FROM cursor_expense)
 `
 
 type ReadSharedExpenseInboxParams struct {
-	BeforeID pgtype.UUID
-	ActorID  pgtype.UUID
+	ActorID    pgtype.UUID
+	BeforeDate pgtype.Date
+	BeforeID   pgtype.UUID
 }
 
 func (q *Queries) ReadSharedExpenseInbox(ctx context.Context, arg ReadSharedExpenseInboxParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, readSharedExpenseInbox, arg.BeforeID, arg.ActorID)
+	row := q.db.QueryRow(ctx, readSharedExpenseInbox, arg.ActorID, arg.BeforeDate, arg.BeforeID)
 	var items []byte
 	err := row.Scan(&items)
 	return items, err
+}
+
+const registerSharedExpenseAdjustment = `-- name: RegisterSharedExpenseAdjustment :one
+SELECT amuniva.register_shared_expense_adjustment(
+    $1::uuid, $2::uuid, $3::uuid, $4::boolean,
+    $5::uuid, $6::uuid, $7::text,
+    $8::date, $9::bigint, $10::text,
+    $11::uuid[], $12::bigint[], $13::bigint[]
+)::uuid
+`
+
+type RegisterSharedExpenseAdjustmentParams struct {
+	HouseholdID     pgtype.UUID
+	ActorID         pgtype.UUID
+	OriginalID      pgtype.UUID
+	Negative        bool
+	AccountID       pgtype.UUID
+	CategoryID      pgtype.UUID
+	Description     string
+	ExpenseDate     pgtype.Date
+	TotalMinor      int64
+	SplitMethod     string
+	MemberIds       []pgtype.UUID
+	SplitParameters []int64
+	Allocations     []int64
+}
+
+func (q *Queries) RegisterSharedExpenseAdjustment(ctx context.Context, arg RegisterSharedExpenseAdjustmentParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, registerSharedExpenseAdjustment,
+		arg.HouseholdID,
+		arg.ActorID,
+		arg.OriginalID,
+		arg.Negative,
+		arg.AccountID,
+		arg.CategoryID,
+		arg.Description,
+		arg.ExpenseDate,
+		arg.TotalMinor,
+		arg.SplitMethod,
+		arg.MemberIds,
+		arg.SplitParameters,
+		arg.Allocations,
+	)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
 }
