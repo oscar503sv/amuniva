@@ -15,6 +15,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
+	"github.com/oscar503sv/amuniva/backend/internal/transactions"
 )
 
 type goalHandlers struct {
@@ -35,6 +36,7 @@ func RegisterGoals(mux httpx.Router, service *planning.Goals, authorizer spacesh
 	mux.Handle("GET "+item, wrap(goalItem(h.get), false))
 	mux.Handle("PATCH "+item, wrap(goalItem(h.patch), true))
 	mux.Handle("GET "+contributions, wrap(goalItem(h.listContributions), false))
+	mux.Handle("POST "+item+"/uses", wrap(goalItem(h.use), true))
 	mux.Handle("POST "+contributions, wrap(goalItem(h.addContribution), true))
 	mux.Handle("POST "+contributions+"/{contributionId}/void", wrap(goalItem(h.voidContribution), true))
 }
@@ -165,6 +167,24 @@ func (h goalHandlers) addContribution(w http.ResponseWriter, r *http.Request, sp
 	return err
 }
 
+func (h goalHandlers) use(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) error {
+	key, err := goalKey(r)
+	if err != nil {
+		return err
+	}
+	var input transactions.CreateGoalUse
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		return err
+	}
+	result, err := h.service.Use(r.Context(), space, id, key, input)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Location", "/api/v1/spaces/"+space.SpaceID().String()+"/transactions/"+result.Movement.ID)
+	writeJSON(w, http.StatusCreated, result)
+	return nil
+}
+
 func (h goalHandlers) voidContribution(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace, id pgtype.UUID) error {
 	contributionID := planning.ParseID(r.PathValue("contributionId"))
 	if !contributionID.Valid {
@@ -178,17 +198,23 @@ func (h goalHandlers) voidContribution(w http.ResponseWriter, r *http.Request, s
 
 func (h goalHandlers) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, planning.ErrGoalAccountArchived):
+	case errors.Is(err, planning.ErrGoalAccountArchived), errors.Is(err, transactions.ErrGoalUseAccountArchived):
 		httpx.WriteError(w, http.StatusConflict, "ACCOUNT_ARCHIVED", "Reactiva la cuenta para cambiar su apartado.", nil)
-	case errors.Is(err, planning.ErrGoalInsufficientAvailable):
+	case errors.Is(err, planning.ErrGoalInsufficientAvailable), errors.Is(err, transactions.ErrGoalUseInsufficientAvailable):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_AVAILABLE", "Saldo disponible insuficiente.", nil)
 	case errors.Is(err, planning.ErrGoalInsufficientEarmark):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_EARMARK", "El importe supera lo apartado en esta cuenta para la meta.", nil)
+	case errors.Is(err, transactions.ErrGoalUseNoEarmark):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "NO_EARMARK", "Esta cuenta ya no tiene dinero apartado para la meta.", nil)
+	case errors.Is(err, posting.ErrInsufficientCash):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_CASH", "Saldo de efectivo insuficiente.", nil)
+	case errors.Is(err, planning.ErrGoalUseReversalRequired):
+		httpx.WriteError(w, http.StatusConflict, "GOAL_USE_REVERSAL_REQUIRED", "Revierte el gasto para volver a apartar el dinero.", nil)
 	case errors.Is(err, planning.ErrGoalHasEarmarks):
 		httpx.WriteError(w, http.StatusConflict, "GOAL_HAS_EARMARKS", "Libera los apartados antes de archivar la meta.", nil)
 	case errors.Is(err, planning.ErrGoalFeatureConflict):
 		httpx.WriteError(w, http.StatusConflict, "GOAL_FEATURE_CONFLICT", "Otra meta se destacó al mismo tiempo.", nil)
-	case errors.Is(err, planning.ErrGoalArchived):
+	case errors.Is(err, planning.ErrGoalArchived), errors.Is(err, transactions.ErrGoalUseGoalArchived):
 		httpx.WriteError(w, http.StatusConflict, "GOAL_STATE_CONFLICT", "La meta está archivada.", nil)
 	case errors.Is(err, planning.ErrGoalProgressNegative):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "GOAL_PROGRESS_NEGATIVE", "El progreso quedaría por debajo de cero.", nil)
@@ -204,6 +230,7 @@ func (h goalHandlers) writeError(w http.ResponseWriter, r *http.Request, err err
 
 func (h goalHandlers) writeCommonError(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid planning.ValidationError
+	var movementInvalid transactions.ValidationError
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.Is(err, spaces.ErrSpaceNotFound):
@@ -214,6 +241,8 @@ func (h goalHandlers) writeCommonError(w http.ResponseWriter, r *http.Request, e
 		httpx.WriteError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "El cuerpo supera el límite permitido.", nil)
 	case errors.As(err, &invalid):
 		invalidField(w, string(invalid))
+	case errors.As(err, &movementInvalid):
+		invalidField(w, string(movementInvalid))
 	case errors.Is(err, httpx.ErrJSONContentType):
 		invalidField(w, "contentType")
 	case errors.Is(err, httpx.ErrJSONBody):

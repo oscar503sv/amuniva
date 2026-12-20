@@ -11,7 +11,7 @@ import {
 } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { formatPercentage } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -33,7 +33,10 @@ import { goalError, writeGoal } from "./commands";
 import type { GoalCommand } from "./commands";
 import { GoalDialog } from "./goal-dialog";
 import type { GoalDialogAction } from "./goal-dialog";
+import { GoalUseDialog } from "./goal-use-dialog";
 import "./goals.css";
+
+type GoalAction = GoalDialogAction | { kind: "use"; goal: Goal };
 
 export function GoalsPage({
   goalId,
@@ -84,9 +87,14 @@ function GoalWorkspace({
   const { t } = useI18n();
   const client = useQueryClient();
   const dialogRef = useRef<DialogHandle>(null);
-  const [dialog, setDialog] = useState<GoalDialogAction | undefined>(
+  const [dialog, setDialog] = useState<GoalAction | undefined>(
     create ? { kind: "create" } : undefined,
   );
+  const [useRecorded, setUseRecorded] = useState(false);
+  const useStatus = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (useRecorded) useStatus.current?.focus();
+  }, [useRecorded]);
   const retry = useRetryWait();
   const keys = useRef(new Map<string, string>());
 
@@ -104,12 +112,19 @@ function GoalWorkspace({
 
   const invalidate = () => invalidateSpaceFinance(client, spaceId);
   const mutation = useMutation({
-    mutationFn: (command: GoalCommand) => writeGoal(spaceId, command),
+    mutationFn: (command: GoalCommand) => writeGoal(client, spaceId, command),
     retry: false,
     onSuccess: async (_, command) => {
       forgetKey(command);
       await invalidate();
-      dialogRef.current?.close();
+      if (command.kind === "use") {
+        dialogRef.current?.close(() => {
+          setDialog(undefined);
+          setUseRecorded(true);
+        });
+      } else {
+        dialogRef.current?.close();
+      }
     },
     onError: (error, command) => {
       retry.block(error);
@@ -119,6 +134,8 @@ function GoalWorkspace({
         error instanceof ApiError &&
         (error.status === 404 ||
           error.code === "GOAL_STATE_CONFLICT" ||
+          error.code === "ACCOUNT_ARCHIVED" ||
+          error.code === "NO_EARMARK" ||
           error.code === "INSUFFICIENT_AVAILABLE" ||
           error.code === "GOAL_HAS_EARMARKS" ||
           error.code === "GOAL_FEATURE_CONFLICT")
@@ -128,8 +145,9 @@ function GoalWorkspace({
     },
   });
 
-  function open(action: GoalDialogAction) {
+  function open(action: GoalAction) {
     mutation.reset();
+    setUseRecorded(false);
     setDialog(action);
   }
 
@@ -177,7 +195,26 @@ function GoalWorkspace({
           busy={mutation.isPending || retry.blocked}
         />
       )}
-      {dialog ? (
+      {useRecorded && (
+        <p ref={useStatus} role="status" tabIndex={-1}>
+          {t.goalUseRecorded}
+        </p>
+      )}
+      {dialog?.kind === "use" ? (
+        <GoalUseDialog
+          ref={dialogRef}
+          goal={dialog.goal}
+          spaceId={spaceId}
+          today={today}
+          pending={mutation.isPending}
+          blocked={retry.blocked}
+          error={mutation.error}
+          retryNotice={retryNotice}
+          onSubmit={submit}
+          onChange={mutation.reset}
+          onClose={() => setDialog(undefined)}
+        />
+      ) : dialog ? (
         <GoalDialog
           ref={dialogRef}
           action={dialog}
@@ -318,6 +355,7 @@ export function GoalProgress({ goal, today }: { goal: Goal; today: string }) {
   const [between, after] = afterProgress.split("{target}");
   const percentage = Math.min(100, Math.max(0, Number(goal.percentage) || 0));
   const percentageLabel = formatPercentage(percentage, locale);
+  const used = moneyStringToMinor(goal.used, goal.currency);
   const overdue =
     !goal.achieved && goal.targetDate !== null && goal.targetDate < today;
   return (
@@ -363,6 +401,11 @@ export function GoalProgress({ goal, today }: { goal: Goal; today: string }) {
           max={100}
         />
       )}
+      {BigInt(used) > 0n && (
+        <p>
+          {t.goalUsed} · {renderMoney(used, locale, goal.currency)}
+        </p>
+      )}
       {goal.targetDate && (
         <p
           className={`goal-target-date${overdue ? " goal-target-date--overdue" : ""}`}
@@ -399,7 +442,7 @@ function GoalDetail({
   spaceId: string;
   goalId: string;
   today: string;
-  open: (action: GoalDialogAction) => void;
+  open: (action: GoalAction) => void;
   reactivate: (goal: Goal) => void;
   toggleFeatured: (goal: Goal) => void;
   busy: boolean;
@@ -460,6 +503,15 @@ function GoalDetail({
                   >
                     {t.goalAdd}
                   </Button>
+                  {goal.earmarks.length > 0 && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => open({ kind: "use", goal })}
+                      disabled={busy}
+                    >
+                      {t.goalUseAction}
+                    </Button>
+                  )}
                   <Button
                     variant="secondary"
                     onClick={() => open({ kind: "archive", goal })}
@@ -550,7 +602,9 @@ function GoalHistory({
                   <strong>
                     {row.kind === "CONTRIBUTION"
                       ? t.goalContribution
-                      : t.goalWithdrawal}
+                      : row.kind === "USE"
+                        ? t.goalUsed
+                        : t.goalWithdrawal}
                   </strong>
                   {" · "}
                   <time dateTime={row.contributionDate}>
@@ -564,6 +618,14 @@ function GoalHistory({
                       : t.goalLegacy}
                   </p>
                   {row.note && <p>{row.note}</p>}
+                  {row.movementId && (
+                    <Link
+                      to="/app/activity"
+                      search={{ movementId: row.movementId }}
+                    >
+                      {t.goalUseViewMovement}
+                    </Link>
+                  )}
                 </div>
                 <span>
                   {renderMoney(
@@ -575,6 +637,7 @@ function GoalHistory({
                 {row.voidedAt ? (
                   <span>{t.goalVoided}</span>
                 ) : (
+                  row.kind !== "USE" &&
                   (goal.status === "ACTIVE" || row.accountId === null) && (
                     <Button
                       variant="secondary"

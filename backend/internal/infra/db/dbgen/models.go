@@ -133,18 +133,19 @@ type AmunivaGoal struct {
 }
 
 type AmunivaGoalContribution struct {
-	ID                 int64
-	PublicID           pgtype.UUID
-	GoalID             int64
-	SpaceID            pgtype.UUID
-	Kind               string
-	AmountMinor        int64
-	ContributionDate   pgtype.Date
-	Note               pgtype.Text
-	CreatedAt          pgtype.Timestamptz
-	VoidedAt           pgtype.Timestamptz
-	VoidedBy           pgtype.UUID
-	FinancialAccountID pgtype.UUID
+	ID                     int64
+	PublicID               pgtype.UUID
+	GoalID                 int64
+	SpaceID                pgtype.UUID
+	Kind                   string
+	AmountMinor            int64
+	ContributionDate       pgtype.Date
+	Note                   pgtype.Text
+	CreatedAt              pgtype.Timestamptz
+	VoidedAt               pgtype.Timestamptz
+	VoidedBy               pgtype.UUID
+	FinancialAccountID     pgtype.UUID
+	FinancialTransactionID pgtype.Int8
 }
 
 type AmunivaGoalEarmark struct {
@@ -152,6 +153,11 @@ type AmunivaGoalEarmark struct {
 	FinancialAccountID pgtype.UUID
 	GoalID             int64
 	AmountMinor        int64
+}
+
+type AmunivaGoalUseResponse struct {
+	ReservationID int64
+	Response      []byte
 }
 
 type AmunivaHousehold struct {

@@ -148,9 +148,9 @@ ADR-055 define la política `NO_REIMBURSEMENT` de EP-09 y la confirmación del p
 
 Una parte pendiente queda bloqueada mientras su integrante esté inactivo. El retiro del pagador puede dejar un gasto en `PENDING_PAYER`. El retiro de quien debe confirmar una anulación puede dejarlo en `VOIDING`. ADR-056 define el cierre administrativo auditado para ambos estados. Cualquier reversión en un libro personal requiere autorización de su titular y conserva la trazabilidad de los asientos.
 
-## Usar el dinero de una meta (AMUNI-149)
+## Reversión de despliegue de AMUNI-150
 
-Queda pendiente un comando único que contabilice un gasto personal y libere el apartado en la misma transacción. El servicio actual de movimientos es dueño de su transacción e idempotencia. La ampliación debe reutilizar su autorización, contabilización y auditoría dentro del comando compuesto y definir qué sucede con el apartado si después se revierte el gasto. El usuario puede liberar el apartado y registrar un gasto mediante las operaciones existentes.
+La migración 00059 bloquea su Down en cuanto existe historial de usos. Mantén el esquema y aplica una corrección hacia adelante. Si hay que retroceder el backend, conserva el cálculo de progreso de ADR-057 en las lecturas de metas. La fachada SQL sigue reapartando en la reversión ordinaria, pero un backend anterior puede devolver códigos genéricos en los casos de rechazo.
 
 ## Orden de integración de AMUNI-149
 

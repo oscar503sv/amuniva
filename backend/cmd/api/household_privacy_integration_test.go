@@ -103,6 +103,7 @@ var privacyRoutes = map[string]privacyScope{
 	"GET /goals/{goalId}":                                      personal,
 	"PATCH /goals/{goalId}":                                    personal,
 	"GET /goals/{goalId}/contributions":                        personal,
+	"POST /goals/{goalId}/uses":                                personal,
 	"POST /goals/{goalId}/contributions":                       personal,
 	"POST /goals/{goalId}/contributions/{contributionId}/void": personal,
 	"GET /invitations":                                         household,

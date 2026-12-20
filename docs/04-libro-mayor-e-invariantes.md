@@ -267,9 +267,13 @@ Runbook operativo:
 
 La función `rebuild_ledger_balances(p_space_id, p_dry_run)` exige un espacio personal concreto (`NULL` devuelve `22004`); el modo global es exclusivo del comando, que itera espacios y agrupa los conteos (`spaces_processed`, `accounts_checked`, `accounts_repaired`) con el `run_id` de la ejecución. En dry-run `accounts_repaired` indica cuentas que se repararían, sin escribir.
 
-## Apartados de metas (ADR-051)
+## Apartados de metas (ADR-051 y ADR-057)
 
-Los aportes y retiros vigentes se compensan por meta y cuenta. Ese neto nunca queda por debajo de cero. El saldo contable y el presupuesto se calculan sin esos registros. El disponible de una cuenta resulta de restar la suma de sus apartados al saldo, y puede quedar negativo si después se contabiliza un gasto. La lectura usa aritmética decimal exacta para representar también el caso extremo en que esa diferencia exceda el rango de BIGINT. El bloqueo de la cuenta serializa el control de fondos, las escrituras de apartados y el archivo con la contabilización. El bloqueo de la meta protege su progreso y evita archivarla mientras tenga apartados.
+Los aportes, retiros y usos vigentes se compensan por meta y cuenta. Ese neto nunca queda por debajo de cero. El saldo contable y el presupuesto se calculan sin esos registros. El disponible de una cuenta resulta de restar la suma de sus apartados al saldo, y puede quedar negativo si después se contabiliza un gasto. La lectura usa aritmética decimal exacta para representar también el caso extremo en que esa diferencia exceda el rango de BIGINT. El bloqueo de la cuenta serializa el control de fondos, las escrituras de apartados y el archivo con la contabilización. El bloqueo de la meta protege su progreso y evita archivarla mientras tenga apartados.
+
+Un uso vincula un único gasto personal con el importe liberado del apartado vigente. El gasto entra al libro y al presupuesto por el importe total. La baja del apartado coincide con el incremento del importe usado. Los agregados se calculan con aritmética exacta y la conversión a BIGINT exige que el total representable esté en rango. Los bloqueos se toman en orden meta, cuenta y libro.
+
+La reversión del gasto y el reapartado comparten una transacción. El saldo posterior al contraasiento debe cubrir la suma de apartados vigentes y el importe que se restaura. Con una cuenta o meta archivada, falta de fondos o un fallo de contabilización, la operación deja intactos el libro y el uso. El historial conserva los importes originales y la referencia que vincula el uso con el gasto revertido.
 
 ### Saldos compartidos por pareja (ADR-052)
 

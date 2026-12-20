@@ -62,6 +62,7 @@ type Goal struct {
 	Currency   string        `json:"currency"`
 	Target     string        `json:"target"`
 	Progress   string        `json:"progress"`
+	Used       string        `json:"used"`
 	Percentage string        `json:"percentage"`
 	Featured   bool          `json:"featured"`
 	Achieved   bool          `json:"achieved"`
@@ -102,7 +103,7 @@ func goal(row repository.Goal, earmarks []GoalEarmark) Goal {
 	return Goal{
 		Earmarks: earmarks, ID: row.PublicID.String(), Name: row.Name, Currency: goalCurrency,
 		Target: money.Format(row.TargetMinor, goalExponent), Progress: money.Format(row.ProgressMinor, goalExponent),
-		Percentage: money.Format(percentage, 2), Achieved: achieved, Featured: row.Featured, Status: row.Status,
+		Used: money.Format(row.UsedMinor, goalExponent), Percentage: money.Format(percentage, 2), Achieved: achieved, Featured: row.Featured, Status: row.Status,
 		TargetDate: datePointer(row.TargetDate), Note: goalNote(row.Note),
 		CreatedAt: row.CreatedAt.Time.UTC(), UpdatedAt: row.UpdatedAt.Time.UTC(), ArchivedAt: goalTimestamp(row.ArchivedAt),
 	}

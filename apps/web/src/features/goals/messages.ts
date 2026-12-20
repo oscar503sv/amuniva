@@ -1,5 +1,16 @@
 export const goalMessages = {
   es: {
+    goalUseAction: "Usar dinero",
+    goalUsed: "Usado",
+    goalUseViewMovement: "Ver movimiento",
+    goalUseRecorded: "Gasto registrado con dinero de la meta.",
+    goalUseTopUp: "{amount} saldrán de tu disponible libre.",
+    goalUseNoEarmark: "Esta cuenta ya no tiene dinero apartado para la meta.",
+    goalUseChooseCategory: "Selecciona una categoría de gasto.",
+    goalUseReactivateBeforeReversal:
+      "Reactiva la meta para volver a apartar el dinero.",
+    goalUseReversalInsufficient:
+      "El disponible no alcanza para volver a apartar el dinero.",
     goalEarmarked: "Apartado para metas",
     goalAvailable: "Disponible",
     goalOverdrawn: "Tus apartados superan el saldo",
@@ -62,6 +73,18 @@ export const goalMessages = {
     goalLoadMore: "Cargar más",
   },
   en: {
+    goalUseAction: "Use money",
+    goalUsed: "Used",
+    goalUseViewMovement: "View transaction",
+    goalUseRecorded: "Expense recorded using goal money.",
+    goalUseTopUp: "{amount} will come from your available balance.",
+    goalUseNoEarmark:
+      "This account no longer has money set aside for this goal.",
+    goalUseChooseCategory: "Select an expense category.",
+    goalUseReactivateBeforeReversal:
+      "Reactivate the goal to set aside the money again.",
+    goalUseReversalInsufficient:
+      "The available balance is too low to set aside the money again.",
     goalEarmarked: "Set aside for goals",
     goalAvailable: "Available",
     goalOverdrawn: "Your earmarks exceed your balance",

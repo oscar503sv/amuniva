@@ -18,4 +18,5 @@ type (
 	ListGoalContributions  = dbgen.ListGoalContributionsParams
 	GoalContribution       = dbgen.GetGoalContributionRow
 	VoidGoalContribution   = dbgen.VoidGoalContributionParams
+	SaveGoalUseResponse    = dbgen.SaveGoalUseResponseParams
 )

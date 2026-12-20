@@ -3263,6 +3263,11 @@ paths:
         reversible devuelve 409 `NOT_REVERSIBLE`. Un asiento propio de gasto
         compartido devuelve 409 `SHARED_EXPENSE_REVERSAL_REQUIRED`. Si el original pagó un
         vencimiento personal, este vuelve a PENDING en la misma transacción.
+        Si el original usó dinero de una meta, la reversión vuelve a apartar
+        el importe liberado. Si la cuenta o meta está archivada, devuelve 409
+        `ACCOUNT_ARCHIVED` o `GOAL_STATE_CONFLICT` respectivamente. Si los fondos
+        tras el contraasiento no cubren el apartado, devuelve 422
+        `INSUFFICIENT_AVAILABLE` y revierte todos los cambios.
       security:
         - sessionCookie: []
       parameters:
@@ -4523,6 +4528,69 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/goals/{goalId}/uses:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/GoalId'
+    post:
+      tags: [Metas]
+      operationId: useGoalMoney
+      summary: Registrar un gasto con dinero apartado para una meta
+      description: |
+        Solo para el titular del espacio PERSONAL. Contabiliza el gasto y libera
+        el menor importe entre el gasto y el apartado vigente para esa meta en
+        la cuenta. El excedente sale del disponible libre. La fecha efectiva
+        debe ser igual o anterior al día civil actual del perfil. La misma clave
+        y solicitud devuelven la respuesta original.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGoalUseRequest'
+      responses:
+        '201':
+          description: Gasto registrado y meta actualizada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Location:
+              $ref: '#/components/headers/Location'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoalUseResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
   /api/v1/spaces/{spaceId}/goals/{goalId}/contributions:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -4634,7 +4702,7 @@ paths:
       operationId: voidGoalContribution
       summary: Anular aporte o retiro
       description: >-
-        La anulación conserva el historial. Los registros anteriores sin cuenta se pueden anular incluso en metas archivadas. Se mantienen los límites de progreso y de apartado.
+        La anulación conserva el historial. Los registros anteriores sin cuenta se pueden anular incluso en metas archivadas. Se mantienen los límites de progreso y de apartado. Los registros USE se anulan mediante la reversión de su gasto.
       security:
         - sessionCookie: []
       parameters:
@@ -5507,7 +5575,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED` según la operación.'
+      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -5529,7 +5597,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     UnprocessableEntity:
-      description: '`INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el asiento, ajuste, cobro, condonación, transferencia o reversión dejaría una cuenta por cobrar con saldo pendiente negativo.'
+      description: '`INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el asiento, ajuste, cobro, condonación, transferencia o reversión dejaría una cuenta por cobrar con saldo pendiente negativo; `NO_EARMARK`: la meta carece de apartado en la cuenta; `INSUFFICIENT_AVAILABLE`: el disponible no cubre el excedente del gasto o el reapartado.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -7917,7 +7985,7 @@ components:
     Goal:
       type: object
       additionalProperties: false
-      required: [id, name, currency, target, progress, percentage, achieved, featured, targetDate, note, status, createdAt, updatedAt, archivedAt, earmarks]
+      required: [id, name, currency, target, progress, used, percentage, achieved, featured, targetDate, note, status, createdAt, updatedAt, archivedAt, earmarks]
       properties:
         id:
           type: string
@@ -7934,7 +8002,11 @@ components:
         progress:
           type: string
           pattern: '^[0-9]+\.[0-9]{2}$'
-          description: Apartados vigentes más el progreso anterior sin cuenta. Puede superar el objetivo.
+          description: Apartados vigentes, dinero usado y progreso anterior sin cuenta. Puede superar el objetivo.
+        used:
+          type: string
+          pattern: '^[0-9]+\.[0-9]{2}$'
+          description: Importe apartado que ya se usó en gastos vigentes de la meta.
         percentage:
           type: string
           pattern: '^(100\.00|[0-9]{1,2}\.[0-9]{2})$'
@@ -8018,7 +8090,7 @@ components:
           $ref: '#/components/schemas/GoalStatus'
     GoalContributionKind:
       type: string
-      enum: [CONTRIBUTION, WITHDRAWAL]
+      enum: [CONTRIBUTION, WITHDRAWAL, USE]
     CreateGoalContributionRequest:
       type: object
       additionalProperties: false
@@ -8027,7 +8099,8 @@ components:
         accountId:
           $ref: '#/components/schemas/Uuid'
         kind:
-          $ref: '#/components/schemas/GoalContributionKind'
+          type: string
+          enum: [CONTRIBUTION, WITHDRAWAL]
         amount:
           $ref: '#/components/schemas/GoalAmount'
         contributionDate:
@@ -8039,12 +8112,16 @@ components:
     GoalContribution:
       type: object
       additionalProperties: false
-      required: [id, kind, accountId, amount, contributionDate, note, createdAt, voidedAt]
+      required: [id, kind, accountId, movementId, amount, contributionDate, note, createdAt, voidedAt]
       properties:
         accountId:
           type: [string, 'null']
           format: uuid
           description: Nulo para registros anteriores sin cuenta.
+        movementId:
+          type: [string, 'null']
+          format: uuid
+          description: Gasto asociado al uso. En un registro USE, amount es lo liberado para la meta.
         id:
           type: string
           format: uuid
@@ -8064,6 +8141,33 @@ components:
         voidedAt:
           type: [string, 'null']
           format: date-time
+    CreateGoalUseRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, categoryId, amount, effectiveDate]
+      properties:
+        accountId:
+          $ref: '#/components/schemas/Uuid'
+        categoryId:
+          $ref: '#/components/schemas/Uuid'
+        amount:
+          $ref: '#/components/schemas/GoalAmount'
+        effectiveDate:
+          type: string
+          format: date
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+    GoalUseResult:
+      type: object
+      additionalProperties: false
+      required: [movement, goal]
+      properties:
+        movement:
+          $ref: '#/components/schemas/Movement'
+        goal:
+          $ref: '#/components/schemas/Goal'
     GoalContributionPage:
       type: object
       additionalProperties: false
@@ -8107,8 +8211,10 @@ components:
         - OBLIGATION_STATE_CONFLICT
         - INSUFFICIENT_AVAILABLE
         - INSUFFICIENT_EARMARK
+        - NO_EARMARK
         - ACCOUNT_HAS_EARMARKS
         - GOAL_HAS_EARMARKS
+        - GOAL_USE_REVERSAL_REQUIRED
         - GOAL_STATE_CONFLICT
         - GOAL_FEATURE_CONFLICT
         - GOAL_PROGRESS_NEGATIVE
@@ -8132,8 +8238,8 @@ components:
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
-        `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:
       type: object

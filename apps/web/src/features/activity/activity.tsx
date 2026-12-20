@@ -46,9 +46,11 @@ const symbols = {
 export function ActivityPage({
   timeZone,
   initialFilters,
+  initialMovementId,
 }: {
   timeZone: string;
   initialFilters: TransactionFilters;
+  initialMovementId?: string;
 }) {
   const { t } = useI18n();
   return (
@@ -62,6 +64,7 @@ export function ActivityPage({
               timeZone={timeZone}
               filterable
               initialFilters={initialFilters}
+              initialMovementId={initialMovementId}
             />
           </Card>
         )}
@@ -76,6 +79,7 @@ export function History({
   accountId,
   filterable = false,
   initialFilters = {},
+  initialMovementId,
   limit,
   dateHeading = filterable ? "h2" : "h3",
 }: {
@@ -84,6 +88,7 @@ export function History({
   accountId?: string;
   filterable?: boolean;
   initialFilters?: TransactionFilters;
+  initialMovementId?: string;
   limit?: number;
   dateHeading?: "h2" | "h3" | "h4";
 }) {
@@ -103,7 +108,7 @@ export function History({
     retry: false,
   });
   const [filters, setFilters] = useState<TransactionFilters>(initialFilters);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialMovementId);
   const [success, setSuccess] = useState(false);
   const reversalWait = useRetryWait();
   const editWait = useRetryWait();
@@ -560,7 +565,11 @@ function MovementDetail({
           ? t.insufficientCash
           : code === "ACCOUNT_ARCHIVED"
             ? t.adjustmentArchived
-            : t.genericError;
+            : code === "GOAL_STATE_CONFLICT"
+              ? t.goalUseReactivateBeforeReversal
+              : code === "INSUFFICIENT_AVAILABLE"
+                ? t.goalUseReversalInsufficient
+                : t.genericError;
   return (
     <>
       <div>

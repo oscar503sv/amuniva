@@ -133,9 +133,13 @@ type CreateMovement struct {
 	Description      *string      `json:"description"`
 }
 
-type MovementDB interface {
-	repository.DB
+type movementTxDB interface {
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}
+
+type MovementDB interface {
+	movementTxDB
+	repository.DB
 }
 
 type Movements struct {
@@ -401,6 +405,13 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 				if original.ReversedByPublicID.Valid {
 					return pgtype.UUID{}, ErrAlreadyReversed
 				}
+				var goalUse bool
+				if kind == MovementExpense {
+					goalUse, err = lockGoalUseForReversal(ctx, tx, space, id, original.PrimaryAccountID)
+					if err != nil {
+						return pgtype.UUID{}, err
+					}
+				}
 				if kind == MovementExpense || kind == MovementCardPayment || kind == MovementLoanPayment {
 					// Metadata and posting acquire accounts before locking the movement.
 					if _, err := repository.LockAccountPair(ctx, tx, space, original.PrimaryAccountID, original.OtherAccountID); err != nil {
@@ -409,6 +420,9 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 					if err := reopenPaidOccurrence(ctx, tx, space, id); err != nil {
 						return pgtype.UUID{}, err
 					}
+				}
+				if goalUse {
+					return repository.ReverseMovement(ctx, tx, space, id, pgtype.Date{Time: day, Valid: true})
 				}
 				if kind.hasCounterAccount() {
 					return reversePairedMovement(ctx, tx, space, original, pgtype.Date{Time: day, Valid: true})
@@ -447,11 +461,16 @@ func (s *Movements) Reverse(ctx context.Context, space spaces.AuthorizedSpace, k
 type writeCommand struct {
 	canonical any
 	run       func() (pgtype.UUID, error)
+	result    func(Movement, int64, bool) error
 }
 
 type prepareWrite func(pgx.Tx, string, string) (writeCommand, error)
 
 func (s *Movements) write(ctx context.Context, space spaces.AuthorizedSpace, key, operation string, action audit.Action, prepare prepareWrite) (Movement, error) {
+	return writeMovement(ctx, s.db, s.now, space, key, operation, action, prepare)
+}
+
+func writeMovement(ctx context.Context, db movementTxDB, now func() time.Time, space spaces.AuthorizedSpace, key, operation string, action audit.Action, prepare prepareWrite) (Movement, error) {
 	if !space.IsPersonalOwner() {
 		return Movement{}, spaces.ErrSpaceNotFound
 	}
@@ -459,9 +478,9 @@ func (s *Movements) write(ctx context.Context, space spaces.AuthorizedSpace, key
 		return Movement{}, ValidationError("Idempotency-Key")
 	}
 	for {
-		result, err := s.writeOnce(ctx, space, key, operation, action, prepare)
+		result, err := writeMovementOnce(ctx, db, now, space, key, operation, action, prepare)
 		if !errors.Is(err, idempotency.ErrPurged) {
-			return result, err
+			return result, mapPostingError(err)
 		}
 		if err := ctx.Err(); err != nil {
 			return Movement{}, err
@@ -469,8 +488,8 @@ func (s *Movements) write(ctx context.Context, space spaces.AuthorizedSpace, key
 	}
 }
 
-func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace, key, operation string, action audit.Action, prepare prepareWrite) (Movement, error) {
-	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+func writeMovementOnce(ctx context.Context, db movementTxDB, now func() time.Time, space spaces.AuthorizedSpace, key, operation string, action audit.Action, prepare prepareWrite) (Movement, error) {
+	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return Movement{}, err
 	}
@@ -483,7 +502,7 @@ func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace,
 	if err != nil {
 		return Movement{}, err
 	}
-	today, err := profileDate(s.now(), zone)
+	today, err := profileDate(now(), zone)
 	if err != nil {
 		return Movement{}, err
 	}
@@ -504,10 +523,11 @@ func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace,
 	if err != nil {
 		return Movement{}, err
 	}
-	if !id.Valid {
+	replay := id.Valid
+	if !replay {
 		id, err = command.run()
 		if err != nil {
-			return Movement{}, mapPostingError(err)
+			return Movement{}, err
 		}
 		if err := audit.Record(ctx, tx, audit.Event{
 			ActorUserID: space.ActorUserID(), SpaceID: space.SpaceID(), ResourceID: id, Action: action, ResourceType: resource,
@@ -522,9 +542,6 @@ func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace,
 	if err != nil {
 		return Movement{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return Movement{}, err
-	}
 	todayDate, err := time.Parse(time.DateOnly, today)
 	if err != nil {
 		return Movement{}, err
@@ -532,6 +549,14 @@ func (s *Movements) writeOnce(ctx context.Context, space spaces.AuthorizedSpace,
 	result := movement(row, todayDate)
 	// A subsequent reversal must not change the original creation response.
 	result.ReversedBy = nil
+	if command.result != nil {
+		if err := command.result(result, reservation, replay); err != nil {
+			return Movement{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Movement{}, err
+	}
 	return result, nil
 }
 
@@ -549,6 +574,14 @@ func mapPostingError(err error) error {
 			return ErrAlreadyReversed
 		case "AM114":
 			return ValidationError("categoryId")
+		case "AM170":
+			return ErrGoalUseAccountArchived
+		case "AM171":
+			return ErrGoalUseGoalArchived
+		case "AM172":
+			return ErrGoalUseNoEarmark
+		case "AM174":
+			return ErrGoalUseInsufficientAvailable
 		case "AM121":
 			return ValidationError("accountId")
 		case "40P01", "40001", "55P03":

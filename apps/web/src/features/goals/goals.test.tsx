@@ -3,12 +3,14 @@ import { watchDashboardInvalidation } from "../dashboard-invalidation.test-suppo
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { makeRouter } from "../../router";
 
@@ -18,6 +20,10 @@ const goalPath = `/api/v1/spaces/${spaceId}/goals`;
 const detailPath = `${goalPath}/${goalId}`;
 const accountId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a3";
 const contributionPath = detailPath + "/contributions";
+const usePath = detailPath + "/uses";
+const categoryId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a4";
+const movementId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a5";
+const activityPath = `/api/v1/spaces/${spaceId}/transactions`;
 
 const goal: ApiSchemas["Goal"] = {
   id: goalId,
@@ -26,6 +32,7 @@ const goal: ApiSchemas["Goal"] = {
   currency: "USD",
   target: "249.75",
   progress: "125.50",
+  used: "0.00",
   percentage: "50.25",
   achieved: false,
   featured: false,
@@ -40,6 +47,7 @@ const contribution: ApiSchemas["GoalContribution"] = {
   id: "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2",
   kind: "CONTRIBUTION",
   accountId: null,
+  movementId: null,
   amount: "125.50",
   contributionDate: "2026-12-01",
   note: null,
@@ -67,6 +75,8 @@ function show({
   path,
   rows = [goal],
   detail = goal,
+  history = [contribution],
+  movement,
   hidden = false,
   eligible = true,
   write,
@@ -75,7 +85,9 @@ function show({
   dashboard?: boolean;
   path?: string;
   rows?: ApiSchemas["Goal"][];
-  detail?: ApiSchemas["Goal"];
+  detail?: ApiSchemas["Goal"] | (() => ApiSchemas["Goal"]);
+  history?: ApiSchemas["GoalContribution"][];
+  movement?: ApiSchemas["Movement"];
   hidden?: boolean;
   eligible?: boolean;
   write?: (request: Request) => Response | Promise<Response>;
@@ -144,11 +156,26 @@ function show({
               : [],
         });
       case `/api/v1/spaces/${spaceId}/categories`:
-        return Response.json({ categories: [] });
+        return Response.json({
+          categories: [
+            { id: categoryId, name: "Travel", kind: "EXPENSE", active: true },
+            {
+              id: "archived-category",
+              name: "Old travel",
+              kind: "EXPENSE",
+              active: false,
+            },
+          ],
+        });
       case `/api/v1/spaces/${spaceId}/budgets`:
         return Response.json({ budgets: [] });
-      case `/api/v1/spaces/${spaceId}/transactions`:
-        return Response.json({ transactions: [], nextCursor: null });
+      case activityPath:
+        return Response.json({
+          transactions: movement ? [movement] : [],
+          nextCursor: null,
+        });
+      case `${activityPath}/${movementId}`:
+        return Response.json(movement);
       case `/api/v1/spaces/${spaceId}/obligations`:
         return Response.json({ obligations: [], nextCursor: null });
       case `/api/v1/spaces/${spaceId}/obligation-occurrences`:
@@ -158,10 +185,10 @@ function show({
           goals: url.searchParams.get("status") === "ARCHIVED" ? [] : rows,
         });
       case detailPath:
-        return Response.json(detail);
+        return Response.json(typeof detail === "function" ? detail() : detail);
       case contributionPath:
         return Response.json({
-          contributions: [contribution],
+          contributions: history,
           nextCursor: null,
         });
     }
@@ -795,4 +822,171 @@ it("offers no withdrawal when the goal has no earmarks", async () => {
   ).toBeTruthy();
   expect(dialog.queryByRole("combobox", { name: "Account" })).toBeNull();
   expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+});
+
+const goalWithEarmark: ApiSchemas["Goal"] = {
+  ...goal,
+  earmarks: [
+    { accountId, accountName: "Savings", amount: "13.00", overdrawn: false },
+  ],
+};
+
+const goalExpense: ApiSchemas["Movement"] = {
+  id: movementId,
+  type: "EXPENSE",
+  accountId,
+  counterAccountId: null,
+  amount: "15.50",
+  currency: "USD",
+  effectiveDate: "2026-11-30",
+  categoryId,
+  description: "Train ticket",
+  reversalOf: null,
+  reversedBy: null,
+  obligationPayment: null,
+  adjustment: null,
+  loanPayment: null,
+  receivableCollection: null,
+  installmentPlan: null,
+  createdAt: "2026-12-01T00:00:00Z",
+};
+
+async function fillGoalUse() {
+  fireEvent.click(await screen.findByRole("button", { name: "Use money" }));
+  const dialog = await screen.findByRole("dialog", { name: "Use money" });
+  const form = within(dialog);
+  await form.findByRole("option", { name: "Travel" });
+  fireEvent.change(form.getByLabelText("Amount (USD)"), {
+    target: { value: "15.50" },
+  });
+  fireEvent.change(form.getByLabelText("Category"), {
+    target: { value: categoryId },
+  });
+  fireEvent.change(form.getByLabelText("Description (optional)"), {
+    target: { value: "Train ticket" },
+  });
+  return form;
+}
+
+it("records a goal expense with its own earmark, refreshes finance and restores focus", async () => {
+  let body: unknown;
+  let header: string | null = null;
+  let used = false;
+  const updated = { ...goalWithEarmark, used: "13.00", earmarks: [] };
+  const { reads, router } = show({
+    detail: () => (used ? updated : goalWithEarmark),
+    write: async (request) => {
+      expect(new URL(request.url).pathname).toBe(usePath);
+      body = await request.json();
+      header = request.headers.get("Idempotency-Key");
+      used = true;
+      return Response.json(
+        { goal: updated, movement: goalExpense },
+        { status: 201 },
+      );
+    },
+  });
+  const expectInvalidation = watchDashboardInvalidation(
+    router.options.context.queryClient,
+    spaceId,
+  );
+  const form = await fillGoalUse();
+  expect(form.getByRole("button", { name: "Close" })).toBeTruthy();
+  expect(form.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
+  expect(form.getByText("My space · Private")).toBeTruthy();
+  expect(form.getByRole("option", { name: /Savings.*13\.00/ })).toBeTruthy();
+  expect(form.queryByRole("option", { name: /Checking/ })).toBeNull();
+  expect(form.queryByRole("option", { name: "Old travel" })).toBeNull();
+  expect(
+    form.getByText("$2.50 will come from your available balance."),
+  ).toBeTruthy();
+  expect(form.getByLabelText("Date")).toHaveProperty(
+    "value",
+    form.getByLabelText("Date").getAttribute("max"),
+  );
+  const date = (form.getByLabelText("Date") as HTMLInputElement).value;
+  fireEvent.click(form.getByRole("button", { name: "Use money" }));
+  const status = await screen.findByText("Expense recorded using goal money.");
+  expect(used).toBe(true);
+  expect(document.activeElement).toBe(status);
+  expect(header).toBeTruthy();
+  expect(body).toEqual({
+    accountId,
+    categoryId,
+    amount: "15.50",
+    effectiveDate: date,
+    description: "Train ticket",
+  });
+  expect(reads.filter((path) => path === detailPath).length).toBeGreaterThan(1);
+  expect(screen.queryByRole("button", { name: "Use money" })).toBeNull();
+  await expectInvalidation();
+});
+
+it("keeps the same use key across a reload after a transient response", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  try {
+    const keys: string[] = [];
+    const write = (request: Request) => {
+      keys.push(request.headers.get("Idempotency-Key") ?? "");
+      return keys.length === 1
+        ? failure(502, "INTERNAL_ERROR")
+        : Response.json(
+            { goal: goalWithEarmark, movement: goalExpense },
+            { status: 201 },
+          );
+    };
+    show({ detail: goalWithEarmark, write });
+    let form = await fillGoalUse();
+    fireEvent.click(form.getByRole("button", { name: "Use money" }));
+    await form.findByText(
+      "The service is having a temporary problem. Try again in a moment.",
+    );
+    await waitFor(() => expect(keys).toHaveLength(1));
+    cleanup();
+    show({ detail: goalWithEarmark, write });
+    form = await fillGoalUse();
+    fireEvent.click(form.getByRole("button", { name: "Use money" }));
+    await screen.findByText("Expense recorded using goal money.");
+    expect(keys).toEqual([keys[0], keys[0]]);
+    expect(keys[0]).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows a stale earmark error on its account control", async () => {
+  show({ detail: goalWithEarmark, write: () => failure(422, "NO_EARMARK") });
+  const form = await fillGoalUse();
+  fireEvent.click(form.getByRole("button", { name: "Use money" }));
+  await form.findByText(
+    "This account no longer has money set aside for this goal.",
+  );
+  expect(form.getByLabelText("Account")).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+  expect(form.getByLabelText("Amount (USD)")).toHaveAttribute(
+    "aria-invalid",
+    "false",
+  );
+});
+
+it("shows used money separately and links to the expense detail", async () => {
+  show({
+    detail: { ...goal, used: "13.00" },
+    history: [
+      { ...contribution, accountId, kind: "USE", amount: "13.00", movementId },
+    ],
+    movement: goalExpense,
+  });
+  expect(await screen.findByText("Used ·", { exact: false })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Use money" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Void record" })).toBeNull();
+  const link = await screen.findByRole("link", { name: "View transaction" });
+  expect(link.getAttribute("href")).toContain(`movementId=${movementId}`);
+  fireEvent.click(link);
+  const detail = await screen.findByRole("dialog", {
+    name: "Transaction details",
+  });
+  await within(detail).findByText("Train ticket");
 });

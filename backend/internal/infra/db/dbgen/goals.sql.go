@@ -127,8 +127,11 @@ func (q *Queries) GetGoalAccountFunds(ctx context.Context, arg GetGoalAccountFun
 }
 
 const getGoalContribution = `-- name: GetGoalContribution :one
-SELECT public_id, kind, amount_minor, contribution_date, note, created_at, voided_at, financial_account_id
-FROM amuniva.goal_contributions WHERE goal_id = $1 AND space_id = $2 AND public_id = $3
+SELECT c.public_id, c.kind, c.amount_minor, c.contribution_date, c.note, c.created_at, c.voided_at,
+       c.financial_account_id, t.public_id AS movement_id
+FROM amuniva.goal_contributions c
+LEFT JOIN amuniva.financial_transactions t ON t.id = c.financial_transaction_id AND t.space_id = c.space_id
+WHERE c.goal_id = $1 AND c.space_id = $2 AND c.public_id = $3
 `
 
 type GetGoalContributionParams struct {
@@ -146,6 +149,7 @@ type GetGoalContributionRow struct {
 	CreatedAt          pgtype.Timestamptz
 	VoidedAt           pgtype.Timestamptz
 	FinancialAccountID pgtype.UUID
+	MovementID         pgtype.UUID
 }
 
 func (q *Queries) GetGoalContribution(ctx context.Context, arg GetGoalContributionParams) (GetGoalContributionRow, error) {
@@ -160,8 +164,20 @@ func (q *Queries) GetGoalContribution(ctx context.Context, arg GetGoalContributi
 		&i.CreatedAt,
 		&i.VoidedAt,
 		&i.FinancialAccountID,
+		&i.MovementID,
 	)
 	return i, err
+}
+
+const getGoalUseResponse = `-- name: GetGoalUseResponse :one
+SELECT response FROM amuniva.goal_use_responses WHERE reservation_id = $1
+`
+
+func (q *Queries) GetGoalUseResponse(ctx context.Context, reservationID int64) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getGoalUseResponse, reservationID)
+	var response []byte
+	err := row.Scan(&response)
+	return response, err
 }
 
 const getLegacyGoalProgress = `-- name: GetLegacyGoalProgress :one
@@ -182,12 +198,42 @@ func (q *Queries) GetLegacyGoalProgress(ctx context.Context, arg GetLegacyGoalPr
 	return column_1, err
 }
 
+const goalUseScopeExists = `-- name: GoalUseScopeExists :one
+SELECT (EXISTS (SELECT 1 FROM amuniva.goals g
+                WHERE g.space_id = $1::uuid AND g.public_id = $2::uuid)
+    AND EXISTS (SELECT 1 FROM amuniva.financial_accounts a
+                WHERE a.space_id = $1::uuid AND a.id = $3::uuid)
+    AND EXISTS (SELECT 1 FROM amuniva.transaction_categories c
+                WHERE c.space_id = $1::uuid AND c.public_id = $4::uuid))::boolean
+`
+
+type GoalUseScopeExistsParams struct {
+	SpaceID    pgtype.UUID
+	GoalID     pgtype.UUID
+	AccountID  pgtype.UUID
+	CategoryID pgtype.UUID
+}
+
+func (q *Queries) GoalUseScopeExists(ctx context.Context, arg GoalUseScopeExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, goalUseScopeExists,
+		arg.SpaceID,
+		arg.GoalID,
+		arg.AccountID,
+		arg.CategoryID,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listGoalContributions = `-- name: ListGoalContributions :many
-SELECT public_id, kind, amount_minor, contribution_date, note, created_at, voided_at, financial_account_id
-FROM amuniva.goal_contributions
-WHERE goal_id = $1 AND space_id = $2
-  AND ($3::date IS NULL OR (contribution_date, public_id) < ($3, $4::uuid))
-ORDER BY contribution_date DESC, public_id DESC LIMIT $5
+SELECT c.public_id, c.kind, c.amount_minor, c.contribution_date, c.note, c.created_at, c.voided_at,
+       c.financial_account_id, t.public_id AS movement_id
+FROM amuniva.goal_contributions c
+LEFT JOIN amuniva.financial_transactions t ON t.id = c.financial_transaction_id AND t.space_id = c.space_id
+WHERE c.goal_id = $1 AND c.space_id = $2
+  AND ($3::date IS NULL OR (c.contribution_date, c.public_id) < ($3, $4::uuid))
+ORDER BY c.contribution_date DESC, c.public_id DESC LIMIT $5
 `
 
 type ListGoalContributionsParams struct {
@@ -207,6 +253,7 @@ type ListGoalContributionsRow struct {
 	CreatedAt          pgtype.Timestamptz
 	VoidedAt           pgtype.Timestamptz
 	FinancialAccountID pgtype.UUID
+	MovementID         pgtype.UUID
 }
 
 func (q *Queries) ListGoalContributions(ctx context.Context, arg ListGoalContributionsParams) ([]ListGoalContributionsRow, error) {
@@ -233,6 +280,7 @@ func (q *Queries) ListGoalContributions(ctx context.Context, arg ListGoalContrib
 			&i.CreatedAt,
 			&i.VoidedAt,
 			&i.FinancialAccountID,
+			&i.MovementID,
 		); err != nil {
 			return nil, err
 		}
@@ -306,6 +354,27 @@ func (q *Queries) LockGoal(ctx context.Context, arg LockGoalParams) (int64, erro
 	return id, err
 }
 
+const lockGoalForMovementReversal = `-- name: LockGoalForMovementReversal :one
+SELECT g.id
+FROM amuniva.goals g
+JOIN amuniva.goal_contributions c ON c.goal_id = g.id AND c.space_id = g.space_id
+JOIN amuniva.financial_transactions t ON t.id = c.financial_transaction_id AND t.space_id = c.space_id
+WHERE g.space_id = $1 AND t.public_id = $2
+FOR UPDATE OF g
+`
+
+type LockGoalForMovementReversalParams struct {
+	SpaceID    pgtype.UUID
+	MovementID pgtype.UUID
+}
+
+func (q *Queries) LockGoalForMovementReversal(ctx context.Context, arg LockGoalForMovementReversalParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockGoalForMovementReversal, arg.SpaceID, arg.MovementID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockSpaceGoals = `-- name: LockSpaceGoals :many
 SELECT id FROM amuniva.goals WHERE space_id = $1 ORDER BY id FOR UPDATE
 `
@@ -333,10 +402,17 @@ func (q *Queries) LockSpaceGoals(ctx context.Context, spaceID pgtype.UUID) ([]in
 const readGoals = `-- name: ReadGoals :many
 SELECT g.id, g.public_id, g.name, g.target_minor, g.target_date, g.note, g.status,
        g.created_at, g.updated_at, g.archived_at, g.featured,
-       COALESCE(p.progress, 0)::bigint AS progress_minor
+       COALESCE(p.progress, 0)::bigint AS progress_minor,
+       COALESCE(p.used, 0)::bigint AS used_minor
 FROM amuniva.goals g
 LEFT JOIN LATERAL (
-    SELECT sum(CASE WHEN c.kind = 'CONTRIBUTION' THEN c.amount_minor ELSE -c.amount_minor END) AS progress
+    -- The contribution net already includes the amounts that USE moves out of earmarks.
+    SELECT sum(CASE c.kind
+                   WHEN 'CONTRIBUTION' THEN c.amount_minor
+                   WHEN 'WITHDRAWAL' THEN -c.amount_minor
+                   ELSE 0
+               END) AS progress,
+           sum(c.amount_minor) FILTER (WHERE c.kind = 'USE') AS used
     FROM amuniva.goal_contributions c
     WHERE c.goal_id = g.id AND c.space_id = g.space_id AND c.voided_at IS NULL
 ) p ON true
@@ -365,6 +441,7 @@ type ReadGoalsRow struct {
 	ArchivedAt    pgtype.Timestamptz
 	Featured      bool
 	ProgressMinor int64
+	UsedMinor     int64
 }
 
 func (q *Queries) ReadGoals(ctx context.Context, arg ReadGoalsParams) ([]ReadGoalsRow, error) {
@@ -389,6 +466,7 @@ func (q *Queries) ReadGoals(ctx context.Context, arg ReadGoalsParams) ([]ReadGoa
 			&i.ArchivedAt,
 			&i.Featured,
 			&i.ProgressMinor,
+			&i.UsedMinor,
 		); err != nil {
 			return nil, err
 		}
@@ -398,6 +476,55 @@ func (q *Queries) ReadGoals(ctx context.Context, arg ReadGoalsParams) ([]ReadGoa
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordGoalUse = `-- name: RecordGoalUse :one
+SELECT amuniva.record_goal_use(
+    $1::uuid, $2::uuid, $3::uuid,
+    $4::uuid, $5::uuid, $6::bigint,
+    $7::text, $8::date
+)::uuid
+`
+
+type RecordGoalUseParams struct {
+	SpaceID       pgtype.UUID
+	ActorID       pgtype.UUID
+	GoalID        pgtype.UUID
+	AccountID     pgtype.UUID
+	CategoryID    pgtype.UUID
+	Amount        int64
+	Description   pgtype.Text
+	EffectiveDate pgtype.Date
+}
+
+func (q *Queries) RecordGoalUse(ctx context.Context, arg RecordGoalUseParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, recordGoalUse,
+		arg.SpaceID,
+		arg.ActorID,
+		arg.GoalID,
+		arg.AccountID,
+		arg.CategoryID,
+		arg.Amount,
+		arg.Description,
+		arg.EffectiveDate,
+	)
+	var column_1 pgtype.UUID
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const saveGoalUseResponse = `-- name: SaveGoalUseResponse :exec
+INSERT INTO amuniva.goal_use_responses (reservation_id, response) VALUES ($1, $2)
+`
+
+type SaveGoalUseResponseParams struct {
+	ReservationID int64
+	Response      []byte
+}
+
+func (q *Queries) SaveGoalUseResponse(ctx context.Context, arg SaveGoalUseResponseParams) error {
+	_, err := q.db.Exec(ctx, saveGoalUseResponse, arg.ReservationID, arg.Response)
+	return err
 }
 
 const updateGoal = `-- name: UpdateGoal :exec
@@ -436,7 +563,7 @@ func (q *Queries) UpdateGoal(ctx context.Context, arg UpdateGoalParams) error {
 const voidGoalContribution = `-- name: VoidGoalContribution :exec
 UPDATE amuniva.goal_contributions SET voided_at = now(), voided_by = $1
 WHERE goal_id = $2 AND space_id = $3 AND public_id = $4
-  AND voided_at IS NULL
+  AND voided_at IS NULL AND kind <> 'USE'
 `
 
 type VoidGoalContributionParams struct {
