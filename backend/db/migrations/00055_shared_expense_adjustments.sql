@@ -310,42 +310,61 @@ $$;
 -- +goose StatementBegin
 CREATE FUNCTION amuniva.household_reimbursement_capacity(p_household uuid, p_actor uuid, p_counterparty uuid)
 RETURNS TABLE (
-    outgoing numeric, incoming numeric, max_payable bigint, open_count bigint,
-    pair_has_membership boolean, open_limit_reached boolean, can_register boolean
+    counterparty_id uuid, net numeric, outgoing numeric, incoming numeric, max_payable bigint,
+    open_count bigint, pair_has_membership boolean, open_limit_reached boolean,
+    can_register boolean, has_payment_history boolean
 )
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
 AS $$
-    WITH positions AS (
-        SELECT c.debtor_id, c.settleable, c.amount_minor - coalesce((
-            SELECT sum(ap.amount_minor) FROM amuniva.household_reimbursement_applications AS ap
-            JOIN amuniva.household_reimbursements AS r ON r.id = ap.reimbursement_id
-            WHERE ap.expense_id = c.expense_id AND ap.participant_id = c.participant_id AND r.status <> 'CANCELLED'
-        ), 0) AS available
+    WITH claims AS MATERIALIZED (
+        SELECT c.expense_id, c.participant_id, c.amount_minor, c.settleable, c.debtor_id = p_actor AS owes,
+               CASE WHEN c.debtor_id = p_actor THEN c.creditor_id ELSE c.debtor_id END AS counterparty
         FROM amuniva.shared_expense_reimbursement_claims AS c
-        WHERE c.space_id = p_household AND ((c.debtor_id = p_actor AND c.creditor_id = p_counterparty)
-            OR (c.debtor_id = p_counterparty AND c.creditor_id = p_actor))
+        WHERE c.space_id = p_household AND p_actor IN (c.debtor_id, c.creditor_id)
+          AND (p_counterparty IS NULL OR p_counterparty IN (c.debtor_id, c.creditor_id))
+    ), applied AS (
+        SELECT ap.expense_id, ap.participant_id, sum(ap.amount_minor) AS amount
+        FROM claims
+        JOIN amuniva.household_reimbursement_applications AS ap USING (expense_id, participant_id)
+        JOIN amuniva.household_reimbursements AS r ON r.id = ap.reimbursement_id
+        WHERE r.status <> 'CANCELLED'
+        GROUP BY ap.expense_id, ap.participant_id
+    ), positions AS (
+        SELECT counterparty, settleable, owes, amount_minor, amount_minor - coalesce(applied.amount, 0) AS available
+        FROM claims LEFT JOIN applied USING (expense_id, participant_id)
     ), totals AS (
-        SELECT coalesce(sum(available) FILTER (WHERE debtor_id = p_actor AND settleable), 0) AS outgoing,
-               coalesce(sum(available) FILTER (WHERE debtor_id = p_counterparty AND settleable), 0) AS incoming,
-               coalesce(sum(CASE WHEN debtor_id = p_actor THEN available ELSE -available END), 0) AS open_net
+        SELECT counterparty,
+               sum(CASE WHEN owes THEN -amount_minor ELSE amount_minor END) AS net,
+               coalesce(sum(available) FILTER (WHERE owes AND settleable), 0) AS outgoing,
+               coalesce(sum(available) FILTER (WHERE NOT owes AND settleable), 0) AS incoming,
+               sum(CASE WHEN owes THEN available ELSE -available END) AS open_net
         FROM positions
+        GROUP BY counterparty
+    ), payments AS (
+        SELECT CASE WHEN debtor_id = p_actor THEN creditor_id ELSE debtor_id END AS counterparty,
+               sum(CASE WHEN debtor_id = p_actor THEN amount_minor ELSE -amount_minor END)
+                   FILTER (WHERE status = 'CONFIRMED') AS net,
+               count(*) FILTER (WHERE status IN ('PENDING_CONFIRMATION', 'DISPUTED')) AS open_count
+        FROM amuniva.household_reimbursements
+        WHERE household_id = p_household AND p_actor IN (debtor_id, creditor_id)
+          AND (p_counterparty IS NULL OR p_counterparty IN (debtor_id, creditor_id))
+        GROUP BY 1
     ), limits AS (
-        SELECT outgoing, incoming,
-               greatest(0, least(100000000000000, outgoing - incoming, open_net))::bigint AS max_payable,
-               (SELECT count(*) FROM amuniva.household_reimbursements
-                WHERE household_id = p_household AND status IN ('PENDING_CONFIRMATION', 'DISPUTED')
-                  AND least(debtor_id, creditor_id) = least(p_actor, p_counterparty)
-                  AND greatest(debtor_id, creditor_id) = greatest(p_actor, p_counterparty)) AS open_count,
+        SELECT counterparty, coalesce(totals.net, 0) + coalesce(payments.net, 0) AS net,
+               coalesce(outgoing, 0) AS outgoing, coalesce(incoming, 0) AS incoming,
+               greatest(0, least(100000000000000, coalesce(outgoing, 0) - coalesce(incoming, 0), coalesce(open_net, 0)))::bigint AS max_payable,
+               coalesce(open_count, 0) AS open_count, payments.counterparty IS NOT NULL AS has_payment_history,
                (SELECT count(*) = 2 FROM amuniva.space_memberships
                 WHERE space_id = p_household AND space_kind = 'HOUSEHOLD'
-                  AND user_id IN (p_actor, p_counterparty)) AS pair_has_membership
-        FROM totals
+                  AND user_id IN (p_actor, counterparty)) AS pair_has_membership
+        FROM totals FULL JOIN payments USING (counterparty)
     ), eligibility AS (
         SELECT limits.*, open_count >= 10 AS open_limit_reached FROM limits
     )
-    SELECT outgoing, incoming, max_payable, open_count, pair_has_membership, open_limit_reached,
-           pair_has_membership AND NOT open_limit_reached AND max_payable > 0
-    FROM eligibility;
+    SELECT counterparty, net, outgoing, incoming, max_payable, open_count, pair_has_membership, open_limit_reached,
+           pair_has_membership AND NOT open_limit_reached AND max_payable > 0, has_payment_history
+    FROM eligibility
+    WHERE p_counterparty IS NULL OR counterparty = p_counterparty;
 $$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION amuniva.household_reimbursement_capacity(uuid, uuid, uuid) FROM PUBLIC;
@@ -355,35 +374,19 @@ CREATE OR REPLACE FUNCTION amuniva.read_household_pair_balances(p_household uuid
 RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-    WITH actor AS (
-        SELECT space_id FROM amuniva.space_memberships
-        WHERE space_id = p_household AND user_id = p_actor
-          AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
-    ), positions AS (
-        SELECT CASE WHEN c.creditor_id = p_actor THEN c.debtor_id ELSE c.creditor_id END AS counterparty,
-               CASE WHEN c.creditor_id = p_actor THEN c.amount_minor ELSE -c.amount_minor END AS amount
-        FROM actor JOIN amuniva.shared_expense_reimbursement_claims AS c ON c.space_id = actor.space_id
-        WHERE p_actor IN (c.debtor_id, c.creditor_id)
-        UNION ALL
-        SELECT CASE WHEN r.debtor_id = p_actor THEN r.creditor_id ELSE r.debtor_id END,
-               CASE WHEN r.debtor_id = p_actor THEN r.amount_minor ELSE -r.amount_minor END
-        FROM actor JOIN amuniva.household_reimbursements AS r ON r.household_id = actor.space_id
-        WHERE r.status = 'CONFIRMED' AND p_actor IN (r.debtor_id, r.creditor_id)
-    ), totals AS (
-        SELECT counterparty, sum(amount) AS net FROM positions
-        GROUP BY counterparty HAVING sum(amount) <> 0
-    )
     SELECT coalesce((
         SELECT jsonb_agg(jsonb_build_object(
-            'counterpartyId', counterparty,
-            'netMinor', net::bigint::text,
+            'counterpartyId', capacity.counterparty_id,
+            'netMinor', capacity.net::bigint::text,
             'maxPayableMinor', capacity.max_payable::text,
             'openReimbursementCount', capacity.open_count,
             'canRegisterReimbursement', capacity.can_register
-        ) ORDER BY counterparty) FROM totals
-        CROSS JOIN LATERAL amuniva.household_reimbursement_capacity(p_household, p_actor, totals.counterparty) AS capacity
+        ) ORDER BY capacity.counterparty_id)
+        FROM amuniva.household_reimbursement_capacity(p_household, p_actor, NULL) AS capacity
+        WHERE capacity.net <> 0 OR capacity.open_count > 0
     ), '[]'::jsonb)
-    FROM actor;
+    FROM amuniva.space_memberships
+    WHERE space_id = p_household AND user_id = p_actor AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE';
 $$;
 -- +goose StatementEnd
 

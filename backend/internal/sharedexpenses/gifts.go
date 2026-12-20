@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -57,6 +58,11 @@ func (s *Service) executeGift(ctx context.Context, key string, command repositor
 		}
 		if !allowed {
 			return ErrUnavailable
+		}
+	}
+	if !command.Confirm {
+		if err := checkExpensePayer(ctx, q, command.HouseholdID, command.ActorID, command.ExpenseID, false, ErrUnavailable); err != nil {
+			return err
 		}
 	}
 	if err := lockHousehold(ctx, q, command.HouseholdID); err != nil {
@@ -136,4 +142,17 @@ func (s *Service) confirmPersonalAdminVoid(ctx context.Context, household, expen
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+func checkExpensePayer(ctx context.Context, q *repository.Queries, household, actor, expense pgtype.UUID, allowRegistrar bool, denied error) error {
+	payer, err := q.IsSharedExpensePayer(ctx, repository.IsSharedExpensePayerParams{
+		HouseholdID: household, ActorID: actor, ExpenseID: expense, AllowRegistrar: allowRegistrar,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrUnavailable
+	}
+	if err == nil && !payer {
+		return denied
+	}
+	return err
 }

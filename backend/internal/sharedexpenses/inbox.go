@@ -2,9 +2,9 @@ package sharedexpenses
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"github.com/jackc/pgx/v5"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
@@ -34,17 +34,17 @@ type InboxPage struct {
 	NextCursor *string     `json:"nextCursor"`
 }
 
-func (s *Service) Inbox(ctx context.Context, principal identity.Principal, beforeID pgtype.UUID) (InboxPage, error) {
+func (s *Service) Inbox(ctx context.Context, principal identity.Principal, before string) (InboxPage, error) {
 	var actor pgtype.UUID
 	if err := actor.Scan(principal.UserID()); err != nil || !actor.Valid || actor.Bytes == [16]byte{} {
 		return InboxPage{}, ErrUnavailable
 	}
-	raw, err := repository.New(s.db).ReadSharedExpenseInbox(ctx, repository.ReadSharedExpenseInboxParams{
-		ActorID: actor, BeforeID: beforeID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return InboxPage{}, ErrCursor
+	cursor, err := parseInboxCursor(before)
+	if err != nil {
+		return InboxPage{}, err
 	}
+	cursor.ActorID = actor
+	raw, err := repository.New(s.db).ReadSharedExpenseInbox(ctx, cursor)
 	if err != nil {
 		return InboxPage{}, mapDatabaseError(err)
 	}
@@ -64,9 +64,36 @@ func (s *Service) Inbox(ctx context.Context, principal identity.Principal, befor
 		}
 	}
 	if len(page.Items) > expensePageSize {
-		cursor := page.Items[expensePageSize-1].ExpenseID
-		page.NextCursor = &cursor
+		boundary := page.Items[expensePageSize-1]
+		encoded := base64.RawURLEncoding.EncodeToString([]byte(boundary.ExpenseDate + boundary.ExpenseID))
+		page.NextCursor = &encoded
 		page.Items = page.Items[:expensePageSize]
 	}
 	return page, nil
+}
+
+func parseInboxCursor(before string) (repository.ReadSharedExpenseInboxParams, error) {
+	var cursor repository.ReadSharedExpenseInboxParams
+	if before == "" {
+		return cursor, nil
+	}
+	const dateLength = len(time.DateOnly)
+	const uuidLength = 36
+	if len(before) != base64.RawURLEncoding.EncodedLen(dateLength+uuidLength) {
+		return cursor, ErrCursor
+	}
+	value, err := base64.RawURLEncoding.Strict().DecodeString(before)
+	if err != nil || len(value) != dateLength+uuidLength {
+		return cursor, ErrCursor
+	}
+	date, err := time.Parse(time.DateOnly, string(value[:dateLength]))
+	if err != nil || date.Year() < 1900 {
+		return cursor, ErrCursor
+	}
+	id := string(value[dateLength:])
+	if cursor.BeforeID.Scan(id) != nil || cursor.BeforeID.String() != id || cursor.BeforeID.Bytes == [16]byte{} {
+		return cursor, ErrCursor
+	}
+	cursor.BeforeDate = pgtype.Date{Time: date, Valid: true}
+	return cursor, nil
 }

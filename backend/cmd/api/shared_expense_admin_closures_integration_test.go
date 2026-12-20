@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSharedExpenseAdministrativeClosure(t *testing.T) {
@@ -44,6 +45,24 @@ func testSharedExpenseAdministrativeClosure(t *testing.T, race bool) {
 	send(admin, voiding, "member-present", "ADMIN_CLOSE", 409, "SHARED_EXPENSE_STATE_CONFLICT")
 	send(member, voiding, "not-admin", "ADMIN_CLOSE", 403, "FORBIDDEN")
 	send(outsider, voiding, "outsider", "ADMIN_CLOSE", 404, "NOT_FOUND")
+
+	func() {
+		tx, err := f.owner.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(t.Context()) }()
+		if _, err := tx.Exec(t.Context(), "SELECT amuniva.lock_household($1)", home.ID); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		send(member, voiding, "not-admin-locked", "ADMIN_CLOSE", 403, "FORBIDDEN")
+		gift := fmt.Sprintf(`{"participantId":%q}`, member.user)
+		f.check(f.send("POST", expenses+"/"+voiding+"/gift", member.token, "not-payer-locked", gift), 404, "NOT_FOUND")
+		if elapsed := time.Since(start); elapsed >= time.Second {
+			t.Fatalf("unauthorized expense action waited for household lock: %s", elapsed)
+		}
+	}()
 
 	f.check(f.send("DELETE", root+"/membership", member.token, "", ""), 204, "")
 	personalJournal := func() int64 {

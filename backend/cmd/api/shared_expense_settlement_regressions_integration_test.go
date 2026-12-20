@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
@@ -334,4 +335,72 @@ func TestReimbursementCapacityMatchesRegistration(t *testing.T) {
 
 	f.check(f.send("DELETE", root+"/membership", f.member.token, "", ""), 204, "")
 	probe(personal+"/"+f.home+"/reimbursements", "departed", "-28", 20, 0, true)
+}
+
+func TestReimbursementPairWithZeroNetAndOpenPayment(t *testing.T) {
+	f := newSettlementRegressionFixture(t)
+	f.accept(f.member, f.original, "member-share")
+	payment := f.registerPayment()
+
+	path := "/api/v1/spaces/" + f.home + "/shared-expenses"
+	body := fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"Contrapartida",
+		"expenseDate":"2026-11-30","totalMinor":"80","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`,
+		f.member.user, f.account(f.member, "BANK", "0"), f.category(f.member, "EXPENSE", 0), f.member.user, f.payer.user)
+	response := f.send("POST", path, f.member.token, "opposite-claim", body)
+	f.check(response, 201, "")
+	f.accept(f.payer, decodeBudgetFixture[struct{ ID string }](t, response).ID, "accept-opposite")
+	type balance struct {
+		NetMinor, MaxPayableMinor string
+		OpenReimbursementCount    int
+		CanRegisterReimbursement  bool
+	}
+	check := func(want int) {
+		t.Helper()
+		response := f.send("GET", path+"/balances", f.member.token, "", "")
+		f.check(response, 200, "")
+		household := decodeBudgetFixture[[]balance](t, response)
+		response = f.send("GET", "/api/v1/me/household-balances", f.member.token, "", "")
+		f.check(response, 200, "")
+		personal := decodeBudgetFixture[struct{ Balances []balance }](t, response).Balances
+		for _, rows := range [][]balance{household, personal} {
+			if len(rows) != want || (want > 0 && (rows[0].NetMinor != "0" || rows[0].OpenReimbursementCount != 1)) {
+				t.Fatalf("unexpected zero-net pairs: %+v", rows)
+			}
+		}
+	}
+	check(1)
+	body = fmt.Sprintf(`{"action":"CANCEL","counterpartyId":%q}`, f.payer.user)
+	f.check(f.send("POST", payment, f.member.token, "cancel-open", body), 200, "")
+	check(0)
+}
+
+func TestConcurrentReimbursementRegistrationAndExpenseVoid(t *testing.T) {
+	f := newSettlementRegressionFixture(t)
+	f.accept(f.member, f.original, "member-share")
+	body := fmt.Sprintf(`{"counterpartyId":%q,"accountId":%q,"amountMinor":"40","effectiveDate":"2026-11-30"}`,
+		f.payer.user, f.account(f.member, "BANK", "0"))
+	start := make(chan struct{})
+	ready := make(chan struct{}, 2)
+	paid, voided := make(chan *httptest.ResponseRecorder, 1), make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		ready <- struct{}{}
+		<-start
+		paid <- f.send("POST", "/api/v1/spaces/"+f.home+"/reimbursements", f.member.token, "payment-race", body)
+	}()
+	go func() {
+		ready <- struct{}{}
+		<-start
+		voided <- f.send("POST", f.expensePath(f.original)+"/commands", f.payer.token, "void-race", `{"action":"VOID"}`)
+	}()
+	<-ready
+	<-ready
+	close(start)
+	payment, voidResult := <-paid, <-voided
+	if payment.Code == 201 {
+		f.check(voidResult, 409, "SHARED_EXPENSE_STATE_CONFLICT")
+	} else {
+		f.check(voidResult, 200, "")
+		f.check(payment, 404, "NOT_FOUND")
+	}
+	assertHouseholdReconciliation(t, f.budgetFixture, f.home, f.member, f.payer)
 }

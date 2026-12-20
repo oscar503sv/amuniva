@@ -170,16 +170,11 @@ WITH membership AS (
           WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
             AND gift.requires_confirmation AND gift.confirmed_at IS NULL
       )
-), cursor_expense AS (
-    SELECT expense_date, id FROM tasks
-    WHERE public_id = sqlc.narg(before_id)::uuid
-    LIMIT 1
 ), pending AS (
     SELECT tasks.* FROM tasks
-    WHERE (sqlc.narg(before_id)::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
-          SELECT expense_date, id FROM cursor_expense
-      ))
-    ORDER BY tasks.expense_date DESC, tasks.id DESC
+    WHERE sqlc.narg(before_date)::date IS NULL OR (tasks.expense_date, tasks.public_id) <
+          (sqlc.narg(before_date)::date, sqlc.narg(before_id)::uuid)
+    ORDER BY tasks.expense_date DESC, tasks.public_id DESC
     LIMIT 51
 )
 SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -204,13 +199,12 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     ) ELSE payer.display_name END,
     'allocationMinor', pending.allocation_minor::text,
     'action', pending.action
-) ORDER BY pending.expense_date DESC, pending.id DESC), '[]'::jsonb)::jsonb AS items
+) ORDER BY pending.expense_date DESC, pending.public_id DESC), '[]'::jsonb)::jsonb AS items
 FROM pending
 LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = pending.id
 LEFT JOIN amuniva.shared_expenses AS original ON original.id = adjustment.original_id
 LEFT JOIN amuniva.shared_expenses AS snapshot ON snapshot.id = adjustment.expense_id
-JOIN amuniva.users AS payer ON payer.id = pending.payer_user_id
-HAVING sqlc.narg(before_id)::uuid IS NULL OR EXISTS (SELECT 1 FROM cursor_expense);
+JOIN amuniva.users AS payer ON payer.id = pending.payer_user_id;
 
 -- name: ListPersonalSharedExpenseActivity :many
 SELECT movement_id::uuid, expense_id::uuid, household_id::uuid, description::text,
@@ -301,3 +295,9 @@ SELECT EXISTS (
     WHERE e.space_id = sqlc.arg(household_id)::uuid AND e.public_id = sqlc.arg(expense_id)::uuid
       AND g.participant_id = sqlc.arg(actor_id)::uuid
 )::boolean;
+
+-- name: IsSharedExpensePayer :one
+SELECT (payer_user_id = sqlc.arg(actor_id)::uuid OR (sqlc.arg(allow_registrar)::boolean
+        AND registered_by_user_id = sqlc.arg(actor_id)::uuid))::boolean AS is_payer
+FROM amuniva.shared_expenses
+WHERE space_id = sqlc.arg(household_id)::uuid AND public_id = sqlc.arg(expense_id)::uuid;

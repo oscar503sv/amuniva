@@ -108,6 +108,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	if !idempotency.ValidKey(key) {
 		return pgtype.UUID{}, ErrCommand
 	}
+	if command.Action == AdminClose && scope.Role() != spaces.RoleAdmin {
+		return pgtype.UUID{}, spaces.ErrHouseholdForbidden
+	}
 	date, err := command.normalize()
 	if err != nil {
 		return pgtype.UUID{}, err
@@ -140,6 +143,16 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	q := repository.New(tx)
+	switch command.Action {
+	case Adjust:
+		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, false, ErrUnavailable); err != nil {
+			return pgtype.UUID{}, err
+		}
+	case ConfirmPayer, RejectPayer, Void:
+		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, command.Action == Void, ErrState); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
 	if err := lockMembership(ctx, q, scope); err != nil {
 		return pgtype.UUID{}, err
 	}

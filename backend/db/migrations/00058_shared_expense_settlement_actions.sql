@@ -42,7 +42,7 @@ BEGIN
     IF p_action = 'REGISTER' THEN
         SELECT * INTO capacity
         FROM amuniva.household_reimbursement_capacity(p_household, p_actor, p_counterparty);
-        IF NOT capacity.pair_has_membership THEN
+        IF NOT FOUND OR NOT capacity.pair_has_membership THEN
             RAISE EXCEPTION 'Counterparty unavailable' USING ERRCODE = 'AM130';
         END IF;
 
@@ -50,11 +50,7 @@ BEGIN
             RAISE EXCEPTION 'Too many open reimbursements' USING ERRCODE = 'AM161';
         END IF;
 
-        IF capacity.outgoing = 0 AND capacity.incoming = 0 AND NOT EXISTS (
-            SELECT 1 FROM amuniva.household_reimbursements
-            WHERE household_id = p_household AND p_actor IN (debtor_id, creditor_id)
-              AND p_counterparty IN (debtor_id, creditor_id)
-        ) THEN
+        IF capacity.outgoing = 0 AND capacity.incoming = 0 AND NOT capacity.has_payment_history THEN
             RAISE EXCEPTION 'Counterparty unavailable' USING ERRCODE = 'AM130';
         END IF;
         IF p_amount IS NULL OR p_amount NOT BETWEEN 1 AND capacity.max_payable THEN
@@ -184,33 +180,20 @@ AS $$
     WITH homes AS (
         SELECT space_id FROM amuniva.space_memberships
         WHERE user_id = p_actor AND space_kind = 'HOUSEHOLD'
-    ), positions AS (
-        SELECT c.space_id AS household_id,
-               CASE WHEN c.creditor_id = p_actor THEN c.debtor_id ELSE c.creditor_id END AS counterparty_id,
-               CASE WHEN c.creditor_id = p_actor THEN c.amount_minor ELSE -c.amount_minor END AS amount
-        FROM homes JOIN amuniva.shared_expense_reimbursement_claims AS c ON c.space_id = homes.space_id
-        WHERE p_actor IN (c.debtor_id, c.creditor_id)
-        UNION ALL
-        SELECT r.household_id,
-               CASE WHEN r.debtor_id = p_actor THEN r.creditor_id ELSE r.debtor_id END,
-               CASE WHEN r.debtor_id = p_actor THEN r.amount_minor ELSE -r.amount_minor END
-        FROM amuniva.household_reimbursements AS r
-        WHERE r.status = 'CONFIRMED' AND p_actor IN (r.debtor_id, r.creditor_id)
-    ), totals AS (
-        SELECT household_id, counterparty_id, sum(amount) AS net FROM positions
-        GROUP BY household_id, counterparty_id HAVING sum(amount) <> 0
     )
     SELECT jsonb_build_object(
         'balances', coalesce((
             SELECT jsonb_agg(jsonb_build_object(
-                'householdId', household_id, 'counterpartyId', counterparty_id, 'netMinor', net::bigint::text,
+                'householdId', homes.space_id, 'counterpartyId', capacity.counterparty_id, 'netMinor', capacity.net::bigint::text,
                 'displayName', counterparty.display_name,
                 'maxPayableMinor', capacity.max_payable::text,
                 'openReimbursementCount', capacity.open_count,
                 'canRegisterReimbursement', capacity.can_register
-            ) ORDER BY household_id, counterparty_id) FROM totals
-            CROSS JOIN LATERAL amuniva.household_reimbursement_capacity(totals.household_id, p_actor, totals.counterparty_id) AS capacity
-            JOIN amuniva.users AS counterparty ON counterparty.id = totals.counterparty_id
+            ) ORDER BY homes.space_id, capacity.counterparty_id)
+            FROM homes
+            CROSS JOIN LATERAL amuniva.household_reimbursement_capacity(homes.space_id, p_actor, NULL) AS capacity
+            JOIN amuniva.users AS counterparty ON counterparty.id = capacity.counterparty_id
+            WHERE capacity.net <> 0 OR capacity.open_count > 0
         ), '[]'::jsonb),
         'reimbursements', coalesce((
             SELECT jsonb_agg(jsonb_build_object(

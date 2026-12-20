@@ -543,7 +543,7 @@ export interface paths {
         };
         /**
          * Consultar mis saldos por contraparte
-         * @description Devuelve los saldos no nulos del solicitante en centavos de USD. Un neto positivo significa que la contraparte le debe al solicitante.
+         * @description Devuelve los saldos del solicitante con neto distinto de cero o pagos abiertos, en centavos de USD. Un neto positivo significa que la contraparte le debe al solicitante.
          */
         get: operations["listHouseholdPairBalances"];
         put?: never;
@@ -2583,7 +2583,6 @@ export interface components {
                 /** @description Texto de la acción pendiente cuando corresponde. */
                 message?: string;
             }[];
-            /** Format: uuid */
             nextCursor: string | null;
         };
         PersonalHouseholdBalances: {
@@ -4376,8 +4375,8 @@ export interface operations {
     listMySharedExpenseInbox: {
         parameters: {
             query?: {
-                /** @description Cursor devuelto por la página anterior. Si no identifica una tarea pendiente del actor, devuelve 400 VALIDATION_FAILED en cursor. */
-                before?: components["schemas"]["Uuid"];
+                /** @description Cursor devuelto por la página anterior. Token de paginación opaco. Un token inválido devuelve 400 VALIDATION_FAILED en cursor. */
+                before?: string;
             };
             header?: {
                 /**

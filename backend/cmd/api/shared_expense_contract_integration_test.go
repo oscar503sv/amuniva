@@ -3,7 +3,9 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -113,6 +115,7 @@ func TestSharedExpenseContractExposesRegistrarAndInboxContext(t *testing.T) {
 	f.check(pending, 201, "")
 	pendingID := decodeBudgetFixture[struct{ ID string }](t, pending).ID
 	f.check(f.send("POST", path+"/"+pendingID+"/commands", registrar.token, "contract-registrar-void", `{"action":"VOID"}`), 200, "")
+	f.check(f.send("POST", path+"/"+pendingID+"/commands", registrar.token, "contract-registrar-void", `{"action":"VOID"}`), 200, "")
 }
 
 func TestSharedExpenseInboxNeverCrossesHouseholds(t *testing.T) {
@@ -152,19 +155,12 @@ func TestSharedExpenseInboxNeverCrossesHouseholds(t *testing.T) {
 		}
 	}
 	const inbox = "/api/v1/me/shared-expense-inbox?before="
-	for _, tc := range []struct {
-		actor budgetUser
-		id    string
-	}{
-		{payerA, expenseB},
-		{adminA, expenseA}, // Same household, but no inbox item.
-		{adminA, privacyMissingID},
-		{outsider, expenseA},
-	} {
-		f.check(f.send("GET", inbox+tc.id, tc.actor.token, "", ""), 400, "VALIDATION_FAILED")
-	}
-	if items := contractInbox(t, f, payerA, "?before="+expenseA); len(items) != 0 {
-		t.Fatalf("expected an empty page after the last visible task: %+v", items)
+	for _, id := range []string{expenseB, expenseA, privacyMissingID} {
+		f.check(f.send("GET", inbox+id, adminA.token, "", ""), 400, "VALIDATION_FAILED")
+		cursor := base64.RawURLEncoding.EncodeToString([]byte("2026-11-30" + id))
+		if items := contractInbox(t, f, adminA, "?before="+cursor); len(items) != 0 {
+			t.Fatalf("foreign ordering key disclosed tasks: %+v", items)
+		}
 	}
 	f.check(f.send("GET", "/api/v1/spaces/"+homeA.ID+"/shared-expenses/"+expenseB, adminA.token, "", ""), 404, "NOT_FOUND")
 }
@@ -217,4 +213,50 @@ func TestHouseholdDefaultSplitRejectsInvalidWeights(t *testing.T) {
 	}
 	f.check(f.send("PUT", path, admin.token, "", rule("PERCENT", weight(admin.user, 5000), weight(retired.user, 5000))), 400, "VALIDATION_FAILED")
 	f.check(f.send("PUT", path, admin.token, "", rule("PERCENT", weight(admin.user, 6000), weight(member.user, 4000))), 204, "")
+}
+
+func TestSharedExpenseInboxCursorSurvivesTaskResolution(t *testing.T) {
+	f := newBudgetFixture(t)
+	payer, registrar := f.register(), f.register()
+	home := createHouseholdFixture(t, f, registrar, "inbox-cursor", `{"name":"Casa"}`)
+	addHouseholdFixtureMember(f, home.ID, payer.user, "MEMBER")
+	path := "/api/v1/spaces/" + home.ID + "/shared-expenses"
+	body := fmt.Sprintf(`{"payerId":%q,"description":"Compra","expenseDate":"2026-11-30","totalMinor":"100",
+		"splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`, payer.user, payer.user, registrar.user)
+	var ids []string
+	for i := range 53 {
+		response := f.send("POST", path, registrar.token, fmt.Sprintf("inbox-task-%d", i), body)
+		f.check(response, 201, "")
+		ids = append(ids, decodeBudgetFixture[struct{ ID string }](t, response).ID)
+	}
+	slices.Sort(ids)
+	slices.Reverse(ids)
+	inbox := f.send("GET", "/api/v1/me/shared-expense-inbox", payer.token, "", "")
+	f.check(inbox, 200, "")
+	page := decodeBudgetFixture[struct {
+		Items      []contractInboxItem
+		NextCursor *string
+	}](t, inbox)
+	if len(page.Items) != 50 || page.NextCursor == nil {
+		t.Fatalf("expected full first page and cursor, got %d items, cursor %v", len(page.Items), page.NextCursor)
+	}
+	for i, item := range page.Items {
+		if item.ExpenseID != ids[i] {
+			t.Fatalf("unexpected task at %d: %s", i, item.ExpenseID)
+		}
+	}
+	next := func() []string {
+		var result []string
+		for _, item := range contractInbox(t, f, payer, "?before="+*page.NextCursor) {
+			result = append(result, item.ExpenseID)
+		}
+		return result
+	}
+	if got := next(); !slices.Equal(got, ids[50:]) {
+		t.Fatalf("unexpected second page: %v", got)
+	}
+	f.check(f.send("POST", path+"/"+ids[49]+"/commands", payer.token, "resolve-boundary", `{"action":"REJECT_PAYER"}`), 200, "")
+	if got := next(); !slices.Equal(got, ids[50:]) {
+		t.Fatalf("second page changed after resolving the boundary: %v", got)
+	}
 }

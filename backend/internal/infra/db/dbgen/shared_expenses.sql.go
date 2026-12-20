@@ -250,6 +250,32 @@ func (q *Queries) HasPersonalGift(ctx context.Context, arg HasPersonalGiftParams
 	return column_1, err
 }
 
+const isSharedExpensePayer = `-- name: IsSharedExpensePayer :one
+SELECT (payer_user_id = $1::uuid OR ($2::boolean
+        AND registered_by_user_id = $1::uuid))::boolean AS is_payer
+FROM amuniva.shared_expenses
+WHERE space_id = $3::uuid AND public_id = $4::uuid
+`
+
+type IsSharedExpensePayerParams struct {
+	ActorID        pgtype.UUID
+	AllowRegistrar bool
+	HouseholdID    pgtype.UUID
+	ExpenseID      pgtype.UUID
+}
+
+func (q *Queries) IsSharedExpensePayer(ctx context.Context, arg IsSharedExpensePayerParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSharedExpensePayer,
+		arg.ActorID,
+		arg.AllowRegistrar,
+		arg.HouseholdID,
+		arg.ExpenseID,
+	)
+	var is_payer bool
+	err := row.Scan(&is_payer)
+	return is_payer, err
+}
+
 const listPersonalSharedExpenseActivity = `-- name: ListPersonalSharedExpenseActivity :many
 SELECT movement_id::uuid, expense_id::uuid, household_id::uuid, description::text,
        effective_date::date, kind::text, category_id::uuid, category_name::text,
@@ -631,14 +657,14 @@ func (q *Queries) ReadPersonalHouseholdBalances(ctx context.Context, actorID pgt
 const readSharedExpenseInbox = `-- name: ReadSharedExpenseInbox :one
 WITH membership AS (
     SELECT space_id FROM amuniva.space_memberships
-    WHERE user_id = $2::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+    WHERE user_id = $1::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
 ), tasks AS (
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
     FROM membership
     JOIN amuniva.shared_expenses AS e ON e.space_id = membership.space_id
-    LEFT JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id AND a.user_id = $2::uuid
-    WHERE e.payer_user_id = $2::uuid AND e.status = 'PENDING_PAYER'
+    LEFT JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = e.id AND a.user_id = $1::uuid
+    WHERE e.payer_user_id = $1::uuid AND e.status = 'PENDING_PAYER'
     UNION ALL
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor,
@@ -646,7 +672,7 @@ WITH membership AS (
     FROM amuniva.shared_expense_allocations AS a
     JOIN membership ON membership.space_id = a.space_id
     JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
-    WHERE a.user_id = $2::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
+    WHERE a.user_id = $1::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
       AND ((a.status = 'PENDING' AND e.status = 'CONFIRMED') OR (a.status = 'VOID_PENDING' AND e.status = 'VOIDING'))
       AND NOT EXISTS (
           SELECT 1 FROM amuniva.shared_expense_gifts AS gift
@@ -659,7 +685,7 @@ WITH membership AS (
     FROM amuniva.shared_expense_gifts AS gift
     JOIN amuniva.shared_expense_allocations AS a ON a.expense_id = gift.expense_id AND a.user_id = gift.participant_id
     JOIN amuniva.shared_expenses AS e ON e.id = gift.expense_id
-    WHERE gift.participant_id = $2::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
+    WHERE gift.participant_id = $1::uuid AND gift.requires_confirmation AND gift.confirmed_at IS NULL
     UNION ALL
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date,
            NULL::bigint AS total_minor, e.payer_user_id, a.amount_minor, 'ADMIN_VOID_CONFIRMATION' AS action
@@ -667,22 +693,17 @@ WITH membership AS (
     JOIN amuniva.shared_expense_allocations AS a
         ON a.expense_id = pending_reversal.expense_id AND a.user_id = pending_reversal.participant_id
     JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
-    WHERE pending_reversal.participant_id = $2::uuid AND pending_reversal.confirmed_at IS NULL
+    WHERE pending_reversal.participant_id = $1::uuid AND pending_reversal.confirmed_at IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM amuniva.shared_expense_gifts AS gift
           WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
             AND gift.requires_confirmation AND gift.confirmed_at IS NULL
       )
-), cursor_expense AS (
-    SELECT expense_date, id FROM tasks
-    WHERE public_id = $1::uuid
-    LIMIT 1
 ), pending AS (
     SELECT tasks.id, tasks.public_id, tasks.space_id, tasks.description, tasks.expense_date, tasks.total_minor, tasks.payer_user_id, tasks.allocation_minor, tasks.action FROM tasks
-    WHERE ($1::uuid IS NULL OR (tasks.expense_date, tasks.id) < (
-          SELECT expense_date, id FROM cursor_expense
-      ))
-    ORDER BY tasks.expense_date DESC, tasks.id DESC
+    WHERE $2::date IS NULL OR (tasks.expense_date, tasks.public_id) <
+          ($2::date, $3::uuid)
+    ORDER BY tasks.expense_date DESC, tasks.public_id DESC
     LIMIT 51
 )
 SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -707,22 +728,22 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     ) ELSE payer.display_name END,
     'allocationMinor', pending.allocation_minor::text,
     'action', pending.action
-) ORDER BY pending.expense_date DESC, pending.id DESC), '[]'::jsonb)::jsonb AS items
+) ORDER BY pending.expense_date DESC, pending.public_id DESC), '[]'::jsonb)::jsonb AS items
 FROM pending
 LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = pending.id
 LEFT JOIN amuniva.shared_expenses AS original ON original.id = adjustment.original_id
 LEFT JOIN amuniva.shared_expenses AS snapshot ON snapshot.id = adjustment.expense_id
 JOIN amuniva.users AS payer ON payer.id = pending.payer_user_id
-HAVING $1::uuid IS NULL OR EXISTS (SELECT 1 FROM cursor_expense)
 `
 
 type ReadSharedExpenseInboxParams struct {
-	BeforeID pgtype.UUID
-	ActorID  pgtype.UUID
+	ActorID    pgtype.UUID
+	BeforeDate pgtype.Date
+	BeforeID   pgtype.UUID
 }
 
 func (q *Queries) ReadSharedExpenseInbox(ctx context.Context, arg ReadSharedExpenseInboxParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, readSharedExpenseInbox, arg.BeforeID, arg.ActorID)
+	row := q.db.QueryRow(ctx, readSharedExpenseInbox, arg.ActorID, arg.BeforeDate, arg.BeforeID)
 	var items []byte
 	err := row.Scan(&items)
 	return items, err

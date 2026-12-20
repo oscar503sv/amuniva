@@ -778,9 +778,10 @@ paths:
         - $ref: '#/components/parameters/RequestIdHeader'
         - in: query
           name: before
-          description: Cursor devuelto por la página anterior. Si no identifica una tarea pendiente del actor, devuelve 400 VALIDATION_FAILED en cursor.
+          description: Cursor devuelto por la página anterior. Token de paginación opaco. Un token inválido devuelve 400 VALIDATION_FAILED en cursor.
           schema:
-            $ref: '#/components/schemas/Uuid'
+            type: string
+            pattern: '^[A-Za-z0-9_-]{62}$'
       responses:
         '200':
           description: Bandeja personal.
@@ -1116,7 +1117,7 @@ paths:
       tags: [Espacios]
       operationId: listHouseholdPairBalances
       summary: Consultar mis saldos por contraparte
-      description: Devuelve los saldos no nulos del solicitante en centavos de USD. Un neto positivo significa que la contraparte le debe al solicitante.
+      description: Devuelve los saldos del solicitante con neto distinto de cero o pagos abiertos, en centavos de USD. Un neto positivo significa que la contraparte le debe al solicitante.
       security:
         - sessionCookie: []
       parameters:
@@ -6387,7 +6388,7 @@ components:
                 description: Texto de la acción pendiente cuando corresponde.
         nextCursor:
           type: [string, 'null']
-          format: uuid
+          pattern: '^[A-Za-z0-9_-]{62}$'
     PersonalHouseholdBalances:
       type: object
       additionalProperties: false
@@ -6409,7 +6410,7 @@ components:
                 $ref: '#/components/schemas/Uuid'
               netMinor:
                 type: string
-                pattern: '^-?[1-9][0-9]*$'
+                pattern: '^(0|-?[1-9][0-9]*)$'
               maxPayableMinor:
                 type: string
                 pattern: '^[0-9]+$'
@@ -6533,7 +6534,7 @@ components:
           $ref: '#/components/schemas/Uuid'
         netMinor:
           type: string
-          pattern: '^-?[1-9][0-9]*$'
+          pattern: '^(0|-?[1-9][0-9]*)$'
         maxPayableMinor:
           type: string
           pattern: '^[0-9]+$'

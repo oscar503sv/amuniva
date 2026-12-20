@@ -5,6 +5,7 @@ import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 type (
 	ReadAdjustmentRefundSplitParams         = dbgen.ReadAdjustmentRefundSplitParams
 	HasPersonalAdminVoidParams              = dbgen.HasPersonalAdminVoidParams
+	IsSharedExpensePayerParams              = dbgen.IsSharedExpensePayerParams
 	HasPersonalGiftParams                   = dbgen.HasPersonalGiftParams
 	ReadOriginalAdjustmentSplitParams       = dbgen.ReadOriginalAdjustmentSplitParams
 	RegisterSharedExpenseAdjustmentParams   = dbgen.RegisterSharedExpenseAdjustmentParams
