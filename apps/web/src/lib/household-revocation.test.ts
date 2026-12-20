@@ -3,7 +3,11 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { watchHouseholdAccess } from "./household-revocation";
-import { profileKey, sessionIdentityQuery } from "./profile";
+import {
+  profileKey,
+  sessionIdentityQuery,
+  sessionRequestSignal,
+} from "./profile";
 import { sharedExpenseKeys } from "./queries/shared-expenses";
 import { spacesKey } from "./queries/spaces";
 
@@ -28,6 +32,18 @@ function signal(spaceId: string | null) {
       newValue: JSON.stringify({ spaceId }),
     }),
   );
+}
+
+function disableNativeSignalCombination() {
+  const original = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+  Object.defineProperty(AbortSignal, "any", {
+    value: undefined,
+    configurable: true,
+  });
+  return () => {
+    if (original) Object.defineProperty(AbortSignal, "any", original);
+    else Reflect.deleteProperty(AbortSignal, "any");
+  };
 }
 
 function waitForAbort({ signal }: Request) {
@@ -279,11 +295,7 @@ describe("household access verification", () => {
     async (stalled) => {
       vi.useFakeTimers();
       // Exercise the timer fallback even when this runtime has AbortSignal.any.
-      const originalAny = Object.getOwnPropertyDescriptor(AbortSignal, "any");
-      Object.defineProperty(AbortSignal, "any", {
-        value: undefined,
-        configurable: true,
-      });
+      const restoreAny = disableNativeSignalCombination();
       let request: Request | undefined;
       const read = vi.fn(async (input: RequestInfo | URL) => {
         if (stalled === "profile") {
@@ -313,31 +325,53 @@ describe("household access verification", () => {
       } finally {
         stop();
         client.clear();
-        if (originalAny) Object.defineProperty(AbortSignal, "any", originalAny);
-        else Reflect.deleteProperty(AbortSignal, "any");
+        restoreAny();
       }
     },
   );
 
-  it("aborts an in-flight verification when the watcher stops", async () => {
+  it.each(["native", "fallback"] as const)(
+    "aborts an in-flight verification when the watcher stops (%s)",
+    async (mode) => {
+      vi.useFakeTimers();
+      const restoreAny =
+        mode === "fallback" ? disableNativeSignalCombination() : undefined;
+      let request: Request | undefined;
+      setTestFetch(async (input) => {
+        request = input as Request;
+        return waitForAbort(request);
+      });
+      const { client, sessionLost, stop } = fixture();
+      try {
+        signal(null);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(request?.signal.aborted).toBe(false);
+        stop();
+        expect(request?.signal.reason).toMatchObject({ name: "AbortError" });
+        client.clear();
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(sessionLost).not.toHaveBeenCalled();
+      } finally {
+        stop();
+        client.clear();
+        restoreAny?.();
+      }
+    },
+  );
+
+  it("preserves the caller's exact abort reason with the fallback", () => {
     vi.useFakeTimers();
-    let request: Request | undefined;
-    setTestFetch(async (input) => {
-      request = input as Request;
-      return waitForAbort(request);
-    });
-    const { client, sessionLost, stop } = fixture();
+    const restoreAny = disableNativeSignalCombination();
     try {
-      signal(null);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(request?.signal.aborted).toBe(false);
-      stop();
-      expect(request?.signal.reason).toMatchObject({ name: "AbortError" });
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(sessionLost).not.toHaveBeenCalled();
+      const caller = new AbortController();
+      const combined = sessionRequestSignal(caller.signal);
+      const reason = new Error("Caller stopped verification");
+      caller.abort(reason);
+      expect(combined.reason).toBe(reason);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
-      stop();
-      client.clear();
+      restoreAny();
     }
   });
 
