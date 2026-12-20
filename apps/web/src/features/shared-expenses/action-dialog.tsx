@@ -1,6 +1,6 @@
-import { Alert, Button } from "@amuniva/ui";
+import { type DialogHandle, Alert, Button } from "@amuniva/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PrivateMovementNotice } from "../../layout/private-movement-notice";
 import { useI18n } from "../../lib/i18n";
@@ -11,7 +11,7 @@ import { usePersonalSpace } from "../../lib/queries/spaces";
 import { useSharedExpense } from "../../lib/queries/shared-expenses";
 import type { SharedExpenseCommand } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog, QueryState } from "../finance";
+import { FinanceDialogActions, FinanceDialog, QueryState } from "../finance";
 import {
   actionLabel,
   availableActions,
@@ -58,6 +58,7 @@ export function ExpenseActionDialog({
   onClose: () => void;
   onDone?: () => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { moneyText } = useMoneyFormat();
   const client = useQueryClient();
@@ -95,7 +96,7 @@ export function ExpenseActionDialog({
     onSuccess: async () => {
       await invalidateSharedExpenses(client, spaceId);
       onDone?.();
-      onClose();
+      dialogRef.current?.close();
     },
     onError: (error) => {
       retry.block(error);
@@ -172,6 +173,7 @@ export function ExpenseActionDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={t[titles[action]]}
       onClose={onClose}
       closeDisabled={busy}
@@ -236,14 +238,16 @@ export function ExpenseActionDialog({
             {unavailable ? t.sharedActionUnavailable : apiError && t[apiError]}
           </Alert>
           <RetryWait wait={retry.wait} />
-          <Button
-            type="submit"
-            variant={dangerActions.has(action) ? "danger" : "primary"}
-            busy={busy}
-            disabled={retry.blocked || unavailable || noAccounts}
-          >
-            {t[actionLabel[action]]}
-          </Button>
+          <FinanceDialogActions>
+            <Button
+              type="submit"
+              variant={dangerActions.has(action) ? "danger" : "primary"}
+              busy={busy}
+              disabled={retry.blocked || unavailable || noAccounts}
+            >
+              {t[actionLabel[action]]}
+            </Button>
+          </FinanceDialogActions>
         </form>
       )}
     </FinanceDialog>

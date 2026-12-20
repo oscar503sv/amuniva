@@ -399,13 +399,98 @@
   container-type: inline-size;
 }
 .ui-dialog__body {
-  margin-block: var(--space-lg);
+  margin-block-start: var(--space-lg);
 }
 .ui-dialog__body > :not(:empty) + :not(:empty) {
   margin-block-start: var(--space-md);
 }
-.ui-dialog__scroll > .ui-button {
-  inline-size: 100%;
+.ui-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.ui-dialog__header h2 {
+  margin: 0;
+}
+.ui-dialog__close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 44px;
+  block-size: 44px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.ui-dialog__close:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ui-dialog__close:focus-visible {
+  outline: 2px solid var(--color-green);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .ui-dialog__close:enabled:hover {
+    background: var(--color-ivory);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog[open] {
+    animation: ui-dialog-enter var(--motion-normal, 200ms)
+      var(--motion-enter, ease-out) both;
+  }
+  .ui-dialog[open]::backdrop {
+    animation: ui-dialog-backdrop-enter var(--motion-normal, 200ms)
+      var(--motion-enter, ease-out) both;
+  }
+  .ui-dialog[open][data-closing] {
+    animation: ui-dialog-exit var(--motion-normal, 200ms)
+      var(--motion-state, ease-in-out) both;
+  }
+  .ui-dialog[open][data-closing]::backdrop {
+    animation: ui-dialog-backdrop-exit var(--motion-normal, 200ms)
+      var(--motion-state, ease-in-out) both;
+  }
+}
+@keyframes ui-dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance, 6px)) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ui-dialog-exit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(var(--motion-distance, 6px)) scale(0.985);
+  }
+}
+@keyframes ui-dialog-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+@keyframes ui-dialog-backdrop-exit {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 0;
+  }
 }
 .ui-alert {
   display: flex;

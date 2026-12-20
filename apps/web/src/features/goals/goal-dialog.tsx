@@ -1,4 +1,5 @@
-import { Alert, Button, Field, Select } from "@amuniva/ui";
+import type { Ref } from "react";
+import { type DialogHandle, Alert, Button, Field, Select } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -8,7 +9,7 @@ import type { Message } from "../../lib/messages";
 import { useMoneyFormat, usePrivacy } from "../../lib/privacy";
 import type { Goal } from "../../lib/queries/goals";
 import { useAccounts } from "../../lib/queries/accounts";
-import { FinanceDialog, QueryState } from "../finance";
+import { FinanceDialogCancel, FinanceDialog, QueryState } from "../finance";
 import {
   moneyStringToMinor,
   parseAmountToMinor,
@@ -40,6 +41,7 @@ export function GoalDialog({
   retryNotice,
   onSubmit,
   idempotencyKey,
+  ref,
   onClose,
 }: {
   action: GoalDialogAction;
@@ -51,6 +53,7 @@ export function GoalDialog({
   retryNotice: ReactNode;
   onSubmit: (command: GoalCommand) => void;
   idempotencyKey: (kind: "create" | "contribute", body: object) => string;
+  ref?: Ref<DialogHandle>;
   onClose: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -182,6 +185,7 @@ export function GoalDialog({
 
   return (
     <FinanceDialog
+      ref={ref}
       title={t[title[action.kind]]}
       onClose={onClose}
       closeDisabled={pending}
@@ -315,14 +319,7 @@ export function GoalDialog({
         <Alert>{localError ? t[localError] : error && t[error]}</Alert>
         {retryNotice}
         <div className="goal-actions">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={onClose}
-            disabled={pending}
-          >
-            {t.cancel}
-          </Button>
+          <FinanceDialogCancel />
           <Button
             type="submit"
             variant={confirmation ? "danger" : "primary"}

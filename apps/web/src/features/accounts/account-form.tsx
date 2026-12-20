@@ -1,3 +1,4 @@
+import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -1081,13 +1082,15 @@ export function AccountForm({
       </label>
       <Alert>{saveError()}</Alert>
       <RetryWait wait={retryWait.wait} />
-      <Button
-        type="submit"
-        busy={mutation.isPending || obligationBusy}
-        disabled={retryWait.blocked}
-      >
-        {account ? t.save : t.createAccount}
-      </Button>
+      <FinanceDialogActions>
+        <Button
+          type="submit"
+          busy={mutation.isPending || obligationBusy}
+          disabled={retryWait.blocked}
+        >
+          {account ? t.save : t.createAccount}
+        </Button>
+      </FinanceDialogActions>
     </form>
   );
 }

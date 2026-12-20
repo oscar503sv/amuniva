@@ -1,6 +1,6 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { Alert, Button, Card } from "@amuniva/ui";
+import { type DialogHandle, Alert, Button, Card } from "@amuniva/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -13,7 +13,7 @@ import {
 import { householdMembersKey } from "../../lib/queries/household-members";
 import { spacesKey } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
-import { FinanceDialog, QueryState } from "../finance";
+import { FinanceDialogActions, FinanceDialog, QueryState } from "../finance";
 import "./household.css";
 
 type Invitation = ApiSchemas["HouseholdInvitation"];
@@ -198,6 +198,7 @@ function InvitationEditor({
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t } = useI18n();
   const client = useQueryClient();
   const emailId = useId();
@@ -238,7 +239,7 @@ function InvitationEditor({
           queryKey: [...householdInvitationsKey, spaceId],
         }),
       ]);
-      onClose();
+      dialogRef.current?.close();
     },
   });
   const revoke = editor.kind === "revoke";
@@ -267,6 +268,7 @@ function InvitationEditor({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       title={revoke ? t.invitationRevokeTitle : t.invitationInvite}
       onClose={onClose}
       closeDisabled={mutation.isPending}
@@ -315,14 +317,16 @@ function InvitationEditor({
             }}
           />
         )}
-        <Button
-          type="submit"
-          busy={mutation.isPending}
-          disabled={mutation.isError}
-          variant={revoke ? "danger" : "primary"}
-        >
-          {revoke ? t.invitationRevoke : t.invitationInvite}
-        </Button>
+        <FinanceDialogActions>
+          <Button
+            type="submit"
+            busy={mutation.isPending}
+            disabled={mutation.isError}
+            variant={revoke ? "danger" : "primary"}
+          >
+            {revoke ? t.invitationRevoke : t.invitationInvite}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );

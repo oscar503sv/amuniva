@@ -430,7 +430,8 @@ it("restricts new allocations, supports edits on archived categories, and confir
   expect(
     dialog.getAllByRole("option").map((option) => option.textContent),
   ).toEqual(["Choose a category", "Groceries", "Travel"]);
-  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  expect(dialog.getByRole("button", { name: "Close" })).toHaveTextContent(/^$/);
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   expect(assign).toHaveFocus();
   fireEvent.click(assign);
   dialog = within(screen.getByRole("dialog", { name: "Allocate to category" }));

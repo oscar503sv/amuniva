@@ -1,9 +1,10 @@
-import { Alert, Button, Field, Select } from "@amuniva/ui";
+import type { Ref } from "react";
+import { type DialogHandle, Alert, Button, Field, Select } from "@amuniva/ui";
 import { useId, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogCancel, FinanceDialog } from "../finance";
 import { parseAmountToMinor } from "../movement-form/amount";
 import type { BudgetCommand, budgetError } from "./commands";
 
@@ -22,6 +23,7 @@ export function BudgetDialog({
   error,
   retryNotice,
   onSubmit,
+  ref,
   onClose,
 }: {
   edit: BudgetEdit;
@@ -32,6 +34,7 @@ export function BudgetDialog({
   error?: ReturnType<typeof budgetError>;
   retryNotice: React.ReactNode;
   onSubmit: (command: BudgetCommand) => void;
+  ref?: Ref<DialogHandle>;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -67,6 +70,7 @@ export function BudgetDialog({
 
   return (
     <FinanceDialog
+      ref={ref}
       title={t[title]}
       focusKey={title}
       onClose={onClose}
@@ -172,6 +176,7 @@ export function BudgetDialog({
         </Alert>
         {retryNotice}
         <div className="budget-actions">
+          <FinanceDialogCancel />
           <Button
             type="submit"
             variant={confirm ? "danger" : "primary"}

@@ -1,13 +1,22 @@
 export { SkinPicker } from "./skin-picker";
 import { Icon } from "./icon";
 import type { IconName } from "./icon";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import type {
   ButtonHTMLAttributes,
   ComponentPropsWithRef,
   InputHTMLAttributes,
   KeyboardEvent,
   ReactNode,
+  Ref,
 } from "react";
 
 export { Avatar, type AvatarIcon } from "./avatar";
@@ -349,6 +358,9 @@ export function EmptyState({
   );
 }
 
+const dialogFocusSelector =
+  'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
+
 export function keepDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
   const dialog = event.currentTarget;
   if (
@@ -359,9 +371,7 @@ export function keepDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
     return;
 
   const focusable = [
-    ...dialog.querySelectorAll<HTMLElement>(
-      'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
-    ),
+    ...dialog.querySelectorAll<HTMLElement>(dialogFocusSelector),
   ].filter(
     (element) =>
       element.tabIndex >= 0 &&
@@ -405,7 +415,32 @@ export function keepDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
   }
 }
 
+export type DialogHandle = {
+  /** Completes a programmatic close even while dismissal is disabled for a save. */
+  close: (afterClose?: () => void) => void;
+};
+
+const DialogDismissContext = createContext<{
+  dismiss: () => void;
+  disabled: boolean;
+} | null>(null);
+
+export function DialogCancel({ children }: { children: ReactNode }) {
+  const dialog = useContext(DialogDismissContext);
+  return (
+    <Button
+      variant="secondary"
+      disabled={dialog?.disabled}
+      onClick={dialog?.dismiss}
+    >
+      {children}
+    </Button>
+  );
+}
+
 export function Dialog({
+  ref: handle,
+  canClose,
   title,
   closeLabel,
   focusKey,
@@ -413,6 +448,8 @@ export function Dialog({
   onClose,
   children,
 }: {
+  ref?: Ref<DialogHandle>;
+  canClose?: () => boolean;
   title: string;
   closeLabel: string;
   focusKey?: string;
@@ -423,11 +460,66 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [closing, setClosing] = useState(false);
+  const completion = useRef<(() => void) | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+
+  function finishClose() {
+    const callback = completion.current;
+    if (!callback) return;
+    window.clearTimeout(timer.current);
+    completion.current = null;
+    callback();
+  }
+
+  function close(afterClose = onClose) {
+    if (completion.current || closing) return;
+    if (
+      !window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches
+    ) {
+      afterClose();
+      return;
+    }
+    completion.current = afterClose;
+    setClosing(true);
+    // The CSS exit lasts 200 ms. Keep a fallback for interrupted animations.
+    timer.current = window.setTimeout(finishClose, 250);
+  }
+
+  useImperativeHandle(handle, () => ({ close }));
+
+  function dismiss() {
+    if (!closeDisabled && (canClose?.() ?? true)) close();
+  }
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
     dialog?.showModal();
+    // Preserve the initial focus in the content when the new header button
+    // would otherwise receive the browser's automatic focus.
+    if (
+      document.activeElement === closeButton.current &&
+      !heading.current?.hasAttribute("tabindex")
+    ) {
+      for (const element of body.current?.querySelectorAll<HTMLElement>(
+        dialogFocusSelector,
+      ) ?? []) {
+        if (
+          element.tabIndex < 0 ||
+          element.matches(":disabled") ||
+          element.closest("[inert]") ||
+          element.closest("dialog") !== dialog
+        )
+          continue;
+        element.focus({ preventScroll: true });
+        if (document.activeElement === element) break;
+      }
+    }
     return () => {
+      window.clearTimeout(timer.current);
+      completion.current = null;
       dialog?.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
@@ -440,22 +532,56 @@ export function Dialog({
       className="ui-dialog"
       ref={ref}
       aria-labelledby={titleId}
+      data-closing={closing || undefined}
+      onAnimationEnd={(event) => {
+        if (
+          event.target === event.currentTarget &&
+          event.animationName === "ui-dialog-exit"
+        ) {
+          finishClose();
+        }
+      }}
+      onClickCapture={(event) => {
+        if (!closing) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onSubmitCapture={(event) => {
+        if (!closing) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onKeyDown={keepDialogFocus}
       onCancel={(event) => {
         // React propagates cancel through nested dialogs, unlike the native event.
         event.stopPropagation();
         event.preventDefault();
-        if (!closeDisabled) onClose();
+        dismiss();
       }}
     >
       <div className="ui-dialog__scroll">
-        <h2 id={titleId} tabIndex={focusKey ? -1 : undefined} ref={heading}>
-          {title}
-        </h2>
-        <div className="ui-dialog__body">{children}</div>
-        <Button variant="secondary" onClick={onClose} disabled={closeDisabled}>
-          {closeLabel}
-        </Button>
+        <div className="ui-dialog__header">
+          <h2 id={titleId} tabIndex={focusKey ? -1 : undefined} ref={heading}>
+            {title}
+          </h2>
+          <button
+            type="button"
+            className="ui-dialog__close"
+            ref={closeButton}
+            onClick={dismiss}
+            disabled={closeDisabled}
+            aria-label={closeLabel}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        <DialogDismissContext.Provider
+          value={{ dismiss, disabled: closeDisabled }}
+        >
+          <div className="ui-dialog__body" ref={body}>
+            {children}
+          </div>
+        </DialogDismissContext.Provider>
       </div>
     </dialog>
   );

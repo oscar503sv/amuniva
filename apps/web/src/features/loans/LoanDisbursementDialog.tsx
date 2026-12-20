@@ -1,14 +1,21 @@
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, DateInput, Field, Select } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  DateInput,
+  Field,
+  Select,
+} from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog } from "../finance";
 import {
   FORBIDDEN_DESCRIPTION_RE,
   parseAmountToMinor,
@@ -49,6 +56,7 @@ export function LoanDisbursementDialog({
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const queryClient = useQueryClient();
@@ -184,7 +192,7 @@ export function LoanDisbursementDialog({
       await recordLoanDisbursement(spaceId, loanAccountId, body, key);
       attempt.current = undefined;
       await invalidateLoanFinance(queryClient, spaceId);
-      onDone(successMessage);
+      dialogRef.current?.close(() => onDone(successMessage));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
@@ -249,6 +257,7 @@ export function LoanDisbursementDialog({
 
   return (
     <FinanceDialog
+      ref={dialogRef}
       privateMovement
       title={t.loanDisbursementTitle}
       focusKey={t.loanDisbursementTitle}
@@ -340,9 +349,11 @@ export function LoanDisbursementDialog({
             onChange={(event) => update("description", event.target.value)}
           />
         </fieldset>
-        <Button type="submit" busy={busy} disabled={retryWait.blocked}>
-          {t.loanDisbursementSubmit}
-        </Button>
+        <FinanceDialogActions>
+          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+            {t.loanDisbursementSubmit}
+          </Button>
+        </FinanceDialogActions>
       </form>
     </FinanceDialog>
   );
