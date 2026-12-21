@@ -21,7 +21,7 @@ import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { PersonalSpace, QueryState } from "../finance";
 import { BudgetDialog } from "./budget-dialog";
 import type { BudgetEdit } from "./budget-dialog";
-import { BudgetSummary } from "./budget-summary";
+import { BudgetCategories, BudgetSummary } from "./budget-summary";
 import { budgetError, writeBudget } from "../../lib/commands/budgets";
 import type { BudgetCommand } from "../../lib/commands/budgets";
 import { currentPeriod, shiftPeriod } from "./period";
@@ -139,37 +139,58 @@ function BudgetMonth({
     mutation.mutate(command);
   }
 
-  function step(offset: number) {
-    setSelected(shiftPeriod(period, offset));
+  function changeMonth(next?: string) {
+    setSelected(next);
+    if (!next) monthHeading.current?.focus();
     mutation.reset();
     setSaved(false);
   }
 
+  const editing = {
+    disabled: mutation.isPending || retry.blocked,
+    onEdit: (next: BudgetEdit) => {
+      mutation.reset();
+      retry.clear();
+      setEdit(next);
+    },
+  };
   const error =
     mutation.isError && !retry.wait ? budgetError(mutation.error) : undefined;
   const notice = <RetryWait wait={retry.wait} />;
   return (
     <>
-      <div className="budget-month">
-        <Button
-          variant="secondary"
-          aria-label={t.budgetPrevious}
-          disabled={period <= earliest || mutation.isPending}
-          onClick={() => step(-1)}
-        >
-          <Icon name="previous" />
-        </Button>
-        <h2 ref={monthHeading} tabIndex={-1} aria-live="polite">
-          <time dateTime={period}>{label}</time>
-        </h2>
-        <Button
-          variant="secondary"
-          aria-label={t.budgetNext}
-          disabled={period >= latest || mutation.isPending}
-          onClick={() => step(1)}
-        >
-          <Icon name="next" />
-        </Button>
+      <div className="budget-calendar">
+        <div className="budget-month">
+          <Button
+            variant="secondary"
+            aria-label={t.budgetPrevious}
+            disabled={period <= earliest || mutation.isPending}
+            onClick={() => changeMonth(shiftPeriod(period, -1))}
+          >
+            <Icon name="previous" />
+          </Button>
+          <h2 ref={monthHeading} tabIndex={-1} aria-live="polite">
+            <time dateTime={period}>{label}</time>
+          </h2>
+          <Button
+            variant="secondary"
+            aria-label={t.budgetNext}
+            disabled={period >= latest || mutation.isPending}
+            onClick={() => changeMonth(shiftPeriod(period, 1))}
+          >
+            <Icon name="next" />
+          </Button>
+        </div>
+        {period !== current && (
+          <Button
+            variant="quiet"
+            icon="calendar"
+            disabled={mutation.isPending}
+            onClick={() => changeMonth()}
+          >
+            {t.budgetCurrent}
+          </Button>
+        )}
       </div>
       {!edit && (
         <>
@@ -186,6 +207,7 @@ function BudgetMonth({
             <p>{t.budgetEmptyHint}</p>
             <div className="budget-actions">
               <Button
+                icon="plus"
                 onClick={() => submit({ kind: "create", period, copy: false })}
                 disabled={retry.blocked || mutation.isPending}
               >
@@ -216,18 +238,14 @@ function BudgetMonth({
       )}
       {budget && (
         <>
+          <BudgetSummary budget={budget} {...editing} />
           <QueryState query={categories} layout="cards" />
           {categories.data && (
-            <BudgetSummary
+            <BudgetCategories
               budget={budget}
               categories={categories.data}
               canAssign={unassigned.length > 0}
-              disabled={mutation.isPending || retry.blocked}
-              onEdit={(next) => {
-                mutation.reset();
-                retry.clear();
-                setEdit(next);
-              }}
+              {...editing}
             />
           )}
         </>
