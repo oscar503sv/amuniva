@@ -109,3 +109,7 @@ El workspace pnpm incluye `apps/*` y `packages/*`. AMU-107 incorpora `api/openap
 - [Calidad y pruebas](docs/08-calidad-y-pruebas.md)
 - [Plan de Fase 6.2](docs/09-plan-fase-6-2.md)
 - [Instrucciones para agentes de código](AGENTS.md)
+
+## Licencia
+
+Copyright © 2026 Oscar Aragón. Todos los derechos reservados. El código es visible, pero no es de código abierto: no se permite usarlo, copiarlo, modificarlo, distribuirlo ni desplegarlo sin autorización escrita. Los componentes de terceros conservan sus propias licencias. Consulta [LICENSE](LICENSE).
