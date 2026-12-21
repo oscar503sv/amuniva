@@ -77,3 +77,32 @@ func TestSignedBudgetSummary(t *testing.T) {
 		t.Errorf("total available: %v", err)
 	}
 }
+
+func TestHouseholdBudgetPayerRangeAndPrivacy(t *testing.T) {
+	row := repository.Budget{MinorUnits: 2}
+	category := pgtype.UUID{Valid: true, Bytes: [16]byte{42}}
+	categories := []repository.HouseholdBudgetCategoriesRow{{ID: category, Allocated: 100}}
+	expenses := []repository.HouseholdBudgetExpensesRow{
+		{MemberKey: 1, DisplayName: "Taylor", Amount: 55, CategoryID: category},
+		{MemberKey: 2, DisplayName: "Taylor", Amount: 30, CategoryID: category},
+		{MemberKey: 0, DisplayName: "private", Amount: 25, CategoryID: category},
+		{MemberKey: 0, Amount: -10, CategoryID: category},
+	}
+	d, err := householdSummary(row, categories, expenses)
+	if err != nil || len(d.Contributions) != 3 || d.Contributions[2] != (Contribution{Former: true, Paid: "0.15"}) || d.Totals.Spent != "1.00" || d.Allocations[0].Available != "0.00" {
+		t.Fatal("name collision, former payer masking or arithmetic error", err)
+	}
+	// A single payer can overflow even though the category and total fit.
+	for _, amount := range []int64{math.MaxInt64, math.MinInt64} {
+		sign := int64(1)
+		if amount < 0 {
+			sign = -1
+		}
+		_, err = householdSummary(row, nil, []repository.HouseholdBudgetExpensesRow{
+			{MemberKey: 1, Amount: amount}, {MemberKey: 2, Amount: -sign}, {MemberKey: 1, Amount: sign},
+		})
+		if !errors.Is(err, errSummaryOverflow) {
+			t.Fatalf("payer out of range: %v", err)
+		}
+	}
+}

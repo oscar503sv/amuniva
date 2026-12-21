@@ -109,7 +109,11 @@
   gap: var(--space-sm);
   min-inline-size: 0;
 }
-.budget-ring:is([data-status="over"], [data-status="near"], [data-status="at"]) {
+.budget-ring:is(
+  [data-status="over"],
+  [data-status="near"],
+  [data-status="at"]
+) {
   --dial-fill: var(--color-peach);
 }
 .budget-breakdown {
@@ -320,4 +324,68 @@
     opacity: 0;
     transform: translateY(var(--motion-distance));
   }
+}
+
+.household-budget .budget-hero {
+  background: var(--color-peach);
+  color: var(--color-ink);
+}
+.household-budget .budget-ring {
+  --dial-fill: var(--color-green);
+}
+.household-budget .summary-dial__track {
+  stroke: color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+.household-budget .budget-hero dd[data-over="true"] {
+  color: var(--color-danger);
+}
+.household-budget .budget-hero .ui-button:focus-visible {
+  outline-color: var(--color-ink);
+}
+.household-budget .budget-breakdown section > .ui-icon,
+.household-budget .budget-empty .ui-empty > .ui-icon {
+  background: var(--color-peach);
+}
+.budget-household-payments {
+  margin-block-end: var(--space-xl);
+  display: grid;
+  gap: var(--space-md);
+}
+.budget-household-payments :is(section, details) {
+  border-block-start: 1px solid var(--color-divider);
+  padding-block-start: var(--space-md);
+}
+.budget-household-payments summary {
+  cursor: pointer;
+  color: var(--color-green);
+  font-weight: 700;
+  padding-block: var(--space-sm);
+}
+.budget-household-payments ul,
+.budget-payers {
+  display: grid;
+  gap: var(--space-sm);
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.budget-household-payments li,
+.budget-payers div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  overflow-wrap: anywhere;
+}
+.budget-household-payments .ui-picker {
+  flex: 0 1 14rem;
+}
+.budget-payers dd {
+  margin: 0;
+  font-weight: 650;
+}
+.budget-household-payments section .budget-payers {
+  margin-block-start: var(--space-sm);
 }

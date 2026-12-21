@@ -34,6 +34,15 @@ export function HouseholdBanner({
               {t.householdSeeBalances}
             </span>
           </Link>
+          <Link
+            className="ui-button ui-button--secondary"
+            to="/app/household/budgets"
+          >
+            <span className="ui-button__label">
+              <Icon name="budget" />
+              {t.householdBudget}
+            </span>
+          </Link>
           {onRename && (
             <Button icon="edit" variant="quiet" onClick={onRename}>
               {t.householdRename}

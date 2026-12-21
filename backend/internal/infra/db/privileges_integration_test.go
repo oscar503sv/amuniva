@@ -46,13 +46,13 @@ func TestSchemaGrants(t *testing.T) {
 			want[grant{grantee: "app_runtime", table: "credit_card_details", column: column, privilege: privilege}] = true
 		}
 	}
-	for _, table := range []string{"journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans", "shared_expenses", "shared_expense_allocations", "shared_expense_payments", "shared_expense_admin_reversals", "shared_expense_adjustments", "household_split_rule_weights", "goal_earmarks"} {
+	for _, table := range []string{"household_budgets", "household_categories", "household_budget_allocations", "household_expense_categories", "journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans", "shared_expenses", "shared_expense_allocations", "shared_expense_payments", "shared_expense_admin_reversals", "shared_expense_adjustments", "household_split_rule_weights", "goal_earmarks"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 	}
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
 		want[grant{grantee: "app_readonly", table: table, privilege: "SELECT"}] = true
 	}
-	for _, table := range []string{"user_sessions", "user_tokens", "mfa_login_challenges", "mfa_totp_factors", "mfa_recovery_codes", "budgets", "budget_allocations", "obligation_occurrences"} {
+	for _, table := range []string{"user_sessions", "user_tokens", "mfa_login_challenges", "mfa_totp_factors", "mfa_recovery_codes", "budgets", "budget_allocations", "household_budgets", "household_budget_allocations", "household_expense_categories", "obligation_occurrences"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "DELETE"}] = true
 	}
 	for table, columns := range map[string][]string{
@@ -72,6 +72,11 @@ func TestSchemaGrants(t *testing.T) {
 		"idempotency_records":      {"actor_user_id", "operation", "idempotency_key", "request_hash"},
 		"household_invitations":    {"household_space_id", "email", "invited_by_user_id", "expires_at"},
 		"audit_events":             {"actor_user_id", "action", "resource_type", "resource_id", "space_id", "request_id", "related_transaction_public_id"},
+
+		"household_budgets":            {"space_id", "period", "total_limit"},
+		"household_categories":         {"space_id", "code"},
+		"household_budget_allocations": {"budget_id", "space_id", "category_id", "amount"},
+		"household_expense_categories": {"expense_id", "space_id", "category_id"},
 	} {
 		for _, column := range columns {
 			want[grant{grantee: "app_runtime", table: table, column: column, privilege: "INSERT"}] = true
@@ -106,6 +111,10 @@ func TestSchemaGrants(t *testing.T) {
 		"financial_accounts":     {"name", "status", "include_in_overview", "updated_at"},
 		"credit_card_details":    {"credit_limit_minor", "statement_day", "due_day", "card_color"},
 		"financial_transactions": {"category_id", "description"},
+
+		"household_budgets":            {"total_limit", "version", "updated_at"},
+		"household_budget_allocations": {"amount"},
+		"household_expense_categories": {"category_id"},
 	} {
 		for _, column := range columns {
 			want[grant{grantee: "app_runtime", table: table, column: column, privilege: "UPDATE"}] = true
@@ -175,9 +184,9 @@ func TestSchemaGrants(t *testing.T) {
 		"mfa_recovery_codes", "auth_events", "audit_events", "household_invitations", "auth_login_throttles",
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
-		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "obligations", "obligation_occurrences", "goals", "goal_contributions", "goal_use_responses",
+		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "household_budgets", "household_budget_allocations", "household_expense_categories", "obligations", "obligation_occurrences", "goals", "goal_contributions", "goal_use_responses",
 		"loan_details", "loan_payment_details", "receivable_details", "receivable_collection_details", "card_installment_plans",
-		"ledger_balance_repairs",
+		"ledger_balance_repairs", "household_categories",
 	} {
 		if scalar[bool](t, readonly, "SELECT has_any_column_privilege(current_user, $1, 'SELECT')", "amuniva."+table) {
 			t.Errorf("app_readonly tiene SELECT en %s", table)

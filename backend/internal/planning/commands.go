@@ -40,7 +40,7 @@ func parseLimit(raw *string, exponent int16) (pgtype.Int8, error) {
 }
 
 func (s *Budgets) Create(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateBudget) (Budget, error) {
-	if !space.IsPersonalOwner() {
+	if !space.IsPersonalOwner() && !isHouseholdMember(space) {
 		return Budget{}, spaces.ErrSpaceNotFound
 	}
 	if !idempotency.ValidKey(key) {
@@ -63,7 +63,7 @@ func (s *Budgets) Create(ctx context.Context, space spaces.AuthorizedSpace, key 
 
 func (s *Budgets) createOnce(ctx context.Context, space spaces.AuthorizedSpace, key string, input CreateBudget, period pgtype.Date) (Budget, error) {
 	var result Budget
-	err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
+	err := withBudgetSpace(ctx, s.db, space, true, func(tx pgx.Tx, currency string) error {
 		q := repository.New(tx)
 		exponent, err := q.GetCurrencyExponent(ctx, currency)
 		if err != nil {
@@ -99,6 +99,14 @@ func (s *Budgets) createOnce(ctx context.Context, space spaces.AuthorizedSpace, 
 				return err
 			}
 		}
+		if space.Kind() == spaces.KindHousehold {
+			row, err := q.GetHouseholdBudget(ctx, repository.GetHouseholdBudgetParams{SpaceID: space.SpaceID(), ID: id})
+			if err != nil {
+				return notFound(err)
+			}
+			result = budget(repository.Budget(row))
+			return nil
+		}
 		row, err := q.GetBudget(ctx, repository.GetBudget{SpaceID: space.SpaceID(), ID: id})
 		if err != nil {
 			return notFound(err)
@@ -124,6 +132,9 @@ func (s *Budgets) insert(ctx context.Context, tx pgx.Tx, space spaces.Authorized
 		return pgtype.UUID{}, ValidationError("period")
 	}
 	q := repository.New(tx)
+	if space.Kind() == spaces.KindHousehold {
+		return insertHouseholdBudget(ctx, q, space.SpaceID(), period, limit, copyPrevious)
+	}
 	var source pgtype.UUID
 	if copyPrevious {
 		previous, err := q.LockPreviousBudget(ctx, repository.LockPreviousBudget{SpaceID: space.SpaceID(), Period: period})

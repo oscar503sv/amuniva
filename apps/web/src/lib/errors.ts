@@ -29,6 +29,8 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
       return "settlementEarmark";
     case "IDEMPOTENCY_KEY_REUSED":
       return "idempotencyReused";
+    case "BUDGET_VERSION_CONFLICT":
+      return "budgetConflict";
     case "TRANSIENT_CONFLICT":
       return "transientConflict";
     case "ACCOUNT_HAS_EARMARKS":

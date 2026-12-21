@@ -7,6 +7,7 @@ import type { Category } from "../../lib/queries/categories";
 import { moneyStringToMinor } from "../../lib/money";
 import type { BudgetEdit } from "./budget-dialog";
 import { BudgetProgress, budgetUsage, priority } from "./budget-progress";
+import { PaidBy } from "./household-spending";
 import { periodDates } from "./period";
 
 type BudgetProps = {
@@ -105,9 +106,14 @@ export function BudgetCategories({
   budget,
   categories,
   canAssign,
+  household,
   disabled,
   onEdit,
-}: BudgetProps & { categories: Category[]; canAssign: boolean }) {
+}: BudgetProps & {
+  categories: Category[];
+  canAssign: boolean;
+  household?: ApiSchemas["HouseholdBudgetDetail"];
+}) {
   const { t } = useI18n();
   const { currency, id: budgetId, period } = budget;
   const money = useBudgetMoney(currency);
@@ -168,16 +174,27 @@ export function BudgetCategories({
                       </dd>
                     </div>
                   </dl>
+                  {household && (
+                    <PaidBy
+                      currency={currency}
+                      payments={
+                        household.categories.find((c) => c.id === categoryId)
+                          ?.contributions ?? []
+                      }
+                    />
+                  )}
                   <div className="budget-tools">
-                    <Link
-                      className="budget-link"
-                      to="/app/activity"
-                      search={{ categoryId, ...range }}
-                      aria-label={`${t.budgetViewActivity} · ${name}`}
-                    >
-                      {t.budgetViewActivity}
-                      <Icon name="arrow" />
-                    </Link>
+                    {!household && (
+                      <Link
+                        className="budget-link"
+                        to="/app/activity"
+                        search={{ categoryId, ...range }}
+                        aria-label={`${t.budgetViewActivity} · ${name}`}
+                      >
+                        {t.budgetViewActivity}
+                        <Icon name="arrow" />
+                      </Link>
+                    )}
                     <Button
                       variant="quiet"
                       disabled={disabled}

@@ -1,3 +1,4 @@
+import type { ApiSchemas } from "@amuniva/api-client";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 
 import { PageHeader } from "../../layout/page-header";
@@ -16,6 +17,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { useBudgetMonth } from "../../lib/queries/budgets";
+import { useHouseholdSpace } from "../../lib/queries/spaces";
+import { HouseholdSpending } from "./household-spending";
 import { useCategories } from "../../lib/queries/categories";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { PersonalSpace, QueryState } from "../finance";
@@ -46,11 +49,44 @@ export function BudgetsPage({ timeZone }: { timeZone: string }) {
   );
 }
 
+export function HouseholdBudgetsPage({ timeZone }: { timeZone: string }) {
+  const { t } = useI18n();
+  const home = useHouseholdSpace({ revalidate: true });
+  return (
+    <div className="budget-page household-budget">
+      <PageHeader back="household" actions={null}>
+        {t.householdBudget}
+      </PageHeader>
+      <QueryState query={home} layout="page" />
+      {home.isSuccess &&
+        (home.data ? (
+          <BudgetMonth
+            key={home.data.id}
+            spaceId={home.data.id}
+            currency={home.data.currencyCode}
+            timeZone={timeZone}
+            household
+          />
+        ) : (
+          <EmptyState icon="household" title={t.householdEmpty} />
+        ))}
+    </div>
+  );
+}
+
+function isHouseholdDetail(
+  budget: ApiSchemas["BudgetDetail"],
+): budget is ApiSchemas["HouseholdBudgetDetail"] {
+  return "version" in budget && "categories" in budget;
+}
+
 function BudgetMonth({
   spaceId,
   currency,
   timeZone,
+  household = false,
 }: {
+  household?: boolean;
   spaceId: string;
   currency: string;
   timeZone: string;
@@ -72,12 +108,25 @@ function BudgetMonth({
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(period + "-01T00:00:00Z"));
-  const { month, detail } = useBudgetMonth(spaceId, period);
-  const categories = useCategories(month.data ? spaceId : undefined, "EXPENSE");
+  const { month, detail } = useBudgetMonth(spaceId, period, household);
+  const categories = useCategories(
+    !household && month.data ? spaceId : undefined,
+    "EXPENSE",
+  );
   const budget =
     month.isSuccess && month.data && detail.isSuccess ? detail.data : undefined;
+  const shared =
+    household && budget && isHouseholdDetail(budget) ? budget : undefined;
+  const availableCategories = household
+    ? shared?.categories.map(({ id, code }) => ({
+        id,
+        name: t[`budget${code}`],
+        kind: "EXPENSE" as const,
+        active: true,
+      }))
+    : categories.data;
   const unassigned =
-    categories.data?.filter(
+    availableCategories?.filter(
       (category) =>
         category.kind === "EXPENSE" &&
         category.active &&
@@ -86,7 +135,7 @@ function BudgetMonth({
         ),
     ) ?? [];
   const dialogRef = useRef<DialogHandle>(null);
-  const [edit, setEdit] = useState<BudgetEdit>();
+  const [edit, setEdit] = useState<BudgetEdit & { version?: string }>();
   const [saveCount, setSaveCount] = useState(0);
   const [saved, setSaved] = useState(false);
   const monthHeading = useRef<HTMLHeadingElement>(null);
@@ -95,15 +144,30 @@ function BudgetMonth({
   const invalidate = () => invalidateSpaceFinance(client, spaceId);
   const mutation = useWriteMutation({
     mutationFn: (command: BudgetCommand) =>
-      writeBudget(client, spaceId, command),
+      writeBudget(
+        client,
+        spaceId,
+        command,
+        household
+          ? { version: edit ? edit.version : shared?.version }
+          : undefined,
+      ),
     retry: false,
     onError: async (error) => {
       retry.block(error);
       if (
         error instanceof ApiError &&
-        (error.status === 404 || error.code === "BUDGET_PERIOD_EXISTS")
+        (error.status === 404 ||
+          error.code === "BUDGET_PERIOD_EXISTS" ||
+          error.code === "BUDGET_VERSION_CONFLICT")
       ) {
         await invalidate();
+        if (household && dialogRef.current) {
+          dialogRef.current.close(() => {
+            setEdit(undefined);
+            setSaveCount((count) => count + 1);
+          });
+        }
       }
     },
     onSuccess: async (_, command) => {
@@ -151,7 +215,8 @@ function BudgetMonth({
     onEdit: (next: BudgetEdit) => {
       mutation.reset();
       retry.clear();
-      setEdit(next);
+      // Keep the revision seen when editing began, even after a background refetch.
+      setEdit({ ...next, version: shared?.version });
     },
   };
   const error =
@@ -239,11 +304,19 @@ function BudgetMonth({
       {budget && (
         <>
           <BudgetSummary budget={budget} {...editing} />
-          <QueryState query={categories} layout="cards" />
-          {categories.data && (
+          {shared && (
+            <HouseholdSpending
+              budget={shared}
+              disabled={editing.disabled}
+              submit={submit}
+            />
+          )}
+          {!household && <QueryState query={categories} layout="cards" />}
+          {availableCategories && (
             <BudgetCategories
               budget={budget}
-              categories={categories.data}
+              household={shared}
+              categories={availableCategories}
               canAssign={unassigned.length > 0}
               {...editing}
             />

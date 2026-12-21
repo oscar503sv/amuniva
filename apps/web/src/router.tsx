@@ -347,6 +347,18 @@ const budgets = createRoute({
   ),
 });
 
+const householdBudgets = createRoute({
+  getParentRoute: () => app,
+  path: "household/budgets",
+  component: lazyPage(
+    () => import("./features/budgets/budgets"),
+    function HouseholdBudgetsRoute({ HouseholdBudgetsPage }) {
+      const { timeZone } = useCurrentProfile();
+      return <HouseholdBudgetsPage timeZone={timeZone} />;
+    },
+  ),
+});
+
 const household = createRoute({
   getParentRoute: () => app,
   path: "household",
@@ -557,6 +569,7 @@ export function RouteTitle() {
       ["/app/budgets", "budgets"],
       ["/app/goals", "goals"],
       ["/app/household", "household"],
+      ["/app/household/budgets", "householdBudget"],
       ["/app/household/expenses", "sharedExpenses"],
       ["/app/household/inbox", "sharedInbox"],
       ["/app/household/balances", "balances"],
@@ -647,6 +660,7 @@ const routeTree = root.addChildren([
     goals,
     goalDetail,
     household,
+    householdBudgets,
     sharedExpenses,
     sharedExpenseDetail,
     sharedExpenseInbox,

@@ -1,0 +1,156 @@
+-- +goose Up
+SET LOCAL lock_timeout = '5s';
+
+-- Keep the personal-only discriminators of 00004 and 00039 intact.
+CREATE TABLE amuniva.household_budgets (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    space_id uuid NOT NULL REFERENCES amuniva.households(space_id),
+    period date NOT NULL CHECK (period BETWEEN DATE '1900-01-01' AND DATE '9999-12-01' AND EXTRACT(DAY FROM period) = 1),
+    total_limit bigint CHECK (total_limit BETWEEN 1 AND 100000000000000),
+    version uuid NOT NULL DEFAULT uuidv7(),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (space_id, period),
+    UNIQUE (id, space_id)
+);
+
+CREATE TABLE amuniva.household_categories (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    space_id uuid NOT NULL REFERENCES amuniva.households(space_id),
+    code text NOT NULL CHECK (code IN ('FOOD', 'HOUSING', 'UTILITIES', 'TRANSPORT', 'HEALTH', 'LEISURE', 'OTHER')),
+    UNIQUE (space_id, code),
+    UNIQUE (id, space_id)
+);
+
+CREATE TABLE amuniva.household_budget_allocations (
+    budget_id uuid NOT NULL,
+    space_id uuid NOT NULL,
+    category_id uuid NOT NULL,
+    amount bigint NOT NULL CHECK (amount BETWEEN 1 AND 100000000000000),
+    PRIMARY KEY (budget_id, category_id),
+    FOREIGN KEY (budget_id, space_id) REFERENCES amuniva.household_budgets(id, space_id) ON DELETE CASCADE,
+    FOREIGN KEY (category_id, space_id) REFERENCES amuniva.household_categories(id, space_id)
+);
+CREATE INDEX household_budget_allocations_category_idx ON amuniva.household_budget_allocations(category_id, space_id);
+
+-- Classification survives deleting a budget. Never change the EP-08 snapshot.
+CREATE TABLE amuniva.household_expense_categories (
+    expense_id bigint PRIMARY KEY,
+    space_id uuid NOT NULL,
+    category_id uuid NOT NULL,
+    FOREIGN KEY (expense_id, space_id) REFERENCES amuniva.shared_expenses(id, space_id),
+    FOREIGN KEY (category_id, space_id) REFERENCES amuniva.household_categories(id, space_id)
+);
+CREATE INDEX household_expense_categories_category_idx ON amuniva.household_expense_categories(category_id, space_id);
+
+GRANT SELECT, INSERT (space_id, period, total_limit), UPDATE (total_limit, version, updated_at), DELETE
+    ON amuniva.household_budgets TO app_runtime;
+GRANT SELECT, INSERT (space_id, code) ON amuniva.household_categories TO app_runtime;
+GRANT SELECT, INSERT (budget_id, space_id, category_id, amount), UPDATE (amount), DELETE
+    ON amuniva.household_budget_allocations TO app_runtime;
+GRANT SELECT, INSERT (expense_id, space_id, category_id), UPDATE (category_id), DELETE
+    ON amuniva.household_expense_categories TO app_runtime;
+
+ALTER TABLE amuniva.audit_events
+    DROP CONSTRAINT audit_events_action_check,
+    ADD CONSTRAINT audit_events_action_check CHECK (action IN (
+        'PROFILE_DISPLAY_NAME_CHANGED', 'PROFILE_LOCALE_CHANGED', 'PROFILE_TIME_ZONE_CHANGED',
+        'PROFILE_REMINDERS_CHANGED', 'PROFILE_CHANGED',
+        'FINANCIAL_ACCOUNT_CREATED', 'FINANCIAL_ACCOUNT_UPDATED',
+        'FINANCIAL_ACCOUNT_ARCHIVED', 'FINANCIAL_ACCOUNT_REACTIVATED',
+        'FINANCIAL_TRANSACTION_RECORDED', 'FINANCIAL_TRANSACTION_REVERSED', 'FINANCIAL_TRANSACTION_BALANCE_ADJUSTED',
+        'FINANCIAL_TRANSACTION_CATEGORY_UPDATED', 'FINANCIAL_TRANSACTION_DESCRIPTION_UPDATED',
+        'FINANCIAL_TRANSACTION_CATEGORY_AND_DESCRIPTION_UPDATED',
+        'LOAN_DETAILS_UPDATED',
+        'RECEIVABLE_DETAILS_UPDATED',
+        'BUDGET_EXPENSE_CLASSIFIED', 'BUDGET_CREATED', 'BUDGET_LIMIT_UPDATED', 'BUDGET_DELETED',
+        'BUDGET_ALLOCATION_UPSERTED', 'BUDGET_ALLOCATION_DELETED',
+        'FINANCIAL_ACCOUNT_OPENING_BALANCE_CORRECTED',
+        'OBLIGATION_CREATED',
+        'OBLIGATION_UPDATED',
+        'OBLIGATION_ARCHIVED',
+        'OCCURRENCE_LINKED',
+        'OCCURRENCE_UNLINKED',
+        'OCCURRENCE_PAID',
+        'OCCURRENCE_SKIPPED',
+        'OCCURRENCE_UNSKIPPED',
+        'OCCURRENCE_AMOUNT_UPDATED',
+        'OCCURRENCE_UNLINKED_BY_REVERSAL',
+        'OCCURRENCE_REMINDER_DISMISSED',
+        'OCCURRENCE_REMINDER_SNOOZED',
+        'GOAL_CREATED', 'GOAL_UPDATED', 'GOAL_ARCHIVED', 'GOAL_REACTIVATED', 'GOAL_CONTRIBUTION_VOIDED',
+        'HOUSEHOLD_CREATED', 'HOUSEHOLD_RENAMED', 'HOUSEHOLD_MEMBER_ROLE_CHANGED', 'HOUSEHOLD_MEMBER_REMOVED',
+        'HOUSEHOLD_INVITATION_CREATED', 'HOUSEHOLD_INVITATION_RESENT', 'HOUSEHOLD_INVITATION_REVOKED',
+        'HOUSEHOLD_INVITATION_ACCEPTED', 'HOUSEHOLD_INVITATION_DECLINED',
+        'HOUSEHOLD_DEFAULT_SPLIT_UPDATED', 'SHARED_EXPENSE_REGISTERED',
+        'SHARED_EXPENSE_PAYER_CONFIRMED', 'SHARED_EXPENSE_PAYER_REJECTED',
+        'SHARED_EXPENSE_ALLOCATION_ACCEPTED', 'SHARED_EXPENSE_ALLOCATION_REJECTED',
+        'SHARED_EXPENSE_VOID_REQUESTED', 'SHARED_EXPENSE_ALLOCATION_VOID_CONFIRMED',
+        'HOUSEHOLD_REIMBURSEMENT_REGISTERED', 'HOUSEHOLD_REIMBURSEMENT_CONFIRMED',
+        'HOUSEHOLD_REIMBURSEMENT_DISPUTED', 'HOUSEHOLD_REIMBURSEMENT_CANCELLED',
+        'SHARED_EXPENSE_GIFT_MARKED', 'SHARED_EXPENSE_GIFT_CONFIRMED',
+        'SHARED_EXPENSE_ADMIN_CLOSED', 'SHARED_EXPENSE_ADMIN_VOID_CONFIRMED',
+        'SHARED_EXPENSE_ADJUSTMENT_REGISTERED', 'HOUSEHOLD_MEMBER_LEFT'
+    ));
+
+-- +goose Down
+SET LOCAL lock_timeout = '5s';
+
+-- +goose StatementBegin
+DO $$
+BEGIN
+    LOCK TABLE amuniva.household_budgets, amuniva.household_categories IN ACCESS EXCLUSIVE MODE;
+    IF EXISTS (SELECT 1 FROM amuniva.household_budgets)
+       OR EXISTS (SELECT 1 FROM amuniva.household_categories)
+       OR EXISTS (SELECT 1 FROM amuniva.audit_events a JOIN amuniva.households h ON h.space_id = a.space_id
+                  WHERE a.resource_type = 'BUDGET') THEN
+        RAISE EXCEPTION 'Cannot drop household budget data or history';
+    END IF;
+END;
+$$;
+-- +goose StatementEnd
+
+ALTER TABLE amuniva.audit_events
+    DROP CONSTRAINT audit_events_action_check,
+    ADD CONSTRAINT audit_events_action_check CHECK (action IN (
+        'PROFILE_DISPLAY_NAME_CHANGED', 'PROFILE_LOCALE_CHANGED', 'PROFILE_TIME_ZONE_CHANGED',
+        'PROFILE_REMINDERS_CHANGED', 'PROFILE_CHANGED',
+        'FINANCIAL_ACCOUNT_CREATED', 'FINANCIAL_ACCOUNT_UPDATED',
+        'FINANCIAL_ACCOUNT_ARCHIVED', 'FINANCIAL_ACCOUNT_REACTIVATED',
+        'FINANCIAL_TRANSACTION_RECORDED', 'FINANCIAL_TRANSACTION_REVERSED', 'FINANCIAL_TRANSACTION_BALANCE_ADJUSTED',
+        'FINANCIAL_TRANSACTION_CATEGORY_UPDATED', 'FINANCIAL_TRANSACTION_DESCRIPTION_UPDATED',
+        'FINANCIAL_TRANSACTION_CATEGORY_AND_DESCRIPTION_UPDATED',
+        'LOAN_DETAILS_UPDATED',
+        'RECEIVABLE_DETAILS_UPDATED',
+        'BUDGET_CREATED', 'BUDGET_LIMIT_UPDATED', 'BUDGET_DELETED',
+        'BUDGET_ALLOCATION_UPSERTED', 'BUDGET_ALLOCATION_DELETED',
+        'FINANCIAL_ACCOUNT_OPENING_BALANCE_CORRECTED',
+        'OBLIGATION_CREATED',
+        'OBLIGATION_UPDATED',
+        'OBLIGATION_ARCHIVED',
+        'OCCURRENCE_LINKED',
+        'OCCURRENCE_UNLINKED',
+        'OCCURRENCE_PAID',
+        'OCCURRENCE_SKIPPED',
+        'OCCURRENCE_UNSKIPPED',
+        'OCCURRENCE_AMOUNT_UPDATED',
+        'OCCURRENCE_UNLINKED_BY_REVERSAL',
+        'OCCURRENCE_REMINDER_DISMISSED',
+        'OCCURRENCE_REMINDER_SNOOZED',
+        'GOAL_CREATED', 'GOAL_UPDATED', 'GOAL_ARCHIVED', 'GOAL_REACTIVATED', 'GOAL_CONTRIBUTION_VOIDED',
+        'HOUSEHOLD_CREATED', 'HOUSEHOLD_RENAMED', 'HOUSEHOLD_MEMBER_ROLE_CHANGED', 'HOUSEHOLD_MEMBER_REMOVED',
+        'HOUSEHOLD_INVITATION_CREATED', 'HOUSEHOLD_INVITATION_RESENT', 'HOUSEHOLD_INVITATION_REVOKED',
+        'HOUSEHOLD_INVITATION_ACCEPTED', 'HOUSEHOLD_INVITATION_DECLINED',
+        'HOUSEHOLD_DEFAULT_SPLIT_UPDATED', 'SHARED_EXPENSE_REGISTERED',
+        'SHARED_EXPENSE_PAYER_CONFIRMED', 'SHARED_EXPENSE_PAYER_REJECTED',
+        'SHARED_EXPENSE_ALLOCATION_ACCEPTED', 'SHARED_EXPENSE_ALLOCATION_REJECTED',
+        'SHARED_EXPENSE_VOID_REQUESTED', 'SHARED_EXPENSE_ALLOCATION_VOID_CONFIRMED',
+        'HOUSEHOLD_REIMBURSEMENT_REGISTERED', 'HOUSEHOLD_REIMBURSEMENT_CONFIRMED',
+        'HOUSEHOLD_REIMBURSEMENT_DISPUTED', 'HOUSEHOLD_REIMBURSEMENT_CANCELLED',
+        'SHARED_EXPENSE_GIFT_MARKED', 'SHARED_EXPENSE_GIFT_CONFIRMED',
+        'SHARED_EXPENSE_ADMIN_CLOSED', 'SHARED_EXPENSE_ADMIN_VOID_CONFIRMED',
+        'SHARED_EXPENSE_ADJUSTMENT_REGISTERED', 'HOUSEHOLD_MEMBER_LEFT'
+    ));
+
+DROP TABLE amuniva.household_expense_categories, amuniva.household_budget_allocations;
+DROP TABLE amuniva.household_categories, amuniva.household_budgets;

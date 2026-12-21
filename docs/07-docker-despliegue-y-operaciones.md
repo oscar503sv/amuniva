@@ -708,6 +708,8 @@ expiración de enlaces y la cola de correo pendiente.
   posteriores al respaldo y conservar el volumen fallido para diagnóstico.
   Nunca ejecutar `goose down` en producción sin un plan de reversión probado.
 
+- Para AMUNI-155 aplicar 00067 antes del código nuevo. Revisar la espera de bloqueo sobre `audit_events` y el coste de validar el catálogo ampliado. El Down rechaza presupuestos, categorías o auditoría de hogar existentes. Revertir el código conservando el esquema y corregir hacia delante (ADR-064).
+
 #### Respaldos y ensayo de restauración
 
 Crear un login dedicado `backup_reader` sin privilegios de administración.

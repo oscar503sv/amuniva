@@ -446,6 +446,12 @@ Copiar toma el tope y las asignaciones activas del último presupuesto anterior.
 
 Los importes de entrada son cadenas decimales positivas de hasta 10¹⁴ unidades menores. Todas las salidas monetarias son cadenas de escala fija con `currency` común al presupuesto. `allocations` devuelve por categoría `allocated`, `spent`, `available` y `overspent`. `totals.spent` incluye `unbudgeted.spent`. El gasto del mes, con o sin asignación, puede ser negativo por devoluciones compartidas. El disponible total es `totalLimit - totals.spent`, o `null` si falta el tope. `totals.allocationsExceedTotal` señala que la suma asignada supera el tope.
 
+### Presupuestos del hogar (AMUNI-155, ADR-064)
+
+`/api/v1/spaces/{spaceId}/household-budgets` ofrece los mismos métodos y sufijos de la tabla anterior a ADMIN y MEMBER activos del hogar. La creación usa `Idempotency-Key` y admite copia. El detalle añade `version`, el catálogo `categories` con gasto y aportes por categoría, los aportes totales `contributions`, los pagos sin clasificar por integrante en `uncategorized` y la lista de pagos compartidos `expenses`. Un aporte lleva `paid` decimal, `former` y, cuando corresponde, `displayName`. El grupo de exintegrantes omite el nombre.
+
+Todas las mutaciones de un presupuesto existente exigen una única cabecera `Budget-Version` con la versión leída. En 409 `BUDGET_VERSION_CONFLICT`, consultar de nuevo antes de editar. `PUT /{budgetId}/expenses/{expenseId}` recibe `{"categoryId":"<uuid>"}` o `{"categoryId":null}` y devuelve 204. Solo acepta gastos vigentes del mes del presupuesto y categorías de ese hogar. Los recursos ajenos y las membresías inactivas devuelven 404.
+
 ## Obligaciones recurrentes (AMU-037/038/039)
 
 Las rutas cuelgan de `/api/v1/spaces/{spaceId}`. Requieren sesión y titularidad activa del espacio personal. Las escrituras exigen mismo origen. Un espacio del hogar o recurso ajeno devuelve 404. Las mutaciones comparten un límite de 60 solicitudes por minuto por usuario autenticado (ADR-038) y devuelven 429 `RATE_LIMITED` con `Retry-After` al superarlo.

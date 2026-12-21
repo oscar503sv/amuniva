@@ -250,6 +250,10 @@ Las devoluciones compartidas reducen el consumo por el crédito a `EXPENSE` del 
 
 Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQL suma por categoría en `numeric` y verifica el rango al convertir a `bigint`. Go comprueba los dos extremos de `int64` en las sumas entre categorías y sin asignación y en las restas de disponibles. El disponible del tope mensual incluye el gasto sin asignación. Este cálculo solo lee movimientos y deja la contabilización en las rutas del libro mayor.
 
+### Presupuesto del hogar (ADR-064)
+
+El consumo del hogar usa los pagos compartidos vigentes por fecha de gasto, una vez por compra, y aplica el signo de cada ajuste. La disputa mantiene el pago y la anulación lo excluye desde su inicio. Para cada categoría y para el mes, la suma de aportes por pagador coincide con el gasto neto. El gasto sin asignación entra una sola vez en el total. Las clasificaciones del hogar no alteran la instantánea contable de EP-08 ni el consumo del presupuesto personal.
+
 ## Obligaciones recurrentes (ADR-036)
 
 Los importes esperados y los vencimientos son datos de planificación. Generar, omitir o ajustar un vencimiento conserva intactos movimientos, asientos, partidas y saldos. Vincular un movimiento vigente reutiliza su importe real y no exige que su cuenta esté activa. Desvincular conserva el movimiento; revertir un movimiento vinculado exige reactivar las cuentas archivadas (ADR-030).

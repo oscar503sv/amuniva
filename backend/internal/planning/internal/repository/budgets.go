@@ -23,3 +23,27 @@ type (
 	DeleteBudgetAllocation = dbgen.DeleteBudgetAllocationParams
 	TouchBudget            = dbgen.TouchBudgetParams
 )
+
+type (
+	Queries                              = dbgen.Queries
+	CopyHouseholdAllocationsParams       = dbgen.CopyHouseholdAllocationsParams
+	CreateHouseholdBudgetParams          = dbgen.CreateHouseholdBudgetParams
+	DeleteHouseholdAllocationParams      = dbgen.DeleteHouseholdAllocationParams
+	DeleteHouseholdBudgetParams          = dbgen.DeleteHouseholdBudgetParams
+	DeleteHouseholdExpenseCategoryParams = dbgen.DeleteHouseholdExpenseCategoryParams
+	GetHouseholdBudgetParams             = dbgen.GetHouseholdBudgetParams
+	GetHouseholdBudgetExpenseParams      = dbgen.GetHouseholdBudgetExpenseParams
+	GetHouseholdCategoryParams           = dbgen.GetHouseholdCategoryParams
+	HouseholdBudgetCategoriesParams      = dbgen.HouseholdBudgetCategoriesParams
+	HouseholdBudgetCategoriesRow         = dbgen.HouseholdBudgetCategoriesRow
+	HouseholdBudgetExpensesParams        = dbgen.HouseholdBudgetExpensesParams
+	HouseholdBudgetExpensesRow           = dbgen.HouseholdBudgetExpensesRow
+	HouseholdBudgetVersionParams         = dbgen.HouseholdBudgetVersionParams
+	ListHouseholdBudgetsParams           = dbgen.ListHouseholdBudgetsParams
+	LockHouseholdBudgetMemberParams      = dbgen.LockHouseholdBudgetMemberParams
+	LockPreviousHouseholdBudgetParams    = dbgen.LockPreviousHouseholdBudgetParams
+	PutHouseholdAllocationParams         = dbgen.PutHouseholdAllocationParams
+	PutHouseholdExpenseCategoryParams    = dbgen.PutHouseholdExpenseCategoryParams
+	TouchHouseholdBudgetParams           = dbgen.TouchHouseholdBudgetParams
+	UpdateHouseholdLimitParams           = dbgen.UpdateHouseholdLimitParams
+)
