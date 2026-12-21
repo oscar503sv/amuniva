@@ -39,7 +39,6 @@ import { CardInstallmentsPanel } from "./card-installments";
 import { CreateCardObligationDialog } from "../obligations/create-card-obligation-dialog";
 import { accountTotal } from "./account-total";
 import { isLoanAccountType } from "../loans/form";
-
 import { isReceivableAccountType } from "../receivables/form";
 
 const LoanPanel = lazy(async () => ({

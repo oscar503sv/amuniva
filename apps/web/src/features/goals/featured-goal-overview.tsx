@@ -4,7 +4,7 @@ import { useI18n } from "../../lib/i18n";
 import { useGoals, type Goal } from "../../lib/queries/goals";
 import { QueryState } from "../finance";
 import { todayInTimeZone } from "../movement-form/date";
-import { GoalProgress } from "./goals-page";
+import { GoalProgress } from "./goal-progress";
 
 function featuredGoal(goals: Goal[], today: string): Goal | undefined {
   const active = goals.filter(({ status }) => status === "ACTIVE");

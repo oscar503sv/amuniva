@@ -1,3 +1,7 @@
+import {
+  adminInvitationsAnchor,
+  myInvitationsAnchor,
+} from "./invitation-anchors";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { type DialogHandle, Alert, Button, Card } from "@amuniva/ui";
@@ -22,9 +26,6 @@ type PendingInvitation = ApiSchemas["PendingHouseholdInvitation"];
 export { householdMembersKey };
 export const householdInvitationsKey = ["household-invitations"] as const;
 export { myHouseholdInvitationsKey };
-export const adminInvitationsAnchor = "household-invitations";
-export const myInvitationsAnchor = "my-invitations";
-
 export function expiryText(
   locale: string,
   expiresAt: string,

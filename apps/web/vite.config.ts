@@ -23,6 +23,19 @@ export default defineConfig({
               name: "tanstack",
               test: /node_modules[\\/](@tanstack|use-sync-external-store)[\\/]/,
             },
+            {
+              name: "common",
+              tags: ["$initial"],
+              test: /[\\/]src[\\/]/,
+              minShareCount: 2,
+            },
+            {
+              // Coalesce small helpers shared by lazy screens, leaving entry dependencies in common.
+              name: "finance-shared",
+              test: /[\\/]src[\\/](features|lib)[\\/]/,
+              minShareCount: 2,
+              maxModuleSize: 10000,
+            },
           ],
         },
       },

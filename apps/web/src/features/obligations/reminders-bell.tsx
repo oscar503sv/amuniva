@@ -2,7 +2,7 @@ import { ApiError } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { updateRemindersEnabled } from "../../lib/api";
 import type { Profile } from "../../lib/api";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -28,7 +28,6 @@ import {
   snoozeReminder,
 } from "./commands";
 import { CardInstallmentsDueNote } from "./card-installments-due";
-import { lazy, Suspense } from "react";
 import { ObligationQueryError } from "./query-error";
 import "./reminders.css";
 

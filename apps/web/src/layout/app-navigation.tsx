@@ -15,7 +15,7 @@ import { Brand } from "../auth";
 import {
   adminInvitationsAnchor,
   myInvitationsAnchor,
-} from "../features/household/invitations";
+} from "../features/household/invitation-anchors";
 import { RemindersBell } from "../features/obligations/reminders-bell";
 import { useI18n } from "../lib/i18n";
 import { useMyHouseholdInvitations } from "../lib/queries/household-invitations";
