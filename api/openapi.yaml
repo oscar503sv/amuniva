@@ -679,6 +679,8 @@ paths:
                   $ref: '#/components/schemas/ActiveSession'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1046,6 +1048,46 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/legal-acceptance:
+    post:
+      tags: [Autenticación]
+      operationId: acceptLegal
+      summary: Aceptar los términos y la política vigentes
+      description: Idempotente por titular y versión. Solo acepta la versión vigente.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalAcceptanceRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/me/export:
     post:
       tags: [Autenticación]
@@ -1245,6 +1287,8 @@ paths:
                 $ref: '#/components/schemas/Profile'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -1379,6 +1423,8 @@ paths:
                   $ref: '#/components/schemas/Space'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -1414,6 +1460,8 @@ paths:
                 $ref: '#/components/schemas/Space'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -1502,6 +1550,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -1541,6 +1591,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -1582,6 +1634,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -1842,6 +1896,8 @@ paths:
                   $ref: '#/components/schemas/HouseholdPairBalance'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -1878,6 +1934,8 @@ paths:
                   $ref: '#/components/schemas/HouseholdSharedExpenseContribution'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -1912,6 +1970,8 @@ paths:
                 $ref: '#/components/schemas/HouseholdDefaultSplitRule'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -2004,6 +2064,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -2046,6 +2108,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -2113,6 +2177,8 @@ paths:
                 $ref: '#/components/schemas/PersonalHouseholdBalances'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -2279,6 +2345,8 @@ paths:
                   $ref: '#/components/schemas/HouseholdReimbursement'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -2632,6 +2700,8 @@ paths:
                   $ref: '#/components/schemas/HouseholdMember'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -2759,6 +2829,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -2798,6 +2870,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -2895,6 +2969,8 @@ paths:
                 $ref: '#/components/schemas/Account'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -3253,6 +3329,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -3358,6 +3436,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -3459,6 +3539,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -3498,6 +3580,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -3671,6 +3755,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -3910,6 +3996,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -4008,6 +4096,8 @@ paths:
                 $ref: '#/components/schemas/Movement'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
@@ -4170,6 +4260,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -4258,6 +4350,8 @@ paths:
                 $ref: '#/components/schemas/BudgetDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -4445,6 +4539,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -4533,6 +4629,8 @@ paths:
                 $ref: '#/components/schemas/HouseholdBudgetDetail'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -4791,6 +4889,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -4881,6 +4981,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -5001,6 +5103,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -5059,6 +5163,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -5490,6 +5596,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -5616,6 +5724,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -5704,6 +5814,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -5867,6 +5979,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -6800,7 +6914,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Forbidden:
-      description: '`FORBIDDEN_ORIGIN` si falla el control de origen de una escritura; `FORBIDDEN` si falta un rol permitido.'
+      description: '`LEGAL_ACCEPTANCE_REQUIRED` si se requiere aceptar los textos vigentes, `FORBIDDEN_ORIGIN` si falla el control de origen de una escritura; `FORBIDDEN` si falta un rol permitido.'
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -7600,11 +7714,24 @@ components:
         status:
           type: string
           const: ok
+    LegalVersion:
+      type: string
+      const: '2026-12-21'
+      description: Versión conjunta de los Términos y la Política de privacidad.
+    LegalAcceptanceRequest:
+      type: object
+      additionalProperties: false
+      required: [acceptedLegalVersion]
+      properties:
+        acceptedLegalVersion:
+          $ref: '#/components/schemas/LegalVersion'
     RegisterRequest:
       type: object
       additionalProperties: false
-      required: [email, password]
+      required: [email, password, acceptedLegalVersion]
       properties:
+        acceptedLegalVersion:
+          $ref: '#/components/schemas/LegalVersion'
         email:
           type: string
           maxLength: 254
@@ -7771,8 +7898,12 @@ components:
     SessionResponse:
       type: object
       additionalProperties: false
-      required: [userId, expiresAt]
+      required: [userId, expiresAt, legalVersion, legalAcceptanceRequired]
       properties:
+        legalVersion:
+          $ref: '#/components/schemas/LegalVersion'
+        legalAcceptanceRequired:
+          type: boolean
         userId:
           $ref: '#/components/schemas/Uuid'
         expiresAt:
@@ -9762,6 +9893,7 @@ components:
         - INVALID_TOKEN
         - INVALID_CREDENTIALS
         - UNAUTHENTICATED
+        - LEGAL_ACCEPTANCE_REQUIRED
         - FORBIDDEN_ORIGIN
         - FORBIDDEN
         - NOT_FOUND
@@ -9816,7 +9948,7 @@ components:
       description: |
         Catálogo estable de códigos. Estados: 400 `INVALID_REQUEST`,
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
-        `UNAUTHENTICATED`; 403 `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
+        `UNAUTHENTICATED`; 403 `LEGAL_ACCEPTANCE_REQUIRED`, `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
         405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,

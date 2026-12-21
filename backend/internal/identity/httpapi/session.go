@@ -78,10 +78,23 @@ func withSession(service SessionValidator, logger *slog.Logger, allowInvalid boo
 			writeInvalidSession(w, present, allowInvalid)
 		case err != nil:
 			writeSessionUnavailable(ctx, logger, w, err)
+		case actor.LegalRequired() && !allowedBeforeAcceptance(r.Pattern):
+			httpx.WriteError(w, http.StatusForbidden, "LEGAL_ACCEPTANCE_REQUIRED", "Acepta la versión vigente para continuar.", nil)
 		default:
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, actor)))
 		}
 	})
+}
+
+// Match registered patterns, never URL prefixes or user-controlled path values.
+func allowedBeforeAcceptance(pattern string) bool {
+	switch pattern {
+	case "GET /api/v1/auth/session", "POST /api/v1/auth/logout", "POST /api/v1/auth/logout-all",
+		"GET /api/v1/me/totp", "POST /api/v1/me/password", "POST /api/v1/me/legal-acceptance",
+		"GET /api/v1/me/deletion", "POST /api/v1/me/deletion", "POST /api/v1/me/export":
+		return true
+	}
+	return false
 }
 
 func writeInvalidSession(w http.ResponseWriter, present, allowInvalid bool) {
@@ -106,10 +119,34 @@ func registerSessionRoutes(mux httpx.Router, service Service, logger *slog.Logge
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_ = json.NewEncoder(w).Encode(struct {
-			UserID    string    `json:"userId"`
-			ExpiresAt time.Time `json:"expiresAt"`
-		}{actor.UserID(), actor.ExpiresAt().UTC()})
+			UserID                  string    `json:"userId"`
+			ExpiresAt               time.Time `json:"expiresAt"`
+			LegalVersion            string    `json:"legalVersion"`
+			LegalAcceptanceRequired bool      `json:"legalAcceptanceRequired"`
+		}{actor.UserID(), actor.ExpiresAt().UTC(), identity.LegalVersion, actor.LegalRequired()})
 	})))
+
+	accept := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		decoder := readJSONBody(w, r)
+		if decoder == nil {
+			return
+		}
+		var version string
+		if !decodeStringFields(decoder, map[string]*string{"acceptedLegalVersion": &version}) {
+			writeValidation(w, []string{"body"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		actor, _ := PrincipalFromContext(ctx)
+		if err := service.AcceptLegal(ctx, actor, version); err != nil {
+			writeSecurityError(ctx, logger, w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	guard := limits.Guard(UserRateLimitGroupGeneral, UserMutationLimit, logger)
+	mux.Handle("POST /api/v1/me/legal-acceptance", RequireSession(service, logger, httpx.RequireSameOrigin(origin, guard(accept))))
 
 	bindLogout := func(pattern string, allowInvalid bool, revoke func(context.Context, identity.Principal) error, guard func(http.Handler) http.Handler) {
 		var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

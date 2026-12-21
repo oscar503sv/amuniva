@@ -12,6 +12,7 @@ export const deletionCopy = {
     confirm: "Entiendo las consecuencias y quiero eliminar mi cuenta",
     submit: "Programar eliminación",
     blockers: "Antes de eliminar tu cuenta",
+    help: "Hay asuntos pendientes en tu hogar. Para tramitar el cierre sin aceptar los textos, escribe a",
   },
   en: {
     title: "Delete my account",
@@ -25,5 +26,6 @@ export const deletionCopy = {
     confirm: "I understand the consequences and want to delete my account",
     submit: "Schedule deletion",
     blockers: "Before deleting your account",
+    help: "You have outstanding household matters. To request closure without accepting the documents, email",
   },
 };

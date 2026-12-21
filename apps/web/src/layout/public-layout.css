@@ -192,7 +192,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .public-content {
-    animation: ui-enter var(--motion-normal) var(--motion-enter);
+    animation: ui-alert-enter var(--motion-normal) var(--motion-enter);
   }
 }
 @media (forced-colors: active) {
@@ -206,4 +206,28 @@
   .public-card {
     grid-column: 1;
   }
+}
+
+.legal-checkbox {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+  font-size: var(--font-caption);
+  line-height: 1.65;
+  cursor: pointer;
+}
+.legal-checkbox input {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  accent-color: var(--color-green);
+}
+.legal-links a {
+  color: var(--color-green);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+#legal-error {
+  margin-block-start: var(--space-sm);
+  font-weight: 700;
 }

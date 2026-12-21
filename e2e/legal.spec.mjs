@@ -1,0 +1,101 @@
+import { randomUUID } from "node:crypto";
+import { test, expect } from "@playwright/test";
+import { audit, get, origin } from "./household-helpers.mjs";
+
+test.use({
+  baseURL: origin,
+  locale: "es-SV",
+  launchOptions: { executablePath: process.env.CHROMIUM_PATH },
+});
+
+async function pauseEntry(page) {
+  await page.addInitScript(() => {
+    document.addEventListener("animationstart", (event) => {
+      if (!event.target.matches(".public-content, .legal-body")) return;
+      for (const animation of event.target.getAnimations()) {
+        animation.pause();
+        animation.currentTime = animation.effect.getTiming().duration / 2;
+      }
+    });
+  });
+}
+
+test("registration requires a separate acceptance and preserves input when reading", async ({
+  page,
+}) => {
+  await pauseEntry(page);
+  await page.goto("/register");
+  const accept = page.getByRole("checkbox", {
+    name: "Acepto los Términos y la Política de privacidad",
+  });
+  await expect(accept).not.toBeChecked();
+  await audit(page, "registro en movimiento", true);
+  const email = randomUUID() + "@example.test";
+  const password = randomUUID();
+  await page.locator('[name="email"]').fill(email);
+  for (const field of ["password", "confirmPassword"])
+    await page.locator('[name="' + field + '"]').fill(password);
+  const create = page.getByRole("button", { name: "Crear cuenta" });
+  await create.click();
+  await expect(accept).toBeFocused();
+  await audit(page, "registro sin aceptación");
+  const opened = page.waitForEvent("popup");
+  await page.locator("form").getByRole("link", { name: "Términos" }).click();
+  const other = await opened;
+  await expect(
+    other.getByRole("heading", { name: "Términos", exact: true }),
+  ).toBeVisible();
+  await other.close();
+  await expect(page.locator('[name="email"]')).toHaveValue(email);
+  await accept.check();
+  const response = page.waitForResponse((r) =>
+    r.url().endsWith("/auth/register"),
+  );
+  await create.click();
+  expect((await response).status()).toBe(202);
+  await expect(page.getByText(/Si el registro/)).toBeVisible();
+});
+
+for (const [path, spanish, english] of [
+  ["/terms", "Términos", "Terms"],
+  ["/privacy", "Política de privacidad", "Privacy Policy"],
+]) {
+  test("public sections, language and contrast " + path, async ({ page }) => {
+    await pauseEntry(page);
+    await page.goto(path);
+    await expect(page.locator("h1")).toHaveText(spanish);
+    await audit(page, spanish, true);
+    await page.getByRole("navigation").getByRole("link").last().click();
+    await expect(page.locator("h2:target")).toBeInViewport();
+    await page.getByRole("radio", { name: "English" }).check();
+    await expect(page.locator("h1")).toHaveText(english);
+    await audit(page, english);
+  });
+}
+
+test("a prior version blocks access until renewed", async ({ page }) => {
+  const password = process.env.AMUNIVA_E2E_LEGACY_PASSWORD;
+  if (!password) throw new Error("Run the isolated test-web-stack.sh fixture");
+  await page.goto("/login");
+  await page.locator('[name="email"]').fill("legacy-legal@example.test");
+  await page.locator('[name="password"]').fill(password);
+  await page.getByRole("button", { name: "Iniciar sesión" }).click();
+  await expect(page).toHaveURL(origin + "/legal-acceptance");
+  await expect(page.getByRole("checkbox")).not.toBeChecked();
+  expect((await get(page, "auth/session")).legalAcceptanceRequired).toBe(true);
+  expect((await page.request.get("/api/v1/spaces")).status()).toBe(403);
+  await page.getByRole("button", { name: "Exportar mis datos" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Eliminar mi cuenta" }).click();
+  await expect(page.locator(".deletion-panel")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Eliminar mi cuenta", exact: true })
+    .click();
+  await audit(page, "aceptación");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Aceptar y continuar" }).click();
+  await expect(page).toHaveURL(origin + "/app");
+  expect((await get(page, "auth/session")).legalAcceptanceRequired).toBe(false);
+  expect((await get(page, "me/profile")).marketingEmails).toBe(false);
+});

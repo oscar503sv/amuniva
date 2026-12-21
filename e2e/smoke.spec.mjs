@@ -80,7 +80,7 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   const password = randomUUID();
   const registration = await request.post("/api/v1/auth/register", {
     headers: { Origin: origin, "Sec-Fetch-Site": "same-origin" },
-    data: { email, password },
+    data: { email, password, acceptedLegalVersion: "2026-12-21" },
   });
   expect(registration.status()).toBe(202);
   const response = await page.goto("/login");
@@ -321,7 +321,12 @@ test("household budget allocation and stale edit under Caddy CSP", async ({
     data: { email: randomUUID() + "@example.test", password: randomUUID() },
   };
   expect(
-    (await page.request.post("/api/v1/auth/register", credentials)).status(),
+    (
+      await page.request.post("/api/v1/auth/register", {
+        ...credentials,
+        data: { ...credentials.data, acceptedLegalVersion: "2026-12-21" },
+      })
+    ).status(),
   ).toBe(202);
   expect(
     (await page.request.post("/api/v1/auth/login", credentials)).status(),

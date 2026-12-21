@@ -23,7 +23,7 @@ type fakeService struct {
 	Service
 }
 
-func (s *fakeService) Register(_ context.Context, _, _ string) error {
+func (s *fakeService) Register(_ context.Context, _, _, _ string) error {
 	if s.internalErr != nil {
 		return s.internalErr
 	}
@@ -57,6 +57,8 @@ func authRequest(mux *http.ServeMux, operation, body, mediaType string) *httptes
 
 const input = `{"email":"active@example.test","password":"fixture-password"}`
 
+const registrationInput = `{"email":"active@example.test","password":"fixture-password","acceptedLegalVersion":"` + identity.LegalVersion + `"}`
+
 func TestRegisterResponseParity(t *testing.T) {
 	mux := http.NewServeMux()
 	service := &fakeService{}
@@ -65,7 +67,7 @@ func TestRegisterResponseParity(t *testing.T) {
 		if service.registered != existing {
 			t.Fatal("test did not exercise both account states")
 		}
-		w := authRequest(mux, "register", input, "application/json")
+		w := authRequest(mux, "register", registrationInput, "application/json")
 		if w.Code != http.StatusAccepted || w.Body.Len() != 0 || w.Header().Get("Set-Cookie") != "" {
 			t.Fatalf("unexpected registration response for existing=%t: %d", existing, w.Code)
 		}
@@ -179,7 +181,7 @@ func TestStrictBodyAndRateLimit(t *testing.T) {
 	if w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), "RATE_LIMITED") || w.Header().Get("Retry-After") == "" {
 		t.Fatalf("expected 429 with Retry-After, got %d", w.Code)
 	}
-	if w := authRequest(mux, "register", input, "application/json"); w.Code != http.StatusAccepted {
+	if w := authRequest(mux, "register", registrationInput, "application/json"); w.Code != http.StatusAccepted {
 		t.Fatal("registration and login share an IP bucket")
 	}
 }
@@ -245,7 +247,7 @@ func TestRegisterGlobalRateLimit(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, &fakeService{}, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 2})
 	for i, want := range []int{202, 202, 429} {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(input))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(registrationInput))
 		req.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", i+1)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -287,7 +289,7 @@ func TestAuthRoutesEnforceOrigin(t *testing.T) {
 				Register(mux, &fakeService{}, logger, Options{
 					AllowedOrigin: "https://app.example.test", RegisterGlobalLimit: 100,
 				})
-				req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/"+operation, strings.NewReader(input))
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/"+operation, strings.NewReader(map[string]string{"login": input, "register": registrationInput}[operation]))
 				req.Header.Set("Content-Type", "application/json")
 				if tc.origin != "" {
 					req.Header.Set("Origin", tc.origin)
@@ -333,14 +335,14 @@ func TestAuthRoutesDoNotLogCredentials(t *testing.T) {
 			t.Fatalf("%s: got %d, want %d", id, w.Code, want)
 		}
 	}
-	request("register", input, "registration-success", 202)
+	request("register", registrationInput, "registration-success", 202)
 	request("login", input, "login-success", 204)
 	request("login", `{"email":"active@example.test","password":"fixture-incorrect-password"}`, "login-rejected", 401)
 
 	// Simulate driver errors that include every secret marker. The production
 	// logger must emit only the request ID and error type for these errors.
 	service.internalErr = errors.New("active@example.test fixture-password fixture-token")
-	request("register", input, "registration-failed", 500)
+	request("register", registrationInput, "registration-failed", 500)
 	request("login", input, "login-failed", 500)
 
 	for _, marker := range []string{"active@example.test", "fixture-password", "fixture-incorrect-password", "fixture-token"} {
@@ -373,6 +375,9 @@ func TestAuthRejectsDisallowedUnicodeInEmail(t *testing.T) {
 		} {
 			t.Run(operation+"/"+tc.name, func(t *testing.T) {
 				body := fmt.Sprintf(`{"email":"per%sson@example.test","password":"fixture-password"}`, tc.escape)
+				if operation == "register" {
+					body = strings.TrimSuffix(body, "}") + `,"acceptedLegalVersion":"` + identity.LegalVersion + `"}`
+				}
 				req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/"+operation, strings.NewReader(body))
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Sec-Fetch-Site", "same-origin")

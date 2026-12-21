@@ -43,7 +43,7 @@ func TestFinancialAccounts(t *testing.T) {
 		var nonce [12]byte
 		rand.Read(nonce[:])
 		email := fmt.Sprintf("account-%x@example.test", nonce)
-		if err := sessions.Register(t.Context(), email, password); err != nil {
+		if err := sessions.Register(t.Context(), email, password, identity.LegalVersion); err != nil {
 			t.Fatal(err)
 		}
 		session, err := sessions.Login(t.Context(), email, password)

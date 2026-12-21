@@ -1,3 +1,4 @@
+import { legalContact } from "../../lib/legal";
 import { Button, LoadingState, PasswordField } from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -18,9 +19,11 @@ import { deletionCopy } from "./deletion-copy";
 export function DeletionPanel({
   cancel,
   openExport,
+  restricted = false,
 }: {
   cancel: () => void;
   openExport: () => void;
+  restricted?: boolean;
 }) {
   const { locale, t } = useI18n();
   const copy = deletionCopy[locale];
@@ -66,24 +69,32 @@ export function DeletionPanel({
     return (
       <section className="security-panel">
         <h3>{copy.blockers}</h3>
-        <ul>
-          {status.data.blockers.map((code) => (
-            <li key={code}>
-              {code === "DELETION_LAST_ADMIN" ? (
-                <Link to="/app/household">{t.deletionLastAdmin}</Link>
-              ) : code === "DELETION_TASK" ? (
-                <Link to="/app/inbox">{t.deletionTask}</Link>
-              ) : (
-                <Link to="/app" hash="former-balances">
-                  {code === "DELETION_PAYMENT"
-                    ? t.deletionPayment
-                    : t.deletionBalance}
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
-        <Link to="/app/household/balances">{t.householdSeeBalances}</Link>
+        {restricted ? (
+          <p>
+            {copy.help} <a href={"mailto:" + legalContact}>{legalContact}</a>
+          </p>
+        ) : (
+          <>
+            <ul>
+              {status.data.blockers.map((code) => (
+                <li key={code}>
+                  {code === "DELETION_LAST_ADMIN" ? (
+                    <Link to="/app/household">{t.deletionLastAdmin}</Link>
+                  ) : code === "DELETION_TASK" ? (
+                    <Link to="/app/inbox">{t.deletionTask}</Link>
+                  ) : (
+                    <Link to="/app" hash="former-balances">
+                      {code === "DELETION_PAYMENT"
+                        ? t.deletionPayment
+                        : t.deletionBalance}
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <Link to="/app/household/balances">{t.householdSeeBalances}</Link>
+          </>
+        )}
       </section>
     );
   return (

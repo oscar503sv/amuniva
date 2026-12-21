@@ -63,14 +63,14 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 	service := identity.New(pool, 250*time.Millisecond)
 	email := authEmail()
 	for _, err := range runAuthAttempts(4, func() error {
-		return service.Register(t.Context(), " "+strings.ToUpper(email)+" ", authFixture)
+		return service.Register(t.Context(), " "+strings.ToUpper(email)+" ", authFixture, identity.LegalVersion)
 	}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	secondEmail := authEmail()
-	if err := service.Register(t.Context(), secondEmail, authFixture); err != nil {
+	if err := service.Register(t.Context(), secondEmail, authFixture, identity.LegalVersion); err != nil {
 		t.Fatal(err)
 	}
 	var firstSpace pgtype.UUID
@@ -111,7 +111,7 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 			firstSpace, firstAccountIDs, firstCategories = space, ids, categories
 		}
 	}
-	if err := service.Register(t.Context(), email, "another-fixture-passphrase"); err != nil {
+	if err := service.Register(t.Context(), email, "another-fixture-passphrase", identity.LegalVersion); err != nil {
 		t.Fatal(err)
 	}
 	if ids := assertDefaultSystemAccounts(t, dbgen.New(pool), firstSpace, "USD"); !slices.Equal(ids, firstAccountIDs) {
@@ -123,7 +123,8 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 	}
 	if got := scalar[int64](t, pool, `SELECT count(*)
 		FROM amuniva.users u
-		JOIN amuniva.user_credentials c ON c.user_id = u.id
+		JOIN amuniva.legal_acceptances a ON a.user_id = u.id AND a.source='registration' AND a.recorded_at IS NOT NULL
+  JOIN amuniva.user_credentials c ON c.user_id = u.id
 		JOIN amuniva.spaces s ON s.personal_owner_user_id = u.id AND s.kind = 'PERSONAL'
 		JOIN amuniva.space_memberships m ON m.space_id = s.id AND m.user_id = u.id AND m.role = 'OWNER' AND m.status = 'ACTIVE'
 		JOIN amuniva.auth_events e ON e.user_id = u.id AND e.event_type = 'REGISTRATION_SUCCEEDED'
@@ -139,12 +140,13 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 
 	failure := &failMembershipDB{Pool: pool}
 	rejectedEmail := authEmail()
-	if err := identity.New(failure, 250*time.Millisecond).Register(t.Context(), rejectedEmail, authFixture); sqlState(err) != "23514" {
+	if err := identity.New(failure, 250*time.Millisecond).Register(t.Context(), rejectedEmail, authFixture, identity.LegalVersion); sqlState(err) != "23514" {
 		t.Fatalf("expected a PostgreSQL membership constraint failure, got %v", err)
 	}
 	if !failure.userID.Valid || scalar[int64](t, pool, `SELECT
 		(SELECT count(*) FROM amuniva.users WHERE email = $1) +
-		(SELECT count(*) FROM amuniva.user_credentials WHERE user_id = $2) +
+		(SELECT count(*) FROM amuniva.legal_acceptances WHERE user_id = $2) +
+  (SELECT count(*) FROM amuniva.user_credentials WHERE user_id = $2) +
 		(SELECT count(*) FROM amuniva.spaces WHERE personal_owner_user_id = $2) +
 		(SELECT count(*) FROM amuniva.space_memberships WHERE user_id = $2) +
 		(SELECT count(*) FROM amuniva.auth_events WHERE user_id = $2)`, rejectedEmail, failure.userID) != 0 {
@@ -184,7 +186,7 @@ func TestLoginSessionThrottleAndEvents(t *testing.T) {
 	pool := authPool(t)
 	service := identity.New(pool, 250*time.Millisecond)
 	email := authEmail()
-	if err := service.Register(t.Context(), email, authFixture); err != nil {
+	if err := service.Register(t.Context(), email, authFixture, identity.LegalVersion); err != nil {
 		t.Fatal(err)
 	}
 	id := scalar[pgtype.UUID](t, pool, "SELECT id FROM amuniva.users WHERE email = $1", email)

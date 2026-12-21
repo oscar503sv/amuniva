@@ -343,6 +343,13 @@ type AmunivaLedgerBalanceRepair struct {
 	RepairedAt               pgtype.Timestamptz
 }
 
+type AmunivaLegalAcceptance struct {
+	UserID      pgtype.UUID
+	TextVersion string
+	RecordedAt  pgtype.Timestamptz
+	Source      string
+}
+
 type AmunivaLoanDetail struct {
 	FinancialAccountID pgtype.UUID
 	SpaceID            pgtype.UUID

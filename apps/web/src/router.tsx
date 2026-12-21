@@ -19,7 +19,6 @@ import {
   createRouter,
   Outlet,
   redirect,
-  useRouterState,
 } from "@tanstack/react-router";
 import type { RouterHistory } from "@tanstack/react-router";
 import {
@@ -29,12 +28,13 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { RouteTitle } from "./layout/route-title";
+import { requiresLegal } from "./lib/errors";
 import { AuthPage } from "./auth";
 import { PublicLayout } from "./layout/public-layout";
 import type { Profile } from "./lib/api";
-import { I18n, useI18n } from "./lib/i18n";
-import type { Locale, Message } from "./lib/messages";
+import { I18n } from "./lib/i18n";
+import type { Locale } from "./lib/messages";
 import { isUnauthenticated, profileQuery, ProfileChanged } from "./lib/profile";
 import { clearSessionCache, sessionGeneration } from "./lib/session-cache";
 
@@ -85,19 +85,17 @@ const publicRoutes = createRoute({
   ),
 });
 
+function invitationRedirect(search: Record<string, unknown>): {
+  redirect?: "/household-invitations";
+} {
+  const { redirect } = search;
+  return redirect === "/household-invitations" ? { redirect } : {};
+}
+
 const login = createRoute({
   getParentRoute: () => publicRoutes,
   path: "/login",
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): {
-    redirect?: "/household-invitations";
-  } => ({
-    redirect:
-      search.redirect === "/household-invitations"
-        ? "/household-invitations"
-        : undefined,
-  }),
+  validateSearch: invitationRedirect,
   component: function Login() {
     const { redirect } = login.useSearch();
     return <AuthPage key="login" mode="login" redirectTo={redirect} />;
@@ -115,13 +113,14 @@ const householdInvitation = createRoute({
         await clearSessionCache(queryClient);
         throw redirect({ to: "/login", replace: true });
       }
-      if (isUnauthenticated(error)) {
+      if (isUnauthenticated(error) || requiresLegal(error)) {
+        await clearSessionCache(queryClient);
         const token = getToken();
         if (token) {
           saveInvitationToken(token);
         }
         throw redirect({
-          to: "/login",
+          to: requiresLegal(error) ? "/legal-acceptance" : "/login",
           search: { redirect: "/household-invitations" },
           replace: true,
         });
@@ -142,6 +141,35 @@ const householdInvitation = createRoute({
           clearToken={clearToken}
         />
       );
+    },
+  ),
+});
+
+const terms = createRoute({
+  getParentRoute: () => root,
+  path: "/terms",
+  component: lazyPage(
+    () => import("./legal/document"),
+    ({ LegalDocument }) => <LegalDocument kind="terms" />,
+  ),
+});
+const privacy = createRoute({
+  getParentRoute: () => root,
+  path: "/privacy",
+  component: lazyPage(
+    () => import("./legal/document"),
+    ({ LegalDocument }) => <LegalDocument kind="privacy" />,
+  ),
+});
+const acceptance = createRoute({
+  getParentRoute: () => publicRoutes,
+  path: "/legal-acceptance",
+  validateSearch: invitationRedirect,
+  component: lazyPage(
+    () => import("./features/profile/legal-acceptance"),
+    function Gate({ LegalAcceptance }) {
+      const { redirect } = acceptance.useSearch();
+      return <LegalAcceptance destination={redirect ?? "/app"} />;
     },
   ),
 });
@@ -224,6 +252,10 @@ export const app = createRoute({
       const profile = await queryClient.fetchQuery(profileQuery);
       return { profile, generation };
     } catch (error) {
+      if (requiresLegal(error)) {
+        await clearSessionCache(queryClient);
+        throw redirect({ to: "/legal-acceptance", replace: true });
+      }
       if (!(error instanceof ProfileChanged) && !isUnauthenticated(error))
         throw error;
       await clearSessionCache(queryClient);
@@ -552,49 +584,6 @@ const payments = createRoute({
   ),
 });
 
-export function RouteTitle() {
-  const { locale, t } = useI18n();
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
-  });
-  useEffect(() => {
-    document.documentElement.lang = locale;
-    const titles = new Map<string, Message>([
-      ["/login", "login"],
-      ["/account-deletion", "deletionScheduled"],
-      ["/register", "register"],
-      ["/forgot-password", "forgotTitle"],
-      ["/verify-email", "verify"],
-      ["/confirm-email-change", "confirmEmailChange"],
-      ["/reset-password", "reset"],
-      ["/household-invitations", "invitationPreviewTitle"],
-      ["/app", "personal"],
-      ["/app/accounts", "accounts"],
-      ["/app/activity", "activity"],
-      ["/app/budgets", "budgets"],
-      ["/app/goals", "goals"],
-      ["/app/household", "household"],
-      ["/app/household/budgets", "householdBudget"],
-      ["/app/household/expenses", "sharedExpenses"],
-      ["/app/household/inbox", "sharedInbox"],
-      ["/app/household/balances", "balances"],
-      ["/app/inbox", "settlementInbox"],
-      ["/app/payments", "payments"],
-      ["/app/movements/new", "movementTitle"],
-      ["/app/settings/profile", "profileSettings"],
-    ]);
-    const title = pathname.startsWith("/app/accounts/")
-      ? "accounts"
-      : pathname.startsWith("/app/goals/")
-        ? "goals"
-        : pathname.startsWith("/app/household/expenses/")
-          ? "sharedExpenseDetail"
-          : (titles.get(pathname) ?? "notFound");
-    document.title = `${t[title]} · ${t.brand}`;
-  }, [locale, pathname, t]);
-  return null;
-}
-
 export function useCurrentProfile() {
   const { profile, generation } = app.useLoaderData();
   const { queryClient } = app.useRouteContext();
@@ -647,8 +636,11 @@ const movementNew = createRoute({
 
 const routeTree = root.addChildren([
   index,
+  terms,
+  privacy,
   publicRoutes.addChildren([
     login,
+    acceptance,
     register,
     forgot,
     verify,
@@ -692,6 +684,7 @@ export function makeRouter(
   async function handleSessionError(error: unknown): Promise<void> {
     if (
       !(
+        requiresLegal(error) ||
         isUnauthenticated(error) ||
         (error instanceof ClientError &&
           (error.status === 401 || error.code === "UNAUTHENTICATED"))
@@ -702,16 +695,26 @@ export function makeRouter(
       return;
     redirecting = true;
     try {
-      await router.navigate({ to: "/login", replace: true });
+      // Clear before mounting the gate. Clearing afterwards cancels its session query.
+      if (requiresLegal(error)) await clearSessionCache(queryClient);
+      await router.navigate({
+        to: requiresLegal(error) ? "/legal-acceptance" : "/login",
+        replace: true,
+      });
     } finally {
-      await clearSessionCache(queryClient);
+      if (!requiresLegal(error)) await clearSessionCache(queryClient);
       router.clearCache();
       redirecting = false;
     }
   }
   const queryClient = new QueryClient({
     queryCache: new QueryCache({
-      onError: (error) => void handleSessionError(error),
+      onError: (error, query) => {
+        // Profile loaders own this redirect, including the invitation return path.
+        if (requiresLegal(error) && query.queryKey === profileQuery.queryKey)
+          return;
+        void handleSessionError(error);
+      },
     }),
     mutationCache: new MutationCache({
       onError: (error) => void handleSessionError(error),

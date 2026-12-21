@@ -25,7 +25,12 @@ export async function get(actor, path) {
 export async function member(actor, password = randomUUID()) {
   const email = randomUUID() + "@example.test";
   const credentials = { email, password };
-  await send(actor, "auth/register", credentials, 202);
+  await send(
+    actor,
+    "auth/register",
+    { ...credentials, acceptedLegalVersion: "2026-12-21" },
+    202,
+  );
   const token = await mailToken(email, /verify-email#token=([A-Za-z0-9_-]+)/);
   await send(actor, "auth/email-verification/confirm", { token }, 204);
   await send(actor, "auth/login", credentials, 204);

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
 )
 
 const exportPath = "/api/v1/me/export"
@@ -150,7 +151,7 @@ func TestExportData(t *testing.T) {
 			}
 		}
 	}
-	if len(rows) != 33 || len(files) != len(rows)+2 {
+	if len(rows) != 34 || len(files) != len(rows)+2 {
 		t.Fatal("unexpected entity count", len(rows))
 	}
 	check := func(name, key string, want any) {
@@ -164,6 +165,11 @@ func TestExportData(t *testing.T) {
 	}
 	check("profile", "display_name", "=1+1")
 	check("marketing_consent", "text_version", "profile-v1")
+	if len(rows["legal_acceptances"]) != 1 {
+		t.Fatal("unexpected legal evidence")
+	}
+	check("legal_acceptances", "source", "registration")
+	check("legal_acceptances", "text_version", identity.LegalVersion)
 	check("personal_space", "id", a.space)
 	check("accounts", "id", bank)
 	check("cards", "financial_account_id", card.ID)

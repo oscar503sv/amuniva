@@ -3,6 +3,16 @@ import { ApiError as ClientError } from "@amuniva/api-client";
 import { ApiError } from "./api";
 import type { Message } from "./messages";
 
+export function requiresLegal(error: unknown) {
+  return (
+    (error instanceof ApiError
+      ? error.envelope?.code
+      : error instanceof ClientError
+        ? error.code
+        : undefined) === "LEGAL_ACCEPTANCE_REQUIRED"
+  );
+}
+
 const errorMessages: Record<string, Message | undefined> = {
   INVALID_TOKEN: "invalidLink",
   INVALID_CREDENTIALS: "invalidCredentials",
@@ -15,6 +25,8 @@ const errorMessages: Record<string, Message | undefined> = {
 // for unknown wire values while requiring a decision for every generated code.
 function clientMessage(code: ApiErrorCode): Message | undefined {
   switch (code) {
+    case "LEGAL_ACCEPTANCE_REQUIRED":
+      return "legalRequired";
     case "INVALID_TOKEN":
       return "invalidLink";
     case "INVALID_CREDENTIALS":

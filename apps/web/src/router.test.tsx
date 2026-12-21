@@ -515,6 +515,7 @@ it.each([
       target: { value: "user@example.test" },
     });
     if (password) {
+      fireEvent.click(screen.getByRole("checkbox"));
       fireEvent.change(screen.getByLabelText("Contraseña"), {
         target: { value: password },
       });
@@ -528,7 +529,11 @@ it.each([
       `/api/v1/auth/${endpoint}`,
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ email: "user@example.test", password }),
+        body: JSON.stringify({
+          email: "user@example.test",
+          password,
+          acceptedLegalVersion: password ? "2026-12-21" : undefined,
+        }),
       }),
     );
   },
@@ -683,6 +688,7 @@ it("shows the registered email and enforces the resend countdown with fake timer
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
     target: { value: "valid password" },
   });
+  fireEvent.click(screen.getByRole("checkbox"));
   vi.useFakeTimers();
   try {
     await act(async () => {
@@ -772,6 +778,7 @@ it("respects Retry-After when the post-registration resend is rate limited", asy
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
     target: { value: "valid password" },
   });
+  fireEvent.click(screen.getByRole("checkbox"));
   vi.useFakeTimers();
   try {
     await act(async () => {
@@ -850,13 +857,21 @@ it("blocks a mismatched confirmation and omits it from the request payload", asy
     "Las contraseñas no coinciden.",
   );
   fireEvent.change(confirm, { target: { value: "valid password" } });
+  const checkbox = screen.getByRole("checkbox", {
+    name: "Acepto los Términos y la Política de privacidad",
+  });
+  expect(checkbox).not.toBeChecked();
+  fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
+  expect(checkbox).toHaveFocus();
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(checkbox);
   fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
   expect(await screen.findByText(/Si el registro/)).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(
     "/api/v1/auth/register",
     expect.objectContaining({
       method: "POST",
-      body: '{"email":"user@example.test","password":"valid password"}',
+      body: '{"email":"user@example.test","password":"valid password","acceptedLegalVersion":"2026-12-21"}',
     }),
   );
 });
@@ -902,6 +917,7 @@ it("rejects a multibyte password over the limit and accepts the boundary", async
   expect(password).toHaveAccessibleDescription(
     "Usa al menos 12 caracteres. Una frase fácil de recordar funciona bien. La contraseña es demasiado larga.",
   );
+  fireEvent.click(screen.getByRole("checkbox"));
   const boundary = "🔒".repeat(128);
   fireEvent.change(password, { target: { value: boundary } });
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
@@ -916,6 +932,7 @@ it("rejects a multibyte password over the limit and accepts the boundary", async
       body: JSON.stringify({
         email: "user@example.test",
         password: boundary,
+        acceptedLegalVersion: "2026-12-21",
       }),
     }),
   );
@@ -1241,6 +1258,8 @@ it("lets the per-tab privacy override take precedence over the profile after rem
     );
     const client = router.options.context.queryClient;
     client.setQueryData(sessionIdentityQuery.queryKey, {
+      legalVersion: "2026-12-21",
+      legalAcceptanceRequired: false,
       userId,
       expiresAt: "2030-01-01T00:00:00Z",
     });
@@ -1451,4 +1470,61 @@ it("shows each household blocker without asking for credentials", async () => {
     screen.getByRole("link", { name: /Confirm or resolve pending payments/ }),
   ).toBeVisible();
   expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["/terms", "Términos", "Terms"],
+  ["/privacy", "Política de privacidad", "Privacy Policy"],
+])(
+  "shows bilingual public documents at %s without session requests",
+  async (path, spanish, english) => {
+    const fetch = vi.fn();
+    await show(path, fetch);
+    expect(await screen.findByRole("heading", { name: spanish })).toBeVisible();
+    expect(screen.getByText(/2026-12-21/)).toBeVisible();
+    const contents = screen.getByRole("navigation", { name: "En esta página" });
+    for (const a of within(contents).getAllByRole("link")) {
+      expect(document.querySelector(a.getAttribute("href")!)).toHaveTextContent(
+        a.textContent!,
+      );
+    }
+    fireEvent.click(screen.getByRole("radio", { name: "English" }));
+    expect(await screen.findByRole("heading", { name: english })).toBeVisible();
+    expect(
+      screen.getByRole("navigation", { name: "On this page" }),
+    ).toBeVisible();
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
+
+it("redirects a pending account without loading a private profile", async () => {
+  const fetch = vi.fn(async () =>
+    Response.json(
+      { error: { code: "LEGAL_ACCEPTANCE_REQUIRED", message: "Pending" } },
+      { status: 403 },
+    ),
+  );
+  setTestFetch(async () =>
+    Response.json({
+      userId: "owner",
+      legalVersion: "2026-12-21",
+      legalAcceptanceRequired: true,
+      expiresAt: "2030-01-01T00:00:00Z",
+    }),
+  );
+  const router = await show("/app/settings/profile", fetch);
+  expect(
+    await screen.findByRole("heading", { name: "Revisa los textos vigentes" }),
+  ).toBeVisible();
+  expect(router.state.location.pathname).toBe("/legal-acceptance");
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  for (const name of [
+    "Cerrar sesión",
+    "Exportar mis datos",
+    "Eliminar mi cuenta",
+  ])
+    expect(screen.getByRole("button", { name })).toBeVisible();
+  expect(
+    router.options.context.queryClient.getQueryData(profileKey),
+  ).toBeUndefined();
 });

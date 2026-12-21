@@ -240,6 +240,8 @@ Si cambia la división de rutas, actualiza las entradas de [check-bundle.mjs](..
 
 El SDK de monitoreo se importa en tiempo ocioso solo cuando hay DSN. El E2E verifica las dos sondas y la CSP sin DSN, luego recrea API y proxy con un DSN sintético y un colector HTTPS efímero. Playwright comprueba la CSP, el evento y el 429 al sexto envío aunque se falsifiquen las cabeceras de IP. El colector rechaza cabeceras ajenas a la lista permitida, tanto en el recorrido web como en el privado de la API. Repetir esta prueba al cambiar Caddy.
 
+La prueba `e2e/legal.spec.mjs` requiere el stack desechable de CI. El script registra una cuenta sintética con una contraseña aleatoria y cambia su versión de aceptación solo en esa base. Playwright comprueba que debe renovar para acceder y que conserva las opciones de exportar y cerrar la cuenta. También comprueba el alta explícita, las anclas y el cambio de idioma. Axe revisa el registro y ambas páginas públicas con la animación de entrada detenida a mitad del recorrido.
+
 El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia temporal con secretos generados por `init-env.sh`. Reserva los puertos de loopback 18500–18504 y las subredes 172.31.204.0/24 y 172.31.205.0/24. Ejecuta una sola instancia por host. Puedes indicar un Chromium local con `CHROMIUM_PATH`. El script elimina el stack y los volúmenes al salir.
 
 ### Reglas automáticas y edición asistida

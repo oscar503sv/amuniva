@@ -246,7 +246,9 @@ func (q *Queries) EmailVerificationRequestState(ctx context.Context, aggregatePu
 
 const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one
 SELECT s.id, s.user_id, s.absolute_expires_at,
-       (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due
+       (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due,
+       EXISTS (SELECT 1 FROM amuniva.legal_acceptances a
+               WHERE a.user_id = s.user_id AND a.text_version = $3) AS legal_accepted
 FROM amuniva.user_sessions s
 JOIN amuniva.users u ON u.id = s.user_id
 WHERE s.token_hash = $1 AND s.kind = $2 AND u.status = 'ACTIVE'
@@ -256,8 +258,9 @@ WHERE s.token_hash = $1 AND s.kind = $2 AND u.status = 'ACTIVE'
 `
 
 type GetActiveSessionByTokenHashParams struct {
-	TokenHash []byte
-	Kind      string
+	TokenHash   []byte
+	Kind        string
+	TextVersion string
 }
 
 type GetActiveSessionByTokenHashRow struct {
@@ -265,16 +268,18 @@ type GetActiveSessionByTokenHashRow struct {
 	UserID            pgtype.UUID
 	AbsoluteExpiresAt pgtype.Timestamptz
 	RefreshDue        bool
+	LegalAccepted     bool
 }
 
 func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, arg GetActiveSessionByTokenHashParams) (GetActiveSessionByTokenHashRow, error) {
-	row := q.db.QueryRow(ctx, getActiveSessionByTokenHash, arg.TokenHash, arg.Kind)
+	row := q.db.QueryRow(ctx, getActiveSessionByTokenHash, arg.TokenHash, arg.Kind, arg.TextVersion)
 	var i GetActiveSessionByTokenHashRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
 		&i.AbsoluteExpiresAt,
 		&i.RefreshDue,
+		&i.LegalAccepted,
 	)
 	return i, err
 }
@@ -670,6 +675,23 @@ func (q *Queries) PasswordResetRequestState(ctx context.Context, arg PasswordRes
 	var i PasswordResetRequestStateRow
 	err := row.Scan(&i.RecentCount, &i.CoolingDown)
 	return i, err
+}
+
+const recordLegalAcceptance = `-- name: RecordLegalAcceptance :exec
+INSERT INTO amuniva.legal_acceptances (user_id, text_version, source)
+VALUES ($1, $2, $3)
+ON CONFLICT (user_id, text_version) DO NOTHING
+`
+
+type RecordLegalAcceptanceParams struct {
+	UserID      pgtype.UUID
+	TextVersion string
+	Source      string
+}
+
+func (q *Queries) RecordLegalAcceptance(ctx context.Context, arg RecordLegalAcceptanceParams) error {
+	_, err := q.db.Exec(ctx, recordLegalAcceptance, arg.UserID, arg.TextVersion, arg.Source)
+	return err
 }
 
 const recordMarketingConsent = `-- name: RecordMarketingConsent :exec

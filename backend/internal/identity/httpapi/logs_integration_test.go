@@ -60,7 +60,11 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 		{"login", wrong, 401},
 		{"login", password, 204},
 	} {
-		body, err := json.Marshal(map[string]string{"email": email, "password": tc.secret})
+		data := map[string]string{"email": email, "password": tc.secret}
+		if tc.operation == "register" {
+			data["acceptedLegalVersion"] = identity.LegalVersion
+		}
+		body, err := json.Marshal(data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,8 +111,8 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 	const sessionPath = "/api/v1/auth/session"
 	cookie := cookieName + "=" + sessionToken
 	w := sessionRequest(handler, http.MethodGet, sessionPath, false, cookie)
-	var payload map[string]string
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &payload) != nil || len(payload) != 2 || payload["userId"] == "" || payload["expiresAt"] == "" {
+	var payload map[string]any
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &payload) != nil || len(payload) != 4 || payload["legalVersion"] != identity.LegalVersion || payload["legalAcceptanceRequired"] != false || payload["userId"] == nil || payload["expiresAt"] == nil || payload["userId"] == "" || payload["expiresAt"] == "" {
 		t.Fatalf("session returned an unexpected payload: %d", w.Code)
 	}
 	const profilePath = "/api/v1/me/profile"
@@ -204,7 +208,7 @@ func TestLoginWithForeignSessionCookiePreservesOtherAccount(t *testing.T) {
 	bob := fmt.Sprintf("bob-%x@example.test", suffix)
 	const password = "fixture-foreign-cookie-passphrase"
 	for _, email := range []string{alice, bob} {
-		if err := service.Register(t.Context(), email, password); err != nil {
+		if err := service.Register(t.Context(), email, password, identity.LegalVersion); err != nil {
 			t.Fatal(err)
 		}
 	}

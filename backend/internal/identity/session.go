@@ -35,10 +35,22 @@ var ErrUnauthenticated = errors.New("unauthenticated")
 
 // Principal identifies the actor and session without retaining a credential.
 type Principal struct {
-	userID    pgtype.UUID
-	sessionID int64
-	retryKey  [32]byte
-	expiresAt time.Time
+	userID        pgtype.UUID
+	sessionID     int64
+	retryKey      [32]byte
+	expiresAt     time.Time
+	legalRequired bool
+}
+
+func (p Principal) LegalRequired() bool { return p.legalRequired }
+
+func (s *Service) AcceptLegal(ctx context.Context, actor Principal, version string) error {
+	if version != LegalVersion {
+		return &ValidationError{Fields: []string{"acceptedLegalVersion"}}
+	}
+	return s.withLockedSession(ctx, actor, func(tx repository.Tx) error {
+		return tx.RecordAcceptance(ctx, actor.userID, version, "renewal")
+	})
 }
 
 func (p Principal) UserID() string       { return p.userID.String() }
@@ -71,7 +83,7 @@ func (s *Service) ValidateSession(ctx context.Context, raw string) (Principal, e
 	if !valid {
 		return Principal{}, ErrUnauthenticated
 	}
-	session, err := repository.FindUserSession(ctx, s.db, hash[:])
+	session, err := repository.FindUserSession(ctx, s.db, hash[:], LegalVersion)
 	if err != nil {
 		return Principal{}, sessionError(err)
 	}
@@ -83,7 +95,7 @@ func (s *Service) ValidateSession(ctx context.Context, raw string) (Principal, e
 		if updated == 0 {
 			// A competing request may have refreshed the session, or it may
 			// have expired or been revoked since the first lookup.
-			session, err = repository.FindUserSession(ctx, s.db, hash[:])
+			session, err = repository.FindUserSession(ctx, s.db, hash[:], LegalVersion)
 			if err != nil {
 				return Principal{}, sessionError(err)
 			}
@@ -91,7 +103,7 @@ func (s *Service) ValidateSession(ctx context.Context, raw string) (Principal, e
 	}
 	// Domain-separated from the stored session hash. Never persist a fast password verifier.
 	retryKey := sha256.Sum256([]byte("amuniva/security-retry/v1|" + raw))
-	return Principal{retryKey: retryKey, userID: session.UserID, sessionID: session.ID, expiresAt: session.ExpiresAt}, nil
+	return Principal{legalRequired: !session.LegalAccepted, retryKey: retryKey, userID: session.UserID, sessionID: session.ID, expiresAt: session.ExpiresAt}, nil
 }
 
 func sessionError(err error) error {

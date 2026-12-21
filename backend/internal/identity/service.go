@@ -112,7 +112,13 @@ func validate(email, secret string, minRunes int) (string, error) {
 	return normalized, nil
 }
 
-func (s *Service) Register(ctx context.Context, email, secret string) error {
+// LegalVersion identifies the bilingual terms and privacy policy as a pair.
+const LegalVersion = "2026-12-21"
+
+func (s *Service) Register(ctx context.Context, email, secret, acceptedVersion string) error {
+	if acceptedVersion != LegalVersion {
+		return &ValidationError{Fields: []string{"acceptedLegalVersion"}}
+	}
 	start := s.now()
 	email, err := validate(email, secret, registrationMinRunes)
 	if err != nil {
@@ -123,7 +129,7 @@ func (s *Service) Register(ctx context.Context, email, secret string) error {
 		var random [16]byte
 		rand.Read(random[:]) // Go 1.27 fills the buffer or terminates the process.
 		throwawayEmail := hex.EncodeToString(random[:]) + "@registration.invalid"
-		err = repository.Register(ctx, s.db, email, throwawayEmail, hash)
+		err = repository.Register(ctx, s.db, email, throwawayEmail, hash, acceptedVersion)
 	}
 	// Wait after releasing the database connection and Argon2 slot.
 	if waitErr := s.wait(ctx, start.Add(s.registerMinDuration).Sub(s.now())); waitErr != nil {

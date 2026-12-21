@@ -166,6 +166,7 @@ func TestAccountDeletionSettledHistoryAndPurge(t *testing.T) {
  FROM amuniva.household_reimbursements WHERE id=$1`, pid)
 	deletionAssert(t, f, `SELECT count(*)>0 AND bool_and(balanced) FROM
  (SELECT sum(debit_minor)=sum(credit_minor) balanced FROM amuniva.journal_postings WHERE space_id=$1 GROUP BY journal_entry_id) q`, payer.space)
+	deletionAssert(t, f, "SELECT NOT EXISTS(SELECT FROM amuniva.legal_acceptances WHERE user_id=$1) AND EXISTS(SELECT FROM amuniva.legal_acceptances WHERE user_id=$2)", user.user, payer.user)
 	scanPurgedData(t, f, user, append(privateIDs, address, name, ua, uc)...)
 	if download := f.send("POST", exportPath, payer.token, "", proof); download.Code != 200 {
 		t.Fatal("surviving member export", download.Code)

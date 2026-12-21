@@ -74,6 +74,7 @@ owner,foreign=json.load(sys.stdin)
 with zipfile.ZipFile(sys.argv[1]) as z:
     data=json.loads(z.read("data.json"))
     assert data["export_version"]==1 and data["profile"][0]["email"]==owner
+    assert data["legal_acceptances"][0]["source"]=="registration"
     assert data["households"][0]["name"]=="Casa"
     assert {"profile","accounts","cards","loans","movements","goals","postings","shared_expenses","settlements"} <= data.keys()
     assert set(z.namelist())=={"README.txt","data.json"}|{k+".csv" for k,v in data.items() if isinstance(v,list)}

@@ -10,15 +10,20 @@ import (
 )
 
 type UserSession struct {
-	ID         int64
-	UserID     pgtype.UUID
-	ExpiresAt  time.Time
-	RefreshDue bool
+	ID            int64
+	UserID        pgtype.UUID
+	ExpiresAt     time.Time
+	RefreshDue    bool
+	LegalAccepted bool
 }
 
-func FindUserSession(ctx context.Context, db DB, hash []byte) (UserSession, error) {
-	row, err := dbgen.New(db).GetActiveSessionByTokenHash(ctx, dbgen.GetActiveSessionByTokenHashParams{TokenHash: hash, Kind: "USER"})
-	return UserSession{ID: row.ID, UserID: row.UserID, ExpiresAt: row.AbsoluteExpiresAt.Time, RefreshDue: row.RefreshDue}, err
+func FindUserSession(ctx context.Context, db DB, hash []byte, version string) (UserSession, error) {
+	row, err := dbgen.New(db).GetActiveSessionByTokenHash(ctx, dbgen.GetActiveSessionByTokenHashParams{TokenHash: hash, Kind: "USER", TextVersion: version})
+	return UserSession{ID: row.ID, UserID: row.UserID, ExpiresAt: row.AbsoluteExpiresAt.Time, RefreshDue: row.RefreshDue, LegalAccepted: row.LegalAccepted}, err
+}
+
+func (tx Tx) RecordAcceptance(ctx context.Context, user pgtype.UUID, version, source string) error {
+	return tx.queries.RecordLegalAcceptance(ctx, dbgen.RecordLegalAcceptanceParams{UserID: user, TextVersion: version, Source: source})
 }
 
 func RefreshUserSession(ctx context.Context, db DB, id int64) (int64, error) {

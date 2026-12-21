@@ -16,7 +16,8 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | POST | `/me/totp/confirm` | Activar y recibir códigos |
 | POST | `/me/totp/regenerate` | Sustituir los códigos |
 | POST | `/me/totp/disable` | Retirar el factor |
-| GET | `/auth/session` | Consultar sesión actual |
+| GET | `/auth/session` | Consultar sesión actual y estado legal |
+| POST | `/me/legal-acceptance` | Aceptar los dos documentos vigentes (ADR-069) |
 | POST | `/auth/logout` | Cerrar sesión actual |
 | POST | `/auth/logout-all` | Cerrar todas las sesiones del usuario |
 | POST | `/auth/email-verification/request` | Solicitar un enlace de verificación por correo sin sesión |
@@ -97,15 +98,15 @@ La regla por defecto se consulta con membresía activa y solo un ADMIN puede ree
 
 ## Registro e inicio de sesión
 
-Ambas rutas reciben un único objeto JSON de hasta 8 KiB y exigen `Content-Type: application/json` y el control de origen del doc 05. El objeto contiene únicamente `email` y `password`, ambos strings y sin claves duplicadas.
+Ambas rutas reciben un único objeto JSON de hasta 8 KiB y exigen `Content-Type: application/json` y el control de origen del doc 05. El login admite únicamente `email` y `password`. El registro exige además `acceptedLegalVersion` con la fecha exacta de los textos aceptados. Todos son strings sin claves duplicadas. Ejemplo de registro
 
 ```json
-{"email":"persona@example.test","password":"frase de ejemplo"}
+{"email":"persona@example.test","password":"frase de ejemplo","acceptedLegalVersion":"2026-12-21"}
 ```
 
 El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC. Admite hasta 254 caracteres, una sola arroba, ambas partes presentes y ningún espacio en el valor normalizado. La parte local excluye caracteres Unicode de control (`Cc`), de formato (`Cf`, incluidos los controles bidireccionales), sin asignar (`Cn`), de uso privado (`Co`) y sustitutos (`Cs`). En ambas partes se rechazan puntos iniciales, finales o consecutivos. El dominio debe contener al menos un punto. Sus etiquetas ASCII tienen de 1 a 63 caracteres entre `a-z`, `0-9` y guiones, con letras o dígitos en ambos extremos. Por ahora se admiten dominios ASCII sin conversión de nombres internacionalizados. El registro exige de 12 a 128 caracteres de contraseña. El inicio de sesión acepta entre 1 y 128 caracteres para contrastar credenciales existentes. Ambos limitan la contraseña a 512 bytes.
 
-- `POST /api/v1/auth/register` devuelve 202 sin cuerpo ni cookie tanto para un registro nuevo como para un email duplicado. El alta provisiona usuario, credencial, espacio personal en USD, membresía OWNER, cuentas de sistema del libro mayor y evento de verificación en una transacción.
+- `POST /api/v1/auth/register` devuelve 202 sin cuerpo ni cookie tanto para un registro nuevo como para un email duplicado. El alta provisiona usuario, credencial, aceptación legal, espacio personal en USD, membresía OWNER, cuentas de sistema del libro mayor y evento de verificación en una transacción.
 - `POST /api/v1/auth/login` sin 2FA devuelve 204 y emite la cookie `__Host-amuniva_session`. Con 2FA devuelve 202 sin sesión y emite `__Host-amuniva_challenge` por cinco minutos. Enviar el mismo `email` y `code` a `POST /api/v1/auth/login/verify` con esa cookie para recibir la sesión (204). Una contraseña incorrecta, un email desconocido o una cuenta bloqueada, suspendida o cerrada reciben el mismo 401.
 - Un 400 de validación incluye `error.details.fields` con los nombres de los campos inválidos, o `body` o `contentType` para el formato. El 429 incluye `Retry-After` en segundos. Las respuestas de las rutas de autenticación se sirven con `Cache-Control: no-store` incluso cuando se rechaza el origen.
 
@@ -113,10 +114,22 @@ El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC
 
 Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Control: no-store`. Los POST no requieren cuerpo y aplican el control de origen antes de validar la cookie.
 
-- `GET /auth/session` devuelve 200 con `userId` (UUID público) y `expiresAt` (vencimiento absoluto en UTC, RFC 3339).
+- `GET /auth/session` devuelve 200 con `userId` (UUID público), `expiresAt` (vencimiento absoluto en UTC, RFC 3339), `legalVersion` (fecha ISO) y `legalAcceptanceRequired` (booleano).
 - `POST /auth/logout` devuelve 204 y borra la cookie. Una cookie ausente o inválida recibe la misma respuesta.
 - `POST /auth/logout-all` requiere una sesión válida. Devuelve 204 y borra la cookie tras confirmar la revocación de todas las sesiones del usuario.
 - Una sesión ausente o inválida en una ruta que exige autenticación devuelve 401 `UNAUTHENTICATED`. Si llegó una cookie de sesión inválida, la respuesta la borra con `Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0` y una fecha vencida. Si falla el acceso a la base, la API devuelve 503 `AUTH_UNAVAILABLE` y conserva la cookie para permitir un reintento.
+
+## Aceptación legal (AMU-101)
+
+`POST /me/legal-acceptance` exige sesión, mismo origen y el único campo `{"acceptedLegalVersion":"2026-12-21"}`. Devuelve 204, incluso al repetir. No usa `Idempotency-Key`. Aplica la cuota general de escrituras por usuario. Un valor ausente, desconocido, antiguo o de tipo incorrecto da 400 `VALIDATION_FAILED`, también en registro. El cliente conserva la fecha de los documentos que mostró y no sustituye la versión al reintentar.
+
+Si falta la evidencia vigente, la API devuelve 403 `LEGAL_ACCEPTANCE_REQUIRED` para toda operación autenticada salvo las siguientes, relativas a `/api/v1`. Los patrones GET también cubren HEAD según el router.
+
+- `GET /auth/session`, `POST /auth/logout` y `POST /auth/logout-all`.
+- `POST /me/legal-acceptance`, `GET /me/totp` y `POST /me/password`. Se puede verificar el segundo factor para una operación permitida. Configurar o deshabilitar el factor requiere aceptación.
+- `POST /me/export`, `GET /me/deletion` y `POST /me/deletion`. Mantienen sus pruebas de identidad y límites. El ZIP v1 añade `legal_acceptances` en JSON y CSV con `text_version`, `recorded_at` y `source`.
+
+Las rutas públicas siguen independientes de sesión, incluidas entrada y desafío, alta, recuperación, solicitud y confirmación públicas de verificación, baja de correo y sondas. La admisión del monitor sigue reservada al proxy. La SPA sirve `/terms` y `/privacy` sin pedir datos de cuenta. Perfil y todos los espacios están bloqueados hasta aceptar.
 
 ## Seguridad en Perfil (AMUNI-153)
 

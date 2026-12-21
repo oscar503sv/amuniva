@@ -139,7 +139,10 @@ for (const locale of ["es", "en"]) {
       }
       expect(
         (
-          await page.request.post("/api/v1/auth/register", credentials)
+          await page.request.post("/api/v1/auth/register", {
+            ...credentials,
+            data: { ...credentials.data, acceptedLegalVersion: "2026-12-21" },
+          })
         ).status(),
       ).toBe(202);
       expect(

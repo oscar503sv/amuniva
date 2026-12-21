@@ -46,7 +46,7 @@ func TestSchemaGrants(t *testing.T) {
 			want[grant{grantee: "app_runtime", table: "credit_card_details", column: column, privilege: privilege}] = true
 		}
 	}
-	for _, table := range []string{"household_budgets", "household_categories", "household_budget_allocations", "household_expense_categories", "journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans", "shared_expenses", "shared_expense_replacements", "shared_expense_allocations", "shared_expense_payments", "shared_expense_admin_reversals", "shared_expense_adjustments", "household_split_rule_weights", "goal_earmarks"} {
+	for _, table := range []string{"legal_acceptances", "household_budgets", "household_categories", "household_budget_allocations", "household_expense_categories", "journal_entries", "journal_postings", "ledger_account_balances", "financial_transactions", "idempotency_records", "transaction_categories", "auth_login_throttles", "loan_payment_details", "receivable_collection_details", "card_installment_plans", "shared_expenses", "shared_expense_replacements", "shared_expense_allocations", "shared_expense_payments", "shared_expense_admin_reversals", "shared_expense_adjustments", "household_split_rule_weights", "goal_earmarks"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 	}
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
@@ -59,6 +59,7 @@ func TestSchemaGrants(t *testing.T) {
 		"users":                    {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled"},
 		"mfa_login_challenges":     {"user_id", "token_hash"},
 		"email_changes":            {"event_id", "user_id", "new_email"},
+		"legal_acceptances":        {"user_id", "text_version", "source"},
 		"marketing_consent_events": {"user_id", "granted", "source", "text_version"},
 		"budgets":                  {"space_id", "currency_code", "period", "total_limit"},
 		"obligation_occurrences":   {"obligation_id", "space_id", "currency_code", "due_date", "expected_minor"},

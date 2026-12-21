@@ -36,7 +36,7 @@ func TestProvisionPersonalSpaceWithEnglishLocale(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := dbgen.New(tx)
-	if err := (Tx{queries: q, raw: tx}).provisionPersonalSpace(ctx, user, "$argon2id$fixture", locale); err != nil {
+	if err := (Tx{queries: q, raw: tx}).provisionPersonalSpace(ctx, user, "$argon2id$fixture", locale, "2026-12-21"); err != nil {
 		t.Fatal(err)
 	}
 	var space pgtype.UUID

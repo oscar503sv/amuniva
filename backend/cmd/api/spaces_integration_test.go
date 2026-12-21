@@ -38,7 +38,7 @@ func TestSpaceRoutes(t *testing.T) {
 		var random [12]byte
 		rand.Read(random[:])
 		email := fmt.Sprintf("spaces-%x@example.test", random)
-		if err := sessions.Register(t.Context(), email, password); err != nil {
+		if err := sessions.Register(t.Context(), email, password, identity.LegalVersion); err != nil {
 			t.Fatal(err)
 		}
 		session, err := sessions.Login(t.Context(), email, password)

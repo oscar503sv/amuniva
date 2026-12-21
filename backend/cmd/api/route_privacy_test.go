@@ -150,6 +150,7 @@ var unscopedRoutes = map[string]privacyScope{
 	"GET /api/v1/me/sessions":                      sessionRoute,
 	"DELETE /api/v1/me/sessions/{sessionId}":       sessionRoute,
 	"POST /api/v1/me/sessions/revoke-others":       sessionRoute,
+	"POST /api/v1/me/legal-acceptance":             sessionRoute,
 	"POST /api/v1/me/export":                       sessionRoute,
 	"POST /api/v1/me/password":                     sessionRoute,
 	"POST /api/v1/me/email-change":                 sessionRoute,

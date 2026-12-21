@@ -87,9 +87,7 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 	if cfg.email.Driver == "resend" && cfg.footer.Support == "" {
 		return cfg, errors.New("EMAIL_SUPPORT required for Resend")
 	}
-	if err := cfg.footer.Validate(); err != nil {
-		return cfg, err
-	}
+
 	cfg.emailTokenKey, err = config.LoadEmailTokenKey(lookup)
 	if err != nil {
 		return cfg, err
@@ -107,6 +105,17 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 	}
 	if cfg.email.Driver == "resend" && cfg.allowLocalHTTP {
 		return cfg, errors.New("WEB_BASE_URL must use HTTPS with Resend")
+	}
+	if !cfg.allowLocalHTTP {
+		if cfg.footer.PrivacyURL == "" {
+			cfg.footer.PrivacyURL = cfg.webBaseURL + "/privacy"
+		}
+		if cfg.footer.TermsURL == "" {
+			cfg.footer.TermsURL = cfg.webBaseURL + "/terms"
+		}
+	}
+	if err := cfg.footer.Validate(); err != nil {
+		return cfg, err
 	}
 	cfg.databaseURL, err = config.DatabaseURL(lookup, "DB_WORKER_URL", "DB_WORKER_PASSWORD_FILE", "app_worker")
 	return cfg, err

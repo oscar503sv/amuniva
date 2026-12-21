@@ -29,7 +29,7 @@ func TestProfileRoutes(t *testing.T) {
 		rand.Read(random[:])
 		email = fmt.Sprintf("profile-%x@example.test", random)
 		const password = "fixture-long-passphrase"
-		if err := service.Register(t.Context(), email, password); err != nil {
+		if err := service.Register(t.Context(), email, password, identity.LegalVersion); err != nil {
 			t.Fatal(err)
 		}
 		session, err := service.Login(t.Context(), email, password)

@@ -15,6 +15,7 @@ Cada una debe cerrarse con un ADR **antes** de empezar la épica que bloquea. La
 | Catálogo de monedas al lanzar | 018 | — | — | **Resuelto 2026-12-02:** MVP solo USD |
 | Saldos negativos y sobregiro por tipo de cuenta | 016 | AMU-112 | EP-04 | **Resuelto:** saldo final no negativo para CASH; sobregiros de otros activos y sobrepagos de pasivos permitidos |
 | Edición auditada de campos no monetarios | nuevo | AMU-113 | EP-04 | Aprobado 2026-12-18 (ADR-032) |
+| Textos legales y aceptación versionada | ADR-069 propuesto | AMU-101 | Beta individual | [Dictamen jurídico pendiente](legal/preguntas-abogado.md) y revisión independiente de seguridad |
 | Retención, anonimización y borrado de cuenta | ADR-067 propuesto | AMU-115 y AMU-094 | Beta individual | Revisión legal y operativa pendiente |
 | Corrección de gasto compartido liquidado | 017 | AMU-114 | EP-08 | Abierto (S7) |
 | Moneda del hogar vs. moneda personal de cada miembro | 022 | — | Expansión regional | No aplica en MVP (todo USD) |
@@ -107,6 +108,7 @@ Historias agregadas al backlog el 2026-12-02: AMU-105 correo transaccional (Rese
 - **Lectura de cuerpos antes de autenticar (AMU-110).** El middleware general puede leer hasta `API_MAX_BODY_BYTES` antes del control de origen y del límite de autenticación. El proxy Caddy de AMU-110 aplica el mismo límite (1 MiB por defecto) y rechaza cuerpos mayores con 413 antes de la API; revisar por conexión si se aumenta `API_MAX_BODY_BYTES`.
 - **DNS de envío pendiente.** El propietario debe verificar `mail.amuniva.com` en Resend, publicar DKIM, SPF/MX de rebotes y DMARC, y aprovisionar una clave limitada al envío antes de activar el proveedor (doc 07).
 - **Bloqueo inducido de cuentas (riesgo aceptado).** Quien sepa un email puede provocar bloqueos temporales con cinco contraseñas incorrectas por lote. La recuperación de AMU-011 permite restablecer el acceso y reinicia el contador de intentos sin revelar la existencia de cuentas.
+- **Publicación legal (ADR-069).** Validar contratos y ciclos efectivos de proveedores y copias, canal de derechos y permisos de correo. Coordinar las versiones de API y SPA. No anunciar pagos ni activar terceros nuevos sin actualizar el aviso. Atender por correo a quienes no acepten y tengan bloqueos de cierre del hogar.
 - **Retención (ADR-067).** Validar con abogado plazos técnicos, evidencia comercial, copias externas, posibles reservas legales y la conservación de hechos compartidos. Vigilar el atraso con libros grandes y activar la alerta del doc 07 ante aplazamientos o errores de purga. El límite de 120 segundos solo rige durante cada transacción de purga de privacidad.
 - **Privacidad (AMU-094).** Ensayar soporte y cancelación desde Coolify con doble revisión, correo operativo y registro restringido verificable. Antes de restaurar una copia hace falta conciliar las bajas posteriores. Sigue pendiente comprobar el procedimiento y la poda efectiva con infraestructura real.
 
