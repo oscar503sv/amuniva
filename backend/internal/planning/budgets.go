@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
@@ -108,28 +107,17 @@ func withOwner(ctx context.Context, db DB, space spaces.AuthorizedSpace, isolati
 	}
 	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: isolation})
 	if err != nil {
-		return mapTransientConflict(err)
+		return posting.MapTransientConflict(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	currency, err := space.LockPersonalOwner(ctx, tx)
 	if err != nil {
-		return mapTransientConflict(err)
+		return posting.MapTransientConflict(err)
 	}
 	if err := run(tx, currency); err != nil {
-		return mapTransientConflict(err)
+		return posting.MapTransientConflict(err)
 	}
-	return mapTransientConflict(tx.Commit(ctx))
-}
-
-func mapTransientConflict(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		switch pgErr.Code {
-		case "40P01", "40001", "55P03":
-			return posting.ErrTransientConflict
-		}
-	}
-	return err
+	return posting.MapTransientConflict(tx.Commit(ctx))
 }
 
 func (s *Budgets) List(ctx context.Context, space spaces.AuthorizedSpace, rawFrom, rawTo string) ([]Budget, error) {

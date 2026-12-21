@@ -214,8 +214,6 @@ func mapLoanMovementError(err error) error {
 			return ValidationError("categoryId")
 		case "AM115":
 			return ValidationError("description")
-		case "40P01", "40001", "55P03":
-			return posting.ErrTransientConflict
 		}
 	}
 	return posting.MapError(err)

@@ -153,7 +153,13 @@ func (s *Accounts) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgt
 	if !CanAccessAccounts(space) || !id.Valid {
 		return Account{}, ErrAccountNotFound
 	}
-	return s.getAccount(ctx, s.db, space, id)
+	var account Account
+	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		account, err = s.getAccount(ctx, tx, space, id)
+		return err
+	})
+	return account, posting.MapTransientConflict(err)
 }
 
 func (s *Accounts) getAccount(ctx context.Context, db repository.DB, space spaces.AuthorizedSpace, id pgtype.UUID) (Account, error) {
@@ -387,7 +393,7 @@ func (s *Accounts) Create(ctx context.Context, space spaces.AuthorizedSpace, key
 	for {
 		account, err := s.create(ctx, space, key, input)
 		if !errors.Is(err, idempotency.ErrPurged) {
-			return account, err
+			return account, posting.MapTransientConflict(err)
 		}
 		if err := ctx.Err(); err != nil {
 			return Account{}, err

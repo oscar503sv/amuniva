@@ -36,22 +36,22 @@ func TestSummaryMonetaryRange(t *testing.T) {
 
 func TestTransientConflictMapping(t *testing.T) {
 	for _, code := range []string{"40P01", "40001", "55P03"} {
-		if err := mapTransientConflict(&pgconn.PgError{Code: code}); !errors.Is(err, posting.ErrTransientConflict) {
+		if err := posting.MapTransientConflict(&pgconn.PgError{Code: code}); !errors.Is(err, posting.ErrTransientConflict) {
 			t.Fatalf("SQLSTATE %s mapped to %v, want transient conflict", code, err)
 		}
-		if err := mapTransientConflict(fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: code})); !errors.Is(err, posting.ErrTransientConflict) {
+		if err := posting.MapTransientConflict(fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: code})); !errors.Is(err, posting.ErrTransientConflict) {
 			t.Fatalf("wrapped SQLSTATE %s mapped to %v, want transient conflict", code, err)
 		}
 	}
 	other := &pgconn.PgError{Code: "23505"}
-	if got := mapTransientConflict(other); !errors.Is(got, other) || errors.Is(got, posting.ErrTransientConflict) {
+	if got := posting.MapTransientConflict(other); !errors.Is(got, other) || errors.Is(got, posting.ErrTransientConflict) {
 		t.Fatalf("unrelated PostgreSQL error changed to %v", got)
 	}
 	plain := errors.New("plain")
-	if got := mapTransientConflict(plain); !errors.Is(got, plain) || errors.Is(got, posting.ErrTransientConflict) {
+	if got := posting.MapTransientConflict(plain); !errors.Is(got, plain) || errors.Is(got, posting.ErrTransientConflict) {
 		t.Fatalf("plain error changed to %v", got)
 	}
-	if mapTransientConflict(nil) != nil {
+	if posting.MapTransientConflict(nil) != nil {
 		t.Fatal("nil error must stay nil")
 	}
 }

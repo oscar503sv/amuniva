@@ -43,7 +43,7 @@ const (
 var (
 	ErrUnavailable            = errors.New("shared expense unavailable")
 	ErrCommand                = errors.New("invalid shared expense command")
-	ErrTransient              = errors.New("transient shared expense conflict")
+	ErrTransient              = posting.ErrTransientConflict
 	ErrDisputeReason          = errors.New("invalid reimbursement dispute reason")
 	ErrOpenPaymentLimit       = errors.New("too many open reimbursements")
 	ErrState                  = errors.New("shared expense action unavailable in current state")
@@ -369,7 +369,7 @@ func (c Command) allocate(ctx context.Context, q *repository.Queries, date time.
 }
 
 func mapDatabaseError(err error) error {
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, idempotency.ErrPurged) {
 		return ErrTransient
 	}
 	err = posting.MapError(err)
@@ -378,8 +378,6 @@ func mapDatabaseError(err error) error {
 		return err
 	}
 	switch pgErr.Code {
-	case "40P01", "40001", "55P03":
-		return ErrTransient
 	case "AM107", "AM130":
 		return ErrUnavailable
 	case "AM102", "AM109":

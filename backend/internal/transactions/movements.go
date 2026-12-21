@@ -592,8 +592,6 @@ func mapPostingError(err error) error {
 			return ErrGoalUseInsufficientAvailable
 		case "AM121":
 			return ValidationError("accountId")
-		case "40P01", "40001", "55P03":
-			return posting.ErrTransientConflict
 		}
 	}
 	return posting.MapError(err)
