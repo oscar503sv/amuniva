@@ -28,7 +28,7 @@ import {
   snoozeReminder,
 } from "./commands";
 import { CardInstallmentsDueNote } from "./card-installments-due";
-import { PayOccurrenceDialog } from "./occurrence-dialogs";
+import { lazy, Suspense } from "react";
 import { ObligationQueryError } from "./query-error";
 import "./reminders.css";
 
@@ -416,6 +416,10 @@ function RemindersBellContent({
   );
 }
 
+const PayOccurrenceDialog = lazy(async () => ({
+  default: (await import("./occurrence-dialogs")).PayOccurrenceDialog,
+}));
+
 function ReminderPayDialog({
   spaceId,
   reminder,
@@ -483,14 +487,16 @@ function ReminderPayDialog({
     cardInstallmentsDue: reminder.cardInstallmentsDue,
   };
   return (
-    <PayOccurrenceDialog
-      spaceId={spaceId}
-      occurrence={occurrence}
-      accounts={accounts}
-      categories={categories}
-      timeZone={timeZone}
-      onClose={onClose}
-      onDone={onDone}
-    />
+    <Suspense fallback={<LoadingState label={t.loading} />}>
+      <PayOccurrenceDialog
+        spaceId={spaceId}
+        occurrence={occurrence}
+        accounts={accounts}
+        categories={categories}
+        timeZone={timeZone}
+        onClose={onClose}
+        onDone={onDone}
+      />
+    </Suspense>
   );
 }

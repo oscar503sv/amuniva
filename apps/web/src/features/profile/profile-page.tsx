@@ -18,7 +18,7 @@ import { updateProfile } from "../../lib/api";
 import type { Profile, ProfilePatch } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
-import { profileKey } from "../../lib/profile";
+import { profileEditKey, profileKey } from "../../lib/profile";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import "./profile.css";
 
@@ -97,7 +97,6 @@ const settings = {
 
 const timeZones = Intl.supportedValuesOf?.("timeZone") ?? [];
 const selectableIcons = Object.keys(icons) as AvatarIcon[];
-export const profileEditKey = ["profile", "edit"] as const;
 
 function changedValues(profile: Profile, patch: ProfilePatch) {
   return Object.fromEntries(

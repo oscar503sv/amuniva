@@ -6,6 +6,7 @@ import { useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import type { Profile } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
+import { invitationTokenStorageKey } from "../../lib/queries/household-invitations";
 import { spacesKey } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import {
@@ -14,8 +15,6 @@ import {
   householdMembersKey,
   myHouseholdInvitationsKey,
 } from "./invitations";
-
-export const invitationTokenStorageKey = "amuniva.household-invitation-token";
 
 export function HouseholdInvitationPage({
   profile,

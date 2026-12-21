@@ -2,6 +2,7 @@ import { apiClient, unwrap } from "@amuniva/api-client";
 import { queryOptions } from "@tanstack/react-query";
 import { ApiError, getProfile } from "./api";
 
+export const profileEditKey = ["profile", "edit"] as const;
 export const profileKey = ["session", "profile"] as const;
 export const profileQuery = queryOptions({
   queryKey: profileKey,

@@ -3,7 +3,6 @@ import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
 import { apiClient, unwrap } from "@amuniva/api-client";
-import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -30,25 +29,19 @@ import type { AccountManagementAction } from "./account-actions";
 import { CreditCardVisual } from "./credit-card-visual";
 import { CardInstallmentsPanel } from "./card-installments";
 import { CreateCardObligationDialog } from "../obligations/create-card-obligation-dialog";
-import { LoanPanel } from "../loans/LoanPanel";
+import { accountTotal } from "./account-total";
+import { lazy, Suspense } from "react";
+import { RoutePending } from "../../lib/lazy-page";
 import { isLoanAccountType } from "../loans/form";
-import { ReceivablePanel } from "../receivables/ReceivablePanel";
+
 import { isReceivableAccountType } from "../receivables/form";
 
-type Account = ApiSchemas["Account"];
-
-export function accountTotal(
-  accounts: Account[],
-  classification: Account["class"],
-) {
-  return accounts.reduce(
-    (total, account) =>
-      account.class === classification
-        ? total + usdMinor(account.balance)
-        : total,
-    0n,
-  );
-}
+const LoanPanel = lazy(async () => ({
+  default: (await import("../loans/LoanPanel")).LoanPanel,
+}));
+const ReceivablePanel = lazy(async () => ({
+  default: (await import("../receivables/ReceivablePanel")).ReceivablePanel,
+}));
 
 export function AccountsPage({
   create,
@@ -402,19 +395,23 @@ function AccountDetail({
           }
         >
           {isReceivableAccountType(account.type) ? (
-            <ReceivablePanel
-              account={account}
-              spaceId={spaceId}
-              timeZone={timeZone}
-              managementActions={managementActions}
-            />
+            <Suspense fallback={<RoutePending />}>
+              <ReceivablePanel
+                account={account}
+                spaceId={spaceId}
+                timeZone={timeZone}
+                managementActions={managementActions}
+              />
+            </Suspense>
           ) : isLoanAccountType(account.type) ? (
-            <LoanPanel
-              account={account}
-              spaceId={spaceId}
-              timeZone={timeZone}
-              managementActions={managementActions}
-            />
+            <Suspense fallback={<RoutePending />}>
+              <LoanPanel
+                account={account}
+                spaceId={spaceId}
+                timeZone={timeZone}
+                managementActions={managementActions}
+              />
+            </Suspense>
           ) : (
             <>
               {card ? (

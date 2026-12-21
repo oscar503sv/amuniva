@@ -1,6 +1,5 @@
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
-import { useMoneyFormat } from "../../lib/privacy";
-import { moneyStringToMinor } from "../movement-form/amount";
+
 import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import {
@@ -13,7 +12,7 @@ import {
 } from "@amuniva/ui";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { useBudgetMonth } from "../../lib/queries/budgets";
@@ -22,7 +21,7 @@ import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { PersonalSpace, QueryState } from "../finance";
 import { BudgetDialog } from "./budget-dialog";
 import type { BudgetEdit } from "./budget-dialog";
-import { BudgetProgress, BudgetSummary } from "./budget-summary";
+import { BudgetSummary } from "./budget-summary";
 import { budgetError, writeBudget } from "./commands";
 import type { BudgetCommand } from "./commands";
 import { currentPeriod, shiftPeriod } from "./period";
@@ -251,68 +250,5 @@ function BudgetMonth({
         />
       )}
     </>
-  );
-}
-
-export function BudgetOverview({
-  spaceId,
-  timeZone,
-}: {
-  spaceId: string;
-  timeZone: string;
-}) {
-  const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
-  const money = (amount: string, currency: string) =>
-    renderMoney(moneyStringToMinor(amount, currency), locale, currency);
-  const { month, detail } = useBudgetMonth(spaceId, currentPeriod(timeZone));
-  const budget =
-    month.isSuccess && month.data && detail.isSuccess ? detail.data : undefined;
-
-  return (
-    <section className="budget-overview">
-      <h3>{t.budgetMonthStatus}</h3>
-      <QueryState query={month} />
-      {month.isSuccess && month.data && <QueryState query={detail} />}
-      {budget && (
-        <dl className="budget-metrics">
-          <div>
-            <dt>{t.budgetSpent}</dt>
-            <dd>{money(budget.totals.spent, budget.currency)}</dd>
-          </div>
-          {budget.totals.available !== null && (
-            <div>
-              <dt>{t.budgetOverviewAvailable}</dt>
-              <dd>{money(budget.totals.available, budget.currency)}</dd>
-            </div>
-          )}
-        </dl>
-      )}
-      {budget?.totals.available != null && (
-        <p>{t.budgetOverviewAvailableHelp}</p>
-      )}
-      {month.isSuccess && month.data === null && (
-        <EmptyState
-          icon="budget"
-          title={t.budgetOverviewEmpty}
-          description={t.budgetEmptyHint}
-        />
-      )}
-      {budget &&
-        (budget.totalLimit === null ? (
-          <p>{t.budgetNoLimit}</p>
-        ) : (
-          <BudgetProgress
-            label={t.budgetSpent}
-            spent={budget.totals.spent}
-            limit={budget.totalLimit}
-            currency={budget.currency}
-          />
-        ))}
-      <Link className="budget-link" to="/app/budgets">
-        {t.budgetView}
-        <Icon name="arrow" />
-      </Link>
-    </section>
   );
 }

@@ -16,7 +16,7 @@ import {
   Skeleton,
 } from "@amuniva/ui";
 import { useState } from "react";
-import type { ReactNode } from "react";
+
 import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
@@ -28,13 +28,13 @@ import {
   useOccurrenceSummary,
   useOccurrences,
 } from "../../lib/queries/obligations";
-import { useReminders } from "../../lib/queries/reminders";
+
 import type {
   ObligationOccurrence,
   OccurrenceStatus,
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { PersonalSpace, QueryState } from "../finance";
+import { PersonalSpace } from "../finance";
 import { isLoanAccountType } from "../loans/form";
 import { isReceivableAccountType } from "../receivables/form";
 import { moneyStringToMinor } from "../movement-form/amount";
@@ -62,6 +62,7 @@ import {
   UnlinkOccurrenceDialog,
 } from "./occurrence-dialogs";
 import { ObligationQueryError } from "./query-error";
+import { STATUS_MESSAGES } from "./status";
 import "./obligations.css";
 
 type Account = ApiSchemas["Account"];
@@ -83,13 +84,6 @@ const GROUP_MESSAGES: Record<RecurrenceGroupKey, Message> = {
   past: "paymentsGroupPast",
   later: "paymentsGroupLater",
 };
-
-const STATUS_MESSAGES = {
-  PENDING: "paymentsStatusPending",
-  PAID: "paymentsStatusPaid",
-  SKIPPED: "paymentsStatusSkipped",
-  OVERDUE: "paymentsOverdue",
-} as const;
 
 type DisplayStatus = keyof typeof STATUS_MESSAGES;
 
@@ -770,108 +764,6 @@ function PaymentsSummary({
           <dd className="finance-money">{query.data.overdueCount}</dd>
         </div>
       </dl>
-    </section>
-  );
-}
-
-export function UpcomingPaymentsOverview({
-  spaceId,
-  timeZone,
-  currency,
-  remindersEnabled,
-}: {
-  spaceId: string;
-  timeZone: string;
-  currency: string;
-  remindersEnabled: boolean;
-}): ReactNode {
-  const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
-  const today = todayInTimeZone(timeZone);
-  const occurrences = useOccurrences(spaceId, {
-    from: today,
-    to: addDays(today, 90),
-    status: "PENDING",
-  });
-  const obligations = useObligations(spaceId);
-  const reminders = useReminders(spaceId, remindersEnabled);
-  const items = (
-    occurrences.data?.pages.flatMap((page) => page.occurrences) ?? []
-  ).slice(0, 3);
-  const names = new Map(
-    (obligations.data?.pages.flatMap((page) => page.obligations) ?? []).map(
-      (obligation) => [obligation.id, obligation.name],
-    ),
-  );
-  const reminderIds = new Set(
-    (reminders.data?.pages ?? []).flatMap((page) =>
-      page.reminders.map((reminder) => reminder.occurrenceId),
-    ),
-  );
-  return (
-    <section className="payments-overview">
-      <h3>{t.paymentsUpcomingTab}</h3>
-      <QueryState query={occurrences} />
-      {occurrences.isSuccess && items.length > 0 && (
-        <QueryState query={obligations} />
-      )}
-      {occurrences.isSuccess && items.length === 0 && (
-        <EmptyState icon="calendar" title={t.paymentsOverviewEmpty} />
-      )}
-      {remindersEnabled && reminders.isError && (
-        <QueryState query={reminders} />
-      )}
-      {occurrences.isSuccess && !obligations.isPending && items.length > 0 && (
-        <ul className="ui-list">
-          {items.map((occurrence) => (
-            <li key={occurrence.id} className="payments-overview__item">
-              <span>
-                <strong>
-                  {names.get(occurrence.obligationId) ??
-                    t.paymentsUnknownObligation}
-                </strong>
-                {reminderIds.has(occurrence.id) && (
-                  <span className="reminders-active-tag">
-                    <Icon name="bell" />
-                    {t.remindersActive}
-                  </span>
-                )}
-                <small>
-                  <time dateTime={occurrence.dueDate}>
-                    {formatCivilDate(occurrence.dueDate, locale)}
-                  </time>
-                  {" · "}
-                  {t[STATUS_MESSAGES[occurrence.status]]}
-                </small>
-              </span>
-              <strong className="finance-money">
-                {renderMoney(
-                  moneyStringToMinor(
-                    occurrence.expectedAmount,
-                    occurrence.currency,
-                  ),
-                  locale,
-                  occurrence.currency ?? currency,
-                )}
-              </strong>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Link
-        className="budget-link"
-        to="/app/payments"
-        search={{
-          tab: undefined,
-          status: undefined,
-          showClosed: undefined,
-          from: undefined,
-          to: undefined,
-        }}
-      >
-        {t.paymentsViewAll}
-        <Icon name="arrow" />
-      </Link>
     </section>
   );
 }
