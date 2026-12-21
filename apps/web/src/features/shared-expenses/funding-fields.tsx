@@ -1,3 +1,4 @@
+import { AccountMark } from "../accounts";
 import { EmptyState, Select } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
@@ -106,6 +107,7 @@ export function FundingFields({
   const { t } = useI18n();
   const id = useId();
   const { accounts, eligible, empty } = useFundingAccounts(personalSpaceId);
+  const selected = eligible.find((account) => account.id === accountId);
   return (
     <fieldset className="shared-fieldset" disabled={disabled}>
       <legend>{t.sharedFundingLegend}</legend>
@@ -132,21 +134,26 @@ export function FundingFields({
         accounts.isSuccess && (
           <div className="ui-field">
             <label htmlFor={id}>{t.sharedFundingAccountLabel}</label>
-            <Select
-              id={id}
-              value={accountId}
-              disabled={disabled}
-              aria-invalid={errors.account ? true : undefined}
-              aria-describedby={errors.account ? `${id}-error` : undefined}
-              onChange={(event) => onChange({ accountId: event.target.value })}
-            >
-              <option value="">{t.sharedFundingAccountPlaceholder}</option>
-              {eligible.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                </option>
-              ))}
-            </Select>
+            <div className="shared-account-picker">
+              {selected && <AccountMark account={selected} />}
+              <Select
+                id={id}
+                value={accountId}
+                disabled={disabled}
+                aria-invalid={errors.account ? true : undefined}
+                aria-describedby={errors.account ? `${id}-error` : undefined}
+                onChange={(event) =>
+                  onChange({ accountId: event.target.value })
+                }
+              >
+                <option value="">{t.sharedFundingAccountPlaceholder}</option>
+                {eligible.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
             <div aria-live="polite">
               {errors.account && (
                 <span id={`${id}-error`} className="ui-field__error">

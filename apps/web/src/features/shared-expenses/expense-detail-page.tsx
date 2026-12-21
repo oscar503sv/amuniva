@@ -1,3 +1,4 @@
+import { MemberMark } from "../../layout/member-mark";
 import { canCloseExpense, ExpenseSettlementDialog } from "../settlements";
 import type { ExpenseSettlementAction } from "../settlements";
 import { Button, Card } from "@amuniva/ui";
@@ -149,6 +150,9 @@ function ExpenseDetail({
           {expense.allocations.map((allocation) => (
             <li key={allocation.userId}>
               <Card className="shared-part">
+                <MemberMark
+                  name={allocation.displayName ?? t.householdUnnamedMember}
+                />
                 <span className="shared-part__name">
                   {allocation.displayName ?? t.householdUnnamedMember}
                   {allocation.userId === context.selfId && (
@@ -165,6 +169,7 @@ function ExpenseDetail({
                 {allocation.allowedSettlementActions.includes("FORGIVE") && (
                   <Button
                     variant="secondary"
+                    icon="household"
                     onClick={() => setSettlement({ kind: "gift", allocation })}
                   >
                     {t.settlementGift}
@@ -188,6 +193,7 @@ function ExpenseDetail({
             {adjust && (
               <Button
                 variant="secondary"
+                icon="edit"
                 onClick={() => setSettlement({ kind: "adjust" })}
               >
                 {t.settlementAdjust}
@@ -196,6 +202,7 @@ function ExpenseDetail({
             {close && (
               <Button
                 variant="secondary"
+                icon="archive"
                 onClick={() => setSettlement({ kind: "close" })}
               >
                 {t.settlementClose}
@@ -204,6 +211,7 @@ function ExpenseDetail({
             {actions.map((candidate) => (
               <Button
                 key={candidate}
+                icon={dangerActions.has(candidate) ? "close" : "check"}
                 variant={dangerActions.has(candidate) ? "secondary" : "primary"}
                 onClick={() => setAction(candidate)}
               >

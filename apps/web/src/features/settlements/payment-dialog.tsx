@@ -1,3 +1,5 @@
+import { AccountMark } from "../accounts";
+import { PrivateAmountField } from "../../layout/private-amount-field";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { formatCivilDate } from "../../lib/obligation-dates";
 import { ApiError } from "@amuniva/api-client";
@@ -217,6 +219,7 @@ export function PaymentDialog({
     }
   }
 
+  const selected = eligible.find((account) => account.id === accountId);
   return (
     <FinanceDialog
       ref={dialog}
@@ -225,7 +228,7 @@ export function PaymentDialog({
       closeDisabled={mutation.isPending}
       privateMovement={needsAccount}
     >
-      <form className="shared-fieldset" onSubmit={submit} noValidate>
+      <form className="planning-form shared-form" onSubmit={submit} noValidate>
         {action.kind !== "REGISTER" && action.payment && (
           <dl className="shared-facts">
             <div>
@@ -284,36 +287,24 @@ export function PaymentDialog({
         {action.kind === "CANCEL" && <p>{t.reimbursementCancelHint}</p>}
         {register && (
           <>
-            <div className="ui-field">
-              <label htmlFor={`${id}-amount`}>{t.settlementAmount}</label>
-              <input
-                disabled={mutation.isPending}
-                className="ui-control"
-                id={`${id}-amount`}
-                inputMode="decimal"
-                maxLength={24}
-                value={amount}
-                onChange={(event) => {
-                  setAmount(event.target.value);
-                  mutation.reset();
-                }}
-                aria-invalid={Boolean(amountError)}
-                aria-describedby={`${id}-amount-hint ${id}-amount-error`}
-              />
-              <span
-                id={`${id}-amount-error`}
-                aria-live="polite"
-                className="ui-field__error"
-              >
-                {amountError}
-              </span>
-              <span id={`${id}-amount-hint`} className="ui-field__hint">
-                {t.reimbursementMaximum.replace(
-                  "{amount}",
-                  moneyText(maximum.toString(), locale),
-                )}
-              </span>
-            </div>
+            <PrivateAmountField
+              label={t.settlementAmount}
+              disabled={mutation.isPending}
+              id={`${id}-amount`}
+              inputMode="decimal"
+              autoComplete="off"
+              maxLength={24}
+              value={amount}
+              onChange={(event) => {
+                setAmount(event.target.value);
+                mutation.reset();
+              }}
+              error={amountError || undefined}
+              hint={t.reimbursementMaximum.replace(
+                "{amount}",
+                moneyText(maximum.toString(), locale),
+              )}
+            />
             <div className="ui-field">
               <label htmlFor={`${id}-date`}>{t.settlementDate}</label>
               <DateInput
@@ -344,24 +335,27 @@ export function PaymentDialog({
             <label htmlFor={`${id}-account`}>{t.reimbursementAccount}</label>
             <QueryState query={space} />
             {space.data && <QueryState query={accounts} />}
-            <Select
-              id={`${id}-account`}
-              value={accountId}
-              disabled={!eligible.length || mutation.isPending}
-              aria-invalid={Boolean(accountError)}
-              aria-describedby={`${id}-account-error`}
-              onChange={(event) => {
-                setAccount(event.target.value);
-                mutation.reset();
-              }}
-            >
-              <option value="">{t.sharedFundingAccountPlaceholder}</option>
-              {eligible.map(({ id, name }) => (
-                <option value={id} key={id}>
-                  {name}
-                </option>
-              ))}
-            </Select>
+            <div className="shared-account-picker">
+              {selected && <AccountMark account={selected} />}
+              <Select
+                id={`${id}-account`}
+                value={accountId}
+                disabled={!eligible.length || mutation.isPending}
+                aria-invalid={Boolean(accountError)}
+                aria-describedby={`${id}-account-error`}
+                onChange={(event) => {
+                  setAccount(event.target.value);
+                  mutation.reset();
+                }}
+              >
+                <option value="">{t.sharedFundingAccountPlaceholder}</option>
+                {eligible.map(({ id, name }) => (
+                  <option value={id} key={id}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </div>
             <span
               id={`${id}-account-error`}
               aria-live="polite"

@@ -192,7 +192,7 @@ export function ExpenseActionDialog({
       <QueryState query={members} />
       {ready && (
         <form
-          className="shared-form"
+          className="shared-form planning-form"
           noValidate
           onSubmit={submit}
           aria-busy={busy || undefined}

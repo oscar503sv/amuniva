@@ -1,5 +1,7 @@
+import { PrivateAmountField } from "../../layout/private-amount-field";
+import { usePrivacy } from "../../lib/privacy";
 import { useWriteMutation } from "../../lib/use-write-mutation";
-import { Alert, Button, Card, Field, SegmentedControl } from "@amuniva/ui";
+import { Alert, Button, Card, SegmentedControl } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -34,6 +36,7 @@ export function DefaultSplitCard({
   admin: boolean;
 }) {
   const { t } = useI18n();
+  const { hidden } = usePrivacy();
   const query = useDefaultSplit(spaceId);
   const [editing, setEditing] = useState(false);
   const nameOf = (id: string) =>
@@ -44,7 +47,11 @@ export function DefaultSplitCard({
       <div className="shared-rule__header">
         <h3>{t.sharedDefaultSplit}</h3>
         {admin && query.isSuccess && !editing && (
-          <Button variant="secondary" onClick={() => setEditing(true)}>
+          <Button
+            icon="edit"
+            variant="secondary"
+            onClick={() => setEditing(true)}
+          >
             {t.sharedDefaultSplitEdit}
           </Button>
         )}
@@ -61,7 +68,10 @@ export function DefaultSplitCard({
               <ul className="shared-rule__weights">
                 {query.data.weights.map(({ userId, basisPoints }) => (
                   <li key={userId}>
-                    {nameOf(userId)}: {basisPointsToPercent(basisPoints)} %
+                    {nameOf(userId)}:{" "}
+                    {hidden
+                      ? t.sharedPercentHidden
+                      : `${basisPointsToPercent(basisPoints)} %`}
                   </li>
                 ))}
               </ul>
@@ -96,6 +106,7 @@ function RuleEditor({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const { hidden } = usePrivacy();
   const client = useQueryClient();
   const retry = useRetryWait();
   const ordered = memberOrder(members);
@@ -170,7 +181,8 @@ function RuleEditor({
       {method === "PERCENT" && (
         <div className="shared-rule__fields">
           {ordered.map((member) => (
-            <Field
+            <PrivateAmountField
+              privatePlaceholder={t.sharedPercentHidden}
               key={member.id}
               label={t.sharedDefaultSplitPercentOf.replace(
                 "{name}",
@@ -191,7 +203,9 @@ function RuleEditor({
       )}
       <Alert>
         {invalid
-          ? t.sharedDefaultSplitSumInvalid
+          ? hidden
+            ? t.sharedReviewSplit
+            : t.sharedDefaultSplitSumInvalid
           : mutation.isError
             ? t[sharedExpenseError(mutation.error)]
             : undefined}

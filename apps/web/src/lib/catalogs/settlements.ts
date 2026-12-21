@@ -1,5 +1,14 @@
 export const settlementMessages = {
   es: {
+    settlementAbsoluteParts:
+      "Escribe las partes sin signo. El signo del ajuste se aplica a todas.",
+    settlementAdjustmentSum:
+      "Las partes deben sumar el importe del ajuste sin signo.",
+    reimbursementDisputes: "Tus pagos disputados",
+    balanceOwingTotal: "Debes",
+    balanceDueTotal: "Te deben",
+    balancePairsHint:
+      "Solo incluye integrantes actuales. Cada saldo se liquida por separado.",
     settlementDismissNotice: "Descartar aviso",
     settlementInboxRefreshed: "La lista de pendientes se actualizó.",
     settlementMembershipLost: "Ya no perteneces a este hogar.",
@@ -91,6 +100,15 @@ export const settlementMessages = {
     reimbursementInboxEmpty: "No tienes pagos por confirmar.",
   },
   en: {
+    settlementAbsoluteParts:
+      "Enter unsigned shares. The adjustment sign applies to all shares.",
+    settlementAdjustmentSum:
+      "Shares must add up to the absolute adjustment amount.",
+    reimbursementDisputes: "Your disputed payments",
+    balanceOwingTotal: "You owe",
+    balanceDueTotal: "Owed to you",
+    balancePairsHint:
+      "Current members only. Each balance is settled separately.",
     settlementDismissNotice: "Dismiss notice",
     settlementInboxRefreshed: "The to-do list was updated.",
     settlementMembershipLost: "You no longer belong to this household.",

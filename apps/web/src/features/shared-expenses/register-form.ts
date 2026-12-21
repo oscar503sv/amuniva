@@ -126,8 +126,67 @@ export function evaluateForm(
   else if (dateProblem) errors.date = "sharedErrDateInvalid";
 
   if (!ordered.includes(state.payerId)) errors.payer = "sharedErrPayer";
-  if (participants.length === 0) errors.participants = "sharedErrParticipants";
 
+  const split = evaluateSplit(state, participants, total);
+  const { shares, enteredSum } = split;
+  Object.assign(errors, split.errors);
+
+  const needsFunding = state.payerId === selfId;
+  const ownShare = shares?.get(selfId) ?? 0n;
+  const needsCategory = needsFunding && ownShare > 0n;
+  if (needsFunding && !state.accountId) errors.account = "sharedErrAccount";
+  if (needsCategory && !state.categoryId) errors.category = "sharedErrCategory";
+
+  const valid =
+    !errors.description &&
+    !errors.amount &&
+    !errors.date &&
+    !errors.payer &&
+    !errors.participants &&
+    !errors.split &&
+    !errors.account &&
+    !errors.category &&
+    Object.keys(errors.values).length === 0 &&
+    total !== null &&
+    shares !== null;
+
+  let body: SharedExpenseRegistration | null = null;
+  if (valid) {
+    body = {
+      payerId: state.payerId,
+      description,
+      expenseDate: state.date,
+      totalMinor: total.toString(),
+      splitMethod: state.method,
+      members: split.members,
+      // The payer always pays from one of their own accounts.
+      ...(needsFunding && {
+        accountId: state.accountId,
+        ...(needsCategory && { categoryId: state.categoryId }),
+      }),
+    };
+  }
+  return {
+    errors,
+    valid,
+    total,
+    shares,
+    enteredSum,
+    needsFunding,
+    needsCategory,
+    body,
+  };
+}
+
+export function evaluateSplit(
+  state: Pick<FormState, "method" | "payerId" | "values">,
+  participants: readonly string[],
+  total: bigint | null,
+) {
+  const errors: Pick<FormErrors, "values" | "participants" | "split"> = {
+    values: {},
+  };
+  if (participants.length === 0) errors.participants = "sharedErrParticipants";
   // Per-member parameters for the chosen method.
   const parameters: bigint[] = [];
   let enteredSum: bigint | null = null;
@@ -187,55 +246,12 @@ export function evaluateForm(
       ? new Map(participants.map((id, index) => [id, computed[index]!]))
       : null;
 
-  const needsFunding = state.payerId === selfId;
-  const ownShare = shares?.get(selfId) ?? 0n;
-  const needsCategory = needsFunding && ownShare > 0n;
-  if (needsFunding && !state.accountId) errors.account = "sharedErrAccount";
-  if (needsCategory && !state.categoryId) errors.category = "sharedErrCategory";
-
-  const valid =
-    !errors.description &&
-    !errors.amount &&
-    !errors.date &&
-    !errors.payer &&
-    !errors.participants &&
-    !errors.split &&
-    !errors.account &&
-    !errors.category &&
-    Object.keys(errors.values).length === 0 &&
-    total !== null &&
-    shares !== null;
-
-  let body: SharedExpenseRegistration | null = null;
-  if (valid) {
-    body = {
-      payerId: state.payerId,
-      description,
-      expenseDate: state.date,
-      totalMinor: total.toString(),
-      splitMethod: state.method,
-      members: participants.map((userId, index) => {
-        if (state.method === "PERCENT")
-          return { userId, basisPoints: Number(parameters[index]) };
-        if (state.method === "AMOUNTS")
-          return { userId, amountMinor: parameters[index]!.toString() };
-        return { userId };
-      }),
-      // The payer always pays from one of their own accounts.
-      ...(needsFunding && {
-        accountId: state.accountId,
-        ...(needsCategory && { categoryId: state.categoryId }),
-      }),
-    };
-  }
-  return {
-    errors,
-    valid,
-    total,
-    shares,
-    enteredSum,
-    needsFunding,
-    needsCategory,
-    body,
-  };
+  const members = participants.map((userId, index) => {
+    if (state.method === "PERCENT")
+      return { userId, basisPoints: Number(parameters[index]) };
+    if (state.method === "AMOUNTS")
+      return { userId, amountMinor: parameters[index]!.toString() };
+    return { userId };
+  });
+  return { errors, shares, enteredSum, members };
 }
