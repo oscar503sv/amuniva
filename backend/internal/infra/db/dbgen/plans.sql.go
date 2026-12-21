@@ -88,9 +88,10 @@ SELECT p.plan::text AS plan,p.version::integer AS version,
    AND a.status='ACTIVE' AND a.kind IN ('CASH','BANK','OTHER_ASSET','CREDIT_CARD'))::bigint AS accounts,
  (SELECT count(*) FROM amuniva.goals g WHERE g.space_id=p.space_id AND g.status='ACTIVE')::bigint AS goals,
  (SELECT count(*) FROM amuniva.obligations o WHERE o.space_id=p.space_id AND o.status='ACTIVE')::bigint AS obligations,
- CASE WHEN $3::boolean THEN (SELECT count(*) FROM amuniva.financial_transactions t WHERE t.space_id=p.space_id) ELSE 0 END::bigint AS movements,
- (SELECT count(*) FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
-   WHERE m.space_id=p.space_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE')::bigint AS members
+ ((SELECT count(*) FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
+   WHERE m.space_id=p.space_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE')
+ + (SELECT count(*) FROM amuniva.household_invitations i WHERE i.household_space_id=p.space_id
+    AND i.status='PENDING' AND i.expires_at>statement_timestamp()))::bigint AS members
 FROM amuniva.space_plans p
 JOIN amuniva.space_memberships actor ON actor.space_id=p.space_id AND actor.status='ACTIVE'
 JOIN amuniva.users au ON au.id=actor.user_id AND au.status='ACTIVE'
@@ -98,9 +99,8 @@ WHERE p.space_id=$1 AND actor.user_id=$2 AND (actor.space_kind='HOUSEHOLD' OR ac
 `
 
 type PlanUsageParams struct {
-	SpaceID          pgtype.UUID
-	UserID           pgtype.UUID
-	IncludeMovements bool
+	SpaceID pgtype.UUID
+	UserID  pgtype.UUID
 }
 
 type PlanUsageRow struct {
@@ -109,12 +109,11 @@ type PlanUsageRow struct {
 	Accounts    int64
 	Goals       int64
 	Obligations int64
-	Movements   int64
 	Members     int64
 }
 
 func (q *Queries) PlanUsage(ctx context.Context, arg PlanUsageParams) (PlanUsageRow, error) {
-	row := q.db.QueryRow(ctx, planUsage, arg.SpaceID, arg.UserID, arg.IncludeMovements)
+	row := q.db.QueryRow(ctx, planUsage, arg.SpaceID, arg.UserID)
 	var i PlanUsageRow
 	err := row.Scan(
 		&i.Plan,
@@ -122,7 +121,6 @@ func (q *Queries) PlanUsage(ctx context.Context, arg PlanUsageParams) (PlanUsage
 		&i.Accounts,
 		&i.Goals,
 		&i.Obligations,
-		&i.Movements,
 		&i.Members,
 	)
 	return i, err

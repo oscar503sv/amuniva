@@ -16,7 +16,7 @@ import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
-import { spacePlanKey } from "../../lib/queries/plan";
+import { spacePlanKey, useSpacePlan } from "../../lib/queries/plan";
 import { spacesKey, useHouseholdSpace } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import { DefaultSplitCard } from "../shared-expenses";
@@ -45,6 +45,7 @@ export function HouseholdPage({
   const createRequest = useRef<{ name: string; key: string }>(undefined);
   const space = household.data;
   const members = useHouseholdMembers(space?.id);
+  const plan = useSpacePlan(space?.id);
   const admin = space?.role === "ADMIN";
   const dates = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
@@ -106,8 +107,17 @@ export function HouseholdPage({
           <Card className="household-roster">
             <div className="household-row">
               <h3>{t.householdMembers}</h3>
+              {!plan && members.isSuccess && (
+                <p className="shared-chip shared-chip--ok">
+                  <Icon name="household" />
+                  {t.householdSlots.replace(
+                    "{used}",
+                    String(members.data.length),
+                  )}
+                </p>
+              )}
             </div>
-            <SpacePlan spaceId={space.id} />
+            {plan && <SpacePlan plan={plan} />}
             <QueryState query={members} layout="list" />
             {members.isSuccess && (
               <ul className="household-members">

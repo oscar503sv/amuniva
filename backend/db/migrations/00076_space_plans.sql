@@ -10,7 +10,8 @@ CREATE TABLE amuniva.plan_grants (
     version integer NOT NULL CHECK (version=1),
     granted_by uuid NOT NULL REFERENCES amuniva.users(id),
     starts_at timestamptz NOT NULL DEFAULT statement_timestamp(),
-    expires_at timestamptz CHECK (expires_at > starts_at),
+    expires_at timestamptz CHECK (expires_at > starts_at AND
+        expires_at AT TIME ZONE 'UTC' <= (starts_at AT TIME ZONE 'UTC') + interval '10 years'),
     revoked_at timestamptz CHECK (revoked_at >= starts_at AND (expires_at IS NULL OR revoked_at < expires_at)),
     revoked_by uuid REFERENCES amuniva.users(id),
     expired boolean NOT NULL DEFAULT false,
@@ -60,7 +61,8 @@ ALTER TABLE amuniva.console_events
         'BOOTSTRAP','OWNER_GRANTED','OWNER_REMOVED','LOGIN','ENROLL','RECOVERY','LOGOUT','ASSIGN','REVOKE','DEACTIVATE',
         'USER_SEARCH','HOUSEHOLD_SEARCH','SUSPEND','REACTIVATE','REVOKE_SESSIONS','RESEND_VERIFICATION',
         'TICKET_CREATE','TICKET_STATUS','TICKET_ASSIGN','TICKET_NOTE',
-        'USER_PLUS_GRANT','USER_PLUS_REVOKE','HOUSEHOLD_PLUS_GRANT','HOUSEHOLD_PLUS_REVOKE')),
+        'USER_PLUS_GRANT','USER_PLUS_REVOKE','HOUSEHOLD_PLUS_GRANT','HOUSEHOLD_PLUS_REVOKE',
+        'SELF_USER_PLUS_GRANT','SELF_USER_PLUS_REVOKE','SELF_HOUSEHOLD_PLUS_GRANT','SELF_HOUSEHOLD_PLUS_REVOKE')),
     ADD CONSTRAINT console_events_plan_actor CHECK (action NOT LIKE '%PLUS%' OR actor_id IS NOT NULL),
     ADD CONSTRAINT console_events_reason CHECK (
         (reason IS NOT NULL) = (success AND (action IN ('SUSPEND','REACTIVATE') OR action LIKE '%PLUS%'))

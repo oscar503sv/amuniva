@@ -99,8 +99,7 @@ func (s *Service) run(ctx context.Context, a Actor, op operation, fn func(reposi
 		if rejection != nil {
 			var validation *identity.ValidationError
 			var limited *Limit
-			var planLimit *spaces.PlanLimit
-			if !errors.Is(rejection, ErrGrantConflict) && !errors.As(rejection, &planLimit) && !errors.Is(rejection, ErrMissing) && !errors.Is(rejection, ErrHouseholdConflict) &&
+			if !errors.Is(rejection, ErrGrantConflict) && !errors.Is(rejection, ErrMissing) && !errors.Is(rejection, ErrHouseholdConflict) &&
 				!errors.Is(rejection, identity.ErrConsoleDenied) && !errors.As(rejection, &validation) && !errors.As(rejection, &limited) {
 				return rejection
 			}
@@ -314,7 +313,8 @@ func (s *Service) Act(ctx context.Context, a Actor, target string, action Action
 }
 
 // Changes to account status also change the active headcount (ADR-048).
-// Membership can change while waiting for the household lock.
+// Membership can change while waiting for the household lock. Reinstating an
+// existing member must never cost them access to their personal space due to a plan.
 func (s *Service) checkMembership(ctx context.Context, tx repository.Tx, id pgtype.UUID, action Action) error {
 	home, err := tx.ConsoleActiveHome(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -345,9 +345,6 @@ func (s *Service) checkMembership(ctx context.Context, tx repository.Tx, id pgty
 	}
 	if action == Reactivate && (counts.Total >= spaces.MaxActiveHouseholdMembers || (current.Role != "ADMIN" && counts.Admins == 0)) {
 		return ErrHouseholdConflict
-	}
-	if action == Reactivate {
-		return s.policy.CheckMember(ctx, tx.Raw, home.SpaceID, counts.Total)
 	}
 	return nil
 }

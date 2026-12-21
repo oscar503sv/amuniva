@@ -78,19 +78,31 @@ func (s *Service) ChangePlan(ctx context.Context, a Actor, target string, action
 		if !validReason(op.reason) {
 			return &identity.ValidationError{Fields: []string{"reason"}}
 		}
-		space, err := lockBeneficiary(ctx, tx, id, a.user, action)
+		space, own, err := lockBeneficiary(ctx, tx, id, a.user, action)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrMissing
 		}
 		if err != nil {
 			return err
 		}
+		if own {
+			op.action = "SELF_" + op.action
+			if a.role != "Owner" {
+				return identity.ErrConsoleDenied
+			}
+		}
 		var n int64
 		if action == GrantUser || action == GrantHome {
 			var end pgtype.Timestamptz
 			if input.ExpiresAt != "" {
 				at, err := time.Parse(time.RFC3339, input.ExpiresAt)
-				if err != nil || !at.After(time.Now()) {
+				now := time.Now().UTC()
+				maxExpiry := now.AddDate(10, 0, 0)
+				// Match PostgreSQL calendar arithmetic for a February 29 start.
+				if maxExpiry.Month() != now.Month() {
+					maxExpiry = maxExpiry.AddDate(0, 0, -1)
+				}
+				if err != nil || !at.After(now) || at.After(maxExpiry) {
 					return &identity.ValidationError{Fields: []string{"expiresAt"}}
 				}
 				end = pgtype.Timestamptz{Time: at, Valid: true}
@@ -117,39 +129,31 @@ func (s *Service) ChangePlan(ctx context.Context, a Actor, target string, action
 }
 
 // WithActor already locked users in UUID order and revalidated the session.
-func lockBeneficiary(ctx context.Context, tx repository.Tx, id, actor pgtype.UUID, action PlanAction) (pgtype.UUID, error) {
+func lockBeneficiary(ctx context.Context, tx repository.Tx, id, actor pgtype.UUID, action PlanAction) (pgtype.UUID, bool, error) {
 	if action == GrantUser || action == RevokeUser {
-		if action == GrantUser && actor == id {
-			return id, identity.ErrConsoleDenied
-		}
 		u, err := tx.ConsoleTarget(ctx, id)
 		if err != nil {
-			return id, err
+			return id, false, err
 		}
 		if u.Status == "CLOSED" {
-			return id, ErrMissing
+			return id, false, ErrMissing
 		}
 		space, err := tx.PersonalPlanSpace(ctx, id)
 		if err != nil {
-			return id, err
+			return id, false, err
 		}
-		return space, tx.LockPersonalPlan(ctx, space)
+		return space, actor == id, tx.LockPersonalPlan(ctx, space)
 	}
 	locked, err := tx.LockHousehold(ctx, id)
 	if err != nil {
-		return id, err
+		return id, false, err
 	}
 	if !locked.Valid {
-		return id, ErrMissing
+		return id, false, ErrMissing
 	}
-	if action == GrantHome {
-		home, err := tx.ConsoleActiveHome(ctx, actor)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return id, err
-		}
-		if home.SpaceID == id {
-			return id, identity.ErrConsoleDenied
-		}
+	home, err := tx.ConsoleActiveHome(ctx, actor)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return id, false, err
 	}
-	return id, nil
+	return id, home.SpaceID == id, nil
 }

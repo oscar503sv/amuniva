@@ -15,7 +15,7 @@
 - Una suscripción pagada por espacio beneficiario, con titular de facturación separado.
 - Con límites activos, Free permite 5 cuentas activas (incluidas tarjetas de crédito), 3 metas activas, 10 obligaciones activas y 2 integrantes del hogar. Plus elimina los tres primeros límites y admite hasta 6 integrantes. Préstamos y cuentas por cobrar quedan fuera de las 5 cuentas.
 - El presupuesto mensual personal y del hogar es gratuito, uno por espacio y período, sin límite de meses por plan. El futuro presupuesto de proyecto o evento se reserva para Plus (ADR-059).
-- Cada espacio tiene su propio plan. El personal autorizado puede regalar Plus indefinidamente o hasta una fecha, también después de activar el cobro. Al pasar a Free todo lo existente sigue visible y utilizable. Solo se impiden nuevas altas, reactivaciones o desarchivos del tipo que agotó su cupo.
+- Cada espacio tiene su propio plan. El personal autorizado puede regalar Plus indefinidamente o hasta una fecha, también después de activar el cobro. Al pasar a Free todo lo existente sigue visible y utilizable. Solo se impiden altas, reactivaciones o desarchivos de recursos que agotaron su cupo. La recuperación de una cuenta suspendida mantiene su membresía previa con las reglas estructurales del hogar.
 - Transacciones manuales ilimitadas; downgrades no eliminan datos históricos.
 - Proveedor de pagos: **Wompi El Salvador** (cobra en USD). Su enlace recurrente documentado es solo mensual: el plan anual requiere un flujo propio (ver doc 10). Confirmar requisitos de comercio y liquidación **antes de activar monetización**.
 

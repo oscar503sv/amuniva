@@ -20,6 +20,7 @@ export const householdMessages = {
     householdRename: "Renombrar hogar",
     householdName: "Nombre del hogar",
     householdMembers: "Integrantes",
+    householdSlots: "{used}/6 cupos ocupados",
     householdParticipation: "Tu participación",
     householdExitHint:
       "Al salir, dejarás de ver los gastos y saldos del hogar. Tus cuentas personales seguirán igual.",
@@ -100,6 +101,7 @@ export const householdMessages = {
     householdRename: "Rename household",
     householdName: "Household name",
     householdMembers: "Members",
+    householdSlots: "{used}/6 spots used",
     householdParticipation: "Your membership",
     householdExitHint:
       "When you leave, you’ll no longer see household expenses and balances. Your personal accounts won’t change.",

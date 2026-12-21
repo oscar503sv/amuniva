@@ -42,7 +42,11 @@ type Write = {
   body?: unknown;
 };
 
-async function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
+async function show(
+  start?: ApiSchemas["Space"],
+  failFirstCreate = false,
+  failPlan = false,
+) {
   let current = start;
   let members = initialMembers.map((member) => ({
     ...member,
@@ -78,11 +82,12 @@ async function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
         case `/api/v1/spaces/${personalId}/reminders`:
           return Response.json({ reminders: [], count: 0, nextCursor: null });
         case root + "/plan":
+          if (failPlan) return new Response(null, { status: 500 });
           return Response.json({
             name: "FREE",
             version: 1,
             enforced: false,
-            usage: [{ resource: "members", used: 2, limit: 2 }],
+            usage: [{ resource: "members", used: 2, limit: 6 }],
           });
         case root + "/members":
           return Response.json(members);
@@ -277,7 +282,8 @@ it("lets admins rename, change a role and confirm removal", async () => {
 it("shows the member list without administrative controls to members", async () => {
   const writes = await show({ ...household, role: "MEMBER" });
   expect(await screen.findByText("Sam")).toBeVisible();
-  expect(await screen.findByText("Plan · Free")).toBeVisible();
+  expect(await screen.findByText("2/6 spots used")).toBeVisible();
+  expect(screen.queryByText(/Plan ·/)).toBeNull();
   expect(screen.queryByText(/2 \/ 2|Limit reached/)).toBeNull();
   expect(screen.getByText("Admin")).toBeVisible();
   expect(screen.getByText("Member")).toBeVisible();
@@ -301,4 +307,10 @@ it("links to both household areas and identifies the private transaction destina
   expect(
     screen.getByRole("link", { name: "New transaction" }),
   ).toHaveAccessibleDescription("Only in My space");
+});
+
+it("keeps the roster and structural capacity when plan lookup fails", async () => {
+  await show(household, false, true);
+  expect(await screen.findByText("2/6 spots used")).toBeVisible();
+  expect(screen.queryByText(/Plan ·|Try again|Limit reached/)).toBeNull();
 });

@@ -110,7 +110,13 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
             name: "FREE",
             version: 1,
             enforced: true,
-            usage: [{ resource: "members", used: 2, limit: 2 }],
+            usage: [
+              {
+                resource: "members",
+                used: members.length + invitations.length,
+                limit: 3,
+              },
+            ],
           });
         case root + "/members":
           return Response.json(members);
@@ -169,8 +175,10 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
     { level: 1, name: "Our household" },
     { timeout: 3000 },
   );
-  expect(await screen.findByText(/Limit reached/)).toBeVisible();
-  expect(screen.getByText(/2 \/ 2/)).toBeVisible();
+  expect(await screen.findByText("Plan · Free")).toBeVisible();
+  expect(screen.queryByText("2/6 spots used")).toBeNull();
+  expect(screen.queryByText(/Limit reached/)).toBeNull();
+  expect(screen.getByText(/2 \/ 3/)).toBeVisible();
   fireEvent.click(
     await screen.findByRole("button", { name: "Invite by email" }),
   );
@@ -186,6 +194,8 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
   });
   fireEvent.click(invite.getByRole("button", { name: "Invite by email" }));
   expect(await screen.findByText("friend@example.test")).toBeVisible();
+  expect(await screen.findByText(/Limit reached/)).toBeVisible();
+  expect(screen.getByText(/3 \/ 3/)).toBeVisible();
   expect(screen.getByText(/Expires in \d+ days/)).toBeVisible();
   expect(writes[0]).toMatchObject({
     method: "POST",
@@ -221,6 +231,8 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
   await waitFor(() =>
     expect(screen.queryByText("friend@example.test")).toBeNull(),
   );
+  expect(await screen.findByText(/2 \/ 3/)).toBeVisible();
+  expect(screen.queryByText(/Limit reached/)).toBeNull();
   expect(writes[2]).toMatchObject({
     method: "DELETE",
     path: root + "/invitations/" + invitationId,

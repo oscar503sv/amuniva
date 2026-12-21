@@ -557,7 +557,7 @@ func (s *Households) respondInvitation(ctx context.Context, principal identity.P
 			}
 			if err := s.policy.CheckMember(ctx, tx, householdID, count.Total); err != nil {
 				var limit *PlanLimit
-				if errors.As(err, &limit) {
+				if errors.As(err, &limit) || (s.policy.Enforced && errors.Is(err, ErrHouseholdFull)) {
 					return ErrInvitationUnavailable
 				}
 				return err

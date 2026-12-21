@@ -141,12 +141,14 @@ async function showDirectory(
   permissions: string[],
   requests: Request[],
   result: typeof account & { consoleOwner?: boolean } = account,
+  ownRole?: "Admin" | "Owner",
 ) {
   return show("/users", (req) => {
     const path = new URL(req.url).pathname;
     if (path.endsWith("/me"))
       return Response.json({
-        userId: "actor",
+        userId: ownRole ? account.userId : "actor",
+        role: ownRole,
         permissions: ["self", ...permissions],
       });
     requests.push(req);
@@ -155,10 +157,15 @@ async function showDirectory(
       return Response.json({
         householdId: "home",
         name: "Casa",
-        plan: account.plan,
+        plan: result.plan,
         createdAt: account.createdAt,
         members: [
-          { role: "MEMBER", status: "LEFT", joinedAt: account.createdAt },
+          {
+            userId: ownRole && account.userId,
+            role: "MEMBER",
+            status: ownRole ? "ACTIVE" : "LEFT",
+            joinedAt: account.createdAt,
+          },
         ],
       });
     if (path.endsWith("/resend-verification"))
@@ -377,3 +384,33 @@ it("lets Billing read and comment once, without assignment or state actions", as
   fireEvent.click(screen.getByText("Español"));
   expect(screen.getByText("Añadir nota")).toBeVisible();
 });
+
+for (const role of ["Owner", "Admin"] as const) {
+  for (const active of [false, true]) {
+    it(`checks personal and household self-service for ${role} with active grant ${active}`, async () => {
+      const plan = active
+        ? { ...account.plan, name: "PLUS", grantId: "gift" }
+        : account.plan;
+      await showDirectory(
+        ["directory.read", "plans.manage"],
+        [],
+        { ...account, plan },
+        role,
+      );
+      await searchUser();
+      const label = active ? "Revoke Plus" : "Grant Plus";
+      const check = async () => {
+        expect(
+          await screen.findByText(active ? "Plan · Plus" : "Plan · Free"),
+        ).toBeVisible();
+        expect(Boolean(screen.queryByRole("button", { name: label }))).toBe(
+          role === "Owner",
+        );
+      };
+      await check();
+      fireEvent.click(screen.getByText("Casa"));
+      await screen.findByRole("heading", { name: "Casa" });
+      await check();
+    });
+  }
+}

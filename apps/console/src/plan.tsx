@@ -21,10 +21,16 @@ export default function Plan({
   const household = "householdId" in record;
   const id = household ? record.householdId : record.userId;
   const { name, enforced, grantId, expiresAt } = record.plan;
+  const own = household
+    ? record.members.some(
+        (member) =>
+          member.status === "ACTIVE" && member.userId === profile?.userId,
+      )
+    : profile?.userId === id;
   const canWrite =
     profile?.permissions.includes("plans.manage") &&
-    (household ||
-      (record.status !== "CLOSED" && (grantId || profile.userId !== id)));
+    (household || record.status !== "CLOSED") &&
+    (!own || profile.role === "Owner");
   const command = useCommand(changePlan, () => {
     setConfirm(false);
     refresh(id, household);

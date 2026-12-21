@@ -14,7 +14,6 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
 	"github.com/oscar503sv/amuniva/backend/internal/platform"
-	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
 const consolePublic platform.Permission = "public"
@@ -67,10 +66,7 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 			if err == nil {
 				result, err = action(w, r.WithContext(ctx), actor)
 			}
-			var planLimit *spaces.PlanLimit
 			switch {
-			case errors.As(err, &planLimit):
-				httpx.WriteError(w, http.StatusConflict, "PLAN_LIMIT_REACHED", "El espacio alcanzó el límite del plan.", planLimit)
 			case errors.Is(err, errResponseWritten):
 				return
 			case errors.Is(err, identity.ErrUnauthenticated):
@@ -92,8 +88,13 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 			case result == nil:
 				w.WriteHeader(http.StatusNoContent)
 			default:
+				body, err := json.Marshal(result)
+				if err != nil {
+					httpx.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Error interno.", nil)
+					return
+				}
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				_ = json.NewEncoder(w).Encode(result)
+				_, _ = w.Write(append(body, '\n'))
 			}
 		})
 	}

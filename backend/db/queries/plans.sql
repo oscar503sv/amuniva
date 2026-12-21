@@ -14,9 +14,10 @@ SELECT p.plan::text AS plan,p.version::integer AS version,
    AND a.status='ACTIVE' AND a.kind IN ('CASH','BANK','OTHER_ASSET','CREDIT_CARD'))::bigint AS accounts,
  (SELECT count(*) FROM amuniva.goals g WHERE g.space_id=p.space_id AND g.status='ACTIVE')::bigint AS goals,
  (SELECT count(*) FROM amuniva.obligations o WHERE o.space_id=p.space_id AND o.status='ACTIVE')::bigint AS obligations,
- CASE WHEN sqlc.arg(include_movements)::boolean THEN (SELECT count(*) FROM amuniva.financial_transactions t WHERE t.space_id=p.space_id) ELSE 0 END::bigint AS movements,
- (SELECT count(*) FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
-   WHERE m.space_id=p.space_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE')::bigint AS members
+ ((SELECT count(*) FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
+   WHERE m.space_id=p.space_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE')
+ + (SELECT count(*) FROM amuniva.household_invitations i WHERE i.household_space_id=p.space_id
+    AND i.status='PENDING' AND i.expires_at>statement_timestamp()))::bigint AS members
 FROM amuniva.space_plans p
 JOIN amuniva.space_memberships actor ON actor.space_id=p.space_id AND actor.status='ACTIVE'
 JOIN amuniva.users au ON au.id=actor.user_id AND au.status='ACTIVE'

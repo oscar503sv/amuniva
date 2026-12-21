@@ -11,6 +11,7 @@ import {
   myHouseholdInvitationsKey,
   useMyHouseholdInvitations,
 } from "../../lib/queries/household-invitations";
+import { spacePlanKey } from "../../lib/queries/plan";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import {
   adminInvitationsAnchor,
@@ -73,9 +74,10 @@ export function AdminInvitations({ spaceId }: { spaceId: string }) {
     queryFn: async ({ signal }) => listInvitations(spaceId, signal),
   });
   async function refresh() {
-    await client.invalidateQueries({
-      queryKey: invitationsKey(spaceId),
-    });
+    await Promise.all([
+      client.invalidateQueries({ queryKey: invitationsKey(spaceId) }),
+      client.invalidateQueries({ queryKey: spacePlanKey(spaceId) }),
+    ]);
   }
   return (
     <div id={adminInvitationsAnchor}>
@@ -197,7 +199,6 @@ function InvitationEditor({
 }) {
   const dialogRef = useRef<DialogHandle>(null);
   const { t } = useI18n();
-  const client = useQueryClient();
   const emailId = useId();
   const errorId = useId();
   const [email, setEmail] = useState("");
@@ -214,12 +215,7 @@ function InvitationEditor({
     },
     onSuccess: async () => {
       request.current = undefined;
-      await Promise.all([
-        onChanged(),
-        client.invalidateQueries({
-          queryKey: invitationsKey(spaceId),
-        }),
-      ]);
+      await onChanged();
       dialogRef.current?.close();
     },
   });

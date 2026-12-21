@@ -150,7 +150,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Conceder Plus manual con vencimiento opcional en el espacio personal. */
+        /**
+         * Conceder Plus manual con vencimiento opcional en el espacio personal.
+         * @description Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
+         */
         post: operations["consoleGrantUserPlus"];
         delete?: never;
         options?: never;
@@ -167,7 +170,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revocar la concesión manual de Plus indicada en el espacio personal. */
+        /**
+         * Revocar la concesión manual de Plus indicada en el espacio personal.
+         * @description Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
+         */
         post: operations["consoleRevokeUserPlus"];
         delete?: never;
         options?: never;
@@ -184,7 +190,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Conceder Plus manual con vencimiento opcional al hogar. */
+        /**
+         * Conceder Plus manual con vencimiento opcional al hogar.
+         * @description Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
+         */
         post: operations["consoleGrantHouseholdPlus"];
         delete?: never;
         options?: never;
@@ -201,7 +210,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revocar la concesión manual de Plus indicada al hogar. */
+        /**
+         * Revocar la concesión manual de Plus indicada al hogar.
+         * @description Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
+         */
         post: operations["consoleRevokeHouseholdPlus"];
         delete?: never;
         options?: never;
@@ -3110,7 +3122,7 @@ export interface paths {
         put?: never;
         /**
          * Aceptar una invitación por token
-         * @description Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. El máximo estructural devuelve 409 HOUSEHOLD_FULL, el comercial 409 INVITATION_UNAVAILABLE sin detalles y pertenecer a otro hogar 409 HOUSEHOLD_LIMIT_REACHED.
+         * @description Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. Con límites comerciales activos, cualquier tope de capacidad devuelve 409 INVITATION_UNAVAILABLE sin detalles. Con límites desactivados, el máximo estructural devuelve 409 HOUSEHOLD_FULL. Pertenecer a otro hogar devuelve 409 HOUSEHOLD_LIMIT_REACHED.
          */
         post: operations["acceptHouseholdInvitationByToken"];
         delete?: never;
@@ -3153,7 +3165,7 @@ export interface paths {
         put?: never;
         /**
          * Aceptar una invitación pendiente por identificador
-         * @description Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar y que el actor no tenga otro hogar activo. Una invitación ajena, usada, vencida o de otro correo devuelve 404 NOT_FOUND.
+         * @description Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar y que el actor no tenga otro hogar activo. Con límites comerciales activos, cualquier tope de capacidad devuelve 409 INVITATION_UNAVAILABLE sin detalles. Con límites desactivados, el máximo estructural devuelve 409 HOUSEHOLD_FULL. Una invitación ajena, usada, vencida o de otro correo devuelve 404 NOT_FOUND.
          */
         post: operations["acceptHouseholdInvitation"];
         delete?: never;
@@ -3193,6 +3205,7 @@ export interface components {
             /** @description UUID o correo exacto (solo usuarios). */
             query: string;
         };
+        /** @description El uso personal incluye cuentas, metas y obligaciones activas. Los cupos del hogar incluyen integrantes activos e invitaciones pendientes vigentes. */
         SpacePlan: {
             /** @enum {string} */
             name: "FREE" | "PLUS";
@@ -3200,7 +3213,7 @@ export interface components {
             enforced: boolean;
             usage: {
                 /** @enum {string} */
-                resource: "accounts" | "goals" | "obligations" | "movements" | "members";
+                resource: "accounts" | "goals" | "obligations" | "members";
                 used: number;
                 limit: number | null;
             }[];
@@ -3217,7 +3230,10 @@ export interface components {
         };
         ConsolePlusGrant: {
             reason: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Fecha futura hasta diez años desde la concesión.
+             */
             expiresAt?: string;
         };
         ConsolePlusRevoke: {
@@ -3396,7 +3412,7 @@ export interface components {
             /** Format: uuid */
             target?: string;
             /** @enum {string} */
-            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE" | "USER_SEARCH" | "HOUSEHOLD_SEARCH" | "SUSPEND" | "REACTIVATE" | "REVOKE_SESSIONS" | "RESEND_VERIFICATION" | "USER_PLUS_GRANT" | "USER_PLUS_REVOKE" | "HOUSEHOLD_PLUS_GRANT" | "HOUSEHOLD_PLUS_REVOKE" | "TICKET_CREATE" | "TICKET_STATUS" | "TICKET_ASSIGN" | "TICKET_NOTE";
+            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE" | "USER_SEARCH" | "HOUSEHOLD_SEARCH" | "SUSPEND" | "REACTIVATE" | "REVOKE_SESSIONS" | "RESEND_VERIFICATION" | "USER_PLUS_GRANT" | "USER_PLUS_REVOKE" | "HOUSEHOLD_PLUS_GRANT" | "HOUSEHOLD_PLUS_REVOKE" | "SELF_USER_PLUS_GRANT" | "SELF_USER_PLUS_REVOKE" | "SELF_HOUSEHOLD_PLUS_GRANT" | "SELF_HOUSEHOLD_PLUS_REVOKE" | "TICKET_CREATE" | "TICKET_STATUS" | "TICKET_ASSIGN" | "TICKET_NOTE";
             reason?: string;
             role?: components["schemas"]["ConsoleRole"];
             success: boolean;

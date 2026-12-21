@@ -361,6 +361,7 @@ paths:
       tags: [Consola]
       operationId: consoleGrantUserPlus
       summary: Conceder Plus manual con vencimiento opcional en el espacio personal.
+      description: Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
       security: [{ consoleCookie: [] }]
       parameters:
         - name: userId
@@ -402,6 +403,7 @@ paths:
       tags: [Consola]
       operationId: consoleRevokeUserPlus
       summary: Revocar la concesión manual de Plus indicada en el espacio personal.
+      description: Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
       security: [{ consoleCookie: [] }]
       parameters:
         - name: userId
@@ -443,6 +445,7 @@ paths:
       tags: [Consola]
       operationId: consoleGrantHouseholdPlus
       summary: Conceder Plus manual con vencimiento opcional al hogar.
+      description: Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
       security: [{ consoleCookie: [] }]
       parameters:
         - name: householdId
@@ -484,6 +487,7 @@ paths:
       tags: [Consola]
       operationId: consoleRevokeHouseholdPlus
       summary: Revocar la concesión manual de Plus indicada al hogar.
+      description: Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
       security: [{ consoleCookie: [] }]
       parameters:
         - name: householdId
@@ -7322,7 +7326,7 @@ paths:
       operationId: acceptHouseholdInvitationByToken
       summary: Aceptar una invitación por token
       description: >-
-        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. El máximo estructural devuelve 409 HOUSEHOLD_FULL, el comercial 409 INVITATION_UNAVAILABLE sin detalles y pertenecer a otro hogar 409 HOUSEHOLD_LIMIT_REACHED.
+        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. Con límites comerciales activos, cualquier tope de capacidad devuelve 409 INVITATION_UNAVAILABLE sin detalles. Con límites desactivados, el máximo estructural devuelve 409 HOUSEHOLD_FULL. Pertenecer a otro hogar devuelve 409 HOUSEHOLD_LIMIT_REACHED.
       security:
         - sessionCookie: []
       parameters:
@@ -7414,7 +7418,7 @@ paths:
       operationId: acceptHouseholdInvitation
       summary: Aceptar una invitación pendiente por identificador
       description: >-
-        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar y que el actor no tenga otro hogar activo. Una invitación ajena, usada, vencida o de otro correo devuelve 404 NOT_FOUND.
+        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar y que el actor no tenga otro hogar activo. Con límites comerciales activos, cualquier tope de capacidad devuelve 409 INVITATION_UNAVAILABLE sin detalles. Con límites desactivados, el máximo estructural devuelve 409 HOUSEHOLD_FULL. Una invitación ajena, usada, vencida o de otro correo devuelve 404 NOT_FOUND.
       security:
         - sessionCookie: []
       parameters:
@@ -8022,6 +8026,7 @@ components:
       properties:
         query: { type: string, maxLength: 254, description: UUID o correo exacto (solo usuarios). }
     SpacePlan:
+      description: El uso personal incluye cuentas, metas y obligaciones activas. Los cupos del hogar incluyen integrantes activos e invitaciones pendientes vigentes.
       type: object
       additionalProperties: false
       required: [name, version, enforced, usage]
@@ -8036,7 +8041,7 @@ components:
             additionalProperties: false
             required: [resource, used, limit]
             properties:
-              resource: { type: string, enum: [accounts, goals, obligations, movements, members] }
+              resource: { type: string, enum: [accounts, goals, obligations, members] }
               used: { type: integer, minimum: 0 }
               limit: { type: [integer, 'null'], minimum: 1 }
     ConsolePlan:
@@ -8055,7 +8060,7 @@ components:
       required: [reason]
       properties:
         reason: { type: string, minLength: 3, maxLength: 120 }
-        expiresAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Fecha futura hasta diez años desde la concesión. }
     ConsolePlusRevoke:
       type: object
       additionalProperties: false
@@ -8256,7 +8261,7 @@ components:
         at: { type: string, format: date-time }
         actor: { type: string, description: UUID o CLI o UNKNOWN }
         target: { type: string, format: uuid }
-        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, USER_PLUS_GRANT, USER_PLUS_REVOKE, HOUSEHOLD_PLUS_GRANT, HOUSEHOLD_PLUS_REVOKE, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
+        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, USER_PLUS_GRANT, USER_PLUS_REVOKE, HOUSEHOLD_PLUS_GRANT, HOUSEHOLD_PLUS_REVOKE, SELF_USER_PLUS_GRANT, SELF_USER_PLUS_REVOKE, SELF_HOUSEHOLD_PLUS_GRANT, SELF_HOUSEHOLD_PLUS_REVOKE, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
         reason: { type: string, maxLength: 120 }
         role: { $ref: '#/components/schemas/ConsoleRole' }
         success: { type: boolean }

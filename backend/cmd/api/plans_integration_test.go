@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/oscar503sv/amuniva/backend/internal/platform"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
@@ -115,11 +117,11 @@ func TestPlanPersonalLimits(t *testing.T) {
 			beta.check(change(beta, ids[0], true), tc.updated, "")
 			beta.check(create(beta, 78), 201, "")
 			p := beta.plan(u, u.space)
-			if p.Enforced || p.Name != "FREE" || len(p.Usage) != 4 {
+			if p.Enforced || p.Name != "FREE" || len(p.Usage) != 3 {
 				t.Fatal("wrong beta plan")
 			}
 			for _, usage := range p.Usage {
-				if usage.Limit != nil {
+				if usage.Limit != nil || usage.Resource == "movements" {
 					t.Fatal("unexpected beta limit")
 				}
 			}
@@ -176,9 +178,6 @@ func TestConsolePlanPermissions(t *testing.T) {
 				}
 			}
 			if manage {
-				f.post(token, "users/"+actor.user+"/grant-plus", supportReason, 403)
-				own := createHouseholdFixture(t, f.budgetFixture, actor, "own-home", `{"name":"Own"}`)
-				f.post(token, "households/"+own.ID+"/grant-plus", supportReason, 403)
 				f.post(token, "users/"+u.space+"/grant-plus", supportReason, 404)
 				f.post(token, "households/"+u.space+"/grant-plus", supportReason, 404)
 			}
@@ -271,22 +270,26 @@ func TestPlanHouseholdLimits(t *testing.T) {
 	}
 	f.check(f.send("GET", "/api/v1/spaces/"+home.ID+"/plan", loser.token, "", ""), 404, "NOT_FOUND")
 	f.check(f.send("GET", admin.path()+"/plan", winner.token, "", ""), 404, "NOT_FOUND")
-	if p := f.plan(winner, home.ID); len(p.Usage) != 1 || p.Usage[0].Used != 2 {
-		t.Fatal("wrong household usage")
+	if p := f.plan(winner, home.ID); len(p.Usage) != 1 || p.Usage[0].Used != 3 {
+		t.Error("usage must include the remaining pending invitation")
 	}
 	aged := email()
 	hash := sha256.Sum256([]byte(aged))
 	old := insertAgedInvitation(t, f.budgetFixture, home.ID, admin.user, aged, "2 minutes", "7 days", hash[:])
 	resend := invitationPath(home.ID) + "/" + old + "/resend"
 	f.limited(f.send("POST", resend, admin.token, "", ""), "members", 2)
-	beta.check(beta.send("POST", resend, admin.token, "", ""), 201, "")
+	resent := beta.send("POST", resend, admin.token, "", "")
+	beta.check(resent, 201, "")
+	resentID := decodeBudgetFixture[struct{ ID string }](t, resent).ID
+	f.check(f.send("DELETE", invitationPath(home.ID)+"/"+resentID, admin.token, "", ""), 204, "")
 	beta.check(beta.send("POST", "/api/v1/household-invitations/"+pending+"/accept", loser.token, "", ""), 204, "")
 	if f.plan(admin, home.ID).Usage[0].Used != 3 {
 		t.Fatal("existing members lost")
 	}
 	path := "users/" + winner.user + "/"
 	f.post(token, path+"suspend", supportReason, 204)
-	f.limited(f.post(token, path+"reactivate", supportReason, 409), "members", 2)
+	f.post(token, path+"reactivate", supportReason, 204)
+	f.post(token, path+"suspend", supportReason, 204)
 	beta.post(token, path+"reactivate", supportReason, 204)
 	f.post(token, "households/"+home.ID+"/grant-plus", supportReason, 204)
 	if f.plan(admin, home.ID).Name != "PLUS" || f.plan(admin, admin.space).Name != "FREE" {
@@ -303,6 +306,8 @@ func TestPlanHouseholdLimits(t *testing.T) {
 		t.Fatal("missing manual Plus in panel")
 	}
 	f.post(token, "households/"+home.ID+"/revoke-plus", fmt.Sprintf(`{"grantId":%q,"reason":"Trial ended"}`, grant.GrantID), 204)
+	f.post(token, path+"suspend", supportReason, 204)
+	f.post(token, path+"reactivate", supportReason, 204)
 	for _, member := range []budgetUser{admin, loser} {
 		p := f.plan(member, home.ID)
 		if p.Name != "FREE" || p.Usage[0].Used != 3 || p.Usage[0].Limit == nil || *p.Usage[0].Limit != 2 {
@@ -353,4 +358,113 @@ func TestPlanConcurrentGrantRevoke(t *testing.T) {
 		t.Fatal("inconsistent grant result")
 	}
 	deletionAssert(t, f.budgetFixture, `SELECT count(*) FILTER(WHERE revoked_at IS NULL)<=1 AND count(*) FILTER(WHERE revoked_at IS NOT NULL)=1 FROM amuniva.plan_grants WHERE space_id=$1`, u.space)
+}
+
+func TestConsolePlanSelf(t *testing.T) {
+	for _, role := range []string{"Owner", "Admin"} {
+		for _, kind := range []string{"users", "households"} {
+			t.Run(role+"/"+kind, func(t *testing.T) {
+				f := newSupport(t).limits(true)
+				actor, _, token := f.staff(role)
+				id, prefix := actor.user, "SELF_USER_PLUS_"
+				if kind == "households" {
+					id = createHouseholdFixture(t, f.budgetFixture, actor, "own-home", `{"name":"Own"}`).ID
+					prefix = "SELF_HOUSEHOLD_PLUS_"
+				}
+				path := kind + "/" + id + "/"
+				want := 204
+				if role == "Admin" {
+					want = 403
+				}
+				f.post(token, path+"grant-plus", supportReason, want)
+				if role == "Admin" {
+					_, _, other := f.staff("Owner")
+					f.post(other, path+"grant-plus", supportReason, 204)
+				}
+				p := decodeBudgetFixture[struct{ Plan platform.Plan }](t, f.post(token, kind+"/search", searchBody(id), 200)).Plan
+				body := fmt.Sprintf(`{"grantId":%q,"reason":"End trial"}`, p.GrantID)
+				f.post(token, path+"revoke-plus", body, want)
+				deletionAssert(t, f.budgetFixture, `SELECT count(*)=2 AND count(DISTINCT action)=2 AND bool_and(success=$5 AND (reason IS NOT NULL)=$5)
+FROM amuniva.console_events WHERE actor_id=$1 AND target_id=$2 AND action IN ($3,$4)`, actor.user, id, prefix+"GRANT", prefix+"REVOKE", role == "Owner")
+			})
+		}
+	}
+}
+
+func TestPlanGrantExpiryBounds(t *testing.T) {
+	f := newSupport(t)
+	actor, _, token := f.staff("Admin")
+	u := f.register()
+	for _, expiry := range []string{"9999-12-31T23:00:00-02:00", time.Now().UTC().AddDate(10, 0, 1).Format(time.RFC3339)} {
+		w := f.request(token, "users/"+u.user+"/grant-plus", fmt.Sprintf(`{"reason":"Security review","expiresAt":%q}`, expiry), f.origin)
+		if w.Code != 400 {
+			t.Errorf("invalid expiry: got %d, expected 400", w.Code)
+		}
+	}
+	w := f.request(token, "users/search", searchBody(u.user), f.origin)
+	if w.Code != 200 || w.Body.Len() == 0 {
+		t.Errorf("search returned %d with %d bytes", w.Code, w.Body.Len())
+	}
+	_, err := f.owner.Exec(t.Context(), `INSERT INTO amuniva.plan_grants(space_id,version,granted_by,expires_at) VALUES($1,1,$2,statement_timestamp()+interval '11 years')`, actor.space, actor.user)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Error("missing expiry check")
+	}
+}
+
+func TestPlanInviteCapacityPrivacy(t *testing.T) {
+	beta := newSupport(t)
+	f := beta.limits(true)
+	admin := f.register()
+	home := createHouseholdFixture(t, f.budgetFixture, admin, "privacy-home", `{"name":"Home"}`)
+	email := "capacity-" + strings.ToLower(rand.Text()) + "@example.test"
+	target := verifiedInvitationUser(t, f.budgetFixture, email, true)
+	id, raw := inviteAndIssue(t, f.budgetFixture, spaceTestPool(t, "DB_TEST_WORKER_URL"), admin, home.ID, "invite", email)
+	for i := range 5 {
+		f.exec(`WITH fixture AS (INSERT INTO amuniva.users(email) VALUES (uuidv7()::text||'@example.test') RETURNING id)
+ INSERT INTO amuniva.space_memberships(space_id,space_kind,user_id,role) SELECT $1,'HOUSEHOLD',id,'MEMBER' FROM fixture`, home.ID)
+		if i == 0 || i == 4 {
+			for _, w := range []*httptest.ResponseRecorder{
+				f.send("POST", "/api/v1/household-invitations/"+id+"/accept", target.token, "", ""),
+				f.send("POST", "/api/v1/household-invitations/accept", target.token, "", fmt.Sprintf(`{"token":%q}`, raw)),
+			} {
+				f.check(w, 409, "INVITATION_UNAVAILABLE")
+				supportKeys(t, decodeBudgetFixture[map[string]any](t, w)["error"].(map[string]any)["details"])
+			}
+		}
+	}
+	beta.check(beta.send("POST", "/api/v1/household-invitations/"+id+"/accept", target.token, "", ""), 409, "HOUSEHOLD_FULL")
+}
+
+func TestConsolePlanSerializationFailure(t *testing.T) {
+	f := newSupport(t)
+	_, _, token := f.staff("Admin")
+	u := f.register()
+	f.exec(`INSERT INTO amuniva.auth_events(user_id,event_type,occurred_at) VALUES($1,'LOGIN_SUCCEEDED','10000-01-01 00:00:00+00')`, u.user)
+	f.check(f.post(token, "users/search", searchBody(u.user), 500), 500, "INTERNAL_ERROR")
+}
+
+func TestPlanSuspensionPreservesMembership(t *testing.T) {
+	f := newSupport(t).limits(true)
+	_, _, token := f.staff("Admin")
+	admin := f.register()
+	home := createHouseholdFixture(t, f.budgetFixture, admin, "home", `{"name":"Home"}`)
+	memberEmail := "member-" + strings.ToLower(rand.Text()) + "@example.test"
+	member := verifiedInvitationUser(t, f.budgetFixture, memberEmail, true)
+	addHouseholdFixtureMember(f.budgetFixture, home.ID, member.user, "MEMBER")
+	path := "users/" + member.user + "/"
+	f.post(token, path+"suspend", supportReason, 204)
+	email := "new-" + strings.ToLower(rand.Text()) + "@example.test"
+	target := verifiedInvitationUser(t, f.budgetFixture, email, true)
+	id, _ := inviteAndIssue(t, f.budgetFixture, spaceTestPool(t, "DB_TEST_WORKER_URL"), admin, home.ID, "invite", email)
+	f.check(f.send("POST", "/api/v1/household-invitations/"+id+"/accept", target.token, "", ""), 204, "")
+	f.post(token, path+"reactivate", supportReason, 204)
+	session, err := f.auth.Login(t.Context(), memberEmail, "invitation-long-test-passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member.token = session.Token
+	if f.plan(member, home.ID).Usage[0].Used != 3 || f.plan(member, member.space).Name != "FREE" {
+		t.Fatal("reactivation failed to restore both spaces")
+	}
 }

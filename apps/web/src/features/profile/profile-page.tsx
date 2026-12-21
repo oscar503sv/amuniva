@@ -1,4 +1,5 @@
 import { SpacePlan } from "../space-plan";
+import { useSpacePlan } from "../../lib/queries/plan";
 import { usePersonalSpace } from "../../lib/queries/spaces";
 import { LegalLinks } from "../../layout/legal-links";
 import { SecuritySection } from "./security-section";
@@ -201,6 +202,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
   const labels = settings[locale];
   const chrome = use(PageChrome);
   const personal = usePersonalSpace();
+  const plan = useSpacePlan(personal.data?.id);
   const language = locale === "es" ? 0 : 1;
   const queryClient = useQueryClient();
   const retry = useRetryWait();
@@ -283,7 +285,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
     <div className="profile-settings">
       <PageHeader back="home">{t.profileSettings}</PageHeader>
       <ProfileHero current={current} label={labels.avatar} />
-      {personal.data && <SpacePlan spaceId={personal.data.id} />}
+      {plan && <SpacePlan plan={plan} />}
       <form ref={form} className="profile-editor" onSubmit={submit}>
         <div className="profile-grid">
           <Card className="profile-section">

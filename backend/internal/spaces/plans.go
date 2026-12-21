@@ -18,7 +18,6 @@ const (
 	Goals              Resource = "goals"
 	Obligations        Resource = "obligations"
 	Members            Resource = "members"
-	Movements          Resource = "movements"
 	CurrentPlusVersion          = 1
 )
 
@@ -55,11 +54,11 @@ func (p PlanPolicy) limits(name string, version int32) (map[Resource]int64, erro
 }
 
 func (s *Service) Plan(ctx context.Context, space AuthorizedSpace) (Plan, error) {
-	return space.plan(ctx, s.db, true)
+	return space.plan(ctx, s.db)
 }
 
-func (space AuthorizedSpace) plan(ctx context.Context, db repository.DB, includeMovements bool) (Plan, error) {
-	r, err := repository.New(db).PlanUsage(ctx, repository.PlanUsage{SpaceID: space.SpaceID(), UserID: space.ActorUserID(), IncludeMovements: includeMovements})
+func (space AuthorizedSpace) plan(ctx context.Context, db repository.DB) (Plan, error) {
+	r, err := repository.New(db).PlanUsage(ctx, repository.PlanUsage{SpaceID: space.SpaceID(), UserID: space.ActorUserID()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Plan{}, ErrSpaceNotFound
 	}
@@ -82,7 +81,6 @@ func (space AuthorizedSpace) plan(ctx context.Context, db repository.DB, include
 		add(Accounts, r.Accounts)
 		add(Goals, r.Goals)
 		add(Obligations, r.Obligations)
-		add(Movements, r.Movements)
 	} else if space.Kind() == KindHousehold {
 		add(Members, r.Members)
 	} else {
@@ -103,7 +101,7 @@ func (space AuthorizedSpace) CheckIncrease(ctx context.Context, tx pgx.Tx, resou
 	if err := repository.New(tx).LockPersonalPlan(ctx, space.SpaceID()); err != nil {
 		return err
 	}
-	p, err := space.plan(ctx, tx, false)
+	p, err := space.plan(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -119,7 +117,7 @@ func (space AuthorizedSpace) CheckIncrease(ctx context.Context, tx pgx.Tx, resou
 }
 
 // CheckMember requires the existing household lock. Invitations include other
-// pending reservations. Joining and account reactivation use active members.
+// pending reservations. Acceptance counts active members only.
 func (p PlanPolicy) CheckMember(ctx context.Context, tx pgx.Tx, id pgtype.UUID, used int64) error {
 	if used >= MaxActiveHouseholdMembers {
 		return ErrHouseholdFull
