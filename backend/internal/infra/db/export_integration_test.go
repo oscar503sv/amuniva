@@ -23,7 +23,7 @@ func TestExportInventory(t *testing.T) {
 	decisions := map[string]string{
 		"exclude restricted deletion audit with operator and case references": "account_deletion_events",
 		"exclude transaction-local authorization for immutable row removal":   "retention_scope",
-		"profile and consent":                  "users marketing_consent_events",
+		"profile and consent":                  "users marketing_consent_events legal_acceptances",
 		"membership and own weights":           "spaces households space_memberships space_membership_events household_split_rule_weights",
 		"personal ledger":                      "ledger_accounts ledger_account_balances journal_entries journal_postings",
 		"accounts and transactions":            "financial_accounts financial_transactions credit_card_details card_installment_plans loan_details loan_payment_details receivable_details receivable_collection_details transaction_categories",

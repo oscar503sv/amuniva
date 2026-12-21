@@ -55,7 +55,7 @@ func (f budgetFixture) register() budgetUser {
 	sessions := identity.New(f.runtime, 0)
 	email := "budget-" + strings.ToLower(rand.Text()) + "@example.test"
 	const password = "budget-long-test-passphrase"
-	if err := sessions.Register(f.t.Context(), email, password); err != nil {
+	if err := sessions.Register(f.t.Context(), email, password, identity.LegalVersion); err != nil {
 		f.t.Fatal(err)
 	}
 	session, err := sessions.Login(f.t.Context(), email, password)

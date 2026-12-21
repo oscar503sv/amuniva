@@ -48,7 +48,7 @@ func (e *auditTestEnv) register(t *testing.T) (email, userID, token string) {
 	}
 	email = "audit-" + hex.EncodeToString(random[:]) + "@example.test"
 	const password = "fixture-long-passphrase"
-	if err := e.service.Register(t.Context(), email, password); err != nil {
+	if err := e.service.Register(t.Context(), email, password, identity.LegalVersion); err != nil {
 		t.Fatal(err)
 	}
 	session, err := e.service.Login(t.Context(), email, password)

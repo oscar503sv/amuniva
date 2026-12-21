@@ -41,6 +41,27 @@ for port in 0 65536; do
 done
 compose run --rm migrate
 compose --profile dev up -d --wait --wait-timeout 90 proxy worker mailpit
+# Only the disposable CI database gets this prior-version account. No test
+# routes, special credentials or version overrides exist in the application.
+export AMUNIVA_E2E_LEGACY_PASSWORD
+AMUNIVA_E2E_LEGACY_PASSWORD=$(openssl rand -hex 24)
+node --input-type=module <<'JS'
+import { legalVersion } from "./apps/web/src/lib/legal.ts";
+const origin = process.env.API_ALLOWED_ORIGIN;
+if (!/^http:\/\/localhost:\d+$/.test(origin)) throw new Error("Local E2E only");
+const result = await fetch(origin + "/api/v1/auth/register", {
+  method: "POST", redirect: "error",
+  headers: { Origin: origin, "Content-Type": "application/json" },
+  body: JSON.stringify({email:"legacy-legal@example.test",password:process.env.AMUNIVA_E2E_LEGACY_PASSWORD,acceptedLegalVersion:legalVersion}),
+});
+if (result.status !== 202) throw new Error("Legacy fixture failed");
+JS
+compose exec -T postgres sh -ec '
+  PGPASSWORD="$(cat /run/secrets/postgres_admin_password)" exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+' <<'SQL'
+UPDATE amuniva.legal_acceptances SET text_version='2026-01-01'
+WHERE user_id=(SELECT id FROM amuniva.users WHERE email='legacy-legal@example.test');
+SQL
 pnpm test:e2e --output="$snapshot/test-results"
 
 # Reach the disposable HTTPS collector through the real proxy, without mocks.

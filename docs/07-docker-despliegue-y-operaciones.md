@@ -152,8 +152,8 @@ para monitoreo. La API se mantiene en redes internas y envía los eventos por
 | `WEB_BASE_URL` | Sin valor | Origen público de los enlaces, sin ruta, consulta ni fragmento. Usa HTTPS con Resend y en producción. El .env de desarrollo nuevo usa `http://localhost:5173`, igual que `API_ALLOWED_ORIGIN`. |
 | `APP_ENV` | `production` si no está definido en Compose | `development` habilita el driver `smtp` local; cualquier otro valor o su ausencia lo bloquea (fail-closed). `.env.example` lo deja comentado: descoméntalo solo para el sandbox. |
 | `EMAIL_DRIVER` | `log` | Simula entregas. Usa `resend` para el proveedor real o `smtp` solo en el sandbox local con `APP_ENV=development`. |
-| `EMAIL_SUPPORT` | vacío | Buzón atendido obligatorio con Resend. Solo en simulación o Mailpit se admite responder al mensaje si falta. |
-| `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL` | vacío | Enlaces HTTPS independientes. Omitir hasta publicar AMU-101. |
+| `EMAIL_SUPPORT` | vacío | Buzón atendido obligatorio con Resend. Configurar `hello@ozkkar.dev` para la beta. Solo en simulación o Mailpit se admite responder al mensaje si falta. |
+| `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL` | vacío | Enlaces HTTPS independientes. Si se omiten y `WEB_BASE_URL` usa HTTPS, el worker añade `/privacy` y `/terms` a ese origen (ADR-069). |
 | `EMAIL_POSTAL_ADDRESS` | vacío | Dirección postal real opcional en una línea. |
 | `EMAIL_FROM` | vacío | Obligatorio para Resend y `smtp`. Usa `Amuniva <no-reply@mail.amuniva.com>` con el dominio verificado. |
 | `SMTP_ADDR` | vacío | `host:puerto` del sandbox SMTP local. Solo se acepta `mailpit` (red interna de Compose), `localhost` o loopback (incluida `[::ffff:127.0.0.1]`) con puerto válido; sin AUTH ni TLS (ADR-031). |

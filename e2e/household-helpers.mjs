@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { legalVersion } from "../apps/web/src/lib/legal.ts";
 
 export const origin =
   process.env.AMUNIVA_E2E_ORIGIN ?? "http://localhost:18502";
@@ -25,7 +26,12 @@ export async function get(actor, path) {
 export async function member(actor, password = randomUUID()) {
   const email = randomUUID() + "@example.test";
   const credentials = { email, password };
-  await send(actor, "auth/register", credentials, 202);
+  await send(
+    actor,
+    "auth/register",
+    { ...credentials, acceptedLegalVersion: legalVersion },
+    202,
+  );
   const token = await mailToken(email, /verify-email#token=([A-Za-z0-9_-]+)/);
   await send(actor, "auth/email-verification/confirm", { token }, 204);
   await send(actor, "auth/login", credentials, 204);

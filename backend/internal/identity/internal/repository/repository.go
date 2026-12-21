@@ -29,7 +29,7 @@ func InTx(ctx context.Context, db DB, fn func(Tx) error) error {
 
 // Register performs the same provisioning for both paths. The duplicate path
 // rolls back the throwaway identity and never touches the existing account.
-func Register(ctx context.Context, db DB, email, throwawayEmail, hash string) error {
+func Register(ctx context.Context, db DB, email, throwawayEmail, hash, version string) error {
 	raw, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
@@ -42,7 +42,7 @@ func Register(ctx context.Context, db DB, email, throwawayEmail, hash string) er
 	if err != nil {
 		return err
 	}
-	if err := tx.provisionPersonalSpace(ctx, user.ID, hash, user.PreferredLocale); err != nil {
+	if err := tx.provisionPersonalSpace(ctx, user.ID, hash, user.PreferredLocale, version); err != nil {
 		return err
 	}
 	if err := tx.enqueueEmail(ctx, user.ID, verifyRequested); err != nil {
@@ -54,10 +54,13 @@ func Register(ctx context.Context, db DB, email, throwawayEmail, hash string) er
 	return raw.Commit(ctx)
 }
 
-func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash, locale string) error {
+func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash, locale, version string) error {
 	if err := tx.queries.CreateUserCredential(ctx, dbgen.CreateUserCredentialParams{
 		UserID: id, PasswordHash: hash,
 	}); err != nil {
+		return err
+	}
+	if err := tx.RecordAcceptance(ctx, id, version, "registration"); err != nil {
 		return err
 	}
 	space, err := tx.queries.CreatePersonalSpace(ctx, dbgen.CreatePersonalSpaceParams{

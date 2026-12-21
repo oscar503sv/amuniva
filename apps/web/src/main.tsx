@@ -12,7 +12,11 @@ function start() {
   const token = takeLinkToken(window.location, window.history);
   const path = window.location.pathname;
   const router = makeRouter(
-    browserLocale(navigator.language),
+    browserLocale(
+      ((path === "/terms" || path === "/privacy") &&
+        new URLSearchParams(window.location.search).get("lang")) ||
+        navigator.language,
+    ),
     undefined,
     token ? { path, token } : undefined,
   );

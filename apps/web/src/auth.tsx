@@ -1,4 +1,4 @@
-import { LoginCode } from "./login-code";
+import { LegalCheckbox } from "./layout/legal-links";
 import { verificationResendKey } from "./lib/queries/session";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,7 +10,7 @@ import {
   LoadingState,
   PasswordField,
 } from "@amuniva/ui";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { hasSession, postAuth } from "./lib/api";
 import { RequestError } from "./lib/request-error";
@@ -23,6 +23,10 @@ import { RetryWait, useRetryWait } from "./lib/retry-wait";
 import { isUnauthenticated } from "./lib/profile";
 import { publishRevocation } from "./lib/household-revocation";
 import { clearSessionCache } from "./lib/session-cache";
+
+const LoginCode = lazy(() =>
+  import("./login-code").then(({ LoginCode }) => ({ default: LoginCode })),
+);
 
 const forms = {
   login: {
@@ -123,6 +127,7 @@ export function AuthPage({
   const [failure, setFailure] = useState<Message>();
   const [visibilityReset, setVisibilityReset] = useState(0);
   const retryWait = useRetryWait();
+  const [legalInvalid, setLegalInvalid] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<FieldName, Message>>
   >({});
@@ -138,11 +143,13 @@ export function AuthPage({
   }
   if (mode === "login" && challengeEmail)
     return (
-      <LoginCode
-        email={challengeEmail}
-        onSuccess={signedIn}
-        onBack={() => setChallengeEmail(undefined)}
-      />
+      <Suspense fallback={<LoadingState layout="form" label={t.loading} />}>
+        <LoginCode
+          email={challengeEmail}
+          onSuccess={signedIn}
+          onBack={() => setChallengeEmail(undefined)}
+        />
+      </Suspense>
     );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -181,6 +188,14 @@ export function AuthPage({
         errors.confirmPassword = error;
         firstInvalid ??= confirmInput;
       }
+    }
+    if (mode === "register") {
+      const checkbox = element.elements.namedItem(
+        "acceptedLegalVersion",
+      ) as HTMLInputElement;
+      setLegalInvalid(!checkbox.checked);
+      if (!checkbox.checked) firstInvalid ??= checkbox;
+      else payload.acceptedLegalVersion = checkbox.value;
     }
     setFieldErrors(errors);
     setFailure(undefined);
@@ -315,6 +330,13 @@ export function AuthPage({
               resetKey={visibilityReset}
               showPasswordLabel={t.showPassword}
               hidePasswordLabel={t.hidePassword}
+            />
+          )}
+          {mode === "register" && (
+            <LegalCheckbox
+              disabled={busy}
+              invalid={legalInvalid}
+              onChange={() => setLegalInvalid(false)}
             />
           )}
           <Button type="submit" busy={busy} disabled={retryWait.blocked}>

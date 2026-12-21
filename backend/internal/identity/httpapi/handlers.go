@@ -25,7 +25,8 @@ const (
 )
 
 type Service interface {
-	Register(context.Context, string, string) error
+	Register(context.Context, string, string, string) error
+	AcceptLegal(context.Context, identity.Principal, string) error
 	LoginReplacingSession(context.Context, string, string, string, string) (identity.Session, error)
 	CompleteLogin(context.Context, string, string, string, string, string) (identity.Session, error)
 	SessionValidator
@@ -34,8 +35,9 @@ type Service interface {
 }
 
 type credentials struct {
-	Email    string
-	Password string
+	Email                string
+	Password             string
+	AcceptedLegalVersion string
 }
 
 type Options struct {
@@ -59,7 +61,7 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 				httpx.WriteRateLimit(w, retry)
 				return
 			}
-			input, ok := readCredentials(w, r)
+			input, ok := readCredentials(w, r, pattern == "POST /api/v1/auth/register")
 			if !ok {
 				return
 			}
@@ -76,7 +78,7 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 		})
 	}
 	bind("POST /api/v1/auth/register", &globalLimiter{limit: opts.RegisterGlobalLimit}, func(ctx context.Context, w http.ResponseWriter, _ *http.Request, input credentials) error {
-		if err := service.Register(ctx, input.Email, input.Password); err != nil {
+		if err := service.Register(ctx, input.Email, input.Password, input.AcceptedLegalVersion); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -141,13 +143,17 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 	registerSessionRoutes(mux, service, logger, opts.AllowedOrigin, rateLimits)
 }
 
-func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
+func readCredentials(w http.ResponseWriter, r *http.Request, registration bool) (credentials, bool) {
 	var input credentials
 	decoder := readJSONBody(w, r)
 	if decoder == nil {
 		return input, false
 	}
-	if !decodeCredentials(decoder, &input) {
+	fields := map[string]*string{"email": &input.Email, "password": &input.Password}
+	if registration {
+		fields["acceptedLegalVersion"] = &input.AcceptedLegalVersion
+	}
+	if !decodeStringFields(decoder, fields) || len(fields) != 0 {
 		writeValidation(w, []string{"body"})
 		return credentials{}, false
 	}
@@ -171,10 +177,6 @@ func readJSONBody(w http.ResponseWriter, r *http.Request) *json.Decoder {
 		return nil
 	}
 	return json.NewDecoder(bytes.NewReader(data))
-}
-
-func decodeCredentials(decoder *json.Decoder, input *credentials) bool {
-	return decodeStringFields(decoder, map[string]*string{"email": &input.Email, "password": &input.Password})
 }
 
 func decodeStringFields(decoder *json.Decoder, fields map[string]*string) bool {

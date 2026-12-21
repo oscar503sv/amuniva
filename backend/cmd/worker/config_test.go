@@ -208,6 +208,12 @@ func TestTokenEmailConfig(t *testing.T) {
 		if err != nil || cfg.webBaseURL != origin || cfg.allowLocalHTTP != strings.HasPrefix(origin, "http:") {
 			t.Fatal("rejected a valid web origin")
 		}
+		if !cfg.allowLocalHTTP && (cfg.footer.PrivacyURL != origin+"/privacy" || cfg.footer.TermsURL != origin+"/terms") {
+			t.Fatal("missing legal links")
+		}
+		if cfg.allowLocalHTTP && (cfg.footer.PrivacyURL != "" || cfg.footer.TermsURL != "") {
+			t.Fatal("insecure legal links")
+		}
 	}
 	for _, value := range []string{"", strings.Repeat("ab", 31), strings.Repeat("zz", 32), strings.Repeat("s", 4097), " \t" + strings.Repeat("ab", 32) + "\r\n"} {
 		path := filepath.Join(t.TempDir(), "test-key")

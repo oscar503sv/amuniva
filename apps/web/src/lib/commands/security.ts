@@ -70,3 +70,13 @@ export async function requestDeletion(
     "memory",
   );
 }
+
+export async function acceptLegal(
+  acceptedLegalVersion: ApiSchemas["LegalVersion"],
+) {
+  await unwrap(
+    await apiClient.POST("/api/v1/me/legal-acceptance", {
+      body: { acceptedLegalVersion },
+    }),
+  );
+}

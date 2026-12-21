@@ -49,6 +49,12 @@ export default defineConfig({
               minShareCount: 2,
             },
             {
+              // Profile and legal renewal share security controls outside the dashboard.
+              name: "account-security",
+              test: /[\\/]src[\\/](features[\\/]profile[\\/]|lib[\\/](queries|commands)[\\/]security\.)/,
+              minShareCount: 2,
+            },
+            {
               // Coalesce small helpers shared by lazy screens, leaving entry dependencies in common.
               name: "finance-shared",
               test: /[\\/]src[\\/](features|lib)[\\/]/,

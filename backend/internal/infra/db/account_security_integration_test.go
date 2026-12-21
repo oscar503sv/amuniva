@@ -23,7 +23,7 @@ type securityUser struct {
 func newSecurityUser(t *testing.T, s *identity.Service) securityUser {
 	t.Helper()
 	email := authEmail()
-	if err := s.Register(t.Context(), email, authFixture); err != nil {
+	if err := s.Register(t.Context(), email, authFixture, identity.LegalVersion); err != nil {
 		t.Fatal(err)
 	}
 	sess, err := s.LoginReplacingSession(t.Context(), email, authFixture, "", "Chrome/123 Safari/abc Edg/98 private marker")

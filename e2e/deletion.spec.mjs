@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
+import { legalVersion } from "../apps/web/src/lib/legal.ts";
 import { audit, mailToken, origin, send } from "./household-helpers.mjs";
 
 test.use({
@@ -14,7 +15,12 @@ test("account deletion signs out every device and prevents login", async ({
   const email = randomUUID() + "@example.test";
   const password = randomUUID();
   const credentials = { email, password };
-  await send(page, "auth/register", credentials, 202);
+  await send(
+    page,
+    "auth/register",
+    { ...credentials, acceptedLegalVersion: legalVersion },
+    202,
+  );
   await send(page, "auth/login", credentials, 204);
   const otherTab = await context.newPage();
   await otherTab.goto("/app/settings/profile");

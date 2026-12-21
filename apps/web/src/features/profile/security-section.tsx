@@ -27,10 +27,7 @@ type Panel = "delete" | "factor" | "password" | "email" | "sessions";
 export function SecuritySection({
   timeZone,
   email,
-}: {
-  timeZone: string;
-  email: string;
-}) {
+}: { timeZone: string; email: string } | { timeZone?: never; email?: never }) {
   const { locale, t } = useI18n();
   const [exportOpen, setExportOpen] = useState(false);
   const retry = useRetryWait(86400);
@@ -51,19 +48,21 @@ export function SecuritySection({
             ["factor", "lock"],
             ["sessions", "clock"],
           ] as const
-        ).map(([key, icon]) => (
-          <li key={key}>
-            <Button
-              variant="secondary"
-              icon={icon}
-              aria-expanded={panel === key}
-              aria-controls={id}
-              onClick={() => setPanel(panel === key ? undefined : key)}
-            >
-              {labels[key]}
-            </Button>
-          </li>
-        ))}
+        )
+          .filter(([key]) => email !== undefined || key === "password")
+          .map(([key, icon]) => (
+            <li key={key}>
+              <Button
+                variant="secondary"
+                icon={icon}
+                aria-expanded={panel === key}
+                aria-controls={id}
+                onClick={() => setPanel(panel === key ? undefined : key)}
+              >
+                {labels[key]}
+              </Button>
+            </li>
+          ))}
         <li>
           <Button
             className="export-trigger"
@@ -97,15 +96,18 @@ export function SecuritySection({
       <div id={id} hidden={!panel}>
         {panel === "delete" ? (
           <DeletionPanel
+            restricted={email === undefined}
             cancel={() => setPanel(undefined)}
             openExport={() => setExportOpen(true)}
           />
-        ) : panel === "factor" ? (
+        ) : panel === "factor" && email !== undefined ? (
           <FactorPanel email={email} />
-        ) : panel === "sessions" ? (
+        ) : panel === "sessions" && timeZone !== undefined ? (
           <Sessions timeZone={timeZone} />
         ) : (
-          panel && <SecurityForm key={panel} mode={panel} />
+          (panel === "email" || panel === "password") && (
+            <SecurityForm key={panel} mode={panel} />
+          )
         )}
       </div>
     </Card>

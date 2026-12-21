@@ -48,7 +48,7 @@ func TestSystemAccountsAreScopedToAuthorizedPersonalSpace(t *testing.T) {
 	queries := dbgen.New(runtime)
 	auth := identity.New(runtime, 250*time.Millisecond)
 	email := authEmail()
-	if err := auth.Register(t.Context(), email, authFixture); err != nil {
+	if err := auth.Register(t.Context(), email, authFixture, identity.LegalVersion); err != nil {
 		t.Fatal(err)
 	}
 	session, err := auth.Login(t.Context(), email, authFixture)

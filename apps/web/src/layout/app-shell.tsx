@@ -11,7 +11,8 @@ import {
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { AccountMenu } from "./account-menu";
 import { SiteFooter } from "./site-footer";
-import { RouteTitle, useCurrentProfile } from "../router";
+import { RouteTitle } from "./route-title";
+import { useCurrentProfile } from "../router";
 import {
   watchHouseholdAccess,
   publishRevocation,

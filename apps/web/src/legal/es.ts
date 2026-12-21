@@ -1,0 +1,133 @@
+export const es = {
+  date: "Versión y fecha de vigencia",
+  index: "En esta página",
+  top: "Volver al índice",
+  source: "Consultar el Decreto 659",
+  terms: [
+    [
+      "service",
+      "Qué ofrece Amuniva",
+      "Oscar Aragón, persona natural que opera bajo la marca Amuniva, ofrece esta aplicación para organizar tus finanzas y compartir gastos del hogar. La beta es gratuita y no hay planes de pago activos. Debes tener al menos 18 años para usarla.",
+      "Registras manualmente cuentas, movimientos y planes en dólares. Amuniva no es un banco, no se conecta a bancos y no custodia, cobra ni mueve dinero. Un pago que anotes aquí no ejecuta una transferencia ni extingue por sí solo una deuda.",
+    ],
+    [
+      "decisions",
+      "Tus datos y decisiones",
+      "Tú respondes por la exactitud y legitimidad de los datos que introduces. Revisa los importes y contrástalos con tus comprobantes. Los cálculos dependen de esos datos. La aplicación no ofrece asesoría financiera, contable ni fiscal.",
+    ],
+    [
+      "security",
+      "Cuenta y seguridad",
+      "Usa un correo al que tengas acceso y una contraseña única. Protege tus dispositivos y no compartas credenciales ni códigos. Puedes activar la verificación en dos pasos con una aplicación de autenticación. Guarda los códigos de recuperación por separado y avísanos si sospechas que alguien entró en tu cuenta.",
+    ],
+    [
+      "use",
+      "Uso permitido",
+      "Usa el servicio para fines personales y lícitos. No suplantes a nadie, eludas controles, interfieras con el servicio ni accedas a información ajena sin permiso. Introduce solo datos que puedas utilizar y compartir. Nunca escribas claves bancarias ni números completos de tarjetas.",
+    ],
+    [
+      "households",
+      "Acuerdos del hogar",
+      "Antes de invitar, repartir o confirmar un gasto, acuerden quién participa, cuánto corresponde a cada persona y cómo comprobarán los pagos. Cada integrante responde por sus anotaciones y compromisos. Resuelvan entre ustedes las discrepancias y efectúen los pagos fuera de Amuniva. El historial compartido puede permanecer después de salir del hogar.",
+    ],
+    [
+      "availability",
+      "Disponibilidad y responsabilidad",
+      "Durante la beta puede haber mantenimiento, errores e interrupciones. No garantizamos disponibilidad continua. Conserva tus comprobantes y descarga copias periódicas.",
+      "Nuestra responsabilidad se rige por la ley salvadoreña. No asumimos las obligaciones de pago entre integrantes ni decidimos cómo inviertes o gastas. Esta delimitación se aplica solo en la medida permitida por la ley y no reduce tus derechos como consumidor ni excluye responsabilidad legal por daños del servicio.",
+    ],
+    [
+      "ownership",
+      "Propiedad intelectual",
+      "Conservas tus derechos sobre el contenido que introduces y nos autorizas a procesarlo en lo necesario para prestar el servicio. El software, el diseño y la marca pertenecen a sus respectivos titulares. Puedes usar la aplicación para tus fines personales. Respeta los derechos y licencias aplicables.",
+    ],
+    [
+      "closure",
+      "Cómo terminar el uso",
+      "Puedes dejar de usar Amuniva en cualquier momento. Descarga tus datos antes de solicitar la eliminación en Perfil. Si hay saldos, tareas, disputas o responsabilidades de administración pendientes, debes resolverlos primero. Si no puedes hacerlo, escríbenos.",
+      "El cierre termina tus sesiones y tu participación activa en el hogar. Puedes solicitar la restauración por correo antes de que transcurran 30 días. Después comienza la purga descrita en la Política de privacidad. Podemos restringir el acceso por abuso o riesgo para la seguridad conforme a la ley. Puedes pedir una revisión por correo.",
+    ],
+    [
+      "changes",
+      "Cambios y ley aplicable",
+      "Publicaremos cada nueva versión con su fecha y te avisaremos en la aplicación antes de pedirte que la aceptes. Si no la aceptas, podrás consultar los textos, descargar tus datos, cambiar la contraseña, salir o solicitar el cierre. Rige la ley de El Salvador, sin perjuicio de las protecciones obligatorias del consumidor.",
+    ],
+    [
+      "contact",
+      "Contacto",
+      "Para consultas, reclamos o solicitudes de revisión, escribe a Oscar Aragón.",
+    ],
+  ],
+  privacy: [
+    [
+      "controller",
+      "Quién trata tus datos",
+      "Oscar Aragón, persona natural que opera bajo la marca Amuniva, es el responsable del tratamiento. Usa el correo de contacto para consultas y para ejercer tus derechos. El servicio es para personas de 18 años en adelante. Si crees que un menor ha abierto una cuenta, avísanos.",
+      "Amuniva organiza los datos que introduces. No es un banco, no se conecta a bancos ni custodia o mueve fondos.",
+    ],
+    [
+      "data",
+      "Qué información recibimos",
+      "Recibimos tu correo, contraseña, nombre visible y avatar opcionales, idioma, zona horaria, inicio de semana y preferencias. Guardamos una huella protegida de la contraseña. Si activas la verificación en dos pasos, guardamos el secreto cifrado y huellas de los códigos de recuperación.",
+      "Tú ingresas cuentas, saldos, ingresos, gastos, deudas, presupuestos, metas, obligaciones, fechas, categorías y notas. Otros integrantes pueden introducir tu correo para invitarte y datos de gastos que compartes.",
+      "Usamos identificadores, fechas de acceso, familia de navegador, eventos de seguridad y auditoría, y la IP en memoria para limitar abusos. Registramos versión, fecha y origen de tu aceptación sin añadir la IP ni el agente de usuario completo a esa evidencia.",
+    ],
+    [
+      "purposes",
+      "Finalidades y bases",
+      "Para prestar el servicio que solicitas y cumplir nuestro acuerdo necesitamos autenticarte, proteger tu cuenta, calcular saldos y planes, gestionar invitaciones, mantener el historial y entregar mensajes de cuenta. Sin los datos necesarios no podemos realizar esas operaciones.",
+      "Atendemos solicitudes de derechos y conservamos constancia de su trámite para cumplir obligaciones legales. Usamos tu consentimiento separado para correos comerciales. Puedes retirarlo sin perder el servicio. Aceptar estos textos no autoriza publicidad.",
+    ],
+    [
+      "households",
+      "Qué ve el hogar",
+      "Los integrantes activos ven identidad visible, rol, fecha de ingreso y los datos compartidos según sus permisos, como conceptos, importes, reparto, pagos, saldos entre integrantes y presupuesto del hogar. Quien administra ve los correos usados en invitaciones.",
+      "Pertenecer al hogar nunca da acceso a cuentas, saldos, movimientos, ingresos, presupuestos personales ni a la cuenta que financia un gasto. Evita incluir detalles privados en textos compartidos. Al salir pierdes el acceso al hogar, pero pueden seguir pendientes liquidaciones propias.",
+    ],
+    [
+      "mail",
+      "Correo y preferencias",
+      "La verificación, bienvenida, recuperación e invitaciones son transaccionales. Los avisos de seguridad cubren, entre otros, cambios de credenciales, exportación y cierre. Ambas categorías son necesarias.",
+      "Las notificaciones de cambios de integrantes empiezan activas. Las novedades y ofertas empiezan desactivadas y requieren tu permiso en Perfil. Aún no enviamos campañas. Puedes desactivar cada categoría opcional en Perfil, usar el enlace de baja del mensaje o la baja con un clic en clientes compatibles. No podemos retirar mensajes ya enviados al proveedor.",
+    ],
+    [
+      "cookies",
+      "Cookies y almacenamiento",
+      "Solo usamos cookies propias esenciales para la sesión y el desafío de acceso en dos pasos. La sesión dura como máximo 14 días y caduca tras unas 24 horas de inactividad. El desafío dura cinco minutos. No usamos cookies de terceros, publicidad ni analítica de navegación. No hay cookies opcionales que elegir en un banner.",
+      "El navegador también puede recordar preferencias de navegación y privacidad, una invitación pendiente y referencias de reintentos, y comunicar el cierre de sesión entre pestañas.",
+    ],
+    [
+      "providers",
+      "Alojamiento y transferencias",
+      "El proveedor de alojamiento es Hetzner Online GmbH, Alemania (UE). Los datos de la aplicación se alojan allí. Para entregar correos, Resend recibe la dirección y el contenido del mensaje, lo que implica una transferencia internacional a Estados Unidos.",
+      "Cuando activamos el monitoreo, Owlee funciona en el mismo servidor. Los informes se limitan a información técnica como hora, tipo de error, versión y plantilla de ruta. Se excluyen datos personales, IP del visitante, cookies, contenido financiero y mensajes originales. Sentry Cloud solo se usaría como alternativa si se activa y se actualiza esta información.",
+    ],
+    [
+      "retention",
+      "Cuánto tiempo conservamos los datos",
+      "Mantenemos el espacio personal, las credenciales y las evidencias de aceptación y permisos comerciales durante la cuenta y la gracia. Depuramos sesiones siete días después de vencer o revocarse, eventos de autenticación a los 90 días y bloqueos vencidos tras 30 días sin cambios. La auditoría y los eventos de cierre duran 365 días. La purga adelanta el borrado de registros vinculados y deja un evento sin titular.",
+      "Los envíos pendientes se mantienen hasta resolverse y se depuran 30 días después del procesamiento o del último intento agotado. Las huellas de reautenticación caducan en una hora. Para Owlee prevemos 14 días de eventos y hasta siete días adicionales de copias.",
+      "El plan de respaldos cifrados conserva 14 copias diarias, ocho semanales y copias de actualización hasta cerrar la posibilidad de reversión. Los datos desaparecen de esas copias al expirar y depurarse. Los proveedores tienen sus propios ciclos y los procesos técnicos pueden retrasarse.",
+    ],
+    [
+      "delete",
+      "Exportación y eliminación",
+      "Antes de cerrar la cuenta puedes descargar en Perfil un ZIP con CSV y JSON de tu perfil, preferencias, aceptaciones, espacio personal y participación propia en hogares. Las contrapartes usan alias. Se excluyen secretos y registros operativos. La descarga y el cierre requieren tu contraseña y, si corresponde, el segundo factor o un código de recuperación.",
+      "Resuelve saldos, disputas, tareas y responsabilidades de administración antes del cierre o escríbenos si necesitas ayuda. El cierre revoca las sesiones y desactiva el acceso y los correos opcionales. Pide la restauración por correo antes de cumplir 30 días (720 horas). No se recuperan las sesiones ni membresías.",
+      "Después se elimina el espacio personal y se retiran credenciales e identificadores directos. Los hechos compartidos se conservan mientras exista el historial, incluso archivado, para explicar saldos de otras personas. El identificador interno, los textos y el contexto pueden permitir que alguien te reconozca aunque aparezcas como «Cuenta eliminada».",
+    ],
+    [
+      "rights",
+      "Cómo ejercer tus derechos",
+      "Puedes solicitar acceso, rectificación, cancelación, oposición, portabilidad, olvido o limitación del tratamiento y revocar tu consentimiento. Escribe tú o mediante representante. Indica el derecho, los datos afectados, el medio para recibir respuesta y, para acceso, el formato deseado. Verificaremos identidad y representación. No envíes contraseñas ni códigos.",
+      "Según el Decreto 144 reformado por el Decreto 659, respondemos en 20 días hábiles desde la recepción, prorrogables hasta otros 20 por causa justificada. Si falta información, la pediremos una vez. Tendrás diez días hábiles desde el día siguiente a la notificación para completarla. Si no se subsana, se archiva y puedes volver a solicitar.",
+      "Si no nos corresponde atenderla o el derecho no aplica, te avisaremos y devolveremos la solicitud en cinco días hábiles desde la recepción. Si se deniega, comunicaremos los motivos en tres días hábiles desde la decisión. Avisaremos a los receptores de rectificación, actualización o eliminación en cinco días hábiles desde que se determine su procedencia.",
+      "Tramitaremos la revocación en cinco días hábiles desde su recepción e informaremos al encargado en cinco días hábiles desde la resolución.",
+    ],
+    [
+      "changes",
+      "Cambios en esta política",
+      "Publicaremos la versión y la fecha de vigencia. Te avisaremos en la aplicación y solicitaremos una nueva aceptación antes de continuar. Podrás exportar tus datos o pedir el cierre aunque no aceptes.",
+    ],
+  ],
+} as const;

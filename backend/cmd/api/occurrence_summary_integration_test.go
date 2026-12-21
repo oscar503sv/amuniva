@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 )
 
@@ -103,6 +104,8 @@ func TestOccurrenceSummaryCurrencyAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	base.exec(`INSERT INTO amuniva.user_credentials(user_id,password_hash) VALUES ($1,'$argon2id$fixture')`, mxn.user.user)
+	base.exec(`INSERT INTO amuniva.legal_acceptances(user_id,text_version,source) VALUES ($1,$2,'registration')`, mxn.user.user, identity.LegalVersion)
 	base.exec(`INSERT INTO amuniva.space_memberships(space_id,space_kind,user_id,role) VALUES ($1,'PERSONAL',$2,'OWNER')`, mxn.user.space, mxn.user.user)
 	var token [32]byte
 	rand.Read(token[:])

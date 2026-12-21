@@ -25,7 +25,9 @@ RETURNING id, user_id, kind, created_at, last_seen_at, idle_expires_at, absolute
 
 -- name: GetActiveSessionByTokenHash :one
 SELECT s.id, s.user_id, s.absolute_expires_at,
-       (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due
+       (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due,
+       EXISTS (SELECT 1 FROM amuniva.legal_acceptances a
+               WHERE a.user_id = s.user_id AND a.text_version = $3) AS legal_accepted
 FROM amuniva.user_sessions s
 JOIN amuniva.users u ON u.id = s.user_id
 WHERE s.token_hash = $1 AND s.kind = $2 AND u.status = 'ACTIVE'
@@ -245,3 +247,8 @@ WITH changed AS (
 )
 INSERT INTO amuniva.marketing_consent_events (user_id, granted, source, text_version)
 SELECT changed.id, false, 'unsubscribe', 'profile-v1' FROM changed WHERE sqlc.arg(category)::text = 'marketing';
+
+-- name: RecordLegalAcceptance :exec
+INSERT INTO amuniva.legal_acceptances (user_id, text_version, source)
+VALUES ($1, $2, $3)
+ON CONFLICT (user_id, text_version) DO NOTHING;

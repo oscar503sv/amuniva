@@ -239,6 +239,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 			limit: 60, exhaustMethod: "PATCH", exhaustPath: "/api/v1/me/profile", body: "{}",
 			routes: []route{
 				{"POST", "/api/v1/auth/logout-all"},
+				{"POST", "/api/v1/me/legal-acceptance"},
 				{"PATCH", "/api/v1/me/profile"},
 				{"POST", "/api/v1/me/sessions/revoke-others"},
 				{"DELETE", "/api/v1/me/sessions/{sessionId}"},

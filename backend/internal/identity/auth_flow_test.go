@@ -74,6 +74,8 @@ func (db *observedDB) Rollback(context.Context) error {
 func (db *observedDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	db.t.Helper()
 	switch {
+	case strings.Contains(sql, "INSERT INTO amuniva.legal_acceptances"):
+		db.statements = append(db.statements, "legal")
 	case strings.Contains(sql, "INSERT INTO amuniva.user_credentials"):
 		db.statements = append(db.statements, "credential")
 	case strings.Contains(sql, "INSERT INTO amuniva.ledger_accounts"):
@@ -198,10 +200,10 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 				waited += delay
 				return ctx.Err()
 			}
-			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password"); err != nil {
+			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password", LegalVersion); err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"begin", "user", "credential", "space", "owner", "ledger", "categories", "REGISTRATION_SUCCEEDED", "outbox"}
+			want := []string{"begin", "user", "credential", "legal", "space", "owner", "ledger", "categories", "REGISTRATION_SUCCEEDED", "outbox"}
 			if !slices.Equal(db.statements, want) || db.finalized != tc.finalize {
 				t.Fatalf("provisioning: %v, finalized: %s", db.statements, db.finalized)
 			}

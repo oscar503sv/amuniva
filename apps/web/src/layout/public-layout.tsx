@@ -1,3 +1,4 @@
+import { LegalLinks } from "./legal-links";
 import { SkipLink } from "@amuniva/ui";
 import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -31,7 +32,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         </div>
       </main>
       <SiteFooter>
-        {/* AMU-101: Privacy and Terms links go here once their routes exist. */}
+        <LegalLinks />
       </SiteFooter>
     </div>
   );

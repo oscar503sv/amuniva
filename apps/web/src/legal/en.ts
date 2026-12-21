@@ -1,0 +1,133 @@
+export const en = {
+  date: "Version and effective date",
+  index: "On this page",
+  top: "Back to contents",
+  source: "Read Decree 659 in Spanish",
+  terms: [
+    [
+      "service",
+      "What Amuniva offers",
+      "Oscar Aragón, an individual operating under the Amuniva brand, provides this app to organize your finances and share household expenses. The beta is free and there are no active paid plans. You must be at least 18 to use it.",
+      "You enter accounts, transactions and plans manually in US dollars. Amuniva is not a bank. It does not connect to banks, hold funds, collect payments or move money. Recording a payment here does not transfer funds or settle a debt by itself.",
+    ],
+    [
+      "decisions",
+      "Your data and decisions",
+      "You are responsible for entering accurate data that you have the right to use. Check amounts against your records. Calculations depend on your entries. The app does not provide financial, accounting or tax advice.",
+    ],
+    [
+      "security",
+      "Account security",
+      "Use an email address you control and a unique password. Protect your devices and keep credentials and codes private. You can enable two-step verification with an authenticator app. Keep recovery codes separately and contact us if you suspect unauthorized access.",
+    ],
+    [
+      "use",
+      "Acceptable use",
+      "Use the service for lawful personal purposes. Do not impersonate anyone, bypass controls, interfere with the service or access someone else’s information without permission. Only enter data you may use and share. Never enter bank passwords or full card numbers.",
+    ],
+    [
+      "households",
+      "Household agreements",
+      "Before inviting people, splitting costs or confirming an expense, agree on participants, shares and how to verify payments. Each member is responsible for their entries and commitments. Resolve disagreements together and make payments outside Amuniva. Shared history may remain after you leave.",
+    ],
+    [
+      "availability",
+      "Availability and liability",
+      "Maintenance, errors and interruptions are possible during the beta. Continuous availability is not guaranteed. Keep your receipts and download copies regularly.",
+      "Salvadoran law governs our liability. We do not assume members’ payment obligations or decide how you invest or spend. This distinction applies only to the extent allowed by law. It does not reduce your consumer rights or exclude legal liability for harm caused by the service.",
+    ],
+    [
+      "ownership",
+      "Intellectual property",
+      "You retain your rights to the content you enter and authorize us to process it as needed to provide the service. The software, design and brand belong to their respective owners. You may use the app for personal purposes. Respect applicable rights and licenses.",
+    ],
+    [
+      "closure",
+      "Ending your use",
+      "You may stop using Amuniva at any time. Download your data before requesting deletion in Profile. Settle outstanding balances, tasks, disputes or administrator duties first. Contact us if you cannot do so.",
+      "Closure ends your sessions and active household membership. You may request restoration by email before 30 days have elapsed. The purge described in the Privacy Policy follows. We may restrict access for abuse or security risks as allowed by law. You can request a review by email.",
+    ],
+    [
+      "changes",
+      "Changes and governing law",
+      "We will publish each new version with its date and notify you in the app before asking you to accept it. If you decline, you can still read the documents, download your data, change your password, sign out or request closure. The laws of El Salvador apply, subject to mandatory consumer protections.",
+    ],
+    [
+      "contact",
+      "Contact",
+      "For questions, complaints or review requests, email Oscar Aragón.",
+    ],
+  ],
+  privacy: [
+    [
+      "controller",
+      "Who processes your data",
+      "Oscar Aragón, an individual operating under the Amuniva brand, is the data controller. Use the contact email for questions and to exercise your rights. The service is for adults aged 18 and over. Contact us if you believe a minor has registered.",
+      "Amuniva organizes information you enter. It is not a bank and does not connect to banks, hold funds or move money.",
+    ],
+    [
+      "data",
+      "Information we receive",
+      "We receive your email, password, optional display name and avatar, language, time zone, start of week and preferences. We store a protected password hash. If you enable two-step verification, we store an encrypted secret and hashes of recovery codes.",
+      "You enter accounts, balances, income, expenses, debts, budgets, goals, obligations, dates, categories and notes. Other members may enter your email to invite you and details of expenses you share.",
+      "We use identifiers, access times, browser family, security and audit events, and IP addresses in memory to limit abuse. We record the version, date and source of your acceptance without adding your IP or full user agent to that record.",
+    ],
+    [
+      "purposes",
+      "Purposes and grounds",
+      "To provide the service you request and fulfill our agreement, we need to authenticate you, secure your account, calculate balances and plans, manage invitations, maintain history and send account messages. We cannot perform those operations without the necessary data.",
+      "We process rights requests and document our response to meet legal obligations. We rely on separate consent for marketing emails. You can withdraw it without losing access. Accepting these documents does not authorize advertising.",
+    ],
+    [
+      "households",
+      "What your household sees",
+      "Active members see display identity, role, joining date and shared details according to permissions, including descriptions, amounts, shares, payments, balances between members and the household budget. Administrators see invitation email addresses.",
+      "Household membership never grants access to personal accounts, balances, transactions, income, budgets or the account funding an expense. Avoid private details in shared text. Leaving ends household access, though your own settlements may remain outstanding.",
+    ],
+    [
+      "mail",
+      "Email and preferences",
+      "Verification, welcome, recovery and invitation messages are transactional. Security notices include credential changes, exports and closure. Both categories are necessary.",
+      "Membership notifications start enabled. News and offers start disabled and require permission in Profile. There are no campaigns yet. Disable either optional category in Profile, follow the unsubscribe link or use one-click unsubscribe in supported email clients. Messages already submitted to the provider cannot be recalled.",
+    ],
+    [
+      "cookies",
+      "Cookies and storage",
+      "We use only essential first-party cookies for your session and two-step sign-in challenge. Sessions last up to 14 days and expire after about 24 hours of inactivity. Challenges last five minutes. We use no third-party cookies, advertising or browsing analytics. There are no optional cookies to manage through a banner.",
+      "Your browser may also remember navigation and privacy preferences, a pending invitation and retry references, and communicate sign-out between tabs.",
+    ],
+    [
+      "providers",
+      "Hosting and transfers",
+      "Application data is hosted in Germany by Hetzner Online GmbH, Germany (EU). To deliver emails, Resend receives the recipient address and message contents, which involves an international transfer to the United States.",
+      "When monitoring is enabled, Owlee runs on the same server. Reports contain technical details such as time, error type, release and route template. Personal data, visitor IP, cookies, financial content and original messages are excluded. Sentry Cloud would only be an alternative if activated and this notice updated.",
+    ],
+    [
+      "retention",
+      "How long we keep information",
+      "We keep your personal space, credentials and records of acceptance and marketing choices through account life and the grace period. We clear sessions seven days after expiry or revocation, authentication events after 90 days and expired throttles after 30 days without updates. Audit and closure events last 365 days. Purging removes linked records earlier and leaves an event without an account holder.",
+      "Pending deliveries remain until resolved and are cleared 30 days after processing or exhausting attempts. Reauthentication fingerprints expire in one hour. We plan to keep Owlee events for 14 days and backups for up to seven additional days.",
+      "Our encrypted backup plan retains 14 daily copies, eight weekly copies and upgrade backups until rollback is no longer needed. Data leaves those copies when they expire and are pruned. Providers have their own schedules and technical processes may be delayed.",
+    ],
+    [
+      "delete",
+      "Export and deletion",
+      "Before closure you can download a ZIP in Profile with CSV and JSON files covering your profile, preferences, acceptances, personal space and your participation in households. Counterparties have aliases. Secrets and operational logs are excluded. Both export and closure require your password and, if enabled, a second factor or recovery code.",
+      "Resolve balances, disputes, tasks and administrator responsibilities before closure or contact us for help. Closure revokes sessions and disables access and optional email. Request restoration by email before 30 days (720 hours) elapse. Sessions and memberships are not restored.",
+      "We then delete your personal space and remove credentials and direct identifiers. Shared facts remain for the life of the history, including archived history, to explain other members’ balances. The internal identifier, text and context may let someone recognize you even when shown as “Deleted account”.",
+    ],
+    [
+      "rights",
+      "How to exercise your rights",
+      "You can request access, correction, cancellation, objection, portability, erasure or restriction of processing and withdraw consent. Email us directly or through a representative. Specify the right, affected data, reply channel and, for access, preferred format. We verify identity and representation. Never send passwords or codes.",
+      "Under Decree 144 as amended by Decree 659, we respond within 20 business days of receipt, extendable by up to 20 more for justified reasons. If information is missing, we will ask once. You have ten business days starting the day after notice to complete it. Otherwise we close the request and you can reapply.",
+      "If we are not the appropriate party or the right does not apply, we notify you and return the request within five business days of receipt. We explain any denial within three business days of deciding. We notify recipients of corrections, updates or deletions within five business days of determining they are warranted.",
+      "We act on consent withdrawal within five business days of receipt and notify the processor within five business days of the decision.",
+    ],
+    [
+      "changes",
+      "Changes to this policy",
+      "We publish the version and effective date. We will notify you in the app and request fresh acceptance before you continue. You can export your data or request closure even if you decline.",
+    ],
+  ],
+} as const;

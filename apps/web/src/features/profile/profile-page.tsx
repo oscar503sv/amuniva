@@ -1,3 +1,4 @@
+import { LegalLinks } from "../../layout/legal-links";
 import { SecuritySection } from "./security-section";
 import { financeKey } from "../../lib/queries/finance";
 import { useWriteMutation } from "../../lib/use-write-mutation";
@@ -516,6 +517,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
         </div>
       </form>
       <SecuritySection email={profile.email} timeZone={profile.timeZone} />
+      <LegalLinks />
     </div>
   );
 }
