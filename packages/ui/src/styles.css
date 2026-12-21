@@ -165,10 +165,19 @@
   }
 }
 @media (forced-colors: active) {
+  .ui-button--primary,
+  .ui-button--danger {
+    color: ButtonText;
+    background: ButtonFace;
+    border-color: ButtonText;
+  }
   .ui-segmented__input:checked + .ui-segmented__thumb {
     border: 2px solid Highlight;
+    background: Canvas;
+    box-shadow: none;
   }
   .ui-segmented__input:checked ~ .ui-segmented__text {
+    color: CanvasText;
     text-decoration: underline;
   }
 }

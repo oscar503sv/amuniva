@@ -1875,6 +1875,7 @@ it("shows the installment badge for a purchase in activity", async () => {
           {
             ...movement,
             type: "EXPENSE",
+            description: "Bicycle $100",
             accountId: account.id,
             installmentPlan: {
               installments: 12,
@@ -1891,6 +1892,9 @@ it("shows the installment badge for a purchase in activity", async () => {
   });
   await show("/app/activity");
   expect(await screen.findByText("Installments 3/12")).toBeVisible();
+  expect(screen.getByText("Bicycle $100")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(document.body.innerHTML).not.toMatch(/Bicycle|3\/12/);
 });
 
 it("creates a payment obligation from an active card prefilled with the card and due day", async () => {

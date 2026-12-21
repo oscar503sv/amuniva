@@ -196,10 +196,7 @@ export function AppShell() {
               data-active={pathname === "/app/settings/profile" || undefined}
               ref={attachAccountMenu}
             >
-              <summary aria-labelledby={`${menuId}-label ${menuId}-identity`}>
-                <span className="visually-hidden" id={`${menuId}-label`}>
-                  {t.accountMenu}
-                </span>
+              <summary aria-labelledby={menuId}>
                 <Avatar
                   size="sm"
                   displayName={profile.displayName}
@@ -207,12 +204,9 @@ export function AppShell() {
                   icon={profile.avatarIcon}
                   color={profile.avatarColor}
                 />
-                <span
-                  className="account-menu-identity"
-                  id={`${menuId}-identity`}
-                >
-                  {userName && <strong>{userName}</strong>}
-                  <span aria-hidden="true">{t.accountMenu}</span>
+                <span className="account-menu-identity" id={menuId}>
+                  <span>{t.accountMenu}</span>{" "}
+                  {userName && <strong>{userName}</strong>}{" "}
                   <span className="visually-hidden">{profile.email}</span>
                 </span>
                 <Icon name="chevronDown" />

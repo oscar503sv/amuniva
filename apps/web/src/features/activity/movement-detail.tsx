@@ -189,7 +189,7 @@ export default function MovementDetail({
                 </Link>
               </p>
             )}
-          {movement.description && <p>{movement.description}</p>}
+          {!hidden && movement.description && <p>{movement.description}</p>}
           {!hidden && movement.installmentPlan && (
             <section
               className="loan-breakdown"

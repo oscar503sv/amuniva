@@ -203,6 +203,11 @@
 @media (forced-colors: active) {
   .movement-value {
     border: 1px solid CanvasText;
+    color: CanvasText;
+    background: Canvas;
+  }
+  .movement-type :checked ~ .ui-segmented__text .ui-icon {
+    color: currentColor;
   }
   .movement-value .ui-field :focus-visible {
     outline-color: Highlight;

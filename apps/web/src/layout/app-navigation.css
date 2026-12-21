@@ -176,6 +176,13 @@ html:has(.app-frame) {
   text-align: start;
 }
 
+.sidebar-group:has([aria-current="page"])
+  > .sidebar-group-toggle[aria-expanded="false"],
+.account-menu[data-active] .account-menu-identity > span:first-child {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
 .sidebar-group-toggle .ui-icon {
   inline-size: 1rem;
 }
@@ -256,15 +263,24 @@ html:has(.app-frame) {
 
 .account-menu-identity > strong {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: var(--font-caption);
 }
 
-.account-menu-identity strong + span {
+.account-menu-identity:has(strong) > span:first-child {
   color: var(--color-muted);
   font-size: 0.75rem;
+}
+
+/* A very short viewport still needs space for the open menu and navigation. */
+@media (height < 32rem) {
+  .account-menu-identity > strong {
+    position: absolute;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+  }
 }
 
 .account-menu[data-active] > summary,
@@ -288,6 +304,10 @@ html:has(.app-frame) {
 
 .account-menu-contact span {
   color: var(--color-muted);
+}
+
+.account-menu-items .ui-segmented__option {
+  min-block-size: 2.75rem;
 }
 
 .account-menu-items {
@@ -453,7 +473,12 @@ html:has(.sidebar-drawer[open]) {
 }
 
 @media (forced-colors: active) {
+  .sidebar-item[aria-current="page"] .ui-icon {
+    color: currentColor;
+  }
   .sidebar-item[aria-current="page"] {
+    color: LinkText;
+    background: Canvas;
     border: 2px solid Highlight;
     text-decoration: underline;
   }
