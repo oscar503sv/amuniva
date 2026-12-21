@@ -147,6 +147,7 @@ function OverviewContent({
       </Card>
       <Card>
         <UpcomingPaymentsOverview
+          accounts={accounts ?? []}
           spaceId={spaceId}
           timeZone={timeZone}
           currency={currency}

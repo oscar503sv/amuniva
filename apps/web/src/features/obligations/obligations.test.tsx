@@ -1028,6 +1028,39 @@ it("shows a compact upcoming payments card on the overview", async () => {
   ).toBe(true);
 });
 
+it("shows the destination card in upcoming payments using only accounts included in the overview", async () => {
+  const { calls } = show({
+    path: "/app",
+    obligations: [
+      obligation(coCard, "Card bill", "59.95", { cardAccountId: card }),
+    ],
+    occurrences: [occurrence(occCardDue, coCard, today, "59.95")],
+  });
+  const row = (await screen.findByText("Card bill")).closest("li");
+  await waitFor(() =>
+    expect(row?.querySelector("[data-card-color=plum]")).toBeVisible(),
+  );
+  expect(calls.filter((call) => call.path === base + "/accounts")).toHaveLength(
+    1,
+  );
+});
+
+it.each(["Pay", "Adjust amount"])(
+  "keeps the original expense out of the %s dialog in private mode",
+  async (action) => {
+    show();
+    const button = await screen.findByRole("button", {
+      name: action + " · Internet",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+    fireEvent.click(button);
+    const input = await screen.findByLabelText("Amount (USD)");
+    expect(input).toHaveAttribute("type", "password");
+    expect(input).toHaveValue("");
+    expect(screen.getByRole("dialog").innerHTML).not.toContain("45.50");
+  },
+);
+
 it("adjusts an expected amount and unlinks a paid occurrence", async () => {
   const { calls } = show();
   fireEvent.click(

@@ -391,6 +391,18 @@
   padding-block: var(--space-sm);
 }
 
+.payments-overview__item .finance-money {
+  flex: none;
+  max-inline-size: 44%;
+  text-align: end;
+}
+.payments-overview__item .account-mark,
+.payments-overview__item .payment-identity__calendar {
+  inline-size: 2rem;
+}
+.payments-overview__item .account-mark[data-card-color] {
+  inline-size: 2.75rem;
+}
 .payments-overview__item small {
   display: block;
   color: var(--color-muted);

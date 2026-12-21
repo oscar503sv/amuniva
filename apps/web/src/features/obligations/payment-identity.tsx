@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { Icon } from "@amuniva/ui";
 import { AccountMark } from "../accounts";
@@ -18,9 +19,11 @@ export function paymentDestination(
 export function PaymentIdentity({
   account,
   name,
+  children,
 }: {
   account?: Account;
   name?: string;
+  children?: ReactNode;
 }) {
   if (!name && !account) return null;
   return (
@@ -37,6 +40,7 @@ export function PaymentIdentity({
         {name && account && name !== account.name && (
           <small>{account.name}</small>
         )}
+        {children}
       </div>
     </div>
   );

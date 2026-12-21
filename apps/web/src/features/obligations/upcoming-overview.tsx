@@ -1,3 +1,4 @@
+import type { ApiSchemas } from "@amuniva/api-client";
 import { EmptyState, Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -9,15 +10,17 @@ import { moneyStringToMinor } from "../../lib/money";
 import { todayInTimeZone } from "../../lib/effective-date";
 import { addDays, formatCivilDate } from "../../lib/obligation-dates";
 import { STATUS_MESSAGES } from "./status";
-import "./obligations.css";
+import { paymentDestination, PaymentIdentity } from "./payment-identity";
 
 export function UpcomingPaymentsOverview({
   spaceId,
+  accounts,
   timeZone,
   currency,
   remindersEnabled,
 }: {
   spaceId: string;
+  accounts: ApiSchemas["Account"][];
   timeZone: string;
   currency: string;
   remindersEnabled: boolean;
@@ -35,9 +38,9 @@ export function UpcomingPaymentsOverview({
   const items = (
     occurrences.data?.pages.flatMap((page) => page.occurrences) ?? []
   ).slice(0, 3);
-  const names = new Map(
+  const obligationMap = new Map(
     (obligations.data?.pages.flatMap((page) => page.obligations) ?? []).map(
-      (obligation) => [obligation.id, obligation.name],
+      (obligation) => [obligation.id, obligation],
     ),
   );
   const reminderIds = new Set(
@@ -60,39 +63,41 @@ export function UpcomingPaymentsOverview({
       )}
       {occurrences.isSuccess && !obligations.isPending && items.length > 0 && (
         <ul className="ui-list">
-          {items.map((occurrence) => (
-            <li key={occurrence.id} className="payments-overview__item">
-              <span>
-                <strong>
-                  {names.get(occurrence.obligationId) ??
-                    t.paymentsUnknownObligation}
+          {items.map((occurrence) => {
+            const obligation = obligationMap.get(occurrence.obligationId);
+            return (
+              <li key={occurrence.id} className="payments-overview__item">
+                <PaymentIdentity
+                  account={paymentDestination(accounts, obligation)}
+                  name={obligation?.name ?? t.paymentsUnknownObligation}
+                >
+                  {reminderIds.has(occurrence.id) && (
+                    <span className="reminders-active-tag">
+                      <Icon name="bell" />
+                      {t.remindersActive}
+                    </span>
+                  )}
+                  <small>
+                    <time dateTime={occurrence.dueDate}>
+                      {formatCivilDate(occurrence.dueDate, locale)}
+                    </time>
+                    {" · "}
+                    {t[STATUS_MESSAGES[occurrence.status]]}
+                  </small>
+                </PaymentIdentity>
+                <strong className="finance-money">
+                  {renderMoney(
+                    moneyStringToMinor(
+                      occurrence.expectedAmount,
+                      occurrence.currency,
+                    ),
+                    locale,
+                    occurrence.currency ?? currency,
+                  )}
                 </strong>
-                {reminderIds.has(occurrence.id) && (
-                  <span className="reminders-active-tag">
-                    <Icon name="bell" />
-                    {t.remindersActive}
-                  </span>
-                )}
-                <small>
-                  <time dateTime={occurrence.dueDate}>
-                    {formatCivilDate(occurrence.dueDate, locale)}
-                  </time>
-                  {" · "}
-                  {t[STATUS_MESSAGES[occurrence.status]]}
-                </small>
-              </span>
-              <strong className="finance-money">
-                {renderMoney(
-                  moneyStringToMinor(
-                    occurrence.expectedAmount,
-                    occurrence.currency,
-                  ),
-                  locale,
-                  occurrence.currency ?? currency,
-                )}
-              </strong>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
       <Link
