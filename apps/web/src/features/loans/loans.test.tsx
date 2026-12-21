@@ -295,6 +295,7 @@ function show(options: ShowOptions = {}) {
           );
           return Response.json({ accounts });
         }
+        case `${base}/accounts/${debtId}/loan`:
         case `${base}/accounts/${loanId}/loan`:
           return Response.json(options.loan ?? loanFixture);
         case `${base}/accounts/${loanId}/loan/suggestion`:
@@ -596,6 +597,7 @@ it("shows loan progress and schedule lazily, and records a payment prefilled fro
     name: "Payment progress",
   });
   expect(progress).toHaveAttribute("aria-valuetext", "20.00% paid");
+  expect(screen.getByRole("heading", { name: "Paid to date" })).toBeVisible();
   expect(screen.getByText("$200.00")).toBeVisible();
   expect(screen.getByText("$25.00")).toBeVisible();
   expect(screen.getByText("$5.00")).toBeVisible();
@@ -762,6 +764,252 @@ it("creates an existing informal debt from its opening balance", async () => {
   expect(calls.some((call) => call.path === `${base}/obligations`)).toBe(false);
 });
 
+function openAdditionalDisbursement() {
+  expect(screen.queryByRole("button", { name: /disbursement/i })).toBeNull();
+  const more = screen.getByRole("button", { name: "More actions" });
+  fireEvent.click(more);
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Record additional disbursement" }),
+  );
+  return more;
+}
+
+function fillDisbursement(amount: string) {
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Record disbursement" }),
+  );
+  fireEvent.change(dialog.getByLabelText("Account that receives the money"), {
+    target: { value: bankId },
+  });
+  fireEvent.change(dialog.getByLabelText("Amount (USD)"), {
+    target: { value: amount },
+  });
+  return dialog;
+}
+
+it.each(["0.00", "-0.01"])(
+  "keeps disbursement outside the menu for a balance of %s",
+  async (pendingBalance) => {
+    show({
+      path: `/app/accounts/${loanId}`,
+      loan: { ...loanFixture, pendingBalance },
+    });
+    expect(
+      await screen.findByRole("button", { name: "Record disbursement" }),
+    ).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(
+      screen.queryByRole("menuitem", { name: /disbursement/i }),
+    ).toBeNull();
+  },
+);
+
+it("disables additional disbursements on archived loans and skips them with the keyboard", async () => {
+  show({
+    path: `/app/accounts/${loanId}`,
+    accounts: baseAccounts.map((item) =>
+      item.id === loanId ? { ...item, status: "ARCHIVED" } : item,
+    ),
+    loan: { ...loanFixture, status: "ARCHIVED" },
+  });
+  fireEvent.keyDown(
+    await screen.findByRole("button", { name: "More actions" }),
+    { key: "ArrowDown" },
+  );
+  expect(
+    screen.getByRole("menuitem", { name: "Record additional disbursement" }),
+  ).toBeDisabled();
+  expect(screen.getByRole("menuitem", { name: "Edit account" })).toHaveFocus();
+});
+
+it("labels paid totals and warns only above the original loan amount for valid disbursements", async () => {
+  show({ path: `/app/accounts/${loanId}`, locale: "es" });
+  const heading = await screen.findByRole("heading", {
+    name: "Pagado hasta hoy",
+  });
+  expect(heading).toBeVisible();
+  expect(screen.getByText("Capital").closest("dl")).toHaveAccessibleName(
+    "Pagado hasta hoy",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Más acciones" }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Registrar desembolso adicional" }),
+  );
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Registrar desembolso" }),
+  );
+  const input = dialog.getByLabelText("Importe (USD)");
+  const warning =
+    "Esto aumenta tu deuda por encima del monto original. Si el banco cambió la cuota o el plazo, actualiza los datos del préstamo.";
+  for (const value of [
+    "200.00",
+    "200,01",
+    "200.01x",
+    "0",
+    "-1",
+    "1000000000001",
+    "",
+  ]) {
+    fireEvent.change(input, { target: { value } });
+    if (value === "200,01") {
+      expect(dialog.getByText(warning)).toBeVisible();
+      expect(dialog.getByText(warning).closest("[aria-live]")).toHaveAttribute(
+        "aria-live",
+        "polite",
+      );
+    } else {
+      expect(dialog.queryByText(warning)).toBeNull();
+    }
+  }
+});
+
+it.each(["success", "failure"])(
+  "offers editing and restores focus on cancel after an excess disbursement and a balance refresh %s",
+  async (refresh) => {
+    const loan = { ...loanFixture };
+    const detailPath = `${base}/accounts/${loanId}/loan`;
+    const { calls } = show({
+      path: `/app/accounts/${loanId}`,
+      loan,
+      read: (call) => {
+        if (
+          refresh === "failure" &&
+          loan.pendingBalance === "1000.01" &&
+          call.path === detailPath
+        ) {
+          return failure(503, "TRANSIENT_CONFLICT");
+        }
+      },
+      write: (call) => {
+        if (
+          call.method === "POST" &&
+          call.path.endsWith("/loan/disbursements")
+        ) {
+          loan.pendingBalance = "1000.01";
+          return Response.json(
+            movement("additional", "LOAN_DISBURSEMENT", "200.01"),
+            { status: 201 },
+          );
+        }
+      },
+    });
+    await screen.findByText("$800.00");
+    openAdditionalDisbursement();
+    const dialog = fillDisbursement("200.01");
+    expect(dialog.getByRole("heading")).toHaveFocus();
+    expect(dialog.getByText(/This will increase your debt/)).toBeVisible();
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Record disbursement" }),
+    );
+    const suggestion = await screen.findByText(
+      /Disbursement recorded. If your bank changed/,
+    );
+    expect(
+      calls.filter(
+        (call) => call.method === "GET" && call.path === detailPath,
+      ),
+    ).toHaveLength(2);
+    expect(suggestion).toHaveFocus();
+    const edit = within(
+      screen.getByRole("group", { name: /Disbursement recorded/ }),
+    ).getByRole("button", { name: "Edit details" });
+    edit.focus();
+    fireEvent.click(edit);
+    const editor = within(
+      screen.getByRole("dialog", { name: "Edit loan details" }),
+    );
+    expect(editor.getByRole("heading")).toHaveFocus();
+    expect(editor.getByLabelText("Original amount (USD)")).toHaveValue(
+      "1000.00",
+    );
+    fireEvent.click(editor.getByRole("button", { name: "Cancel" }));
+    expect(edit).toHaveFocus();
+    expect(
+      calls.filter((call) => call.method !== "GET").map((call) => call.method),
+    ).toEqual(["POST"]);
+  },
+);
+
+it("retries the same disbursement once and uses the refreshed balance after a concurrent payment", async () => {
+  const loan = { ...loanFixture, pendingBalance: "0.00" };
+  const keys: (string | null)[] = [];
+  show({
+    path: `/app/accounts/${loanId}`,
+    loan,
+    write: (call) => {
+      if (call.method === "POST" && call.path.endsWith("/loan/disbursements")) {
+        keys.push(call.key);
+        if (keys.length === 1) return failure(503, "TRANSIENT_CONFLICT");
+        loan.pendingBalance = "1000.00";
+        return Response.json(
+          movement("first", "LOAN_DISBURSEMENT", "1000.01"),
+          { status: 201 },
+        );
+      }
+    },
+  });
+  const opener = await screen.findByRole("button", {
+    name: "Record disbursement",
+  });
+  opener.focus();
+  fireEvent.click(opener);
+  const dialog = fillDisbursement("1000.01");
+  expect(dialog.getByText(/This will increase your debt/)).toBeVisible();
+  const submit = dialog.getByRole("button", { name: "Record disbursement" });
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  const retry = await dialog.findByRole("button", { name: "Try again" });
+  expect(keys).toHaveLength(1);
+  expect(keys[0]).toBeTruthy();
+  fireEvent.click(retry);
+  const success = await screen.findByText("Disbursement recorded.");
+  expect(success).toHaveFocus();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(screen.queryByText(/If your bank changed/)).toBeNull();
+  expect(opener).not.toBeInTheDocument();
+  const more = openAdditionalDisbursement();
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }),
+  );
+  expect(more).toHaveFocus();
+});
+
+it("allows additional informal debt without the bank warning or edit suggestion", async () => {
+  const loan: Loan = {
+    ...loanFixture,
+    accountId: debtId,
+    type: "INFORMAL_DEBT",
+    pendingBalance: "100.00",
+    originalAmount: "100.00",
+  };
+  show({
+    path: `/app/accounts/${debtId}`,
+    loan,
+    write: (call) => {
+      if (call.method === "POST" && call.path.endsWith("/loan/disbursements")) {
+        loan.pendingBalance = "101.00";
+        return Response.json(
+          movement("additional", "LOAN_DISBURSEMENT", "1.00", {
+            counterAccountId: debtId,
+          }),
+          { status: 201 },
+        );
+      }
+    },
+  });
+  await screen.findByRole("button", { name: "Record payment" });
+  const more = openAdditionalDisbursement();
+  const dialog = fillDisbursement("1");
+  expect(dialog.queryByText(/This will increase your debt/)).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Record disbursement" }));
+  expect(await screen.findByText("Disbursement recorded.")).toBeVisible();
+  expect(more).toHaveFocus();
+  expect(screen.queryByText(/If your bank changed/)).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Edit details" })).toHaveLength(
+    1,
+  );
+});
+
 it("updates loan details and records a disbursement", async () => {
   const { calls } = show({
     path: `/app/accounts/${loanId}`,
@@ -788,18 +1036,9 @@ it("updates loan details and records a disbursement", async () => {
     },
   });
   expect(await screen.findByText("$800.00")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Record disbursement" }));
-  const disbursementDialog = within(
-    screen.getByRole("dialog", { name: "Record disbursement" }),
-  );
+  openAdditionalDisbursement();
+  const disbursementDialog = fillDisbursement("50");
   expect(disbursementDialog.getByText("My space · Private")).toBeVisible();
-  fireEvent.change(
-    disbursementDialog.getByLabelText("Account that receives the money"),
-    { target: { value: bankId } },
-  );
-  fireEvent.change(disbursementDialog.getByLabelText("Amount (USD)"), {
-    target: { value: "50" },
-  });
   fireEvent.click(
     disbursementDialog.getByRole("button", {
       name: "Record disbursement",

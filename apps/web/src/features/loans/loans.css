@@ -4,8 +4,16 @@
   min-inline-size: 0;
 }
 
-.loan-panel > .ui-notice:empty {
-  display: none;
+.loan-review {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-sm);
+}
+
+.loan-paid-title {
+  margin: 0 0 var(--space-md);
+  font-size: var(--font-body);
+  letter-spacing: normal;
 }
 
 .loan-hero {

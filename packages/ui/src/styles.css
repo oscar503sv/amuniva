@@ -507,6 +507,10 @@
   color: var(--color-danger);
   background: var(--color-peach);
 }
+.ui-alert--warning {
+  color: var(--color-warning);
+  background: var(--color-ivory);
+}
 .ui-alert--success {
   color: var(--color-ink);
   background: var(--color-sage);
