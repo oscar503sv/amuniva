@@ -47,3 +47,11 @@ FROM amuniva.account_email(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid, sq
 SELECT recipient_id::uuid, recipient::text, locale::text, household_name::text,
     member_name::text, action::text, personal::boolean, enabled::boolean
 FROM amuniva.household_email(sqlc.arg(event_id)::uuid, sqlc.arg(space_id)::uuid);
+
+-- name: IssueEmailChange :one
+SELECT recipient::text, locale::text, expires_at::timestamptz
+FROM amuniva.issue_email_change(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(token_hash)::bytea);
+
+-- name: EmailChangeNotice :one
+SELECT recipient::text, locale::text, masked_email::text
+FROM amuniva.email_change_notice(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid);

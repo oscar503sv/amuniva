@@ -98,6 +98,29 @@ func (q *Queries) ClaimOutboxEvents(ctx context.Context, batchSize int32) ([]Cla
 	return items, nil
 }
 
+const emailChangeNotice = `-- name: EmailChangeNotice :one
+SELECT recipient::text, locale::text, masked_email::text
+FROM amuniva.email_change_notice($1::uuid, $2::uuid)
+`
+
+type EmailChangeNoticeParams struct {
+	EventID pgtype.UUID
+	UserID  pgtype.UUID
+}
+
+type EmailChangeNoticeRow struct {
+	Recipient   string
+	Locale      string
+	MaskedEmail string
+}
+
+func (q *Queries) EmailChangeNotice(ctx context.Context, arg EmailChangeNoticeParams) (EmailChangeNoticeRow, error) {
+	row := q.db.QueryRow(ctx, emailChangeNotice, arg.EventID, arg.UserID)
+	var i EmailChangeNoticeRow
+	err := row.Scan(&i.Recipient, &i.Locale, &i.MaskedEmail)
+	return i, err
+}
+
 const householdEmail = `-- name: HouseholdEmail :one
 SELECT recipient_id::uuid, recipient::text, locale::text, household_name::text,
     member_name::text, action::text, personal::boolean, enabled::boolean
@@ -156,6 +179,30 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 		arg.Payload,
 	)
 	return err
+}
+
+const issueEmailChange = `-- name: IssueEmailChange :one
+SELECT recipient::text, locale::text, expires_at::timestamptz
+FROM amuniva.issue_email_change($1::uuid, $2::uuid, $3::bytea)
+`
+
+type IssueEmailChangeParams struct {
+	EventID   pgtype.UUID
+	UserID    pgtype.UUID
+	TokenHash []byte
+}
+
+type IssueEmailChangeRow struct {
+	Recipient string
+	Locale    string
+	ExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) IssueEmailChange(ctx context.Context, arg IssueEmailChangeParams) (IssueEmailChangeRow, error) {
+	row := q.db.QueryRow(ctx, issueEmailChange, arg.EventID, arg.UserID, arg.TokenHash)
+	var i IssueEmailChangeRow
+	err := row.Scan(&i.Recipient, &i.Locale, &i.ExpiresAt)
+	return i, err
 }
 
 const issueHouseholdInvitation = `-- name: IssueHouseholdInvitation :one

@@ -142,12 +142,12 @@ func waitDuration(ctx context.Context, duration time.Duration) error {
 }
 
 func (s *Service) Login(ctx context.Context, email, secret string) (Session, error) {
-	return s.LoginReplacingSession(ctx, email, secret, "")
+	return s.LoginReplacingSession(ctx, email, secret, "", "")
 }
 
 // LoginReplacingSession revokes a presented session for the same account only after credentials
 // have been verified, in the same transaction as issuance.
-func (s *Service) LoginReplacingSession(ctx context.Context, email, secret, previousToken string) (Session, error) {
+func (s *Service) LoginReplacingSession(ctx context.Context, email, secret, previousToken, userAgent string) (Session, error) {
 	oldHash, replace := sessionHash(previousToken)
 	email, err := validate(email, secret, 1)
 	if err != nil {
@@ -208,7 +208,7 @@ func (s *Service) LoginReplacingSession(ctx context.Context, email, secret, prev
 				return err
 			}
 		}
-		session, err = createSession(ctx, tx, account, s.now())
+		session, err = createSession(ctx, tx, account, browserFamily(userAgent), s.now())
 		if err != nil {
 			return err
 		}

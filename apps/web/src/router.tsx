@@ -174,6 +174,18 @@ const verify = createRoute({
   },
 });
 
+const confirmEmailChange = createRoute({
+  getParentRoute: () => publicRoutes,
+  path: "/confirm-email-change",
+  component: lazyPage(
+    () => import("./features/profile/confirm-email-change"),
+    function ConfirmChange({ ConfirmEmailChange }) {
+      const { getToken, clearToken } = confirmEmailChange.useRouteContext();
+      return <ConfirmEmailChange getToken={getToken} clearToken={clearToken} />;
+    },
+  ),
+});
+
 const reset = createRoute({
   getParentRoute: () => publicRoutes,
   path: "/reset-password",
@@ -536,6 +548,7 @@ export function RouteTitle() {
       ["/register", "register"],
       ["/forgot-password", "forgotTitle"],
       ["/verify-email", "verify"],
+      ["/confirm-email-change", "confirmEmailChange"],
       ["/reset-password", "reset"],
       ["/household-invitations", "invitationPreviewTitle"],
       ["/app", "personal"],
@@ -621,6 +634,7 @@ const routeTree = root.addChildren([
     register,
     forgot,
     verify,
+    confirmEmailChange,
     reset,
     householdInvitation,
   ]),

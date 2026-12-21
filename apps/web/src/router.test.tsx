@@ -1046,13 +1046,12 @@ it("previews identity edits, focuses an invalid name and submits only valid chan
   expect(screen.getByText("Email verified")).toBeVisible();
   expect(screen.getByText("No pending changes")).toBeVisible();
   expect(save).toBeDisabled();
-  for (const name of [
-    "Change password",
-    "Active sessions",
-    "Export or delete data",
-  ]) {
-    expect(screen.getByRole("button", { name })).toBeDisabled();
+  for (const name of ["Change password", "Change email", "Active sessions"]) {
+    expect(screen.getByRole("button", { name })).toBeEnabled();
   }
+  expect(
+    screen.getByRole("button", { name: "Export or delete data" }),
+  ).toBeDisabled();
   fireEvent.change(field, { target: { value: " ".repeat(5) } });
   fireEvent.click(save);
   expect(field).toHaveFocus();

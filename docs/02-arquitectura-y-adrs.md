@@ -515,6 +515,7 @@ La tarea compara los cuerpos SQL bajo un plan personalizado y falla si el plan n
 | 050 | Consumo compartido en presupuesto e historial personal | Propuesto |
 | 058 | Emisión de eventos de movimientos personales cuando exista un consumidor | Aprobado 2026-12-20 |
 | 060 | Categorías de correo, consentimiento y baja con un clic | Propuesto |
+| 061 | Privacidad de las sesiones y cambios de credenciales | Propuesto |
 
 ## Herramientas Go (fijadas en DB-01)
 
@@ -656,8 +657,8 @@ Los mensajes de cuenta y las novedades comerciales tienen finalidades distintas.
 
 | Categoría | Finalidad | Control |
 |---|---|---|
-| `transactional` | Verificación, recuperación, invitación y bienvenida sin promociones | Obligatorio, sin baja |
-| `security` | Aviso de cambio de contraseña | Obligatorio, sin baja ni enlaces de acción |
+| `transactional` | Verificación inicial o de cambio de correo, recuperación, invitación y bienvenida sin promociones | Obligatorio, sin baja |
+| `security` | Avisos de cambio de contraseña y de correo | Obligatorio, sin baja ni enlaces de acción |
 | `notification` | Entradas, reincorporaciones, salidas y retiros del hogar | Activo inicialmente, baja independiente |
 | `marketing` | Futuras novedades y ofertas | Desactivado inicialmente, requiere consentimiento explícito. Sin campañas ni plantillas activas |
 
@@ -680,6 +681,30 @@ Esta guía técnica no constituye asesoría legal. **Se requiere revisión legal
 - Si resultan aplicables, revisar la prueba y retirada del consentimiento del [RGPD, arts. 7 y 21](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng) y las reglas nacionales de comunicaciones comerciales derivadas de [ePrivacy, art. 13](https://eur-lex.europa.eu/eli/dir/2002/58/oj/eng).
 - Para EE. UU., evaluar identificación del remitente, asunto, dirección postal válida y baja conforme a la [guía CAN-SPAM de la FTC](https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business).
 - Verificar en mensajes reales autenticación, alineación, baja y reputación según las guías para remitentes masivos de [Gmail](https://support.google.com/a/answer/81126) y [Yahoo](https://senders.yahooinc.com/faqs/). La firma DKIM debe cubrir ambas cabeceras de baja. Las pruebas locales de MIME no acreditan esa firma.
+
+
+## ADR-061 — Privacidad de las sesiones y cambios de credenciales (AMUNI-153)
+
+**Estado** Propuesto el 2026-12-21.
+
+Para reconocer y cerrar sesiones, el titular necesita distinguirlas sin convertir el perfil en un registro de localización. Cada sesión tiene un UUIDv7 independiente del secreto de la cookie y del ID interno. Al iniciar sesión se conserva únicamente la familia aproximada del navegador en una lista cerrada. Los clientes desconocidos y las sesiones anteriores aparecen como «Otro navegador». El User-Agent es falsificable y queda fuera de las decisiones de acceso. Omitimos la IP, la versión, el sistema operativo y la cadena original. El límite por IP sigue usando memoria temporal del proceso. Las fechas de creación y actividad aprovechan el refresco condicional de cinco minutos y la purga de sesiones existentes.
+
+El perfil lista y cierra sesiones USER propias. Los cambios de contraseña y correo conservan la sesión que ejecuta el cambio, con su vencimiento original, y revocan todas las demás, incluidas las de consola. Confirmar el correo exige una sesión de la cuenta solicitante y una acción explícita sobre el enlace. Se puede iniciar sesión en la propia página con la dirección anterior. Un lector automático de correo no puede consumir el enlace al abrirlo.
+
+La huella idempotente usa HMAC-SHA256 y una clave derivada de la cookie con un prefijo exclusivo. Incluye operación, clave de idempotencia, contraseña actual y nuevo valor. La web conserva la clave y la huella del intento solo en memoria hasta resolverlo o cerrar la sesión. Una recarga de página pierde esa continuidad.
+
+Durante 60 minutos desde la reserva, un reintento exacto en la misma sesión válida devuelve el resultado guardado (204 para contraseña y 202 para correo). El servidor vuelve a validar la sesión, pero omite Argon2id porque no ejecuta el cambio, no revoca sesiones y no encola correo. Una contraseña distinta cambia la huella y produce un conflicto. Tras vencer, la clave devuelve 409 hasta la purga. Una vez borrada la reserva, la petición vuelve a requerir autenticación con la contraseña vigente.
+
+La ventana de una hora cubre reintentos transitorios y conserva íntegra la cuota de tres solicitudes de cambio de correo por hora, calculada con esas mismas reservas. Acortarla permitiría recuperar cuota antes de tiempo. El worker purga las reservas vencidas al arrancar y en ciclos de hasta cinco minutos. Una parada o un retraso del worker puede prolongar la presencia de la huella en la tabla, sin ampliar la ventana de reintento. Las demás operaciones mantienen sus plazos.
+
+**Riesgos residuales aceptados**
+
+- Un volcado de la base de datos por sí solo carece de la clave HMAC. Si se obtiene además la cookie correspondiente y se conocen los demás campos, la huella permite comprobar contraseñas fuera de línea sin el coste de Argon2id. La retención corta reduce la exposición. La purga no elimina copias ya extraídas ni respaldos. Una derivación lenta aplicada solo a la cookie tendría un coste único por sesión para quien ya posee ambos datos y añadiría trabajo a cada petición.
+- Quien controla la dirección de destino puede inferir su disponibilidad por la llegada del mensaje, igual que en el registro. El estado HTTP y la cuota son iguales para destinos libres y ocupados.
+- El perfil web omite las sesiones de consola y no permite cerrarlas individualmente ni con el cierre masivo de sesiones web. Los cambios de contraseña y de correo sí las revocan.
+- La máscara del aviso enviado al correo anterior conserva la inicial y revela el dominio completo del nuevo correo para facilitar su reconocimiento.
+
+La solicitud y el aviso guardan los datos de entrega fuera del payload del outbox. La solicitud se elimina al sustituirla, consumirla o cambiar la contraseña. La purga del evento procesado a los 30 días elimina por cascada cualquier dato de entrega restante. Un evento agotado requiere revisión operativa y conserva sus datos hasta su resolución.
 
 ## ADR-062 — Monitoreo de errores y disponibilidad (AMUNI-158)
 

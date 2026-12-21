@@ -162,6 +162,9 @@ func ConfirmPasswordReset(ctx context.Context, db DB, tokenHash []byte, password
 		if changed == 0 {
 			return ErrInvalidToken
 		}
+		if err := tx.queries.CancelEmailChange(ctx, id); err != nil {
+			return err
+		}
 		if err := tx.RevokeAllSessionsForUser(ctx, id); err != nil {
 			return err
 		}

@@ -4,7 +4,7 @@ VALUES ($1, $2, $3, $4) ON CONFLICT (actor_user_id, operation, idempotency_key) 
 RETURNING id;
 
 -- name: GetIdempotencyRecord :one
-SELECT id, request_hash, resource_type, resource_public_id, response_code
+SELECT id, request_hash, resource_type, resource_public_id, response_code, expires_at <= statement_timestamp() AS expired
 FROM amuniva.idempotency_records WHERE actor_user_id = $1 AND operation = $2 AND idempotency_key = $3
 FOR KEY SHARE;
 

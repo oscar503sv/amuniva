@@ -106,6 +106,7 @@ export async function pendingKey(
   scope: string,
   target: string,
   payload: unknown,
+  persistence: "tab" | "memory" = "tab",
 ): Promise<string> {
   const session = stores;
   const spaceId = scope.slice(scope.indexOf("/") + 1);
@@ -114,6 +115,7 @@ export async function pendingKey(
   const id = entry(scope, target);
   const text = payloadJson(payload);
   const salt =
+    persistence === "tab" &&
     crypto.subtle &&
     storage((store) => {
       const existing = store.getItem(saltKey);

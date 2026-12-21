@@ -15,6 +15,10 @@ const errorMessages: Record<string, Message | undefined> = {
 // for unknown wire values while requiring a decision for every generated code.
 function clientMessage(code: ApiErrorCode): Message | undefined {
   switch (code) {
+    case "INVALID_TOKEN":
+      return "invalidLink";
+    case "INVALID_CREDENTIALS":
+      return "reauthenticationFailed";
     case "ACCOUNT_ARCHIVED":
       return "adjustmentArchived";
     case "RECEIVABLE_OVERPAYMENT":
@@ -47,8 +51,6 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
       return "householdSelfRemoval";
     case "INVALID_REQUEST":
     case "VALIDATION_FAILED":
-    case "INVALID_TOKEN":
-    case "INVALID_CREDENTIALS":
     case "UNAUTHENTICATED":
     case "FORBIDDEN_ORIGIN":
     case "FORBIDDEN":

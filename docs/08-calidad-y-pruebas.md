@@ -73,6 +73,13 @@ Las operaciones personales requieren al titular activo. En el hogar, los integra
 El caso de integración coteja la matriz con OpenAPI y comprueba en PostgreSQL 19 los 404 uniformes, los roles del hogar, el retiro, el IDOR de recursos hijos sin escrituras y la independencia de los datos personales usados por el resumen.
 El retiro en esta matriz se comprueba de forma secuencial antes y después del commit. Las carreras reales se prueban en `households_integration_test.go`.
 
+Las seis rutas de seguridad de `/api/v1/me` son de sesión. Las pruebas
+`TestAccountSecurity*` cubren el rechazo de una revocación ajena, el efecto
+inmediato en middleware, las cuotas por cuenta e IP, la reautenticación y el
+bloqueo compartido, los enlaces ajenos o caducados, el consumo único, la
+carrera por el correo, los avisos y los reintentos idempotentes. El inventario
+de privilegios exige que solo el worker ejecute las dos funciones de entrega.
+
 ## Verificación del frontend AMU-049 y AMU-050
 
 | Pantalla o sección | Carga | Sin datos | Error recuperable |
@@ -217,8 +224,8 @@ El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzab
 
 | Ruta | Referencia (bytes gzip) | Tope | Margen |
 | --- | ---: | ---: | ---: |
-| `/login` | 160 692 | 165 000 | 4 308 (2,6 %) |
-| `/app` | 189 171 | 198 000 | 8 829 (4,5 %) |
+| `/login` | 160 884 | 165 000 | 4 116 (2,5 %) |
+| `/app` | 190 539 | 198 000 | 7 461 (3,8 %) |
 
 Si cambia la división de rutas, actualiza las entradas de [check-bundle.mjs](../tools/check-bundle.mjs). Ante un exceso, ejecuta `pnpm build && pnpm size` en la base y en el cambio con la misma versión de Node y dependencias instaladas con `--frozen-lockfile`. Revisa los imports estáticos y difiere los módulos ajenos a la pantalla. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario. Si el aumento es necesario, documenta el coste y el motivo en el PR y ajusta el tope de la ruta afectada y esta tabla en el mismo cambio.
 

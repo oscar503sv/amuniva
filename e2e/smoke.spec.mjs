@@ -245,6 +245,26 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(button("Gestionar recordatorios")).toBeFocused();
+  // The request fixture has a separate cookie jar from the signed-in page.
+  const secondLogin = await request.post("/api/v1/auth/login", {
+    headers: { Origin: origin, "Sec-Fetch-Site": "same-origin" },
+    data: { email, password },
+  });
+  expect(secondLogin.status()).toBe(204);
+  await button("Sesiones activas").click();
+  await expect(page.getByText("Esta sesión", { exact: true })).toBeVisible();
+  await expect(button("Cerrar las demás sesiones")).toBeVisible();
+  await audit("Sesiones activas");
+  await button("Cambiar contraseña").click();
+  await page.locator('input[autocomplete="current-password"]').fill(password);
+  await page.locator('input[autocomplete="new-password"]').fill(randomUUID());
+  await button("Guardar contraseña").click();
+  await expect(page.getByText(/Contraseña actualizada/)).toBeVisible();
+  expect((await request.get("/api/v1/auth/session")).status()).toBe(401);
+  expect((await page.request.get("/api/v1/auth/session")).status()).toBe(200);
+  await button("Cambiar correo").click();
+  await expect(page.locator('input[autocomplete="email"]')).toBeVisible();
+  await audit("Cambio de correo");
   await page.setViewportSize({ width: 1440, height: 480 });
   await checkSidebarScroll(page);
   await button("Colapsar barra lateral").click();

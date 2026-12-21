@@ -122,6 +122,11 @@ Los errores registran tipos y excluyen el payload y los mensajes originales.
 Al iniciar y periódicamente, el worker elimina por lotes de hasta 1000
 sesiones que terminaron y tokens que vencieron o se consumieron hace más de
 siete días, además de eventos procesados hace más de 30 días.
+La purga de idempotencia se ejecuta al iniciar y cada cinco minutos o antes
+si `WORKER_SESSION_PURGE_INTERVAL` es menor. Usa los mismos lotes y el índice
+de vencimientos. Las reservas de cambio de contraseña y correo vencen en una
+hora y las demás conservan su plazo habitual. Vigilar los errores de purga y
+la disponibilidad del worker para limitar el tiempo hasta el borrado.
 
 ## Correo transaccional (AMU-105, AMU-011, ADR-029)
 
@@ -160,6 +165,26 @@ Resend recibe el ID estable del evento. SMTP de desarrollo puede duplicar si fal
 acuse tras la entrega. El aviso de seguridad no contiene tokens. Para revertir en
 desarrollo, detener la API, drenar eventos y detener el worker antes del down de
 00062. En producción usar una migración correctiva hacia adelante.
+
+Aplicar 00065 después de 00064 y antes de habilitar los cambios de credenciales.
+El trigger limita el vencimiento al insertar. La migración recorre la tabla y
+reinserta en la misma transacción solo las reservas previas de ambas operaciones
+que superan la hora, conservando sus IDs, huellas y resultados. Prever una
+ventana sin escrituras si ya hay datos. En desarrollo aislado, detener la API
+y el worker antes del Down. Este elimina el trigger y su función, conserva los
+vencimientos ya reducidos y no restaura huellas purgadas. En entornos compartidos
+corregir hacia adelante.
+
+Para desplegar 00064, prever el bloqueo y la reescritura de `user_sessions` al
+asignar los UUIDv7. Aplicar la migración y actualizar primero el worker, luego
+la API y la SPA. Los eventos `identity.email_change.requested` e
+`identity.email_changed` usan la clave de correo y el origen web existentes.
+El cambio de contraseña reutiliza `identity.password_changed`. En desarrollo
+aislado, detener escrituras, drenar eventos, esperar el vencimiento de enlaces
+y detener el worker antes de revertir. El Down rechaza eventos pendientes o
+enlaces vigentes y descarta metadatos de navegador, UUID públicos y datos de
+entrega. Conserva las credenciales y las revocaciones. En entornos compartidos
+corregir con una migración nueva.
 
 Para desplegar 00063, ejecutar de nuevo el inicializador en desarrollo o aprovisionar
 `email_unsubscribe_key` en el directorio de secretos de cada entorno. Usar una

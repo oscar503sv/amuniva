@@ -39,8 +39,8 @@ func welcome(locale Locale) content {
 
 func passwordChanged(locale Locale) content {
 	return localized(locale,
-		content{"Tu contraseña cambió", "Se actualizó la contraseña de tu cuenta de Amuniva y se cerraron tus sesiones.", "", "Si no fuiste tú, abre Amuniva y restablece tu contraseña de inmediato. Contacta con soporte si necesitas ayuda.", "Recibes este aviso de seguridad porque cambió tu contraseña."},
-		content{"Your password changed", "Your Amuniva password was updated and you were signed out of all sessions.", "", "If this wasn’t you, open Amuniva and reset your password immediately. Contact support if you need help.", "You received this security notice because your password changed."})
+		content{"Tu contraseña cambió", "Se actualizó la contraseña de tu cuenta de Amuniva.", "", "Si no fuiste tú, abre Amuniva y restablece tu contraseña de inmediato. Contacta con soporte si necesitas ayuda.", "Recibes este aviso de seguridad porque cambió tu contraseña."},
+		content{"Your password changed", "Your Amuniva password was updated.", "", "If this wasn’t you, open Amuniva and reset your password immediately. Contact support if you need help.", "You received this security notice because your password changed."})
 }
 
 type HouseholdNoticeData struct {
@@ -91,4 +91,15 @@ func unsubscribeLabel(category Category, locale Locale) string {
 	default:
 		return ""
 	}
+}
+
+func changeEmail(locale Locale, minutes int) content {
+	return localized(locale,
+		content{"Confirma tu nuevo correo", "Inicia sesión con tu correo anterior y confirma el cambio. Hasta entonces, seguirás usando tu dirección anterior.", "Confirmar cambio de correo", fmt.Sprintf("El enlace caduca en %d min. Si no pediste el cambio, ignora este mensaje.", minutes), "Recibes este correo porque se solicitó usar esta dirección en Amuniva."},
+		content{"Confirm your new email", "Sign in with your previous email and confirm the change. Until then, keep using your previous address.", "Confirm email change", fmt.Sprintf("This link expires in %d min. If you didn’t request this change, ignore this message.", minutes), "You received this email because someone requested to use this address on Amuniva."})
+}
+func emailChanged(locale Locale, masked string) content {
+	return localized(locale,
+		content{"Tu correo cambió", "El correo de tu cuenta de Amuniva se cambió a " + masked + ".", "", "Si no fuiste tú, contacta con soporte de inmediato.", "Recibes este aviso de seguridad en tu dirección anterior porque cambió el correo de tu cuenta."},
+		content{"Your email changed", "Your Amuniva account email was changed to " + masked + ".", "", "If this wasn’t you, contact support immediately.", "You received this security notice at your previous address because your account email changed."})
 }

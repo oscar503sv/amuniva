@@ -16,7 +16,8 @@ export function takeLinkToken(
 
   if (
     tokens.length === 1 &&
-    (url.pathname === "/verify-email" ||
+    (url.pathname === "/confirm-email-change" ||
+      url.pathname === "/verify-email" ||
       url.pathname === "/reset-password" ||
       url.pathname === "/household-invitations")
   ) {
