@@ -1268,6 +1268,33 @@ it.each(["removed", "request failed"] as const)(
   },
 );
 
+it.each([
+  ["ADJUSTMENT", "Shared expense refund", "+$8.00"],
+  ["REVERSAL", "Refund reversal", "-$8.00"],
+])(
+  "shows the effect of a shared refund %s in isolation",
+  async (type, label, amount) => {
+    const item = {
+      ...movement,
+      type,
+      amount: "-8.00",
+      accountId: null,
+      adjustment: null,
+      reversalOf: type === "REVERSAL" ? "original" : null,
+      sharedExpense: { expenseId: "refund", householdId: "household" },
+    };
+    const baseGet = get.getMockImplementation()!;
+    get.mockImplementation(async (path, options) => {
+      if (path === "/api/v1/spaces/{spaceId}/transactions")
+        return success({ transactions: [item], nextCursor: null });
+      return baseGet(path, options);
+    });
+    show("/app/activity");
+    const row = await screen.findByRole("button", { name: new RegExp(label) });
+    expect(within(row).getByText(amount)).toBeVisible();
+  },
+);
+
 it("shows a shared expense reversal as a positive amount when the original is not loaded", async () => {
   const reversal = {
     ...movement,
