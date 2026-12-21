@@ -237,14 +237,14 @@ it("renders an accessible progress bar and filters archived goals", async () => 
   const bar = await screen.findByRole("progressbar", { name: "Goal progress" });
   expect(bar.getAttribute("aria-valuemin")).toBe("0");
   expect(bar.getAttribute("aria-valuemax")).toBe("100");
-  expect(bar.getAttribute("aria-valuenow")).toBe("50.25");
-  expect(bar.getAttribute("aria-valuetext")).toBe("50.25%");
+  expect(bar.getAttribute("aria-valuenow")).toBe("50");
+  expect(bar.getAttribute("aria-valuetext")).toBe("50%");
   expect(screen.getByText("$125.50")).toBeTruthy();
   expect(screen.getByText("of $249.75")).toBeTruthy();
-  expect(screen.getByText("50.25%")).toBeTruthy();
+  expect(screen.getByText("50%")).toBeTruthy();
   expect(
     document.querySelector(".goal-hero circle[stroke-dasharray]"),
-  ).toHaveAttribute("stroke-dasharray", "50.25 100");
+  ).toHaveAttribute("stroke-dasharray", "50 100");
   expect(screen.getByRole("link", { name: "Trip" }).getAttribute("href")).toBe(
     `/app/goals/${goalId}`,
   );
@@ -390,6 +390,41 @@ const later = {
   targetDate: "2027-07-01",
 };
 
+it("floors the ring and card percentages and reserves 100% for achieved goals", async () => {
+  show({
+    list: true,
+    rows: [
+      { ...goal, featured: true, percentage: "100.00" },
+      { ...later, percentage: "38.57" },
+      {
+        ...later,
+        id: "completed",
+        name: "Completed",
+        percentage: "100.00",
+        achieved: true,
+      },
+      { ...later, id: "invalid", name: "Invalid", percentage: "NaN" },
+    ],
+  });
+  const bars = await screen.findAllByRole("progressbar", {
+    name: "Goal progress",
+  });
+  expect(bars.map((bar) => bar.getAttribute("aria-valuenow"))).toEqual([
+    "99",
+    "38",
+    "100",
+    "0",
+  ]);
+  expect(
+    document.querySelector(".goal-hero circle[stroke-dasharray]"),
+  ).toHaveAttribute("stroke-dasharray", "99 100");
+  for (const value of ["99%", "38%", "100%", "0%"])
+    expect(screen.getByText(value)).toBeVisible();
+  expect(screen.getByText("100%").closest(".goal-card")).toHaveTextContent(
+    "Achieved",
+  );
+});
+
 it("leads with the pinned goal and retains its status without progress clues in private mode", async () => {
   show({
     list: true,
@@ -404,7 +439,9 @@ it("leads with the pinned goal and retains its status without progress clues in 
   expect(lead.closest(".goal-hero")).toHaveTextContent("Achieved");
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(document.querySelector("[stroke-dasharray]")).toBeNull();
-  expect(document.body.innerHTML).not.toMatch(/125\.50|249\.75|50\.25|100%/);
+  expect(document.body.innerHTML).not.toMatch(
+    /125\.50|249\.75|50\.25|50%|100%/,
+  );
 });
 
 it.each([
@@ -430,12 +467,12 @@ it.each([
       },
     ],
     expected: goal,
-    percentage: "50.25",
+    percentage: "50",
   },
   {
     rows: [later, { ...goal, targetDate: "2026-12-19" }],
     expected: goal,
-    percentage: "50.25",
+    percentage: "50",
   },
   {
     rows: [
@@ -443,7 +480,7 @@ it.each([
       { ...goal, targetDate: "2026-12-18" },
     ],
     expected: goal,
-    percentage: "50.25",
+    percentage: "50",
   },
   {
     rows: [
@@ -451,7 +488,7 @@ it.each([
       { ...later, targetDate: null },
     ],
     expected: later,
-    percentage: "50.25",
+    percentage: "50",
   },
 ])(
   "shows the expected goal in the personal dashboard",
@@ -466,6 +503,7 @@ it.each([
         .getByRole("progressbar", { name: "Goal progress" })
         .getAttribute("value"),
     ).toBe(percentage);
+    expect(screen.getByText(`${percentage}%`)).toBeVisible();
     if (percentage === "100") expect(screen.getByText("Achieved")).toBeTruthy();
     expect(
       [
@@ -777,7 +815,7 @@ it("uses the shared progress bar and feature star on the dashboard overview", as
   ).not.toBeNull();
   expect(
     screen.getByRole("progressbar", { name: "Goal progress" }),
-  ).toHaveAttribute("aria-valuenow", "50.25");
+  ).toHaveAttribute("aria-valuenow", "50");
 });
 
 it("links to account creation when no eligible account exists", async () => {

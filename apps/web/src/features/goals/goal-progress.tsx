@@ -20,7 +20,13 @@ export function GoalProgress({
   const { hidden, renderMoney } = useMoneyFormat();
   const [before, afterProgress = ""] = t.goalProgressOf.split("{progress}");
   const [between, after] = afterProgress.split("{target}");
-  const percentage = Math.min(100, Math.max(0, Number(goal.percentage) || 0));
+  // The API rounds to two decimals, so an unfinished goal can already say 100.00.
+  const ratio = Number(goal.percentage);
+  const percentage = goal.achieved
+    ? 100
+    : Number.isFinite(ratio)
+      ? Math.min(99, Math.max(0, Math.floor(ratio)))
+      : 0;
   const percentageLabel = formatPercentage(percentage, locale);
   const used = moneyStringToMinor(goal.used, goal.currency);
   const overdue =
