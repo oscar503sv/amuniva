@@ -7,12 +7,14 @@ import (
 	"time"
 
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
 )
 
 type lookupEnv func(string) (string, bool)
 
 type workerConfig struct {
+	footer                         email.Footer
 	options                        outbox.Options
 	email                          config.Email
 	databaseURL                    string
@@ -75,6 +77,16 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 	}
 	cfg.email, err = config.LoadEmail(lookup)
 	if err != nil {
+		return cfg, err
+	}
+	cfg.footer.Support, _ = lookup("EMAIL_SUPPORT")
+	cfg.footer.PrivacyURL, _ = lookup("EMAIL_PRIVACY_URL")
+	cfg.footer.TermsURL, _ = lookup("EMAIL_TERMS_URL")
+	cfg.footer.PostalAddress, _ = lookup("EMAIL_POSTAL_ADDRESS")
+	if cfg.email.Driver == "resend" && cfg.footer.Support == "" {
+		return cfg, errors.New("EMAIL_SUPPORT required for Resend")
+	}
+	if err := cfg.footer.Validate(); err != nil {
 		return cfg, err
 	}
 	cfg.emailTokenKey, err = config.LoadEmailTokenKey(lookup)

@@ -1,0 +1,44 @@
+package email
+
+import "fmt"
+
+type content struct {
+	Title, Intro, Button, Note, Reason string
+}
+
+func localized(locale Locale, es, en content) content {
+	if locale == LocaleEN {
+		return en
+	}
+	return es
+}
+
+func verification(locale Locale, minutes int) content {
+	return localized(locale,
+		content{"Confirma tu correo", "Solo falta comprobar que esta dirección es tuya. Así podrás recuperar el acceso a tu cuenta cuando lo necesites.", "Verificar correo", fmt.Sprintf("El enlace caduca en %d min. Si no creaste una cuenta, ignora este mensaje.", minutes), "Recibes este correo porque se solicitó verificar esta dirección en Amuniva."},
+		content{"Confirm your email", "Let’s make sure this address is yours so you can recover access to your account whenever you need to.", "Verify email", fmt.Sprintf("This link expires in %d min. If you didn’t create an account, ignore this message.", minutes), "You received this email because someone requested verification of this address on Amuniva."})
+}
+
+func reset(locale Locale, minutes int) content {
+	return localized(locale,
+		content{"Elige una nueva contraseña", "Usa el botón para volver a entrar en tu cuenta. Elige una contraseña que no uses en otros sitios.", "Restablecer contraseña", fmt.Sprintf("El enlace caduca en %d min. Si no lo pediste, ignora este correo. Tu contraseña seguirá igual.", minutes), "Recibes este correo porque se solicitó restablecer tu contraseña."},
+		content{"Choose a new password", "Use the button to regain access to your account. Choose a password you don’t use anywhere else.", "Reset password", fmt.Sprintf("This link expires in %d min. If you didn’t request it, ignore this email. Your password won’t change.", minutes), "You received this email because someone requested a password reset."})
+}
+
+func invitation(locale Locale, v HouseholdInvitationData) content {
+	return localized(locale,
+		content{"Tienes una invitación", fmt.Sprintf("%s te invita a unirte al hogar «%s». Tus cuentas personales seguirán siendo privadas.", v.InviterName, v.HouseholdName), "Ver invitación", fmt.Sprintf("Vigencia en días: %d. Si no reconoces este hogar, ignora la invitación.", v.ExpiresInDays), "Recibes este correo porque alguien invitó a esta dirección a un hogar."},
+		content{"You’re invited", fmt.Sprintf("%s invited you to join “%s”. Your personal accounts will stay private.", v.InviterName, v.HouseholdName), "View invitation", fmt.Sprintf("Days until expiry: %d. If you don’t recognize this household, ignore the invitation.", v.ExpiresInDays), "You received this email because someone invited this address to a household."})
+}
+
+func welcome(locale Locale) content {
+	return localized(locale,
+		content{"Te damos la bienvenida", "Tu correo ya está confirmado. Para empezar, crea una cuenta en tu espacio personal, indica el saldo inicial y registra tu primer gasto.", "Abrir Amuniva", "Cuando quieras compartir gastos, crea un hogar. Tus cuentas personales seguirán siendo privadas.", "Recibes esta bienvenida porque confirmaste tu correo en Amuniva."},
+		content{"Welcome to Amuniva", "Your email is confirmed. Start by adding an account in your personal space, entering its opening balance and recording your first expense.", "Open Amuniva", "When you’re ready to share expenses, create a household. Your personal accounts will stay private.", "You received this welcome email because you confirmed your email on Amuniva."})
+}
+
+func passwordChanged(locale Locale) content {
+	return localized(locale,
+		content{"Tu contraseña cambió", "Se actualizó la contraseña de tu cuenta de Amuniva y se cerraron tus sesiones.", "", "Si no fuiste tú, abre Amuniva y restablece tu contraseña de inmediato. Contacta con soporte si necesitas ayuda.", "Recibes este aviso de seguridad porque cambió tu contraseña."},
+		content{"Your password changed", "Your Amuniva password was updated and you were signed out of all sessions.", "", "If this wasn’t you, open Amuniva and reset your password immediately. Contact support if you need help.", "You received this security notice because your password changed."})
+}

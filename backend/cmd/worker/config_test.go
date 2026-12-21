@@ -136,7 +136,7 @@ func TestEmailConfig(t *testing.T) {
 			}
 			cfg, err := loadConfig(workerTestEnv(t, map[string]string{
 				"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva",
-				"EMAIL_DRIVER":  tc.driver, "EMAIL_FROM": from, "RESEND_API_KEY_FILE": tc.file,
+				"EMAIL_SUPPORT": "help@example.test", "EMAIL_DRIVER": tc.driver, "EMAIL_FROM": from, "RESEND_API_KEY_FILE": tc.file,
 			}))
 			if tc.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantError) || strings.Contains(err.Error(), key) {

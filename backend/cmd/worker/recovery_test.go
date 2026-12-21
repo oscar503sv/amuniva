@@ -228,3 +228,36 @@ func TestEmailSMTPPermanentFailureDroppedFirstAttempt(t *testing.T) {
 		}
 	}
 }
+
+func (s *tokenStoreFixture) AccountEmail(context.Context, pgtype.UUID, pgtype.UUID, string) (string, string, error) {
+	s.calls++
+	if !s.sends {
+		return "", "", nil
+	}
+	return "person@example.test", "en", nil
+}
+
+func TestAccountNotices(t *testing.T) {
+	for _, typ := range []string{"identity.welcome", "identity.password_changed"} {
+		store, sender := &tokenStoreFixture{}, &tokenSenderFixture{}
+		h := buildRegistry(store, sender, workerConfig{webBaseURL: "https://example.test"}, slog.Default())[typ]
+		event := tokenEmailEvent(typ)
+		bad := event
+		bad.AggregateID = event.EventID
+		if h.Handle(t.Context(), bad) == nil || store.calls != 0 {
+			t.Fatal("accepted mismatched user")
+		}
+		if h.Handle(t.Context(), event) != nil || len(sender.keys) != 0 {
+			t.Fatal("sent to unavailable user")
+		}
+		store.sends = true
+		for range 2 {
+			if err := h.Handle(t.Context(), event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if sender.keys[0] != event.EventID || sender.keys[1] != event.EventID || strings.Contains(sender.messages[0].HTML, "#token") || strings.Contains(sender.messages[0].Text, "/app") != (typ == "identity.welcome") {
+			t.Fatal("unsafe notice or unstable key")
+		}
+	}
+}
