@@ -233,9 +233,9 @@ El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzab
 
 | Ruta | Referencia (bytes gzip) | Tope | Margen |
 | --- | ---: | ---: | ---: |
-| `/login` | 164 029 | 165 000 | 971 (0,6 %) |
-| `/app` | 193 247 | 198 000 | 4 753 (2,4 %) |
-| Consola completa | 118 111 | 125 000 | 6 889 (5,5 %) |
+| `/login` | 163 973 | 165 000 | 1 027 (0,6 %) |
+| `/app` | 193 204 | 198 000 | 4 796 (2,4 %) |
+| Consola completa | 118 192 | 125 000 | 6 808 (5,4 %) |
 
 Si cambia la división de rutas, actualiza las entradas de [check-bundle.mjs](../tools/check-bundle.mjs). Ante un exceso, ejecuta `pnpm build && pnpm size` en la base y en el cambio con la misma versión de Node y dependencias instaladas con `--frozen-lockfile`. Revisa los imports estáticos y difiere los módulos ajenos a la pantalla. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario. Si el aumento es necesario, documenta el coste y el motivo en el PR y ajusta el tope de la ruta afectada y esta tabla en el mismo cambio.
 
