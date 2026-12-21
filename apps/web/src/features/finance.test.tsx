@@ -1843,6 +1843,9 @@ it("renders card installment summary, purchase progress, and activity badge", as
     screen.getByText(/Next installment: Jan 20, 2027 · \$8\.33/),
   ).toBeVisible();
   expect(screen.getByText("Installments 3/12")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(document.body.innerHTML).not.toMatch(/3 of 12|3\/12|75\.03|33\.33/);
 });
 
 it("shows the installment badge for a purchase in activity", async () => {

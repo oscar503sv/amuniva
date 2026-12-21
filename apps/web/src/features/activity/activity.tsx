@@ -103,7 +103,7 @@ export function History({
   dateHeading?: "h2" | "h3" | "h4";
 }) {
   const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
+  const { hidden, renderMoney } = useMoneyFormat();
   const accounts = useAccounts(spaceId, "ALL");
   const categories = useActivityCategories(spaceId);
   const [filters, setFilters] = useState<TransactionFilters>(initialFilters);
@@ -358,7 +358,7 @@ export function History({
                             ]
                               .filter(Boolean)
                               .join(" · ")}
-                            {movement.installmentPlan && (
+                            {!hidden && movement.installmentPlan && (
                               <>
                                 {(obligationPayment(movement) ||
                                   summary(movement) ||
@@ -487,7 +487,7 @@ function MovementDetail({
 }) {
   const { t, locale } = useI18n();
   const transactionId = id;
-  const { renderMoney, moneyText } = useMoneyFormat();
+  const { hidden, renderMoney, moneyText } = useMoneyFormat();
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -599,7 +599,7 @@ function MovementDetail({
             </time>
           </p>
           {movement.description && <p>{movement.description}</p>}
-          {movement.installmentPlan && (
+          {!hidden && movement.installmentPlan && (
             <section
               className="loan-breakdown"
               aria-label={t.installmentPlanLabel}
