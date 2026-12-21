@@ -515,7 +515,7 @@ it.each([
       target: { value: "user@example.test" },
     });
     if (password) {
-      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(await screen.findByRole("checkbox"));
       fireEvent.change(screen.getByLabelText("Contraseña"), {
         target: { value: password },
       });
@@ -688,7 +688,7 @@ it("shows the registered email and enforces the resend countdown with fake timer
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
     target: { value: "valid password" },
   });
-  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(await screen.findByRole("checkbox"));
   vi.useFakeTimers();
   try {
     await act(async () => {
@@ -778,7 +778,7 @@ it("respects Retry-After when the post-registration resend is rate limited", asy
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {
     target: { value: "valid password" },
   });
-  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(await screen.findByRole("checkbox"));
   vi.useFakeTimers();
   try {
     await act(async () => {
@@ -857,7 +857,7 @@ it("blocks a mismatched confirmation and omits it from the request payload", asy
     "Las contraseñas no coinciden.",
   );
   fireEvent.change(confirm, { target: { value: "valid password" } });
-  const checkbox = screen.getByRole("checkbox", {
+  const checkbox = await screen.findByRole("checkbox", {
     name: "Acepto los Términos y la Política de privacidad",
   });
   expect(checkbox).not.toBeChecked();
@@ -917,7 +917,7 @@ it("rejects a multibyte password over the limit and accepts the boundary", async
   expect(password).toHaveAccessibleDescription(
     "Usa al menos 12 caracteres. Una frase fácil de recordar funciona bien. La contraseña es demasiado larga.",
   );
-  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(await screen.findByRole("checkbox"));
   const boundary = "🔒".repeat(128);
   fireEvent.change(password, { target: { value: boundary } });
   fireEvent.change(screen.getByLabelText("Confirmar contraseña"), {

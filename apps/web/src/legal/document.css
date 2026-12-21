@@ -81,3 +81,32 @@
     animation: ui-alert-enter var(--motion-normal) var(--motion-enter);
   }
 }
+
+/* Keep the dialog's motion and close event without fading the text. */
+.ui-dialog[open]:has(.legal-reader) {
+  inline-size: min(44rem, calc(100% - 2rem));
+  opacity: 1 !important;
+  transition-property: transform;
+}
+.ui-dialog__scroll:has(.legal-reader) {
+  display: flex;
+  flex-direction: column;
+  padding-block-end: 0;
+}
+.ui-dialog__body:has(.legal-reader) {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-xs);
+  padding-block-end: var(--space-lg);
+  scrollbar-gutter: stable;
+}
+.legal-reader {
+  line-height: 1.7;
+}
+.legal-reader h3 {
+  margin-block: var(--space-xl) 0;
+  line-height: 1.35;
+}
+.legal-reader p {
+  margin-block: var(--space-md);
+}

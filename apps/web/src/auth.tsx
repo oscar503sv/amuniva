@@ -1,4 +1,3 @@
-import { LegalCheckbox } from "./layout/legal-links";
 import { verificationResendKey } from "./lib/queries/session";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +22,8 @@ import { RetryWait, useRetryWait } from "./lib/retry-wait";
 import { isUnauthenticated } from "./lib/profile";
 import { publishRevocation } from "./lib/household-revocation";
 import { clearSessionCache } from "./lib/session-cache";
+
+const LegalCheckbox = lazy(() => import("./layout/legal-checkbox"));
 
 const LoginCode = lazy(() =>
   import("./login-code").then(({ LoginCode }) => ({ default: LoginCode })),
@@ -159,11 +160,12 @@ export function AuthPage({
     retryWait.clear();
     setVisibilityReset((current) => current + 1);
     const element = event.currentTarget;
+    const fields = element.elements;
     const payload: Record<string, string> = {};
     const errors: Partial<Record<FieldName, Message>> = {};
     let firstInvalid: HTMLInputElement | undefined;
     for (const name of form.fields) {
-      const input = element.elements.namedItem(name) as HTMLInputElement;
+      const input = fields.namedItem(name) as HTMLInputElement;
       const error = validateField(input, mode);
       if (error) {
         errors[name] = error;
@@ -173,32 +175,27 @@ export function AuthPage({
     }
     const confirmTarget = confirmFor[mode];
     if (confirmTarget) {
-      const confirmInput = element.elements.namedItem(
-        "confirmPassword",
-      ) as HTMLInputElement;
-      const passwordInput = element.elements.namedItem(
-        confirmTarget,
-      ) as HTMLInputElement;
-      const error = !confirmInput.value
+      const confirm = fields.namedItem("confirmPassword") as HTMLInputElement;
+      const passwordInput = fields.namedItem(confirmTarget) as HTMLInputElement;
+      const error = !confirm.value
         ? "required"
-        : confirmInput.value !== passwordInput.value
+        : confirm.value !== passwordInput.value
           ? "passwordsMismatch"
           : undefined;
       if (error) {
         errors.confirmPassword = error;
-        firstInvalid ??= confirmInput;
+        firstInvalid ??= confirm;
       }
     }
+    setFieldErrors(errors);
+    setFailure(undefined);
     if (mode === "register") {
-      const checkbox = element.elements.namedItem(
-        "acceptedLegalVersion",
-      ) as HTMLInputElement;
+      const checkbox = fields.namedItem("acceptedLegalVersion");
+      if (!(checkbox instanceof HTMLInputElement)) return firstInvalid?.focus();
       setLegalInvalid(!checkbox.checked);
       if (!checkbox.checked) firstInvalid ??= checkbox;
       else payload.acceptedLegalVersion = checkbox.value;
     }
-    setFieldErrors(errors);
-    setFailure(undefined);
     if (firstInvalid) {
       firstInvalid.focus();
       return;
@@ -333,11 +330,13 @@ export function AuthPage({
             />
           )}
           {mode === "register" && (
-            <LegalCheckbox
-              disabled={busy}
-              invalid={legalInvalid}
-              onChange={() => setLegalInvalid(false)}
-            />
+            <Suspense fallback={<LoadingState label={t.loading} />}>
+              <LegalCheckbox
+                disabled={busy}
+                invalid={legalInvalid}
+                onChange={() => setLegalInvalid(false)}
+              />
+            </Suspense>
           )}
           <Button type="submit" busy={busy} disabled={retryWait.blocked}>
             {t[form.submit]}
