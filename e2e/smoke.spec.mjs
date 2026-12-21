@@ -102,5 +102,25 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
     page.getByText("Movimiento registrado.", { exact: true }),
   ).toBeVisible();
   await audit("Confirmación");
+  await link("Actividad").click();
+  const expense = page.getByRole("button", { name: /Gasto.*Caja.*1\.25/ });
+  await expect(expense).toBeVisible();
+  await audit("Actividad");
+  await expense.click();
+  await expect(
+    dialog.getByRole("heading", { name: /Gasto.*1\.25/ }),
+  ).toBeVisible();
+  await audit("Detalle de movimiento");
+  await page.keyboard.press("Escape");
+  await expect(expense).toBeFocused();
+  const menu = page.getByLabel(/Menú de cuenta/);
+  await menu.press("Enter");
+  await expect(
+    page.locator('aside a[href="/app/settings/profile"]'),
+  ).toHaveCount(1);
+  await expect(link("Perfil y preferencias")).toBeVisible();
+  await audit("Menú de cuenta");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
   expect(errors).toEqual([]);
 });
