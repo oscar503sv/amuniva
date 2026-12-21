@@ -225,3 +225,9 @@ Las migraciones 00050–00058 de EP-09 se revisaron en la rama antes de integrar
 ### Planes de reembolso en PostgreSQL
 
 La capacidad por pareja usa un plan personalizado para conservar la selectividad del hogar y de la contraparte al reutilizar conexiones. En un `postgres_test` aislado y migrado, prepara usuarios con `task db:synthetic` y ejecuta `bash infrastructure/scripts/db-explain-reimbursements.sh` con `DB_TEST_MIGRATE_URL` del entorno de pruebas. El script carga 1.400 gastos, ejecuta ocho lecturas consecutivas por consulta y compara `auto` con `force_custom_plan` en la misma conexión. Incluye saldo del hogar, saldo personal, capacidad para registrar, reparto de devoluciones y bandeja. La transacción revierte los datos del escenario y la configuración.
+
+### AMU-092 · Límites y revisión de portabilidad
+
+- Medir duración, contención del pool y rechazos por tamaño sin registrar el contenido. Si 25 s o 64 MiB sin comprimir dejan titulares sin acceso completo, evaluar el trabajo asíncrono privado descrito en ADR-068. La autorización consume cuota y puede consumir un código incluso si se corta la conexión.
+- Antes de escalar horizontalmente, coordinar la exclusión simultánea entre procesos. Las ventanas de 3/h y 10/24 h dependen de conservar al menos 24 h de auditoría. Mantener el worker compatible mientras queden avisos por enviar.
+- Revisar cada tabla nueva en `TestExportInventory` y cada columna sensible en las proyecciones v1. Revisar la convivencia con la eliminación de cuenta antes del despliegue conjunto. Sus migraciones deben seguir a `00070_data_export.sql` y conservar la acción `DATA_EXPORTED` en la restricción de auditoría. El archivo ya entregado queda bajo control del titular. Un alias no impide deducir una identidad por el contexto de una operación.

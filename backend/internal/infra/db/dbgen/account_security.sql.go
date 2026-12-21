@@ -80,6 +80,28 @@ func (q *Queries) EnqueueEmailChangeNotice(ctx context.Context, arg EnqueueEmail
 	return err
 }
 
+const exportRetrySeconds = `-- name: ExportRetrySeconds :one
+WITH recent AS (
+    SELECT occurred_at, row_number() OVER (ORDER BY occurred_at DESC) AS position
+    FROM amuniva.audit_events
+    WHERE actor_user_id = $1 AND action = 'DATA_EXPORTED'
+      AND occurred_at > statement_timestamp() - interval '24 hours'
+    ORDER BY occurred_at DESC LIMIT 10
+)
+SELECT greatest(0, ceil(extract(epoch FROM (max(
+    CASE position WHEN 3 THEN occurred_at + interval '1 hour'
+                  WHEN 10 THEN occurred_at + interval '24 hours' END
+) - statement_timestamp()))))::integer AS seconds FROM recent
+`
+
+// The user row is locked. A failed challenge rolls back without consuming quota.
+func (q *Queries) ExportRetrySeconds(ctx context.Context, actorUserID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, exportRetrySeconds, actorUserID)
+	var seconds int32
+	err := row.Scan(&seconds)
+	return seconds, err
+}
+
 const invalidateRecoveryLinks = `-- name: InvalidateRecoveryLinks :exec
 UPDATE amuniva.user_tokens SET consumed_at = statement_timestamp()
 WHERE user_id = $1 AND consumed_at IS NULL AND (purpose = 'PASSWORD_RESET' OR $2::boolean)

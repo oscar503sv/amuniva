@@ -224,6 +224,7 @@ La auditoría DB-10 no encontró hallazgos críticos ni altos. `00005_audit_hard
 - `planning`: presupuestos, ocurrencias y metas.
 - `00039_personal_budget_space_kind.sql` exige `space_kind = PERSONAL` en `budgets`; su Down retira solo ese CHECK y conserva filas, FK y permisos.
 - `00067_household_budgets.sql` mantiene el aislamiento de 00039. Añade presupuestos versionados por hogar y mes, categorías del hogar, asignaciones y clasificación de gastos compartidos con claves compuestas por espacio. La clasificación pertenece al gasto y sobrevive al borrado del plan (ADR-064).
+- `00070_data_export.sql` amplía las acciones de auditoría con `DATA_EXPORTED` y añade funciones de lectura para la exportación personal y su aviso de seguridad. No crea tablas ni almacena el archivo (ADR-068).
 - `commercial_platform`: planes, suscripciones, administración.
 - `operations`: auditoría y extensiones operativas.
 

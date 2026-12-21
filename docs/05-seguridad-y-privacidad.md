@@ -217,3 +217,11 @@ La salida o remoción revoca el acceso al hogar en las sesiones vigentes. La rut
 El cierre administrativo actúa sobre el snapshot y conserva las tareas de reversión de los titulares. Ningún comando de reembolso, perdón, cierre o ajuste registra partidas en el espacio de una contraparte. Las fachadas de escritura tienen `search_path` fijo y permisos de ejecución limitados. El outbox contiene identificadores y el worker no registra importes.
 
 El motivo de disputa es un valor enumerado del evento del pago y se entrega exclusivamente a sus dos partes. Las vistas personales históricas proyectan el nombre visible del perfil de la contraparte sin ampliar las referencias privadas expuestas. Las acciones de liquidación del detalle se derivan de la membresía, el rol en el gasto y las aplicaciones de pago. La proyección no sustituye la autorización del comando.
+
+### Portabilidad personal (AMU-092, ADR-068)
+
+La exportación requiere mismo origen, sesión web activa, contraseña actual y el segundo factor si está habilitado. Comparte los límites de seguridad de cuenta y el bloqueo de login. Por titular admite tres autorizaciones en una hora móvil, diez en 24 horas y una descarga simultánea por proceso. Los rechazos por cuota llevan `Retry-After`. Se vuelven a verificar sesión, cuenta y propiedad dentro del snapshot. El cuerpo no acepta un usuario ni un espacio.
+
+Al autorizar se registra `DATA_EXPORTED` sobre el propio usuario y se encola `identity.data_exported` con su UUID. La función `export_notice` de la migración 00070 permite al worker resolver el destinatario activo solo para el evento reclamado. El worker envía «Se descargaron tus datos» en ES/EN sin enlace de descarga ni baja. Esto se mantiene aunque el cliente se desconecte. No registrar credenciales, contenido, destinatario ni valores financieros.
+
+No se crea un enlace público ni se persiste el ZIP en servidor. El archivo descargado contiene importes visibles incluso en modo privacidad. Las contrapartes usan alias locales y el hogar no aporta datos bancarios, correos ni perfiles ajenos. Los textos privados que haya escrito el titular pueden incluir datos sensibles. Las pruebas buscan centinelas en cada entrada descomprimida y verifican la protección de fórmulas en CSV.

@@ -484,30 +484,6 @@
   font-size: var(--font-caption);
   font-weight: 600;
 }
-.profile-security-item {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: var(--space-xs);
-  padding: var(--space-md);
-  border-radius: var(--radius-control);
-  background: var(--color-ivory);
-}
-
-.profile-security-item .ui-button:disabled {
-  min-block-size: auto;
-  border: 0;
-  padding: 0;
-  color: var(--color-ink);
-  text-align: start;
-}
-
-.profile-security-item > span {
-  padding-inline-start: calc(1.25rem + var(--space-sm));
-  font-size: var(--font-caption);
-  color: var(--color-muted);
-}
-
 @media (hover: hover) {
   .profile-choice input:enabled:hover + span,
   .profile-fields .ui-skin-picker__choice input:enabled:hover + span {
@@ -594,4 +570,26 @@
 }
 .factor-form .page-description {
   margin: 0;
+}
+
+.export-form {
+  display: grid;
+  gap: var(--space-md);
+}
+.export-form p {
+  margin: 0;
+}
+.export-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+/* Keep text contrast throughout the dialog's transform animation. */
+.ui-dialog[open]:has(.export-form) {
+  opacity: 1 !important;
+}
+.export-form .ui-button,
+.security-actions .export-trigger {
+  transition: transform var(--motion-normal, 200ms);
 }
