@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { legalVersion } from "../apps/web/src/lib/legal.ts";
 
 const origin = process.env.AMUNIVA_E2E_ORIGIN ?? "http://localhost:18502";
 if (!/^http:\/\/localhost:\d+$/.test(origin)) throw new Error("Local E2E only");
@@ -141,7 +142,7 @@ for (const locale of ["es", "en"]) {
         (
           await page.request.post("/api/v1/auth/register", {
             ...credentials,
-            data: { ...credentials.data, acceptedLegalVersion: "2026-12-21" },
+            data: { ...credentials.data, acceptedLegalVersion: legalVersion },
           })
         ).status(),
       ).toBe(202);

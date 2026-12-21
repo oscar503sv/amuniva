@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { legalVersion } from "../apps/web/src/lib/legal.ts";
 
 import {
   origin,
@@ -80,7 +81,7 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   const password = randomUUID();
   const registration = await request.post("/api/v1/auth/register", {
     headers: { Origin: origin, "Sec-Fetch-Site": "same-origin" },
-    data: { email, password, acceptedLegalVersion: "2026-12-21" },
+    data: { email, password, acceptedLegalVersion: legalVersion },
   });
   expect(registration.status()).toBe(202);
   const response = await page.goto("/login");
@@ -324,7 +325,7 @@ test("household budget allocation and stale edit under Caddy CSP", async ({
     (
       await page.request.post("/api/v1/auth/register", {
         ...credentials,
-        data: { ...credentials.data, acceptedLegalVersion: "2026-12-21" },
+        data: { ...credentials.data, acceptedLegalVersion: legalVersion },
       })
     ).status(),
   ).toBe(202);

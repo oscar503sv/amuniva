@@ -65,9 +65,6 @@ func TestLegalGateRegisteredRoutes(t *testing.T) {
 			}
 		})
 	}
-	for _, url := range []string{"/api/v1/me/totp", "/api/v1/me/deletion"} {
-		f.check(f.send("GET", url, a.token, "", ""), 200, "")
-	}
 	f.check(f.send("POST", exportPath, a.token, "", proof), 200, "")
 	f.check(f.send("POST", "/api/v1/me/password", a.token, "password", `{"currentPassword":"budget-long-test-passphrase","newPassword":"updated-test-password"}`), 204, "")
 	closing := f.register()
@@ -99,6 +96,13 @@ func TestLegalGateRegisteredRoutes(t *testing.T) {
 	f.check(f.send("GET", "/api/v1/me/profile", a.token, "", ""), 200, "")
 	f.check(f.send("GET", "/api/v1/me/profile", b.token, "", ""), 403, "LEGAL_ACCEPTANCE_REQUIRED")
 	deletionAssert(t, f, `SELECT count(*)=2 AND count(*) FILTER(WHERE text_version=$2 AND source='renewal')=1 FROM amuniva.legal_acceptances WHERE user_id=$1`, a.user, identity.LegalVersion)
+
+	for _, url := range []string{"/api/v1/me/totp", "/api/v1/me/deletion"} {
+		f.check(f.send("GET", url, b.token, "", ""), 200, "")
+	}
+	// Logout is classified as public because it also accepts an absent cookie.
+	// A valid session awaiting acceptance must still be revoked.
 	f.check(f.send("POST", "/api/v1/auth/logout", b.token, "", ""), 204, "")
+	f.check(f.send("GET", "/api/v1/auth/session", b.token, "", ""), 401, "UNAUTHENTICATED")
 	f.check(f.send("POST", path, b.token, "", body), 401, "UNAUTHENTICATED")
 }

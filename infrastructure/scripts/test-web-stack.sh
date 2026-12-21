@@ -46,12 +46,13 @@ compose --profile dev up -d --wait --wait-timeout 90 proxy worker mailpit
 export AMUNIVA_E2E_LEGACY_PASSWORD
 AMUNIVA_E2E_LEGACY_PASSWORD=$(openssl rand -hex 24)
 node --input-type=module <<'JS'
+import { legalVersion } from "./apps/web/src/lib/legal.ts";
 const origin = process.env.API_ALLOWED_ORIGIN;
 if (!/^http:\/\/localhost:\d+$/.test(origin)) throw new Error("Local E2E only");
 const result = await fetch(origin + "/api/v1/auth/register", {
   method: "POST", redirect: "error",
   headers: { Origin: origin, "Content-Type": "application/json" },
-  body: JSON.stringify({email:"legacy-legal@example.test",password:process.env.AMUNIVA_E2E_LEGACY_PASSWORD,acceptedLegalVersion:"2026-12-21"}),
+  body: JSON.stringify({email:"legacy-legal@example.test",password:process.env.AMUNIVA_E2E_LEGACY_PASSWORD,acceptedLegalVersion:legalVersion}),
 });
 if (result.status !== 202) throw new Error("Legacy fixture failed");
 JS
