@@ -1,3 +1,5 @@
+import { PrivateAmountField } from "../../layout/private-amount-field";
+import "../../layout/planning-dialog.css";
 import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -12,7 +14,7 @@ import {
   Select,
 } from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -75,6 +77,7 @@ export function LoanPaymentDialog({
   spaceId,
   loanAccountId,
   occurrenceId,
+  destination,
   currency,
   timeZone,
   accounts,
@@ -88,6 +91,7 @@ export function LoanPaymentDialog({
   spaceId: string;
   loanAccountId: string;
   occurrenceId?: string;
+  destination?: ReactNode;
   currency: string;
   timeZone: string;
   accounts: Account[];
@@ -393,10 +397,11 @@ export function LoanPaymentDialog({
       closeDisabled={busy}
     >
       <form
-        className="finance-form loan-payment-form"
+        className="finance-form planning-form loan-payment-form"
         noValidate
         onSubmit={(event) => void submit(event)}
       >
+        {destination}
         <Alert>
           {formError && !retryWait.wait ? t[formError.message] : undefined}
         </Alert>
@@ -442,7 +447,7 @@ export function LoanPaymentDialog({
           <fieldset className="payments-fieldset loan-payment-breakdown">
             <legend>{t.loanPaymentBreakdown}</legend>
             <p className="loan-hint">{t.loanPaymentSuggestedHint}</p>
-            <Field
+            <PrivateAmountField
               id={`${baseId}-principal`}
               label={t.loanPrincipal}
               inputMode="decimal"
@@ -451,7 +456,7 @@ export function LoanPaymentDialog({
               error={errors.principal ? t[errors.principal] : undefined}
               onChange={(event) => update("principal", event.target.value)}
             />
-            <Field
+            <PrivateAmountField
               id={`${baseId}-interest`}
               label={t.loanInterest}
               inputMode="decimal"
@@ -460,7 +465,7 @@ export function LoanPaymentDialog({
               error={errors.interest ? t[errors.interest] : undefined}
               onChange={(event) => update("interest", event.target.value)}
             />
-            <Field
+            <PrivateAmountField
               id={`${baseId}-fees`}
               label={t.loanFees}
               inputMode="decimal"

@@ -1,3 +1,4 @@
+import { paymentDestination, PaymentIdentity } from "./payment-identity";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import type { DialogHandle } from "@amuniva/ui";
 import { ApiError } from "@amuniva/api-client";
@@ -189,7 +190,7 @@ export function ObligationsView({
             {actionFailure && !retryWait.wait ? t[actionFailure] : undefined}
           </Alert>
           <RetryWait wait={retryWait.wait} />
-          <ul className="ui-list payments-obligations-list">
+          <ul className="payments-obligations-list">
             {obligations.map((obligation) => {
               const amount = renderMoney(
                 moneyStringToMinor(
@@ -208,7 +209,10 @@ export function ObligationsView({
                 >
                   <div className="payments-obligation__main">
                     <div className="payments-obligation__title">
-                      <strong>{obligation.name}</strong>
+                      <PaymentIdentity
+                        name={obligation.name}
+                        account={paymentDestination(accounts, obligation)}
+                      />
                       <span
                         className="payments-badge"
                         data-status={obligation.status}
@@ -233,6 +237,7 @@ export function ObligationsView({
                     <div className="payments-obligation__actions">
                       <Button
                         variant="secondary"
+                        icon="edit"
                         aria-label={`${t.obligationsEdit} · ${obligation.name}`}
                         disabled={mutation.isPending}
                         onClick={() => {
@@ -251,6 +256,9 @@ export function ObligationsView({
                           mutation.variables.kind === "status"
                         }
                         disabled={mutation.isPending || retryWait.blocked}
+                        icon={
+                          obligation.status === "ACTIVE" ? "pause" : "resume"
+                        }
                         aria-label={`${obligation.status === "ACTIVE" ? t.obligationsPause : t.obligationsResume} · ${obligation.name}`}
                         onClick={() =>
                           void runCommand({
@@ -270,6 +278,7 @@ export function ObligationsView({
                       <Button
                         variant="quiet"
                         className="payments-archive-action"
+                        icon="archive"
                         aria-label={`${t.obligationsArchive} · ${obligation.name}`}
                         disabled={mutation.isPending || retryWait.blocked}
                         onClick={() => {
@@ -337,9 +346,12 @@ export function ObligationsView({
           closeDisabled={mutation.isPending}
         >
           <p>{t.obligationsArchiveHint}</p>
-          <p className="payments-dialog-target">
-            <strong>{archiving.name}</strong>
-          </p>
+          <div className="payments-dialog-target planning-form">
+            <PaymentIdentity
+              name={archiving.name}
+              account={paymentDestination(accounts, archiving)}
+            />
+          </div>
           <Alert>
             {actionFailure && !retryWait.wait ? t[actionFailure] : undefined}
           </Alert>

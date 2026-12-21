@@ -11,6 +11,7 @@ const es = {
   paymentsSupportingError:
     "No pudimos cargar cuentas o categorías. Algunas acciones pueden no estar disponibles.",
   paymentsSummaryLabel: "Resumen de pagos",
+  paymentsMonthCount: "Por pagar este mes",
   paymentsSummaryMonth: "Pendiente del mes",
   paymentsSummaryOverdue: "Atrasados",
   paymentsSummaryError: "No pudimos cargar el resumen.",
@@ -274,6 +275,7 @@ const en: Record<keyof typeof es, string> = {
   paymentsSupportingError:
     "We couldn't load accounts or categories. Some actions may be unavailable.",
   paymentsSummaryLabel: "Payment summary",
+  paymentsMonthCount: "Due this month",
   paymentsSummaryMonth: "Pending this month",
   paymentsSummaryOverdue: "Overdue",
   paymentsSummaryError: "We couldn't load the summary.",

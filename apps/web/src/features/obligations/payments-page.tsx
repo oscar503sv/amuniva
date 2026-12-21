@@ -56,13 +56,17 @@ import type { RecurrenceGroupKey } from "../../lib/obligation-dates";
 import { CardInstallmentsDueNote } from "./card-installments-due";
 import { ObligationsView } from "./obligations-view";
 import {
-  AdjustOccurrenceDialog,
   LinkOccurrenceDialog,
   PayOccurrenceDialog,
-  UnlinkOccurrenceDialog,
 } from "./occurrence-dialogs";
 import { ObligationQueryError } from "./query-error";
 import { STATUS_MESSAGES } from "./status";
+import {
+  AdjustOccurrenceDialog,
+  UnlinkOccurrenceDialog,
+} from "./occurrence-adjustments";
+import { PaymentsSummary } from "./payments-summary";
+import { paymentDestination, PaymentIdentity } from "./payment-identity";
 import "./obligations.css";
 
 type Account = ApiSchemas["Account"];
@@ -171,8 +175,16 @@ function PaymentsContent({
           label={t.paymentsTabsLabel}
           value={tab}
           options={[
-            { value: "upcoming", label: t.paymentsUpcomingTab },
-            { value: "obligations", label: t.paymentsObligationsTab },
+            {
+              value: "upcoming",
+              icon: "calendar",
+              label: t.paymentsUpcomingTab,
+            },
+            {
+              value: "obligations",
+              icon: "payments",
+              label: t.paymentsObligationsTab,
+            },
           ]}
           onChange={(next) => {
             setAnnouncement(undefined);
@@ -383,6 +395,13 @@ function UpcomingPaymentsView({
     );
   }
 
+  const dialogAccount =
+    dialog &&
+    paymentDestination(
+      accounts,
+      obligationMap.get(dialog.occurrence.obligationId),
+    );
+
   function statusFor(occurrence: ObligationOccurrence): DisplayStatus {
     if (occurrence.status === "PENDING" && occurrence.dueDate < today)
       return "OVERDUE";
@@ -423,7 +442,10 @@ function UpcomingPaymentsView({
       >
         <div className="payments-row__body">
           <div className="payments-row__title">
-            <strong>{name}</strong>
+            <PaymentIdentity
+              name={name}
+              account={paymentDestination(accounts, obligation)}
+            />
             <span className="payments-badge" data-status={displayStatus}>
               <Icon name={STATUS_ICONS[displayStatus]} />
               {t[STATUS_MESSAGES[displayStatus]]}
@@ -460,6 +482,7 @@ function UpcomingPaymentsView({
             <>
               <Button
                 variant="primary"
+                icon="wallet"
                 aria-label={actionLabel(t.paymentsPay)}
                 disabled={actionDisabled}
                 onClick={() => setDialog({ kind: "pay", occurrence })}
@@ -468,6 +491,7 @@ function UpcomingPaymentsView({
               </Button>
               <Button
                 variant="secondary"
+                icon="link"
                 aria-label={actionLabel(t.paymentsLink)}
                 disabled={actionDisabled}
                 onClick={() => setDialog({ kind: "link", occurrence })}
@@ -476,6 +500,7 @@ function UpcomingPaymentsView({
               </Button>
               <Button
                 variant="secondary"
+                icon="edit"
                 aria-label={actionLabel(t.paymentsAdjust)}
                 disabled={actionDisabled}
                 onClick={() => setDialog({ kind: "adjust", occurrence })}
@@ -484,6 +509,7 @@ function UpcomingPaymentsView({
               </Button>
               <Button
                 variant="quiet"
+                icon="skip"
                 aria-label={actionLabel(t.paymentsSkip)}
                 disabled={actionDisabled}
                 onClick={() => void runSkip(occurrence, "skip")}
@@ -509,6 +535,7 @@ function UpcomingPaymentsView({
               )}
               <Button
                 variant="secondary"
+                icon="unlink"
                 aria-label={actionLabel(t.paymentsUnlink)}
                 disabled={actionDisabled}
                 onClick={() => setDialog({ kind: "unlink", occurrence })}
@@ -520,6 +547,7 @@ function UpcomingPaymentsView({
           {status === "SKIPPED" && (
             <Button
               variant="secondary"
+              icon="reverse"
               aria-label={actionLabel(t.paymentsUnskip)}
               disabled={actionDisabled}
               onClick={() => void runSkip(occurrence, "unskip")}
@@ -537,7 +565,7 @@ function UpcomingPaymentsView({
       <h2 id="upcoming-heading" className="visually-hidden">
         {t.paymentsUpcomingTab}
       </h2>
-      <PaymentsSummary query={summaryQuery} currency={currency} />
+      <PaymentsSummary query={summaryQuery} currency={currency} today={today} />
       <search
         className="finance-filters payments-filters"
         aria-label={t.paymentsFilters}
@@ -633,9 +661,10 @@ function UpcomingPaymentsView({
           ) : (
             groups.map((group) => (
               <section key={group.key} className="payments-group">
-                <h3 className="payments-group-heading">
-                  {t[GROUP_MESSAGES[group.key]]}
-                </h3>
+                <header className="payments-group-heading">
+                  <h3>{t[GROUP_MESSAGES[group.key]]}</h3>
+                  <span aria-hidden="true">{group.occurrences.length}</span>
+                </header>
                 <ul className="ui-list payments-list">
                   {group.occurrences.map(renderRow)}
                 </ul>
@@ -660,6 +689,7 @@ function UpcomingPaymentsView({
           spaceId={spaceId}
           occurrence={dialog.occurrence}
           accounts={activeAccounts}
+          identityAccounts={accounts}
           categories={activeCategories}
           timeZone={timeZone}
           onClose={closeDialog}
@@ -685,6 +715,7 @@ function UpcomingPaymentsView({
       )}
       {dialog?.kind === "adjust" && (
         <AdjustOccurrenceDialog
+          account={dialogAccount}
           spaceId={spaceId}
           occurrence={dialog.occurrence}
           onClose={closeDialog}
@@ -696,6 +727,7 @@ function UpcomingPaymentsView({
       )}
       {dialog?.kind === "unlink" && (
         <UnlinkOccurrenceDialog
+          account={dialogAccount}
           spaceId={spaceId}
           occurrence={dialog.occurrence}
           obligationName={dialogOccurrenceName(dialog.occurrence)}
@@ -706,57 +738,6 @@ function UpcomingPaymentsView({
           }}
         />
       )}
-    </section>
-  );
-}
-
-function PaymentsSummary({
-  query,
-  currency,
-}: {
-  query: ReturnType<typeof useOccurrenceSummary>;
-  currency: string;
-}) {
-  const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
-  if (query.isPending) {
-    return (
-      <section className="payments-summary" aria-label={t.paymentsSummaryLabel}>
-        <LoadingState layout="summary" label={t.paymentsSummaryLoading} />
-      </section>
-    );
-  }
-  if (query.isError) {
-    return (
-      <ObligationQueryError
-        error={query.error}
-        message="paymentsSummaryError"
-        onRetry={() => void query.refetch()}
-      />
-    );
-  }
-  return (
-    <section className="payments-summary" aria-label={t.paymentsSummaryLabel}>
-      <dl>
-        <div>
-          <dt>{t.paymentsSummaryMonth}</dt>
-          {query.data.month.length === 0 ? (
-            <dd className="finance-money">
-              {renderMoney("0", locale, currency)}
-            </dd>
-          ) : (
-            query.data.month.map((total) => (
-              <dd key={total.currency} className="finance-money">
-                {renderMoney(total.pendingMinor, locale, total.currency)}
-              </dd>
-            ))
-          )}
-        </div>
-        <div>
-          <dt>{t.paymentsSummaryOverdue}</dt>
-          <dd className="finance-money">{query.data.overdueCount}</dd>
-        </div>
-      </dl>
     </section>
   );
 }
