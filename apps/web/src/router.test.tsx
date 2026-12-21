@@ -1004,6 +1004,60 @@ it("opens the avatar menu, closes it with Escape and links to profile settings",
   ).not.toBeInTheDocument();
 });
 
+it("previews identity edits, focuses an invalid name and submits only valid changes", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(
+      Response.json({
+        ...profile,
+        displayName: "Zoé Rivera",
+        weekStart: "SUNDAY",
+      }),
+    );
+  show("/app/settings/profile", fetch);
+  const field = await screen.findByRole("textbox", { name: "Display name" });
+  const save = screen.getByRole("button", { name: "Save changes" });
+  expect(screen.getByText("Email verified")).toBeVisible();
+  expect(screen.getByText("No pending changes")).toBeVisible();
+  expect(save).toBeDisabled();
+  for (const name of [
+    "Change password",
+    "Active sessions",
+    "Export or delete data",
+  ]) {
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+  }
+  fireEvent.change(field, { target: { value: " ".repeat(5) } });
+  fireEvent.click(save);
+  expect(field).toHaveFocus();
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.change(field, { target: { value: "  Zoe\u0301 Rivera  " } });
+  expect(
+    screen.getByRole("heading", { name: "Zoe\u0301 Rivera" }),
+  ).toBeVisible();
+  expect(screen.getByRole("img", { name: "Avatar preview" })).toHaveTextContent(
+    "ZR",
+  );
+  expect(screen.getByText("Unsaved changes")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /Account menu Ada/ }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: "Sunday" }));
+  fireEvent.click(save);
+  expect(await screen.findByText("Changes saved.")).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+    displayName: "Zoé Rivera",
+    weekStart: "SUNDAY",
+  });
+  expect(
+    screen.getByRole("button", { name: /Account menu Zoé Rivera/ }),
+  ).toBeVisible();
+  expect(save).toBeDisabled();
+});
+
 it("previews avatar choices, saves them, and resets to initials", async () => {
   let stored = { ...profile, displayName: "Ada Lovelace" };
   const fetch = vi
@@ -1088,6 +1142,9 @@ it("rolls back the optimistic profile, retains the draft, and honors Retry-After
   const save = screen.getByRole("button", { name: "Save changes" });
   fireEvent.click(save);
   await screen.findByLabelText(/Account menu Grace Hopper/);
+  expect(screen.getByText("Saving changes…")).toBeVisible();
+  expect(save).toHaveAttribute("aria-busy", "true");
+  expect(name).toBeDisabled();
   await act(async () =>
     complete(
       new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
@@ -1118,8 +1175,13 @@ it("uses an email initial and resends verification from the signed-in profile", 
   const menu = screen.getByLabelText(/Account menu/);
   expect(menu).toHaveAccessibleName("Account menu user@example.test");
   fireEvent.click(menu);
-  expect(screen.getAllByText(profile.email)).toHaveLength(1);
-  expect(screen.getByText(profile.email)).toBeVisible();
+  const identity = document.querySelector<HTMLElement>(
+    ".account-menu__identity",
+  )!;
+  expect(within(identity).getAllByText(profile.email)).toHaveLength(1);
+  expect(within(identity).getByText(profile.email)).toBeVisible();
+  expect(screen.getByRole("heading", { name: profile.email })).toBeVisible();
+  expect(screen.getByText("Email verification pending")).toBeVisible();
   fireEvent.keyDown(menu, { key: "Escape" });
   const resend = screen.getByRole("button", {
     name: "Resend verification email",
