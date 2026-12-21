@@ -121,3 +121,25 @@ func (tx Tx) ConfirmEmailChange(ctx context.Context, user pgtype.UUID, current i
 	}
 	return true, tx.Event(ctx, user, "EMAIL_VERIFIED")
 }
+
+func (tx Tx) AccountDeletion(ctx context.Context, user pgtype.UUID, apply bool) ([]string, error) {
+	if apply {
+		if err := tx.RevokeAllSessionsForUser(ctx, user); err != nil {
+			return nil, err
+		}
+		if err := tx.queries.CancelEmailChange(ctx, user); err != nil {
+			return nil, err
+		}
+		if err := tx.queries.InvalidateRecoveryLinks(ctx, dbgen.InvalidateRecoveryLinksParams{UserID: user, IncludeVerification: true}); err != nil {
+			return nil, err
+		}
+	}
+	blockers, err := tx.queries.AccountDeletion(ctx, dbgen.AccountDeletionParams{UserID: user, ApplyChange: apply})
+	if err != nil || !apply || len(blockers) > 0 {
+		return blockers, err
+	}
+	if err := tx.Event(ctx, user, "SESSION_REVOKED"); err != nil {
+		return nil, err
+	}
+	return nil, tx.enqueueEmail(ctx, user, "identity.deletion_requested")
+}

@@ -573,3 +573,11 @@ Los integrantes activos pueden leer el total, las asignaciones y los deltas de a
 El reparto automático de una devolución usa la capacidad vigente por participante activo. Incluye los incrementos completados que la vista de capacidad reconoce, incluso si la parte original de ese participante sigue pendiente.
 
 Las dos vistas de saldos por pareja devuelven `maxPayableMinor` en centavos como string, `openReimbursementCount` y `canRegisterReimbursement`. El máximo usa las mismas obligaciones y reservas que valida el registro y tiene el tope por operación. El conteo incluye todos los pagos pendientes o disputados en ambas direcciones. La autorización combina un máximo positivo, el vínculo actual o histórico de ambos integrantes y el límite de diez pagos abiertos. La cuenta y la fecha se validan al registrar.
+
+## Eliminación en autoservicio (ADR-067)
+
+`GET /api/v1/me/deletion` revalida exclusivamente al titular y devuelve estado ACTIVE y la lista de impedimentos vigente. `POST /api/v1/me/deletion` requiere mismo origen, sesión USER, Idempotency-Key y cuerpo estricto con currentPassword, confirmation igual a DELETE y code cuando hay factor confirmado. Comparte las cuotas y la huella HMAC en memoria de ADR-061 y ADR-063. Ambas rutas usan Cache-Control no-store.
+
+El 202 elimina cookies de sesión y desafío. La web avisa a otras pestañas, navega a `/account-deletion` y limpia las cachés. La pantalla pública es informativa y no consulta ni acepta identificadores. Tras el commit cualquier reintento con la sesión revocada devuelve 401, sin duplicar efectos. El estado posterior se comunica por correo para no introducir una consulta pública enumerable. Una credencial incorrecta devuelve 400 INVALID_CREDENTIALS.
+
+Un 409 informa el primer bloqueo en error.code y todos en error.details.blockers. DELETION_LAST_ADMIN exige designar administrador, DELETION_BALANCE liquidar saldos, DELETION_PAYMENT resolver pagos pendientes o disputados y DELETION_TASK resolver tareas o confirmaciones. No hay importes, nombres ni identificadores de terceros. El POST revalida bajo bloqueo aunque una consulta previa estuviera limpia. Un rechazo del hogar revierte también el consumo de MFA y la revocación de sesiones. El historial diferencia una identidad eliminada de otra sin nombre con accountDeleted, payerDeleted y registeredByDeleted.

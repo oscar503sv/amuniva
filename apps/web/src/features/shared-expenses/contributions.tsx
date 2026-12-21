@@ -43,9 +43,15 @@ export function Contributions({
                 <Card className="shared-contribution">
                   <h3>
                     <MemberMark
-                      name={row.displayName ?? t.householdUnnamedMember}
+                      name={
+                        row.accountDeleted
+                          ? t.deletedAccount
+                          : (row.displayName ?? t.householdUnnamedMember)
+                      }
                     />
-                    {row.displayName ?? t.householdUnnamedMember}
+                    {row.accountDeleted
+                      ? t.deletedAccount
+                      : (row.displayName ?? t.householdUnnamedMember)}
                   </h3>
                   <dl>
                     <div>

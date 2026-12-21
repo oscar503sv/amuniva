@@ -280,3 +280,28 @@ func TestWebTOTPExpiredEnrollment(t *testing.T) {
 		t.Fatal("pending factor not purged")
 	}
 }
+
+func TestDeletionRequiresSecondFactor(t *testing.T) {
+	ctx := t.Context()
+	pool := authPool(t)
+	s := identity.NewWithTOTP(pool, 0, [32]byte{1})
+	user := newSecurityUser(t, s)
+	used, codes := enableFactor(t, s, user)
+	step, err := s.Login(ctx, user.email, authFixture)
+	if err != nil || step.Challenge == "" {
+		t.Fatal("missing challenge", err)
+	}
+	for _, code := range []string{"", used} {
+		if err := s.RequestDeletion(ctx, user.actor, "close", authFixture, "DELETE", code); !errors.Is(err, identity.ErrInvalidCredentials) {
+			t.Fatal("accepted missing or replayed proof", err)
+		}
+	}
+	if err := s.RequestDeletion(ctx, user.actor, "close", authFixture, "DELETE", codes[0]); err != nil {
+		t.Fatal(err)
+	}
+	if !scalar[bool](t, pool, `SELECT NOT EXISTS(SELECT FROM amuniva.mfa_login_challenges WHERE user_id=$1)
+ AND EXISTS(SELECT FROM amuniva.mfa_recovery_codes WHERE user_id=$1 AND used_at IS NOT NULL)
+ AND EXISTS(SELECT FROM amuniva.outbox_events WHERE aggregate_public_id=$1 AND event_type='identity.recovery_used')`, user.actor.UserID()) {
+		t.Fatal("challenge or recovery notice")
+	}
+}

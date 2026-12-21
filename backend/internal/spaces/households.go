@@ -82,6 +82,9 @@ func (s *Households) Create(ctx context.Context, principal identity.Principal, k
 	hash := sha256.Sum256([]byte(name))
 	var result Space
 	err = householdTx(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := repository.New(tx).LockActiveSessionUser(ctx, actor); err != nil {
+			return householdNotFound(err)
+		}
 		reservation, replayID, err := idempotency.Reserve(ctx, tx, actor, "CREATE_HOUSEHOLD",
 			householdResource, key, hash[:], householdCreatedStatus)
 		if err != nil {

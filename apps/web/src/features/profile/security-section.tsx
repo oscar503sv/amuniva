@@ -18,7 +18,10 @@ import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { securityCopy } from "./security-copy";
 
-type Panel = "factor" | "password" | "email" | "sessions";
+import { DeletionPanel } from "./deletion-panel";
+import { deletionCopy } from "./deletion-copy";
+
+type Panel = "delete" | "factor" | "password" | "email" | "sessions";
 
 export function SecuritySection({
   timeZone,
@@ -64,9 +67,21 @@ export function SecuritySection({
           </Button>
           <span>{labels.soon}</span>
         </li>
+        <li>
+          <Button
+            variant="secondary"
+            aria-expanded={panel === "delete"}
+            aria-controls={id}
+            onClick={() => setPanel(panel === "delete" ? undefined : "delete")}
+          >
+            {deletionCopy[locale].title}
+          </Button>
+        </li>
       </ul>
       <div id={id} hidden={!panel}>
-        {panel === "factor" ? (
+        {panel === "delete" ? (
+          <DeletionPanel cancel={() => setPanel(undefined)} />
+        ) : panel === "factor" ? (
           <FactorPanel email={email} />
         ) : panel === "sessions" ? (
           <Sessions timeZone={timeZone} />

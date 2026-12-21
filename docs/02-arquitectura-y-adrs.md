@@ -849,3 +849,45 @@ Aplicar 00069 con goose antes de actualizar todas las instancias de API. El índ
 La web conserva en memoria un intento por usuario, espacio, operación, recurso y huella del cuerpo canónico. Si una respuesta se pierde y se envía otro cuerpo, volver al primero reutiliza su clave. El mecanismo se comparte con los demás formularios de `idempotentWrite` y `personalWrite` porque siguen el mismo contrato de resolución. Una respuesta satisfactoria o un rechazo definitivo retira solo la clave correspondiente. Los intentos caducan en 24 horas y se limpian al cerrar sesión o revocar el hogar. El almacenamiento de pestaña, cuando se permite, conserva únicamente el último intento por destino con su HMAC y fecha.
 
 El servidor ya vincula la clave y el contenido al actor y a la operación en la transacción contable. Una clave nueva puede representar otra compra idéntica. No se impone unicidad por importe, fecha o descripción. Para cubrir varios intentos tras una recarga cabría conservar más huellas firmadas en la pestaña, previa revisión de retención y privacidad.
+
+## ADR-067 — Cierre, retención y anonimización de cuentas (AMU-115 y AMU-094)
+
+**Estado** Propuesto, 2026-12-21. Requiere aprobación de producto y revisión jurídica antes de la beta.
+
+### Estados y autorización
+
+- Una salida ordinaria conserva la identidad, el espacio personal, los comprobantes propios y la posibilidad de liquidar después de salir (ADR-054). Una membresía histórica no autoriza a consultar el hogar.
+- Desde ACTIVE, el titular confirma expresamente con sesión USER, contraseña actual y, si está activo, TOTP fresco o código de recuperación (ADR-061 y ADR-063). El servidor bloquea usuario, sesión y hogares en orden de UUID, también los anteriores. Revalida saldos por pareja, reembolsos en disputa o por confirmar, reparto, perdón, edición y reversión pendientes. Un ADMIN debe designar otro si quedan integrantes activos. SUSPENDED y CLOSED no cuentan entre los seis integrantes ni para el mínimo de administradores.
+- El cierre atómico registra la salida LEFT y archiva el último hogar vacío. Cancela invitaciones pendientes enviadas o dirigidas al correo actual, enlaces de recuperación y verificación, cambio de correo, alta incompleta y desafíos MFA. Revoca todas las sesiones, retira permisos de correo opcional y recordatorios y registra la retirada comercial cuando corresponde. Encola un aviso obligatorio ES/EN con el canal de soporte. Se omite un recordatorio adicional para reducir envíos tras el cierre.
+- CLOSED con `deletion_scheduled_at` representa la gracia de 720 horas. Mantiene el identificador, correo y credenciales para poder restaurar. No permite login, recuperación ni acceso personal. Antes del límite, únicamente el comando de soporte devuelve la cuenta a ACTIVE y deja evidencia con operador y motivo. Las sesiones, invitaciones, preferencias desactivadas y membresías del hogar siguen revocadas. La restauración y la purga compiten por la misma fila. En el instante límite ya no se permite restaurar, aunque se retrase el worker.
+- CLOSED con `purged_at` es terminal. Una cuenta CLOSED sin esas marcas no es una orden de borrado. La purga libera el correo, lo reemplaza por un UUID aleatorio bajo `deleted.invalid` con unicidad SQL, borra verificación, nombre y avatar y restablece las preferencias restantes a los valores comunes. El UUID original solo sigue identificando la fila anónima y los vínculos compartidos. La interfaz muestra «Cuenta eliminada» o “Deleted account”.
+
+### Integridad y camino privilegiado
+
+Cada invocación de `purge_due_account()` elige una sola cuenta vencida con bloqueo y SKIP LOCKED. No acepta identificadores, fechas ni SQL. El worker confirma cada cuenta por separado y retoma las pendientes en el ciclo siguiente. `purge_retention()` limita cada tabla a 1 000 filas por transacción. Ambas funciones son SECURITY DEFINER del dueño sin login, con search_path fijo a pg_catalog y pg_temp, objetos cualificados y EXECUTE solo para app_worker entre los roles de aplicación. No hay permisos directos de purga. Un registro privado ligado a la transacción habilita únicamente las excepciones de los triggers durante estas funciones. La API no controla esa marca. TRUNCATE sigue prohibido.
+
+La purga elimina el libro personal entero junto con su titular, sin alterar un asiento de un libro superviviente. Las FK compuestas fijan espacio y moneda de partidas y asientos. El hogar no tiene libro. Se eliminan los puentes de contabilización propios, se desvinculan referencias privadas de perdones y eventos de pago y se conserva cada pago final con prueba por FK de la purga de su deudor en lugar del asiento saliente. Un pago cancelable siempre exige asiento. Los asientos de los demás espacios permanecen inmutables y equilibrados. Se impide crear una nueva confirmación de perdón o reversión para alguien ya cerrado.
+
+### Plazos técnicos propuestos
+
+| Datos | Conservación |
+|---|---|
+| Espacio personal completo, cuentas, categorías, movimientos, libro y reparaciones, presupuestos, metas, obligaciones, credenciales, MFA, tokens y sesiones | Hasta la purga a partir del día 30. Las caducidades anteriores siguen vigentes, incluidas las sesiones a siete días de revocación o vencimiento. |
+| Hogar, membresías y eventos históricos, gastos, aplicaciones, pagos, ajustes y liquidaciones | Mientras exista el historial compartido, incluso archivado. Se mantienen los hechos que explican los saldos de terceros. |
+| auth_events | 90 días o antes al purgar al titular. |
+| audit_events y account_deletion_events | 365 días. La purga anticipa el borrado de los registros vinculados y deja un hecho PURGED sin titular. |
+| auth_login_throttles | 30 días sin actualización, con bloqueo vencido, o antes al purgar. |
+| Outbox | 30 días desde procesamiento o agotamiento. Pendientes hasta su resolución. La purga retira entregas propias y datos auxiliares. Las huellas de reautenticación caducan en una hora. |
+| Evidencia de consentimiento comercial | Durante la vida de la cuenta, incluida la gracia, hasta la purga. Nunca inferir consentimiento al restaurarla. |
+| Respaldos cifrados | Doc 07 prevé 14 diarios, 8 semanales y copias de actualización hasta cerrar la ventana de reversión. La eliminación se propaga al expirar y podar cada copia. Verificar la configuración efectiva antes de prometer un límite. |
+
+Los plazos son de producto y operación. Un worker detenido, un bloqueo o una transacción grande pueden retrasar la ejecución física. Una copia ya enviada a un proveedor queda sujeta a su ciclo de vida. La conservación del UUIDv7 y del contexto colectivo es seudonimización frente a quien pueda correlacionarlos. Los textos compartidos escritos por personas pueden contener datos identificables y requieren revisión de privacidad individual.
+
+### Pendiente de revisión legal
+
+La [Ley para la Protección de Datos Personales, Decreto 144](https://www.asamblea.gob.sv/leyes-y-decretos/view/6054) y su [reforma, Decreto 659](https://www.jurisprudencia.gob.sv/DocumentosBoveda/R/2/2020-2029/2024/11/11685F.HTML) sustentan el procedimiento del doc 05. Las siguientes preguntas requieren dictamen jurídico.
+
+- ¿Qué bases y plazos corresponden a registros compartidos, auditoría, consentimiento, expedientes y copias externas? ¿Cuándo son necesarias una reserva legal o una suspensión de purga?
+- ¿Cómo tramitar cancelación u oposición si hay deudas, disputas, terceros o solicitudes durante la gracia? ¿Requiere algún caso anticipar la supresión?
+- ¿Qué evidencia y representación son suficientes para validar al titular y qué notificaciones requieren proveedores, receptores y transferencias internacionales?
+- ¿Cómo reducir el riesgo de reidentificación en UUID, textos compartidos, hogares archivados y copias restauradas? ¿Cuándo debe terminar su conservación?

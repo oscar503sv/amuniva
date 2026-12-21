@@ -520,6 +520,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar estado y bloqueos de eliminación
+         * @description Consulta solo al titular activo. El cierre invalida la sesión y devuelve 401 en consultas posteriores.
+         */
+        get: operations["getAccountDeletionStatus"];
+        put?: never;
+        /**
+         * Programar la eliminación de la cuenta
+         * @description Cierra la cuenta, revoca todas las sesiones y programa la purga en 30 días. Tras el cierre, incluso un reintento devuelve 401. Un 409 incluye todos los bloqueos en error.details.blockers sin importes.
+         */
+        post: operations["requestAccountDeletion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/password": {
         parameters: {
             query?: never;
@@ -3069,6 +3093,18 @@ export interface components {
             /** @description TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo. */
             code: string;
         };
+        AccountDeletionRequest: {
+            currentPassword: string;
+            /** @description TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo. */
+            code?: string;
+            /** @enum {string} */
+            confirmation: "DELETE";
+        };
+        AccountDeletionStatus: {
+            /** @enum {string} */
+            status: "ACTIVE";
+            blockers: ("DELETION_BALANCE" | "DELETION_LAST_ADMIN" | "DELETION_TASK" | "DELETION_PAYMENT")[];
+        };
         ChangePasswordRequest: {
             currentPassword: string;
             /** @description TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo. */
@@ -3226,6 +3262,7 @@ export interface components {
         };
         PersonalHouseholdBalances: {
             balances: {
+                accountDeleted?: boolean;
                 /** @description Nombre visible de la contraparte. */
                 displayName: string | null;
                 householdId: components["schemas"]["Uuid"];
@@ -3242,6 +3279,7 @@ export interface components {
                 canRegisterReimbursement: boolean;
             }[];
             reimbursements: {
+                accountDeleted?: boolean;
                 /** @description Nombre visible de la contraparte. */
                 displayName: string | null;
                 householdId: components["schemas"]["Uuid"];
@@ -3298,6 +3336,7 @@ export interface components {
         };
         HouseholdSharedExpenseContribution: {
             userId: components["schemas"]["Uuid"];
+            accountDeleted?: boolean;
             displayName: string | null;
             paidMinor: string;
             allocatedMinor: string;
@@ -3324,9 +3363,11 @@ export interface components {
             expenseDate: string;
             totalMinor: string;
             payerId: components["schemas"]["Uuid"];
+            payerDeleted?: boolean;
             payerName: string | null;
             /** @description Integrante del hogar que registró el gasto. Puede diferir del pagador mientras el gasto está en PENDING_PAYER, y entonces también puede anularlo. */
             registeredById: components["schemas"]["Uuid"];
+            registeredByDeleted?: boolean;
             registeredByName: string | null;
             /** @enum {string} */
             splitMethod: "EQUAL" | "PERCENT" | "AMOUNTS";
@@ -3334,6 +3375,7 @@ export interface components {
             status: "PENDING_PAYER" | "CONFIRMED" | "DISPUTED" | "REJECTED" | "VOIDING" | "VOIDED";
             allocations: {
                 userId: components["schemas"]["Uuid"];
+                accountDeleted?: boolean;
                 displayName: string | null;
                 basisPoints?: number;
                 amountMinor: string;
@@ -3989,9 +4031,10 @@ export interface components {
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_REIMBURSEMENT_APPLIED" | "SHARED_EXPENSE_REPLACEMENT_PENDING" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "DELETION_BALANCE" | "DELETION_LAST_ADMIN" | "DELETION_TASK" | "DELETION_PAYMENT" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_REIMBURSEMENT_APPLIED" | "SHARED_EXPENSE_REPLACEMENT_PENDING" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
+            blockers?: ("DELETION_BALANCE" | "DELETION_LAST_ADMIN" | "DELETION_TASK" | "DELETION_PAYMENT")[];
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
             fields?: string[];
         };
@@ -5293,6 +5336,93 @@ export interface operations {
         responses: {
             /** @description Operación completada. */
             204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getAccountDeletionStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDeletionStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    requestAccountDeletion: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountDeletionRequest"];
+            };
+        };
+        responses: {
+            /** @description Cuenta programada para eliminación. */
+            202: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
                     "X-Request-ID": components["headers"]["XRequestID"];

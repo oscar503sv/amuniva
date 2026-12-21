@@ -44,6 +44,8 @@ type Store interface {
 	Ack(context.Context, Claim) (bool, error)
 	Retry(context.Context, Claim, string) (bool, error)
 	Stats(context.Context) (Stats, error)
+	PurgeDueAccount(context.Context) (bool, error)
+	PurgeRetention(context.Context, int32) (int64, error)
 	PurgeSessions(context.Context, int32) (int64, error)
 	PurgeUserTokens(context.Context, int32) (int64, error)
 	PurgeIdempotency(context.Context, int32) (int64, error)
@@ -248,6 +250,21 @@ func (d *Dispatcher) reportLag(ctx context.Context) {
 }
 
 func (d *Dispatcher) purge(ctx context.Context) {
+	// Each account commits independently. Limit work per tick to avoid starving delivery.
+	for range d.opts.BatchSize {
+		queryCtx, cancel := context.WithTimeout(ctx, d.opts.HandlerTimeout)
+		removed, err := d.store.PurgeDueAccount(queryCtx)
+		cancel()
+		d.heartbeat()
+		if err != nil {
+			d.logError(ctx, "account purge failed", err)
+			break
+		}
+		if !removed {
+			break
+		}
+	}
+	d.purgeBatches(ctx, "retention", d.store.PurgeRetention)
 	d.purgeBatches(ctx, "expired sessions", d.store.PurgeSessions)
 	d.purgeBatches(ctx, "expired user tokens", d.store.PurgeUserTokens)
 	d.purgeBatches(ctx, "processed outbox events", d.store.PurgeProcessed)

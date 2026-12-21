@@ -91,12 +91,9 @@ export async function mailToken(email, pattern) {
 export async function pauseHouseholdAnimations(actor) {
   await actor.addInitScript(() => {
     document.addEventListener("animationstart", (event) => {
-      if (
-        !event.target.matches(
-          ".shared-list > li, .ui-dialog:has(.shared-form, .household-editor)",
-        )
-      )
-        return;
+      // The dialog starts animating while the expense and members load.
+      // Its form may mount after animationstart, before the midpoint audit.
+      if (!event.target.matches(".shared-list > li, .ui-dialog")) return;
       for (const animation of event.target.getAnimations()) {
         if (
           !["shared-enter", "ui-dialog-enter"].includes(animation.animationName)

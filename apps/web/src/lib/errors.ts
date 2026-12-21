@@ -51,6 +51,14 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
       return "invitationStateConflict";
     case "EMAIL_NOT_VERIFIED":
       return "invitationEmailNotVerified";
+    case "DELETION_LAST_ADMIN":
+      return "deletionLastAdmin";
+    case "DELETION_BALANCE":
+      return "deletionBalance";
+    case "DELETION_TASK":
+      return "deletionTask";
+    case "DELETION_PAYMENT":
+      return "deletionPayment";
     case "LAST_ADMIN":
       return "householdLastAdmin";
     case "HOUSEHOLD_SELF_REMOVAL":
@@ -103,6 +111,10 @@ export function isTransientWriteError(error: ClientError) {
     error.status === 429 ||
     error.status >= 500
   );
+}
+
+export function deletionBlocker(error: unknown) {
+  return error instanceof ClientError && error.code.startsWith("DELETION_");
 }
 
 export function errorStatus(error: unknown): number | undefined {

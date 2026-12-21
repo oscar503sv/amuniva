@@ -56,16 +56,16 @@ SELECT coalesce((
         'deltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
                            THEN (CASE WHEN adjustment.negative THEN -expense.total_minor ELSE expense.total_minor END)::text END,
         'payerId', expense.payer_user_id,
-        'payerName', payer.display_name,
+        'payerName', CASE WHEN payer.status<>'CLOSED' THEN payer.display_name END, 'payerDeleted', payer.status='CLOSED',
         'registeredById', expense.registered_by_user_id,
-        'registeredByName', registrar.display_name,
+        'registeredByName', CASE WHEN registrar.status<>'CLOSED' THEN registrar.display_name END, 'registeredByDeleted', registrar.status='CLOSED',
         'splitMethod', expense.split_method,
         'status', expense.status,
         'allowedSettlementActions', expense.actions,
         'allocations', (
             SELECT jsonb_agg(jsonb_build_object(
                 'userId', allocation.user_id,
-                'displayName', member.display_name,
+                'displayName', CASE WHEN member.status<>'CLOSED' THEN member.display_name END, 'accountDeleted', member.status='CLOSED',
                 'amountMinor', allocation.amount_minor::text,
                 'basisPoints', CASE WHEN expense.split_method = 'PERCENT' THEN allocation.split_parameter END,
                 'allocationDeltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
@@ -134,7 +134,7 @@ WITH actor AS (
 SELECT coalesce((
     SELECT jsonb_agg(jsonb_build_object(
         'userId', member.user_id,
-        'displayName', u.display_name,
+        'displayName', CASE WHEN u.status<>'CLOSED' THEN u.display_name END, 'accountDeleted', u.status='CLOSED',
         'paidMinor', coalesce(totals.paid, 0)::bigint::text,
         'allocatedMinor', coalesce(totals.allocated, 0)::bigint::text,
         'netMinor', (coalesce(totals.paid, 0) - coalesce(totals.allocated, 0))::bigint::text

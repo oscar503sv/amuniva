@@ -58,6 +58,7 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 		"identity.email_changed":                         account,
 		"household.membership.notice":                    membershipHandler{store, sender, cfg},
 		"identity.welcome":                               account,
+		"identity.deletion_requested":                    account,
 		"identity.totp_enabled":                          account,
 		"identity.totp_disabled":                         account,
 		"identity.codes_regenerated":                     account,
@@ -155,10 +156,11 @@ type accountHandler struct {
 }
 
 var factorNotices = map[string]email.Kind{
-	"identity.totp_enabled":      email.KindTOTPEnabled,
-	"identity.totp_disabled":     email.KindTOTPDisabled,
-	"identity.codes_regenerated": email.KindCodesRegenerated,
-	"identity.recovery_used":     email.KindRecoveryUsed,
+	"identity.deletion_requested": email.KindDeletionRequested,
+	"identity.totp_enabled":       email.KindTOTPEnabled,
+	"identity.totp_disabled":      email.KindTOTPDisabled,
+	"identity.codes_regenerated":  email.KindCodesRegenerated,
+	"identity.recovery_used":      email.KindRecoveryUsed,
 }
 
 func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {

@@ -130,3 +130,11 @@ func (s *OutboxStore) FactorNotice(ctx context.Context, id, user pgtype.UUID, ki
 	}
 	return row.Recipient, row.Locale, int(row.Remaining), err
 }
+
+func (s *OutboxStore) PurgeDueAccount(ctx context.Context) (bool, error) {
+	return s.queries.PurgeDueAccount(ctx)
+}
+
+func (s *OutboxStore) PurgeRetention(ctx context.Context, _ int32) (int64, error) {
+	return s.queries.PurgeRetention(ctx)
+}

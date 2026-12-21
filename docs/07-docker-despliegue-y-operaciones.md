@@ -854,3 +854,20 @@ Los scripts deben ser seguros por defecto; no incluir `docker compose down -v` e
 
 - Errores HTTP 5xx/4xx, latencias API p95, CPU/RAM, espacio de disco, lag de outbox, conexiones PG, crecimiento WAL, duración/fallo backups, últimas restauraciones.
 - Nunca registrar payloads de movimientos ni `DATABASE_URL` con contraseña.
+
+## ADR-067 — Restaurar durante la gracia y operar la purga
+
+Aplicar 00071 con goose antes de desplegar el worker, la API y la SPA coordinadamente. Evitar réplicas antiguas que omitan los bloqueos de alta o no reconozcan el aviso. Verificar soporte y una entrega ES/EN antes de habilitar el autoservicio. Down solo en desarrollo vacío. Si ya hubo cierres, avanzar con una migración correctora. Ninguna operación manual modifica filas o desactiva triggers.
+
+### Runbook de cancelación del borrado
+
+1. Abrir expediente según doc 05. Avisar al correo registrado y validar titularidad con evidencia independiente y revisión humana. No admitir como prueba exclusiva el correo o la sesión anterior, ni pedir contraseñas, códigos o saldos. Si hay indicios de robo, escalar a seguridad antes de reactivar.
+2. Verificar en el registro restringido el UUID de cuenta y la solicitud vigente, contrastar el folio con otro operador y documentar la autorización. Nunca buscar al titular en consultas financieras. Sin evidencia suficiente, mantener el cierre. La solicitud de soporte por sí sola no congela la fecha límite.
+3. Desde Coolify ejecutar un job puntual de la imagen **migrate** de la misma versión, en la red privada, con su conexión y secreto montado habituales. El entrypoint es `/migrate`. Usar como argumentos `restore-account --user <UUID> --operator <ID_INTERNO> --reason OWNER_REQUEST-<FOLIO>`. Para una solicitud no autorizada ya investigada usar `UNAUTHORIZED_REQUEST-<FOLIO>`. Usar solo códigos opacos alfanuméricos, guion o guion bajo, sin texto libre ni PII. Restringir y auditar el acceso al job, que usa la identidad de migración. No montar ese secreto en API ni worker.
+4. El comando serializa con la purga y exige CLOSED con vencimiento futuro. Devuelve error si ya se restauró, expiró o el usuario no es elegible. El éxito confirma en una transacción la auditoría de operador y motivo y el regreso a ACTIVE. Registrar salida y cierre del caso, avisar al titular por la dirección registrada y pedir un inicio de sesión nuevo. No reactivar automáticamente correos, invitaciones o membresías. El factor confirmado sigue vigente. Un aviso ya entregado al proveedor puede llegar tras la cancelación.
+
+### Operación y copias
+
+El worker procesa al arranque y cada WORKER_SESSION_PURGE_INTERVAL (una hora por defecto) hasta WORKER_BATCH_SIZE cuentas por ciclo (10 por defecto). Cada transacción elige la siguiente vencida y se puede interrumpir sin dejar libros parciales. La retención general se procesa en lotes de hasta 1 000 por tabla. Vigilar errores de purga, atraso, cuota, entregas agotadas y duración frente al límite SQL del worker. Una cuenta grande o una inconsistencia persistente puede frenar la cola. Aislar el incidente y corregir por migración revisada, sin borrar datos manualmente. Revisar eventos agotados antes de 30 días.
+
+La política documentada de copias cifradas mantiene 14 diarias y ocho semanales y conserva cada copia de actualización hasta cerrar su ventana de reversión. No se ha medido la caducidad efectiva del bucket. Verificar poda, versiones y copias extraordinarias en cada ensayo. La supresión llega a las copias por expiración. Tras restaurar una copia aislada, conciliar las solicitudes y cancelaciones posteriores con el registro restringido, impedir accesos y envíos, reaplicar los cierres y las purgas vencidas y verificar el resultado antes de reabrir. Si no es posible reconstruir las bajas de forma fiable, no reabrir y escalar a seguridad.

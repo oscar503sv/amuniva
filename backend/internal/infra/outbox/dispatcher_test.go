@@ -87,3 +87,6 @@ func TestPanicDoesNotChangeRetryClassification(t *testing.T) {
 		t.Fatal("unexpected panic classification")
 	}
 }
+
+func (s *busyStore) PurgeDueAccount(context.Context) (bool, error)        { return false, nil }
+func (s *busyStore) PurgeRetention(context.Context, int32) (int64, error) { return 0, nil }

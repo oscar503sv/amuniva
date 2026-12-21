@@ -23,3 +23,11 @@ export const factorQuery = queryOptions({
   retry: false,
   gcTime: 0,
 });
+
+export const deletionQuery = queryOptions({
+  queryKey: ["session", "deletion"],
+  queryFn: async ({ signal }) =>
+    unwrap(await apiClient.GET("/api/v1/me/deletion", { signal })),
+  retry: false,
+  gcTime: 0,
+});

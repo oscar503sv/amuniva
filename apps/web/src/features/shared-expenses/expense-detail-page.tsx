@@ -134,12 +134,20 @@ function ExpenseDetail({
           </div>
           <div>
             <dt>{t.sharedFormPayer}</dt>
-            <dd>{expense.payerName ?? t.householdUnnamedMember}</dd>
+            <dd>
+              {expense.payerDeleted
+                ? t.deletedAccount
+                : (expense.payerName ?? t.householdUnnamedMember)}
+            </dd>
           </div>
           {expense.registeredById !== expense.payerId && (
             <div>
               <dt>{t.sharedRegisteredBy}</dt>
-              <dd>{expense.registeredByName ?? t.householdUnnamedMember}</dd>
+              <dd>
+                {expense.registeredByDeleted
+                  ? t.deletedAccount
+                  : (expense.registeredByName ?? t.householdUnnamedMember)}
+              </dd>
             </div>
           )}
           <div>
@@ -156,10 +164,16 @@ function ExpenseDetail({
             <li key={allocation.userId}>
               <Card className="shared-part">
                 <MemberMark
-                  name={allocation.displayName ?? t.householdUnnamedMember}
+                  name={
+                    allocation.accountDeleted
+                      ? t.deletedAccount
+                      : (allocation.displayName ?? t.householdUnnamedMember)
+                  }
                 />
                 <span className="shared-part__name">
-                  {allocation.displayName ?? t.householdUnnamedMember}
+                  {allocation.accountDeleted
+                    ? t.deletedAccount
+                    : (allocation.displayName ?? t.householdUnnamedMember)}
                   {allocation.userId === context.selfId && (
                     <span className="shared-part__you"> ({t.sharedYou})</span>
                   )}

@@ -595,3 +595,13 @@
 .factor-form .page-description {
   margin: 0;
 }
+
+.deletion-panel > p,
+.deletion-panel > h3 {
+  margin: 0;
+}
+
+.deletion-panel .ui-button,
+.profile-security .security-actions .ui-button {
+  transition: none;
+}

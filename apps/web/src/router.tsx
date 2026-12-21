@@ -174,6 +174,15 @@ const verify = createRoute({
   },
 });
 
+const deletionScheduled = createRoute({
+  getParentRoute: () => publicRoutes,
+  path: "/account-deletion",
+  component: lazyPage(
+    () => import("./features/profile/deletion-scheduled"),
+    ({ DeletionScheduled }) => <DeletionScheduled />,
+  ),
+});
+
 const confirmEmailChange = createRoute({
   getParentRoute: () => publicRoutes,
   path: "/confirm-email-change",
@@ -286,6 +295,12 @@ const account = createRoute({
   ),
 });
 
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function activityId(id: unknown) {
+  return typeof id === "string" && uuidPattern.test(id) ? id : undefined;
+}
+
 const activity = createRoute({
   getParentRoute: () => app,
   path: "activity",
@@ -297,16 +312,8 @@ const activity = createRoute({
     from?: string;
     to?: string;
   } => ({
-    movementId:
-      typeof search.movementId === "string" &&
-      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(search.movementId)
-        ? search.movementId.toLowerCase()
-        : undefined,
-    categoryId:
-      typeof search.categoryId === "string" &&
-      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(search.categoryId)
-        ? search.categoryId
-        : undefined,
+    movementId: activityId(search.movementId)?.toLowerCase(),
+    categoryId: activityId(search.categoryId),
     from:
       typeof search.from === "string" &&
       !validateEffectiveDate(search.from, "9999-12-31")
@@ -375,9 +382,6 @@ const household = createRoute({
     },
   ),
 });
-
-const uuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const sharedExpenses = createRoute({
   getParentRoute: () => app,
@@ -557,6 +561,7 @@ export function RouteTitle() {
     document.documentElement.lang = locale;
     const titles = new Map<string, Message>([
       ["/login", "login"],
+      ["/account-deletion", "deletionScheduled"],
       ["/register", "register"],
       ["/forgot-password", "forgotTitle"],
       ["/verify-email", "verify"],
@@ -647,6 +652,7 @@ const routeTree = root.addChildren([
     register,
     forgot,
     verify,
+    deletionScheduled,
     confirmEmailChange,
     reset,
     householdInvitation,

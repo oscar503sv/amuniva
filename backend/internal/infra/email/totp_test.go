@@ -7,7 +7,7 @@ import (
 
 func TestFactorNotices(t *testing.T) {
 	for _, locale := range []Locale{LocaleES, LocaleEN} {
-		for _, kind := range []Kind{KindTOTPEnabled, KindTOTPDisabled, KindCodesRegenerated, KindRecoveryUsed} {
+		for _, kind := range []Kind{KindDeletionRequested, KindTOTPEnabled, KindTOTPDisabled, KindCodesRegenerated, KindRecoveryUsed} {
 			msg, err := Render(kind, locale, FactorNoticeData{To: "synthetic@example.test", Remaining: 7})
 			if err != nil {
 				t.Fatal(err)

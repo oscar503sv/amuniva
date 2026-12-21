@@ -153,7 +153,7 @@ func (s *Service) checkSecurityCredentials(ctx context.Context, tx repository.Tx
 			if !f.Fresh || f.EnrollmentSessionID.Int64 != actor.sessionID {
 				return false, nil
 			}
-		case "identity.totp_setup", "identity.change_password", "identity.change_email":
+		case "identity.totp_setup", "identity.change_password", "identity.change_email", "identity.delete_account":
 			return true, nil
 		default:
 			return false, nil
@@ -162,4 +162,37 @@ func (s *Service) checkSecurityCredentials(ctx context.Context, tx repository.Tx
 		return false, nil
 	}
 	return s.verifyCode(ctx, tx, actor.userID, f, code)
+}
+
+type DeletionBlocked struct {
+	Blockers []string `json:"blockers"`
+}
+
+func (e *DeletionBlocked) Error() string { return "household obligations prevent account deletion" }
+
+func (s *Service) DeletionStatus(ctx context.Context, actor Principal) ([]string, error) {
+	var blockers []string
+	err := s.withLockedSession(ctx, actor, func(tx repository.Tx) error {
+		var err error
+		blockers, err = tx.AccountDeletion(ctx, actor.userID, false)
+		return err
+	})
+	return blockers, err
+}
+
+func (s *Service) RequestDeletion(ctx context.Context, actor Principal, key, current, confirmation, code string) error {
+	if confirmation != "DELETE" {
+		return &ValidationError{Fields: []string{"confirmation"}}
+	}
+	return s.reauthenticate(ctx, actor, key, current, confirmation, code, "identity.delete_account", 202, func(tx repository.Tx) error {
+		blockers, err := tx.AccountDeletion(ctx, actor.userID, true)
+		if err != nil {
+			return err
+		}
+		// Roll back the entire attempt, including recovery-code consumption and revocations.
+		if len(blockers) > 0 {
+			return &DeletionBlocked{Blockers: blockers}
+		}
+		return nil
+	})
 }

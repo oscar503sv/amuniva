@@ -974,6 +974,78 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/deletion:
+    get:
+      tags: [Autenticación]
+      operationId: getAccountDeletionStatus
+      summary: Consultar estado y bloqueos de eliminación
+      description: Consulta solo al titular activo. El cierre invalida la sesión y devuelve 401 en consultas posteriores.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Autenticación]
+      operationId: requestAccountDeletion
+      summary: Programar la eliminación de la cuenta
+      description: Cierra la cuenta, revoca todas las sesiones y programa la purga en 30 días. Tras el cierre, incluso un reintento devuelve 401. Un 409 incluye todos los bloqueos en error.details.blockers sin importes.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountDeletionRequest'
+      responses:
+        '202':
+          description: Cuenta programada para eliminación.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/me/password:
     post:
       tags: [Autenticación]
@@ -7594,6 +7666,25 @@ components:
       properties:
         currentPassword: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
         code: {type: string, minLength: 6, maxLength: 26, writeOnly: true, description: 'TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo.'}
+    AccountDeletionRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, confirmation]
+      properties:
+        currentPassword: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
+        code: {type: string, minLength: 6, maxLength: 26, writeOnly: true, description: 'TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo.'}
+        confirmation: {type: string, enum: [DELETE]}
+    AccountDeletionStatus:
+      type: object
+      additionalProperties: false
+      required: [status, blockers]
+      properties:
+        status: {type: string, enum: [ACTIVE]}
+        blockers:
+          type: array
+          items:
+            type: string
+            enum: [DELETION_BALANCE, DELETION_LAST_ADMIN, DELETION_TASK, DELETION_PAYMENT]
     ChangePasswordRequest:
       type: object
       additionalProperties: false
@@ -7865,6 +7956,7 @@ components:
             additionalProperties: false
             required: [householdId, counterpartyId, netMinor, displayName, maxPayableMinor, openReimbursementCount, canRegisterReimbursement]
             properties:
+              accountDeleted: {type: boolean}
               displayName:
                 type: [string, 'null']
                 description: Nombre visible de la contraparte.
@@ -7894,6 +7986,7 @@ components:
             additionalProperties: false
             required: [householdId, id, debtorId, creditorId, effectiveDate, amountMinor, status, displayName, disputeReason]
             properties:
+              accountDeleted: {type: boolean}
               displayName:
                 type: [string, 'null']
                 description: Nombre visible de la contraparte.
@@ -8018,6 +8111,7 @@ components:
       properties:
         userId:
           $ref: '#/components/schemas/Uuid'
+        accountDeleted: {type: boolean}
         displayName:
           type: [string, 'null']
         paidMinor:
@@ -8080,11 +8174,13 @@ components:
           pattern: '^[0-9]+$'
         payerId:
           $ref: '#/components/schemas/Uuid'
+        payerDeleted: {type: boolean}
         payerName:
           type: [string, 'null']
         registeredById:
           $ref: '#/components/schemas/Uuid'
           description: Integrante del hogar que registró el gasto. Puede diferir del pagador mientras el gasto está en PENDING_PAYER, y entonces también puede anularlo.
+        registeredByDeleted: {type: boolean}
         registeredByName:
           type: [string, 'null']
         splitMethod:
@@ -8102,6 +8198,7 @@ components:
             properties:
               userId:
                 $ref: '#/components/schemas/Uuid'
+              accountDeleted: {type: boolean}
               displayName:
                 type: [string, 'null']
               basisPoints:
@@ -9622,6 +9719,10 @@ components:
         - INVITATION_ALREADY_PENDING
         - INVITATION_STATE_CONFLICT
         - EMAIL_NOT_VERIFIED
+        - DELETION_BALANCE
+        - DELETION_LAST_ADMIN
+        - DELETION_TASK
+        - DELETION_PAYMENT
         - LAST_ADMIN
         - HOUSEHOLD_SELF_REMOVAL
         - ALREADY_REVERSED
@@ -9673,6 +9774,11 @@ components:
       type: object
       additionalProperties: false
       properties:
+        blockers:
+          type: array
+          items:
+            type: string
+            enum: [DELETION_BALANCE, DELETION_LAST_ADMIN, DELETION_TASK, DELETION_PAYMENT]
         fields:
           type: array
           items:

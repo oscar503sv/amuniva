@@ -53,7 +53,7 @@ INSERT INTO amuniva.households (space_id, created_by_user_id) VALUES ($1, $2);
 SELECT amuniva.lock_household(sqlc.arg(space_id)::uuid)::uuid;
 
 -- name: GetActiveHouseholdMember :one
-SELECT m.id, m.role FROM amuniva.space_memberships AS m
+SELECT m.id, m.role FROM amuniva.space_memberships AS m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
 WHERE m.space_id = $1 AND m.user_id = $2 AND m.space_kind = 'HOUSEHOLD' AND m.status = 'ACTIVE';
 
 -- name: ListHouseholdMembers :many
@@ -61,13 +61,14 @@ SELECT m.user_id, u.display_name, m.role, m.joined_at
 FROM amuniva.households AS h
 JOIN amuniva.space_memberships AS actor ON actor.space_id = h.space_id AND actor.space_kind = 'HOUSEHOLD'
 JOIN amuniva.space_memberships AS m ON m.space_id = h.space_id AND m.space_kind = 'HOUSEHOLD'
-JOIN amuniva.users AS u ON u.id = m.user_id
+JOIN amuniva.users AS u ON u.id = m.user_id AND u.status = 'ACTIVE'
 WHERE h.space_id = $1 AND actor.user_id = $2 AND actor.status = 'ACTIVE' AND m.status = 'ACTIVE'
 ORDER BY m.joined_at, m.id;
 
 -- name: CountActiveHouseholdMembers :one
 SELECT count(*) FILTER (WHERE role = 'ADMIN') AS admins, count(*) AS total
-FROM amuniva.space_memberships WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE';
+FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
+WHERE m.space_id = $1 AND m.space_kind = 'HOUSEHOLD' AND m.status = 'ACTIVE';
 
 -- name: RenameHouseholdSpace :execrows
 UPDATE amuniva.spaces SET name = $2, updated_at = now()
@@ -157,15 +158,15 @@ WHERE id = $1 AND household_space_id = $2 AND status = 'PENDING'
 -- name: HouseholdHasActiveMemberEmail :one
 SELECT EXISTS (
     SELECT 1 FROM amuniva.space_memberships AS m
-    JOIN amuniva.users AS u ON u.id = m.user_id
+    JOIN amuniva.users AS u ON u.id = m.user_id AND u.status = 'ACTIVE'
     WHERE m.space_id = $1 AND m.space_kind = 'HOUSEHOLD' AND m.status = 'ACTIVE'
       AND u.email = $2
 )::boolean AS exists;
 
 -- name: HouseholdInvitationUsage :one
 SELECT
-    (SELECT count(*)::integer FROM amuniva.space_memberships
-     WHERE space_id = $1 AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE') AS active_count,
+    (SELECT count(*)::integer FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
+     WHERE m.space_id = $1 AND m.space_kind = 'HOUSEHOLD' AND m.status = 'ACTIVE') AS active_count,
     (SELECT count(*)::integer FROM amuniva.household_invitations
      WHERE household_space_id = $1 AND status = 'PENDING' AND expires_at > statement_timestamp()
        AND id IS DISTINCT FROM sqlc.narg(exclude_invitation_id)::uuid) AS pending_count;

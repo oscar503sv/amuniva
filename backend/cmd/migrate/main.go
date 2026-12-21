@@ -98,6 +98,8 @@ func runOps(args []string, lookup lookupEnv, out io.Writer) error {
 		return errors.New("invalid migrate command")
 	}
 	switch args[0] {
+	case "restore-account":
+		return restoreAccount(args[1:], lookup, out)
 	case "ledger-verify":
 		if len(args) != 1 {
 			return errors.New("usage: migrate ledger-verify")
