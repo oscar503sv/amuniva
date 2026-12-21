@@ -1,6 +1,7 @@
 {
   "name": "amuniva",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "packageManager": "pnpm@12.26.0",
   "engines": {

@@ -28,6 +28,10 @@ Oscar Aragón opera Amuniva como persona natural. El contacto es hello@ozkkar.de
 
 12. ¿Qué base y plazo justifican conservar asuntos, notas y UUID del personal hasta 365 días tras el cierre, y qué límite corresponde a expedientes abiertos? ¿Basta desvincular el UUID del solicitante al purgar su cuenta? ¿Cómo atender acceso, rectificación, oposición y supresión de texto libre o de datos de terceros cuando el ZIP automático excluye estos expedientes internos?
 
+## Licencia del código
+
+13. El repositorio es público con una [licencia propietaria](../../LICENSE) en español e inglés. ¿Es válida y suficiente en El Salvador para reservar el código, los diseños y la documentación? ¿Conviene registrar la obra o la marca Amuniva, y qué cambiaría al constituir una sociedad o aceptar aportes de terceros?
+
 ## Fuentes para contrastar
 
 - El [Decreto 144](https://www.asamblea.gob.sv/leyes-y-decretos/view/6054) y la [reforma del Decreto 659](https://www.jurisprudencia.gob.sv/DocumentosBoveda/R/2/2020-2029/2024/11/11685F.HTML) enmarcan el [procedimiento de derechos](../05-seguridad-y-privacidad.md#calendario-de-atención-en-el-salvador). Los artículos 3 a 7 y 9 de la reforma detallan los plazos publicados.
