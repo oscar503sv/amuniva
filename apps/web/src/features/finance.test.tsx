@@ -269,14 +269,19 @@ it("maps field errors, renews the creation key after validation and refreshes ac
 });
 
 it("retains the reversal wait and idempotency key when reopening a movement", async () => {
+  const rateLimit = {
+    ...failure(429, "RATE_LIMITED"),
+    response: new Response(null, {
+      status: 429,
+      headers: { "Retry-After": "2" },
+    }),
+  };
+  let respond!: (response: typeof rateLimit) => void;
+  const pending = new Promise<typeof rateLimit>((resolve) => {
+    respond = resolve;
+  });
   post
-    .mockResolvedValueOnce({
-      ...failure(429, "RATE_LIMITED"),
-      response: new Response(null, {
-        status: 429,
-        headers: { "Retry-After": "2" },
-      }),
-    })
+    .mockReturnValueOnce(pending)
     .mockResolvedValueOnce(success({ ...movement, type: "REVERSAL" }));
   show("/app/activity");
   const row = await screen.findByRole("button", { name: /Income/ });
@@ -284,17 +289,25 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
   fireEvent.click(
     await screen.findByRole("button", { name: "Reverse transaction" }),
   );
+  // Web Crypto runs outside the fake clock. Control only the Retry-After window.
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
   vi.useFakeTimers();
   try {
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-      await vi.advanceTimersByTimeAsync(10);
+      respond(rateLimit);
+      await vi.advanceTimersByTimeAsync(0);
     });
+    expect(
+      screen.getByRole("group", {
+        name: "Too many attempts. Try again in 2 s.",
+      }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await act(async () => {
       fireEvent.click(row);
-      await vi.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(0);
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Reverse transaction" }),
@@ -305,18 +318,18 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
 
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(confirm).toBeEnabled();
-    await act(async () => {
-      fireEvent.click(confirm);
-      await vi.advanceTimersByTimeAsync(10);
-    });
-    expect(post).toHaveBeenCalledTimes(2);
-    expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
-    expect(post.mock.calls[0]?.[1]).toMatchObject({
-      params: { header: { "Idempotency-Key": expect.any(String) } },
-    });
   } finally {
     vi.useRealTimers();
   }
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(
+    await within(screen.getByRole("dialog")).findByText("Reversal recorded."),
+  ).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
+    params: { header: { "Idempotency-Key": expect.any(String) } },
+  });
 });
 
 it("filters activity with the contract parameters and loads the next cursor", async () => {

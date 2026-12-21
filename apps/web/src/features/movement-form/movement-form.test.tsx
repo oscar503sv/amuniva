@@ -543,27 +543,35 @@ describe("idempotency and submission protection", () => {
   });
 
   it("blocks all retries during Retry-After and reuses the key after expiry", async () => {
-    let attempt = 0;
+    let respond!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      respond = resolve;
+    });
     const { calls } = renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
-        post: () =>
-          ++attempt === 1
-            ? new Response(null, {
-                status: 429,
-                headers: { "Retry-After": "3" },
-              })
-            : createdResponse("{}"),
+        post: vi
+          .fn<PostHandler>()
+          .mockReturnValueOnce(pending)
+          .mockImplementation(() => createdResponse("{}")),
       },
     );
     await waitForForm();
     const save = screen.getByRole("button", { name: "Save movement" });
     save.focus();
+    // Wait for signing and dispatch before starting the simulated countdown.
+    await fillAmountAndSubmit("25");
+    await waitFor(() => expect(postCalls(calls)).toHaveLength(1));
     vi.useFakeTimers();
     try {
       await act(async () => {
-        await fillAmountAndSubmit("25");
-        await vi.advanceTimersByTimeAsync(10);
+        respond(
+          new Response(null, {
+            status: 429,
+            headers: { "Retry-After": "3" },
+          }),
+        );
+        await vi.advanceTimersByTimeAsync(0);
       });
       const retry = screen.getByRole("button", { name: "Try again" });
       const status = screen.getByRole("group", {
@@ -592,20 +600,17 @@ describe("idempotency and submission protection", () => {
       await act(() => vi.advanceTimersByTimeAsync(2000));
       expect(announcement).toHaveTextContent("You can try again now.");
       expect(retry).toBeEnabled();
-      await act(async () => {
-        fireEvent.click(retry);
-        await vi.advanceTimersByTimeAsync(10);
-      });
-      expect(screen.getByText("Movement saved.")).toBeVisible();
-      const posts = postCalls(calls);
-      expect(posts).toHaveLength(2);
-      expect(posts[0]!.headers.get("Idempotency-Key")).toBeTruthy();
-      expect(posts[1]!.headers.get("Idempotency-Key")).toBe(
-        posts[0]!.headers.get("Idempotency-Key"),
-      );
     } finally {
       vi.useRealTimers();
     }
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]!.headers.get("Idempotency-Key")).toBeTruthy();
+    expect(posts[1]!.headers.get("Idempotency-Key")).toBe(
+      posts[0]!.headers.get("Idempotency-Key"),
+    );
   });
 
   it.each([
