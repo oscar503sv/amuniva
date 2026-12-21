@@ -12,7 +12,7 @@
 
 ## Matriz de aislamiento de hogares (AMU-057/058)
 
-Rutas registradas según el contrato OpenAPI. Las rutas de la tabla son relativas a `/api/v1/spaces/{spaceId}`.
+Las rutas de la tabla son relativas a `/api/v1/spaces/{spaceId}`. El inventario ejecutable completo está en [route_privacy_test.go](../backend/cmd/api/route_privacy_test.go). Al agregar una operación registra su ámbito público, de sesión, personal, de hogar o de ambos espacios. El test compara el inventario con el router y el requisito de cookie de OpenAPI. En cada ruta protegida exige 401, `UNAUTHENTICATED` y `no-store` sin cookie. La matriz de integración de hogares comprueba el aislamiento entre usuarios autenticados. Las rutas de sesión requieren además pruebas de la autorización de cada recurso.
 
 | Alcance | Métodos y rutas |
 |---|---|
@@ -166,29 +166,60 @@ Las invitaciones (AMU-052/053) agregan `TestHouseholdInvitation*` sobre PostgreS
 
 ## Integración continua (CI)
 
-El workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) se ejecuta en cada PR hacia `main` y en cada push a `main`. El token del workflow es de solo lectura (`contents: read`); las acciones de terceros (`actions/checkout`, `actions/setup-go`) están fijadas por SHA de commit y el resto de herramientas (`task`, `sqlc`, `golangci-lint`, `govulncheck`…) salen de `backend/tools/go.mod`, sin instaladores adicionales. Un push nuevo sobre una PR cancela la ejecución anterior.
+El [workflow](../.github/workflows/ci.yml) se ejecuta en cada PR hacia `main` y cada push a `main`. El token tiene `contents: read`. Las acciones están fijadas por SHA, Go y sus herramientas por los módulos del backend, Node por `.nvmrc` y pnpm por `package.json`. Un push nuevo en la misma PR cancela la ejecución anterior.
 
-| Job (check requerido) | Qué ejecuta |
+| Job | Qué ejecuta |
 |---|---|
-| `backend` | `gofmt -l` sin resultados, `task check` (build, vet, golangci-lint y tests unitarios `-race`), `task sqlc:diff` y `task vulncheck` (`govulncheck`) |
-| `database` | `task env:init` (contraseñas desechables generadas en el runner, nunca impresas), `task db:reset-test --yes` (PG19 fijado por digest en `compose.yaml`), `task db:test-migrations` (DBT-001), `task test:db` (integración `-race`, DBT-007 y concurrencia) y `task db:check-logs-test` |
+| `backend` | `gofmt -l`, `task check` (build, vet, golangci-lint con etiqueta integration y pruebas unitarias con detector de carreras), `task sqlc:diff` y `task vulncheck`. |
+| `database` | `task env:init`, `task db:reset-test --yes` en el runner desechable con PG19 fijado por digest, `task db:test-migrations` (compara los esquemas tras up, down a cero y up), `task test:db` y `task db:check-logs-test`. |
+| `contract` | Validación de Compose de producción sin levantarlo, registro de rutas y matriz de privacidad, Redocly, regeneración temporal de `schema.d.ts` con comparación exacta y typecheck del cliente. |
+| `frontend` | Instalación congelada, typecheck, lint, RuleTester, Vitest normal y en serie con semilla impresa, build, límites gzip y validación de ambos Caddyfiles. |
+| `e2e` | PostgreSQL, goose, API y Caddy en Compose efímero. Playwright en Chromium usa registro sintético, login, Inicio, Cuentas, detalle, regreso y creación de un movimiento. Falla ante errores de consola o de página, violaciones de CSP y hallazgos graves o críticos de axe. |
 
-Cada job declara `timeout-minutes` y usa la versión de Go de `backend/go.mod`. El typecheck, lint y tests del frontend se incorporan al workflow con AMU-002.
+`task test:db` necesita `jq`. Ejecuta todos los paquetes con `-tags integration -race -count=1`, incluidas las pruebas unitarias y semillas de fuzz. El script comprueba los eventos JSON, falla si se omite cualquier prueba o subprueba y exige pruebas de concurrencia, privacidad y privilegios. Los paquetes sin archivos de test pueden emitir `skip` sin campo `Test`. Los casos de seguridad de funciones comparan propietario, `SECURITY DEFINER`, `search_path` y permisos, incluido `PUBLIC`.
 
-Reproducción local (mismos comandos que la CI):
+**Decisión propuesta sobre Squawk.** Mantener la prueba sobre PG19 y la revisión de bloqueos en cada migración. Un linter histórico sobre las migraciones de arranque y las funciones SQL requeriría clasificar avisos de operaciones intencionales. Evaluar Squawk solo sobre migraciones nuevas cuando se fijen presupuestos de bloqueo para despliegue. La reversibilidad del esquema de prueba no garantiza migraciones sin bloqueo ni autoriza un down en producción.
+
+### Verificación local del backend
+
+En una copia aislada con proyecto Compose propio y puertos libres, usa los comandos siguientes. `db:reset-test` destruye los datos de la base de pruebas del proyecto seleccionado.
 
 ```bash
 task check
 task sqlc:diff
 task vulncheck
-task env:init              # solo la primera vez
+task env:init
 task db:reset-test --yes
 task db:test-migrations
 task test:db
 task db:check-logs-test
 ```
 
-Un fallo deliberado (test roto, `sqlc` desactualizado, `gofmt` pendiente o migración que no vuelve a subir) deja el PR en rojo.
+### Verificación local de la web
+
+```bash
+pnpm install --frozen-lockfile
+pnpm typecheck && pnpm lint && pnpm test:lint
+pnpm --filter @amuniva/api-client check
+pnpm --filter @amuniva/api-client typecheck
+pnpm test
+pnpm --filter @amuniva/web test --maxWorkers=1 --sequence.shuffle --sequence.seed=18719
+pnpm build && pnpm size
+pnpm exec playwright install --only-shell chromium
+bash infrastructure/scripts/test-web-stack.sh
+```
+
+Para reproducir un fallo de orden sustituye el ejemplo de semilla por el valor del job. El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzable por imports estáticos desde la entrada y los componentes de la ruta. Los topes son 165 000 bytes para `/login` y 198 000 para `/app`. Actualiza las entradas en `tools/check-bundle.mjs` si cambia la división de rutas. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario.
+
+El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia temporal con secretos generados por `init-env.sh`. Reserva los puertos de loopback 18500–18504 y las subredes 172.31.204.0/24 y 172.31.205.0/24. Ejecuta una sola instancia por host. Puedes indicar un Chromium local con `CHROMIUM_PATH`. El script elimina el stack y los volúmenes al salir.
+
+### Reglas automáticas y edición asistida
+
+[ESLint](../eslint.config.mjs) aplica el [plugin local](../tools/eslint-plugin-amuniva/index.mjs) al código de producto web y UI. El máximo es de 600 líneas efectivas y 1500 en pruebas. `legacyCaps` fija topes individuales para ocho módulos de producción y tres suites existentes hasta dividirlos. Las pruebas y utilidades de fixtures pueden simular red, almacenamiento y texto literal. El cliente generado mantiene su propia comprobación de contrato.
+
+Las escrituras tipadas de `apiClient` se definen en `apps/web/src/lib/commands`. El contrato generado exige la cabecera para las operaciones que la declaran. Usa el mismo intento para reintentos de una escritura incierta. Las operaciones que carecen de esa cabecera en el contrato, como actualizar metadatos, conservan su firma. `lib/api.ts` encapsula la sesión y el perfil. Las consultas y sus claves se definen en `lib/queries`. El detector de conversiones con `Number` y `+` reconoce nombres monetarios, por lo que el revisor debe comprobar también los alias y la aritmética.
+
+[Claude Code](../.claude/settings.json) ejecuta `.claude/lint-edited.mjs` después de Edit o Write. Solo revisa el archivo TS o TSX editado dentro del proyecto y entrega los diagnósticos por stderr con código 2. Se omite cuando falta ESLint local. La comprobación completa sigue siendo `pnpm lint`.
 
 ## Checklist DB-10 — Auditoría del esquema del núcleo (2026-12-08)
 

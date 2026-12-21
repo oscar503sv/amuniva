@@ -40,3 +40,13 @@ Lee primero `docs/README.md`, `docs/02-arquitectura-y-adrs.md`, `docs/04-libro-m
 ## Prioridad inmediata
 
 Ejecutar `docs/09-plan-fase-6-2.md` de forma incremental. La carga de tareas en Orbit sigue `docs/backlog/README.md`. Las 115 historias completas están en `docs/backlog/BACKLOG_COMPLETO.md`.
+
+## Reglas obligatorias del frontend
+
+- Usa `useWriteMutation` para bloquear envíos duplicados. Las escrituras de `apiClient` van en `lib/commands`. Para operaciones con clave, usa `personalWrite` o `idempotentWrite` con el payload canónico y conserva la clave ante fallos transitorios.
+- Clasifica errores en `lib/errors.ts`, muestra `RequestError` y respeta `Retry-After` con `useRetryWait` y `RetryWait`.
+- Convierte importes con `lib/money.ts` (`MoneyString`, `MinorUnits` bigint). Usa `useMoneyFormat` para respetar la privacidad visual y accesible.
+- Red y storage solo en `lib`. Define claves en `lib/queries`. Importa otras features desde su índice público, sin efectos secundarios.
+- Usa `useI18n` y catálogos ES/EN, clases CSS compatibles con CSP, skeletons de `LoadingState` o `QueryState` y `PageHeader back` o `BackLink` con destino explícito.
+- Espera peticiones, cambios de estado o contenido observable en pruebas. Evita pausas y ampliaciones de timeout.
+- Consulta `eslint.config.mjs`, `tools/eslint-plugin-amuniva` y la sección de CI de `docs/08-calidad-y-pruebas.md`. Ejecuta `pnpm lint`, `pnpm test:lint`, `pnpm typecheck`, `pnpm test` y `pnpm build && pnpm size`.
