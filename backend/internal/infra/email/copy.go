@@ -75,3 +75,20 @@ func householdNotice(kind Kind, locale Locale, d HouseholdNoticeData) content {
 		content{"Novedades del hogar", es, "Abrir Amuniva", "Puedes elegir qué avisos recibir en tu perfil.", "Recibes este aviso porque tienes activos los correos del hogar."},
 		content{"Household update", en, "Open Amuniva", "You can choose which notices to receive in your profile.", "You received this notice because household emails are enabled."})
 }
+
+func unsubscribeLabel(category Category, locale Locale) string {
+	switch category {
+	case Notification:
+		if locale == LocaleEN {
+			return "Unsubscribe from household emails"
+		}
+		return "Dejar de recibir avisos del hogar"
+	case Marketing:
+		if locale == LocaleEN {
+			return "Unsubscribe from marketing emails"
+		}
+		return "Dejar de recibir correos comerciales"
+	default:
+		return ""
+	}
+}

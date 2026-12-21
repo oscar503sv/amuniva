@@ -1,30 +1,43 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"time"
 
-	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
 )
 
+type unsubscribeService interface {
+	Unsubscribe(context.Context, [32]byte, string) error
+}
+
 // Mail providers POST without a browser session or an Origin header (RFC 8058).
 // The scoped signature is the only authority. A scanner GET cannot change state.
-func RegisterUnsubscribe(mux httpx.Router, service *identity.Service, key [32]byte, proxies []netip.Prefix, logger *slog.Logger) {
-	ips, limit, global := newClientIPResolver(proxies), newIPLimiter(), &globalLimiter{limit: 1000}
+func RegisterUnsubscribe(mux httpx.Router, service unsubscribeService, key [32]byte, proxies []netip.Prefix, logger *slog.Logger) {
+	ips, limit := newClientIPResolver(proxies), newIPLimiter()
+	// Link scanners must not consume the global quota for actual opt-outs.
+	reads, writes := &globalLimiter{limit: 1000}, &globalLimiter{limit: 1000}
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		now := time.Now()
 		retry := limit.attempt(ips.resolve(r), now)
 		if retry == 0 {
+			global := reads
+			if r.Method == http.MethodPost {
+				global = writes
+			}
 			retry = global.attempt(now)
 		}
 		if retry > 0 {
@@ -36,7 +49,6 @@ func RegisterUnsubscribe(mux httpx.Router, service *identity.Service, key [32]by
 			_, _ = io.WriteString(w, `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Amuniva · Baja / Unsubscribe</title><main><h1>Amuniva</h1><p>¿Quieres dejar de recibir estos correos?</p><p lang="en">Stop receiving these emails?</p><form method="post"><input type="hidden" name="List-Unsubscribe" value="One-Click"><button>Confirmar baja / Unsubscribe</button></form></main></html>`)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		if !oneClick(r) {
 			writeValidation(w, []string{"body"})
 			return
@@ -58,22 +70,26 @@ func RegisterUnsubscribe(mux httpx.Router, service *identity.Service, key [32]by
 }
 
 func oneClick(r *http.Request) bool {
-	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	// Bound the whole body, including chunked requests and multipart epilogues.
+	const maxBytes = 4096
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
+	if err != nil || len(body) > maxBytes {
+		return false
+	}
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {
 		return false
 	}
 	switch media {
 	case "application/x-www-form-urlencoded":
-		if r.ParseForm() != nil {
-			return false
-		}
-		values := r.PostForm["List-Unsubscribe"]
-		return len(r.PostForm) == 1 && len(values) == 1 && values[0] == "One-Click"
+		form, err := url.ParseQuery(string(body))
+		values := form["List-Unsubscribe"]
+		return err == nil && len(form) == 1 && len(values) == 1 && values[0] == "One-Click"
 	case "multipart/form-data":
-		reader, err := r.MultipartReader()
-		if err != nil {
+		if params["boundary"] == "" {
 			return false
 		}
+		reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
 		part, err := reader.NextPart()
 		if err != nil || part.FormName() != "List-Unsubscribe" || part.FileName() != "" {
 			return false

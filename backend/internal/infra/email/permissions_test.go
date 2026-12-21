@@ -51,6 +51,10 @@ func TestDeliveryPolicy(t *testing.T) {
 			if err != nil || !strings.Contains(m.HTML, "&lt;Casa&gt;") || strings.Contains(m.HTML, "<Alex>") || !strings.Contains(m.Text, link) || !strings.Contains(m.HTML, link) {
 				t.Fatalf("invalid household email: %v", err)
 			}
+			label := unsubscribeLabel(Notification, locale)
+			if !strings.Contains(m.HTML, label) || !strings.Contains(m.Text, label) {
+				t.Fatal("missing notification unsubscribe label")
+			}
 			raw, _, err := sender.buildMessage(m, time.Now())
 			if err != nil {
 				t.Fatal(err)
@@ -79,6 +83,25 @@ func TestUnsubscribeScope(t *testing.T) {
 	for _, scope := range []Category{Security, Transactional, ""} {
 		if _, err := UnsubscribeToken(key, user, scope); err == nil {
 			t.Fatal("signed mandatory category")
+		}
+	}
+}
+
+func TestUnsubscribeLabel(t *testing.T) {
+	for _, tc := range []struct {
+		category Category
+		locale   Locale
+		want     string
+	}{
+		{Notification, LocaleES, "Dejar de recibir avisos del hogar"},
+		{Notification, LocaleEN, "Unsubscribe from household emails"},
+		{Marketing, LocaleES, "Dejar de recibir correos comerciales"},
+		{Marketing, LocaleEN, "Unsubscribe from marketing emails"},
+		{Security, LocaleES, ""},
+		{Transactional, LocaleEN, ""},
+	} {
+		if got := unsubscribeLabel(tc.category, tc.locale); got != tc.want {
+			t.Fatalf("%s/%s: got %q", tc.category, tc.locale, got)
 		}
 	}
 }

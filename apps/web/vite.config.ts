@@ -2,6 +2,8 @@ import { availableParallelism } from "node:os";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+const apiOrigin = "http://127.0.0.1:8080";
+
 export default defineConfig({
   plugins: [react()],
   // Evita data: URIs inline (por ejemplo fuentes de Fontsource) para que la CSP
@@ -64,7 +66,7 @@ export default defineConfig({
     host: "localhost",
     port: 5173,
     strictPort: true,
-    proxy: { "/api": "http://127.0.0.1:8080" },
+    proxy: { "/api": apiOrigin, "/email": apiOrigin },
   },
   test: {
     // Bound contention while Vitest transforms lazy imports on first navigation.

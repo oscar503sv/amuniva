@@ -128,6 +128,10 @@ siete días, además de eventos procesados hace más de 30 días.
 **Antes de desplegar con Resend, configura `EMAIL_SUPPORT` con un buzón atendido.**
 Si falta o su dirección es inválida, el worker no arranca y se acumulan eventos en el outbox.
 
+**Antes de desplegar la API y el worker, configura `EMAIL_UNSUBSCRIBE_KEY_FILE` en ambos.**
+Sin una clave válida ninguno arranca, incluso con el driver de simulación. Ambos
+deben leer la misma clave, distinta de la que usa el worker para verificar correos.
+
 Solo el worker se conecta a la red `egress` para salir por HTTPS hacia Resend. También
 mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
 `resend_api_key` y `email_token_key` se montan exclusivamente en el worker.
@@ -163,9 +167,12 @@ Aplicar la migración, actualizar el worker y después la API y Caddy. Configura
 No registrar consultas ni URLs completas en proxies, APM ni trazas. Una rotación
 requiere sincronizar API y worker e invalida las bajas antiguas.
 
-Caddy sirve `/email/unsubscribe` desde la API. GET permite confirmar la baja.
+Caddy y el proxy de desarrollo de Vite sirven `/email/unsubscribe` desde la API.
+GET muestra la confirmación sin modificar preferencias.
 POST acepta `List-Unsubscribe=One-Click` como formulario de hasta 4096 bytes,
-con 20 solicitudes por IP y 1000 por proceso cada 15 minutos. No hay redirecciones.
+con 20 solicitudes por IP cada 15 minutos entre ambos métodos. Por proceso y
+ventana hay dos cupos independientes de 1000 solicitudes, uno para GET y HEAD
+y otro para POST. No hay redirecciones.
 Verificar la entrega y la cobertura DKIM de las dos cabeceras en un buzón de
 prueba antes de habilitar envíos opcionales reales. Mantener desactivado el
 seguimiento de aperturas y clics. Marketing pendiente de revisión legal (ADR-060).

@@ -9,6 +9,19 @@ test.use({
   launchOptions: { executablePath: process.env.CHROMIUM_PATH },
 });
 
+test("Caddy preserves the script-free unsubscribe confirmation", async ({
+  page,
+}) => {
+  const response = await page.goto("/email/unsubscribe");
+  expect(response.status()).toBe(200);
+  const csp = response.headers()["content-security-policy"];
+  expect(csp).toContain("default-src 'none'");
+  expect(csp).toContain("form-action 'self'");
+  expect(csp).not.toContain("script-src");
+  await page.getByRole("button", { name: /Confirmar baja/ }).click();
+  await expect(page.getByText(/Solicitud recibida/)).toBeVisible();
+});
+
 test("login, accounts, back and a personal transaction under Caddy CSP", async ({
   page,
   request,

@@ -16,5 +16,5 @@ Amuniva
 {{end}}{{with .Footer.TermsURL}}{{if $.English}}Terms{{else}}Términos{{end}} · {{.}}
 {{end}}{{with .Footer.PostalAddress}}{{.}}
 {{end}}
-{{with .UnsubscribeURL}}{{if $.English}}Unsubscribe from household emails{{else}}Dejar de recibir avisos del hogar{{end}} · {{.}}
+{{with .UnsubscribeURL}}{{$.UnsubscribeLabel}} · {{.}}
 {{end}}

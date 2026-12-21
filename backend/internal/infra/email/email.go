@@ -215,10 +215,13 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 	view := struct {
 		content
 		Action
-		UnsubscribeURL string
-		English        bool
-		Locale         Locale
-	}{copyText, action, unsubscribe, locale == LocaleEN, locale}
+		UnsubscribeURL, UnsubscribeLabel string
+		English                          bool
+		Locale                           Locale
+	}{
+		content: copyText, Action: action, Locale: locale, English: locale == LocaleEN,
+		UnsubscribeURL: unsubscribe, UnsubscribeLabel: unsubscribeLabel(kind.Category(), locale),
+	}
 	var subject, markup, body bytes.Buffer
 	if subjects.ExecuteTemplate(&subject, name+".subject", data) != nil ||
 		html.ExecuteTemplate(&markup, "base.html", view) != nil ||
