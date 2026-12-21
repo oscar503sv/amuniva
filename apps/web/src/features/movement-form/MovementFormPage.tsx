@@ -28,16 +28,22 @@ import { useAccounts } from "../../lib/queries/accounts";
 import { useCategories } from "../../lib/queries/categories";
 import type { Category } from "../../lib/queries/categories";
 import { usePersonalSpace } from "../../lib/queries/spaces";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
+import { isLoanAccountType } from "../loans";
+import { isReceivableAccountType } from "../receivables";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import {
   formatMinorToDecimal,
   moneyStringToMinor,
   parseAmountToMinor,
 } from "../../lib/money";
-import { createInstallmentPurchase, createMovement } from "./api";
-import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
+import {
+  createInstallmentPurchase,
+  createMovement,
+} from "../../lib/commands/movements";
+import {
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
 import {
   buildInstallmentPreview,
   nextCardInstallmentDate,

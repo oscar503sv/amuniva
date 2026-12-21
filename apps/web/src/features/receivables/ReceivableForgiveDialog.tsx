@@ -23,10 +23,13 @@ import {
   moneyStringToMinor,
   parseAmountToMinor,
 } from "../../lib/money";
-import { createMovement } from "../movement-form/api";
-import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
-import { FieldFrame } from "../obligations/field-frame";
-import { invalidateReceivableFinance } from "./commands";
+import { createMovement } from "../../lib/commands/movements";
+import {
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
+import { FieldFrame } from "../obligations";
+import { invalidateReceivableFinance } from "../../lib/commands/receivables";
 import { receivableActionError } from "./errors";
 
 type FieldName = "categoryId" | "amount" | "effectiveDate" | "description";

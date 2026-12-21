@@ -1,8 +1,5 @@
-import {
-  canCloseExpense,
-  ExpenseSettlementDialog,
-} from "../settlements/expense-dialog";
-import type { ExpenseSettlementAction } from "../settlements/expense-dialog";
+import { canCloseExpense, ExpenseSettlementDialog } from "../settlements";
+import type { ExpenseSettlementAction } from "../settlements";
 import { Button, Card } from "@amuniva/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";

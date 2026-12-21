@@ -1,4 +1,4 @@
-import { invalidateSpaceFinance } from "../../lib/queries/finance";
+import { invalidateSpaceFinance } from "../queries/finance";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient } from "@tanstack/react-query";
@@ -7,7 +7,7 @@ import {
   loanPath,
   loanPaymentsPath,
   occurrenceLoanPaymentPath,
-} from "../../lib/queries/loans";
+} from "../queries/loans";
 
 export async function recordLoanPayment(
   spaceId: string,

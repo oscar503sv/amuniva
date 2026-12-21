@@ -1,17 +1,11 @@
 import type {
+  ExpenseAction,
   AllocationStatus,
   SharedExpense,
   SharedExpenseStatus,
 } from "../../lib/queries/shared-expenses";
+export type { ExpenseAction };
 import type { Message } from "../../lib/messages";
-
-export type ExpenseAction =
-  | "CONFIRM_PAYER"
-  | "REJECT_PAYER"
-  | "ACCEPT"
-  | "REJECT"
-  | "VOID"
-  | "CONFIRM_VOID";
 
 // Mirrors the server rules (ADR-017, ADR-049) so the UI only offers actions
 // the actor can take. The server still authorizes every command.

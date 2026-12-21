@@ -1,8 +1,8 @@
+import { setArchived } from "../../lib/commands/accounts";
 import { useSubmission, useWriteMutation } from "../../lib/use-write-mutation";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
-import { apiClient, unwrap } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -29,7 +29,7 @@ import {
   QueryState,
   ResourceNotFound,
 } from "../finance";
-import { History } from "../activity/activity";
+import { History } from "../activity";
 import { AccountFunds } from "./earmarks";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
@@ -37,17 +37,16 @@ import { AccountActions } from "./account-actions";
 import type { AccountManagementAction } from "./account-actions";
 import { CreditCardVisual } from "./credit-card-visual";
 import { CardInstallmentsPanel } from "./card-installments";
-import { CreateCardObligationDialog } from "../obligations/create-card-obligation-dialog";
+import { CreateCardObligationDialog } from "../obligations";
 import { accountTotal } from "./account-total";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
+import { isLoanAccountType, loadLoanPanel } from "../loans";
+import { isReceivableAccountType, loadReceivablePanel } from "../receivables";
 
 const LoanPanel = lazy(async () => ({
-  default: (await import("../loans/LoanPanel").catch(chunkFailure)).LoanPanel,
+  default: (await loadLoanPanel().catch(chunkFailure)).LoanPanel,
 }));
 const ReceivablePanel = lazy(async () => ({
-  default: (await import("../receivables/ReceivablePanel").catch(chunkFailure))
-    .ReceivablePanel,
+  default: (await loadReceivablePanel().catch(chunkFailure)).ReceivablePanel,
 }));
 
 export function AccountsPage({
@@ -277,14 +276,7 @@ function AccountDetail({
   const adjustmentWait = useRetryWait();
   const mutation = useWriteMutation({
     mutationFn: async (archive: boolean) =>
-      unwrap(
-        await apiClient.POST(
-          archive
-            ? "/api/v1/spaces/{spaceId}/accounts/{accountId}/archive"
-            : "/api/v1/spaces/{spaceId}/accounts/{accountId}/reactivate",
-          { params: { path: { spaceId, accountId } } },
-        ),
-      ),
+      setArchived(spaceId, accountId, archive),
     onError: retryWait.block,
     onSuccess: async () => {
       await invalidateSpaceFinance(client, spaceId);

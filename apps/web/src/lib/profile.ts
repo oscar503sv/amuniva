@@ -1,3 +1,4 @@
+import { sessionIdentityKey } from "./queries/session";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import { queryOptions } from "@tanstack/react-query";
 import { ApiError, getProfile, type Profile } from "./api";
@@ -46,7 +47,7 @@ export function sessionRequestSignal(signal: AbortSignal) {
 
 // The profile response has no user ID. Cache the identity of its authenticated session separately.
 export const sessionIdentityQuery = queryOptions({
-  queryKey: ["session", "settlement-identity"] as const,
+  queryKey: sessionIdentityKey,
   queryFn: async ({ signal }) =>
     unwrap(
       await apiClient.GET("/api/v1/auth/session", {

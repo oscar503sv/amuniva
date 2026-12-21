@@ -1,3 +1,4 @@
+import { financeKey } from "../../lib/queries/finance";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { PageHeader } from "../../layout/page-header";
 import {
@@ -209,7 +210,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
         (stored) => stored && { ...stored, ...changedValues(updated, patch) },
       );
       if (patch.timeZone !== undefined) {
-        void queryClient.invalidateQueries({ queryKey: ["finance"] });
+        void queryClient.invalidateQueries({ queryKey: financeKey });
       }
       setDraft({});
       setSaved(true);

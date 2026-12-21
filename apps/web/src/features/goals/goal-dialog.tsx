@@ -1,8 +1,7 @@
-import type { Ref } from "react";
+import type { Ref, FormEvent, ReactNode } from "react";
 import { type DialogHandle, Alert, Button, Field, Select } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import type { FormEvent, ReactNode } from "react";
 import { PrivateMovementNotice } from "../../layout/private-movement-notice";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
@@ -10,13 +9,10 @@ import { useMoneyFormat, usePrivacy } from "../../lib/privacy";
 import type { Goal } from "../../lib/queries/goals";
 import { useAccounts } from "../../lib/queries/accounts";
 import { FinanceDialogCancel, FinanceDialog, QueryState } from "../finance";
-import {
-  moneyStringToMinor,
-  parseAmountToMinor,
-} from "../../lib/money";
+import { moneyStringToMinor, parseAmountToMinor } from "../../lib/money";
 import { todayInTimeZone } from "../../lib/effective-date";
 import { isCivilDate } from "../../lib/obligation-dates";
-import type { GoalCommand } from "./commands";
+import type { GoalCommand } from "../../lib/commands/goals";
 
 export type GoalDialogAction =
   | { kind: "create" }

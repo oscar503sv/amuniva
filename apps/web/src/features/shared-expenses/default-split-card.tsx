@@ -12,7 +12,10 @@ import {
 import type { DefaultSplitRule } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { QueryState } from "../finance";
-import { saveDefaultSplit, sharedExpenseError } from "./commands";
+import {
+  saveDefaultSplit,
+  sharedExpenseError,
+} from "../../lib/commands/shared-expenses";
 import {
   basisPointsToPercent,
   memberOrder,

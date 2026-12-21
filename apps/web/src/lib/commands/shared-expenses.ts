@@ -1,24 +1,26 @@
+import type {
+  SharedExpenseInboxItem,
+  ExpenseAction,
+  DefaultSplitRule,
+  SharedExpenseCommand,
+  SharedExpenseRegistration,
+} from "../queries/shared-expenses";
+import { financeKey, spaceFinanceKey } from "../queries/finance";
 import type { ApiSchemas } from "@amuniva/api-client";
-import type { ExpenseAction } from "./expense-actions";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { personalBalancesKey, settlementKey } from "../settlements/queries";
-import { errorMessage, missingResource } from "../../lib/errors";
-import type { Message } from "../../lib/messages";
-import { spacesKey } from "../../lib/queries/spaces";
-import { idempotentWrite } from "../../lib/idempotent-write";
+import { personalBalancesKey, settlementKey } from "../queries/settlements";
+import { errorMessage, missingResource } from "../errors";
+import type { Message } from "../messages";
+import { spacesKey } from "../queries/spaces";
+import { idempotentWrite } from "../idempotent-write";
 import {
   defaultSplitPath,
   sharedExpenseCommandsPath,
   sharedExpenseKeys,
   sharedExpensesPath,
-} from "../../lib/queries/shared-expenses";
-import type {
-  DefaultSplitRule,
-  SharedExpenseCommand,
-  SharedExpenseRegistration,
-} from "../../lib/queries/shared-expenses";
+} from "../queries/shared-expenses";
 
 export async function registerSharedExpense(
   spaceId: string,
@@ -109,7 +111,7 @@ export function invalidateSharedExpenses(
     // in this session, without refetching an unidentified space.
     invalidations.push(
       client.invalidateQueries({
-        queryKey: personalId ? ["finance", personalId] : ["finance"],
+        queryKey: personalId ? spaceFinanceKey(personalId) : financeKey,
         predicate: ({ queryKey }) => ledgerProjections.has(queryKey[2]),
         refetchType: personalId ? "active" : "none",
       }),
@@ -234,3 +236,60 @@ export function useIdempotentExpenseWrite(
 export const registerTarget = "register";
 export const commandTarget = (expenseId: string, action: string) =>
   `command:${expenseId}:${action}`;
+
+export async function settleExpense(
+  spaceId: string,
+  expenseId: string,
+  key: string,
+  body:
+    | ApiSchemas["SharedExpenseAdjustmentRegistration"]
+    | { participantId: string; categoryId?: string }
+    | undefined,
+) {
+  const params = {
+    path: { spaceId, expenseId },
+    header: { "Idempotency-Key": key },
+  };
+  if (!body) {
+    await commandSharedExpense(spaceId, expenseId, key, {
+      action: "ADMIN_CLOSE",
+    });
+    return;
+  }
+  if ("participantId" in body) {
+    await unwrap(
+      await apiClient.POST(
+        "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/gift",
+        { params, body },
+      ),
+    );
+    return;
+  }
+  const response = await unwrap(
+    await apiClient.POST(
+      "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/adjustments",
+      { params, body },
+    ),
+  );
+  return response.id;
+}
+export async function confirmInboxItem(
+  item: SharedExpenseInboxItem,
+  key: string,
+) {
+  const path =
+    item.action === "ADMIN_VOID_CONFIRMATION"
+      ? "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void"
+      : "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift";
+  await unwrap(
+    await apiClient.POST(path, {
+      params: {
+        path: {
+          householdId: item.householdId,
+          expenseId: item.expenseId,
+        },
+        header: { "Idempotency-Key": key },
+      },
+    }),
+  );
+}

@@ -17,15 +17,18 @@ import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
+import { FORBIDDEN_DESCRIPTION_RE, parseAmountToMinor } from "../../lib/money";
 import {
-  FORBIDDEN_DESCRIPTION_RE,
-  parseAmountToMinor,
-} from "../../lib/money";
-import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
-import { FieldFrame } from "../obligations/field-frame";
-import { invalidateLoanFinance, recordLoanDisbursement } from "./commands";
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
+import { FieldFrame } from "../obligations";
+import {
+  invalidateLoanFinance,
+  recordLoanDisbursement,
+} from "../../lib/commands/loans";
 import { loanActionError } from "./errors";
-import { isReceivableAccountType } from "../receivables/form";
+import { isReceivableAccountType } from "../receivables";
 
 type Account = ApiSchemas["Account"];
 type FieldName = "accountId" | "amount" | "effectiveDate" | "description";

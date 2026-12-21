@@ -23,7 +23,7 @@ import {
   MIN_EFFECTIVE_DATE,
   validateEffectiveDate,
 } from "../../lib/effective-date";
-import { goalError, type UseGoalCommand } from "./commands";
+import { goalError, type UseGoalCommand } from "../../lib/commands/goals";
 
 const fieldMessages = {
   accountId: "selectAccount",

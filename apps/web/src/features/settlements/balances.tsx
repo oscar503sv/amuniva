@@ -7,11 +7,10 @@ import { useMoneyFormat } from "../../lib/privacy";
 import { useHouseholdMembers } from "../../lib/queries/household-members";
 import { useHouseholdSpace } from "../../lib/queries/spaces";
 import { QueryState } from "../finance";
-import { useAnchorHeading } from "../household/anchor-heading";
+import { useAnchorHeading } from "../household";
 import { formatCivilDate } from "../../lib/obligation-dates";
-import { Contributions } from "../shared-expenses/contributions";
-import { HouseholdScope } from "../shared-expenses/household-scope";
-import type { HouseholdContext } from "../shared-expenses/household-scope";
+import { Contributions, HouseholdScope } from "../shared-expenses";
+import type { HouseholdContext } from "../shared-expenses";
 import { PaymentDialog, disputeLabels, paymentLabels } from "./payment-dialog";
 import type { PaymentAction } from "./payment-dialog";
 import {
@@ -19,9 +18,8 @@ import {
   useHouseholdPayments,
   usePersonalBalances,
   useSettlementIdentity,
-} from "./queries";
-import type { Payment, Position } from "./queries";
-import "../shared-expenses/shared-expenses.css";
+} from "../../lib/queries/settlements";
+import type { Payment, Position } from "../../lib/queries/settlements";
 
 type Pair = {
   householdId: string;

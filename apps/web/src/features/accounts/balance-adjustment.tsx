@@ -1,9 +1,10 @@
+import { adjustBalance } from "../../lib/commands/accounts";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import type { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
-import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
+import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, DateInput, Field } from "@amuniva/ui";
@@ -74,19 +75,7 @@ export function BalanceAdjustmentForm({
         spaceId,
         `balance-adjustment:${account.id}`,
         { ...body, actualBalance: usdMinor(body.actualBalance).toString() },
-        async (key) =>
-          unwrap(
-            await apiClient.POST(
-              "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",
-              {
-                body,
-                params: {
-                  path: { spaceId, accountId: account.id },
-                  header: { "Idempotency-Key": key },
-                },
-              },
-            ),
-          ),
+        async (key) => adjustBalance(spaceId, account.id, body, key),
       );
     },
     onError: (error) => {

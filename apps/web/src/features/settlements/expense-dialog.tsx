@@ -1,4 +1,10 @@
-import { apiClient, unwrap } from "@amuniva/api-client";
+import {
+  settleExpense,
+  invalidateSharedExpenses,
+  serverFieldErrors,
+  useIdempotentExpenseWrite,
+  validationFields,
+} from "../../lib/commands/shared-expenses";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,20 +20,16 @@ import type {
 } from "../../lib/queries/shared-expenses";
 import { FinanceDialog, FinanceDialogActions } from "../finance";
 import { parseAmountToMinor } from "../../lib/money";
-import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
 import {
-  commandSharedExpense,
-  invalidateSharedExpenses,
-  serverFieldErrors,
-  useIdempotentExpenseWrite,
-  validationFields,
-} from "../shared-expenses/commands";
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
 import {
   CategoryField,
   FundingFields,
   useFundingAccounts,
-} from "../shared-expenses/funding-fields";
-import type { HouseholdContext } from "../shared-expenses/household-scope";
+} from "../shared-expenses";
+import type { HouseholdContext } from "../shared-expenses";
 import { settlementError } from "./payment-dialog";
 
 type Adjustment = ApiSchemas["SharedExpenseAdjustmentRegistration"];
@@ -115,32 +117,7 @@ export function ExpenseSettlementDialog({
         `expense-settlement:${expenseId}:${action.kind}:${gift?.userId ?? ""}`,
         body ?? { action: "ADMIN_CLOSE" },
         async (key) => {
-          const params = {
-            path: { spaceId, expenseId },
-            header: { "Idempotency-Key": key },
-          };
-          if (!body) {
-            await commandSharedExpense(spaceId, expenseId, key, {
-              action: "ADMIN_CLOSE",
-            });
-            return;
-          }
-          if ("participantId" in body) {
-            await unwrap(
-              await apiClient.POST(
-                "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/gift",
-                { params, body },
-              ),
-            );
-            return;
-          }
-          const response = await unwrap(
-            await apiClient.POST(
-              "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/adjustments",
-              { params, body },
-            ),
-          );
-          return response.id;
+          return settleExpense(spaceId, expenseId, key, body);
         },
       ),
     onSuccess: async (adjustmentId) => {

@@ -9,10 +9,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import {
-  useIsMutating,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { LanguageControl } from "../auth";
 import { RouteTitle, useCurrentProfile } from "../router";
 import {
@@ -114,9 +111,10 @@ export function AppShell() {
     mutationFn: updatePreferredLocale,
     onError: localeWait.block,
   });
-  const locale = localeUpdate.isPending && localeUpdate.variables
-    ? localeUpdate.variables
-    : browserLocale(profile.preferredLocale);
+  const locale =
+    localeUpdate.isPending && localeUpdate.variables
+      ? localeUpdate.variables
+      : browserLocale(profile.preferredLocale);
   const t = messages[locale];
 
   function changeLocale(next: Locale) {

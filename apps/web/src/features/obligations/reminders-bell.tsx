@@ -28,7 +28,7 @@ import {
   invalidateObligationFinance,
   obligationError,
   snoozeReminder,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import { CardInstallmentsDueNote } from "./card-installments-due";
 import { ObligationQueryError } from "./query-error";
 import "./reminders.css";

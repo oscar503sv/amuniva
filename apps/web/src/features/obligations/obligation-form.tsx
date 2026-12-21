@@ -27,11 +27,11 @@ import {
   createObligation,
   invalidateObligationFinance,
   updateObligation,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import type {
   CreateObligationRequest,
   UpdateObligationRequest,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import {
   DATE_ONLY_RE,
   MIN_OBLIGATION_DATE,
@@ -45,8 +45,8 @@ import {
   validRecurrence,
 } from "../../lib/obligation-dates";
 import { FieldFrame } from "./field-frame";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
+import { isLoanAccountType } from "../loans";
+import { isReceivableAccountType } from "../receivables";
 
 type Account = ApiSchemas["Account"];
 type Frequency = ObligationRecurrence["frequency"];

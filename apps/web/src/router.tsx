@@ -1,5 +1,5 @@
 import { ApiError as ClientError } from "@amuniva/api-client";
-import { invitationTokenStorageKey } from "./lib/queries/household-invitations";
+import { saveInvitationToken } from "./lib/queries/household-invitations";
 import {
   lazyPage,
   PageLoadError,
@@ -7,10 +7,7 @@ import {
   ChunkError,
 } from "./lib/lazy-page";
 import { validateEffectiveDate } from "./lib/effective-date";
-import {
-  isCivilDate,
-  validOccurrenceRange,
-} from "./lib/obligation-dates";
+import { isCivilDate, validOccurrenceRange } from "./lib/obligation-dates";
 import { PageHeader } from "./layout/page-header";
 import type {
   PaymentsFilters,
@@ -124,11 +121,7 @@ const householdInvitation = createRoute({
       if (isUnauthenticated(error)) {
         const token = getToken();
         if (token) {
-          try {
-            window.sessionStorage.setItem(invitationTokenStorageKey, token);
-          } catch {
-            // Ignore storage failures; the link remains unusable without a session.
-          }
+          saveInvitationToken(token);
         }
         throw redirect({
           to: "/login",

@@ -19,8 +19,12 @@ import {
   invalidateObligationFinance,
   obligationError,
   updateObligation,
-} from "./commands";
-import { formatCivilDate, nextOccurrenceDates, recurrenceLabel } from "../../lib/obligation-dates";
+} from "../../lib/commands/obligations";
+import {
+  formatCivilDate,
+  nextOccurrenceDates,
+  recurrenceLabel,
+} from "../../lib/obligation-dates";
 import { ObligationFormDialog } from "./obligation-form";
 import { ObligationQueryError } from "./query-error";
 

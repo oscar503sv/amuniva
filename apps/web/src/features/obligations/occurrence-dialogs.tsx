@@ -29,14 +29,13 @@ import type {
 import { useTransactions } from "../../lib/queries/transactions";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
-import { LoanPaymentDialog } from "../loans/LoanPaymentDialog";
+import { isLoanAccountType, LoanPaymentDialog } from "../loans";
+import { isReceivableAccountType } from "../receivables";
+import { moneyStringToMinor, parseAmountToMinor } from "../../lib/money";
 import {
-  moneyStringToMinor,
-  parseAmountToMinor,
-} from "../../lib/money";
-import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
 import {
   adjustOccurrence,
   invalidateObligationFinance,
@@ -45,7 +44,7 @@ import {
   payOccurrence,
   payOccurrenceCard,
   unlinkOccurrence,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import { CardInstallmentsDueNote } from "./card-installments-due";
 import { formatCivilDate } from "../../lib/obligation-dates";
 import { FieldFrame } from "./field-frame";

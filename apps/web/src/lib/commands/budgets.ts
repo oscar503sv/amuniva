@@ -1,13 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { personalWrite } from "../../lib/idempotent-write";
-import { errorMessage } from "../../lib/errors";
+import { personalWrite } from "../idempotent-write";
+import { errorMessage } from "../errors";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
-import type { Message } from "../../lib/messages";
-import {
-  allocationPath,
-  budgetPath,
-  budgetsPath,
-} from "../../lib/queries/budgets";
+import type { Message } from "../messages";
+import { allocationPath, budgetPath, budgetsPath } from "../queries/budgets";
 
 export type BudgetCommand =
   | { kind: "create"; period: string; copy: boolean }

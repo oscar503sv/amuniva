@@ -1,26 +1,22 @@
+import {
+  useHouseholdMembers,
+  membersKey,
+} from "../../lib/queries/household-members";
+import { saveHousehold } from "../../lib/commands/households";
 import { useWriteMutation } from "../../lib/use-write-mutation";
-import { LeaveDialog } from "../settlements/leave-dialog";
-import { apiClient, unwrap } from "@amuniva/api-client";
+import { LeaveDialog } from "../settlements";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { type DialogHandle, Button, Card, EmptyState } from "@amuniva/ui";
-import {
-  skipToken,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
 import { spacesKey, useHouseholdSpace } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
-import { DefaultSplitCard } from "../shared-expenses/default-split-card";
+import { DefaultSplitCard } from "../shared-expenses";
 import { FinanceDialogActions, FinanceDialog, QueryState } from "../finance";
-import {
-  AdminInvitations,
-  householdMembersKey,
-  MyInvitationsSection,
-} from "./invitations";
+import { AdminInvitations, MyInvitationsSection } from "./invitations";
 import "./household.css";
 
 type Member = ApiSchemas["HouseholdMember"];
@@ -29,53 +25,6 @@ type Editor =
   | { kind: "rename"; spaceId: string; name: string }
   | { kind: "role"; spaceId: string; member: Member }
   | { kind: "remove"; spaceId: string; member: Member };
-
-type Command =
-  | { kind: "create"; name: string; key: string }
-  | { kind: "rename"; spaceId: string; name: string }
-  | { kind: "role"; spaceId: string; memberId: string; role: Member["role"] }
-  | { kind: "remove"; spaceId: string; memberId: string };
-
-const memberPath = "/api/v1/spaces/{spaceId}/members/{memberId}";
-
-async function saveHousehold(command: Command) {
-  switch (command.kind) {
-    case "create":
-      await unwrap(
-        await apiClient.POST("/api/v1/households", {
-          params: { header: { "Idempotency-Key": command.key } },
-          body: { name: command.name },
-        }),
-      );
-      return;
-    case "rename":
-      await unwrap(
-        await apiClient.PATCH("/api/v1/spaces/{spaceId}", {
-          params: { path: { spaceId: command.spaceId } },
-          body: { name: command.name },
-        }),
-      );
-      return;
-    case "role":
-      await unwrap(
-        await apiClient.PATCH(memberPath, {
-          params: {
-            path: { spaceId: command.spaceId, memberId: command.memberId },
-          },
-          body: { role: command.role },
-        }),
-      );
-      return;
-    case "remove":
-      await unwrap(
-        await apiClient.DELETE(memberPath, {
-          params: {
-            path: { spaceId: command.spaceId, memberId: command.memberId },
-          },
-        }),
-      );
-  }
-}
 
 export function HouseholdPage({
   timeZone,
@@ -90,19 +39,7 @@ export function HouseholdPage({
   const [leaving, setLeaving] = useState(false);
   const createRequest = useRef<{ name: string; key: string }>(undefined);
   const space = household.data;
-  const members = useQuery({
-    queryKey: [...householdMembersKey, space?.id],
-    retry: false,
-    queryFn: space
-      ? async ({ signal }) =>
-          unwrap(
-            await apiClient.GET("/api/v1/spaces/{spaceId}/members", {
-              params: { path: { spaceId: space.id } },
-              signal,
-            }),
-          )
-      : skipToken,
-  });
+  const members = useHouseholdMembers(space?.id);
   const admin = space?.role === "ADMIN";
   const dates = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
@@ -287,7 +224,7 @@ function HouseholdEditor({
       if (command.kind === "role" || command.kind === "remove") {
         invalidations.push(
           client.invalidateQueries({
-            queryKey: [...householdMembersKey, command.spaceId],
+            queryKey: membersKey(command.spaceId),
           }),
         );
       }

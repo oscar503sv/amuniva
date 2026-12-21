@@ -17,16 +17,16 @@ import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
+import { FORBIDDEN_DESCRIPTION_RE, parseAmountToMinor } from "../../lib/money";
 import {
-  FORBIDDEN_DESCRIPTION_RE,
-  parseAmountToMinor,
-} from "../../lib/money";
-import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
-import { FieldFrame } from "../obligations/field-frame";
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
+import { FieldFrame } from "../obligations";
 import {
   invalidateReceivableFinance,
   recordReceivableLending,
-} from "./commands";
+} from "../../lib/commands/receivables";
 import { receivableActionError } from "./errors";
 import { isReceivableAccountType } from "./form";
 

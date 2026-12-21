@@ -25,11 +25,14 @@ import {
   serverFieldErrors,
   sharedExpenseError,
   useIdempotentExpenseWrite,
-} from "./commands";
-import type { FieldName } from "./commands";
+} from "../../lib/commands/shared-expenses";
+import type { FieldName } from "../../lib/commands/shared-expenses";
 import { FundingFields, useFundingAccounts } from "./funding-fields";
-import { evaluateForm, initialFormState } from "./register-form";
-import { MIN_EXPENSE_DATE } from "./register-form";
+import {
+  evaluateForm,
+  initialFormState,
+  MIN_EXPENSE_DATE,
+} from "./register-form";
 import type { FormState } from "./register-form";
 import { basisPointsToPercent, memberOrder } from "./split";
 import type { SplitMethod } from "./split";

@@ -1,7 +1,12 @@
+import {
+  confirmInboxItem,
+  invalidateSharedExpenses,
+  sharedExpenseError,
+  useIdempotentExpenseWrite,
+} from "../../lib/commands/shared-expenses";
 import { useHouseholdSpace } from "../../lib/queries/spaces";
-import { ReceivedPayments } from "../settlements/balances";
-import { useSettlementIdentity } from "../settlements/queries";
-import { apiClient, unwrap } from "@amuniva/api-client";
+import { ReceivedPayments } from "../settlements";
+import { useSettlementIdentity } from "../../lib/queries/settlements";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, EmptyState } from "@amuniva/ui";
@@ -15,11 +20,6 @@ import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
 import { formatCivilDate } from "../../lib/obligation-dates";
 import { ExpenseActionDialog } from "./action-dialog";
-import {
-  invalidateSharedExpenses,
-  sharedExpenseError,
-  useIdempotentExpenseWrite,
-} from "./commands";
 import { actionLabel, dangerActions } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
 import "./shared-expenses.css";
@@ -267,21 +267,7 @@ function InboxConfirmation({
         `inbox-confirm:${item.expenseId}:${item.action}`,
         { action: item.action },
         async (key) => {
-          const path =
-            item.action === "ADMIN_VOID_CONFIRMATION"
-              ? "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void"
-              : "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift";
-          await unwrap(
-            await apiClient.POST(path, {
-              params: {
-                path: {
-                  householdId: item.householdId,
-                  expenseId: item.expenseId,
-                },
-                header: { "Idempotency-Key": key },
-              },
-            }),
-          );
+          await confirmInboxItem(item, key);
         },
       ),
     onSuccess: async () => {

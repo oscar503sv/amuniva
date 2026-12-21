@@ -1,4 +1,4 @@
-import { invalidateSpaceFinance } from "../../lib/queries/finance";
+import { invalidateSpaceFinance } from "../queries/finance";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient } from "@tanstack/react-query";
@@ -6,7 +6,7 @@ import {
   receivableCollectionsPath,
   receivableLendingsPath,
   receivablePath,
-} from "../../lib/queries/receivables";
+} from "../queries/receivables";
 
 export async function recordReceivableCollection(
   spaceId: string,

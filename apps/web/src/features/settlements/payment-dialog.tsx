@@ -13,19 +13,23 @@ import { useMoneyFormat } from "../../lib/privacy";
 import { useAccounts } from "../../lib/queries/accounts";
 import { usePersonalSpace } from "../../lib/queries/spaces";
 import { FinanceDialog, FinanceDialogActions, QueryState } from "../finance";
+import { formatMinorToDecimal, parseAmountToMinor } from "../../lib/money";
 import {
-  formatMinorToDecimal,
-  parseAmountToMinor,
-} from "../../lib/money";
-import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
 import {
   invalidateSharedExpenses,
   sharedExpenseError,
   useIdempotentExpenseWrite,
   validationFields,
-} from "../shared-expenses/commands";
-import { writePayment } from "./queries";
-import type { Command, Payment, Registration } from "./queries";
+} from "../../lib/commands/shared-expenses";
+import { writePayment } from "../../lib/commands/settlements";
+import type {
+  Command,
+  Payment,
+  Registration,
+} from "../../lib/queries/settlements";
 
 export type PaymentAction =
   | { kind: "REGISTER"; maximum: bigint }
@@ -105,7 +109,9 @@ export function PaymentDialog({
         type === "BANK" || type === "CASH" || type === "OTHER_ASSET",
     ) ?? [];
   const [accountId, setAccount] = useState("");
-  const [amount, setAmount] = useState(() => formatMinorToDecimal(maximum));
+  const [amount, setAmount] = useState<string>(() =>
+    formatMinorToDecimal(maximum),
+  );
   const [date, setDate] = useState(today);
   const [reason, setReason] = useState<DisputeReason>();
   const [submitted, setSubmitted] = useState(false);

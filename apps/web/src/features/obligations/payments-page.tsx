@@ -35,8 +35,8 @@ import type {
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { PersonalSpace } from "../finance";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
+import { isLoanAccountType } from "../loans";
+import { isReceivableAccountType } from "../receivables";
 import { moneyStringToMinor } from "../../lib/money";
 import { todayInTimeZone } from "../../lib/effective-date";
 import {
@@ -44,7 +44,7 @@ import {
   obligationError,
   skipOccurrence,
   unskipOccurrence,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import {
   addDays,
   formatCivilDate,
