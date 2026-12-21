@@ -1697,7 +1697,7 @@ export interface paths {
         put?: never;
         /**
          * Vincular un movimiento
-         * @description Vincula un gasto o pago de tarjeta vigente del mismo espacio, incluso si su cuenta está archivada. La reversión exige reactivar las cuentas archivadas. Repetir la misma clave y solicitud devuelve 204 sin volver a vincular.
+         * @description Vincula un movimiento vigente del mismo espacio, incluso si su cuenta está archivada. Una obligación ordinaria admite EXPENSE, incluidas compras con tarjeta. Una tarjeta exige CARD_PAYMENT hacia esa tarjeta y un préstamo o deuda informal exige LOAN_PAYMENT hacia esa cuenta. Un tipo o destino incompatible devuelve 422 OBLIGATION_PAYMENT_TYPE_MISMATCH sin alterar el vencimiento. La reversión exige reactivar las cuentas archivadas. Repetir la misma clave y solicitud devuelve 204 sin volver a vincular.
          */
         post: operations["linkObligationOccurrence"];
         /**
@@ -7700,6 +7700,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];

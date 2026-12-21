@@ -376,11 +376,11 @@ func RecordLoanPaymentForOccurrence(ctx context.Context, tx pgx.Tx, space spaces
 	if err != nil {
 		return 0, pgtype.UUID{}, err
 	}
-	internalID, kind, err := repository.LockMovementForObligation(ctx, tx, space, publicID)
+	locked, err := repository.LockMovementForObligation(ctx, tx, space, publicID)
 	if err != nil {
 		return 0, pgtype.UUID{}, err
 	}
-	if kind != string(MovementLoanPayment) {
+	if locked.Kind != string(MovementLoanPayment) {
 		return 0, pgtype.UUID{}, errors.New("unexpected loan payment movement kind")
 	}
 	if err := audit.Record(ctx, tx, audit.Event{
@@ -389,5 +389,5 @@ func RecordLoanPaymentForOccurrence(ctx context.Context, tx pgx.Tx, space spaces
 	}); err != nil {
 		return 0, pgtype.UUID{}, err
 	}
-	return internalID, publicID, nil
+	return locked.ID, publicID, nil
 }

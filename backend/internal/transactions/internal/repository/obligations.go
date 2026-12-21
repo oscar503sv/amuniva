@@ -9,9 +9,8 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
-func LockMovementForObligation(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) (int64, string, error) {
-	row, err := dbgen.New(tx).LockMovementForObligation(ctx, dbgen.LockMovementForObligationParams{SpaceID: space.SpaceID(), PublicID: id})
-	return row.ID, row.Kind, err
+func LockMovementForObligation(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) (dbgen.LockMovementForObligationRow, error) {
+	return dbgen.New(tx).LockMovementForObligation(ctx, dbgen.LockMovementForObligationParams{SpaceID: space.SpaceID(), PublicID: id})
 }
 
 func IsMovementReversed(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id int64) (bool, error) {

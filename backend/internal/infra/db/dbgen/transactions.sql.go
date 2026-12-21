@@ -694,7 +694,7 @@ func (q *Queries) LockFinancialTransaction(ctx context.Context, arg LockFinancia
 }
 
 const lockMovementForObligation = `-- name: LockMovementForObligation :one
-SELECT id, kind FROM amuniva.financial_transactions
+SELECT id, kind, other_account_id FROM amuniva.financial_transactions
 WHERE space_id = $1 AND public_id = $2
 FOR NO KEY UPDATE
 `
@@ -705,14 +705,15 @@ type LockMovementForObligationParams struct {
 }
 
 type LockMovementForObligationRow struct {
-	ID   int64
-	Kind string
+	ID             int64
+	Kind           string
+	OtherAccountID pgtype.UUID
 }
 
 func (q *Queries) LockMovementForObligation(ctx context.Context, arg LockMovementForObligationParams) (LockMovementForObligationRow, error) {
 	row := q.db.QueryRow(ctx, lockMovementForObligation, arg.SpaceID, arg.PublicID)
 	var i LockMovementForObligationRow
-	err := row.Scan(&i.ID, &i.Kind)
+	err := row.Scan(&i.ID, &i.Kind, &i.OtherAccountID)
 	return i, err
 }
 

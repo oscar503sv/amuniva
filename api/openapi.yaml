@@ -3900,7 +3900,10 @@ paths:
       operationId: linkObligationOccurrence
       summary: Vincular un movimiento
       description: >-
-        Vincula un gasto o pago de tarjeta vigente del mismo espacio, incluso si su cuenta está archivada. La reversión exige reactivar las cuentas archivadas. Repetir la misma clave y solicitud devuelve 204 sin volver a vincular.
+        Vincula un movimiento vigente del mismo espacio, incluso si su cuenta está archivada.
+        Una obligación ordinaria admite EXPENSE, incluidas compras con tarjeta.
+        Una tarjeta exige CARD_PAYMENT hacia esa tarjeta y un préstamo o deuda informal exige LOAN_PAYMENT hacia esa cuenta.
+        Un tipo o destino incompatible devuelve 422 OBLIGATION_PAYMENT_TYPE_MISMATCH sin alterar el vencimiento. La reversión exige reactivar las cuentas archivadas. Repetir la misma clave y solicitud devuelve 204 sin volver a vincular.
       security:
         - sessionCookie: []
       parameters:
@@ -3935,6 +3938,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
