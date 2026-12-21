@@ -4,6 +4,7 @@ import { useI18n } from "../lib/i18n";
 import { useCurrentProfile } from "../router";
 import { Overview } from "./overview";
 import { FormerBalances } from "./settlements";
+import "./dashboard.css";
 
 export function Dashboard() {
   const profile = useCurrentProfile();
@@ -15,40 +16,38 @@ export function Dashboard() {
           ? t.profileGreeting.replace("{name}", () => profile.displayName ?? "")
           : t.personal}
       </PageHeader>
-      <div className="dashboard-grid">
-        <Card className="overview-card">
-          <h2>{t.overview}</h2>
-          <Overview
-            timeZone={profile.timeZone}
-            remindersEnabled={profile.remindersEnabled !== false}
+      <h2 className="visually-hidden">{t.overview}</h2>
+      <Overview
+        timeZone={profile.timeZone}
+        remindersEnabled={profile.remindersEnabled !== false}
+      />
+      <Card className="profile-card">
+        <h2>
+          <Avatar
+            displayName={profile.displayName}
+            email={profile.email}
+            icon={profile.avatarIcon}
+            color={profile.avatarColor}
           />
-        </Card>
-        <Card className="profile-card">
-          <h2>
-            <Avatar
-              displayName={profile.displayName}
-              email={profile.email}
-              icon={profile.avatarIcon}
-              color={profile.avatarColor}
-            />
-            {t.profile}
-          </h2>
+          {t.profile}
+        </h2>
+        <div>
           {profile.displayName && (
             <p>
               <strong>{profile.displayName}</strong>
             </p>
           )}
           <p>{profile.email}</p>
-          <p className="email-status" data-verified={profile.emailVerified}>
-            <Icon name={profile.emailVerified ? "check" : "mail"} />
-            {profile.emailVerified ? t.verifiedEmail : t.pendingEmail}
-          </p>
-          <dl>
-            <dt>{t.timeZone}</dt>
-            <dd>{profile.timeZone}</dd>
-          </dl>
-        </Card>
-      </div>
+        </div>
+        <p className="email-status" data-verified={profile.emailVerified}>
+          <Icon name={profile.emailVerified ? "check" : "mail"} />
+          {profile.emailVerified ? t.verifiedEmail : t.pendingEmail}
+        </p>
+        <dl>
+          <dt>{t.timeZone}</dt>
+          <dd>{profile.timeZone}</dd>
+        </dl>
+      </Card>
       <FormerBalances timeZone={profile.timeZone} />
     </>
   );

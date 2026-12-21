@@ -85,6 +85,9 @@ export const accountMessages = {
     LOAN: "Préstamo",
     INFORMAL_DEBT: "Deuda informal",
     RECEIVABLE: "Me deben",
+    overviewAvailableHint:
+      "Saldo de las cuentas que admiten apartados, menos lo reservado para metas.",
+    viewAccounts: "Ver todas",
     overviewAssets: "Activos",
     overviewDebts: "Deudas",
   },
@@ -175,6 +178,9 @@ export const accountMessages = {
     LOAN: "Loan",
     INFORMAL_DEBT: "Informal debt",
     RECEIVABLE: "Owed to me",
+    overviewAvailableHint:
+      "Balance of eligible accounts after setting aside money for goals.",
+    viewAccounts: "View all",
     overviewAssets: "Assets",
     overviewDebts: "Debts",
   },

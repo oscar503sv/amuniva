@@ -2160,7 +2160,13 @@ it("shares one ALL read with recent activity but excludes archived and hidden ac
     return fallback?.(resource, options);
   });
   show("/app");
-  expect(await screen.findByText("$42.60")).toBeVisible();
+  const assets = await screen.findByText("Assets", { selector: "dt" });
+  expect(assets.nextElementSibling).toHaveTextContent("$42.60");
+  const shortcuts = within(screen.getByRole("list", { name: "Accounts" }));
+  expect(shortcuts.getAllByRole("link")).toHaveLength(1);
+  expect(
+    shortcuts.getByRole("link", { name: /Wallet.*42\.60/ }),
+  ).toHaveAttribute("href", "/app/accounts/primary");
   expect(
     get.mock.calls
       .filter(([resource]) => resource === path)

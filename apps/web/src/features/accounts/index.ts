@@ -4,3 +4,4 @@ export {
 } from "./account-actions";
 export { accountTotal } from "./account-total";
 export { AccountMark } from "./account-identity";
+export { AccountLink } from "./account-link";
