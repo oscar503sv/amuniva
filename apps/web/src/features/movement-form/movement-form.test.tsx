@@ -793,6 +793,29 @@ describe("idempotency and submission protection", () => {
 });
 
 describe("error mapping", () => {
+  it("does not mislabel an available balance rejection as cash", async () => {
+    renderAt(`/app/movements/new?accountId=${ACC_BANK}`, {
+      post: () =>
+        Response.json(
+          {
+            error: {
+              code: "INSUFFICIENT_AVAILABLE",
+              message: "Rejected",
+              requestId: "req",
+              details: {},
+            },
+          },
+          { status: 422 },
+        ),
+    });
+    const accountSelect = await waitForForm();
+    await fillAmountAndSubmit("500");
+    expect(
+      await screen.findByText("This account has insufficient available funds."),
+    ).toBeVisible();
+    expect(accountSelect).not.toHaveAttribute("aria-invalid", "true");
+  });
+
   it("maps INSUFFICIENT_CASH (422) to the form and the account field", async () => {
     renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_WALLET}`, {
       post: () =>

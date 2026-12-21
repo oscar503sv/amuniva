@@ -3234,6 +3234,44 @@ describe("household settlement", () => {
     },
   );
 
+  it.each([
+    [429, "RATE_LIMITED", /Too many attempts/],
+    [503, "TRANSIENT_CONFLICT", /The information changed/],
+  ] as const)(
+    "waits before retrying a reimbursement after %i with the same key",
+    async (status, code, label) => {
+      const writes = show({
+        path: "/app/household/balances",
+        balances: owed,
+        respond: (_, attempt) =>
+          attempt === 1
+            ? failure(status, code, { "Retry-After": "1" })
+            : undefined,
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Record payment" }),
+      );
+      const form = within(
+        await screen.findByRole("dialog", { name: "Record payment" }),
+      );
+      await form.findByRole("option", { name: "Checking" });
+      fireEvent.change(form.getByRole("combobox", { name: "Your account" }), {
+        target: { value: accountId },
+      });
+      const submit = form.getByRole("button", { name: "Record payment" });
+      fireEvent.click(submit);
+      expect(await form.findByRole("group", { name: label })).toHaveFocus();
+      expect(submit).toBeDisabled();
+      fireEvent.submit(submit.closest("form")!);
+      expect(writes).toHaveLength(1);
+      await waitFor(() => expect(submit).toBeEnabled(), { timeout: 3000 });
+      fireEvent.click(submit);
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[0]?.key).toBeTruthy();
+      expect(writes[1]?.key).toBe(writes[0]?.key);
+    },
+  );
+
   it("reuses an unresolved payment key across a new router and QueryClient", async () => {
     vi.stubGlobal("crypto", webcrypto);
     try {

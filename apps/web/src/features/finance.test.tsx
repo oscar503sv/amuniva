@@ -431,6 +431,11 @@ it("filters activity with the contract parameters and loads the next cursor", as
 });
 
 it.each([
+  [
+    422,
+    "RECEIVABLE_OVERPAYMENT",
+    "Reversing this transaction would leave the receivable with a negative balance.",
+  ],
   [409, "ALREADY_REVERSED", "This transaction has already been reversed."],
   [409, "NOT_REVERSIBLE", "This transaction cannot be reversed."],
   [

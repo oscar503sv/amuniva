@@ -752,37 +752,44 @@ it("handles a 409 when paying and replaces the key on a new attempt", async () =
   expect(keys[0]).not.toBe(keys[1]);
 });
 
-it("waits for Retry-After on a 429 payment response", async () => {
-  let attempts = 0;
-  show({
-    write: (call) => {
-      if (call.path.endsWith("/pay")) {
-        attempts++;
-        if (attempts === 1)
-          return failure(429, "RATE_LIMITED", [], { "Retry-After": "1" });
-      }
-      return undefined;
-    },
-  });
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Pay · Internet" }),
-  );
-  const dialog = within(
-    await screen.findByRole("dialog", { name: "Pay · Internet" }),
-  );
-  fireEvent.click(dialog.getByRole("button", { name: "Pay" }));
-  expect(
-    await dialog.findByRole("group", { name: /Too many attempts/ }),
-  ).toBeVisible();
-  expect(dialog.getByRole("button", { name: "Pay" })).toBeDisabled();
-  act(() => vi.setSystemTime(new Date("2026-12-18T02:00:01.5Z")));
-  await waitFor(
-    () => expect(dialog.getByRole("button", { name: "Pay" })).toBeEnabled(),
-    { timeout: 3000 },
-  );
-  fireEvent.click(dialog.getByRole("button", { name: "Pay" }));
-  expect(await screen.findByText("Payment recorded.")).toBeVisible();
-});
+it.each([
+  [429, "RATE_LIMITED", /Too many attempts/],
+  [503, "TRANSIENT_CONFLICT", /The information changed/],
+] as const)(
+  "waits for Retry-After on a %i payment response",
+  async (status, code, label) => {
+    let attempts = 0;
+    const { calls } = show({
+      write: (call) => {
+        if (call.path.endsWith("/pay")) {
+          attempts++;
+          if (attempts === 1)
+            return failure(status, code, [], { "Retry-After": "1" });
+        }
+        return undefined;
+      },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Pay · Internet" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Pay · Internet" }),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Pay" }));
+    expect(await dialog.findByRole("group", { name: label })).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Pay" })).toBeDisabled();
+    act(() => vi.setSystemTime(new Date("2026-12-18T02:00:01.5Z")));
+    await waitFor(
+      () => expect(dialog.getByRole("button", { name: "Pay" })).toBeEnabled(),
+      { timeout: 3000 },
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Pay" }));
+    expect(await screen.findByText("Payment recorded.")).toBeVisible();
+    const payments = calls.filter((call) => call.path.endsWith("/pay"));
+    expect(payments[0]?.key).toBeTruthy();
+    expect(payments[1]?.key).toBe(payments[0]?.key);
+  },
+);
 
 it("links an eligible movement, skips an occurrence, and undoes the skip", async () => {
   const { calls } = show();

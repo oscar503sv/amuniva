@@ -1,5 +1,6 @@
 import { ApiError } from "@amuniva/api-client";
 import type { QueryClient } from "@tanstack/react-query";
+import { isTransientWriteError } from "./errors";
 import { forgetPending, pendingKey } from "./pending-attempts";
 import { sessionIdentityQuery } from "./profile";
 
@@ -21,9 +22,7 @@ export async function idempotentWrite<T>(
     if (
       error instanceof ApiError &&
       error.status >= 400 &&
-      error.status < 500 &&
-      error.status !== 408 &&
-      error.status !== 429
+      !isTransientWriteError(error)
     ) {
       forgetPending(client, scope, target, key);
     }

@@ -1,3 +1,4 @@
+import { errorMessage } from "../../lib/errors";
 import { isLoanAccountType } from "../loans/form";
 import { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
@@ -568,20 +569,26 @@ function MovementDetail({
     (!movement.counterAccountId || isAccountActive(movement.counterAccountId));
   const code =
     reversal.error instanceof ApiError ? reversal.error.code : undefined;
-  const error =
-    code === "ALREADY_REVERSED"
-      ? t.alreadyReversed
-      : code === "NOT_REVERSIBLE"
-        ? t.notReversible
-        : code === "INSUFFICIENT_CASH"
-          ? t.insufficientCash
-          : code === "ACCOUNT_ARCHIVED"
-            ? reactivateAccount
-            : code === "GOAL_STATE_CONFLICT"
-              ? reactivateGoal
-              : code === "INSUFFICIENT_AVAILABLE"
-                ? t.goalUseReversalInsufficient
-                : t.genericError;
+  function reversalError() {
+    switch (code) {
+      case "ALREADY_REVERSED":
+        return t.alreadyReversed;
+      case "NOT_REVERSIBLE":
+        return t.notReversible;
+      case "INSUFFICIENT_CASH":
+        return t.insufficientCash;
+      case "RECEIVABLE_OVERPAYMENT":
+        return t.reversalOverpayment;
+      case "ACCOUNT_ARCHIVED":
+        return reactivateAccount;
+      case "GOAL_STATE_CONFLICT":
+        return reactivateGoal;
+      case "INSUFFICIENT_AVAILABLE":
+        return t.goalUseReversalInsufficient;
+      default:
+        return t[errorMessage(reversal.error)];
+    }
+  }
   return (
     <>
       <div>
@@ -751,7 +758,7 @@ function MovementDetail({
             </Button>
           )}
           <Alert>
-            {reversal.isError && !retryWait.wait ? error : undefined}
+            {reversal.isError && !retryWait.wait ? reversalError() : undefined}
           </Alert>
           <RetryWait wait={retryWait.wait} />
           <Alert tone="success">

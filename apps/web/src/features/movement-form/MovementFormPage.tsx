@@ -1,3 +1,4 @@
+import { errorMessage, isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { PageHeader } from "../../layout/page-header";
@@ -873,32 +874,16 @@ function MovementFormContent({
         }
         return;
       }
-      if (error.status === 422 || error.code === "INSUFFICIENT_CASH") {
+      if (error.code === "INSUFFICIENT_CASH") {
         setErrors({ accountId: "insufficientCashAccount" });
         setFormError("movementInsufficientCash");
         setRetryable(false);
         pendingFocus.current = "accountId";
         return;
       }
-      if (error.status === 409 && error.code === "IDEMPOTENCY_KEY_REUSED") {
-        setErrors({});
-        setFormError("idempotencyReused");
-        setRetryable(false);
-        return;
-      }
-      if (error.status === 429) {
+      if (isTransientWriteError(error)) {
         retryWait.block(error);
-        setFormError("rateLimited");
-        setRetryable(true);
-        return;
-      }
-      if (error.status >= 500) {
-        retryWait.block(error);
-        setFormError(
-          error.code === "TRANSIENT_CONFLICT"
-            ? "transientConflict"
-            : "serverError",
-        );
+        setFormError(errorMessage(error, "serverError"));
         setRetryable(true);
         return;
       }
@@ -910,6 +895,8 @@ function MovementFormContent({
       }
       if (error.status === 404) {
         setFormError("notFoundError");
+      } else if (error.status === 409 || error.status === 422) {
+        setFormError(errorMessage(error, "movementSaveFailed"));
       } else {
         setFormError("movementSaveFailed");
       }
