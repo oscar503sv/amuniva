@@ -223,25 +223,30 @@ func (q *Queries) CreateUserToken(ctx context.Context, arg CreateUserTokenParams
 	return i, err
 }
 
-const emailVerificationRequestState = `-- name: EmailVerificationRequestState :one
-SELECT count(*) FILTER (WHERE created_at > statement_timestamp() - interval '1 hour')::integer AS recent_count,
-       coalesce(bool_or(created_at > statement_timestamp() - interval '60 seconds'), false)::boolean AS cooling_down
-FROM amuniva.outbox_events
-WHERE event_type = 'identity.email_verification.requested'
-  AND aggregate_type = 'user'
-  AND aggregate_public_id = $1
+const emailVerificationWait = `-- name: EmailVerificationWait :one
+SELECT greatest(0,ceil(extract(epoch FROM greatest(
+    max(created_at) + interval '60 seconds',
+    CASE WHEN count(*) >= $1::integer THEN min(created_at) + interval '1 hour' END
+) - statement_timestamp())))::integer AS seconds
+FROM (
+    SELECT created_at FROM amuniva.outbox_events
+    WHERE event_type = 'identity.email_verification.requested'
+      AND aggregate_type = 'user' AND aggregate_public_id = $2::uuid
+      AND created_at > statement_timestamp() - interval '1 hour'
+    ORDER BY created_at DESC LIMIT $1::integer
+) recent
 `
 
-type EmailVerificationRequestStateRow struct {
-	RecentCount int32
-	CoolingDown bool
+type EmailVerificationWaitParams struct {
+	HourlyMax int32
+	UserID    pgtype.UUID
 }
 
-func (q *Queries) EmailVerificationRequestState(ctx context.Context, aggregatePublicID pgtype.UUID) (EmailVerificationRequestStateRow, error) {
-	row := q.db.QueryRow(ctx, emailVerificationRequestState, aggregatePublicID)
-	var i EmailVerificationRequestStateRow
-	err := row.Scan(&i.RecentCount, &i.CoolingDown)
-	return i, err
+func (q *Queries) EmailVerificationWait(ctx context.Context, arg EmailVerificationWaitParams) (int32, error) {
+	row := q.db.QueryRow(ctx, emailVerificationWait, arg.HourlyMax, arg.UserID)
+	var seconds int32
+	err := row.Scan(&seconds)
+	return seconds, err
 }
 
 const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one

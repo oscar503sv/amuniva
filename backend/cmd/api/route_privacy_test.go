@@ -124,13 +124,21 @@ const (
 )
 
 var unscopedRoutes = map[string]privacyScope{
-	"POST /console/api/v1/login":                   publicRoute,
-	"POST /console/api/v1/verify":                  publicRoute,
-	"POST /console/api/v1/logout":                  consoleRoute,
-	"GET /console/api/v1/me":                       consoleRoute,
-	"GET /console/api/v1/roles":                    consoleRoute,
-	"PUT /console/api/v1/roles":                    consoleRoute,
-	"DELETE /console/api/v1/roles/{userId}":        consoleRoute,
+	"POST /console/api/v1/login":            publicRoute,
+	"POST /console/api/v1/verify":           publicRoute,
+	"POST /console/api/v1/logout":           consoleRoute,
+	"GET /console/api/v1/me":                consoleRoute,
+	"GET /console/api/v1/roles":             consoleRoute,
+	"PUT /console/api/v1/roles":             consoleRoute,
+	"DELETE /console/api/v1/roles/{userId}": consoleRoute,
+
+	"POST /console/api/v1/users/search":                       consoleRoute,
+	"POST /console/api/v1/households/search":                  consoleRoute,
+	"POST /console/api/v1/users/{userId}/suspend":             consoleRoute,
+	"POST /console/api/v1/users/{userId}/reactivate":          consoleRoute,
+	"POST /console/api/v1/users/{userId}/revoke-sessions":     consoleRoute,
+	"POST /console/api/v1/users/{userId}/resend-verification": consoleRoute,
+
 	"GET /console/api/v1/audit":                    consoleRoute,
 	"GET /monitoring/admit":                        publicRoute,
 	"GET /health/live":                             publicRoute,

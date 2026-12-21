@@ -243,3 +243,30 @@ td {
     font-weight: 700;
   }
 }
+
+section + section,
+.choices + .choices {
+  margin-block-start: var(--space-xl);
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-lg);
+  margin-block: var(--space-xl);
+}
+.facts dt {
+  font-weight: 700;
+  font-size: var(--font-caption);
+}
+.facts dd {
+  margin: 0.25rem 0 0;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.choices .ui-button {
+  max-width: 100%;
+  white-space: normal;
+}

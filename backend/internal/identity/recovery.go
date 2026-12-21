@@ -3,6 +3,10 @@ package identity
 import (
 	"context"
 	"crypto/sha256"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/repository"
 )
@@ -70,4 +74,10 @@ func emailTokenHash(raw string) ([32]byte, bool) {
 		return [32]byte{}, false
 	}
 	return sha256.Sum256([]byte(raw)), true
+}
+
+// EnqueueConsoleVerification shares the outbox, throttle and identity event with
+// the app. Platform authorizes the actor and locks the unverified account first.
+func EnqueueConsoleVerification(ctx context.Context, tx pgx.Tx, id pgtype.UUID) (time.Duration, error) {
+	return repository.EnqueueVerification(ctx, tx, id)
 }

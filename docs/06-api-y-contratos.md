@@ -618,5 +618,15 @@ Rutas bajo `/console/api/v1` en el host administrativo. El tag Consola de OpenAP
 | PUT /roles | Owner indica `email` verificado y `role`. 204 sin efectos si ya coincide. |
 | DELETE /roles/{userId} | Owner retira la asignación de otra persona. 204 o 404 si falta. |
 | GET /audit | Owner y Admin obtienen hasta 100 eventos en orden descendente. |
+| POST /users/search | `query` con correo exacto o UUID. 200 con ficha operativa y hogares. |
+| POST /households/search | `query` con UUID de hogar. 200 con ficha y membresías. Falta `userId` tras la purga. |
+| POST /users/{userId}/suspend | `reason` obligatorio. 204 tras suspender y revocar sesiones. |
+| POST /users/{userId}/reactivate | `reason` obligatorio. 204 tras reactivar. |
+| POST /users/{userId}/revoke-sessions | 204 tras cerrar las sesiones USER. |
+| POST /users/{userId}/resend-verification | 204 tras encolar la verificación. |
+
+En ambas búsquedas, `query` admite hasta 254 caracteres antes de recortar espacios. La ficha solo incluye `consoleOwner: true` cuando el objetivo es Owner y el actor tiene `users.moderate`. La consola oculta la suspensión en ese caso y el servidor vuelve a comprobar la protección al ejecutar la acción.
+
+Las consultas requieren `directory.read`, los cambios de estado `users.moderate` y las dos últimas operaciones `users.support`. Sin sesión administrativa se devuelve 401. Sin permiso se devuelve 403. El formato inválido devuelve 400 y un objetivo no disponible, 404. Una cuenta con borrado programado o una transición que no actualiza la fila genera un 404 auditado sin revocar sesiones. Un cambio de estado incompatible con el hogar devuelve 409 `HOUSEHOLD_STATE_CONFLICT`. Los límites de búsqueda y correo devuelven 429 con `Retry-After`.
 
 El cierre personal puede devolver `DELETION_LAST_OWNER` en la consulta de bloqueos o como 409 al confirmar. Hay que asignar otro Owner primero.

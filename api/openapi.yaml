@@ -280,6 +280,230 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/users/search:
+    post:
+      tags: [Consola]
+      operationId: consoleSearchUser
+      summary: Consultar una cuenta por correo exacto o UUID.
+      security: [{ consoleCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleSearch'
+      responses:
+        '200':
+          description: Consultar una cuenta por correo exacto o UUID.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleUser'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/households/search:
+    post:
+      tags: [Consola]
+      operationId: consoleSearchHousehold
+      summary: Consultar un hogar por UUID.
+      security: [{ consoleCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleSearch'
+      responses:
+        '200':
+          description: Consultar un hogar por UUID.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleHousehold'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/users/{userId}/suspend:
+    post:
+      tags: [Consola]
+      operationId: consoleSuspend
+      summary: Suspender otra cuenta y revocar todas sus sesiones.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleReason'
+      responses:
+        '204':
+          description: Suspender otra cuenta y revocar todas sus sesiones.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/users/{userId}/reactivate:
+    post:
+      tags: [Consola]
+      operationId: consoleReactivate
+      summary: Reactivar una cuenta suspendida sin restaurar accesos.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleReason'
+      responses:
+        '204':
+          description: Reactivar una cuenta suspendida sin restaurar accesos.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/users/{userId}/revoke-sessions:
+    post:
+      tags: [Consola]
+      operationId: consoleRevokeSessions
+      summary: Revocar únicamente las sesiones personales.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Revocar únicamente las sesiones personales.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/users/{userId}/resend-verification:
+    post:
+      tags: [Consola]
+      operationId: consoleResendVerification
+      summary: Solicitar verificación de correo con la cuota de la cuenta.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Solicitar verificación de correo con la cuota de la cuenta.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /console/api/v1/audit:
     get:
       tags: [Consola]
@@ -7217,7 +7441,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
+      description: '`HOUSEHOLD_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -7327,6 +7551,63 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    ConsoleSearch:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query: { type: string, maxLength: 254, description: UUID o correo exacto (solo usuarios). }
+    ConsoleReason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 120, description: Motivo operativo sin información personal. }
+    ConsoleUser:
+      type: object
+      additionalProperties: false
+      required: [userId, email, status, createdAt, verified, totp, sessions, households]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        consoleOwner: { type: boolean, description: Solo se incluye para un Owner si el actor tiene users.moderate. }
+        status: { type: string, enum: [ACTIVE, SUSPENDED, CLOSED] }
+        createdAt: { type: string, format: date-time }
+        deletionScheduledAt: { type: string, format: date-time }
+        verified: { type: boolean }
+        totp: { type: boolean }
+        lastLogin: { type: string, format: date-time, description: Último acceso USER en el historial conservado. }
+        sessions: { type: integer, minimum: 0 }
+        legalVersion: { type: string }
+        acceptedAt: { type: string, format: date-time }
+        households:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [householdId, name]
+            properties:
+              householdId: { type: string, format: uuid }
+              name: { type: string }
+    ConsoleHousehold:
+      type: object
+      additionalProperties: false
+      required: [householdId, name, createdAt, members]
+      properties:
+        householdId: { type: string, format: uuid }
+        name: { type: string }
+        createdAt: { type: string, format: date-time }
+        members:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [role, status, joinedAt]
+            properties:
+              userId: { type: string, format: uuid, description: Ausente tras la purga de la cuenta. }
+              role: { type: string, enum: [ADMIN, MEMBER] }
+              status: { type: string, enum: [ACTIVE, LEFT, REMOVED] }
+              joinedAt: { type: string, format: date-time }
     ConsoleRole:
       type: string
       enum: [Owner, Admin, Support, Billing, Viewer]
@@ -7352,7 +7633,7 @@ components:
         role: { $ref: '#/components/schemas/ConsoleRole' }
         permissions:
           type: array
-          items: { type: string, enum: [self, roles.manage, audit.read] }
+          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate] }
     ConsoleEvent:
       type: object
       required: [at, actor, action, success]
@@ -7360,7 +7641,8 @@ components:
         at: { type: string, format: date-time }
         actor: { type: string, description: UUID o CLI o UNKNOWN }
         target: { type: string, format: uuid }
-        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE] }
+        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION] }
+        reason: { type: string, maxLength: 120 }
         role: { $ref: '#/components/schemas/ConsoleRole' }
         success: { type: boolean }
     ConsoleCode:
@@ -10228,6 +10510,7 @@ components:
         - IDEMPOTENCY_KEY_REUSED
         - HOUSEHOLD_LIMIT_REACHED
         - HOUSEHOLD_FULL
+        - HOUSEHOLD_STATE_CONFLICT
         - HOUSEHOLD_MEMBER_EXISTS
         - INVITATION_ALREADY_PENDING
         - INVITATION_STATE_CONFLICT

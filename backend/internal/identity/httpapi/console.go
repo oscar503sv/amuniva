@@ -61,6 +61,7 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 				token, _ := uniqueCookie(r, consoleCookie)
 				actor, err = admin.Authorize(ctx, token, permission)
 			}
+			var limited *platform.Limit
 			var result any
 			if err == nil {
 				result, err = action(w, r.WithContext(ctx), actor)
@@ -72,8 +73,12 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 				httpx.WriteError(w, 401, "UNAUTHENTICATED", "Sesión de consola no válida.", nil)
 			case errors.Is(err, identity.ErrConsoleDenied):
 				httpx.WriteError(w, 403, "FORBIDDEN", "Acceso denegado.", nil)
+			case errors.As(err, &limited):
+				httpx.WriteRateLimit(w, limited.Retry)
+			case errors.Is(err, platform.ErrHouseholdConflict):
+				httpx.WriteError(w, 409, "HOUSEHOLD_STATE_CONFLICT", "El estado del hogar impide la operación.", nil)
 			case errors.Is(err, platform.ErrMissing):
-				httpx.WriteError(w, 404, "NOT_FOUND", "Cuenta no disponible.", nil)
+				httpx.WriteError(w, 404, "NOT_FOUND", "Recurso no disponible.", nil)
 			case err != nil:
 				writeServiceError(ctx, logger, w, err)
 			case result == nil:
@@ -139,6 +144,36 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 	bind("GET /console/api/v1/audit", platform.Audit, func(_ http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
 		return admin.Events(r.Context(), a)
 	})
+	bind("POST /console/api/v1/users/search", platform.Directory, func(w http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
+		var query string
+		if !consoleFields(w, r, map[string]*string{"query": &query}) {
+			return nil, errResponseWritten
+		}
+		return admin.SearchUser(r.Context(), a, query)
+	})
+	bind("POST /console/api/v1/households/search", platform.Directory, func(w http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
+		var query string
+		if !consoleFields(w, r, map[string]*string{"query": &query}) {
+			return nil, errResponseWritten
+		}
+		return admin.SearchHousehold(r.Context(), a, query)
+	})
+	for path, action := range map[string]platform.Action{
+		"suspend": platform.Suspend, "reactivate": platform.Reactivate,
+		"revoke-sessions": platform.RevokeSessions, "resend-verification": platform.Resend,
+	} {
+		bind("POST /console/api/v1/users/{userId}/"+path, platform.Self, func(w http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
+			target := r.PathValue("userId")
+			if err := admin.CheckAction(r.Context(), a, target, action); err != nil {
+				return nil, err
+			}
+			var reason string
+			if action.Permission() == platform.Moderate && !consoleFields(w, r, map[string]*string{"reason": &reason}) {
+				return nil, errResponseWritten
+			}
+			return nil, admin.Act(r.Context(), a, target, action, reason)
+		})
+	}
 }
 
 func consoleFields(w http.ResponseWriter, r *http.Request, fields map[string]*string) bool {

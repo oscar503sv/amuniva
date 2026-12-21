@@ -17,6 +17,7 @@ import { RequestError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
 import { useCommand } from "./lib/use-command";
 import { Login } from "./login";
+import { Users } from "./users";
 import { Roles, Audit } from "./administration";
 
 function Access() {
@@ -50,12 +51,16 @@ function Access() {
   const { permissions, role } = session.data;
   const canManage = permissions.includes("roles.manage");
   const canRead = permissions.includes("audit.read");
+  const directory = permissions.includes("directory.read");
   const denied =
-    (path === "/roles" && !canManage) || (path === "/audit" && !canRead);
+    (path === "/users" && !directory) ||
+    (path === "/roles" && !canManage) ||
+    (path === "/audit" && !canRead);
   return (
     <>
       <nav aria-label={t.console}>
         <Link to="/">{t.home}</Link>
+        {directory && <Link to="/users">{t.users}</Link>}
         {canManage && <Link to="/roles">{t.roles}</Link>}
         {canRead && <Link to="/audit">{t.audit}</Link>}
         <Button
@@ -81,13 +86,14 @@ function Access() {
             <h2>{t.permissions}</h2>
             <ul>
               <li>{t.self}</li>
+              {directory && <li>{t.users}</li>}
               {canManage && <li>{t.roles}</li>}
               {canRead && <li>{t.audit}</li>}
             </ul>
           </section>
         </>
       ) : (
-        <Outlet />
+        <Outlet key={session.data.userId} />
       )}
     </>
   );
@@ -105,6 +111,11 @@ const home = createRoute({
   path: "/",
   component: () => null,
 });
+const users = createRoute({
+  getParentRoute: () => root,
+  path: "/users",
+  component: Users,
+});
 const assignments = createRoute({
   getParentRoute: () => root,
   path: "/roles",
@@ -117,6 +128,6 @@ const events = createRoute({
 });
 export function makeRouter() {
   return createRouter({
-    routeTree: root.addChildren([home, assignments, events]),
+    routeTree: root.addChildren([home, users, assignments, events]),
   });
 }

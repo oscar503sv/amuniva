@@ -969,8 +969,25 @@ La sesión administrativa exige contraseña y TOTP propio. La primera contraseñ
 | Billing | Sí | No | No |
 | Viewer | Sí | No | No |
 
-Las operaciones futuras de soporte, facturación y búsqueda requieren permisos y pruebas propios. Ninguna asignación concede acceso personal o de hogar. La aceptación de los textos B2C sigue siendo obligatoria para las rutas USER de ADR-069. La consola desempeña funciones internas sin operar en espacios y queda fuera de esa aceptación. No registra consentimientos por cuenta del usuario.
+Las operaciones de facturación requieren permisos y pruebas propios. Ninguna asignación concede acceso personal o de hogar. La aceptación de los textos B2C sigue siendo obligatoria para las rutas USER de ADR-069. La consola desempeña funciones internas sin operar en espacios y queda fuera de esa aceptación. No registra consentimientos por cuenta del usuario.
 
 La escritura de roles exige un Owner distinto del objetivo. PostgreSQL bloquea las cuentas del actor y del objetivo por orden de UUID antes del candado asesor de roles y vuelve a comprobar sesión, rol del actor y destino antes de escribir. El cierre de cuenta ya tiene bloqueado al usuario cuando revoca sus sesiones y toma el mismo candado. Así se evita esperar la sesión de un actor en pleno cierre mientras se retiene el candado de roles. La desactivación de la cuenta retira el rol y rechaza dejar la consola sin Owner. El perfil comunica `DELETION_LAST_OWNER`. Restaurar la cuenta no restaura la asignación. Los cambios de rol revocan sesiones y desafíos de consola. Se conserva el factor confirmado ante una posible reasignación, hasta la purga de credenciales de ADR-067.
 
 El historial administrativo se guarda en la misma transacción que cada cambio. Mantiene los UUID seudónimos durante 365 días incluso tras anonimizar la cuenta, para conservar la atribución de actuaciones privilegiadas. Este plazo requiere la revisión de privacidad prevista en ADR-067. Las decisiones de autenticación y retención se detallan en el documento 05 y el despliegue y la reversión en el 07.
+
+### Enmienda de ADR-070 — Soporte de cuentas y hogares (AMU-087 y AMU-088)
+
+**Estado** Alcance y permisos aprobados el 2026-12-21. Detalles operativos propuestos.
+
+| Rol | `directory.read` · buscar usuarios y hogares | `users.support` · cerrar sesiones USER y reenviar verificación | `users.moderate` · suspender y reactivar |
+|---|---|---|---|
+| Owner y Admin | Sí | Sí | Sí |
+| Support | Sí | Sí | No |
+| Billing | Sí | No | No |
+| Viewer | No | No | No |
+
+- La página Usuarios acepta un correo exacto normalizado por identidad o un UUID de usuario. También permite abrir un hogar por UUID o desde las membresías de la ficha. Las búsquedas usan POST para mantener el correo fuera de URLs e historial. No existe listado general, búsqueda parcial ni paginación del directorio.
+- La ficha muestra estado y borrado programado, alta, correo y verificación, TOTP confirmado de la app, último login USER disponible durante la retención de 90 días, sesiones USER vigentes, última aceptación legal y hogares actuales e históricos. El hogar muestra nombre, creación y membresías con UUID, rol, fecha y estado. Los recuentos corresponden a las listas completas, incluido el historial. Tras la purga no hay ficha de usuario y se omite el UUID del integrante, presentado como «Cuenta eliminada». El directorio no consulta datos financieros, ni siquiera compartidos.
+- Se protege a todos los Owner y se prohíbe la autosuspensión. Solo se admite ACTIVE → SUSPENDED → ACTIVE. Suspender revoca ambas clases de sesión y los desafíos de acceso. El trigger de 00073 retira la asignación de consola. Reactivar no la recupera. CLOSED, incluida la gracia, sigue exclusivamente la política de ADR-067.
+- Las transacciones bloquean actor y objetivo por UUID, revalidan la sesión CONSOLE y el rol y aplican el permiso específico. Si cambia el estado de una cuenta con membresía activa, se bloquea también el hogar y se vuelve a leer la membresía según ADR-048. Se impide dejar a otros integrantes sin ADMIN, superar los seis activos o dar acceso a un hogar archivado. La consola no reasigna integrantes ni altera membresías.
+- Los motivos de suspensión y reactivación se guardan en el propio evento de éxito para conservar la misma atribución, inmutabilidad y caducidad de 365 días. El personal debe omitir datos personales y financieros. Los eventos de rechazo prescinden del texto recibido. El documento 05 detalla las cuotas y la auditoría.

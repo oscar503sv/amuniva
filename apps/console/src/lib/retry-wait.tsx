@@ -17,7 +17,7 @@ export function useRetryWait() {
         (error.status === 429 || error.status === 503) &&
         error.retryAfterSeconds
       )
-        setSeconds(Math.min(900, error.retryAfterSeconds));
+        setSeconds(Math.min(3600, error.retryAfterSeconds));
     },
   };
 }

@@ -93,6 +93,7 @@ type AmunivaConsoleEvent struct {
 	Action     string
 	Role       pgtype.Text
 	Success    bool
+	Reason     pgtype.Text
 }
 
 type AmunivaConsoleRole struct {

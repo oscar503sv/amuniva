@@ -18,8 +18,7 @@ func TestRequestVerificationByEmailModesAndFloor(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		account   bool
-		recent    int32
-		cooling   bool
+		wait      int32
 		lockError bool
 		rollback  bool
 		want      []string
@@ -34,11 +33,11 @@ func TestRequestVerificationByEmailModesAndFloor(t *testing.T) {
 			want: []string{"begin", "lock-unverified", "verification-state", "outbox", "EMAIL_VERIFICATION_REQUESTED"},
 		},
 		{
-			name: "cooldown skips enqueue", account: true, cooling: true, emailArg: "user@example.test",
+			name: "cooldown skips enqueue", account: true, wait: 60, emailArg: "user@example.test",
 			want: []string{"begin", "lock-unverified", "verification-state"},
 		},
 		{
-			name: "hourly cap skips enqueue", account: true, recent: 3, emailArg: "user@example.test",
+			name: "hourly cap skips enqueue", account: true, wait: 3500, emailArg: "user@example.test",
 			want: []string{"begin", "lock-unverified", "verification-state"},
 		},
 		{
@@ -47,7 +46,7 @@ func TestRequestVerificationByEmailModesAndFloor(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := &observedDB{t: t, verifyAccount: tc.account, verifyRecent: tc.recent, verifyCooling: tc.cooling, verifyLockError: tc.lockError}
+			db := &observedDB{t: t, verifyAccount: tc.account, verifyWait: tc.wait, verifyLockError: tc.lockError}
 			service := New(db, floor)
 			now := start
 			calls := 0

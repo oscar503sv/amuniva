@@ -44,8 +44,7 @@ type observedDB struct {
 	lockedUntil      time.Time
 	verifyAccount    bool
 	verifyEmail      string
-	verifyRecent     int32
-	verifyCooling    bool
+	verifyWait       int32
 	verifyLockError  bool
 	resetEmail       string
 	resetLookupErr   error
@@ -146,10 +145,9 @@ func (db *observedDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 			db.statements = append(db.statements, "reset-state")
 			*dest[0].(*int32) = 0
 			*dest[1].(*bool) = false
-		case strings.Contains(sql, "FROM amuniva.outbox_events"):
+		case strings.Contains(sql, "-- name: EmailVerificationWait"):
 			db.statements = append(db.statements, "verification-state")
-			*dest[0].(*int32) = db.verifyRecent
-			*dest[1].(*bool) = db.verifyCooling
+			*dest[0].(*int32) = db.verifyWait
 		case strings.Contains(sql, "FOR NO KEY UPDATE") && strings.Contains(sql, "FROM amuniva.users"):
 			db.statements = append(db.statements, "account")
 			if db.status == "" {

@@ -62,7 +62,7 @@ func TestSchemaGrants(t *testing.T) {
 	for table, columns := range map[string][]string{
 		"users":                    {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled"},
 		"console_challenges":       {"user_id", "token_hash", "pending_secret"},
-		"console_events":           {"actor_id", "target_id", "action", "success"},
+		"console_events":           {"actor_id", "target_id", "action", "success", "reason"},
 		"mfa_login_challenges":     {"user_id", "token_hash"},
 		"email_changes":            {"event_id", "user_id", "new_email"},
 		"legal_acceptances":        {"user_id", "text_version", "source"},
@@ -132,7 +132,7 @@ func TestSchemaGrants(t *testing.T) {
 	for table, columns := range map[string][]string{
 		"obligation_occurrences": {"id", "public_id", "obligation_id", "space_id", "currency_code", "due_date", "expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
 		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
-		"users":                  {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled", "avatar_icon", "avatar_color", "week_start", "hide_amounts_by_default", "household_emails", "marketing_emails"},
+		"users":                  {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled", "avatar_icon", "avatar_color", "week_start", "hide_amounts_by_default", "household_emails", "marketing_emails", "deletion_scheduled_at", "purged_at"},
 		"goals":                  {"id", "public_id", "space_id", "name", "target_minor", "target_date", "note", "status", "created_at", "updated_at", "archived_at", "featured"},
 		"goal_contributions":     {"public_id", "goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note", "created_at", "voided_at", "financial_account_id", "financial_transaction_id"},
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
