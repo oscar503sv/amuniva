@@ -6,6 +6,7 @@
   "engines": {
     "node": "26.14.0"
   },
+  "//": "infrastructure/scripts/test-web-stack.sh runs e2e/console.spec.mjs after the CLI bootstrap.",
   "scripts": {
     "dev": "pnpm --filter @amuniva/web dev",
     "build": "pnpm --filter @amuniva/web --filter @amuniva/console build",

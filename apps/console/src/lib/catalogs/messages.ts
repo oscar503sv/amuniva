@@ -60,6 +60,8 @@ export const messages = {
     expired: "La sesión caducó. Vuelve a iniciar sesión.",
     actions: {
       BOOTSTRAP: "Primer Owner",
+      OWNER_GRANTED: "Recuperación · nuevo Owner",
+      OWNER_REMOVED: "Recuperación · Owner retirado",
       LOGIN: "Acceso",
       LOGOUT: "Cierre de sesión",
       ASSIGN: "Asignación",
@@ -130,6 +132,8 @@ export const messages = {
     expired: "Session expired. Sign in again.",
     actions: {
       BOOTSTRAP: "First Owner",
+      OWNER_GRANTED: "Recovery · new Owner",
+      OWNER_REMOVED: "Recovery · previous Owner removed",
       LOGIN: "Sign-in",
       LOGOUT: "Sign-out",
       ASSIGN: "Assignment",

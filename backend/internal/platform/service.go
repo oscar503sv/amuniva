@@ -170,7 +170,7 @@ func (s *Service) Events(ctx context.Context, a Actor) ([]Event, error) {
 	result := make([]Event, 0, len(rows))
 	for _, r := range rows {
 		actor := r.ActorID.String()
-		if r.Action == "BOOTSTRAP" {
+		if r.Action == "BOOTSTRAP" || r.Action == "OWNER_GRANTED" || r.Action == "OWNER_REMOVED" {
 			actor = "CLI"
 		} else if !r.ActorID.Valid {
 			actor = "UNKNOWN"

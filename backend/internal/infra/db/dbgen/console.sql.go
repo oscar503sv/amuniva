@@ -339,6 +339,22 @@ func (q *Queries) LockConsoleLogin(ctx context.Context, tokenHash []byte) (pgtyp
 	return id, err
 }
 
+const recoverConsole = `-- name: RecoverConsole :one
+SELECT amuniva.recover_console($1::uuid,$2::uuid)::boolean
+`
+
+type RecoverConsoleParams struct {
+	OwnerID     pgtype.UUID
+	SuccessorID pgtype.UUID
+}
+
+func (q *Queries) RecoverConsole(ctx context.Context, arg RecoverConsoleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, recoverConsole, arg.OwnerID, arg.SuccessorID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const refreshConsoleSession = `-- name: RefreshConsoleSession :execrows
 UPDATE amuniva.user_sessions SET last_seen_at=statement_timestamp(),
     idle_expires_at=least(statement_timestamp()+interval '15 minutes',absolute_expires_at)

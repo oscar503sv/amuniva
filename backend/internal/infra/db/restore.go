@@ -12,3 +12,8 @@ import (
 func RestoreAccount(ctx context.Context, pool *pgxpool.Pool, user pgtype.UUID, operator, reason string) (bool, error) {
 	return dbgen.New(pool).RestoreAccount(ctx, dbgen.RestoreAccountParams{UserID: user, OperatorID: operator, Reason: reason})
 }
+
+// RecoverConsole is available only to the operations binary via app_migrator.
+func RecoverConsole(ctx context.Context, pool *pgxpool.Pool, owner, successor pgtype.UUID) (bool, error) {
+	return dbgen.New(pool).RecoverConsole(ctx, dbgen.RecoverConsoleParams{OwnerID: owner, SuccessorID: successor})
+}

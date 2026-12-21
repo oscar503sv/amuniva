@@ -76,6 +76,7 @@ UPDATE amuniva.users SET email_verified_at=now()
 WHERE email IN ('admin-console@example.test','viewer-console@example.test');
 SQL
 printf '%s\n' admin-console@example.test | compose run --rm -T migrate bootstrap-console
+# e2e/console.spec.mjs runs here, outside pnpm test:e2e, after the isolated CLI bootstrap.
 pnpm exec playwright test e2e/console.spec.mjs --reporter=line --output="$snapshot/console-results"
 pnpm test:e2e --output="$snapshot/test-results"
 

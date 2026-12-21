@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
 	"github.com/oscar503sv/amuniva/backend/internal/platform"
 )
 
@@ -355,4 +357,160 @@ func TestConsoleFoundation(t *testing.T) {
 	send("GET", "/me", token, "", 200)
 	f.exec("UPDATE amuniva.user_sessions SET idle_expires_at=now()-interval '1 minute' WHERE user_id IN ($1,$2) AND kind='CONSOLE'", owner.user, peer.user)
 	send("GET", "/me", token, "", 401)
+}
+
+func TestConsoleOwnerRecovery(t *testing.T) {
+	ctx := t.Context()
+	f := newBudgetFixture(t)
+	cfg := contractConfig()
+	cfg.TOTPKey = [32]byte{23}
+	auth := identity.NewWithTOTP(f.runtime, 0, cfg.TOTPKey)
+	service := platform.New(f.runtime)
+	account := func() (pgtype.UUID, string) {
+		t.Helper()
+		u := f.register()
+		var id pgtype.UUID
+		var email string
+		if err := f.owner.QueryRow(ctx, "UPDATE amuniva.users SET email_verified_at=now() WHERE id=$1 RETURNING id,email", u.user).Scan(&id, &email); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := f.owner.Exec(context.Background(), "DELETE FROM amuniva.console_roles WHERE user_id=$1", id); err != nil {
+				t.Error(err)
+			}
+		})
+		return id, email
+	}
+	login := func(email, key string, offset int64) (string, string) {
+		t.Helper()
+		challenge, err := auth.BeginConsole(ctx, email, consolePassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key == "" {
+			key = challenge.Secret
+		} else if challenge.Secret != "" {
+			t.Fatal("recovery cleared an enrolled factor")
+		}
+		session, err := auth.CompleteConsole(ctx, challenge.Challenge, consoleOTP(t, key, offset), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session.Token, key
+	}
+	old, oldEmail := account()
+	next, nextEmail := account()
+	other, otherEmail := account()
+	check := func(from, to pgtype.UUID, want bool) {
+		t.Helper()
+		ok, err := db.RecoverConsole(ctx, f.owner, from, to)
+		if err != nil || ok != want {
+			t.Fatalf("recovery returned %v, want %v: %v", ok, want, err)
+		}
+	}
+	check(old, next, false)
+	if err := platform.New(f.owner).Bootstrap(ctx, oldEmail); err != nil {
+		t.Fatal(err)
+	}
+	oldToken, _ := login(oldEmail, "", 0)
+	oldActor, err := service.Authorize(ctx, oldToken, platform.Roles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Assign(ctx, oldActor, nextEmail, "Admin"); err != nil {
+		t.Fatal(err)
+	}
+	nextToken, key := login(nextEmail, "", 0)
+	for _, email := range []string{oldEmail, nextEmail} {
+		if _, err := auth.BeginConsole(ctx, email, consolePassword); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = db.RecoverConsole(ctx, f.runtime, old, next)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Fatal("expected runtime privilege denial", err)
+	}
+	handler := newServer(cfg, slog.New(slog.DiscardHandler), f.runtime).Handler
+	for _, path := range []string{"/console/api/v1/console-recover", "/console/api/v1/recover", "/api/v1/console-recover"} {
+		req := httptest.NewRequest("POST", cfg.ConsoleOrigin+path, nil)
+		req.Header.Set("Origin", cfg.ConsoleOrigin)
+		req.Header.Set("Cookie", consoleSession+"="+oldToken)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != 404 {
+			t.Fatalf("unexpected recovery route %s: %d", path, rec.Code)
+		}
+	}
+	check(old, old, false)
+	check(next, other, false)
+	f.exec("UPDATE amuniva.users SET email_verified_at=NULL WHERE id=$1", other)
+	check(old, other, false)
+	f.exec("UPDATE amuniva.users SET email_verified_at=now(),status='CLOSED' WHERE id=$1", other)
+	check(old, other, false)
+	f.exec("UPDATE amuniva.users SET status='ACTIVE' WHERE id=$1", other)
+	check(old, next, true)
+	check(old, next, false)
+	for _, token := range []string{oldToken, nextToken} {
+		if _, err := service.Authorize(ctx, token, platform.Self); !errors.Is(err, identity.ErrUnauthenticated) {
+			t.Fatal("stale session", err)
+		}
+	}
+	deletionAssert(t, f, "SELECT NOT EXISTS(SELECT FROM amuniva.console_challenges WHERE user_id IN ($1,$2))", old, next)
+	deletionAssert(t, f, "SELECT count(*)=2 FROM amuniva.user_sessions WHERE user_id IN ($1,$2) AND kind='USER' AND revoked_at IS NULL", old, next)
+	if _, err := auth.BeginConsole(ctx, oldEmail, consolePassword); !errors.Is(err, identity.ErrConsoleDenied) {
+		t.Fatal("previous owner still authorized", err)
+	}
+	nextToken, _ = login(nextEmail, key, 1)
+	actor, err := service.Authorize(ctx, nextToken, platform.Roles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := service.Events(ctx, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for action, id := range map[string]pgtype.UUID{"OWNER_GRANTED": next, "OWNER_REMOVED": old} {
+		var matches int
+		for _, event := range history {
+			if event.Action == action && event.Target == id.String() && event.Actor == "CLI" && event.Role == "Owner" && !event.At.IsZero() && event.Success {
+				matches++
+			}
+		}
+		if matches != 1 {
+			t.Fatal("wrong CLI event count", action, matches)
+		}
+	}
+	if err := service.Assign(ctx, actor, otherEmail, "Owner"); err != nil {
+		t.Fatal(err)
+	}
+	check(next, old, false)
+
+	// Pause account closure between revoking the actor's sessions and firing
+	// deactivate_console. The competing role change must wait without holding
+	// the advisory lock, then reject the actor after the close commits.
+	tx, err := f.runtime.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(ctx, "SELECT id FROM amuniva.users WHERE id=$1 FOR NO KEY UPDATE", next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE amuniva.user_sessions SET revoked_at=clock_timestamp() WHERE user_id=$1 AND revoked_at IS NULL", next); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- service.Assign(ctx, actor, oldEmail, "Admin") }()
+	waitForEarmarkBlockers(t, tx, 1)
+	if _, err := tx.Exec(ctx, "UPDATE amuniva.users SET status='CLOSED' WHERE id=$1", next); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, identity.ErrConsoleDenied) {
+		t.Fatal("closing actor changed a role", err)
+	}
+	deletionAssert(t, f, "SELECT count(*)=1 AND bool_and(user_id=$1 AND role='Owner') FROM amuniva.console_roles", other)
 }

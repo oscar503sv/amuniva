@@ -24,7 +24,7 @@ flowchart TB
 ```text
 backend/                          módulo Go único (go.mod)
   cmd/api                         binario HTTP
-  cmd/migrate                     goose y operaciones de servidor, incluido bootstrap-console
+  cmd/migrate                     goose y operaciones de servidor, incluidos bootstrap-console y console-recover
   cmd/worker                      binario outbox / correos / webhooks
   internal/identity               registro, autenticación y ciclo de vida de sesión USER
     httpapi                       rutas de autenticación, middleware de sesión y límite por IP
@@ -957,6 +957,8 @@ El responsable es Oscar Aragón, persona natural bajo la marca Amuniva. El conta
 
 La identidad personal conserva su contraseña y su estado. Una asignación independiente habilita la consola para una cuenta activa con dirección verificada. Exigir la verificación evita conceder acceso a quien registró una dirección ajena. El primer Owner se crea únicamente desde `migrate bootstrap-console`, con el rol de migraciones y el correo por entrada estándar. Se reutilizan el binario operativo, los secretos de servidor y el aislamiento de `restore-account`. La función solo admite una tabla de roles vacía. La API carece de permiso para ejecutarla.
 
+Si el único Owner pierde sus credenciales y sus códigos, operaciones puede transferir la titularidad a otra cuenta activa y verificada mediante `migrate console-recover`. El comando recibe por entrada estándar los UUID del Owner actual y de su sucesor, para que un cambio de dirección no redirija la autorización. Solo `app_migrator` tiene permiso de ejecución entre los roles de aplicación. El procedimiento de verificación de identidad está en el documento 07. La operación retira el acceso anterior, revoca las sesiones y los desafíos administrativos de ambos y registra dos eventos CLI en una transacción. Mantiene los factores, códigos y sesiones personales. También conserva los factores y códigos de consola. El sucesor debe iniciar sesión con su contraseña y confirmar su propio TOTP. No hay ruta HTTP para la transferencia de emergencia.
+
 La sesión administrativa exige contraseña y TOTP propio. La primera contraseña correcta habilita el alta del factor. La consola se sirve en otro host con CSP propia y cookies exclusivas. `identity` valida credenciales, desafíos y factores y emite la sesión. El transporte de identidad reutiliza validación JSON, límites por IP y lectura estricta de cookies. `platform` construye el actor administrativo desde la sesión y aplica esta lista cerrada de permisos en cada ruta.
 
 | Rol | self · sesión y salida | roles.manage · listar, asignar y revocar | audit.read · últimos 100 eventos |
@@ -969,6 +971,6 @@ La sesión administrativa exige contraseña y TOTP propio. La primera contraseñ
 
 Las operaciones futuras de soporte, facturación y búsqueda requieren permisos y pruebas propios. Ninguna asignación concede acceso personal o de hogar. La aceptación de los textos B2C sigue siendo obligatoria para las rutas USER de ADR-069. La consola desempeña funciones internas sin operar en espacios y queda fuera de esa aceptación. No registra consentimientos por cuenta del usuario.
 
-La escritura de roles exige un Owner distinto del objetivo. PostgreSQL bloquea la cuenta objetivo, serializa las mutaciones de roles y vuelve a comprobar sesión y rol del actor antes de escribir. La desactivación de la cuenta retira el rol y rechaza dejar la consola sin Owner. El perfil comunica `DELETION_LAST_OWNER`. Restaurar la cuenta no restaura la asignación. Los cambios de rol revocan sesiones y desafíos de consola. Se conserva el factor confirmado ante una posible reasignación, hasta la purga de credenciales de ADR-067.
+La escritura de roles exige un Owner distinto del objetivo. PostgreSQL bloquea las cuentas del actor y del objetivo por orden de UUID antes del candado asesor de roles y vuelve a comprobar sesión, rol del actor y destino antes de escribir. El cierre de cuenta ya tiene bloqueado al usuario cuando revoca sus sesiones y toma el mismo candado. Así se evita esperar la sesión de un actor en pleno cierre mientras se retiene el candado de roles. La desactivación de la cuenta retira el rol y rechaza dejar la consola sin Owner. El perfil comunica `DELETION_LAST_OWNER`. Restaurar la cuenta no restaura la asignación. Los cambios de rol revocan sesiones y desafíos de consola. Se conserva el factor confirmado ante una posible reasignación, hasta la purga de credenciales de ADR-067.
 
 El historial administrativo se guarda en la misma transacción que cada cambio. Mantiene los UUID seudónimos durante 365 días incluso tras anonimizar la cuenta, para conservar la atribución de actuaciones privilegiadas. Este plazo requiere la revisión de privacidad prevista en ADR-067. Las decisiones de autenticación y retención se detallan en el documento 05 y el despliegue y la reversión en el 07.

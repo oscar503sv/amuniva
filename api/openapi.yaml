@@ -7360,7 +7360,7 @@ components:
         at: { type: string, format: date-time }
         actor: { type: string, description: UUID o CLI o UNKNOWN }
         target: { type: string, format: uuid }
-        action: { type: string, enum: [BOOTSTRAP, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE] }
+        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE] }
         role: { $ref: '#/components/schemas/ConsoleRole' }
         success: { type: boolean }
     ConsoleCode:

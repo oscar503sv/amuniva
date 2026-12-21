@@ -901,4 +901,22 @@ unset address
 
 El comando falla si ya hay asignaciones. El primer Owner debe enrolar de inmediato el autenticador de consola, custodiar los códigos fuera de línea y asignar otro Owner. Con contraseña y un código de respaldo se puede dar de alta un autenticador nuevo. Perder también el lote requiere intervención operativa con verificación de identidad. El bootstrap no sirve para recuperar acceso.
 
+### Recuperación de emergencia del único Owner
+
+Reservar este procedimiento para la pérdida del acceso del único Owner cuando no se puede recuperar con sus credenciales y códigos. Si queda otro Owner, usar la gestión ordinaria de roles. La transferencia retira el rol anterior y sustituye cualquier rol del sucesor por Owner. Conserva los factores y códigos de ambas cuentas y no modifica el acceso personal.
+
+1. Abrir un incidente restringido. Dos responsables distintos deben comprobar y aprobar el cambio. Verificar por un canal interno previamente registrado la identidad del titular y del sucesor autorizado, su vinculación con la organización y la pérdida de acceso. Si se sospecha una toma de cuenta o no se puede acreditar la solicitud, detener el procedimiento y escalar a seguridad. No confiar únicamente en el correo de la petición ni solicitar contraseñas, TOTP o códigos de recuperación.
+2. Verificar el entorno de destino. Cotejar los dos UUID de cuenta con el registro de personal autorizado y la asignación vigente. Comprobar que la cuenta sucesora es distinta, está activa, tiene el correo verificado y su titular controla su contraseña y su autenticador si ya estaba enrolado. Registrar en el incidente el folio, operador, aprobador, hora y UUID aprobados, sin secretos. Restringir el acceso al job de migraciones.
+3. Desde una terminal de servidor de confianza, ejecutar el job puntual de la imagen **migrate** de la misma versión con la red privada y el secreto de `app_migrator`. Utilizar stdin sin trazas de shell, con dos UUID canónicos en minúsculas, uno por línea. Primero el Owner saliente y después el sucesor.
+
+```bash
+read -r -p 'UUID del único Owner: ' previous
+read -r -p 'UUID de la cuenta sucesora: ' successor
+printf '%s\n' "$previous" "$successor" | docker compose -p "$COMPOSE_PROJECT_NAME" run --rm -T migrate console-recover
+unset previous successor
+```
+
+4. Ante un error o resultado incierto, comprobar el estado y el historial antes de repetir. El comando exige que el primer UUID siga siendo el único Owner. No cambiar tablas a mano. La transacción revoca las sesiones CONSOLE y los desafíos de ambas cuentas. No crea una sesión.
+5. El sucesor inicia sesión con su contraseña y su TOTP de consola, enrolándolo primero si procede. Verificar en Auditoría los eventos `OWNER_GRANTED` del sucesor y `OWNER_REMOVED` del titular anterior, ambos con actor `CLI`, rol Owner y fecha de la intervención. Conciliarlos con el folio y notificar el cambio a ambos por los canales registrados. Asignar otro Owner de respaldo y cerrar el incidente.
+
 **Reversión de 00073.** Solo en desarrollo o CI sin asignaciones, eventos, factores ni códigos de consola puede ejecutarse un down de goose. La migración rechaza descartar esos datos bajo bloqueo y restaura los triggers e índice anteriores. Los factores y códigos USER preexistentes mantienen su propósito por defecto. En un entorno compartido retirar el enrutamiento de consola, mantener el backend consciente de ambos propósitos y corregir hacia adelante con una nueva migración. Ensayar cualquier restauración de respaldo en una base aislada.

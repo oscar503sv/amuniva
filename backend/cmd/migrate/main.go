@@ -105,6 +105,11 @@ func runOps(args []string, lookup lookupEnv, out io.Writer) error {
 			return errors.New("usage: migrate bootstrap-console < email-file")
 		}
 		return bootstrapConsole(lookup, os.Stdin)
+	case "console-recover":
+		if len(args) != 1 {
+			return errors.New("usage: migrate console-recover < owner-and-successor-ids")
+		}
+		return recoverConsole(lookup, os.Stdin)
 	case "restore-account":
 		return restoreAccount(args[1:], lookup, out)
 	case "ledger-verify":

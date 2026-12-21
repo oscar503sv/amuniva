@@ -1,6 +1,9 @@
 -- name: BootstrapConsole :one
 SELECT amuniva.bootstrap_console(sqlc.arg(email)::text)::boolean;
 
+-- name: RecoverConsole :one
+SELECT amuniva.recover_console(sqlc.arg(owner_id)::uuid,sqlc.arg(successor_id)::uuid)::boolean;
+
 -- name: ChangeConsoleRole :one
 SELECT amuniva.change_console_role(sqlc.arg(token_hash)::bytea,sqlc.arg(email)::text,
     sqlc.arg(role)::text,sqlc.narg(remove_id)::uuid)::text;

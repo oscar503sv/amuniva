@@ -41,11 +41,13 @@ CREATE TABLE amuniva.console_events (
     occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     actor_id uuid,
     target_id uuid,
-    action text NOT NULL CHECK (action IN ('BOOTSTRAP','LOGIN','ENROLL','RECOVERY','LOGOUT','ASSIGN','REVOKE','DEACTIVATE')),
+    action text NOT NULL CHECK (action IN ('BOOTSTRAP','OWNER_GRANTED','OWNER_REMOVED','LOGIN','ENROLL','RECOVERY','LOGOUT','ASSIGN','REVOKE','DEACTIVATE')),
     role text CHECK (role IN ('Owner','Admin','Support','Billing','Viewer')),
     success boolean NOT NULL,
-    CHECK (NOT success OR (target_id IS NOT NULL AND (actor_id IS NOT NULL OR action='BOOTSTRAP'))),
-    CHECK ((action IN ('BOOTSTRAP','ASSIGN','REVOKE','DEACTIVATE')) = (role IS NOT NULL))
+    CHECK (action NOT IN ('BOOTSTRAP','OWNER_GRANTED','OWNER_REMOVED')
+        OR (actor_id IS NULL AND role='Owner' AND success)),
+    CHECK (NOT success OR (target_id IS NOT NULL AND (actor_id IS NOT NULL OR action IN ('BOOTSTRAP','OWNER_GRANTED','OWNER_REMOVED')))),
+    CHECK ((action IN ('BOOTSTRAP','OWNER_GRANTED','OWNER_REMOVED','ASSIGN','REVOKE','DEACTIVATE')) = (role IS NOT NULL))
 );
 CREATE INDEX console_event_retention ON amuniva.console_events(occurred_at);
 GRANT SELECT, INSERT(actor_id,target_id,action,success) ON amuniva.console_events TO app_runtime;
@@ -84,7 +86,9 @@ $$;
 REVOKE ALL ON FUNCTION amuniva.purge_console_data() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION amuniva.purge_console_data() TO app_worker;
 
--- Always lock the target account before serializing changes to the small role set.
+-- Lock all participating users in UUID order before the role advisory lock.
+-- Account closure holds the user and may revoke sessions before deactivate_console.
+-- Never take the advisory lock and then wait for a closing actor's session.
 -- +goose StatementBegin
 CREATE FUNCTION amuniva.bootstrap_console(p_email text) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -104,25 +108,58 @@ REVOKE ALL ON FUNCTION amuniva.bootstrap_console(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION amuniva.bootstrap_console(text) TO app_migrator;
 
 -- +goose StatementBegin
+CREATE FUNCTION amuniva.recover_console(p_owner uuid,p_successor uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE locked_count integer;
+BEGIN
+    IF p_owner IS NULL OR p_successor IS NULL OR p_owner=p_successor THEN RETURN false; END IF;
+    PERFORM FROM amuniva.users WHERE id IN (p_owner,p_successor) ORDER BY id FOR NO KEY UPDATE;
+    GET DIAGNOSTICS locked_count = ROW_COUNT;
+    IF locked_count<>2 THEN RETURN false; END IF;
+    PERFORM pg_advisory_xact_lock(73085,1);
+    IF NOT EXISTS (SELECT FROM amuniva.console_roles WHERE user_id=p_owner AND role='Owner')
+        OR EXISTS (SELECT FROM amuniva.console_roles WHERE user_id<>p_owner AND role='Owner')
+        OR NOT EXISTS (SELECT FROM amuniva.users WHERE id=p_successor AND status='ACTIVE'
+            AND email_verified_at IS NOT NULL) THEN RETURN false; END IF;
+
+    INSERT INTO amuniva.console_roles VALUES (p_successor,'Owner')
+        ON CONFLICT (user_id) DO UPDATE SET role='Owner';
+    DELETE FROM amuniva.console_roles WHERE user_id=p_owner;
+    DELETE FROM amuniva.console_challenges WHERE user_id=p_successor;
+    UPDATE amuniva.user_sessions SET revoked_at=clock_timestamp()
+        WHERE user_id IN (p_owner,p_successor) AND kind='CONSOLE' AND revoked_at IS NULL;
+    INSERT INTO amuniva.console_events(target_id,action,role,success)
+        VALUES (p_successor,'OWNER_GRANTED','Owner',true),(p_owner,'OWNER_REMOVED','Owner',true);
+    RETURN true;
+END;
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.recover_console(uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION amuniva.recover_console(uuid,uuid) TO app_migrator;
+
+-- +goose StatementBegin
 CREATE FUNCTION amuniva.change_console_role(p_hash bytea,p_email text,p_role text,p_remove uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE target uuid; actor uuid; prior text;
 BEGIN
-    IF p_remove IS NULL THEN
-        SELECT id INTO target FROM amuniva.users WHERE email=p_email AND status='ACTIVE'
-            AND email_verified_at IS NOT NULL FOR NO KEY UPDATE;
-    ELSE
-        SELECT id INTO target FROM amuniva.users WHERE id=p_remove FOR NO KEY UPDATE;
+    SELECT user_id INTO actor FROM amuniva.user_sessions WHERE token_hash=p_hash AND kind='CONSOLE';
+    IF actor IS NULL THEN RETURN 'forbidden'; END IF;
+    target := p_remove;
+    IF target IS NULL THEN
+        SELECT id INTO target FROM amuniva.users WHERE email=p_email;
     END IF;
+    PERFORM FROM amuniva.users WHERE id IN (actor,target) ORDER BY id FOR NO KEY UPDATE;
     PERFORM pg_advisory_xact_lock(73085,1);
     SELECT u.id INTO actor FROM amuniva.user_sessions s
         JOIN amuniva.users u ON u.id=s.user_id AND u.status='ACTIVE'
         JOIN amuniva.console_roles r ON r.user_id=u.id AND r.role='Owner'
-        WHERE s.token_hash=p_hash AND s.kind='CONSOLE' AND s.mfa_verified_at IS NOT NULL
+        WHERE s.user_id=actor AND s.token_hash=p_hash AND s.kind='CONSOLE' AND s.mfa_verified_at IS NOT NULL
           AND s.revoked_at IS NULL AND least(s.idle_expires_at,s.absolute_expires_at)>clock_timestamp()
         FOR NO KEY UPDATE OF s;
     IF actor IS NULL OR actor=target THEN RETURN 'forbidden'; END IF;
-    IF target IS NULL THEN RETURN 'missing'; END IF;
+    IF target IS NULL OR (p_remove IS NULL AND NOT EXISTS (
+        SELECT FROM amuniva.users WHERE id=target AND email=p_email AND status='ACTIVE'
+            AND email_verified_at IS NOT NULL)) THEN RETURN 'missing'; END IF;
     SELECT role INTO prior FROM amuniva.console_roles WHERE user_id=target;
     -- The distinct, currently active actor is an Owner, including on demotion.
     IF p_remove IS NULL THEN
@@ -187,7 +224,7 @@ $$;
 -- +goose StatementEnd
 DROP TRIGGER deactivate_console ON amuniva.users;
 DROP FUNCTION amuniva.deactivate_console(), amuniva.change_console_role(bytea,text,text,uuid),
-    amuniva.bootstrap_console(text), amuniva.purge_console_data();
+    amuniva.bootstrap_console(text), amuniva.recover_console(uuid,uuid), amuniva.purge_console_data();
 DROP TABLE amuniva.console_challenges,amuniva.console_roles,amuniva.console_events;
 DROP FUNCTION amuniva.guard_console_retention();
 CREATE OR REPLACE TRIGGER mfa_totp_factors_prevent_immutable_columns BEFORE UPDATE ON amuniva.mfa_totp_factors

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
@@ -34,7 +35,10 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 	ips := newClientIPResolver(proxies)
 	site, _ := url.Parse(origin)
 	bind := func(pattern string, permission platform.Permission, action consoleAction) {
-		limiter := newIPLimiter()
+		var limiter *ipLimiter
+		if !strings.HasPrefix(pattern, "GET ") {
+			limiter = newIPLimiter()
+		}
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			origins := r.Header.Values("Origin")
@@ -43,7 +47,7 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 				httpx.WriteError(w, 403, "FORBIDDEN_ORIGIN", "Origen no permitido.", nil)
 				return
 			}
-			if write {
+			if limiter != nil {
 				if retry := limiter.attempt(ips.resolve(r), time.Now()); retry > 0 {
 					httpx.WriteRateLimit(w, retry)
 					return

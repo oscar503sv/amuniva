@@ -2919,7 +2919,7 @@ export interface components {
             /** Format: uuid */
             target?: string;
             /** @enum {string} */
-            action: "BOOTSTRAP" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE";
+            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE";
             role?: components["schemas"]["ConsoleRole"];
             success: boolean;
         };

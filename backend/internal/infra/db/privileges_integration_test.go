@@ -242,7 +242,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",
 		"purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "put_household_split_rule",
-		"read_household_pair_balances", "read_household_reimbursements", "read_personal_household_balances", "read_shared_expense_allocation_settlement_actions", "read_shared_expense_funding", "read_shared_expense_movements", "read_shared_expense_refund_split", "read_shared_expense_settlement_actions", "rebuild_ledger_balances", "record_financial_transaction", "record_goal_use", "record_loan_movement", "record_receivable_collection", "register_shared_expense_adjustment", "restore_account", "retry_outbox_event", "reverse_financial_transaction", "reverse_financial_transaction_core", "reverse_journal_entry",
+		"read_household_pair_balances", "read_household_reimbursements", "read_personal_household_balances", "read_shared_expense_allocation_settlement_actions", "read_shared_expense_funding", "read_shared_expense_movements", "read_shared_expense_refund_split", "read_shared_expense_settlement_actions", "rebuild_ledger_balances", "record_financial_transaction", "record_goal_use", "record_loan_movement", "record_receivable_collection", "recover_console", "register_shared_expense_adjustment", "restore_account", "retry_outbox_event", "reverse_financial_transaction", "reverse_financial_transaction_core", "reverse_journal_entry",
 		"shared_expense_has_reimbursement", "shared_expense_post", "shared_expense_post_refund", "shared_expense_reverse",
 		"validate_card_installment_plan", "validate_obligation_card_account", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
 	}) {
@@ -258,7 +258,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 			routine == "command_shared_expense_admin_closure" || routine == "register_shared_expense_adjustment" || routine == "command_shared_expense_gift" || routine == "archive_empty_household" || routine == "read_personal_household_balances" || routine == "read_shared_expense_settlement_actions" || routine == "read_shared_expense_allocation_settlement_actions" || routine == "read_shared_expense_refund_split"
 		workerExecutable := slices.Contains([]string{"export_notice", "account_email", "email_change_notice", "ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "household_email", "materialize_obligation_occurrences", "mfa_notice", "retry_outbox_event",
 			"issue_email_change", "issue_household_invitation", "issue_user_token", "outbox_stats", "purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "verify_ledger_balances"}, routine)
-		migratorExecutable := routine == "bootstrap_console" || routine == "restore_account" || routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
+		migratorExecutable := routine == "bootstrap_console" || routine == "recover_console" || routine == "restore_account" || routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
 		// The shared-expense reads resolve their optional filters at plan time.
 		config := []string{"search_path=pg_catalog, pg_temp"}
 		if routine == "get_shared_expense_budget_consumption" || routine == "read_shared_expense_movements" {
@@ -267,7 +267,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		if routine == "household_reimbursement_capacity" || routine == "has_household_reimbursement_relationship" {
 			config = append(config, "plan_cache_mode=force_custom_plan")
 		}
-		securityDefiner := routine == "bootstrap_console" || routine == "deactivate_console" || routine == "restore_account" || runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
+		securityDefiner := routine == "bootstrap_console" || routine == "recover_console" || routine == "deactivate_console" || routine == "restore_account" || runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
 			routine == "audit_household_lifecycle" || routine == "guard_household_lifecycle_reversal" ||
 			routine == "post_journal_entry" || routine == "reverse_journal_entry" || routine == "reverse_financial_transaction_core" || routine == "rebuild_ledger_balances"
 		if !scalar[bool](t, conn, `
