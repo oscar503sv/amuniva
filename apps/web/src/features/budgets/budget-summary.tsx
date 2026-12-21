@@ -1,156 +1,174 @@
 import type { ApiSchemas } from "@amuniva/api-client";
-import { Button, Card, EmptyState } from "@amuniva/ui";
+import { Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Category } from "../../lib/queries/categories";
 import { moneyStringToMinor } from "../../lib/money";
 import type { BudgetEdit } from "./budget-dialog";
+import { BudgetProgress, budgetUsage, priority } from "./budget-progress";
 import { periodDates } from "./period";
 
-export function BudgetProgress({
-  label,
-  spent,
-  limit,
-  currency,
-}: {
-  label: string;
-  spent: string;
-  limit: string;
-  currency: string;
-}) {
-  const { t, locale } = useI18n();
-  const { moneyText } = useMoneyFormat();
-  const usage = BigInt(moneyStringToMinor(spent, currency));
-  const cap = BigInt(moneyStringToMinor(limit, currency));
-  const status =
-    usage > cap ? "over" : usage * 5n >= cap * 4n ? "near" : "normal";
-  // The integer is bounded to 0–100 and used for presentation only.
-  const percent =
-    usage <= 0n ? 0 : usage >= cap ? 100 : Number((usage * 100n) / cap);
-  const statusText = {
-    over: t.budgetOverspent,
-    near: t.budgetNearLimit,
-    normal: t.budgetNormal,
-  }[status];
-  const description = t.budgetProgress
-    .replace("{spent}", moneyText(usage.toString(), locale, currency))
-    .replace("{limit}", moneyText(cap.toString(), locale, currency))
-    .replace("{status}", statusText);
+type BudgetProps = {
+  budget: ApiSchemas["BudgetDetail"];
+  disabled: boolean;
+  onEdit: (edit: BudgetEdit) => void;
+};
+
+function useBudgetMoney(currency: string) {
+  const { locale } = useI18n();
+  const { renderMoney } = useMoneyFormat();
+  return (amount: string) =>
+    renderMoney(moneyStringToMinor(amount, currency), locale, currency);
+}
+
+export function BudgetSummary({ budget, disabled, onEdit }: BudgetProps) {
+  const { t } = useI18n();
+  const { totals, totalLimit, currency, id: budgetId } = budget;
+  const money = useBudgetMoney(currency);
+  const usage =
+    totalLimit === null
+      ? null
+      : budgetUsage(totals.spent, totalLimit, currency);
   return (
-    <div className="budget-progress" data-status={status}>
-      <span>{statusText}</span>
-      <progress
-        max={100}
-        value={percent}
-        aria-label={label}
-        aria-valuetext={description}
-      />
-    </div>
+    <Card className="budget-summary">
+      <div className="budget-panels">
+        <section className="budget-hero">
+          {usage && (
+            <BudgetProgress
+              ring
+              label={t.budgetSpent}
+              usage={usage}
+              currency={currency}
+            />
+          )}
+          <div className="budget-figures">
+            <h3>{t.budgetSpent}</h3>
+            <p className="budget-hero__amount">{money(totals.spent)}</p>
+            {totalLimit !== null && totals.available !== null ? (
+              <dl className="budget-metrics">
+                <div>
+                  <dt>{t.budgetLimit}</dt>
+                  <dd>{money(totalLimit)}</dd>
+                </div>
+                <div>
+                  <dt>{t.budgetAvailable}</dt>
+                  <dd data-over={usage?.status === "over"}>
+                    {money(totals.available)}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="budget-hint">{t.budgetNoLimit}</p>
+            )}
+            <Button
+              variant="secondary"
+              icon={totalLimit === null ? "plus" : "edit"}
+              disabled={disabled}
+              onClick={() =>
+                onEdit({ kind: "limit", budgetId, amount: totalLimit })
+              }
+            >
+              {totalLimit === null ? t.budgetSetLimit : t.budgetEditLimit}
+            </Button>
+          </div>
+        </section>
+        <div className="budget-breakdown">
+          <section>
+            <Icon name="budget" />
+            <div>
+              <h3>{t.budgetAllocatedTotal}</h3>
+              <p>{money(totals.allocated)}</p>
+            </div>
+          </section>
+          {totals.allocationsExceedTotal && (
+            <p className="budget-warning">
+              <Icon name="alert" />
+              {t.budgetExceedsLimit}
+            </p>
+          )}
+          <section>
+            <Icon name="expense" />
+            <div>
+              <h3>{t.budgetUnbudgeted}</h3>
+              <p>{money(budget.unbudgeted.spent)}</p>
+            </div>
+          </section>
+          <p className="budget-hint">{t.budgetUnbudgetedHint}</p>
+        </div>
+      </div>
+    </Card>
   );
 }
 
-export function BudgetSummary({
+export function BudgetCategories({
   budget,
   categories,
   canAssign,
   disabled,
   onEdit,
-}: {
-  budget: ApiSchemas["BudgetDetail"];
-  categories: Category[];
-  canAssign: boolean;
-  disabled: boolean;
-  onEdit: (edit: BudgetEdit) => void;
-}) {
-  const { t, locale } = useI18n();
-  const { totals, totalLimit, currency, id: budgetId, period } = budget;
-  const { renderMoney } = useMoneyFormat();
-  const money = (amount: string) =>
-    renderMoney(moneyStringToMinor(amount, currency), locale, currency);
+}: BudgetProps & { categories: Category[]; canAssign: boolean }) {
+  const { t } = useI18n();
+  const { currency, id: budgetId, period } = budget;
+  const money = useBudgetMoney(currency);
   const names = new Map(categories.map(({ id, name }) => [id, name]));
   const range = periodDates(period);
-  const editLimit = () =>
-    onEdit({ kind: "limit", budgetId, amount: totalLimit });
+  const rows = budget.allocations
+    .map((allocation) => ({
+      ...allocation,
+      usage: budgetUsage(allocation.spent, allocation.allocated, currency),
+    }))
+    .sort((a, b) => priority[a.usage.status] - priority[b.usage.status]);
+
   return (
-    <Card className="budget-results">
-      <section className="budget-hero">
-        <div>
-          <h3>{t.budgetSpent}</h3>
-          <p className="budget-hero__amount">{money(totals.spent)}</p>
-        </div>
-        {totalLimit !== null && totals.available !== null ? (
-          <>
-            <dl className="budget-metrics">
-              <div>
-                <dt>{t.budgetLimit}</dt>
-                <dd>{money(totalLimit)}</dd>
-              </div>
-              <div>
-                <dt>{t.budgetAvailable}</dt>
-                <dd>{money(totals.available)}</dd>
-              </div>
-            </dl>
-            <BudgetProgress
-              label={t.budgetSpent}
-              spent={totals.spent}
-              limit={totalLimit}
-              currency={currency}
-            />
-          </>
-        ) : (
-          <p>{t.budgetNoLimit}</p>
-        )}
-        {totals.allocationsExceedTotal && (
-          <p className="budget-warning">{t.budgetExceedsLimit}</p>
-        )}
-        <Button variant="secondary" onClick={editLimit} disabled={disabled}>
-          {totalLimit === null ? t.budgetSetLimit : t.budgetEditLimit}
-        </Button>
-      </section>
-      <section className="budget-categories">
-        <div className="budget-section-heading">
-          <h3>{t.budgetAllocations}</h3>
+    <section className="budget-categories">
+      <div className="budget-section-heading">
+        <h3>{t.budgetAllocations}</h3>
+        {canAssign && (
           <Button
             icon="plus"
             onClick={() => onEdit({ kind: "assign", budgetId })}
-            disabled={disabled || !canAssign}
+            disabled={disabled}
           >
             {t.budgetAssign}
           </Button>
-        </div>
-        {!canAssign && <p>{t.budgetNoCategories}</p>}
-        {budget.allocations.length === 0 && (
-          <EmptyState icon="budget" title={t.budgetNoAllocations} />
         )}
-        <ul className="ui-list">
-          {budget.allocations.map(
-            ({ categoryId, allocated, spent, available }) => {
-              const name = names.get(categoryId) ?? t.unknownCategory;
-              return (
-                <li key={categoryId} className="budget-category">
+      </div>
+      {!canAssign && <p className="budget-hint">{t.budgetNoCategories}</p>}
+      {rows.length === 0 ? (
+        <Card>
+          <EmptyState icon="budget" title={t.budgetNoAllocations} />
+        </Card>
+      ) : (
+        <ul className="budget-grid" aria-label={t.budgetAllocations}>
+          {rows.map(({ categoryId, allocated, spent, available, usage }) => {
+            const name = names.get(categoryId) ?? t.unknownCategory;
+            return (
+              <li key={categoryId}>
+                <Card className="budget-category">
                   <h4>{name}</h4>
+                  <BudgetProgress
+                    label={name}
+                    usage={usage}
+                    currency={currency}
+                  />
                   <dl className="budget-metrics">
+                    <div>
+                      <dt>{t.budgetCategorySpent}</dt>
+                      <dd>{money(spent)}</dd>
+                    </div>
                     <div>
                       <dt>{t.budgetAssigned}</dt>
                       <dd>{money(allocated)}</dd>
                     </div>
                     <div>
-                      <dt>{t.budgetSpent}</dt>
-                      <dd>{money(spent)}</dd>
-                    </div>
-                    <div>
                       <dt>{t.budgetAvailable}</dt>
-                      <dd>{money(available)}</dd>
+                      <dd data-over={usage.status === "over"}>
+                        {money(available)}
+                      </dd>
                     </div>
                   </dl>
-                  <BudgetProgress
-                    label={name}
-                    spent={spent}
-                    limit={allocated}
-                    currency={currency}
-                  />
-                  <div className="budget-actions">
+                  <div className="budget-tools">
                     <Link
                       className="budget-link"
                       to="/app/activity"
@@ -158,9 +176,10 @@ export function BudgetSummary({
                       aria-label={`${t.budgetViewActivity} · ${name}`}
                     >
                       {t.budgetViewActivity}
+                      <Icon name="arrow" />
                     </Link>
                     <Button
-                      variant="secondary"
+                      variant="quiet"
                       disabled={disabled}
                       aria-label={`${t.budgetEditAllocation} · ${name}`}
                       onClick={() =>
@@ -168,11 +187,12 @@ export function BudgetSummary({
                           kind: "assign",
                           budgetId,
                           categoryId,
+                          name,
                           amount: allocated,
                         })
                       }
                     >
-                      {t.budgetEditAllocation}
+                      {t.budgetEdit}
                     </Button>
                     <Button
                       variant="quiet"
@@ -180,23 +200,18 @@ export function BudgetSummary({
                       disabled={disabled}
                       aria-label={`${t.budgetRemoveAllocation} · ${name}`}
                       onClick={() =>
-                        onEdit({ kind: "remove", budgetId, categoryId })
+                        onEdit({ kind: "remove", budgetId, categoryId, name })
                       }
                     >
-                      {t.budgetRemoveAllocation}
+                      {t.budgetRemove}
                     </Button>
                   </div>
-                </li>
-              );
-            },
-          )}
+                </Card>
+              </li>
+            );
+          })}
         </ul>
-      </section>
-      <section className="budget-unbudgeted">
-        <h3>{t.budgetUnbudgeted}</h3>
-        <p className="finance-total">{money(budget.unbudgeted.spent)}</p>
-        <p>{t.budgetUnbudgetedHint}</p>
-      </section>
+      )}
       <Button
         variant="quiet"
         className="budget-remove"
@@ -205,6 +220,6 @@ export function BudgetSummary({
       >
         {t.budgetDelete}
       </Button>
-    </Card>
+    </section>
   );
 }

@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 import { type DialogHandle, Alert, Button, Field, Select } from "@amuniva/ui";
 import { useId, useState } from "react";
+import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
@@ -10,8 +11,14 @@ import type { BudgetCommand, budgetError } from "../../lib/commands/budgets";
 
 export type BudgetEdit =
   | { kind: "limit"; budgetId: string; amount: string | null }
-  | { kind: "assign"; budgetId: string; categoryId?: string; amount?: string }
-  | { kind: "remove"; budgetId: string; categoryId: string }
+  | {
+      kind: "assign";
+      budgetId: string;
+      categoryId?: string;
+      name?: string;
+      amount?: string;
+    }
+  | { kind: "remove"; budgetId: string; categoryId: string; name: string }
   | { kind: "delete"; budgetId: string };
 
 export function BudgetDialog({
@@ -38,9 +45,9 @@ export function BudgetDialog({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const [amount, setAmount] = useState(
-    "amount" in edit ? (edit.amount ?? "") : "",
-  );
+  const { hidden } = useMoneyFormat();
+  const original = "amount" in edit ? edit.amount : null;
+  const [amount, setAmount] = useState(hidden ? "" : (original ?? ""));
   const [categoryId, setCategoryId] = useState(
     edit.kind === "assign" ? (edit.categoryId ?? "") : "",
   );
@@ -83,7 +90,13 @@ export function BudgetDialog({
           event.preventDefault();
           if (pending || blocked) return;
           if (confirm) {
-            onSubmit(edit);
+            if (edit.kind === "remove")
+              onSubmit({
+                kind: "remove",
+                budgetId,
+                categoryId: edit.categoryId,
+              });
+            else onSubmit(edit);
             return;
           }
           if (edit.kind === "assign" && !categoryId) {
@@ -109,6 +122,8 @@ export function BudgetDialog({
           );
         }}
       >
+        {"name" in edit && edit.name && <strong>{edit.name}</strong>}
+        {hidden && original && <p>{t.budgetReplace}</p>}
         {confirm ? (
           <p>
             {edit.kind === "delete"
