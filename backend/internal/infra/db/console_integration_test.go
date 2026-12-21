@@ -2,7 +2,11 @@
 
 package db_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
+)
 
 func TestConsoleRetention(t *testing.T) {
 	owner := connect(t, "DB_TEST_MIGRATE_URL")
@@ -20,4 +24,31 @@ func TestConsoleRetention(t *testing.T) {
 	if !scalar[bool](t, owner, "SELECT EXISTS(SELECT FROM amuniva.console_events WHERE id=$1) AND NOT EXISTS(SELECT FROM amuniva.console_events WHERE id=$2)", recent, old) {
 		t.Fatal("incorrect retention window")
 	}
+}
+
+func TestTicketHistoryPrivileges(t *testing.T) {
+	owner := connect(t, "DB_TEST_MIGRATE_URL")
+	for _, role := range []string{"RUNTIME", "READONLY", "WORKER"} {
+		conn := connect(t, "DB_TEST_"+role+"_URL")
+		for _, statement := range []string{
+			"UPDATE amuniva.console_ticket_history SET note='changed' WHERE false",
+			"DELETE FROM amuniva.console_ticket_history WHERE false",
+			"TRUNCATE amuniva.console_ticket_history",
+			"DELETE FROM amuniva.console_tickets WHERE false",
+		} {
+			requireSQLState(t, conn, statement, insufficientPrivilege)
+		}
+		if role != "WORKER" {
+			requireSQLState(t, conn, "SELECT amuniva.purge_tickets()", insufficientPrivilege)
+		}
+	}
+	requireSQLState(t, owner, "TRUNCATE amuniva.console_ticket_history", "AM002")
+	// Exercise the triggers independently of the application roles' denied grants.
+	user := createTestUser(t, dbgen.New(owner))
+	key := scalar[string](t, owner, `INSERT INTO amuniva.console_tickets(subject) VALUES ('Test') RETURNING id::text`)
+	mustExec(t, owner, `INSERT INTO amuniva.console_ticket_history(ticket_id,actor_id,action,note)
+     VALUES ($1,$2,'TICKET_NOTE','Test')`, key, user.ID)
+	requireSQLState(t, owner, "UPDATE amuniva.console_ticket_history SET note='changed' WHERE ticket_id=$1", "AM002", key)
+	requireSQLState(t, owner, "DELETE FROM amuniva.console_ticket_history WHERE ticket_id=$1", "AM002", key)
+	requireSQLState(t, owner, "DELETE FROM amuniva.console_tickets WHERE id=$1", "AM002", key)
 }

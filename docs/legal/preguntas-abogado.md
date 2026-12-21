@@ -24,6 +24,10 @@ Oscar Aragón opera Amuniva como persona natural. El contacto es hello@ozkkar.de
 10. ¿Qué contratos, garantías, autorizaciones y avisos requieren el alojamiento de Hetzner en Alemania, los respaldos externos y la transferencia internacional a Resend en EE. UU.? ¿Qué instrucciones deben recibir encargados, subencargados y destinatarios ante rectificación, eliminación o retirada del consentimiento? ¿Qué revisar antes de cambiar de Owlee a Sentry Cloud?
 11. ¿Cómo delimitar las obligaciones entre integrantes y la responsabilidad por errores, interrupciones o pérdida de datos durante la beta gratuita? ¿Son válidas las condiciones de disponibilidad, terminación, cambios y ley aplicable sin menoscabar derechos irrenunciables ni imponer cláusulas abusivas?
 
+## Tickets internos de soporte
+
+12. ¿Qué base y plazo justifican conservar asuntos, notas y UUID del personal hasta 365 días tras el cierre, y qué límite corresponde a expedientes abiertos? ¿Basta desvincular el UUID del solicitante al purgar su cuenta? ¿Cómo atender acceso, rectificación, oposición y supresión de texto libre o de datos de terceros cuando el ZIP automático excluye estos expedientes internos?
+
 ## Fuentes para contrastar
 
 - El [Decreto 144](https://www.asamblea.gob.sv/leyes-y-decretos/view/6054) y la [reforma del Decreto 659](https://www.jurisprudencia.gob.sv/DocumentosBoveda/R/2/2020-2029/2024/11/11685F.HTML) enmarcan el [procedimiento de derechos](../05-seguridad-y-privacidad.md#calendario-de-atención-en-el-salvador). Los artículos 3 a 7 y 9 de la reforma detallan los plazos publicados.

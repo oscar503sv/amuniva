@@ -25,3 +25,11 @@ export const audit = queryOptions({
   retry: false,
   gcTime: 0,
 });
+
+export const operations = queryOptions({
+  queryKey: ["console", "operations"],
+  queryFn: async ({ signal }) =>
+    unwrap(await apiClient.GET("/console/api/v1/operations", { signal })),
+  gcTime: 0,
+  retry: false,
+});

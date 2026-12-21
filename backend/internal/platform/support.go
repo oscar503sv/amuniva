@@ -211,13 +211,17 @@ func (action Action) Permission() Permission {
 // CheckAction rejects and records a forbidden attempt before parsing a reason
 // or reading or locking any target account. Act rechecks under the actor lock.
 func (s *Service) CheckAction(ctx context.Context, a Actor, target string, action Action) error {
-	if !a.allows(Self) || action.Permission() == "" {
+	return s.checkWrite(ctx, a, target, string(action), action.Permission())
+}
+
+func (s *Service) checkWrite(ctx context.Context, a Actor, target, action string, permission Permission) error {
+	if !a.allows(Self) || permission == "" {
 		return identity.ErrConsoleDenied
 	}
-	if a.allows(action.Permission()) {
+	if a.allows(permission) {
 		return nil
 	}
-	if err := s.store.Denied(ctx, a.user, parseID(target), string(action)); err != nil {
+	if err := s.store.Denied(ctx, a.user, parseID(target), action); err != nil {
 		return err
 	}
 	return identity.ErrConsoleDenied

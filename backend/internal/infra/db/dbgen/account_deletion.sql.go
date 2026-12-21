@@ -39,7 +39,7 @@ func (q *Queries) PurgeDueAccount(ctx context.Context) (string, error) {
 }
 
 const purgeRetention = `-- name: PurgeRetention :one
-SELECT (amuniva.purge_retention()+amuniva.purge_console_data())::bigint AS removed
+SELECT (amuniva.purge_retention()+amuniva.purge_console_data()+amuniva.purge_tickets())::bigint AS removed
 `
 
 func (q *Queries) PurgeRetention(ctx context.Context) (int64, error) {

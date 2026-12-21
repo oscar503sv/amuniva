@@ -5,20 +5,23 @@ import {
   createRouter,
   createRoute,
   Link,
+  lazyRouteComponent,
   Outlet,
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { logout } from "./lib/commands";
 import { useI18n } from "./lib/i18n";
 import { me } from "./lib/queries";
 import { RequestError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
 import { useCommand } from "./lib/use-command";
-import { Login } from "./login";
-import { Users } from "./users";
+
+import { Dashboard } from "./dashboard";
 import { Roles, Audit } from "./administration";
+
+const Login = lazy(async () => ({ default: (await import("./login")).Login }));
 
 function Access() {
   const { t } = useI18n();
@@ -47,12 +50,19 @@ function Access() {
     return <LoadingState label={t.loading} layout="page" />;
   if (session.isError)
     return <RequestError error={session.error} retry={session.refetch} />;
-  if (!session.data) return <Login />;
+  if (!session.data)
+    return (
+      <Suspense fallback={<LoadingState label={t.loading} layout="page" />}>
+        <Login />
+      </Suspense>
+    );
   const { permissions, role } = session.data;
   const canManage = permissions.includes("roles.manage");
   const canRead = permissions.includes("audit.read");
   const directory = permissions.includes("directory.read");
+  const tickets = permissions.includes("tickets.read");
   const denied =
+    (path === "/support" && !tickets) ||
     (path === "/users" && !directory) ||
     (path === "/roles" && !canManage) ||
     (path === "/audit" && !canRead);
@@ -60,6 +70,7 @@ function Access() {
     <>
       <nav aria-label={t.console}>
         <Link to="/">{t.home}</Link>
+        {tickets && <Link to="/support">{t.support}</Link>}
         {directory && <Link to="/users">{t.users}</Link>}
         {canManage && <Link to="/roles">{t.roles}</Link>}
         {canRead && <Link to="/audit">{t.audit}</Link>}
@@ -78,19 +89,13 @@ function Access() {
         <p role="alert">{t.denied}</p>
       ) : path === "/" ? (
         <>
-          <h1>{t.access}</h1>
-          <section>
-            <p>
-              {t.role} <strong className="badge">{role}</strong>
-            </p>
-            <h2>{t.permissions}</h2>
-            <ul>
-              <li>{t.self}</li>
-              {directory && <li>{t.users}</li>}
-              {canManage && <li>{t.roles}</li>}
-              {canRead && <li>{t.audit}</li>}
-            </ul>
-          </section>
+          <div className="heading">
+            <h1>{t.panel}</h1>
+            <span className="badge">{role}</span>
+          </div>
+          {permissions.includes("operations.read") && (
+            <Dashboard key={session.data.userId} />
+          )}
         </>
       ) : (
         <Outlet key={session.data.userId} />
@@ -114,7 +119,12 @@ const home = createRoute({
 const users = createRoute({
   getParentRoute: () => root,
   path: "/users",
-  component: Users,
+  component: lazyRouteComponent(() => import("./users"), "Users"),
+});
+const support = createRoute({
+  getParentRoute: () => root,
+  path: "/support",
+  component: lazyRouteComponent(() => import("./support"), "Support"),
 });
 const assignments = createRoute({
   getParentRoute: () => root,
@@ -128,6 +138,6 @@ const events = createRoute({
 });
 export function makeRouter() {
   return createRouter({
-    routeTree: root.addChildren([home, users, assignments, events]),
+    routeTree: root.addChildren([home, support, users, assignments, events]),
   });
 }

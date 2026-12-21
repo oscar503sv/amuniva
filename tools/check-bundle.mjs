@@ -29,3 +29,11 @@ check(
   198000,
 );
 check("console", ["index.html"], 125000, "console");
+for (const route of ["login", "users", "support"]) {
+  check(
+    "console/" + route,
+    ["index.html", `src/${route}.tsx`],
+    125000,
+    "console",
+  );
+}

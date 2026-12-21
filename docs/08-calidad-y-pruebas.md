@@ -235,7 +235,10 @@ El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzab
 | --- | ---: | ---: | ---: |
 | `/login` | 163 973 | 165 000 | 1 027 (0,6 %) |
 | `/app` | 193 204 | 198 000 | 4 796 (2,4 %) |
-| Consola completa | 118 192 | 125 000 | 6 808 (5,4 %) |
+| Consola · Inicio | 116 421 | 125 000 | 8 579 (6,9 %) |
+| Consola · acceso con QR | 123 272 | 125 000 | 1 728 (1,4 %) |
+| Consola · Usuarios | 118 400 | 125 000 | 6 600 (5,3 %) |
+| Consola · Soporte | 121 217 | 125 000 | 3 783 (3,0 %) |
 
 Si cambia la división de rutas, actualiza las entradas de [check-bundle.mjs](../tools/check-bundle.mjs). Ante un exceso, ejecuta `pnpm build && pnpm size` en la base y en el cambio con la misma versión de Node y dependencias instaladas con `--frozen-lockfile`. Revisa los imports estáticos y difiere los módulos ajenos a la pantalla. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario. Si el aumento es necesario, documenta el coste y el motivo en el PR y ajusta el tope de la ruta afectada y esta tabla en el mismo cambio.
 
@@ -304,7 +307,7 @@ El piso de los ajustes se verifica también sin consultar la vista de capacidad.
 
 ## Consola administrativa (ADR-070)
 
-Los scripts raíz de pnpm cubren web y consola. ESLint aplica las reglas de límites de módulos y escrituras a ambas aplicaciones. El hook compartido se encuentra en `packages/query-hooks`. La consola tiene un presupuesto gzip propio para toda su entrada estática, incluido el generador local de QR. El job de contrato compara cada ruta con la cookie de su ámbito.
+Los scripts raíz de pnpm cubren web y consola. ESLint aplica las reglas de límites de módulos y escrituras a ambas aplicaciones. El hook compartido se encuentra en `packages/query-hooks`. La consola comprueba la entrada estática y cada ruta perezosa con sus dependencias, incluido el generador local de QR en el acceso. El job de contrato compara cada ruta con la cookie de su ámbito.
 
 `TestConsoleFoundation` requiere la base de pruebas PostgreSQL 19 sin asignaciones iniciales. Comprueba el bootstrap, los cinco roles por HTTP, la separación de sesiones, factores y códigos, reuso, recuperación, caducidad, bloqueo, cierre de cuenta, cambio de contraseña, auditoría y las carreras de confirmación y revocación mutua. `TestConsoleOwnerRecovery` prueba la transferencia de emergencia, sus dos eventos CLI, el rechazo de cuentas no elegibles, la separación de privilegios de BD y HTTP, la invalidación de sesiones y desafíos y la carrera de cambio de rol contra el cierre del actor. `TestConsoleRetention` comprueba la ventana de 365 días y los privilegios de mantenimiento.
 
@@ -315,3 +318,10 @@ El script de CI crea dos cuentas sintéticas verificadas en la base desechable y
 `TestConsoleSupportStaleStatus` fuerza una actualización sin coincidencias y verifica el 404 auditado y las sesiones intactas. `TestConsoleSupportQueryLength` cubre 254 y 255 caracteres en ambos tipos de búsqueda. `TestConsoleSupportOwnerVisibilityAfterRoleChange` comprueba que una degradación entre autorización y lectura no revela la condición de Owner.
 
 Vitest comprueba los permisos efectivos, la protección de Owner, envíos duplicados, ausencia de correo en URL, navegación de hogar, anonimización ES/EN, confirmación y espera por cuota. Chromium recarga `/users`, busca una cuenta, consulta su hogar, cierra sesiones personales, suspende y reactiva en pantalla pequeña y verifica ambos motivos en Auditoría con las comprobaciones de axe y CSP habilitadas.
+
+### Tickets y panel (AMU-091 y AMU-093)
+
+- `TestConsoleTicketPermissions` prueba cada endpoint con los cinco roles, sesión USER, origen cruzado, no-store, filtros, historial y auditoría de éxitos y denegaciones por rol sin contenido libre. `TestConsoleTicketAssignmentRetry` cubre repeticiones, retirada, responsable degradado y ticket inexistente. `TestConsoleTicketAuditRollback` fuerza el fallo de auditoría y comprueba que ni el estado ni la cronología cambien. `TestConsoleTicketSerialization` enfrenta dos cambios de estado y revalida una autorización obtenida antes de degradar al actor. `TestConsoleTicketPagesAndQuota` recorre las dos páginas de listado e historial y verifica el 429 con espera.
+- `TestConsoleTicketLifecycle` comprueba longitudes, referencias, espacio personal rechazado, cuenta cerrada y anonimizada, transiciones, caducidad y borrado del contenido por el worker. `TestTicketHistoryPrivileges`, DBT-002 y DBT-007 cubren inmutabilidad, permisos por columna, funciones y FK. `TestExportInventory` mantiene las dos exclusiones de ADR-068.
+- `TestConsoleOperations` verifica las claves de agregados y semanas, datos sintéticos, ausencia de identificadores y texto privado, entregas, purgas, exportaciones y reutilización del resultado entre roles. `TestOperationsCache` usa reloj virtual para validar concurrencia, aislamiento de la serie semanal, caducidad y reintento tras error. Una sesión USER y un actor cuyo rol cambió siguen sin acceso con la caché llena. Ejecutar `task db:test-migrations` y `task test:db` en PostgreSQL 19 desechable.
+- Vitest cubre el panel de Viewer y la denegación de Soporte, el comentario de Billing, doble envío, espera y cambio de idioma. Chromium comprueba la serie semanal y recorre creación, asignación, nota, ambas fichas, resolución, cierre, filtros y auditoría. Mantener el inicio de sesión de consola en la tanda existente, sin sumar logins web.

@@ -78,12 +78,16 @@ function Household({ home }: { home: Home }) {
   );
 }
 
-export function Users() {
+export function Users({ initial }: { initial?: User | Home } = {}) {
   const { t } = useI18n();
   const profile = useQueryClient().getQueryData(me.queryKey);
   const [household, setHousehold] = useState(false);
-  const [user, setUser] = useState<User>();
-  const [home, setHome] = useState<Home>();
+  const [user, setUser] = useState<User | undefined>(
+    initial && "userId" in initial ? initial : undefined,
+  );
+  const [home, setHome] = useState<Home | undefined>(
+    initial && "householdId" in initial ? initial : undefined,
+  );
   const [action, setAction] = useState<AccountAction>();
   const search = useCommand<User | Home, { query: string; household: boolean }>(
     lookup,
@@ -136,8 +140,8 @@ export function Users() {
   }
   return (
     <>
-      <BackLink destination="/" />
-      <h1>{t.users}</h1>
+      {!initial && <BackLink destination="/" />}
+      <h1>{initial && "householdId" in initial ? t.household : t.users}</h1>
       <section>
         <form
           className="assignment"

@@ -75,6 +75,8 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 				httpx.WriteError(w, 403, "FORBIDDEN", "Acceso denegado.", nil)
 			case errors.As(err, &limited):
 				httpx.WriteRateLimit(w, limited.Retry)
+			case errors.Is(err, platform.ErrTicketConflict):
+				httpx.WriteError(w, 409, "TICKET_STATE_CONFLICT", "Estado de ticket incompatible.", nil)
 			case errors.Is(err, platform.ErrHouseholdConflict):
 				httpx.WriteError(w, 409, "HOUSEHOLD_STATE_CONFLICT", "El estado del hogar impide la operación.", nil)
 			case errors.Is(err, platform.ErrMissing):
@@ -89,6 +91,7 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 			}
 		})
 	}
+	registerTickets(bind, admin)
 	bind("POST /console/api/v1/login", consolePublic, func(w http.ResponseWriter, r *http.Request, _ platform.Actor) (any, error) {
 		input, ok := readCredentials(w, r, false)
 		if !ok {

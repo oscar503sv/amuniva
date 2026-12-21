@@ -22,6 +22,7 @@ func TestExportInventory(t *testing.T) {
  WHERE relnamespace='amuniva'::regnamespace AND relkind IN ('r','p')`)
 	decisions := map[string]string{
 		"exclude administrative access, challenges and audit":                 "console_roles console_challenges console_events",
+		"exclude internal support cases and staff notes":                      "console_tickets console_ticket_history",
 		"exclude restricted deletion audit with operator and case references": "account_deletion_events",
 		"exclude transaction-local authorization for immutable row removal":   "retention_scope",
 		"profile and consent":                  "users marketing_consent_events legal_acceptances",
