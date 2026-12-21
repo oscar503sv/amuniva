@@ -170,6 +170,9 @@ SELECT
      WHERE household_space_id = $1 AND status = 'PENDING' AND expires_at > statement_timestamp()
        AND id IS DISTINCT FROM sqlc.narg(exclude_invitation_id)::uuid) AS pending_count;
 
+-- name: LockInvitationRecipient :exec
+SELECT pg_advisory_xact_lock(hashtextextended('household-invitation:' || sqlc.arg(email)::text, 0));
+
 -- name: HouseholdInvitationSendState :one
 WITH state AS (
     SELECT
@@ -181,6 +184,13 @@ WITH state AS (
       AND (i.created_at > statement_timestamp() - interval '1 hour' OR i.email = sqlc.arg(email))
 )
 SELECT
+    (SELECT count(*) FROM amuniva.household_invitations AS pending
+     WHERE pending.email = sqlc.arg(email) AND pending.status = 'PENDING'
+       AND pending.expires_at > statement_timestamp()
+       AND pending.id IS DISTINCT FROM sqlc.narg(replacing_id)::uuid) AS recipient_pending,
+    (SELECT count(*) FROM amuniva.household_invitations AS sent
+     WHERE sent.email = sqlc.arg(email)
+       AND sent.created_at > statement_timestamp() - interval '24 hours') AS recipient_daily,
     recent_count::integer AS recent_count,
     greatest(0, ceil(extract(epoch from (
         coalesce(latest_email_at, statement_timestamp() - interval '1 hour')

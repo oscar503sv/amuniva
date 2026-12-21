@@ -21,6 +21,8 @@ const (
 	householdInvitationResource      = "HOUSEHOLD_INVITATION"
 	householdInvitationCreatedStatus = 201
 	invitationHouseholdHourlyMax     = 5
+	invitationRecipientPendingMax    = 5
+	invitationRecipientDailyMax      = 10
 	invitationEmailInvalidField      = "email"
 	invitationIdempotencyKeyField    = "Idempotency-Key"
 )
@@ -94,6 +96,22 @@ func invitationTokenHash(raw string) ([32]byte, bool) {
 	return sha256.Sum256([]byte(raw)), true
 }
 
+// The household is already locked. Use a separate statement for the recipient
+// lock so READ COMMITTED takes a fresh snapshot after another household commits.
+func checkInvitationQuota(ctx context.Context, q *repository.Queries, params repository.HouseholdInvitationSendStateParams) error {
+	if err := q.LockInvitationRecipient(ctx, params.Email); err != nil {
+		return err
+	}
+	state, err := q.HouseholdInvitationSendState(ctx, params)
+	if err != nil {
+		return err
+	}
+	if retry := invitationThrottle(state); retry > 0 {
+		return InvitationThrottled{RetryAfter: retry}
+	}
+	return nil
+}
+
 func invitationThrottle(state repository.HouseholdInvitationSendStateRow) time.Duration {
 	seconds := int32(0)
 	if state.RecentCount >= invitationHouseholdHourlyMax && state.HourlyRetryAfter > seconds {
@@ -105,8 +123,9 @@ func invitationThrottle(state repository.HouseholdInvitationSendStateRow) time.D
 	if seconds <= 0 && (state.RecentCount >= invitationHouseholdHourlyMax || state.EmailRetryAfter > 0) {
 		seconds = 1
 	}
-	if seconds <= 0 {
-		return 0
+	// Never expose the age or expiration of another household's invitations.
+	if state.RecipientPending >= invitationRecipientPendingMax || state.RecipientDaily >= invitationRecipientDailyMax {
+		seconds = max(seconds, 60)
 	}
 	return time.Duration(seconds) * time.Second
 }
@@ -207,14 +226,10 @@ func createInvitationTx(ctx context.Context, tx pgx.Tx, spaceID, actorID pgtype.
 		return invitationData{}, ErrHouseholdFull
 	}
 
-	state, err := q.HouseholdInvitationSendState(ctx, repository.HouseholdInvitationSendStateParams{
+	if err := checkInvitationQuota(ctx, q, repository.HouseholdInvitationSendStateParams{
 		SpaceID: spaceID, Email: email,
-	})
-	if err != nil {
+	}); err != nil {
 		return invitationData{}, err
-	}
-	if retry := invitationThrottle(state); retry > 0 {
-		return invitationData{}, InvitationThrottled{RetryAfter: retry}
 	}
 
 	if hasExisting {
@@ -297,14 +312,10 @@ func (s *Households) ResendInvitation(ctx context.Context, space AuthorizedSpace
 		if int(usage.ActiveCount)+int(usage.PendingCount) >= MaxActiveHouseholdMembers {
 			return ErrHouseholdFull
 		}
-		state, err := q.HouseholdInvitationSendState(ctx, repository.HouseholdInvitationSendStateParams{
-			SpaceID: space.SpaceID(), Email: old.Email,
-		})
-		if err != nil {
+		if err := checkInvitationQuota(ctx, q, repository.HouseholdInvitationSendStateParams{
+			SpaceID: space.SpaceID(), Email: old.Email, ReplacingID: old.ID,
+		}); err != nil {
 			return err
-		}
-		if retry := invitationThrottle(state); retry > 0 {
-			return InvitationThrottled{RetryAfter: retry}
 		}
 		if old.ExpiresAt.Time.After(time.Now()) {
 			rows, err := q.RevokeHouseholdInvitation(ctx, repository.RevokeHouseholdInvitationParams{

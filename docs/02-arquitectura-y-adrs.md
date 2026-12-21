@@ -829,3 +829,13 @@ El orden es hogar, gastos por ID, asignaciones y cuentas del titular. Se bloquea
 ADR-064 excluye el pago anterior desde `VOIDING` y cuenta el nuevo al financiarse en el mes de su fecha. Se copia la clasificación del hogar si existía, incluso al cambiar de mes. La edición no modifica el plan ni su versión. En ADR-050 cada titular conserva el consumo original hasta su propio contraasiento. La respuesta sustituye o retira ese consumo en un solo commit. Un cambio de fecha retira el gasto del mes anterior y lo atribuye al nuevo. Ningún lector de un mismo snapshot suma ambos cargos.
 
 Puede haber contención por hogar, una cuenta archivada puede impedir revertir y una salida puede demorar indefinidamente una reversión personal. Se conserva el consentimiento del titular y la conciliación de ADR-053. Desplegar 00068 con goose antes de la API y actualizar la web coordinadamente, pues un cliente anterior desconoce las nuevas acciones. El Down bloquea la tabla de enlaces, aborta con historial y restaura la fachada anterior solo en desarrollo vacío. Con datos se corrige hacia delante.
+
+## ADR-066 — Protección de invitaciones entre hogares (AMUNI-157)
+
+**Estado** Propuesto el 2026-12-21.
+
+Cada destinatario normalizado por `identity.NormalizeEmail` admite cinco invitaciones PENDING sin vencer y diez altas en las últimas 24 horas, entre todos los hogares. El historial incluye respuestas, revocaciones y reenvíos. Al reenviar se descuenta la invitación que se va a sustituir solo del recuento de pendientes. Un replay idempotente devuelve el resultado original sin consumir cuota.
+
+Después de autorizar al administrador y bloquear su hogar según ADR-048, la transacción toma un bloqueo asesor de PostgreSQL sobre el hash del correo con prefijo de operación. Una colisión solo serializa solicitudes independientes. Una sentencia posterior en READ COMMITTED cuenta las filas por correo exacto y ve cualquier alta confirmada durante la espera. El bloqueo dura hasta el fin de la transacción. Tanto el alta como el reenvío verifican la cuota antes de modificar invitaciones o crear eventos. Se conserva el 429 `RATE_LIMITED` de ADR-048. La espera global sugerida es de 60 segundos, ampliable por la cuota local del propio hogar. La respuesta omite identidad, contadores, otros hogares y fechas de terceros. Una cuota ocupada puede retrasar invitaciones legítimas hasta una respuesta o caducidad.
+
+Aplicar 00069 con goose antes de actualizar todas las instancias de API. El índice por correo y fecha complementa el índice parcial de pendientes de 00038. Su creación puede bloquear escrituras, por lo que conviene desplegar en baja actividad. El Down en desarrollo elimina solo el índice. En despliegues con datos, conservarlo y corregir hacia delante.
