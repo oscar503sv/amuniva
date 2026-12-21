@@ -5,6 +5,7 @@ package db_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -310,4 +311,27 @@ func TestLedgerRebuildConcurrentWithPostings(t *testing.T) {
 	assertJournalBalance(t, q, p.SpaceID, p.LedgerAccountIds[0], iterations*10, 0)
 	assertJournalBalance(t, q, p.SpaceID, p.LedgerAccountIds[1], 0, iterations*10)
 	assertJournalConsistency(t, q, p.SpaceID)
+}
+
+// Check committed fixtures after the last integration test, including repeat
+// runs against the same database. Never use the development connection.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if url := os.Getenv("DB_TEST_WORKER_URL"); code == 0 && url != "" && os.Getenv("AMUNIVA_VERIFY_DEV") != "1" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		conn, err := pgx.Connect(ctx, url)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cannot connect for final ledger verification")
+			code = 1
+		} else {
+			counts, err := dbgen.New(conn).VerifyLedgerBalances(ctx)
+			if err != nil || counts.MismatchedAccounts != 0 || counts.MissingBalanceRows != 0 {
+				fmt.Fprintln(os.Stderr, "final ledger verification failed", counts.MismatchedAccounts, counts.MissingBalanceRows)
+				code = 1
+			}
+			_ = conn.Close(ctx)
+		}
+		cancel()
+	}
+	os.Exit(code)
 }
