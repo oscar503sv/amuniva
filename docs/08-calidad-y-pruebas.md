@@ -292,3 +292,7 @@ El fuzz de devoluciones contrasta el piso por participante con la conciliación 
 Las pruebas del contrato de liquidación comprueban el motivo enumerado, la visibilidad del motivo para ambas partes, las acciones disponibles antes y después de aplicar un pago, y los nombres visibles en saldos, pagos y bandeja tras la salida. Los centinelas verifican que las mismas respuestas excluyan cuentas, notas y datos de terceros.
 
 El piso de los ajustes se verifica también sin consultar la vista de capacidad. La prueba suma las partes aceptadas con su signo y comprueba que las devoluciones reservadas mantengan el resultado no negativo por participante y gasto original. Las pruebas de cierre administrativo enfrentan la confirmación personal con la del hogar y comprueban que solo se contabilice una reversión.
+
+### Ciclo del hogar (AMUNI-157)
+
+`pnpm test:e2e` incluye `household.spec.mjs`. Usa dos sesiones y el enlace de Mailpit para crear un hogar, invitar, compartir un gasto y aceptar una parte. Comprueba los saldos de ambos titulares, el pago y su confirmación, el saldo liquidado y el 404 con la misma sesión tras salir. Axe comprueba también el contraste a mitad de la entrada de listas y diálogos.

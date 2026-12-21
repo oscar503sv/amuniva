@@ -396,11 +396,7 @@ function UpcomingPaymentsView({
   }
 
   const dialogAccount =
-    dialog &&
-    paymentDestination(
-      accounts,
-      obligationMap.get(dialog.occurrence.obligationId),
-    );
+    dialog && paymentDestination(accounts, dialog.occurrence);
 
   function statusFor(occurrence: ObligationOccurrence): DisplayStatus {
     if (occurrence.status === "PENDING" && occurrence.dueDate < today)
@@ -444,7 +440,7 @@ function UpcomingPaymentsView({
           <div className="payments-row__title">
             <PaymentIdentity
               name={name}
-              account={paymentDestination(accounts, obligation)}
+              account={paymentDestination(accounts, occurrence)}
             />
             <span className="payments-badge" data-status={displayStatus}>
               <Icon name={STATUS_ICONS[displayStatus]} />

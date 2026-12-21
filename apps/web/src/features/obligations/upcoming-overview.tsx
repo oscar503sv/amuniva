@@ -68,7 +68,7 @@ export function UpcomingPaymentsOverview({
             return (
               <li key={occurrence.id} className="payments-overview__item">
                 <PaymentIdentity
-                  account={paymentDestination(accounts, obligation)}
+                  account={paymentDestination(accounts, occurrence)}
                   name={obligation?.name ?? t.paymentsUnknownObligation}
                 >
                   {reminderIds.has(occurrence.id) && (

@@ -408,10 +408,17 @@ WITH state AS (
         max(i.created_at) FILTER (WHERE i.email = $1) AS latest_email_at,
         min(i.created_at) FILTER (WHERE i.created_at > statement_timestamp() - interval '1 hour') AS oldest_recent_at
     FROM amuniva.household_invitations AS i
-    WHERE i.household_space_id = $2
+    WHERE i.household_space_id = $3
       AND (i.created_at > statement_timestamp() - interval '1 hour' OR i.email = $1)
 )
 SELECT
+    (SELECT count(*) FROM amuniva.household_invitations AS pending
+     WHERE pending.email = $1 AND pending.status = 'PENDING'
+       AND pending.expires_at > statement_timestamp()
+       AND pending.id IS DISTINCT FROM $2::uuid) AS recipient_pending,
+    (SELECT count(*) FROM amuniva.household_invitations AS sent
+     WHERE sent.email = $1
+       AND sent.created_at > statement_timestamp() - interval '24 hours') AS recipient_daily,
     recent_count::integer AS recent_count,
     greatest(0, ceil(extract(epoch from (
         coalesce(latest_email_at, statement_timestamp() - interval '1 hour')
@@ -425,20 +432,29 @@ FROM state
 `
 
 type HouseholdInvitationSendStateParams struct {
-	Email   string
-	SpaceID pgtype.UUID
+	Email       string
+	ReplacingID pgtype.UUID
+	SpaceID     pgtype.UUID
 }
 
 type HouseholdInvitationSendStateRow struct {
+	RecipientPending int64
+	RecipientDaily   int64
 	RecentCount      int32
 	EmailRetryAfter  int32
 	HourlyRetryAfter int32
 }
 
 func (q *Queries) HouseholdInvitationSendState(ctx context.Context, arg HouseholdInvitationSendStateParams) (HouseholdInvitationSendStateRow, error) {
-	row := q.db.QueryRow(ctx, householdInvitationSendState, arg.Email, arg.SpaceID)
+	row := q.db.QueryRow(ctx, householdInvitationSendState, arg.Email, arg.ReplacingID, arg.SpaceID)
 	var i HouseholdInvitationSendStateRow
-	err := row.Scan(&i.RecentCount, &i.EmailRetryAfter, &i.HourlyRetryAfter)
+	err := row.Scan(
+		&i.RecipientPending,
+		&i.RecipientDaily,
+		&i.RecentCount,
+		&i.EmailRetryAfter,
+		&i.HourlyRetryAfter,
+	)
 	return i, err
 }
 
@@ -827,6 +843,15 @@ func (q *Queries) LockHouseholdMembershipForUser(ctx context.Context, arg LockHo
 	var i LockHouseholdMembershipForUserRow
 	err := row.Scan(&i.ID, &i.Status, &i.Role)
 	return i, err
+}
+
+const lockInvitationRecipient = `-- name: LockInvitationRecipient :exec
+SELECT pg_advisory_xact_lock(hashtextextended('household-invitation:' || $1::text, 0))
+`
+
+func (q *Queries) LockInvitationRecipient(ctx context.Context, email string) error {
+	_, err := q.db.Exec(ctx, lockInvitationRecipient, email)
+	return err
 }
 
 const lockPendingHouseholdInvitationByEmail = `-- name: LockPendingHouseholdInvitationByEmail :one

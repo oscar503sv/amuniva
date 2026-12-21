@@ -523,7 +523,7 @@
     transform: translateY(var(--motion-distance));
   }
 }
-.ui-dialog[open]:has(.shared-form) {
+.ui-dialog[open]:has(.shared-form, .household-editor) {
   opacity: 1 !important;
 }
 .shared-edit-note,

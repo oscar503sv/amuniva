@@ -46,14 +46,12 @@ describe("pending attempts", () => {
     expect(first).toBe(second);
   });
 
-  it("replaces the key when the payload changes", async () => {
+  it("recovers the first unresolved key when switching A → B → A", async () => {
     const first = await pendingKey(client, "u1/h1", "register", { a: 1 });
     expect(await pendingKey(client, "u1/h1", "register", { a: 2 })).not.toBe(
       first,
     );
-    expect(await pendingKey(client, "u1/h1", "register", { a: 1 })).not.toBe(
-      first,
-    );
+    expect(await pendingKey(client, "u1/h1", "register", { a: 1 })).toBe(first);
   });
 
   it("scopes attempts by user, household and target", async () => {

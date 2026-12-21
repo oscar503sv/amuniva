@@ -89,7 +89,7 @@ WHERE obligation_id = $1 AND space_id = $2 AND due_date > sqlc.arg(today)::date
 -- name: ListOccurrences :many
 SELECT v.public_id, o.public_id AS obligation_public_id, v.due_date, v.expected_minor, v.status,
        v.currency_code, v.paid_at, m.public_id AS transaction_public_id, m.amount_minor AS paid_minor,
-       o.card_account_id
+       o.card_account_id, o.loan_account_id
 FROM amuniva.obligation_occurrences v
 JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
 LEFT JOIN amuniva.financial_transactions m ON m.id = v.financial_transaction_id AND m.space_id = v.space_id

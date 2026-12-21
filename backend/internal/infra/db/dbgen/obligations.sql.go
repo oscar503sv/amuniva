@@ -400,7 +400,7 @@ func (q *Queries) ListObligations(ctx context.Context, arg ListObligationsParams
 const listOccurrences = `-- name: ListOccurrences :many
 SELECT v.public_id, o.public_id AS obligation_public_id, v.due_date, v.expected_minor, v.status,
        v.currency_code, v.paid_at, m.public_id AS transaction_public_id, m.amount_minor AS paid_minor,
-       o.card_account_id
+       o.card_account_id, o.loan_account_id
 FROM amuniva.obligation_occurrences v
 JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
 LEFT JOIN amuniva.financial_transactions m ON m.id = v.financial_transaction_id AND m.space_id = v.space_id
@@ -432,6 +432,7 @@ type ListOccurrencesRow struct {
 	TransactionPublicID pgtype.UUID
 	PaidMinor           pgtype.Int8
 	CardAccountID       pgtype.UUID
+	LoanAccountID       pgtype.UUID
 }
 
 func (q *Queries) ListOccurrences(ctx context.Context, arg ListOccurrencesParams) ([]ListOccurrencesRow, error) {
@@ -462,6 +463,7 @@ func (q *Queries) ListOccurrences(ctx context.Context, arg ListOccurrencesParams
 			&i.TransactionPublicID,
 			&i.PaidMinor,
 			&i.CardAccountID,
+			&i.LoanAccountID,
 		); err != nil {
 			return nil, err
 		}

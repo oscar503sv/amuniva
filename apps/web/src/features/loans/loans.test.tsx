@@ -151,6 +151,8 @@ function occurrence(
     transactionId: null,
     paidAmount: null,
     paidAt: null,
+    loanAccountId: loanId,
+    cardAccountId: null,
     cardInstallmentsDue: null,
     ...overrides,
   };

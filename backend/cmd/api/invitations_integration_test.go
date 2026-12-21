@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -719,5 +720,81 @@ func TestHouseholdInvitationLogsExcludePrivateData(t *testing.T) {
 		if strings.Contains(output, private) {
 			t.Fatalf("logs leaked invitation private data %q", private)
 		}
+	}
+}
+
+func TestHouseholdInvitationRecipientLimits(t *testing.T) {
+	f := newBudgetFixture(t)
+	var admins [6]budgetUser
+	var homes [6]string
+	for i := range homes {
+		admins[i] = verifiedInvitationUser(t, f, "", true)
+		homes[i] = createHouseholdFixture(t, f, admins[i], "home", `{"name":"Casa"}`).ID
+	}
+	// Compete for the last slot using different households and different
+	// spellings of the same destination. A replay must bypass the quota.
+	race := func(email, key string) {
+		t.Helper()
+		start := make(chan struct{})
+		type result struct {
+			index    int
+			response *httptest.ResponseRecorder
+		}
+		results := make(chan result, 2)
+		for i := 4; i < 6; i++ {
+			address := email
+			if i == 5 {
+				address = " " + strings.ToUpper(email) + " "
+			}
+			go func() {
+				<-start
+				results <- result{i, f.send("POST", invitationPath(homes[i]), admins[i].token, key, fmt.Sprintf(`{"email":%q}`, address))}
+			}()
+		}
+		close(start)
+		winner, loser := <-results, <-results
+		if winner.response.Code == 429 {
+			winner, loser = loser, winner
+		}
+		if winner.response.Code != 201 || loser.response.Code != 429 {
+			t.Fatalf("recipient limit %s: got %d and %d", key, winner.response.Code, loser.response.Code)
+		}
+		f.check(loser.response, 429, "RATE_LIMITED")
+		i := winner.index
+		saved := decodeBudgetFixture[map[string]any](t, winner.response)
+		replay := createInvitationFixture(t, f, admins[i], homes[i], key, email)
+		if replay["id"] != saved["id"] {
+			t.Fatal("unexpected replay")
+		}
+		// Compare with the existing local cooldown response.
+		cooldown := f.send("POST", invitationPath(homes[i])+"/"+saved["id"].(string)+"/resend", admins[i].token, "", "")
+		f.check(cooldown, 429, "RATE_LIMITED")
+		if loser.response.Header().Get("Retry-After") != "60" || loser.response.Body.String() != cooldown.Body.String() {
+			t.Fatal("recipient quota exposed a different error")
+		}
+	}
+	pending := "pending-" + strings.ToLower(rand.Text()) + "@example.test"
+	var old string
+	for i := range 4 {
+		old = insertAgedInvitation(t, f, homes[i], admins[i].user, pending, "25 hours", "7 days", nil)
+	}
+	race(pending, "pending")
+	// At five pending, replacing one still leaves five.
+	f.check(f.send("POST", invitationPath(homes[3])+"/"+old+"/resend", admins[3].token, "", ""), 201, "")
+
+	daily := "daily-" + strings.ToLower(rand.Text()) + "@example.test"
+	verifiedInvitationUser(t, f, daily, true)
+	// Eight revoked, one pending and one expired outside the rolling window.
+	for range 8 {
+		id := insertAgedInvitation(t, f, homes[0], admins[0].user, daily, "23 hours", "7 days", nil)
+		f.exec("UPDATE amuniva.household_invitations SET status='REVOKED', responded_at=now() WHERE id=$1", id)
+	}
+	insertAgedInvitation(t, f, homes[1], admins[1].user, daily, "25 hours", "1 hour", nil)
+	old = insertAgedInvitation(t, f, homes[2], admins[2].user, daily, "2 hours", "7 days", nil)
+	race(daily, "daily")
+	f.check(f.send("POST", invitationPath(homes[2])+"/"+old+"/resend", admins[2].token, "", ""), 429, "RATE_LIMITED")
+	var active bool
+	if err := f.owner.QueryRow(t.Context(), "SELECT status='PENDING' FROM amuniva.household_invitations WHERE id=$1", old).Scan(&active); err != nil || !active {
+		t.Fatalf("rejected resend changed original: %v", err)
 	}
 }
