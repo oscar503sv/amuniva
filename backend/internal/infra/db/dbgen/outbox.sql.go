@@ -98,6 +98,44 @@ func (q *Queries) ClaimOutboxEvents(ctx context.Context, batchSize int32) ([]Cla
 	return items, nil
 }
 
+const householdEmail = `-- name: HouseholdEmail :one
+SELECT recipient_id::uuid, recipient::text, locale::text, household_name::text,
+    member_name::text, action::text, personal::boolean, enabled::boolean
+FROM amuniva.household_email($1::uuid, $2::uuid)
+`
+
+type HouseholdEmailParams struct {
+	EventID pgtype.UUID
+	SpaceID pgtype.UUID
+}
+
+type HouseholdEmailRow struct {
+	RecipientID   pgtype.UUID
+	Recipient     string
+	Locale        string
+	HouseholdName string
+	MemberName    string
+	Action        string
+	Personal      bool
+	Enabled       bool
+}
+
+func (q *Queries) HouseholdEmail(ctx context.Context, arg HouseholdEmailParams) (HouseholdEmailRow, error) {
+	row := q.db.QueryRow(ctx, householdEmail, arg.EventID, arg.SpaceID)
+	var i HouseholdEmailRow
+	err := row.Scan(
+		&i.RecipientID,
+		&i.Recipient,
+		&i.Locale,
+		&i.HouseholdName,
+		&i.MemberName,
+		&i.Action,
+		&i.Personal,
+		&i.Enabled,
+	)
+	return i, err
+}
+
 const insertOutboxEvent = `-- name: InsertOutboxEvent :exec
 INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload)
 VALUES ($1, $2, $3, $4)

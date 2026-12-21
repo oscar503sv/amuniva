@@ -62,9 +62,11 @@ services:
       API_TRUSTED_PROXY_CIDRS: "${API_TRUSTED_PROXY_CIDRS:?indica los CIDR de proxy_api y Traefik}"
       API_SHUTDOWN_TIMEOUT: 10s
       DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
+      EMAIL_UNSUBSCRIBE_KEY_FILE: /run/secrets/email_unsubscribe_key
       DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password
     secrets:
       - app_runtime_password
+      - email_unsubscribe_key
     networks:
       amuniva: {}
       proxy_api:
@@ -133,6 +135,7 @@ services:
     environment:
       APP_ENV: "${APP_ENV:-production}"
       WEB_BASE_URL: "${WEB_BASE_URL:?indica la URL pública HTTPS}"
+      EMAIL_UNSUBSCRIBE_KEY_FILE: /run/secrets/email_unsubscribe_key
       EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
       EMAIL_DRIVER: "${EMAIL_DRIVER:-resend}"
       EMAIL_SUPPORT: "${EMAIL_SUPPORT:-}"
@@ -159,6 +162,7 @@ services:
       - app_worker_password
       - resend_api_key
       - email_token_key
+      - email_unsubscribe_key
     healthcheck:
       test: ["CMD", "/worker", "healthcheck"]
       interval: 5s
@@ -203,6 +207,8 @@ secrets:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/app_worker_password"
   resend_api_key:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/resend_api_key"
+  email_unsubscribe_key:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/email_unsubscribe_key"
   email_token_key:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/email_token_key"
 

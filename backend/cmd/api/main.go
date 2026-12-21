@@ -65,6 +65,10 @@ func start() error {
 	if err != nil {
 		return err
 	}
+	cfg.UnsubscribeKey, err = config.LoadUnsubscribeKey(os.LookupEnv)
+	if err != nil {
+		return err
+	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	warnIfUntrustedProxyCIDRsMissing(cfg, logger)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
@@ -167,6 +171,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 		TrustedProxies: cfg.TrustedProxyCIDRs, RateLimits: rateLimits,
 	})
 	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin, rateLimits)
+	httpapi.RegisterUnsubscribe(mux, sessions, cfg.UnsubscribeKey, cfg.TrustedProxyCIDRs, logger)
 	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin,
 		cfg.PasswordResetGlobalLimit, cfg.EmailVerificationGlobalLimit, cfg.TrustedProxyCIDRs)
 	spaceService := spaces.New(pool)

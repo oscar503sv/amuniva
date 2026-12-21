@@ -34,6 +34,7 @@
 {{if .English}}Support{{else}}Soporte{{end}} · {{with .Footer.Support}}<a class="link" style="color:#275E4C" href="mailto:{{.}}">{{.}}</a>{{else}}{{if .English}}Reply to this email{{else}}Responde a este correo{{end}}{{end}}
 {{with .Footer.PrivacyURL}} · <a class="link" style="color:#275E4C" href="{{.}}">{{if $.English}}Privacy{{else}}Privacidad{{end}}</a>{{end}}
 {{with .Footer.TermsURL}} · <a class="link" style="color:#275E4C" href="{{.}}">{{if $.English}}Terms{{else}}Términos{{end}}</a>{{end}}
+{{with .UnsubscribeURL}}<br><a class="link" style="color:#275E4C" href="{{.}}">{{if $.English}}Unsubscribe from household emails{{else}}Dejar de recibir avisos del hogar{{end}}</a>{{end}}
 {{with .Footer.PostalAddress}}<br>{{.}}{{end}}
 </td></tr></table>
 {{mso}}</td></tr></table>{{endMSO}}

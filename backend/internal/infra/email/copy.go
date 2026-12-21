@@ -42,3 +42,36 @@ func passwordChanged(locale Locale) content {
 		content{"Tu contraseña cambió", "Se actualizó la contraseña de tu cuenta de Amuniva y se cerraron tus sesiones.", "", "Si no fuiste tú, abre Amuniva y restablece tu contraseña de inmediato. Contacta con soporte si necesitas ayuda.", "Recibes este aviso de seguridad porque cambió tu contraseña."},
 		content{"Your password changed", "Your Amuniva password was updated and you were signed out of all sessions.", "", "If this wasn’t you, open Amuniva and reset your password immediately. Contact support if you need help.", "You received this security notice because your password changed."})
 }
+
+type HouseholdNoticeData struct {
+	Action
+	HouseholdName, MemberName string
+	Preferences               Preferences
+	UnsubscribeURL            string
+}
+
+func householdNotice(kind Kind, locale Locale, d HouseholdNoticeData) content {
+	house, name := d.HouseholdName, d.MemberName
+	if name == "" {
+		name = "Alguien"
+		if locale == LocaleEN {
+			name = "Someone"
+		}
+	}
+	var es, en string
+	switch kind {
+	case KindJoined:
+		es, en = "Te uniste a «"+house+"».", "You joined “"+house+"”."
+	case KindLeft:
+		es, en = "Saliste de «"+house+"».", "You left “"+house+"”."
+	case KindRemoved:
+		es, en = "Te retiraron de «"+house+"».", "You were removed from “"+house+"”."
+	case KindMemberJoined:
+		es, en = name+" se unió a «"+house+"».", name+" joined “"+house+"”."
+	case KindMemberLeft:
+		es, en = name+" salió de «"+house+"».", name+" left “"+house+"”."
+	}
+	return localized(locale,
+		content{"Novedades del hogar", es, "Abrir Amuniva", "Puedes elegir qué avisos recibir en tu perfil.", "Recibes este aviso porque tienes activos los correos del hogar."},
+		content{"Household update", en, "Open Amuniva", "You can choose which notices to receive in your profile.", "You received this notice because household emails are enabled."})
+}

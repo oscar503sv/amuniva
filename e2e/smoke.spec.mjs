@@ -172,6 +172,16 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
     page.getByRole("heading", { name: "Perfil", exact: true }),
   ).toBeVisible();
   await audit("Perfil");
+  const householdEmails = page.getByRole("checkbox", {
+    name: /Avisarme cuando/,
+  });
+  const marketingEmails = page.getByRole("checkbox", {
+    name: /Quiero recibir/,
+  });
+  await expect(householdEmails).toBeChecked();
+  await expect(marketingEmails).not.toBeChecked();
+  await householdEmails.uncheck();
+  await marketingEmails.check();
   await page.getByRole("radio", { name: "Búho" }).check();
   await page.getByRole("radio", { name: "Ciruela" }).check();
   await expect(
@@ -188,6 +198,8 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   const patch = await savedProfile;
   expect(patch.ok()).toBe(true);
   expect(patch.request().postDataJSON()).toEqual({
+    householdEmails: false,
+    marketingEmails: true,
     avatarIcon: "owl",
     avatarColor: "plum",
   });

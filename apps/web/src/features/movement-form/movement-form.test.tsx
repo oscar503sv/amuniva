@@ -34,6 +34,8 @@ const baseProfile: Profile = {
   preferredLocale: "en",
   timeZone: "America/El_Salvador",
   remindersEnabled: true,
+  householdEmails: true,
+  marketingEmails: false,
   emailVerified: true,
   avatarIcon: null,
   avatarColor: null,

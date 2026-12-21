@@ -514,6 +514,7 @@ La tarea compara los cuerpos SQL bajo un plan personalizado y falla si el plan n
 | 049 | Registro compartido y aceptación individual (EP-08) | Propuesto |
 | 050 | Consumo compartido en presupuesto e historial personal | Propuesto |
 | 058 | Emisión de eventos de movimientos personales cuando exista un consumidor | Aprobado 2026-12-20 |
+| 060 | Categorías de correo, consentimiento y baja con un clic | Propuesto |
 
 ## Herramientas Go (fijadas en DB-01)
 
@@ -646,3 +647,36 @@ Hoy ningún consumidor procesa eventos de movimientos personales. Se difiere su 
 **Estado** Propuesto el 2026-12-20; idea aprobada por el usuario para después del MVP, sin implementación.
 
 El presupuesto mensual sigue siendo uno por espacio y período (`budgets_space_period_key`, ADR-034); no se admiten varios presupuestos mensuales simultáneos porque un mismo gasto contaría en varios totales. Se propone un concepto distinto: el presupuesto de proyecto o evento (viaje, boda, remodelación), con nombre, rango de fechas, moneda e importe objetivo. Un movimiento cuenta en el proyecto solo si su titular lo asigna explícitamente, nunca por categoría, y como máximo a un proyecto. La asignación no resta del presupuesto mensual: el gasto sigue contando en su categoría y el proyecto es una vista adicional. Solo se asignan gastos de consumo (`EXPENSE`, compras con tarjeta, interés y cargos de `LOAN_PAYMENT`); transferencias, pagos de tarjeta, reembolsos y capital quedan fuera, y una reversión completa anula su aporte. El proyecto vive en el espacio del movimiento, con la misma autorización por espacio y sin exponer cuentas personales en el hogar. Se perfila como función del plan de pago, con el presupuesto mensual gratuito; depende de activar la suscripción (Wompi, AMU-111). Antes de aprobarla se definirán esquema, contrato, límites por plan y pruebas de invariantes. La idea de grupos y viajes compartidos (AMUNI-152) es independiente: reparte y liquida entre personas; la parte propia de un gasto de grupo podría asignarse a un proyecto personal.
+
+## ADR-060 — Categorías de correo, consentimiento y baja con un clic
+
+**Estado** Propuesto el 2026-12-21.
+
+Los mensajes de cuenta y las novedades comerciales tienen finalidades distintas. Clasificamos cada plantilla antes del envío y rechazamos cualquier tipo desconocido.
+
+| Categoría | Finalidad | Control |
+|---|---|---|
+| `transactional` | Verificación, recuperación, invitación y bienvenida sin promociones | Obligatorio, sin baja |
+| `security` | Aviso de cambio de contraseña | Obligatorio, sin baja ni enlaces de acción |
+| `notification` | Entradas, reincorporaciones, salidas y retiros del hogar | Activo inicialmente, baja independiente |
+| `marketing` | Futuras novedades y ofertas | Desactivado inicialmente, requiere consentimiento explícito. Sin campañas ni plantillas activas |
+
+El GET y PATCH autenticados de `/api/v1/me/profile` usan exclusivamente al titular de la sesión. Cambiar la preferencia del hogar no concede permiso comercial. El consentimiento en Perfil es voluntario. La casilla empieza vacía y solo refleja una selección anterior si se guardó. En la misma transacción que cada cambio comercial se añade evidencia con fecha, decisión, origen y versión del texto. Los reintentos con el mismo valor conservan la evidencia original.
+
+Texto `profile-v1` en español e inglés, respectivamente.
+
+- «Quiero recibir por correo novedades y ofertas de Amuniva. Puedo darme de baja cuando quiera.»
+- “I want to receive news and offers from Amuniva by email. I can unsubscribe at any time.”
+
+Cada cambio de membresía genera un evento de outbox por destinatario dentro de la transacción. La persona afectada conoce su propio retiro. El resto ve una salida sin identificar quién la decidió. Se usan solo el nombre del hogar y el nombre visible, con un texto genérico si este último falta. Cada entrega requiere una cuenta activa y verificada. El worker vuelve a comprobar la preferencia y la membresía antes de enviar. El ID del evento es la clave de idempotencia. Una baja no puede retirar un mensaje ya entregado al proveedor.
+
+Para ambas categorías opcionales, el adaptador comprueba el permiso e incluye un enlace visible y las dos cabeceras de [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html). El POST público admite formularios simples y multipart, comprueba una firma HMAC-SHA256 de propósito exclusivo ligada al usuario y a la categoría, y no depende de cookies ni de Origin. La respuesta es uniforme para usuarios inexistentes, firmas inválidas y bajas repetidas. GET únicamente presenta la confirmación. Se limita el tráfico por IP y globalmente. El token no caduca mientras se conserve la clave. Un enlace reenviado permite retirar ese permiso, nunca activarlo ni consultar la cuenta.
+
+### Referencias para revisión legal y operativa
+
+Esta guía técnica no constituye asesoría legal. **Se requiere revisión legal antes de enviar marketing**, incluyendo jurisdicción, base jurídica, conservación de evidencia, textos vigentes, aviso de privacidad, dirección postal y ejercicio de derechos.
+
+- Para El Salvador, revisar el consentimiento expreso, informado y demostrable conforme a la [Ley para la Protección de Datos Personales, decreto 144, arts. 26–28](https://agenciadeciberseguridad.gob.sv/documentos/decretos/decreto_144_proteccion_datos.pdf#page=15).
+- Si resultan aplicables, revisar la prueba y retirada del consentimiento del [RGPD, arts. 7 y 21](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng) y las reglas nacionales de comunicaciones comerciales derivadas de [ePrivacy, art. 13](https://eur-lex.europa.eu/eli/dir/2002/58/oj/eng).
+- Para EE. UU., evaluar identificación del remitente, asunto, dirección postal válida y baja conforme a la [guía CAN-SPAM de la FTC](https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business).
+- Verificar en mensajes reales autenticación, alineación, baja y reputación según las guías para remitentes masivos de [Gmail](https://support.google.com/a/answer/81126) y [Yahoo](https://senders.yahooinc.com/faqs/). La firma DKIM debe cubrir ambas cabeceras de baja. Las pruebas locales de MIME no acreditan esa firma.

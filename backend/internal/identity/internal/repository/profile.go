@@ -9,6 +9,8 @@ import (
 )
 
 type Profile struct {
+	HouseholdEmails      bool
+	MarketingEmails      bool
 	Email                string
 	DisplayName          *string
 	PreferredLocale      string
@@ -22,6 +24,8 @@ type Profile struct {
 }
 
 type ProfilePatch struct {
+	HouseholdEmails      *bool
+	MarketingEmails      *bool
 	SetDisplayName       bool
 	DisplayName          *string
 	PreferredLocale      *string
@@ -52,6 +56,7 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, patch ProfileP
 		row, err := tx.queries.UpdateUserProfile(ctx, dbgen.UpdateUserProfileParams{
 			UserID: actor, SetDisplayName: patch.SetDisplayName, DisplayName: nullableText(patch.DisplayName),
 			PreferredLocale: nullableText(patch.PreferredLocale), TimeZone: nullableText(patch.TimeZone),
+			HouseholdEmails: nullableBool(patch.HouseholdEmails), MarketingEmails: nullableBool(patch.MarketingEmails),
 			RemindersEnabled: nullableBool(patch.RemindersEnabled),
 			SetAvatarIcon:    patch.SetAvatarIcon, AvatarIcon: nullableText(patch.AvatarIcon),
 			SetAvatarColor: patch.SetAvatarColor, AvatarColor: nullableText(patch.AvatarColor),
@@ -60,7 +65,13 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, patch ProfileP
 		if err != nil {
 			return err
 		}
-		if old.DisplayName != row.DisplayName || old.PreferredLocale != row.PreferredLocale ||
+		if old.MarketingEmails != row.MarketingEmails {
+			if err := tx.queries.RecordMarketingConsent(ctx, dbgen.RecordMarketingConsentParams{UserID: actor, Granted: row.MarketingEmails}); err != nil {
+				return err
+			}
+		}
+		if old.HouseholdEmails != row.HouseholdEmails || old.MarketingEmails != row.MarketingEmails ||
+			old.DisplayName != row.DisplayName || old.PreferredLocale != row.PreferredLocale ||
 			old.TimeZone != row.TimeZone || old.RemindersEnabled != row.RemindersEnabled ||
 			old.AvatarIcon != row.AvatarIcon || old.AvatarColor != row.AvatarColor ||
 			old.WeekStart != row.WeekStart || old.HideAmountsByDefault != row.HideAmountsByDefault {
@@ -78,7 +89,8 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, patch ProfileP
 }
 
 func profile(row dbgen.GetUserProfileRow) Profile {
-	return Profile{Email: row.Email, DisplayName: textPointer(row.DisplayName), PreferredLocale: row.PreferredLocale,
+	return Profile{HouseholdEmails: row.HouseholdEmails, MarketingEmails: row.MarketingEmails,
+		Email: row.Email, DisplayName: textPointer(row.DisplayName), PreferredLocale: row.PreferredLocale,
 		TimeZone: row.TimeZone, RemindersEnabled: row.RemindersEnabled, EmailVerified: row.EmailVerified,
 		AvatarIcon: textPointer(row.AvatarIcon), AvatarColor: textPointer(row.AvatarColor),
 		WeekStart: row.WeekStart, HideAmountsByDefault: row.HideAmountsByDefault}
@@ -103,4 +115,8 @@ func nullableBool(value *bool) pgtype.Bool {
 		return pgtype.Bool{}
 	}
 	return pgtype.Bool{Bool: *value, Valid: true}
+}
+
+func Unsubscribe(ctx context.Context, db DB, id pgtype.UUID, category string) error {
+	return dbgen.New(db).UnsubscribeEmail(ctx, dbgen.UnsubscribeEmailParams{UserID: id, Category: category})
 }

@@ -23,9 +23,13 @@ const (
 	fixtureEvent = "fixture-event"
 )
 
-var fixtureMessage = email.Message{
-	To: "private@example.com", Subject: "private subject", HTML: "<p>private HTML</p>", Text: "private plain text",
-}
+var fixtureMessage = func() email.Message {
+	m, err := email.Render(email.KindWelcome, email.LocaleEN, email.WelcomeData{Action: email.Action{To: "private@example.com", ActionURL: "https://example.test/app"}})
+	if err != nil {
+		panic(err)
+	}
+	return m
+}()
 
 func testSender(t *testing.T, server *httptest.Server) *Sender {
 	t.Helper()
@@ -308,5 +312,33 @@ func assertRedacted(t *testing.T, err error) {
 		if strings.Contains(err.Error(), value) {
 			t.Fatal("Resend error leaked request data")
 		}
+	}
+}
+
+func TestOptionalDelivery(t *testing.T) {
+	const link = "https://example.test/email/unsubscribe?token=fixture"
+	calls := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var data struct{ Headers map[string]string }
+		if json.NewDecoder(r.Body).Decode(&data) != nil || data.Headers["List-Unsubscribe"] != "<"+link+">" || data.Headers["List-Unsubscribe-Post"] != "List-Unsubscribe=One-Click" {
+			t.Error("missing unsubscribe headers")
+		}
+		w.WriteHeader(200)
+	}))
+	defer server.Close()
+	sender := testSender(t, server)
+	for _, enabled := range []bool{false, true} {
+		m, err := email.Render(email.KindJoined, email.LocaleES, email.HouseholdNoticeData{Action: email.Action{To: "demo@example.test", ActionURL: "https://example.test/app"}, HouseholdName: "Casa", Preferences: email.Preferences{Household: enabled}, UnsubscribeURL: link})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = sender.Send(t.Context(), m, fixtureEvent)
+		if (err == nil) != enabled {
+			t.Fatal("incorrect delivery policy")
+		}
+	}
+	if calls != 1 {
+		t.Fatal("unexpected number of requests")
 	}
 }

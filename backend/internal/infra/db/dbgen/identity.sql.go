@@ -391,7 +391,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (GetUserByIDR
 }
 
 const getUserProfile = `-- name: GetUserProfile :one
-SELECT email, display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
+SELECT email, display_name, preferred_locale, time_zone, reminders_enabled, household_emails, marketing_emails, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
        (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
@@ -403,6 +403,8 @@ type GetUserProfileRow struct {
 	PreferredLocale      string
 	TimeZone             string
 	RemindersEnabled     bool
+	HouseholdEmails      bool
+	MarketingEmails      bool
 	AvatarIcon           pgtype.Text
 	AvatarColor          pgtype.Text
 	WeekStart            string
@@ -419,6 +421,8 @@ func (q *Queries) GetUserProfile(ctx context.Context, id pgtype.UUID) (GetUserPr
 		&i.PreferredLocale,
 		&i.TimeZone,
 		&i.RemindersEnabled,
+		&i.HouseholdEmails,
+		&i.MarketingEmails,
 		&i.AvatarIcon,
 		&i.AvatarColor,
 		&i.WeekStart,
@@ -600,7 +604,7 @@ func (q *Queries) LockUserForToken(ctx context.Context, arg LockUserForTokenPara
 }
 
 const lockUserProfile = `-- name: LockUserProfile :one
-SELECT display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default
+SELECT display_name, preferred_locale, time_zone, reminders_enabled, household_emails, marketing_emails, avatar_icon, avatar_color, week_start, hide_amounts_by_default
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 FOR NO KEY UPDATE
@@ -611,6 +615,8 @@ type LockUserProfileRow struct {
 	PreferredLocale      string
 	TimeZone             string
 	RemindersEnabled     bool
+	HouseholdEmails      bool
+	MarketingEmails      bool
 	AvatarIcon           pgtype.Text
 	AvatarColor          pgtype.Text
 	WeekStart            string
@@ -625,6 +631,8 @@ func (q *Queries) LockUserProfile(ctx context.Context, id pgtype.UUID) (LockUser
 		&i.PreferredLocale,
 		&i.TimeZone,
 		&i.RemindersEnabled,
+		&i.HouseholdEmails,
+		&i.MarketingEmails,
 		&i.AvatarIcon,
 		&i.AvatarColor,
 		&i.WeekStart,
@@ -658,6 +666,21 @@ func (q *Queries) PasswordResetRequestState(ctx context.Context, arg PasswordRes
 	var i PasswordResetRequestStateRow
 	err := row.Scan(&i.RecentCount, &i.CoolingDown)
 	return i, err
+}
+
+const recordMarketingConsent = `-- name: RecordMarketingConsent :exec
+INSERT INTO amuniva.marketing_consent_events (user_id, granted, source, text_version)
+VALUES ($1, $2, 'profile', 'profile-v1')
+`
+
+type RecordMarketingConsentParams struct {
+	UserID  pgtype.UUID
+	Granted bool
+}
+
+func (q *Queries) RecordMarketingConsent(ctx context.Context, arg RecordMarketingConsentParams) error {
+	_, err := q.db.Exec(ctx, recordMarketingConsent, arg.UserID, arg.Granted)
+	return err
 }
 
 const refreshUserSession = `-- name: RefreshUserSession :execrows
@@ -790,19 +813,46 @@ func (q *Queries) SaveLoginThrottle(ctx context.Context, arg SaveLoginThrottlePa
 	return err
 }
 
+const unsubscribeEmail = `-- name: UnsubscribeEmail :exec
+WITH changed AS (
+    UPDATE amuniva.users AS u
+    SET household_emails = CASE WHEN $1::text = 'notification' THEN false ELSE household_emails END,
+        marketing_emails = CASE WHEN $1::text = 'marketing' THEN false ELSE marketing_emails END,
+        updated_at = statement_timestamp()
+    WHERE u.id = $2 AND status = 'ACTIVE'
+      AND (($1::text = 'notification' AND household_emails)
+        OR ($1::text = 'marketing' AND marketing_emails))
+    RETURNING u.id
+)
+INSERT INTO amuniva.marketing_consent_events (user_id, granted, source, text_version)
+SELECT changed.id, false, 'unsubscribe', 'profile-v1' FROM changed WHERE $1::text = 'marketing'
+`
+
+type UnsubscribeEmailParams struct {
+	Category string
+	UserID   pgtype.UUID
+}
+
+func (q *Queries) UnsubscribeEmail(ctx context.Context, arg UnsubscribeEmailParams) error {
+	_, err := q.db.Exec(ctx, unsubscribeEmail, arg.Category, arg.UserID)
+	return err
+}
+
 const updateUserProfile = `-- name: UpdateUserProfile :one
 UPDATE amuniva.users
 SET display_name = CASE WHEN $1::boolean THEN $2::text ELSE display_name END,
     preferred_locale = coalesce($3::text, preferred_locale),
     time_zone = coalesce($4::text, time_zone),
-    reminders_enabled = coalesce($5::boolean, reminders_enabled),
-    avatar_icon = CASE WHEN $6::boolean THEN $7::text ELSE avatar_icon END,
-    avatar_color = CASE WHEN $8::boolean THEN $9::text ELSE avatar_color END,
-    week_start = coalesce($10::text, week_start),
-    hide_amounts_by_default = coalesce($11::boolean, hide_amounts_by_default),
+    household_emails = coalesce($5::boolean, household_emails),
+    marketing_emails = coalesce($6::boolean, marketing_emails),
+    reminders_enabled = coalesce($7::boolean, reminders_enabled),
+    avatar_icon = CASE WHEN $8::boolean THEN $9::text ELSE avatar_icon END,
+    avatar_color = CASE WHEN $10::boolean THEN $11::text ELSE avatar_color END,
+    week_start = coalesce($12::text, week_start),
+    hide_amounts_by_default = coalesce($13::boolean, hide_amounts_by_default),
     updated_at = statement_timestamp()
-WHERE id = $12 AND status = 'ACTIVE'
-RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
+WHERE id = $14 AND status = 'ACTIVE'
+RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled, household_emails, marketing_emails, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
           (email_verified_at IS NOT NULL)::boolean AS email_verified
 `
 
@@ -811,6 +861,8 @@ type UpdateUserProfileParams struct {
 	DisplayName          pgtype.Text
 	PreferredLocale      pgtype.Text
 	TimeZone             pgtype.Text
+	HouseholdEmails      pgtype.Bool
+	MarketingEmails      pgtype.Bool
 	RemindersEnabled     pgtype.Bool
 	SetAvatarIcon        bool
 	AvatarIcon           pgtype.Text
@@ -827,6 +879,8 @@ type UpdateUserProfileRow struct {
 	PreferredLocale      string
 	TimeZone             string
 	RemindersEnabled     bool
+	HouseholdEmails      bool
+	MarketingEmails      bool
 	AvatarIcon           pgtype.Text
 	AvatarColor          pgtype.Text
 	WeekStart            string
@@ -840,6 +894,8 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		arg.DisplayName,
 		arg.PreferredLocale,
 		arg.TimeZone,
+		arg.HouseholdEmails,
+		arg.MarketingEmails,
 		arg.RemindersEnabled,
 		arg.SetAvatarIcon,
 		arg.AvatarIcon,
@@ -856,6 +912,8 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.PreferredLocale,
 		&i.TimeZone,
 		&i.RemindersEnabled,
+		&i.HouseholdEmails,
+		&i.MarketingEmails,
 		&i.AvatarIcon,
 		&i.AvatarColor,
 		&i.WeekStart,

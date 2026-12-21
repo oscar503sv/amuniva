@@ -131,9 +131,10 @@ mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
 
 | Variable | Predeterminado en Compose | Comportamiento |
 | --- | --- | --- |
+| `EMAIL_UNSUBSCRIBE_KEY_FILE` | `/run/secrets/email_unsubscribe_key` | API y worker. Clave independiente de 32 bytes en hexadecimal para la baja de avisos y marketing. |
 | `EMAIL_TOKEN_KEY_FILE` | `/run/secrets/email_token_key` | Obligatorio con cualquier driver. Debe contener 32 bytes codificados en hexadecimal. |
 | `WORKER_UID`, `WORKER_GID` | `65532`, `65532` | Identidad sin privilegios del worker. Los secretos montados tienen modo `0444` y son legibles por esa identidad. |
-| `WEB_BASE_URL` | Sin valor | Origen público de los enlaces, sin ruta, consulta ni fragmento. Usa HTTPS en producción. El .env de desarrollo nuevo usa `http://localhost:5173`, igual que `API_ALLOWED_ORIGIN`. |
+| `WEB_BASE_URL` | Sin valor | Origen público de los enlaces, sin ruta, consulta ni fragmento. Usa HTTPS con Resend y en producción. El .env de desarrollo nuevo usa `http://localhost:5173`, igual que `API_ALLOWED_ORIGIN`. |
 | `APP_ENV` | `production` si no está definido en Compose | `development` habilita el driver `smtp` local; cualquier otro valor o su ausencia lo bloquea (fail-closed). `.env.example` lo deja comentado: descoméntalo solo para el sandbox. |
 | `EMAIL_DRIVER` | `log` | Simula entregas. Usa `resend` para el proveedor real o `smtp` solo en el sandbox local con `APP_ENV=development`. |
 | `EMAIL_SUPPORT` | vacío | Buzón atendido obligatorio con Resend. Solo en simulación o Mailpit se admite responder al mensaje si falta. |
@@ -150,6 +151,27 @@ Resend recibe el ID estable del evento. SMTP de desarrollo puede duplicar si fal
 acuse tras la entrega. El aviso de seguridad no contiene tokens. Para revertir en
 desarrollo, detener la API, drenar eventos y detener el worker antes del down de
 00062. En producción usar una migración correctiva hacia adelante.
+
+Para desplegar 00063, ejecutar de nuevo el inicializador en desarrollo o aprovisionar
+`email_unsubscribe_key` en el directorio de secretos de cada entorno. Usar una
+clave independiente de `email_token_key`, que sigue siendo exclusiva del worker.
+Aplicar la migración, actualizar el worker y después la API y Caddy. Configurar
+`WEB_BASE_URL` con el origen HTTPS accesible a los proveedores de correo.
+No registrar consultas ni URLs completas en proxies, APM ni trazas. Una rotación
+requiere sincronizar API y worker e invalida las bajas antiguas.
+
+Caddy sirve `/email/unsubscribe` desde la API. GET permite confirmar la baja.
+POST acepta `List-Unsubscribe=One-Click` como formulario de hasta 4096 bytes,
+con 20 solicitudes por IP y 1000 por proceso cada 15 minutos. No hay redirecciones.
+Verificar la entrega y la cobertura DKIM de las dos cabeceras en un buzón de
+prueba antes de habilitar envíos opcionales reales. Mantener desactivado el
+seguimiento de aperturas y clics. Marketing pendiente de revisión legal (ADR-060).
+
+Para revertir 00063 en desarrollo, detener las escrituras, drenar el outbox y
+detener el worker. El Down bloquea la pérdida de preferencias distintas de las
+iniciales y de cualquier historial de consentimiento. Con datos, conservar el
+esquema y corregir hacia adelante. Mantener disponible la baja de los mensajes
+ya enviados durante cualquier reversión de la aplicación.
 
 El inicializador crea `.env.secrets/resend_api_key` vacío con permisos `0444`,
 igual que los secretos de PostgreSQL, y conserva el directorio padre con
@@ -496,6 +518,8 @@ requieren configuración.
 | `PROXY_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de la red del recurso, separadas por espacios | proxy |
 | `API_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de `proxy_api` y del recurso, separadas por comas | api |
 | `API_ALLOWED_ORIGIN`, `WEB_BASE_URL` | Sí | No | — | Origen HTTPS del entorno, sin puerto interno | api, worker respectivamente |
+| `EMAIL_SUPPORT` | Sí con Resend | No | — | Buzón real atendido | worker |
+| `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL`, `EMAIL_POSTAL_ADDRESS` | No | No | — | Pie legal opcional | worker |
 | `EMAIL_FROM` | Sí | No | — | Remitente del dominio verificado en Resend | worker |
 | `EMAIL_DRIVER` | No | No | `resend` | Usar Resend en producción | worker |
 | `PROXY_API_SUBNET` | No | No | `172.30.111.0/24` | Subred libre, exclusiva por entorno | api, proxy |
@@ -519,6 +543,7 @@ requieren configuración.
 | `app_runtime_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres, api |
 | `app_readonly_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres |
 | `app_worker_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres, worker |
+| `email_unsubscribe_key` | Sí | Sí | — | `openssl rand -hex 32` | api, worker |
 | `email_token_key` | Sí | Sí | — | `openssl rand -hex 32` | worker |
 | `resend_api_key` | Sí | Sí | — | Token Resend con permiso de envío para ese dominio | worker |
 
@@ -538,7 +563,7 @@ umask 077
 secret_dir=/data/amuniva/secrets
 install -d -o root -g root -m 0700 "$secret_dir"
 for name in postgres_admin_password app_migrator_password app_runtime_password \
-            app_readonly_password app_worker_password email_token_key; do
+            app_readonly_password app_worker_password email_unsubscribe_key email_token_key; do
   if [[ ! -e "$secret_dir/$name" ]]; then
     openssl rand -hex 32 | install -o root -g root -m 0444 /dev/stdin "$secret_dir/$name"
   fi
@@ -551,7 +576,7 @@ if [[ ! -e "$secret_dir/resend_api_key" ]]; then
   unset resend_key
 fi
 for name in postgres_admin_password app_migrator_password app_runtime_password \
-            app_readonly_password app_worker_password email_token_key resend_api_key; do
+            app_readonly_password app_worker_password email_unsubscribe_key email_token_key resend_api_key; do
   [[ -f "$secret_dir/$name" && ! -L "$secret_dir/$name" && -s "$secret_dir/$name" ]]
 done
 ```

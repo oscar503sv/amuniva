@@ -20,7 +20,8 @@ import {
 import { sharedExpenseKeys } from "../lib/queries/shared-expenses";
 import { spacesKey, useHouseholdSpace } from "../lib/queries/spaces";
 import { PrivacyProvider } from "../lib/privacy";
-import { postAuth, updatePreferredLocale } from "../lib/api";
+import { postAuth } from "../lib/api";
+import { updatePreferredLocale } from "../lib/commands/profile";
 import { errorMessage } from "../lib/errors";
 import { I18n } from "../lib/i18n";
 import { browserLocale, messages } from "../lib/messages";

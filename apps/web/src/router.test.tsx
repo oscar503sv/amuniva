@@ -21,6 +21,8 @@ const profile = {
   timeZone: "America/El_Salvador",
   emailVerified: true,
   remindersEnabled: true,
+  householdEmails: true,
+  marketingEmails: false,
   avatarIcon: null,
   avatarColor: null,
   weekStart: "MONDAY",
@@ -1250,4 +1252,30 @@ it("skips directly to the public main and focuses the next route heading", async
   await act(() => router.navigate({ to: "/register" }));
   expect(await screen.findByRole("heading", { level: 1 })).toHaveFocus();
   expect(document.title).toMatch(/Amuniva/);
+});
+
+it("keeps marketing opt-in independent of household email changes", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(
+      Response.json({ ...profile, householdEmails: false }),
+    );
+  show("/app/settings/profile", fetch);
+  const notices = await screen.findByRole("checkbox", { name: /Tell me when/ });
+  expect(notices).toBeChecked();
+  expect(
+    screen.getByRole("checkbox", { name: /I want to receive/ }),
+  ).not.toBeChecked();
+  fireEvent.click(notices);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Changes saved.")).toBeVisible();
+  expect(fetch).toHaveBeenNthCalledWith(
+    2,
+    "/api/v1/me/profile",
+    expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ householdEmails: false }),
+    }),
+  );
 });

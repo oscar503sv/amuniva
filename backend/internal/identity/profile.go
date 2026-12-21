@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
 	"github.com/oscar503sv/amuniva/backend/internal/skins"
 	"golang.org/x/text/unicode/norm"
 )
@@ -44,7 +45,8 @@ func (s *Service) UpdateProfile(ctx context.Context, actor Principal, patch Prof
 
 func validateProfilePatch(patch ProfilePatch) (ProfilePatch, error) {
 	var fields []string
-	if !patch.SetDisplayName && patch.PreferredLocale == nil && patch.TimeZone == nil && patch.RemindersEnabled == nil &&
+	if patch.HouseholdEmails == nil && patch.MarketingEmails == nil &&
+		!patch.SetDisplayName && patch.PreferredLocale == nil && patch.TimeZone == nil && patch.RemindersEnabled == nil &&
 		!patch.SetAvatarIcon && !patch.SetAvatarColor && patch.WeekStart == nil && patch.HideAmountsByDefault == nil {
 		return ProfilePatch{}, &ValidationError{Fields: []string{"body"}}
 	}
@@ -102,4 +104,13 @@ func validProfileTimeZone(zone string) bool {
 	}
 	_, err := time.LoadLocation(zone)
 	return err == nil
+}
+
+// Unsubscribe never accepts a session identity or a caller-supplied user ID.
+func (s *Service) Unsubscribe(ctx context.Context, key [32]byte, token string) error {
+	id, category, valid := email.VerifyUnsubscribe(key, token)
+	if !valid {
+		return nil
+	}
+	return repository.Unsubscribe(ctx, s.db, id, string(category))
 }

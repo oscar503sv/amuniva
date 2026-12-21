@@ -104,27 +104,29 @@ if [ -e "$worker_secret" ]; then
 else
   write_secret app_worker_password APP_WORKER_PASSWORD "${worker:-}"
 fi
-email_token_key="$secret_dir/email_token_key"
-if [ -L "$email_token_key" ]; then
-  echo "ERROR: email_token_key debe ser un archivo local privado." >&2
-  exit 1
-fi
-if [ ! -e "$email_token_key" ]; then
-  (
-    tmp=$(mktemp "$secret_dir/.secret.XXXXXX")
-    trap 'rm -f "$tmp"' EXIT
-    openssl rand -hex 32 > "$tmp"
-    if (( EUID == 0 )); then chown 65532:65532 "$tmp"; fi
-    chmod 444 "$tmp"
-    mv -nT "$tmp" "$email_token_key"
-  )
-fi
-if [ ! -f "$email_token_key" ] || [ -L "$email_token_key" ]; then
-  echo "ERROR: email_token_key debe ser un archivo local privado." >&2
-  exit 1
-fi
-# Corrige instalaciones antiguas con modo 0600 sin seguir enlaces simbólicos.
-chmod -h 444 "$email_token_key"
+for key_name in email_token_key email_unsubscribe_key; do
+  key_file="$secret_dir/$key_name"
+  if [ -L "$key_file" ]; then
+    echo "ERROR: $key_name debe ser un archivo local privado." >&2
+    exit 1
+  fi
+  if [ ! -e "$key_file" ]; then
+    (
+      tmp=$(mktemp "$secret_dir/.secret.XXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      openssl rand -hex 32 > "$tmp"
+      if (( EUID == 0 )); then chown 65532:65532 "$tmp"; fi
+      chmod 444 "$tmp"
+      mv -nT "$tmp" "$key_file"
+    )
+  fi
+  if [ ! -f "$key_file" ] || [ -L "$key_file" ]; then
+    echo "ERROR: $key_name debe ser un archivo local privado." >&2
+    exit 1
+  fi
+  # Corrige instalaciones antiguas con modo 0600 sin seguir enlaces simbólicos.
+  chmod -h 444 "$key_file"
+done
 
 resend_secret="$secret_dir/resend_api_key"
 if [ -L "$resend_secret" ]; then

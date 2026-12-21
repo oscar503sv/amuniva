@@ -42,7 +42,8 @@ http://:8080 {
 		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 
-	handle /api/* {
+	@backend path /api/* /email/unsubscribe
+	handle @backend {
 		reverse_proxy api-internal:8080 {
 			header_down -Server
 			header_down -Via

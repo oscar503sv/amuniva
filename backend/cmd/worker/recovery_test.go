@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email/resend"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
@@ -259,5 +260,37 @@ func TestAccountNotices(t *testing.T) {
 		if sender.keys[0] != event.EventID || sender.keys[1] != event.EventID || strings.Contains(sender.messages[0].HTML, "#token") || strings.Contains(sender.messages[0].Text, "/app") != (typ == "identity.welcome") {
 			t.Fatal("unsafe notice or unstable key")
 		}
+	}
+}
+
+func (s *tokenStoreFixture) HouseholdEmail(context.Context, pgtype.UUID, pgtype.UUID) (db.HouseholdEmail, error) {
+	return db.HouseholdEmail{RecipientID: pgtype.UUID{Valid: true, Bytes: [16]byte{1}}, Recipient: "member@example.test", Locale: "en", HouseholdName: "Casa", MemberName: "Alex", Action: "REMOVED", Enabled: s.sends}, nil
+}
+
+func TestMembershipNotice(t *testing.T) {
+	store, sender := &tokenStoreFixture{}, &tokenSenderFixture{}
+	cfg := workerConfig{webBaseURL: "https://example.test", unsubscribeKey: [32]byte{1}}
+	event := tokenEmailEvent("household.membership.notice")
+	event.AggregateType = "household"
+	handler := buildRegistry(store, sender, cfg, slog.Default())[event.Type]
+	if handler.Handle(t.Context(), event) != nil || len(sender.keys) > 0 {
+		t.Fatal("sent after opt-out")
+	}
+	store.sends = true
+	for range 2 {
+		if err := handler.Handle(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sender.keys) != 2 || sender.keys[0] != event.EventID || sender.keys[1] != event.EventID || !strings.Contains(sender.messages[0].Text, "Alex left") || strings.Contains(sender.messages[0].Text, "removed") {
+		t.Fatal("unexpected peer notice")
+	}
+	headers, err := sender.messages[0].DeliveryHeaders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := strings.TrimSuffix(strings.TrimPrefix(headers["List-Unsubscribe"], "<https://example.test/email/unsubscribe?token="), ">")
+	if _, category, ok := email.VerifyUnsubscribe(cfg.unsubscribeKey, link); !ok || category != email.Notification {
+		t.Fatal("invalid unsubscribe link")
 	}
 }

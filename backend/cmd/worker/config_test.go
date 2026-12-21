@@ -22,7 +22,11 @@ func workerTestEnv(t *testing.T, values map[string]string) lookupEnv {
 		t.Fatal(err)
 	}
 	values["EMAIL_TOKEN_KEY_FILE"] = keyPath
+	values["EMAIL_UNSUBSCRIBE_KEY_FILE"] = unsubscribeTestKey(t)
 	values["WEB_BASE_URL"] = "http://localhost:5173"
+	if values["EMAIL_DRIVER"] == "resend" {
+		values["WEB_BASE_URL"] = "https://public.test"
+	}
 	return env(values)
 }
 
@@ -210,9 +214,27 @@ func TestTokenEmailConfig(t *testing.T) {
 		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := loadConfig(env(map[string]string{"EMAIL_TOKEN_KEY_FILE": path, "WEB_BASE_URL": "https://public.test", "DB_WORKER_URL": "postgres://app_worker@localhost/amuniva"}))
+		_, err := loadConfig(env(map[string]string{"EMAIL_TOKEN_KEY_FILE": path, "EMAIL_UNSUBSCRIBE_KEY_FILE": unsubscribeTestKey(t), "WEB_BASE_URL": "https://public.test", "DB_WORKER_URL": "postgres://app_worker@localhost/amuniva"}))
 		if (err == nil) != strings.HasPrefix(value, " ") || (err != nil && !strings.Contains(err.Error(), "EMAIL_TOKEN_KEY_FILE")) {
 			t.Fatal("unexpected email token key validation result")
 		}
+	}
+}
+
+func unsubscribeTestKey(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "unsubscribe-key")
+	if err := os.WriteFile(path, []byte(strings.Repeat("cd", 32)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestDistinctUnsubscribeKey(t *testing.T) {
+	values := map[string]string{"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva"}
+	lookup := workerTestEnv(t, values)
+	values["EMAIL_UNSUBSCRIBE_KEY_FILE"] = values["EMAIL_TOKEN_KEY_FILE"]
+	if _, err := loadConfig(lookup); err == nil || !strings.Contains(err.Error(), "EMAIL_UNSUBSCRIBE_KEY_FILE") {
+		t.Fatal("reused key accepted")
 	}
 }

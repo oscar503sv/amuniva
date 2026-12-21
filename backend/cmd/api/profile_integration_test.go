@@ -91,7 +91,7 @@ func TestProfileRoutes(t *testing.T) {
 		t.Helper()
 		var got identity.Profile
 		var fields map[string]json.RawMessage
-		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 10 || string(fields["emailVerified"]) != "false" ||
+		if json.Unmarshal(w.Body.Bytes(), &fields) != nil || len(fields) != 12 || string(fields["marketingEmails"]) != "false" || string(fields["householdEmails"]) != "true" || string(fields["emailVerified"]) != "false" ||
 			string(fields["avatarIcon"]) != "null" || string(fields["avatarColor"]) != "null" ||
 			string(fields["weekStart"]) != `"MONDAY"` || string(fields["hideAmountsByDefault"]) != "false" ||
 			fields["displayName"] == nil || fields["remindersEnabled"] == nil ||
@@ -182,6 +182,22 @@ func TestProfileRoutes(t *testing.T) {
 		}
 	}
 	checkProfile(request("GET", tokenA, "", "", 200, ""), emailA, "en", "Europe/Madrid", nil)
+	request("PATCH", tokenA, origin, fmt.Sprintf(`{"userId":%q,"marketingEmails":true}`, b), 400, "VALIDATION_FAILED")
+	for _, bad := range []string{`{"householdEmails":null}`, `{"marketingEmails":1}`, `{"marketingEmails":true,"marketingEmails":false}`, `{"securityEmails":false}`} {
+		request("PATCH", tokenA, origin, bad, 400, "VALIDATION_FAILED")
+	}
+	for range 2 {
+		request("PATCH", tokenA, origin, `{"householdEmails":false,"marketingEmails":true}`, 200, "")
+	}
+	var updated identity.Profile
+	if json.Unmarshal(request("GET", tokenA, "", "", 200, "").Body.Bytes(), &updated) != nil || !updated.MarketingEmails || updated.HouseholdEmails {
+		t.Fatal("preferences not saved")
+	}
+	checkProfile(request("GET", tokenB, "", "", 200, ""), emailB, "es", defaultZone, nil)
+	var records int
+	if err := migrator.QueryRow(t.Context(), `SELECT count(*) FROM amuniva.marketing_consent_events WHERE user_id=$1 AND granted AND source='profile' AND text_version='profile-v1' AND recorded_at IS NOT NULL`, a).Scan(&records); err != nil || records != 1 {
+		t.Fatal("missing or duplicate consent evidence")
+	}
 	if snapshot() != before {
 		t.Fatal("profile update changed spaces or memberships")
 	}
