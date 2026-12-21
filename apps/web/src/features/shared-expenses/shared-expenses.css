@@ -326,7 +326,7 @@
   .shared-list > li,
   .shared-parts > li,
   .shared-contributions > li {
-    animation: ui-enter var(--motion-normal) var(--motion-enter) backwards;
+    animation: shared-enter var(--motion-normal) var(--motion-enter) backwards;
   }
 
   .shared-card {
@@ -514,4 +514,39 @@
   .shared-participant__input {
     max-inline-size: 12rem;
   }
+}
+
+/* Keep the foreground opaque throughout entry and exit, including dialog
+   animations whose end event returns focus to the opener. */
+@keyframes shared-enter {
+  from {
+    transform: translateY(var(--motion-distance));
+  }
+}
+.ui-dialog[open]:has(.shared-form) {
+  opacity: 1 !important;
+}
+.shared-edit-note,
+.shared-comparison > div {
+  padding: var(--space-md);
+  color: var(--color-ink);
+  background: var(--color-peach);
+  border-radius: var(--radius-control);
+}
+.shared-comparison {
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  margin: 0;
+}
+.shared-comparison > div:first-child {
+  background: var(--color-ivory);
+}
+.shared-comparison dt,
+.shared-comparison dd:last-child {
+  font-weight: 700;
+}
+.shared-comparison dd {
+  margin: var(--space-xs) 0 0;
+  font-variant-numeric: tabular-nums;
 }

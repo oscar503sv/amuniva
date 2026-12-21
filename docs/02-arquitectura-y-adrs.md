@@ -402,6 +402,8 @@ La solicitud revierte el asiento del pagador, si existe, con el mecanismo audita
 
 EP-09 bloquea la anulación cuando existe una aplicación vigente de reembolso. La comprobación y el registro de pagos se serializan bajo el bloqueo del hogar. Para un gasto con un pago confirmado se conserva la liquidación original y se registra un ajuste vinculado. Cada titular contabiliza su diferencia según la enmienda de ajustes de este ADR.
 
+ADR-065 concreta la edición atómica con reaceptación y los bloqueos posteriores a EP-09.
+
 FIN-016 debe comprobar la anulación sin liquidación, la reversión coordinada de partes aceptadas y la conservación del original. EP-09 debe cubrir bloqueo tras liquidación parcial y total, carrera liquidación contra anulación, ajuste aceptado por todos, rechazo y reintento, y conservación de los asientos y del historial de pagos originales.
 
 ## ADR-049 — Registro compartido y aceptación individual (EP-08)
@@ -788,3 +790,36 @@ La versión protege la edición del plan. Los pagos, anulaciones y cambios de me
 El bloqueo del hogar puede producir contención con EP-08. El tamaño del detalle crece con los pagos del mes. Conviene medir ese coste antes de separar o paginar la clasificación. Los nombres repetidos o ausentes pueden ser ambiguos. La agrupación de antiguos integrantes evita identificarlos directamente en el desglose, pero los hechos ya compartidos pueden permitir inferencias.
 
 La migración amplía el catálogo de auditoría bajo un límite de espera de bloqueo de cinco segundos. Aplicar con goose antes de desplegar. El Down se limita a desarrollo y CI vacíos y falla atómicamente si hay presupuestos, categorías o historial del hogar. En un despliegue, volver al código anterior conservando el esquema y corregir con una migración hacia delante. Si hace falta recuperar datos, restaurar un respaldo verificado en una instancia aislada.
+
+## ADR-065 — Edición de un gasto compartido con reaceptación (AMUNI-156)
+
+**Estado** Propuesto el 2026-12-21. Extiende ADR-017 y ADR-049.
+
+### Autorización y estados
+
+La edición conserva el pagador y genera un nuevo UUIDv7. El actor indica descripción, fecha, importe y reparto completo entre integrantes activos. Solo el pagador aporta cuenta o tarjeta activa propia y su categoría personal de gasto si consume una parte positiva. El formulario recupera la financiación en una lectura de su espacio personal que exige también pertenencia activa al hogar. Ambos identificadores quedan fuera de las respuestas del hogar.
+
+| Situación | Acción y efecto en el mismo commit |
+|---|---|
+| Original en `PENDING_PAYER` | El registrador puede editar y dejar otro `PENDING_PAYER`. Si edita el pagador, financia el reemplazo y queda `CONFIRMED`. El anterior pasa a `VOIDED` sin asientos. |
+| Original en `CONFIRMED` o `DISPUTED` | Solo edita el pagador. Se revierte su asiento, se cierran las partes pendientes, rechazadas o sin cargo y cada aceptación positiva pasa a `VOID_PENDING`. El original queda `VOIDING` mientras haya confirmaciones, después `VOIDED`. Se contabiliza el reemplazo `CONFIRMED` con respuestas nuevas. |
+| Nueva parte positiva pendiente | `ACCEPT_EDIT` sobre el reemplazo revierte la parte anterior pendiente del actor y contabiliza la nueva como `ACCEPTED` con su categoría activa. Si falla cualquier paso, conserva ambas situaciones anteriores. |
+| Rechazo de la nueva parte | `REJECT_EDIT` confirma la reversión anterior, deja la parte nueva `REJECTED` sin asiento y el reemplazo `DISPUTED`. La última confirmación cierra el original incluso al rechazar. |
+| Participante nuevo o sin aceptación anterior | Responde al reemplazo sin contraasiento. Si salió del reparto o su nueva parte es cero, solo confirma la reversión que le quede. |
+| Salida del hogar | Se revoca el acceso, también al replay. La parte nueva queda bloqueada mientras dure la baja. ADR-056 permite al administrador cerrar la anulación bloqueada. La tarea personal sigue disponible tras la salida y solo su titular puede revertir. Si vuelve con ambas decisiones pendientes, puede resolverlas juntas. |
+
+Se rechazan estados terminales, gastos en anulación, ajustes y gastos con perdones de ADR-055. Toda aplicación vigente de EP-09, aun pendiente o disputada, impide editar. Tras un pago confirmado se usa el ajuste vinculado. Una cancelación libera la reserva. Un reemplazo admite otra edición únicamente cuando ha terminado la anulación anterior, incluidas las reversiones administrativas pendientes.
+
+La bandeja unifica las dos decisiones en «Gasto editado» y compara fecha, descripción, total y parte propia. Mientras se pueda responder, el servidor rechaza los comandos ordinarios que separarían las decisiones. Si el reemplazo se disputa, se anula o se perdona la nueva parte, vuelve a quedar disponible la confirmación pendiente del original. El historial compartido conserva ambas filas. La actividad personal conserva originales y contraasientos con sus fechas y enlaza a la cadena solo para integrantes activos. Cada detalle permite recorrer un paso en cada sentido con `replaces` y `replacedBy`.
+
+### Transacción e integridad
+
+Se comprueba el permiso sobre el recurso y se bloquea el hogar antes de revalidar la membresía y reservar la clave del actor y operación. La huella incluye hogar, actor, acción, UUID del recurso y entrada canónica con descripción recortada, importes enteros y participantes ordenados por UUID. La misma solicitud devuelve el identificador guardado. Un cambio de entrada con la misma clave de operación devuelve 409. La excepción del registrador se revalida bajo bloqueo para una reserva nueva. La transacción guarda la referencia de idempotencia, ambos eventos de negocio, auditoría y outbox por cada cambio efectivo. No se guardan valores privados en los eventos.
+
+El orden es hogar, gastos por ID, asignaciones y cuentas del titular. Se bloquea el conjunto de cuentas de financiación de ambos asientos en orden de ID y sus saldos por cuenta contable antes de revertir. Las nuevas filas del reemplazo son privadas de la transacción. El bloqueo inicial es común con EP-08, EP-09, bajas y clasificación de ADR-064. La fachada delega en los comandos existentes y conserva las comprobaciones del libro. El enlace inmutable exige dos FK del mismo hogar, unicidad en ambos extremos e ID interno estrictamente creciente. Así se evitan bifurcaciones y ciclos.
+
+### Presupuestos, riesgos y reversión
+
+ADR-064 excluye el pago anterior desde `VOIDING` y cuenta el nuevo al financiarse en el mes de su fecha. Se copia la clasificación del hogar si existía, incluso al cambiar de mes. La edición no modifica el plan ni su versión. En ADR-050 cada titular conserva el consumo original hasta su propio contraasiento. La respuesta sustituye o retira ese consumo en un solo commit. Un cambio de fecha retira el gasto del mes anterior y lo atribuye al nuevo. Ningún lector de un mismo snapshot suma ambos cargos.
+
+Puede haber contención por hogar, una cuenta archivada puede impedir revertir y una salida puede demorar indefinidamente una reversión personal. Se conserva el consentimiento del titular y la conciliación de ADR-053. Desplegar 00068 con goose antes de la API y actualizar la web coordinadamente, pues un cliente anterior desconoce las nuevas acciones. El Down bloquea la tabla de enlaces, aborta con historial y restaura la fachada anterior solo en desarrollo vacío. Con datos se corrige hacia delante.

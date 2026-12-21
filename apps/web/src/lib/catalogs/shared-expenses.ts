@@ -23,6 +23,29 @@ export const sharedExpenseMessages = {
     sharedExpensesIntro:
       "Lo que se paga entre todos, con la parte de cada integrante a la vista.",
     sharedExpenseNew: "Registrar gasto",
+    sharedEdit: "Editar",
+    sharedEditTitle: "Editar gasto",
+    sharedEditSave: "Guardar cambios",
+    sharedEdited: "Gasto editado",
+    sharedEditHint:
+      "Se anulará el gasto anterior y cada participante deberá responder de nuevo.",
+    sharedEditPrivate: "Muestra los importes para editar este gasto.",
+    sharedEditRemoved:
+      "El nuevo reparto solo incluye integrantes activos. Revisa las partes antes de guardar.",
+    sharedPrevious: "Ver gasto anterior",
+    sharedReplacement: "Ver gasto de reemplazo",
+    sharedBefore: "Antes",
+    sharedAfter: "Ahora",
+    sharedEditAccept: "Aceptar nueva parte",
+    sharedEditReject: "Rechazar nueva parte",
+    sharedEditRespond:
+      "Tu respuesta también anula tu parte anterior si sigue pendiente de anulación.",
+    sharedEditRejectHint:
+      "Se anulará tu parte anterior si sigue pendiente. La nueva quedará en disputa y no se cargará a tu presupuesto.",
+    sharedEditPaid:
+      "Hay un reembolso aplicado. Cuando esté confirmado, registra un ajuste vinculado.",
+    sharedEditPending:
+      "Hay una anulación pendiente. Revisa el gasto de reemplazo antes de continuar.",
     sharedExpenseEmpty: "Aún no hay gastos compartidos.",
     sharedExpenseEmptyHint:
       "Registra el primero y cada integrante responderá por su parte.",
@@ -188,6 +211,29 @@ export const sharedExpenseMessages = {
     sharedExpensesIntro:
       "What the household pays together, with each member’s share in view.",
     sharedExpenseNew: "Add expense",
+    sharedEdit: "Edit",
+    sharedEditTitle: "Edit expense",
+    sharedEditSave: "Save changes",
+    sharedEdited: "Edited expense",
+    sharedEditHint:
+      "The previous expense will be voided and each participant will need to respond again.",
+    sharedEditPrivate: "Show amounts to edit this expense.",
+    sharedEditRemoved:
+      "Only active members are included. Check the shares before saving.",
+    sharedPrevious: "View previous expense",
+    sharedReplacement: "View replacement expense",
+    sharedBefore: "Before",
+    sharedAfter: "Now",
+    sharedEditAccept: "Accept new share",
+    sharedEditReject: "Reject new share",
+    sharedEditRespond:
+      "Your response also voids your previous share if its reversal is still pending.",
+    sharedEditRejectHint:
+      "Any pending reversal of your previous share will be completed. Your new share will be disputed and won’t count toward your budget.",
+    sharedEditPaid:
+      "A reimbursement has been applied. Once confirmed, record a linked adjustment.",
+    sharedEditPending:
+      "A reversal is pending. Review the replacement expense before continuing.",
     sharedExpenseEmpty: "There are no shared expenses yet.",
     sharedExpenseEmptyHint:
       "Add the first one and each member will answer for their share.",

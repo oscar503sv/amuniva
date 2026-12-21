@@ -1,3 +1,5 @@
+import { ExpenseLinks } from "../shared-expenses";
+import { useSharedExpense } from "../../lib/queries/shared-expenses";
 import { reverseMovement } from "../../lib/commands/movements";
 import { useMovementDetail } from "../../lib/queries/transactions";
 import {
@@ -100,6 +102,12 @@ export default function MovementDetail({
   const sharedMember = useIsHouseholdMember(
     movement?.sharedExpense?.householdId,
   );
+  const shared = useSharedExpense(
+    sharedMember.isSuccess && sharedMember.data
+      ? movement?.sharedExpense?.householdId
+      : undefined,
+    movement?.sharedExpense?.expenseId ?? "",
+  );
   const editable =
     movement &&
     !movement.reversedBy &&
@@ -187,6 +195,7 @@ export default function MovementDetail({
                 >
                   <Icon name="link" /> {t.sharedExpenseFromMovement}
                 </Link>
+                {shared.data && <ExpenseLinks expense={shared.data} />}
               </p>
             )}
           {!hidden && movement.description && <p>{movement.description}</p>}

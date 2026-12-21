@@ -187,7 +187,31 @@ export function useSharedExpenseInboxCount(enabled: boolean) {
 export type ExpenseAction =
   | "CONFIRM_PAYER"
   | "REJECT_PAYER"
+  | "ACCEPT_EDIT"
+  | "REJECT_EDIT"
   | "ACCEPT"
   | "REJECT"
   | "VOID"
   | "CONFIRM_VOID";
+
+export function useExpenseFunding(
+  spaceId: string | undefined,
+  expenseId: string,
+) {
+  return useQuery({
+    queryKey: ["finance", spaceId, "expense-funding", expenseId] as const,
+    retry: false,
+    queryFn: spaceId
+      ? async ({ signal }) =>
+          unwrap(
+            await apiClient.GET(
+              "/api/v1/spaces/{spaceId}/shared-expense-activity/{expenseId}/funding",
+              {
+                params: { path: { spaceId, expenseId } },
+                signal,
+              },
+            ),
+          )
+      : skipToken,
+  });
+}

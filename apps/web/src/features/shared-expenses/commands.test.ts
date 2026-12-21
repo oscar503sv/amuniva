@@ -16,6 +16,8 @@ it.each([
   ["REJECT_PAYER", false, false],
   ["REJECT", true, false],
   ["ACCEPT", true, true],
+  ["ACCEPT_EDIT", true, true],
+  ["REJECT_EDIT", true, true],
   ["CONFIRM_PAYER", true, true],
   ["VOID", true, true],
   ["CONFIRM_VOID", true, true],

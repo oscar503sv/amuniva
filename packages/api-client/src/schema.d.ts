@@ -890,6 +890,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/shared-expense-activity/{expenseId}/funding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar la financiación propia para editar
+         * @description Solo para el pagador en su espacio personal y con membresía activa en el hogar.
+         */
+        get: operations["getSharedExpenseFunding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}": {
         parameters: {
             query?: never;
@@ -1053,6 +1078,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/replacements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Editar un gasto mediante anulación y reemplazo
+         * @description Conserva el pagador y exige un reparto completo sin perdones. Solo el pagador o el registrador en PENDING_PAYER. Un tercero o exintegrante recibe 404. Conflictos 409 SHARED_EXPENSE_REIMBURSEMENT_APPLIED, SHARED_EXPENSE_STATE_CONFLICT, SHARED_EXPENSE_REPLACEMENT_PENDING, FUNDING_ACCOUNT_ARCHIVED o IDEMPOTENCY_KEY_REUSED.
+         */
+        post: operations["replaceSharedExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/adjustments": {
         parameters: {
             query?: never;
@@ -1094,7 +1144,7 @@ export interface paths {
         put?: never;
         /**
          * Responder a un gasto compartido
-         * @description El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED. Solo el pagador puede confirmar o rechazar el pago. El registrador también puede anular en PENDING_PAYER. La falta de autorización para la acción devuelve 404 NOT_FOUND. Un estado incompatible para un actor autorizado devuelve 409 SHARED_EXPENSE_STATE_CONFLICT.
+         * @description ACCEPT_EDIT (con categoría personal activa) y REJECT_EDIT se dirigen al reemplazo y confirman en la misma transacción la anulación pendiente del actor, si la hay. Intentar separar la respuesta devuelve 409 SHARED_EXPENSE_REPLACEMENT_PENDING. El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED. Solo el pagador puede confirmar o rechazar el pago. El registrador también puede anular en PENDING_PAYER. La falta de autorización para la acción devuelve 404 NOT_FOUND. Un estado incompatible para un actor autorizado devuelve 409 SHARED_EXPENSE_STATE_CONFLICT.
          */
         post: operations["commandSharedExpense"];
         delete?: never;
@@ -3137,6 +3187,13 @@ export interface components {
                 description: string;
                 /** Format: date */
                 expenseDate: string;
+                replaces?: components["schemas"]["Uuid"];
+                replacedBy?: components["schemas"]["Uuid"];
+                previousDescription?: string;
+                /** Format: date */
+                previousDate?: string;
+                previousTotalMinor?: string;
+                previousAllocationMinor?: string;
                 /**
                  * Format: date
                  * @description Fecha del gasto en una confirmación de cierre administrativo.
@@ -3157,7 +3214,7 @@ export interface components {
                 /** @description Delta firmado de la parte del solicitante si la acción corresponde a un ajuste. */
                 allocationDeltaMinor?: string;
                 /** @enum {string} */
-                action: "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION" | "GIFT_CONFIRMATION" | "ADMIN_VOID_CONFIRMATION";
+                action: "EDIT_RESPONSE" | "PAYER_RESPONSE" | "ALLOCATION_RESPONSE" | "ALLOCATION_VOID_CONFIRMATION" | "GIFT_CONFIRMATION" | "ADMIN_VOID_CONFIRMATION";
                 /** @description Texto de la acción pendiente cuando corresponde. */
                 message?: string;
             }[];
@@ -3249,6 +3306,10 @@ export interface components {
             nextCursor: string | null;
         };
         HouseholdSharedExpense: {
+            canEdit?: boolean;
+            respondOnReplacement?: boolean;
+            replaces?: components["schemas"]["Uuid"];
+            replacedBy?: components["schemas"]["Uuid"];
             /** @description Acciones de liquidación disponibles para el solicitante en el estado actual. */
             allowedSettlementActions: ("VOID" | "ADJUST")[];
             adjustmentOf?: components["schemas"]["Uuid"];
@@ -3270,6 +3331,7 @@ export interface components {
             allocations: {
                 userId: components["schemas"]["Uuid"];
                 displayName: string | null;
+                basisPoints?: number;
                 amountMinor: string;
                 /** @description Delta firmado de la parte si el gasto es un ajuste. amountMinor conserva la magnitud absoluta. */
                 allocationDeltaMinor?: string;
@@ -3332,7 +3394,7 @@ export interface components {
         };
         SharedExpenseCommand: {
             /** @enum {string} */
-            action: "CONFIRM_PAYER" | "REJECT_PAYER" | "ACCEPT" | "REJECT" | "VOID" | "CONFIRM_VOID" | "ADMIN_CLOSE" | "CONFIRM_ADMIN_VOID";
+            action: "CONFIRM_PAYER" | "REJECT_PAYER" | "ACCEPT_EDIT" | "REJECT_EDIT" | "ACCEPT" | "REJECT" | "VOID" | "CONFIRM_VOID" | "ADMIN_CLOSE" | "CONFIRM_ADMIN_VOID";
             accountId?: components["schemas"]["Uuid"];
             categoryId?: components["schemas"]["Uuid"];
         };
@@ -3918,12 +3980,12 @@ export interface components {
          *     `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
          *     `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
          *     `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
          *     `OBLIGATION_PAYMENT_TYPE_MISMATCH`, `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_REIMBURSEMENT_APPLIED" | "SHARED_EXPENSE_REPLACEMENT_PENDING" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -4003,7 +4065,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación. */
+        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación. */
         Conflict: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
@@ -6169,6 +6231,51 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    getSharedExpenseFunding: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cuenta y categoría personales del pagador, nulas si no se contabilizaron. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        accountId: string | null;
+                        /** Format: uuid */
+                        categoryId: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     getSharedExpense: {
         parameters: {
             query?: never;
@@ -6558,6 +6665,72 @@ export interface operations {
         responses: {
             /** @description Identificador del reembolso. */
             200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: components["schemas"]["Uuid"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    replaceSharedExpense: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                /** @description Identificador público del gasto compartido. */
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedExpenseRegistration"];
+            };
+        };
+        responses: {
+            /** @description Identificador del reemplazo. */
+            201: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
                     "X-Request-ID": components["headers"]["XRequestID"];

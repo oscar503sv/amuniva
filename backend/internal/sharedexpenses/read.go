@@ -14,6 +14,10 @@ import (
 const expensePageSize = 50
 
 type Expense struct {
+	CanEdit                  bool     `json:"canEdit"`
+	RespondOnReplacement     bool     `json:"respondOnReplacement,omitempty"`
+	Replaces                 *string  `json:"replaces,omitempty"`
+	ReplacedBy               *string  `json:"replacedBy,omitempty"`
 	AllowedSettlementActions []string `json:"allowedSettlementActions"`
 	AdjustmentOf             *string  `json:"adjustmentOf,omitempty"`
 	DeltaMinor               *string  `json:"deltaMinor,omitempty"`
@@ -33,6 +37,7 @@ type Expense struct {
 }
 
 type Allocation struct {
+	BasisPoints              *int64   `json:"basisPoints,omitempty"`
 	AllocationDeltaMinor     *string  `json:"allocationDeltaMinor,omitempty"`
 	AllowedSettlementActions []string `json:"allowedSettlementActions"`
 	SettlementPolicy         string   `json:"settlementPolicy"`
@@ -93,4 +98,29 @@ func (s *Service) readExpenses(ctx context.Context, scope spaces.AuthorizedSpace
 		return nil, err
 	}
 	return items, nil
+}
+
+type Funding struct {
+	AccountID  *string `json:"accountId"`
+	CategoryID *string `json:"categoryId"`
+}
+
+func (s *Service) Funding(ctx context.Context, scope spaces.AuthorizedSpace, expense pgtype.UUID) (Funding, error) {
+	if !scope.IsPersonalOwner() || !expense.Valid {
+		return Funding{}, ErrUnavailable
+	}
+	raw, err := repository.New(s.db).ReadSharedExpenseFunding(ctx, repository.ReadSharedExpenseFundingParams{
+		SpaceID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: expense,
+	})
+	if err != nil {
+		return Funding{}, mapDatabaseError(err)
+	}
+	if len(raw) == 0 {
+		return Funding{}, ErrUnavailable
+	}
+	var funding Funding
+	if err := json.Unmarshal(raw, &funding); err != nil {
+		return Funding{}, err
+	}
+	return funding, nil
 }

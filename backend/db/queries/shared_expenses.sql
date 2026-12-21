@@ -34,6 +34,21 @@ SELECT amuniva.put_household_split_rule(
 SELECT coalesce((
     SELECT jsonb_agg(jsonb_build_object(
         'id', expense.public_id,
+        'replaces', prior.public_id,
+        'replacedBy', successor.public_id,
+        'respondOnReplacement', coalesce(successor.status = 'CONFIRMED' AND EXISTS (
+            SELECT 1 FROM amuniva.shared_expense_allocations a WHERE a.expense_id = successor.id
+                AND a.user_id = actor.user_id AND a.status = 'PENDING'
+                AND NOT EXISTS (SELECT 1 FROM amuniva.shared_expense_gifts g
+                    WHERE g.expense_id = a.expense_id AND g.participant_id = a.user_id)
+        ), false),
+        'canEdit', adjustment.expense_id IS NULL AND prior.status IS DISTINCT FROM 'VOIDING'
+            AND NOT EXISTS (SELECT 1 FROM amuniva.shared_expense_admin_reversals ar
+                WHERE ar.expense_id = prior.id AND ar.confirmed_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM amuniva.shared_expense_gifts g WHERE g.expense_id = expense.id)
+            AND EXISTS (SELECT 1 FROM amuniva.space_memberships m WHERE m.space_id = expense.space_id
+                AND m.user_id = expense.payer_user_id AND m.status = 'ACTIVE')
+            AND 'VOID' = ANY(expense.actions),
         'description', expense.description,
         'expenseDate', to_char(expense.expense_date, 'YYYY-MM-DD'),
         'totalMinor', expense.total_minor::text,
@@ -46,12 +61,13 @@ SELECT coalesce((
         'registeredByName', registrar.display_name,
         'splitMethod', expense.split_method,
         'status', expense.status,
-        'allowedSettlementActions', amuniva.read_shared_expense_settlement_actions(actor.space_id, actor.user_id, expense.public_id),
+        'allowedSettlementActions', expense.actions,
         'allocations', (
             SELECT jsonb_agg(jsonb_build_object(
                 'userId', allocation.user_id,
                 'displayName', member.display_name,
                 'amountMinor', allocation.amount_minor::text,
+                'basisPoints', CASE WHEN expense.split_method = 'PERCENT' THEN allocation.split_parameter END,
                 'allocationDeltaMinor', CASE WHEN adjustment.expense_id IS NOT NULL
                     THEN (CASE WHEN adjustment.negative THEN -allocation.amount_minor ELSE allocation.amount_minor END)::text END,
                 'allowedSettlementActions', CASE WHEN sqlc.narg(expense_id)::uuid IS NOT NULL
@@ -69,7 +85,8 @@ SELECT coalesce((
         )
     ) ORDER BY expense.expense_date DESC, expense.id DESC)
     FROM (
-        SELECT e.* FROM amuniva.shared_expenses AS e
+        SELECT e.*, amuniva.read_shared_expense_settlement_actions(actor.space_id, actor.user_id, e.public_id) AS actions
+        FROM amuniva.shared_expenses AS e
         WHERE e.space_id = actor.space_id
           AND (sqlc.narg(expense_id)::uuid IS NULL OR e.public_id = sqlc.narg(expense_id)::uuid)
           AND (sqlc.narg(before_id)::uuid IS NULL OR (e.expense_date, e.id) < (
@@ -80,6 +97,10 @@ SELECT coalesce((
         ORDER BY e.expense_date DESC, e.id DESC
         LIMIT 51
     ) AS expense
+    LEFT JOIN amuniva.shared_expense_replacements incoming ON incoming.replacement_id = expense.id
+    LEFT JOIN amuniva.shared_expenses prior ON prior.id = incoming.original_id
+    LEFT JOIN amuniva.shared_expense_replacements outgoing ON outgoing.original_id = expense.id
+    LEFT JOIN amuniva.shared_expenses successor ON successor.id = outgoing.replacement_id
     LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = expense.id
     LEFT JOIN amuniva.shared_expenses AS original ON original.id = adjustment.original_id
     JOIN amuniva.users AS payer ON payer.id = expense.payer_user_id
@@ -129,6 +150,14 @@ FROM actor;
 WITH membership AS (
     SELECT space_id FROM amuniva.space_memberships
     WHERE user_id = sqlc.arg(actor_id)::uuid AND space_kind = 'HOUSEHOLD' AND status = 'ACTIVE'
+), responses AS (
+    SELECT r.original_id, r.replacement_id
+    FROM membership m
+    JOIN amuniva.shared_expense_allocations a ON a.space_id = m.space_id AND a.user_id = sqlc.arg(actor_id)::uuid
+    JOIN amuniva.shared_expenses e ON e.id = a.expense_id AND e.status = 'CONFIRMED'
+    JOIN amuniva.shared_expense_replacements r ON r.replacement_id = e.id
+    WHERE a.status = 'PENDING' AND NOT EXISTS (SELECT 1 FROM amuniva.shared_expense_gifts g
+        WHERE g.expense_id = a.expense_id AND g.participant_id = a.user_id)
 ), tasks AS (
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor, 'PAYER_RESPONSE' AS action
@@ -139,11 +168,13 @@ WITH membership AS (
     UNION ALL
     SELECT e.id, e.public_id, e.space_id, e.description, e.expense_date, e.total_minor, e.payer_user_id,
            a.amount_minor AS allocation_minor,
-           CASE a.status WHEN 'PENDING' THEN 'ALLOCATION_RESPONSE' ELSE 'ALLOCATION_VOID_CONFIRMATION' END AS action
+           CASE WHEN EXISTS (SELECT 1 FROM responses WHERE replacement_id = e.id) THEN 'EDIT_RESPONSE'
+                WHEN a.status = 'PENDING' THEN 'ALLOCATION_RESPONSE' ELSE 'ALLOCATION_VOID_CONFIRMATION' END AS action
     FROM amuniva.shared_expense_allocations AS a
     JOIN membership ON membership.space_id = a.space_id
     JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
     WHERE a.user_id = sqlc.arg(actor_id)::uuid AND a.status IN ('PENDING', 'VOID_PENDING')
+      AND NOT EXISTS (SELECT 1 FROM responses WHERE original_id = e.id)
       AND ((a.status = 'PENDING' AND e.status = 'CONFIRMED') OR (a.status = 'VOID_PENDING' AND e.status = 'VOIDING'))
       AND NOT EXISTS (
           SELECT 1 FROM amuniva.shared_expense_gifts AS gift
@@ -164,7 +195,8 @@ WITH membership AS (
     JOIN amuniva.shared_expense_allocations AS a
         ON a.expense_id = pending_reversal.expense_id AND a.user_id = pending_reversal.participant_id
     JOIN amuniva.shared_expenses AS e ON e.id = a.expense_id
-    WHERE pending_reversal.participant_id = sqlc.arg(actor_id)::uuid AND pending_reversal.confirmed_at IS NULL
+    WHERE NOT EXISTS (SELECT 1 FROM responses WHERE original_id = e.id)
+      AND pending_reversal.participant_id = sqlc.arg(actor_id)::uuid AND pending_reversal.confirmed_at IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM amuniva.shared_expense_gifts AS gift
           WHERE gift.expense_id = a.expense_id AND gift.participant_id = a.user_id
@@ -179,6 +211,12 @@ WITH membership AS (
 )
 SELECT coalesce(jsonb_agg(jsonb_build_object(
     'expenseId', pending.public_id,
+    'replaces', prior.public_id,
+    'replacedBy', successor.public_id,
+    'previousDescription', prior.description,
+    'previousDate', to_char(prior.expense_date, 'YYYY-MM-DD'),
+    'previousTotalMinor', prior.total_minor::text,
+    'previousAllocationMinor', previous.amount_minor::text,
     'householdId', pending.space_id,
     'description', pending.description,
     'expenseDate', to_char(pending.expense_date, 'YYYY-MM-DD'),
@@ -201,6 +239,12 @@ SELECT coalesce(jsonb_agg(jsonb_build_object(
     'action', pending.action
 ) ORDER BY pending.expense_date DESC, pending.public_id DESC), '[]'::jsonb)::jsonb AS items
 FROM pending
+LEFT JOIN amuniva.shared_expense_replacements outgoing ON outgoing.original_id = pending.id
+    AND pending.action = 'ALLOCATION_VOID_CONFIRMATION'
+LEFT JOIN amuniva.shared_expenses successor ON successor.id = outgoing.replacement_id
+LEFT JOIN responses ON responses.replacement_id = pending.id AND pending.action = 'EDIT_RESPONSE'
+LEFT JOIN amuniva.shared_expenses prior ON prior.id = responses.original_id
+LEFT JOIN amuniva.shared_expense_allocations previous ON previous.expense_id = prior.id AND previous.user_id = sqlc.arg(actor_id)::uuid
 LEFT JOIN amuniva.shared_expense_adjustments AS adjustment ON adjustment.expense_id = pending.id
 LEFT JOIN amuniva.shared_expenses AS original ON original.id = adjustment.original_id
 LEFT JOIN amuniva.shared_expenses AS snapshot ON snapshot.id = adjustment.expense_id
@@ -327,3 +371,17 @@ SELECT amuniva.has_household_reimbursement_role(
 SELECT amuniva.has_household_reimbursement_relationship(
     sqlc.arg(household_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(counterparty_id)::uuid
 )::boolean;
+
+-- name: ReadSharedExpenseFunding :one
+SELECT amuniva.read_shared_expense_funding(sqlc.arg(space_id)::uuid, sqlc.arg(actor_id)::uuid, sqlc.arg(expense_id)::uuid)::jsonb;
+
+-- name: PendingEditReversal :one
+SELECT prior.public_id FROM amuniva.shared_expenses e
+JOIN amuniva.shared_expense_replacements r ON r.replacement_id = e.id
+JOIN amuniva.shared_expenses prior ON prior.id = r.original_id
+JOIN amuniva.shared_expense_allocations a ON a.expense_id = prior.id AND a.user_id = sqlc.arg(actor_id)::uuid
+WHERE e.space_id = sqlc.arg(household_id)::uuid AND e.public_id = sqlc.arg(expense_id)::uuid
+  AND (a.status = 'VOID_PENDING' OR EXISTS (
+      SELECT 1 FROM amuniva.shared_expense_admin_reversals ar
+      WHERE ar.expense_id = prior.id AND ar.participant_id = a.user_id AND ar.confirmed_at IS NULL
+  ));

@@ -116,3 +116,36 @@ func TestSharedExpenseSnapshots(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedExpenseReplacementConstraints(t *testing.T) {
+	owner := connect(t, "DB_TEST_MIGRATE_URL")
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	q := dbgen.New(owner)
+	snapshots := func(count int) []int64 {
+		user := createTestUser(t, q).ID
+		home := createTestHousehold(t, owner, user)
+		addTestMembership(t, q, home, user, "HOUSEHOLD", "ADMIN")
+		var ids []int64
+		for range count {
+			ids = append(ids, scalar[int64](t, owner, `
+   WITH created AS (
+     INSERT INTO amuniva.shared_expenses (space_id, registered_by_user_id,payer_user_id,description,expense_date,total_minor,split_method)
+     VALUES ($1,$2,$2,'Compra',CURRENT_DATE,100,'EQUAL') RETURNING id
+   )
+   INSERT INTO amuniva.shared_expense_allocations (expense_id,space_id,user_id,member_order,split_parameter,amount_minor)
+   SELECT id,$1,$2,1,0,100 FROM created RETURNING expense_id`, home, user))
+		}
+		return ids
+	}
+	ids, foreign := snapshots(3), snapshots(1)
+	const link = `INSERT INTO amuniva.shared_expense_replacements(original_id,replacement_id,space_id)
+ SELECT id,$2,space_id FROM amuniva.shared_expenses WHERE id=$1`
+	requireSQLState(t, runtime, link, "42501", ids[0], ids[1])
+	requireSQLState(t, owner, link, "23514", ids[0], ids[0])
+	requireSQLState(t, owner, link, "23514", ids[2], ids[0])
+	requireSQLState(t, owner, link, fkViolation, ids[0], foreign[0])
+	requireSQLState(t, owner, link, "", ids[0], ids[2])
+	requireSQLState(t, owner, link, "23505", ids[0], ids[1])
+	requireSQLState(t, owner, link, "23505", ids[1], ids[2])
+	requireSQLState(t, owner, `DELETE FROM amuniva.shared_expense_replacements WHERE original_id=$1`, "AM002", ids[0])
+}

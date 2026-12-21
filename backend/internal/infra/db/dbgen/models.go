@@ -593,6 +593,12 @@ type AmunivaSharedExpenseReimbursementClaim struct {
 	Settleable    bool
 }
 
+type AmunivaSharedExpenseReplacement struct {
+	OriginalID    int64
+	ReplacementID int64
+	SpaceID       pgtype.UUID
+}
+
 type AmunivaSpace struct {
 	ID                  pgtype.UUID
 	Kind                string

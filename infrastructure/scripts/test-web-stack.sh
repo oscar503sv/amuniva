@@ -7,6 +7,9 @@ unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE
 export COMPOSE_PROJECT_NAME="amuniva-lote7-$(openssl rand -hex 6)"
 export API_ALLOWED_ORIGIN=http://localhost:18502 PROXY_HOST_PORT=18502 API_HOST_PORT=18503
 export PG_HOST_PORT=18500 PG_TEST_HOST_PORT=18501 MAILPIT_UI_HOST_PORT=18504
+export APP_ENV=development EMAIL_DRIVER=smtp SMTP_ADDR=mailpit:1025
+export EMAIL_FROM="Amuniva <no-reply@example.test>" EMAIL_SUPPORT=help@example.test
+export WEB_BASE_URL="$API_ALLOWED_ORIGIN" AMUNIVA_E2E_MAILPIT="http://127.0.0.1:$MAILPIT_UI_HOST_PORT"
 export AMUNIVA_NETWORK_SUBNET=172.31.204.0/24 AMUNIVA_NETWORK_IP_RANGE=172.31.204.32/27
 export PROXY_API_SUBNET=172.31.205.0/24 PROXY_INTERNAL_IP=172.31.204.10
 export API_TRUSTED_PROXY_CIDRS=172.31.204.10/32
@@ -27,7 +30,7 @@ openssl req -new -newkey rsa:2048 -nodes -x509 -days 1 -subj /CN=collector.inval
   -addext 'subjectAltName=DNS:collector.invalid' \
   -keyout "$snapshot/collector-cert/key.pem" -out "$snapshot/collector-cert/cert.pem" 2>/dev/null
 compose --profile '*' config --quiet
-compose build api migrate proxy
+compose build api migrate proxy worker
 for port in 0 65536; do
   if compose run --rm --no-deps -e "SENTRY_DSN=https://public@collector.invalid:$port/42" \
       proxy validate --config /etc/caddy/Caddyfile --adapter caddyfile >"$snapshot/rejected.log" 2>&1; then
@@ -37,7 +40,7 @@ for port in 0 65536; do
   grep -q 'Invalid public monitoring configuration' "$snapshot/rejected.log"
 done
 compose run --rm migrate
-compose up -d --wait --wait-timeout 90 proxy
+compose --profile dev up -d --wait --wait-timeout 90 proxy worker mailpit
 pnpm test:e2e --output="$snapshot/test-results"
 
 # Reach the disposable HTTPS collector through the real proxy, without mocks.

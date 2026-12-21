@@ -21,6 +21,7 @@ import { FinanceDialogActions, FinanceDialog } from "../finance";
 import { todayInTimeZone } from "../../lib/effective-date";
 import {
   invalidateSharedExpenses,
+  replaceSharedExpense,
   registerSharedExpense,
   registerTarget,
   serverFieldErrors,
@@ -43,6 +44,7 @@ export function RegisterExpenseDialog({
   personalSpaceId,
   members,
   rule,
+  edit,
   timeZone,
   onClose,
   onRegistered,
@@ -50,6 +52,7 @@ export function RegisterExpenseDialog({
   spaceId: string;
   personalSpaceId: string;
   members: readonly HouseholdMember[];
+  edit?: { id: string; initial: FormState; removed: boolean };
   rule: DefaultSplitRule | undefined;
   timeZone: string;
   onClose: () => void;
@@ -65,8 +68,8 @@ export function RegisterExpenseDialog({
   const self = members.find(({ isSelf }) => isSelf);
   const selfId = self?.id ?? "";
   const submitExpenseWrite = useIdempotentExpenseWrite(selfId, spaceId);
-  const [state, setState] = useState<FormState>(() =>
-    initialFormState({ rule, members, selfId, today }),
+  const [state, setState] = useState<FormState>(
+    () => edit?.initial ?? initialFormState({ rule, members, selfId, today }),
   );
   const [submitted, setSubmitted] = useState(false);
   const evaluation = evaluateForm(state, { selfId, members, today });
@@ -83,8 +86,13 @@ export function RegisterExpenseDialog({
 
   const mutation = useWriteMutation({
     mutationFn: (body: NonNullable<typeof evaluation.body>) =>
-      submitExpenseWrite(registerTarget, body, (key) =>
-        registerSharedExpense(spaceId, key, body),
+      submitExpenseWrite(
+        edit ? "edit:" + edit.id : registerTarget,
+        body,
+        (key) =>
+          edit
+            ? replaceSharedExpense(spaceId, edit.id, key, body)
+            : registerSharedExpense(spaceId, key, body),
       ),
     retry: false,
     onSuccess: async (id, body) => {
@@ -98,6 +106,7 @@ export function RegisterExpenseDialog({
     },
     onError: (error) => {
       retry.block(error);
+      if (edit) void invalidateSharedExpenses(client, spaceId, "ledger");
     },
   });
 
@@ -142,7 +151,7 @@ export function RegisterExpenseDialog({
   return (
     <FinanceDialog
       ref={dialogRef}
-      title={t.sharedExpenseNew}
+      title={edit ? t.sharedEditTitle : t.sharedExpenseNew}
       onClose={onClose}
       closeDisabled={busy}
     >
@@ -153,6 +162,11 @@ export function RegisterExpenseDialog({
         onSubmit={submit}
         aria-busy={busy || undefined}
       >
+        {edit && (
+          <p className="shared-edit-note">
+            {t.sharedEditHint} {edit.removed && t.sharedEditRemoved}
+          </p>
+        )}
         <Field
           label={t.sharedFormDescription}
           value={state.description}
@@ -196,7 +210,7 @@ export function RegisterExpenseDialog({
           <Select
             id={`${formId}-payer`}
             value={state.payerId}
-            disabled={busy}
+            disabled={busy || !!edit}
             aria-invalid={fieldError("payer", errors.payer) ? true : undefined}
             aria-describedby={
               fieldError("payer", errors.payer)
@@ -323,7 +337,7 @@ export function RegisterExpenseDialog({
             busy={busy}
             disabled={retry.blocked || noAccounts}
           >
-            {t.sharedFormSubmit}
+            {edit ? t.sharedEditSave : t.sharedFormSubmit}
           </Button>
         </FinanceDialogActions>
       </form>

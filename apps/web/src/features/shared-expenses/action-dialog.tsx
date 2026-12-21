@@ -37,6 +37,8 @@ import {
 const titles: Record<ExpenseAction, Message> = {
   CONFIRM_PAYER: "sharedConfirmPayerTitle",
   REJECT_PAYER: "sharedRejectPayerTitle",
+  ACCEPT_EDIT: "sharedEditAccept",
+  REJECT_EDIT: "sharedEditReject",
   ACCEPT: "sharedAcceptTitle",
   REJECT: "sharedRejectTitle",
   VOID: "sharedVoidTitle",
@@ -84,9 +86,10 @@ export function ExpenseActionDialog({
   const ownPositive = BigInt(ownShare) > 0n;
   const adjustment = expense.data?.deltaMinor;
   const signedShare = allocation?.allocationDeltaMinor ?? ownShare;
+  const accepting = action === "ACCEPT" || action === "ACCEPT_EDIT";
   const needsFunding = action === "CONFIRM_PAYER";
   const needsCategory =
-    action === "ACCEPT" || (action === "CONFIRM_PAYER" && ownPositive);
+    accepting || (action === "CONFIRM_PAYER" && ownPositive);
   const personalSpaceId = personal.data?.id;
   // Paying always uses one of the actor's own accounts: without an eligible
   // one the confirmation cannot be sent.
@@ -125,8 +128,7 @@ export function ExpenseActionDialog({
         ...(needsCategory && { categoryId }),
       };
     }
-    if (action === "ACCEPT")
-      return missingCategory ? undefined : { action, categoryId };
+    if (accepting) return missingCategory ? undefined : { action, categoryId };
     return { action };
   }
 
@@ -160,6 +162,11 @@ export function ExpenseActionDialog({
         ? t.settlementAdjustInbox
         : t.sharedAcceptBody
       ).replace("{amount}", moneyText(signedShare, locale)),
+      ACCEPT_EDIT:
+        t.sharedAcceptBody.replace("{amount}", moneyText(signedShare, locale)) +
+        " " +
+        t.sharedEditRespond,
+      REJECT_EDIT: t.sharedEditRejectHint,
       REJECT: t.sharedRejectBody,
       VOID: t.sharedVoidBody,
       CONFIRM_VOID: ownPositive
@@ -227,8 +234,8 @@ export function ExpenseActionDialog({
               }}
             />
           )}
-          {action === "ACCEPT" && personalSpaceId && <PrivateMovementNotice />}
-          {action === "ACCEPT" && personalSpaceId && (
+          {accepting && personalSpaceId && <PrivateMovementNotice />}
+          {accepting && personalSpaceId && (
             <CategoryField
               personalSpaceId={personalSpaceId}
               value={categoryId}

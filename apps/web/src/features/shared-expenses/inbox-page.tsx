@@ -19,6 +19,7 @@ import { useSharedExpenseInbox } from "../../lib/queries/shared-expenses";
 import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
 import { formatCivilDate } from "../../lib/obligation-dates";
+import { ExpenseLinks } from "./expense-links";
 import { ExpenseActionDialog } from "./action-dialog";
 import { actionLabel, dangerActions } from "./expense-actions";
 import type { ExpenseAction } from "./expense-actions";
@@ -29,6 +30,7 @@ const itemActions: Record<
   readonly ExpenseAction[]
 > = {
   PAYER_RESPONSE: ["CONFIRM_PAYER", "REJECT_PAYER"],
+  EDIT_RESPONSE: ["ACCEPT_EDIT", "REJECT_EDIT"],
   ALLOCATION_RESPONSE: ["ACCEPT", "REJECT"],
   ALLOCATION_VOID_CONFIRMATION: ["CONFIRM_VOID"],
   GIFT_CONFIRMATION: [],
@@ -203,6 +205,7 @@ function ReviewChip({ action }: { action: SharedExpenseInboxItem["action"] }) {
   const { t } = useI18n();
   const labels = {
     PAYER_RESPONSE: t.sharedReviewPayer,
+    EDIT_RESPONSE: t.sharedEdited,
     ALLOCATION_RESPONSE: t.sharedReviewShare,
     ALLOCATION_VOID_CONFIRMATION: t.sharedReviewVoid,
     GIFT_CONFIRMATION: t.sharedReviewGift,
@@ -248,6 +251,7 @@ function InboxCard({
       "{total}",
       moneyText(total, locale),
     ),
+    EDIT_RESPONSE: t.sharedEditRespond,
     ALLOCATION_RESPONSE: (item.adjustmentOf
       ? t.settlementAdjustInbox
       : t.sharedInboxAllocation
@@ -259,7 +263,7 @@ function InboxCard({
   }[item.action];
   return (
     <Card className="shared-card">
-      <ReviewChip action={item.action} />
+      <ReviewChip action={item.replacedBy ? "EDIT_RESPONSE" : item.action} />
       <header className="shared-card__header">
         <h3>{item.description}</h3>
         <time className="shared-card__meta" dateTime={item.expenseDate}>
@@ -269,7 +273,41 @@ function InboxCard({
       {item.adjustmentOf && (
         <span className="shared-card__meta">{t.settlementAdjustmentLabel}</span>
       )}
-      <p className="shared-card__total">{renderMoney(total, locale)}</p>
+      {item.action === "EDIT_RESPONSE" &&
+      item.previousDate &&
+      item.previousTotalMinor ? (
+        <dl className="shared-comparison">
+          <div>
+            <dt>{t.sharedBefore}</dt>
+            <dd>
+              {item.previousDescription} ·{" "}
+              {formatCivilDate(item.previousDate, locale)}
+            </dd>
+            <dd>
+              {t.sharedExpenseTotal}{" "}
+              {renderMoney(item.previousTotalMinor, locale)}
+            </dd>
+            <dd>
+              {t.sharedReviewShare}{" "}
+              {renderMoney(item.previousAllocationMinor ?? "0", locale)}
+            </dd>
+          </div>
+          <div>
+            <dt>{t.sharedAfter}</dt>
+            <dd>
+              {item.description} · {formatCivilDate(item.expenseDate, locale)}
+            </dd>
+            <dd>
+              {t.sharedExpenseTotal} {renderMoney(total, locale)}
+            </dd>
+            <dd>
+              {t.sharedReviewShare} {renderMoney(share, locale)}
+            </dd>
+          </div>
+        </dl>
+      ) : (
+        <p className="shared-card__total">{renderMoney(total, locale)}</p>
+      )}
       <p className="shared-card__meta">
         {item.action === "PAYER_RESPONSE"
           ? `${t.sharedRegisteredBy} · ${item.displayName ?? t.householdUnnamedMember}`
@@ -279,6 +317,7 @@ function InboxCard({
             )}
       </p>
       <p className="shared-prompt">{prompt}</p>
+      <ExpenseLinks expense={item} />
       <div className="shared-actions">
         {itemActions[item.action].map((action) => (
           <Button
