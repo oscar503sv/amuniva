@@ -264,3 +264,86 @@ it("clears the previous operator’s lookup when the session changes in another 
   expect(await screen.findByDisplayValue("")).toBeVisible();
   expect(screen.queryByText(account.email)).toBeNull();
 });
+
+it("shows the aggregate dashboard for Viewer and denies direct support navigation", async () => {
+  const paths: string[] = [];
+  const handler = (req: Request) => {
+    const path = new URL(req.url).pathname;
+    paths.push(path);
+    if (path.endsWith("/me"))
+      return Response.json({
+        userId: "viewer",
+        role: "Viewer",
+        permissions: ["self", "operations.read"],
+      });
+    if (path.endsWith("/operations"))
+      return Response.json({
+        activeUsers: 42,
+        activeHouseholds: 4,
+        open: 2,
+        pending: 0,
+        resolved: 0,
+        mailPending: 0,
+        mailFailed: 0,
+        oldestSeconds: 0,
+        purgesFailed: 0,
+        purgesPending: 0,
+        exports: 0,
+        weeks: [{ week: "2026-12-21", signups: 2, closures: 0 }],
+      });
+    throw Error("unexpected access");
+  };
+  await show("/", handler);
+  expect(await screen.findByText("42")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Support" })).toBeNull();
+  fireEvent.click(screen.getByText("Español"));
+  expect(screen.getByText("Altas y cierres definitivos")).toBeVisible();
+  cleanup();
+  await show("/support", handler);
+  expect(await screen.findByRole("alert")).toHaveTextContent("permission");
+  expect(paths.some((p) => p.includes("tickets"))).toBe(false);
+});
+
+it("lets Billing read and comment once, without assignment or state actions", async () => {
+  const item = {
+    id: "ticket",
+    subject: "Case",
+    createdAt: account.createdAt,
+    status: "OPEN",
+    priority: "HIGH",
+  };
+  let notes = 0;
+  await show("/support", (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/me"))
+      return Response.json({
+        userId: "staff",
+        role: "Billing",
+        permissions: ["self", "tickets.read"],
+      });
+    if (path.endsWith("/tickets")) return Response.json({ items: [item] });
+    if (path.endsWith("/tickets/ticket"))
+      return Response.json({ ...item, history: [] });
+    if (path.endsWith("/note")) {
+      notes++;
+      return Response.json(
+        {},
+        { status: 429, headers: { "Retry-After": "60" } },
+      );
+    }
+    throw Error("unexpected request");
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Case" }));
+  const note = await screen.findByLabelText("Internal note");
+  expect(screen.queryByText("Assign to me")).toBeNull();
+  expect(screen.queryByText("New ticket")).toBeNull();
+  expect(screen.queryByText("Change status")).toBeNull();
+  fireEvent.change(note, { target: { value: "Internal" } });
+  fireEvent.submit(note.closest("form")!);
+  fireEvent.submit(note.closest("form")!);
+  expect(await screen.findByText(/Try again in/)).toBeVisible();
+  expect(notes).toBe(1);
+  expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled();
+  fireEvent.click(screen.getByText("Español"));
+  expect(screen.getByText("Añadir nota")).toBeVisible();
+});

@@ -930,3 +930,13 @@ Aplicar 00074 con goose antes de desplegar juntos API, consola y proxy. Comproba
 - Respetar `Retry-After`. La confirmación de reenvío acredita el encolado. Para investigar entregas, seguir la operación del worker sin copiar direcciones, enlaces ni payloads al incidente.
 
 **Reversión de 00074.** En desarrollo y CI, el Down restaura primero el catálogo anterior de acciones. Si hay cualquier evento de soporte, la validación aborta la transacción y conserva motivos, índices y permisos. En un entorno compartido retirar la función del proxy y de la API, preservar el historial y corregir hacia adelante. Revertir la interfaz no reactiva cuentas ni restaura sesiones.
+
+### Soporte y panel operativo (00075)
+
+Aplicar 00075 con goose antes de actualizar worker, API y proxy con la consola. Verificar Inicio y la recarga de `/support` en el host administrativo. Revisar con un Viewer que el panel funcione y Soporte se deniegue. Comprobar con Support una creación, asignación, nota y cierre de prueba en un entorno aislado. Ante un resultado incierto comprobar listado, historial y auditoría antes de repetir.
+
+Revisar semanalmente casos antiguos, resueltos y sin asignar. Reasignar los de personal que pierda acceso, también al cambiar a Viewer. Cerrar tras confirmar la resolución. El cierre es terminal. El ciclo de retención del worker llama a `purge_tickets()` y elimina hasta 100 casos cerrados hace más de 365 días con su historial por ejecución. Una interrupción del worker retrasa la eliminación. Tras una restauración, comprobar desvinculaciones de cuentas y ejecutar de nuevo la retención antes de habilitar consultas.
+
+Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilidad del proveedor sin exponer destinatarios ni payloads. Los agotados corresponden a entregas retenidas tras consumir intentos. Actualizar la lista de correo de `console_health()` mediante migración cuando cambie el registro de entregas del worker. Revisar por separado reintentos de purga según ADR-067. Para 5xx y pánicos usar Owlee cuando esté configurado según el documento 07 de monitoreo. Las sondas de disponibilidad no dan un histórico de errores.
+
+**Reversión de 00075.** Solo en desarrollo o CI sin tickets ni eventos asociados. El Down bloquea las tablas, rechaza descartar expedientes y revalida el catálogo anterior de eventos antes de retirar funciones, índices y tablas. En entornos compartidos deshabilitar las rutas, conservar el worker compatible y corregir hacia adelante con otra migración. Un Down no restaura contenido purgado.

@@ -62,6 +62,8 @@ func TestSchemaGrants(t *testing.T) {
 	for table, columns := range map[string][]string{
 		"users":                    {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled"},
 		"console_challenges":       {"user_id", "token_hash", "pending_secret"},
+		"console_tickets":          {"subject", "priority", "user_id", "household_id"},
+		"console_ticket_history":   {"ticket_id", "actor_id", "action", "status", "assignee_id", "note"},
 		"console_events":           {"actor_id", "target_id", "action", "success", "reason"},
 		"mfa_login_challenges":     {"user_id", "token_hash"},
 		"email_changes":            {"event_id", "user_id", "new_email"},
@@ -111,6 +113,7 @@ func TestSchemaGrants(t *testing.T) {
 		"mfa_totp_factors":       {"confirmed_at", "last_used_step", "disabled_at"},
 		"mfa_login_challenges":   {"attempts"},
 		"console_challenges":     {"attempts"},
+		"console_tickets":        {"status", "closed_at", "assignee_id"},
 		"mfa_recovery_codes":     {"used_at"},
 		"spaces":                 {"name", "updated_at"},
 		"space_memberships":      {"role", "status", "left_at", "updated_at"},
@@ -137,6 +140,8 @@ func TestSchemaGrants(t *testing.T) {
 		"goal_contributions":     {"public_id", "goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note", "created_at", "voided_at", "financial_account_id", "financial_transaction_id"},
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
+		"console_tickets":        {"id", "subject", "priority", "status", "user_id", "household_id", "assignee_id", "created_at"},
+		"console_ticket_history": {"id", "ticket_id", "actor_id", "occurred_at", "action", "status", "assignee_id", "note"},
 		"shared_expense_gifts":   {"expense_id", "participant_id", "requires_confirmation", "confirmed_at"},
 	} {
 		for _, column := range columns {
@@ -237,27 +242,27 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"account_deletion", "account_email", "ack_outbox_event", "adjust_financial_account_balance", "archive_empty_household", "assert_journal_balance", "assert_shared_expense_snapshot", "audit_household_lifecycle", "bootstrap_console", "can_correct_account_opening", "can_gift_shared_expense_part", "change_console_role", "claim_obligation_schedules", "claim_outbox_events", "command_household_reimbursement", "command_shared_expense", "command_shared_expense_admin_closure", "command_shared_expense_core", "command_shared_expense_gift", "correct_financial_account_opening", "create_card_installment_plan", "deactivate_console", "email_change_notice", "export_applications", "export_consents", "export_notice", "export_payment_events", "export_reimbursements", "export_settlements", "export_shared_entries", "get_shared_expense_budget_consumption", "guard_adjustment_floor", "guard_closed_participant", "guard_console_retention", "guard_expense_reimbursement_change", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_goal_use_void", "guard_household_lifecycle_reversal", "guard_shared_expense_reversal", "has_household_reimbursement_relationship", "has_household_reimbursement_role", "household_email", "household_reimbursement_capacity", "household_reimbursement_post", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_email_change", "issue_household_invitation", "issue_user_token",
+		"account_deletion", "account_email", "ack_outbox_event", "adjust_financial_account_balance", "archive_empty_household", "assert_journal_balance", "assert_shared_expense_snapshot", "audit_household_lifecycle", "bootstrap_console", "can_correct_account_opening", "can_gift_shared_expense_part", "change_console_role", "claim_obligation_schedules", "claim_outbox_events", "command_household_reimbursement", "command_shared_expense", "command_shared_expense_admin_closure", "command_shared_expense_core", "command_shared_expense_gift", "console_health", "correct_financial_account_opening", "create_card_installment_plan", "deactivate_console", "email_change_notice", "export_applications", "export_consents", "export_notice", "export_payment_events", "export_reimbursements", "export_settlements", "export_shared_entries", "get_shared_expense_budget_consumption", "guard_adjustment_floor", "guard_closed_participant", "guard_console_retention", "guard_expense_reimbursement_change", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_goal_use_void", "guard_household_lifecycle_reversal", "guard_shared_expense_reversal", "guard_ticket_delete", "has_household_reimbursement_relationship", "has_household_reimbursement_role", "household_email", "household_reimbursement_capacity", "household_reimbursement_post", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_email_change", "issue_household_invitation", "issue_user_token",
 		"limit_security_retry_retention", "list_personal_shared_expense_activity", "lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences", "mfa_notice",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",
-		"purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "put_household_split_rule",
+		"purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "purge_tickets", "put_household_split_rule",
 		"read_household_pair_balances", "read_household_reimbursements", "read_personal_household_balances", "read_shared_expense_allocation_settlement_actions", "read_shared_expense_funding", "read_shared_expense_movements", "read_shared_expense_refund_split", "read_shared_expense_settlement_actions", "rebuild_ledger_balances", "record_financial_transaction", "record_goal_use", "record_loan_movement", "record_receivable_collection", "recover_console", "register_shared_expense_adjustment", "restore_account", "retry_outbox_event", "reverse_financial_transaction", "reverse_financial_transaction_core", "reverse_journal_entry",
 		"shared_expense_has_reimbursement", "shared_expense_post", "shared_expense_post_refund", "shared_expense_reverse",
-		"validate_card_installment_plan", "validate_obligation_card_account", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
+		"unlink_ticket_user", "validate_card_installment_plan", "validate_obligation_card_account", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
 	}) {
 		t.Fatalf("funciones de amuniva: %v", routines)
 	}
 
 	for _, routine := range routines {
-		runtimeExecutable := routine == "change_console_role" || slices.Contains([]string{"account_deletion", "export_applications", "export_consents", "export_payment_events", "export_reimbursements", "export_settlements", "export_shared_entries"}, routine) || routine == "read_shared_expense_funding" || routine == "record_goal_use" || routine == "record_financial_transaction" || routine == "reverse_financial_transaction" ||
+		runtimeExecutable := routine == "console_health" || routine == "change_console_role" || slices.Contains([]string{"account_deletion", "export_applications", "export_consents", "export_payment_events", "export_reimbursements", "export_settlements", "export_shared_entries"}, routine) || routine == "read_shared_expense_funding" || routine == "record_goal_use" || routine == "record_financial_transaction" || routine == "reverse_financial_transaction" ||
 			routine == "post_financial_account_opening" || routine == "can_correct_account_opening" || routine == "correct_financial_account_opening" ||
 			routine == "adjust_financial_account_balance" || routine == "record_loan_movement" ||
 			routine == "record_receivable_collection" || routine == "create_card_installment_plan" || routine == "lock_household" || routine == "command_shared_expense" || routine == "put_household_split_rule" || routine == "list_personal_shared_expense_activity" || routine == "is_personal_shared_expense_entry" || routine == "get_shared_expense_budget_consumption" || routine == "read_shared_expense_movements" ||
 			routine == "has_household_reimbursement_relationship" || routine == "has_household_reimbursement_role" || routine == "read_household_pair_balances" || routine == "read_household_reimbursements" || routine == "command_household_reimbursement" ||
 			routine == "command_shared_expense_admin_closure" || routine == "register_shared_expense_adjustment" || routine == "command_shared_expense_gift" || routine == "archive_empty_household" || routine == "read_personal_household_balances" || routine == "read_shared_expense_settlement_actions" || routine == "read_shared_expense_allocation_settlement_actions" || routine == "read_shared_expense_refund_split"
 		workerExecutable := slices.Contains([]string{"export_notice", "account_email", "email_change_notice", "ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "household_email", "materialize_obligation_occurrences", "mfa_notice", "retry_outbox_event",
-			"issue_email_change", "issue_household_invitation", "issue_user_token", "outbox_stats", "purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "verify_ledger_balances"}, routine)
+			"issue_email_change", "issue_household_invitation", "issue_user_token", "outbox_stats", "purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "purge_tickets", "verify_ledger_balances"}, routine)
 		migratorExecutable := routine == "bootstrap_console" || routine == "recover_console" || routine == "restore_account" || routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
 		// The shared-expense reads resolve their optional filters at plan time.
 		config := []string{"search_path=pg_catalog, pg_temp"}

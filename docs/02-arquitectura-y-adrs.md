@@ -991,3 +991,32 @@ El historial administrativo se guarda en la misma transacción que cada cambio. 
 - Se protege a todos los Owner y se prohíbe la autosuspensión. Solo se admite ACTIVE → SUSPENDED → ACTIVE. Suspender revoca ambas clases de sesión y los desafíos de acceso. El trigger de 00073 retira la asignación de consola. Reactivar no la recupera. CLOSED, incluida la gracia, sigue exclusivamente la política de ADR-067.
 - Las transacciones bloquean actor y objetivo por UUID, revalidan la sesión CONSOLE y el rol y aplican el permiso específico. Si cambia el estado de una cuenta con membresía activa, se bloquea también el hogar y se vuelve a leer la membresía según ADR-048. Se impide dejar a otros integrantes sin ADMIN, superar los seis activos o dar acceso a un hogar archivado. La consola no reasigna integrantes ni altera membresías.
 - Los motivos de suspensión y reactivación se guardan en el propio evento de éxito para conservar la misma atribución, inmutabilidad y caducidad de 365 días. El personal debe omitir datos personales y financieros. Los eventos de rechazo prescinden del texto recibido. El documento 05 detalla las cuotas y la auditoría.
+
+### Enmienda de ADR-070 — Tickets y panel operativo (AMU-091 y AMU-093)
+
+**Estado** Alcance y matriz aprobados el 2026-12-21. Retención, tratamiento de derechos y definiciones de métricas propuestos.
+
+| Roles | operations.read | tickets.read (incluye comentar) | tickets.manage (crear, asignar y cambiar estado) |
+|---|---|---|---|
+| Owner, Admin y Support | Sí | Sí | Sí |
+| Billing | Sí | Sí | No |
+| Viewer | Sí | No | No |
+
+El personal resume el correo entrante en Soporte. El MVP no incorpora buzón, adjuntos, respuestas al cliente ni apertura desde la app. La prioridad inicial es NORMAL o HIGH. El enlace opcional a una cuenta existente admite ACTIVE y SUSPENDED, y el enlace a un hogar exige su UUID de hogar. Son referencias independientes. Abrir una ficha vuelve a pasar por la búsqueda exacta, permisos, cuota por actor y auditoría de la enmienda anterior. Un enlace no otorga acceso al espacio.
+
+| Estado | Destinos permitidos |
+|---|---|
+| OPEN (inicial) | PENDING, RESOLVED |
+| PENDING | OPEN, RESOLVED |
+| RESOLVED | OPEN, CLOSED |
+| CLOSED | Ninguno. Solo lectura. |
+
+El cambio de estado se serializa con asignaciones y notas bajo bloqueo del ticket. El responsable se identifica por UUID y debe tener un rol con acceso a Soporte al asignarlo. Al retirar la asignación de consola se libera el ticket por FK. La historia conserva la atribución al personal. Cada acción explícita añade una entrada tipada y un evento administrativo dentro de la misma transacción. La auditoría identifica el ticket, sin copiar el asunto, la nota ni los UUID del cliente o del hogar.
+
+**Privacidad y derechos.** ADR-067 desvincula al titular en la misma transacción de purga mediante un trigger sobre `purged_at`. Durante la gracia se conserva la referencia previa. Se eliminan el ticket completo y su historial 365 días después del cierre para acotar la retención durante la revisión de incidencias. El evento administrativo vence por separado a los 365 días de su emisión. El contenido libre puede identificar a terceros incluso después de desvincular la cuenta. Revisar periódicamente expedientes sin cerrar y evitar datos identificativos desde el alta.
+
+ADR-068 excluye ambas tablas del ZIP automático por su finalidad interna, por la atribución al personal y por el riesgo de divulgar información de terceros o de otras cuentas mencionadas en un caso. La exclusión técnica no resuelve una solicitud de acceso, rectificación o supresión. Tramitarla individualmente según el documento 05 y revisar los datos pertinentes y los derechos de terceros con asesoría jurídica antes de entregar una copia. Véase la pregunta 12 del cuestionario legal.
+
+**Métricas.** El panel cuenta usuarios ACTIVE con evidencia de sesión USER en 30 días. Une el último uso de sesiones conservadas con inicios correctos registrados durante ese periodo, sin duplicar usuarios. Una sesión ya purgada cuyo login sea anterior a la ventana puede quedar fuera. Un hogar activo es un hogar sin archivar. Cada semana comienza el lunes UTC. Las ocho semanas incluyen la actual y cuentan altas por creación y bajas definitivas por purga. Una solicitud reversible aparece en purgas programadas o en reintento. La purga retira los eventos REQUESTED del titular, por lo que no serían una serie histórica estable. Los inicios de exportación autorizados se cuentan en los últimos siete días según la evidencia aún conservada.
+
+El panel separa OPEN, PENDING y RESOLVED. La salud del correo usa solo los tipos de entrega del registro del worker, con pendientes, antigüedad en segundos, agotados y último agotamiento retenido. Las purgas fallidas son cuentas en reintento. No hay histórico consultable de 5xx ni de pánicos en la aplicación. Se indica dónde consultar Owlee cuando se ha configurado (ADR-062). Suscriptores queda sin cifra hasta Planes y Wompi. El servidor limita las consultas a dos segundos por petición, con índices y sin caché compartida para reflejar los cambios al actualizar. Revisar la latencia con el volumen real antes de introducir caché.

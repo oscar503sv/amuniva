@@ -16,20 +16,23 @@ import (
 type Permission string
 
 const (
-	Self      Permission = "self"
-	Roles     Permission = "roles.manage"
-	Audit     Permission = "audit.read"
-	Directory Permission = "directory.read"
-	Support   Permission = "users.support"
-	Moderate  Permission = "users.moderate"
+	Panel         Permission = "operations.read"
+	Tickets       Permission = "tickets.read"
+	ManageTickets Permission = "tickets.manage"
+	Self          Permission = "self"
+	Roles         Permission = "roles.manage"
+	Audit         Permission = "audit.read"
+	Directory     Permission = "directory.read"
+	Support       Permission = "users.support"
+	Moderate      Permission = "users.moderate"
 )
 
 var grants = map[string][]Permission{
-	"Owner":   {Self, Roles, Audit, Directory, Support, Moderate},
-	"Admin":   {Self, Audit, Directory, Support, Moderate},
-	"Support": {Self, Directory, Support},
-	"Billing": {Self, Directory},
-	"Viewer":  {Self},
+	"Owner":   {Self, Roles, Audit, Directory, Support, Moderate, Panel, Tickets, ManageTickets},
+	"Admin":   {Self, Audit, Directory, Support, Moderate, Panel, Tickets, ManageTickets},
+	"Support": {Self, Directory, Support, Panel, Tickets, ManageTickets},
+	"Billing": {Self, Directory, Panel, Tickets},
+	"Viewer":  {Self, Panel},
 }
 
 type Service struct{ store repository.Store }

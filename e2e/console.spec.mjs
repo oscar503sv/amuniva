@@ -54,6 +54,12 @@ test("console enrollment, access management, audit and logout", async ({
   await check();
   await page.getByText("I’ve saved my codes").click();
   await expect(page.getByText("Owner", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Operations dashboard" }),
+  ).toBeVisible();
+  await expect(page.getByText("Active users · 30 days")).toBeVisible();
+  await expect(page.locator(".trend tbody tr")).toHaveCount(8);
+  await check();
   await page.getByRole("link", { name: "Manage roles" }).click();
   const target = "viewer-console@example.test";
   await page.getByLabel("Account’s verified email").fill(target);
@@ -98,9 +104,48 @@ test("console enrollment, access management, audit and logout", async ({
     await page.getByRole("button", { name: "Confirm action" }).click();
     await expect(page.getByText(status, { exact: true })).toBeVisible();
   }
+  const userId = await page.locator(".facts dd").first().textContent();
+  await page.getByRole("link", { name: "Support" }).click();
+  await page.getByRole("button", { name: "New ticket" }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "New ticket" }).click();
+  await page.getByLabel("Subject").fill("Access review");
+  await page.getByLabel("User UUID", { exact: true }).fill(userId);
+  await page.getByLabel("Household UUID", { exact: true }).fill(home.id);
+  await check();
+  await page.getByRole("button", { name: "Create ticket" }).click();
+  await page.getByRole("button", { name: "Assign to me" }).click();
+  await expect(page.getByText("Ticket assignment")).toBeVisible();
+  await page.getByLabel("Internal note").fill("Reviewed");
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByText("Reviewed", { exact: true })).toBeVisible();
+  await check();
+  await page.getByRole("button", { name: /User UUID/ }).click();
+  await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  await page.getByRole("button", { name: /Back to ticket/ }).click();
+  await page.getByRole("button", { name: /Household UUID/ }).click();
+  await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+  await page.getByRole("button", { name: /Back to ticket/ }).click();
+  await page.getByLabel("Status").selectOption("RESOLVED");
+  await page.getByRole("button", { name: "Change status" }).click();
+  await expect(page.getByText("Status change")).toBeVisible();
+  await page.getByLabel("Status").selectOption("CLOSED");
+  await page.getByRole("button", { name: "Change status" }).click();
+  await expect(page.getByText("Status change")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Add note" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to tickets" }).click();
+  await page.getByLabel("Status").selectOption("CLOSED");
+  await page.getByLabel("Assignee").selectOption({ label: "My tickets" });
+  await page.getByRole("button", { name: "Filter" }).click();
+  await expect(
+    page.getByRole("button", { name: "Access review" }),
+  ).toBeVisible();
+  await check();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByText("Security review")).toHaveCount(2);
+  await expect(page.getByText("Ticket created")).toBeVisible();
+  await expect(page.getByText("Reviewed", { exact: true })).toHaveCount(0);
   await expect(page.getByText("First Owner")).toBeVisible();
   await expect(page.getByText(/Revocation/)).toBeVisible();
   await check();

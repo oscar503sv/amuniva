@@ -101,6 +101,29 @@ type AmunivaConsoleRole struct {
 	Role   string
 }
 
+type AmunivaConsoleTicket struct {
+	ID          pgtype.UUID
+	Subject     string
+	Priority    string
+	Status      string
+	UserID      pgtype.UUID
+	HouseholdID pgtype.UUID
+	AssigneeID  pgtype.UUID
+	CreatedAt   pgtype.Timestamptz
+	ClosedAt    pgtype.Timestamptz
+}
+
+type AmunivaConsoleTicketHistory struct {
+	ID         pgtype.UUID
+	TicketID   pgtype.UUID
+	ActorID    pgtype.UUID
+	OccurredAt pgtype.Timestamptz
+	Action     string
+	Status     pgtype.Text
+	AssigneeID pgtype.UUID
+	Note       pgtype.Text
+}
+
 type AmunivaCreditCardDetail struct {
 	FinancialAccountID pgtype.UUID
 	AccountKind        string

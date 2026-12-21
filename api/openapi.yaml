@@ -504,6 +504,265 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/operations:
+    get:
+      tags: [Consola]
+      operationId: consoleOperations
+      summary: Consultar agregados operativos con cualquier rol.
+      security: [{ consoleCookie: [] }]
+      responses:
+        '200':
+          description: Consultar agregados operativos con cualquier rol.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleOperations'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/tickets:
+    get:
+      tags: [Consola]
+      operationId: consoleTickets
+      summary: Listar tickets con tickets.read.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/TicketStatus' }
+        - name: assignee
+          in: query
+          description: UUID del responsable o unassigned.
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Listar tickets con tickets.read.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Consola]
+      operationId: consoleCreateTicket
+      summary: Crear un ticket con tickets.manage.
+      security: [{ consoleCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTicket'
+      responses:
+        '200':
+          description: Crear un ticket con tickets.manage.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedTicket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/tickets/{ticketId}:
+    get:
+      tags: [Consola]
+      operationId: consoleTicket
+      summary: Consultar historial con tickets.read.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cursor
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Consultar historial con tickets.read.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/tickets/{ticketId}/status:
+    post:
+      tags: [Consola]
+      operationId: consoleTicketStatus
+      summary: Cambiar estado con tickets.manage.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketStatusChange'
+      responses:
+        '204':
+          description: Cambiar estado con tickets.manage.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/tickets/{ticketId}/assignee:
+    post:
+      tags: [Consola]
+      operationId: consoleAssignTicket
+      summary: Asignar o retirar responsable con tickets.manage.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketAssignment'
+      responses:
+        '204':
+          description: Asignar o retirar responsable con tickets.manage.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/tickets/{ticketId}/note:
+    post:
+      tags: [Consola]
+      operationId: consoleTicketNote
+      summary: Añadir una nota con tickets.read.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketNote'
+      responses:
+        '204':
+          description: Añadir una nota con tickets.read.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /console/api/v1/audit:
     get:
       tags: [Consola]
@@ -7441,7 +7700,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`HOUSEHOLD_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
+      description: '`HOUSEHOLD_STATE_CONFLICT`, `TICKET_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -7625,6 +7884,112 @@ components:
         userId: { type: string, format: uuid }
         email: { type: string, format: email }
         role: { $ref: '#/components/schemas/ConsoleRole' }
+    TicketStatus:
+      type: string
+      enum: [OPEN, PENDING, RESOLVED, CLOSED]
+    TicketStatusChange:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/TicketStatus' }
+    TicketAssignment:
+      type: object
+      additionalProperties: false
+      required: [assignee]
+      properties:
+        assignee: { type: string, description: UUID del responsable o cadena vacía para retirar. }
+    TicketNote:
+      type: object
+      additionalProperties: false
+      required: [note]
+      properties:
+        note: { type: string, minLength: 1, maxLength: 1000 }
+    NewTicket:
+      type: object
+      additionalProperties: false
+      required: [subject]
+      properties:
+        subject: { type: string, minLength: 1, maxLength: 120 }
+        priority: { type: string, enum: [NORMAL, HIGH] }
+        userId: { type: string, format: uuid }
+        householdId: { type: string, format: uuid }
+    CreatedTicket:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    Ticket:
+      type: object
+      required: [id, subject, priority, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        subject: { type: string, maxLength: 120 }
+        status: { $ref: '#/components/schemas/TicketStatus' }
+        priority: { type: string, enum: [NORMAL, HIGH] }
+        assignee: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    TicketPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Ticket' }
+        next: { type: string, format: uuid }
+    TicketDetail:
+      allOf:
+        - $ref: '#/components/schemas/Ticket'
+        - type: object
+          required: [history]
+          properties:
+            userId: { type: string, format: uuid }
+            householdId: { type: string, format: uuid }
+            next: { type: string, format: uuid }
+            history:
+              type: array
+              maxItems: 50
+              items:
+                type: object
+                required: [id, actor, at, action]
+                properties:
+                  id: { type: string, format: uuid }
+                  actor: { type: string, format: uuid }
+                  at: { type: string, format: date-time }
+                  action: { type: string, enum: [TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
+                  status: { $ref: '#/components/schemas/TicketStatus' }
+                  assignee: { type: string, format: uuid }
+                  note: { type: string, maxLength: 1000 }
+    ConsoleOperations:
+      type: object
+      additionalProperties: false
+      required: [activeUsers, activeHouseholds, exports, open, pending, resolved, mailPending, oldestSeconds, mailFailed, purgesPending, purgesFailed, weeks]
+      properties:
+        activeUsers: { type: integer, minimum: 0 }
+        activeHouseholds: { type: integer, minimum: 0 }
+        exports: { type: integer, minimum: 0 }
+        open: { type: integer, minimum: 0 }
+        pending: { type: integer, minimum: 0 }
+        resolved: { type: integer, minimum: 0 }
+        mailPending: { type: integer, minimum: 0 }
+        oldestSeconds: { type: integer, minimum: 0 }
+        mailFailed: { type: integer, minimum: 0 }
+        purgesPending: { type: integer, minimum: 0 }
+        purgesFailed: { type: integer, minimum: 0 }
+        lastFailure: { type: string, format: date-time }
+        weeks:
+          type: array
+          minItems: 8
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [week, signups, closures]
+            properties:
+              week: { type: string, format: date }
+              signups: { type: integer, minimum: 0 }
+              closures: { type: integer, minimum: 0, description: Cierres definitivos por fecha de purga. }
     ConsoleProfile:
       type: object
       required: [userId, role, permissions]
@@ -7633,7 +7998,7 @@ components:
         role: { $ref: '#/components/schemas/ConsoleRole' }
         permissions:
           type: array
-          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate] }
+          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate, operations.read, tickets.read, tickets.manage] }
     ConsoleEvent:
       type: object
       required: [at, actor, action, success]
@@ -7641,7 +8006,7 @@ components:
         at: { type: string, format: date-time }
         actor: { type: string, description: UUID o CLI o UNKNOWN }
         target: { type: string, format: uuid }
-        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION] }
+        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
         reason: { type: string, maxLength: 120 }
         role: { $ref: '#/components/schemas/ConsoleRole' }
         success: { type: boolean }
@@ -10511,6 +10876,7 @@ components:
         - HOUSEHOLD_LIMIT_REACHED
         - HOUSEHOLD_FULL
         - HOUSEHOLD_STATE_CONFLICT
+        - TICKET_STATE_CONFLICT
         - HOUSEHOLD_MEMBER_EXISTS
         - INVITATION_ALREADY_PENDING
         - INVITATION_STATE_CONFLICT

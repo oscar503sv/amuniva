@@ -6,6 +6,7 @@ export function message(error: unknown) {
     if (error.status === 403) return "denied";
     if (error.status === 400) return "bad";
     if (error.code === "HOUSEHOLD_STATE_CONFLICT") return "householdConflict";
+    if (error.code === "TICKET_STATE_CONFLICT") return "ticketConflict";
     if (error.status === 429) return "limited";
     if (error.status === 404) return "missing";
   }
