@@ -1055,22 +1055,29 @@ it("shows a compact upcoming payments card on the overview", async () => {
   ).toBe(true);
 });
 
-it("shows the destination card in upcoming payments using only accounts included in the overview", async () => {
-  const { calls } = await show({
-    path: "/app",
-    obligations: [
-      obligation(coCard, "Card bill", "59.95", { cardAccountId: card }),
-    ],
-    occurrences: [occurrence(occCardDue, coCard, today, "59.95")],
-  });
-  const row = (await screen.findByText("Card bill")).closest("li");
-  await waitFor(() =>
-    expect(row?.querySelector("[data-card-color=plum]")).toBeVisible(),
-  );
-  expect(calls.filter((call) => call.path === base + "/accounts")).toHaveLength(
-    1,
-  );
-});
+it.each(["/app", "/app/payments"])(
+  "shows the destination card on %s without loading its obligation page",
+  async (path) => {
+    const { calls } = await show({
+      path,
+      occurrences: [occurrence(occCardDue, coCard, today, "59.95")],
+      read: (call) =>
+        call.path === base + "/obligations"
+          ? Response.json({
+              obligations: baseObligations(),
+              nextCursor: "more",
+            })
+          : undefined,
+    });
+    const row = (
+      await screen.findByText("Card", { selector: "small" })
+    ).closest("li");
+    expect(row?.querySelector("[data-card-color=plum]")).toBeVisible();
+    expect(
+      calls.filter((call) => call.path === base + "/accounts"),
+    ).toHaveLength(1);
+  },
+);
 
 it.each(["Pay", "Adjust amount"])(
   "keeps the original expense out of the %s dialog in private mode",

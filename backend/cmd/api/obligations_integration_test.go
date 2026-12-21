@@ -774,3 +774,41 @@ func TestLinkRequiresMatchingPaymentAndDestination(t *testing.T) {
 		})
 	}
 }
+
+func TestOccurrenceDestinationIsolation(t *testing.T) {
+	f := newBudgetFixture(t)
+	owner, other := f.register(), f.register()
+	card := f.installmentCard(owner, "card", "20").ID
+	loan := f.createLoanAccount(owner, "debt", loanAccountBody("INFORMAL_DEBT", "100", "Luis", "100", "")).ID
+	foreign := f.installmentCard(other, "foreign", "10").ID
+	for i, tc := range []struct {
+		user budgetUser
+		link string
+	}{
+		{owner, fmt.Sprintf(`,"cardAccountId":%q`, card)},
+		{owner, fmt.Sprintf(`,"loanAccountId":%q`, loan)},
+		{owner, ""},
+		{other, fmt.Sprintf(`,"cardAccountId":%q`, foreign)},
+	} {
+		day := i + 1
+		f.cardObligation(tc.user, fmt.Sprintf("dest-%d", day), fmt.Sprintf(
+			`{"name":"Cuota","expectedAmount":"10"%s,"recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":%d},"startDate":"2026-12-%02d","endDate":"2026-12-%02d"}`, tc.link, day, day, day))
+	}
+	w := f.send("GET", owner.path()+occurrenceRange, other.token, "", "")
+	f.check(w, 404, "NOT_FOUND")
+	w = f.send("GET", owner.path()+occurrenceRange, owner.token, "", "")
+	f.check(w, 200, "")
+	page := decodeBudgetFixture[struct {
+		Occurrences []map[string]any `json:"occurrences"`
+	}](t, w)
+	if len(page.Occurrences) != 3 || strings.Contains(w.Body.String(), foreign) {
+		t.Fatal("unexpected occurrence visible to owner")
+	}
+	for i, row := range page.Occurrences {
+		gotCard, hasCard := row["cardAccountId"]
+		gotLoan, hasLoan := row["loanAccountId"]
+		if !hasCard || !hasLoan || gotCard != []any{card, nil, nil}[i] || gotLoan != []any{nil, loan, nil}[i] || row["expectedAmount"] != "10.00" {
+			t.Fatalf("invalid destination or amount on occurrence %d", i)
+		}
+	}
+}

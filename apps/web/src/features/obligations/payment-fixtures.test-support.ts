@@ -107,6 +107,9 @@ export function occurrence(
     transactionId: null,
     paidAmount: null,
     paidAt: null,
+    cardAccountId:
+      obligationId === coCard || obligationId === coCard2 ? card : null,
+    loanAccountId: null,
     cardInstallmentsDue: null,
     ...overrides,
   };

@@ -27,6 +27,8 @@ type Occurrence struct {
 	TransactionID       *string    `json:"transactionId"`
 	PaidAmount          *string    `json:"paidAmount"`
 	PaidAt              *time.Time `json:"paidAt"`
+	CardAccountID       *string    `json:"cardAccountId"`
+	LoanAccountID       *string    `json:"loanAccountId"`
 	CardInstallmentsDue *string    `json:"cardInstallmentsDue"`
 }
 
@@ -40,6 +42,7 @@ func occurrence(row repository.ListOccurrencesRow, exponent int16, cardDue *stri
 		ID: row.PublicID.String(), ObligationID: row.ObligationPublicID.String(), DueDate: row.DueDate.Time.Format(time.DateOnly),
 		ExpectedAmount: money.Format(row.ExpectedMinor, int(exponent)), Currency: row.CurrencyCode, Status: row.Status,
 		TransactionID: idPointer(row.TransactionPublicID), CardInstallmentsDue: cardDue,
+		CardAccountID: idPointer(row.CardAccountID), LoanAccountID: idPointer(row.LoanAccountID),
 	}
 	if row.PaidMinor.Valid {
 		amount := money.Format(row.PaidMinor.Int64, int(exponent))

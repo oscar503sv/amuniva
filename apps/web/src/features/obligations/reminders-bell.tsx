@@ -492,6 +492,9 @@ function ReminderPayDialog({
     transactionId: null,
     paidAmount: null,
     paidAt: null,
+    // The payment dialog resolves the current destination by obligation ID.
+    cardAccountId: null,
+    loanAccountId: null,
     cardInstallmentsDue: reminder.cardInstallmentsDue,
   };
   return (

@@ -6983,7 +6983,7 @@ components:
     ObligationOccurrence:
       type: object
       additionalProperties: false
-      required: [id, obligationId, dueDate, expectedAmount, currency, status, transactionId, paidAmount, paidAt, cardInstallmentsDue]
+      required: [id, obligationId, dueDate, expectedAmount, currency, status, transactionId, paidAmount, paidAt, cardAccountId, loanAccountId, cardInstallmentsDue]
       properties:
         id:
           $ref: '#/components/schemas/Uuid'
@@ -7009,6 +7009,16 @@ components:
         paidAt:
           type: [string, 'null']
           format: date-time
+        cardAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Tarjeta de destino de la obligación del titular. Excluyente con `loanAccountId`.
+        loanAccountId:
+          oneOf:
+            - $ref: '#/components/schemas/Uuid'
+            - type: 'null'
+          description: Préstamo o deuda informal de destino del titular. Excluyente con `cardAccountId`.
         cardInstallmentsDue:
           oneOf:
             - $ref: '#/components/schemas/Money'

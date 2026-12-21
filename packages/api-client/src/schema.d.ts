@@ -2795,6 +2795,10 @@ export interface components {
             paidAmount: components["schemas"]["Money"] | null;
             /** Format: date-time */
             paidAt: string | null;
+            /** @description Tarjeta de destino de la obligación del titular. Excluyente con `loanAccountId`. */
+            cardAccountId: components["schemas"]["Uuid"] | null;
+            /** @description Préstamo o deuda informal de destino del titular. Excluyente con `cardAccountId`. */
+            loanAccountId: components["schemas"]["Uuid"] | null;
             /** @description Suma de cuotas no revertidas de la tarjeta ligada a la obligación que vencen en el mismo mes civil que `dueDate`; `null` si no hay tarjeta ligada o no hay cuotas ese mes. */
             cardInstallmentsDue: components["schemas"]["Money"] | null;
         };
