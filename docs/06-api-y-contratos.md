@@ -20,6 +20,12 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | POST | `/auth/password-reset/confirm` | Cambiar la contraseña con un enlace de recuperación |
 | GET | `/me/shared-expense-inbox` | Consultar tareas propias de gastos compartidos |
 | GET | `/me/profile` | Consultar el perfil propio |
+| POST | `/me/password` | Cambiar la contraseña con la actual |
+| POST | `/me/email-change` | Solicitar un enlace para el nuevo correo |
+| POST | `/me/email-change/confirm` | Confirmar el nuevo correo con sesión y token |
+| GET | `/me/sessions` | Listar las sesiones web activas propias |
+| DELETE | `/me/sessions/{sessionId}` | Revocar una sesión web propia por su UUID público |
+| POST | `/me/sessions/revoke-others` | Cerrar las demás sesiones web propias |
 | PATCH | `/me/profile` | Editar las preferencias propias |
 | GET | `/spaces` | Listar espacios con membresía activa |
 | GET | `/spaces/{spaceId}` | Detalle de un espacio con membresía activa |
@@ -100,6 +106,12 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 - `POST /auth/logout` devuelve 204 y borra la cookie. Una cookie ausente o inválida recibe la misma respuesta.
 - `POST /auth/logout-all` requiere una sesión válida. Devuelve 204 y borra la cookie tras confirmar la revocación de todas las sesiones del usuario.
 - Una sesión ausente o inválida en una ruta que exige autenticación devuelve 401 `UNAUTHENTICATED`. Si llegó una cookie de sesión inválida, la respuesta la borra con `Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0` y una fecha vencida. Si falla el acceso a la base, la API devuelve 503 `AUTH_UNAVAILABLE` y conserva la cookie para permitir un reintento.
+
+## Seguridad en Perfil (AMUNI-153)
+
+Las seis rutas de seguridad de `/me` exigen sesión y devuelven `Cache-Control: no-store`. Las mutaciones requieren mismo origen. `POST /me/password` y `POST /me/email-change` reciben `currentPassword` y respectivamente `newPassword` o `newEmail`. Exigen una única `Idempotency-Key`. Repetir el intento en la misma sesión devuelve el éxito previo. Cambiar el contenido con la misma clave devuelve 409. El 400 `INVALID_CREDENTIALS` mantiene la sesión. La contraseña nueva sigue la política de registro.
+
+La solicitud de correo devuelve 202 aunque la dirección esté ocupada. Confirmar requiere `token` y devuelve 400 `INVALID_TOKEN` para enlaces inválidos, ajenos, vencidos, consumidos o en conflicto. Las demás escrituras correctas devuelven 204. Revocar un UUID ajeno, inválido o inactivo devuelve 404. La lista contiene únicamente `id`, `browser`, `createdAt`, `lastSeenAt` y `current`.
 
 ## Verificación y recuperación (AMU-011)
 

@@ -159,6 +159,17 @@ acuse tras la entrega. El aviso de seguridad no contiene tokens. Para revertir e
 desarrollo, detener la API, drenar eventos y detener el worker antes del down de
 00062. En producción usar una migración correctiva hacia adelante.
 
+Para desplegar 00064, prever el bloqueo y la reescritura de `user_sessions` al
+asignar los UUIDv7. Aplicar la migración y actualizar primero el worker, luego
+la API y la SPA. Los eventos `identity.email_change.requested` e
+`identity.email_changed` usan la clave de correo y el origen web existentes.
+El cambio de contraseña reutiliza `identity.password_changed`. En desarrollo
+aislado, detener escrituras, drenar eventos, esperar el vencimiento de enlaces
+y detener el worker antes de revertir. El Down rechaza eventos pendientes o
+enlaces vigentes y descarta metadatos de navegador, UUID públicos y datos de
+entrega. Conserva las credenciales y las revocaciones. En entornos compartidos
+corregir con una migración nueva.
+
 Para desplegar 00063, ejecutar de nuevo el inicializador en desarrollo o aprovisionar
 `email_unsubscribe_key` en el directorio de secretos de cada entorno. Usar una
 clave independiente de `email_token_key`, que sigue siendo exclusiva del worker.
