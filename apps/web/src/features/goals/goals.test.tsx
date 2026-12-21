@@ -873,15 +873,15 @@ async function fillGoalUse() {
 it("records a goal expense with its own earmark, refreshes finance and restores focus", async () => {
   let body: unknown;
   let header: string | null = null;
-  let used = false;
+  let uses = 0;
   const updated = { ...goalWithEarmark, used: "13.00", earmarks: [] };
   const { reads, router } = show({
-    detail: () => (used ? updated : goalWithEarmark),
+    detail: () => (uses ? updated : goalWithEarmark),
     write: async (request) => {
       expect(new URL(request.url).pathname).toBe(usePath);
       body = await request.json();
       header = request.headers.get("Idempotency-Key");
-      used = true;
+      uses++;
       return Response.json(
         { goal: updated, movement: goalExpense },
         { status: 201 },
@@ -907,9 +907,13 @@ it("records a goal expense with its own earmark, refreshes finance and restores 
     form.getByLabelText("Date").getAttribute("max"),
   );
   const date = (form.getByLabelText("Date") as HTMLInputElement).value;
-  fireEvent.click(form.getByRole("button", { name: "Use money" }));
+  const submit = form.getByRole("button", { name: "Use money" });
+  fireEvent.click(submit);
+  expect(submit).toHaveAttribute("aria-busy", "true");
+  expect(form.getByRole("button", { name: "Close" })).toBeDisabled();
+  fireEvent.click(submit);
   const status = await screen.findByText("Expense recorded using goal money.");
-  expect(used).toBe(true);
+  expect(uses).toBe(1);
   expect(document.activeElement).toBe(status);
   expect(header).toBeTruthy();
   expect(body).toEqual({

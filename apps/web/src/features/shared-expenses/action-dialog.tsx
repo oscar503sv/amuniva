@@ -1,5 +1,6 @@
 import { type DialogHandle, Alert, Button } from "@amuniva/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PrivateMovementNotice } from "../../layout/private-movement-notice";
@@ -92,7 +93,7 @@ export function ExpenseActionDialog({
     needsFunding ? personalSpaceId : undefined,
   ).empty;
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (body: SharedExpenseCommand) =>
       submitExpenseWrite(target, body, (key) =>
         commandSharedExpense(spaceId, expenseId, key, body),

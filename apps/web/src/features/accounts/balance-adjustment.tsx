@@ -1,3 +1,4 @@
+import type { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
@@ -6,7 +7,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, DateInput, Field } from "@amuniva/ui";
 import { useId, useState } from "react";
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent } from "react";
 import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -22,14 +23,14 @@ export function BalanceAdjustmentForm({
   account,
   spaceId,
   timeZone,
-  submittingRef,
+  submission,
   wait,
   onSaved,
 }: {
   account: ApiSchemas["Account"];
   spaceId: string;
   timeZone: string;
-  submittingRef: RefObject<boolean>;
+  submission: ReturnType<typeof useSubmission>;
   wait: ReturnType<typeof useRetryWait>;
   onSaved: () => void;
 }) {
@@ -97,13 +98,11 @@ export function BalanceAdjustmentForm({
       await invalidateSpaceFinance(client, spaceId);
       onSaved();
     },
-    onSettled: () => {
-      submittingRef.current = false;
-    },
+    onSettled: submission.finish,
   });
 
   const blocked =
-    mutation.isPending ||
+    submission.busy ||
     wait.blocked ||
     account.status !== "ACTIVE" ||
     account.openingBalanceEditable ||
@@ -114,8 +113,7 @@ export function BalanceAdjustmentForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (blocked || submittingRef.current) return;
-    submittingRef.current = true;
+    if (blocked || !submission.begin()) return;
     wait.clear();
     mutation.mutate({
       actualBalance: decimal,
@@ -213,7 +211,7 @@ export function BalanceAdjustmentForm({
       <Alert>{mutation.isError && !wait.wait ? error : undefined}</Alert>
       <RetryWait wait={wait.wait} />
       <FinanceDialogActions>
-        <Button type="submit" busy={mutation.isPending} disabled={blocked}>
+        <Button type="submit" busy={submission.busy} disabled={blocked}>
           {t.adjustBalance}
         </Button>
       </FinanceDialogActions>

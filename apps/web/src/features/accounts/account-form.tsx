@@ -1,3 +1,4 @@
+import type { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
@@ -15,7 +16,7 @@ import {
   SkinPicker,
 } from "@amuniva/ui";
 import { useId, useState } from "react";
-import type { RefObject, FormEvent } from "react";
+import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { usdMinor } from "../../lib/format";
@@ -90,7 +91,7 @@ export function AccountForm({
   currency,
   account,
   onSaved,
-  submittingRef,
+  submission,
   retryWait,
 }: {
   spaceId: string;
@@ -98,7 +99,7 @@ export function AccountForm({
   currency?: string;
   account?: ApiSchemas["Account"];
   onSaved: () => void;
-  submittingRef: RefObject<boolean>;
+  submission: ReturnType<typeof useSubmission>;
   retryWait: ReturnType<typeof useRetryWait>;
 }) {
   const { t, locale } = useI18n();
@@ -153,7 +154,6 @@ export function AccountForm({
     body: CreateObligationRequest;
     error?: Message;
   }>();
-  const [obligationBusy, setObligationBusy] = useState(false);
   const [fields, setFields] = useState<string[]>([]);
   const [appliedOpening, setAppliedOpening] = useState<string>();
   const openingEditable = account?.openingBalanceEditable === true;
@@ -264,9 +264,7 @@ export function AccountForm({
   });
 
   async function runObligation(body: CreateObligationRequest) {
-    if (obligationBusy || retryWait.blocked) return;
     retryWait.clear();
-    setObligationBusy(true);
     setPendingObligation((previous) =>
       previous ? { ...previous, body, error: undefined } : previous,
     );
@@ -295,20 +293,12 @@ export function AccountForm({
         message = "loanNetworkError";
       }
       setPendingObligation({ body, error: message });
-    } finally {
-      setObligationBusy(false);
     }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (
-      submittingRef.current ||
-      retryWait.blocked ||
-      pendingObligation ||
-      obligationBusy
-    )
-      return;
+    if (submission.busy || retryWait.blocked || pendingObligation) return;
     retryWait.clear();
     mutation.reset();
     const form = event.currentTarget;
@@ -532,7 +522,7 @@ export function AccountForm({
           }
         : undefined;
 
-    submittingRef.current = true;
+    if (!submission.begin()) return;
     try {
       const created = await mutation.mutateAsync({
         create: {
@@ -562,7 +552,7 @@ export function AccountForm({
     } catch {
       // Error feedback is rendered from the mutation state.
     } finally {
-      submittingRef.current = false;
+      submission.finish();
     }
   }
 
@@ -621,9 +611,14 @@ export function AccountForm({
         <RetryWait wait={retryWait.wait} />
         <Button
           variant="secondary"
-          busy={obligationBusy}
+          busy={submission.busy}
           disabled={retryWait.blocked}
-          onClick={() => void runObligation(pendingObligation.body)}
+          onClick={() => {
+            if (retryWait.blocked || !submission.begin()) return;
+            void runObligation(pendingObligation.body).finally(
+              submission.finish,
+            );
+          }}
         >
           {t.loanRetryObligation}
         </Button>
@@ -1072,7 +1067,7 @@ export function AccountForm({
       <FinanceDialogActions>
         <Button
           type="submit"
-          busy={mutation.isPending || obligationBusy}
+          busy={submission.busy}
           disabled={retryWait.blocked}
         >
           {account ? t.save : t.createAccount}

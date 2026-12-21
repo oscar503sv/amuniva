@@ -546,7 +546,11 @@ it("creates a LOAN account, validates future disbursement dates, and retries the
   });
   expect(attempted[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
 
-  fireEvent.click(dialog.getByRole("button", { name: "Retry obligation" }));
+  const retry = dialog.getByRole("button", { name: "Retry obligation" });
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  expect(retry).toBeVisible();
   expect(await screen.findByText("Account saved.")).toBeVisible();
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),

@@ -290,8 +290,16 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
     await screen.findByRole("button", { name: "Reverse transaction" }),
   );
   // Web Crypto runs outside the fake clock. Control only the Retry-After window.
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  const dialog = screen.getByRole("dialog");
+  const reverse = within(dialog).getByRole("button", { name: "Confirm" });
+  fireEvent.click(reverse);
+  expect(reverse).toHaveAttribute("aria-busy", "true");
+  fireEvent.click(reverse);
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(dialog).toBeVisible();
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(within(dialog).getByRole("button", { name: "Close" })).toBeDisabled();
   vi.useFakeTimers();
   try {
     await act(async () => {
@@ -463,16 +471,17 @@ it.each([
 );
 
 it("shows loading, an empty list and recovery from a read error", async () => {
-  let finish: (result: unknown) => void = () => {};
+  let finish!: (result: unknown) => void;
+  const loading = new Promise((resolve) => {
+    finish = resolve;
+  });
   let firstSpacesRead = true;
   const fallback = get.getMockImplementation();
   get.mockImplementation(async (path, options) => {
     if (path === "/api/v1/spaces") {
       if (firstSpacesRead) {
         firstSpacesRead = false;
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
+        return loading;
       }
       return success([
         { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
@@ -710,13 +719,11 @@ it.each([
 ] as const)(
   "keeps the account dialog open during a pending mutation on %s",
   async (path, action, save, request) => {
-    let finish: (result: ReturnType<typeof success>) => void = () => {};
-    request.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
+    let finish!: (result: ReturnType<typeof success>) => void;
+    const pending = new Promise<ReturnType<typeof success>>((resolve) => {
+      finish = resolve;
+    });
+    request.mockReturnValueOnce(pending);
     show(path);
     if (path === "/app/accounts/primary") {
       await chooseAccountAction(action);
@@ -734,12 +741,18 @@ it.each([
     }
     const submit = within(dialog).getByRole("button", { name: save });
     fireEvent.click(submit);
-    await waitFor(() => expect(submit).toHaveAttribute("aria-busy", "true"));
+    expect(submit).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(submit);
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(dialog).toBeVisible();
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    expect(submit).toHaveAttribute("aria-busy", "true");
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(dialog).toBeVisible();
     finish(success(account));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(request).toHaveBeenCalledTimes(1);
   },
 );
 
@@ -841,7 +854,10 @@ it("previews signed adjustments, prevents a zero adjustment, and shows a reversi
   fireEvent.change(actual, { target: { value: "117.50" } });
   expect(dialog.getByRole("status")).toHaveTextContent("+$17.50");
   fireEvent.click(submit);
+  expect(submit).toHaveAttribute("aria-busy", "true");
+  fireEvent.click(submit);
   expect(await screen.findByText("Balance adjustment recorded.")).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(1);
   await expectInvalidation();
   expect(post).toHaveBeenCalledWith(
     "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",

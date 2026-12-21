@@ -1,3 +1,4 @@
+import { useSubmission } from "../../lib/use-write-mutation";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
@@ -99,7 +100,7 @@ function AccountsList({
   const result = useAccounts(spaceId, archived ? "ARCHIVED" : "ACTIVE");
   const [creating, setCreating] = useState(create ?? false);
   const [saved, setSaved] = useState(false);
-  const saving = useRef(false);
+  const saving = useSubmission();
   const dialogRef = useRef<DialogHandle>(null);
   const retryWait = useRetryWait();
   return (
@@ -203,11 +204,11 @@ function AccountsList({
         <FinanceDialog
           title={t.createAccount}
           ref={dialogRef}
-          canClose={() => !saving.current}
+          closeDisabled={saving.busy}
           onClose={() => setCreating(false)}
         >
           <AccountForm
-            submittingRef={saving}
+            submission={saving}
             retryWait={retryWait}
             spaceId={spaceId}
             timeZone={timeZone}
@@ -267,7 +268,7 @@ function AccountDetail({
   const [saved, setSaved] = useState<"account" | "adjustment">();
   const [creatingObligation, setCreatingObligation] = useState(false);
   const [obligationSaved, setObligationSaved] = useState(false);
-  const saving = useRef(false);
+  const saving = useSubmission();
   const dialogRef = useRef<DialogHandle>(null);
   const retryWait = useRetryWait();
   const editWait = useRetryWait();
@@ -517,13 +518,12 @@ function AccountDetail({
           }
           focusKey={panel === "status" ? panel : undefined}
           ref={dialogRef}
-          closeDisabled={mutation.isPending}
-          canClose={() => !saving.current}
+          closeDisabled={mutation.isPending || saving.busy}
           onClose={() => setPanel(undefined)}
         >
           {panel === "edit" ? (
             <AccountForm
-              submittingRef={saving}
+              submission={saving}
               retryWait={editWait}
               account={account}
               spaceId={spaceId}
@@ -540,7 +540,7 @@ function AccountDetail({
               account={account}
               spaceId={spaceId}
               timeZone={timeZone}
-              submittingRef={saving}
+              submission={saving}
               wait={adjustmentWait}
               onSaved={() => {
                 dialogRef.current?.close(() => {

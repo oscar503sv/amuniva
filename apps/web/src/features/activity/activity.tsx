@@ -1,3 +1,4 @@
+import { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -111,6 +112,7 @@ export function History({
   const [filters, setFilters] = useState<TransactionFilters>(initialFilters);
   const [selected, setSelected] = useState(initialMovementId);
   const [success, setSuccess] = useState(false);
+  const reversing = useSubmission();
   const reversalWait = useRetryWait();
   const editWait = useRetryWait();
   const rangeErrorId = useId();
@@ -425,6 +427,7 @@ export function History({
           privateMovement
           title={t.movementDetail}
           focusKey={selected}
+          closeDisabled={reversing.busy}
           onClose={() => setSelected(undefined)}
         >
           <div
@@ -450,6 +453,7 @@ export function History({
               amount={amount}
               effect={effect}
               onSelect={setSelected}
+              reversing={reversing}
               retryWait={reversalWait}
               editWait={editWait}
               onReversed={() => setSuccess(true)}
@@ -475,6 +479,7 @@ function MovementDetail({
   effect,
   onSelect,
   onReversed,
+  reversing,
   retryWait,
   editWait,
 }: {
@@ -491,6 +496,7 @@ function MovementDetail({
   effect: (movement: Movement) => MovementEffect;
   onSelect: (id: string) => void;
   onReversed: () => void;
+  reversing: ReturnType<typeof useSubmission>;
   retryWait: ReturnType<typeof useRetryWait>;
   editWait: ReturnType<typeof useRetryWait>;
 }) {
@@ -539,6 +545,7 @@ function MovementDetail({
           ),
       ),
     onError: retryWait.block,
+    onSettled: reversing.finish,
     onSuccess: async () => {
       await invalidateSpaceFinance(client, spaceId);
       setConfirming(false);
@@ -803,10 +810,10 @@ function MovementDetail({
                 {goalUse?.goalArchived && <p>{reactivateGoal}</p>}
                 <Button
                   variant="danger"
-                  busy={reversal.isPending}
+                  busy={reversing.busy}
                   disabled={retryWait.blocked}
                   onClick={() => {
-                    if (retryWait.blocked || reversal.isPending) return;
+                    if (retryWait.blocked || !reversing.begin()) return;
                     retryWait.clear();
                     reversal.mutate();
                   }}
@@ -815,7 +822,7 @@ function MovementDetail({
                 </Button>
                 <Button
                   variant="secondary"
-                  disabled={reversal.isPending}
+                  disabled={reversing.busy}
                   onClick={() => setConfirming(false)}
                 >
                   {t.cancel}

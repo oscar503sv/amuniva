@@ -9,7 +9,8 @@ import {
   Icon,
   Select,
 } from "@amuniva/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
@@ -97,7 +98,7 @@ function GoalWorkspace({
   }, [useRecorded]);
   const retry = useRetryWait();
   const invalidate = () => invalidateSpaceFinance(client, spaceId);
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (command: GoalCommand) => writeGoal(client, spaceId, command),
     retry: false,
     onSuccess: async (_, command) => {
@@ -148,7 +149,7 @@ function GoalWorkspace({
     });
   }
 
-  const error = mutation.isError ? goalError(mutation.error) : undefined;
+  const error = mutation.error ? goalError(mutation.error) : undefined;
   const retryNotice = <RetryWait wait={retry.wait} />;
   const today = todayInTimeZone(timeZone);
   return (

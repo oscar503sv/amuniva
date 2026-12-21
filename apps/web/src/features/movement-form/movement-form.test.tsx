@@ -529,6 +529,7 @@ describe("idempotency and submission protection", () => {
     });
     const button = screen.getByRole("button", { name: "Save movement" });
     fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-busy", "true");
     fireEvent.click(button);
     await waitFor(() => expect(postCalls(calls)).toHaveLength(1));
     expect(button).toHaveAttribute("aria-busy", "true");

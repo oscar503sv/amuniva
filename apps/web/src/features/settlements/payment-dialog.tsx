@@ -1,6 +1,7 @@
 import { formatCivilDate } from "../obligations/dates";
 import { ApiError } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, DateInput, Select } from "@amuniva/ui";
 import type { DialogHandle } from "@amuniva/ui";
 import { useId, useRef, useState } from "react";
@@ -113,7 +114,7 @@ export function PaymentDialog({
   const [submitted, setSubmitted] = useState(false);
   const write = useIdempotentExpenseWrite(selfId, householdId);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (
       request: { body: Registration } | { id: string; body: Command },
     ) =>

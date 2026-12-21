@@ -1,6 +1,7 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, DateInput, Select } from "@amuniva/ui";
 import type { DialogHandle } from "@amuniva/ui";
 import { useId, useRef, useState } from "react";
@@ -105,7 +106,7 @@ export function ExpenseSettlementDialog({
             ({ userId, amountMinor }) =>
               userId === expense.payerId && BigInt(amountMinor) > 0n,
           )));
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (
       body:
         Adjustment | { participantId: string; categoryId?: string } | undefined,
