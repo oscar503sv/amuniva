@@ -311,7 +311,7 @@ it.each([false, true])(
   },
 );
 
-it("keeps the summary in its loading state until categories arrive", async () => {
+it("shows totals but keeps category actions loading until categories arrive", async () => {
   let resolveCategories!: (response: Response) => void;
   const pendingCategories = new Promise<Response>((resolve) => {
     resolveCategories = resolve;
@@ -329,6 +329,7 @@ it("keeps the summary in its loading state until categories arrive", async () =>
       ),
     ).toBeDefined(),
   );
+  expect(await screen.findByText("$68.25")).toBeVisible();
   expect(screen.getByText("Loading…")).toHaveAttribute("role", "status");
   expect(
     screen.queryByRole("heading", { name: "Category" }),
@@ -483,6 +484,7 @@ it("restricts new allocations, supports edits on archived categories, and confir
     screen.getByRole("button", { name: "Remove allocation · Groceries" }),
   );
   dialog = within(screen.getByRole("dialog", { name: "Remove allocation" }));
+  expect(dialog.getByText("Groceries")).toBeVisible();
   expect(dialog.getByText(/Spending in this category will move/)).toBeVisible();
   expect(calls.some((call) => call.method === "DELETE")).toBe(false);
   fireEvent.click(dialog.getByRole("button", { name: "Remove allocation" }));
@@ -708,5 +710,186 @@ it("hides budget totals and progress descriptions while retaining the ratio", as
     "aria-valuetext",
     "Amount hidden of Amount hidden. Over limit.",
   );
-  expect(document.body.innerHTML).not.toContain("$68.25");
+  expect(document.body.innerHTML).not.toMatch(
+    /68\.25|60\.00|70\.00|3\.25|45\.00|8\.25/,
+  );
+  expect(screen.queryByText(">100%")).not.toBeInTheDocument();
+  expect(
+    await screen.findByRole("progressbar", { name: "Groceries" }),
+  ).toHaveAttribute(
+    "aria-valuetext",
+    "Amount hidden of Amount hidden. At limit.",
+  );
+  for (const name of ["Edit limit", "Edit allocation · Groceries"]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("Amount (USD)")).toHaveValue("");
+    expect(dialog.getByText(/replace the hidden amount/)).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  }
+});
+
+it("returns directly to the profile month with keyboard focus on its heading", async () => {
+  show({ budget: sample() });
+  await screen.findByRole("heading", { name: "Groceries" });
+  fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+  expect(await screen.findByText("A plan for this month")).toBeVisible();
+  expect(screen.queryByText("$68.25")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Current month" }));
+  expect(screen.getByRole("heading", { name: "February 2028" })).toHaveFocus();
+  expect(await screen.findByText("$68.25")).toBeVisible();
+});
+
+it("prioritizes over, at and near the limit, keeping the API order for ties", async () => {
+  const budget = sample();
+  budget.allocations.unshift({
+    categoryId: "normal",
+    spent: "79.99",
+    allocated: "100.00",
+    available: "20.01",
+    overspent: false,
+  });
+  budget.allocations.push(
+    {
+      categoryId: "archived",
+      spent: "100.01",
+      allocated: "100.00",
+      available: "-0.01",
+      overspent: true,
+    },
+    {
+      categoryId: "near",
+      spent: "80.00",
+      allocated: "100.00",
+      available: "20.00",
+      overspent: false,
+    },
+  );
+  show({
+    budget,
+    read: (call) =>
+      call.path === base + "/categories"
+        ? Response.json({
+            categories: [
+              ...categories,
+              { id: "normal", kind: "EXPENSE", name: "Rent", active: true },
+              { id: "near", kind: "EXPENSE", name: "Water", active: true },
+            ],
+          })
+        : undefined,
+  });
+  const list = within(await screen.findByRole("list", { name: "By category" }));
+  expect(list.getAllByRole("heading").map((item) => item.textContent)).toEqual([
+    "Archived",
+    "Groceries",
+    "Travel",
+    "Water",
+    "Rent",
+  ]);
+  expect(list.getByRole("progressbar", { name: "Groceries" })).toHaveAttribute(
+    "aria-valuetext",
+    "$45.00 of $45.00. At limit.",
+  );
+  expect(list.getByText("Over limit")).toBeVisible();
+  expect(list.getByText("At limit")).toBeVisible();
+  expect(list.getAllByText("Near limit")).toHaveLength(2);
+  expect(list.getByText("Within limit")).toBeVisible();
+});
+
+it("shows unbudgeted net refunds even without a monthly limit or allocations", async () => {
+  const budget = sample();
+  budget.totalLimit = null;
+  budget.totals = {
+    spent: "-4.12",
+    allocated: "0.00",
+    available: null,
+    allocationsExceedTotal: false,
+  };
+  budget.unbudgeted.spent = "-4.12";
+  budget.allocations = [];
+  show({ budget });
+  expect(
+    await screen.findByText("There are no allocations for this month yet."),
+  ).toBeVisible();
+  expect(screen.getAllByText("-$4.12")).toHaveLength(2);
+  expect(
+    screen.getByText(/Already included in monthly spending/),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Set limit" })).toBeEnabled();
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(screen.queryByText("Available")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["0.01", "99.99", 0, "<1%"],
+  ["79.99", "20.01", 79, "79%"],
+  ["80.00", "20.00", 80, "80%"],
+  ["100.00", "0.00", 100, "100%"],
+  ["100.01", "-0.01", 100, ">100%"],
+] as const)(
+  "represents %s of a hundred without rounding across a threshold",
+  async (spent, available, percent, text) => {
+    const budget = sample();
+    budget.totalLimit = "100.00";
+    budget.totals = {
+      spent,
+      allocated: "0.00",
+      available,
+      allocationsExceedTotal: false,
+    };
+    budget.allocations = [];
+    budget.unbudgeted.spent = spent;
+    show({ budget });
+    const progress = await screen.findByRole("progressbar", {
+      name: "Monthly spending",
+    });
+    expect(progress).toHaveValue(percent);
+    expect(screen.getByText(text)).toBeVisible();
+    expect(
+      screen.getByText(text).closest('[aria-hidden="true"]'),
+    ).not.toBeNull();
+  },
+);
+
+it("keeps negative net spending and availability above the cap in the accessible summary", async () => {
+  const budget = sample();
+  budget.totals = {
+    spent: "-3.50",
+    allocated: "0.00",
+    available: "63.50",
+    allocationsExceedTotal: false,
+  };
+  budget.allocations = [];
+  budget.unbudgeted.spent = "-3.50";
+  show({ budget, locale: "es" });
+  const progress = await screen.findByRole("progressbar", {
+    name: "Gasto del mes",
+  });
+  expect(progress).toHaveValue(0);
+  expect(progress).toHaveAttribute(
+    "aria-valuetext",
+    "-$3.50 de $60.00. Dentro del límite.",
+  );
+  expect(screen.getByText("$63.50")).toBeVisible();
+  expect(screen.queryByText("0%")).not.toBeInTheDocument();
+});
+
+it("recovers the month without leaking a read error or rendering an empty budget", async () => {
+  let failed = false;
+  show({
+    budget: sample(),
+    read: (call) => {
+      if (call.path === budgets && !failed) {
+        failed = true;
+        return failure(503, "NOT_READY");
+      }
+    },
+  });
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByText("PRIVATE RAW ERROR")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Create budget" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(retry);
+  expect(await screen.findByText("$68.25")).toBeVisible();
 });
