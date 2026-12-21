@@ -1,8 +1,11 @@
 package outbox
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -90,3 +93,44 @@ func TestPanicDoesNotChangeRetryClassification(t *testing.T) {
 
 func (s *busyStore) PurgeDueAccount(context.Context) (bool, error)        { return false, nil }
 func (s *busyStore) PurgeRetention(context.Context, int32) (int64, error) { return 0, nil }
+
+type deferredStore struct {
+	busyStore
+	attempts int
+	pulse    chan struct{}
+}
+
+func (s *deferredStore) PurgeDueAccount(ctx context.Context) (bool, error) {
+	s.attempts++
+	if s.attempts == 1 {
+		return false, fmt.Errorf("private@example.test: %w", ErrPurgeDeferred)
+	}
+	select {
+	case <-s.pulse:
+		return true, nil
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
+func TestPurgeKeepsProcessingAfterDeferral(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &deferredStore{pulse: make(chan struct{}, 1)}
+		var logs bytes.Buffer
+		dispatcher := New(store, nil, slog.New(slog.NewJSONHandler(&logs, nil)), Options{
+			BatchSize: 2, HandlerTimeout: time.Second,
+			Heartbeat: func() error {
+				select {
+				case store.pulse <- struct{}{}:
+				default:
+				}
+				return nil
+			},
+		})
+		dispatcher.purge(t.Context())
+		if store.attempts != 2 || !strings.Contains(logs.String(), "account purge deferred") ||
+			strings.Contains(logs.String(), "private@example.test") || strings.Contains(logs.String(), "purge failed") {
+			t.Fatal("worker failed to continue safely after deferral")
+		}
+	})
+}

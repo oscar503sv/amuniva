@@ -4,6 +4,13 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE amuniva.users
     ADD COLUMN deletion_scheduled_at timestamptz,
     ADD COLUMN purged_at timestamptz,
+    ADD COLUMN purge_attempts integer NOT NULL DEFAULT 0,
+    ADD COLUMN purge_next_attempt_at timestamptz,
+    ADD CONSTRAINT users_purge_retry CHECK (
+        (purge_attempts=0 AND purge_next_attempt_at IS NULL) OR
+        (purge_attempts>0 AND deletion_scheduled_at IS NOT NULL AND purge_next_attempt_at IS NOT NULL
+         AND purge_next_attempt_at>deletion_scheduled_at)
+    ),
     ADD CONSTRAINT users_deletion_state CHECK (
         (num_nonnulls(deletion_scheduled_at, purged_at) = 0 OR
          (status = 'CLOSED' AND num_nonnulls(deletion_scheduled_at, purged_at) = 1
@@ -11,7 +18,7 @@ ALTER TABLE amuniva.users
         AND (purged_at IS NULL OR (email_verified_at IS NULL AND display_name IS NULL
              AND avatar_icon IS NULL AND avatar_color IS NULL AND email LIKE '%@deleted.invalid'))
     );
-CREATE INDEX users_due_for_deletion ON amuniva.users(deletion_scheduled_at, id)
+CREATE INDEX users_due_for_deletion ON amuniva.users((greatest(deletion_scheduled_at,purge_next_attempt_at)), id)
     WHERE deletion_scheduled_at IS NOT NULL;
 CREATE INDEX audit_events_deletion_space ON amuniva.audit_events(space_id) WHERE space_id IS NOT NULL;
 CREATE INDEX auth_login_throttles_retention ON amuniva.auth_login_throttles(updated_at);
@@ -75,9 +82,14 @@ BEGIN
             PERFORM amuniva.lock_household(home);
         END LOOP;
     END IF;
-    SELECT * INTO member FROM amuniva.space_memberships
-        WHERE user_id=p_user AND space_kind='HOUSEHOLD' AND status='ACTIVE';
-    IF FOUND THEN
+    BEGIN
+        SELECT * INTO STRICT member FROM amuniva.space_memberships
+            WHERE user_id=p_user AND space_kind='HOUSEHOLD' AND status='ACTIVE';
+    EXCEPTION
+        WHEN no_data_found THEN member := NULL;
+        WHEN too_many_rows THEN RAISE EXCEPTION 'Multiple active household memberships prevent closure';
+    END;
+    IF member.id IS NOT NULL THEN
         SELECT count(*), count(*) FILTER (WHERE m.role='ADMIN') INTO others,admins
         FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id
         WHERE m.space_id=member.space_id AND m.user_id<>p_user AND m.status='ACTIVE' AND u.status='ACTIVE';
@@ -110,6 +122,7 @@ BEGIN
     IF EXISTS (SELECT FROM amuniva.user_sessions WHERE user_id=p_user AND revoked_at IS NULL) THEN
         RAISE EXCEPTION 'Revoke sessions before closing';
     END IF;
+    DELETE FROM amuniva.mfa_login_challenges WHERE user_id=p_user;
     IF member.id IS NOT NULL THEN
         UPDATE amuniva.space_memberships SET status='LEFT',left_at=clock_timestamp(),updated_at=clock_timestamp()
             WHERE id=member.id;
@@ -247,7 +260,7 @@ CREATE TRIGGER deletion_events_no_truncate BEFORE TRUNCATE ON amuniva.account_de
     FOR EACH STATEMENT EXECUTE FUNCTION amuniva.prevent_event_mutation();
 
 -- +goose StatementBegin
-CREATE FUNCTION amuniva.purge_due_account() RETURNS boolean
+CREATE FUNCTION amuniva.purge_due_account() RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
     victim uuid;
@@ -256,80 +269,92 @@ DECLARE
     erased timestamptz := clock_timestamp();
 BEGIN
     SELECT id,email INTO victim,address FROM amuniva.users
-        WHERE status='CLOSED' AND deletion_scheduled_at<=erased
-        ORDER BY deletion_scheduled_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
-    IF NOT FOUND THEN RETURN false; END IF;
-    SELECT id INTO STRICT personal FROM amuniva.spaces
-        WHERE kind='PERSONAL' AND personal_owner_user_id=victim FOR UPDATE;
-    IF EXISTS (SELECT FROM amuniva.space_memberships WHERE user_id=victim AND space_kind='HOUSEHOLD' AND status='ACTIVE')
-       OR EXISTS (SELECT FROM amuniva.space_memberships m
-            CROSS JOIN LATERAL amuniva.household_reimbursement_capacity(m.space_id,victim,NULL) c
-            WHERE m.user_id=victim AND m.space_kind='HOUSEHOLD' AND (c.net<>0 OR c.open_count>0))
-    THEN RAISE EXCEPTION 'Unresolved household relationship'; END IF;
-    INSERT INTO amuniva.retention_scope VALUES (pg_current_xact_id(),personal);
+        WHERE status='CLOSED' AND deletion_scheduled_at IS NOT NULL
+          AND greatest(deletion_scheduled_at,purge_next_attempt_at)<=erased
+        ORDER BY greatest(deletion_scheduled_at,purge_next_attempt_at),id LIMIT 1 FOR UPDATE SKIP LOCKED;
+    IF NOT FOUND THEN RETURN 'EMPTY'; END IF;
+    -- Keep the user lock outside the subtransaction. On failure only the
+    -- attempt counter and next eligible time survive, never partial erasure.
+    BEGIN
+        SELECT id INTO STRICT personal FROM amuniva.spaces
+            WHERE kind='PERSONAL' AND personal_owner_user_id=victim FOR UPDATE;
+        IF EXISTS (SELECT FROM amuniva.space_memberships WHERE user_id=victim AND space_kind='HOUSEHOLD' AND status='ACTIVE')
+           OR EXISTS (SELECT FROM amuniva.space_memberships m
+                CROSS JOIN LATERAL amuniva.household_reimbursement_capacity(m.space_id,victim,NULL) c
+                WHERE m.user_id=victim AND m.space_kind='HOUSEHOLD' AND (c.net<>0 OR c.open_count>0))
+        THEN RAISE EXCEPTION 'Unresolved household relationship'; END IF;
+        INSERT INTO amuniva.retention_scope VALUES (pg_current_xact_id(),personal);
 
-    UPDATE amuniva.users SET email=gen_random_uuid()::text || '@deleted.invalid',email_verified_at=NULL,
-        display_name=NULL,avatar_icon=NULL,avatar_color=NULL,preferred_locale=DEFAULT,time_zone=DEFAULT,
-        week_start=DEFAULT,hide_amounts_by_default=DEFAULT,deletion_scheduled_at=NULL,purged_at=erased,updated_at=erased
-        WHERE id=victim;
-    UPDATE amuniva.household_reimbursements SET outbound_entry_id=NULL,debtor_purged_at=erased
-        WHERE debtor_id=victim AND outbound_entry_id IN (SELECT id FROM amuniva.journal_entries WHERE space_id=personal);
-    UPDATE amuniva.household_reimbursement_events SET journal_entry_id=NULL
-        WHERE journal_entry_id IN (SELECT id FROM amuniva.journal_entries WHERE space_id=personal);
-    UPDATE amuniva.shared_expense_gifts SET payer_entry_id=NULL,category_id=NULL
-        WHERE payer_entry_id IN (SELECT id FROM amuniva.journal_entries WHERE space_id=personal);
-    DELETE FROM amuniva.shared_expense_postings WHERE personal_space_id=personal;
-    DELETE FROM amuniva.outbox_events WHERE aggregate_public_id IN (victim,personal)
-        OR payload->>'space_id'=personal::text OR payload->>'recipient_id'=victim::text
-        OR payload->>'subject_id'=victim::text OR payload->>'actor_id'=victim::text
-        OR aggregate_public_id IN (SELECT public_id FROM amuniva.financial_transactions WHERE space_id=personal)
-        OR aggregate_public_id IN (SELECT id FROM amuniva.household_invitations WHERE email=address OR invited_by_user_id=victim)
-        OR event_id IN (SELECT event_id FROM amuniva.email_change_notices WHERE recipient=address)
-        OR event_id IN (SELECT event_id FROM amuniva.email_changes WHERE new_email=address);
-    DELETE FROM amuniva.household_invitations WHERE email=address OR invited_by_user_id=victim;
-    DELETE FROM amuniva.auth_events WHERE user_id=victim;
-    DELETE FROM amuniva.audit_events WHERE actor_user_id=victim OR counterparty_user_id=victim
-        OR resource_id=victim OR related_resource_id=victim OR space_id=personal;
-    DELETE FROM amuniva.account_deletion_events WHERE user_id=victim;
-    DELETE FROM amuniva.marketing_consent_events WHERE user_id=victim;
-    DELETE FROM amuniva.idempotency_records WHERE actor_user_id=victim;
-    DELETE FROM amuniva.email_changes WHERE user_id=victim;
-    DELETE FROM amuniva.mfa_login_challenges WHERE user_id=victim;
-    DELETE FROM amuniva.mfa_recovery_codes WHERE user_id=victim;
-    DELETE FROM amuniva.mfa_totp_factors WHERE user_id=victim;
-    DELETE FROM amuniva.user_tokens WHERE user_id=victim;
-    DELETE FROM amuniva.user_sessions WHERE user_id=victim;
-    DELETE FROM amuniva.user_credentials WHERE user_id=victim;
-    DELETE FROM amuniva.auth_login_throttles WHERE user_id=victim;
-    DELETE FROM amuniva.obligation_occurrences WHERE space_id=personal;
-    DELETE FROM amuniva.obligations WHERE space_id=personal;
-    DELETE FROM amuniva.goal_contributions WHERE space_id=personal;
-    DELETE FROM amuniva.goals WHERE space_id=personal;
-    DELETE FROM amuniva.budget_allocations WHERE space_id=personal;
-    DELETE FROM amuniva.budgets WHERE space_id=personal;
-    DELETE FROM amuniva.loan_payment_details WHERE space_id=personal;
-    DELETE FROM amuniva.receivable_collection_details WHERE space_id=personal;
-    DELETE FROM amuniva.card_installment_plans WHERE space_id=personal;
-    DELETE FROM amuniva.financial_transactions WHERE space_id=personal AND reversal_of_transaction_id IS NOT NULL;
-    DELETE FROM amuniva.financial_transactions WHERE space_id=personal;
-    DELETE FROM amuniva.transaction_categories WHERE space_id=personal;
-    DELETE FROM amuniva.loan_details WHERE space_id=personal;
-    DELETE FROM amuniva.receivable_details WHERE space_id=personal;
-    DELETE FROM amuniva.credit_card_details WHERE financial_account_id IN
-        (SELECT id FROM amuniva.financial_accounts WHERE space_id=personal);
-    DELETE FROM amuniva.financial_accounts WHERE space_id=personal;
-    DELETE FROM amuniva.journal_postings WHERE space_id=personal;
-    DELETE FROM amuniva.journal_entries WHERE space_id=personal AND reversal_of_id IS NOT NULL;
-    DELETE FROM amuniva.journal_entries WHERE space_id=personal;
-    DELETE FROM amuniva.ledger_balance_repairs WHERE space_id=personal;
-    DELETE FROM amuniva.ledger_account_balances WHERE space_id=personal;
-    DELETE FROM amuniva.ledger_accounts WHERE space_id=personal;
-    DELETE FROM amuniva.space_membership_events WHERE space_id=personal;
-    DELETE FROM amuniva.space_memberships WHERE space_id=personal;
-    DELETE FROM amuniva.spaces WHERE id=personal;
-    DELETE FROM amuniva.retention_scope WHERE xid=pg_current_xact_id();
-    INSERT INTO amuniva.account_deletion_events(action) VALUES ('PURGED');
-    RETURN true;
+        UPDATE amuniva.users SET email=gen_random_uuid()::text || '@deleted.invalid',email_verified_at=NULL,
+            display_name=NULL,avatar_icon=NULL,avatar_color=NULL,preferred_locale=DEFAULT,time_zone=DEFAULT,
+            week_start=DEFAULT,hide_amounts_by_default=DEFAULT,deletion_scheduled_at=NULL,
+            purge_attempts=0,purge_next_attempt_at=NULL,purged_at=erased,updated_at=erased
+            WHERE id=victim;
+        UPDATE amuniva.household_reimbursements SET outbound_entry_id=NULL,debtor_purged_at=erased
+            WHERE debtor_id=victim AND outbound_entry_id IN (SELECT id FROM amuniva.journal_entries WHERE space_id=personal);
+        UPDATE amuniva.household_reimbursement_events SET journal_entry_id=NULL
+            WHERE journal_entry_id IN (SELECT id FROM amuniva.journal_entries WHERE space_id=personal);
+        UPDATE amuniva.shared_expense_gifts SET payer_entry_id=NULL,category_id=NULL
+            WHERE payer_entry_id IN (SELECT id FROM amuniva.journal_entries WHERE space_id=personal);
+        DELETE FROM amuniva.shared_expense_postings WHERE personal_space_id=personal;
+        DELETE FROM amuniva.outbox_events WHERE aggregate_public_id IN (victim,personal)
+            OR payload->>'space_id'=personal::text OR payload->>'recipient_id'=victim::text
+            OR payload->>'subject_id'=victim::text OR payload->>'actor_id'=victim::text
+            OR aggregate_public_id IN (SELECT public_id FROM amuniva.financial_transactions WHERE space_id=personal)
+            OR aggregate_public_id IN (SELECT id FROM amuniva.household_invitations WHERE email=address OR invited_by_user_id=victim)
+            OR event_id IN (SELECT event_id FROM amuniva.email_change_notices WHERE recipient=address)
+            OR event_id IN (SELECT event_id FROM amuniva.email_changes WHERE new_email=address);
+        DELETE FROM amuniva.household_invitations WHERE email=address OR invited_by_user_id=victim;
+        DELETE FROM amuniva.auth_events WHERE user_id=victim;
+        DELETE FROM amuniva.audit_events WHERE actor_user_id=victim OR counterparty_user_id=victim
+            OR resource_id=victim OR related_resource_id=victim OR space_id=personal;
+        DELETE FROM amuniva.account_deletion_events WHERE user_id=victim;
+        DELETE FROM amuniva.marketing_consent_events WHERE user_id=victim;
+        DELETE FROM amuniva.idempotency_records WHERE actor_user_id=victim;
+        DELETE FROM amuniva.email_changes WHERE user_id=victim;
+        DELETE FROM amuniva.mfa_login_challenges WHERE user_id=victim;
+        DELETE FROM amuniva.mfa_recovery_codes WHERE user_id=victim;
+        DELETE FROM amuniva.mfa_totp_factors WHERE user_id=victim;
+        DELETE FROM amuniva.user_tokens WHERE user_id=victim;
+        DELETE FROM amuniva.user_sessions WHERE user_id=victim;
+        DELETE FROM amuniva.user_credentials WHERE user_id=victim;
+        DELETE FROM amuniva.auth_login_throttles WHERE user_id=victim;
+        DELETE FROM amuniva.obligation_occurrences WHERE space_id=personal;
+        DELETE FROM amuniva.obligations WHERE space_id=personal;
+        DELETE FROM amuniva.goal_contributions WHERE space_id=personal;
+        DELETE FROM amuniva.goals WHERE space_id=personal;
+        DELETE FROM amuniva.budget_allocations WHERE space_id=personal;
+        DELETE FROM amuniva.budgets WHERE space_id=personal;
+        DELETE FROM amuniva.loan_payment_details WHERE space_id=personal;
+        DELETE FROM amuniva.receivable_collection_details WHERE space_id=personal;
+        DELETE FROM amuniva.card_installment_plans WHERE space_id=personal;
+        DELETE FROM amuniva.financial_transactions WHERE space_id=personal AND reversal_of_transaction_id IS NOT NULL;
+        DELETE FROM amuniva.financial_transactions WHERE space_id=personal;
+        DELETE FROM amuniva.transaction_categories WHERE space_id=personal;
+        DELETE FROM amuniva.loan_details WHERE space_id=personal;
+        DELETE FROM amuniva.receivable_details WHERE space_id=personal;
+        DELETE FROM amuniva.credit_card_details WHERE financial_account_id IN
+            (SELECT id FROM amuniva.financial_accounts WHERE space_id=personal);
+        DELETE FROM amuniva.financial_accounts WHERE space_id=personal;
+        DELETE FROM amuniva.journal_postings WHERE space_id=personal;
+        DELETE FROM amuniva.journal_entries WHERE space_id=personal AND reversal_of_id IS NOT NULL;
+        DELETE FROM amuniva.journal_entries WHERE space_id=personal;
+        DELETE FROM amuniva.ledger_balance_repairs WHERE space_id=personal;
+        DELETE FROM amuniva.ledger_account_balances WHERE space_id=personal;
+        DELETE FROM amuniva.ledger_accounts WHERE space_id=personal;
+        DELETE FROM amuniva.space_membership_events WHERE space_id=personal;
+        DELETE FROM amuniva.space_memberships WHERE space_id=personal;
+        DELETE FROM amuniva.spaces WHERE id=personal;
+        DELETE FROM amuniva.retention_scope WHERE xid=pg_current_xact_id();
+        INSERT INTO amuniva.account_deletion_events(action) VALUES ('PURGED');
+    EXCEPTION WHEN query_canceled OR OTHERS THEN
+        -- OTHERS alone does not catch statement_timeout (SQLSTATE 57014).
+        UPDATE amuniva.users SET purge_attempts=purge_attempts+1,
+            purge_next_attempt_at=clock_timestamp() + interval '1 hour' * least(24,1 << least(purge_attempts,5))
+            WHERE id=victim;
+        RETURN 'DEFERRED';
+    END;
+    RETURN 'PURGED';
 END;
 $$;
 -- +goose StatementEnd
@@ -537,4 +562,5 @@ AS $$
     );
 $$;
 -- +goose StatementEnd
-ALTER TABLE amuniva.users DROP COLUMN deletion_scheduled_at,DROP COLUMN purged_at;
+ALTER TABLE amuniva.users DROP COLUMN purge_next_attempt_at,DROP COLUMN purge_attempts,
+    DROP COLUMN deletion_scheduled_at,DROP COLUMN purged_at;

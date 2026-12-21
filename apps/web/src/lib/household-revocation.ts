@@ -15,6 +15,9 @@ import { spacesKey } from "./queries/spaces";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const channelName = "amuniva:revocation";
+// BroadcastChannel excludes only the sending object. Reuse the active
+// listener when the sender handles its own session transition.
+const listeners = new WeakMap<QueryClient, BroadcastChannel>();
 type Revocation = { spaceId: string | null };
 
 function openChannel() {
@@ -27,9 +30,13 @@ function openChannel() {
   }
 }
 
-export function publishRevocation(spaceId: string | null) {
+export function publishRevocation(
+  spaceId: string | null,
+  sender?: QueryClient,
+) {
   const message: Revocation = { spaceId };
-  const channel = openChannel();
+  const listener = sender && listeners.get(sender);
+  const channel = listener ?? openChannel();
   if (channel) {
     try {
       channel.postMessage(message);
@@ -37,7 +44,7 @@ export function publishRevocation(spaceId: string | null) {
     } catch {
       // Fall back to storage if the channel is unavailable.
     } finally {
-      channel.close();
+      if (!listener) channel.close();
     }
   }
   try {
@@ -48,7 +55,10 @@ export function publishRevocation(spaceId: string | null) {
   }
 }
 
-export function listenForRevocation(onEvent: (event: Revocation) => void) {
+function listenForRevocation(
+  client: QueryClient,
+  onEvent: (event: Revocation) => void,
+) {
   function receive(value: unknown) {
     if (typeof value !== "object" || value === null || !("spaceId" in value))
       return;
@@ -65,9 +75,13 @@ export function listenForRevocation(onEvent: (event: Revocation) => void) {
     }
   }
   const channel = openChannel();
-  if (channel) channel.onmessage = (event) => receive(event.data);
+  if (channel) {
+    listeners.set(client, channel);
+    channel.onmessage = (event) => receive(event.data);
+  }
   window.addEventListener("storage", onStorage);
   return () => {
+    if (listeners.get(client) === channel) listeners.delete(client);
     channel?.close();
     window.removeEventListener("storage", onStorage);
   };
@@ -240,7 +254,7 @@ export function watchHouseholdAccess(
     if ([...known].some((id) => matchesHousehold(queryKey, id)))
       revalidateSpaces.request();
   });
-  const unlisten = listenForRevocation(({ spaceId }) => {
+  const unlisten = listenForRevocation(client, ({ spaceId }) => {
     if (spaceId !== null) {
       if (known.has(spaceId)) revalidateSpaces.request();
       return;

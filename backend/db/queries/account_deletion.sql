@@ -5,7 +5,7 @@ SELECT amuniva.account_deletion(sqlc.arg(user_id)::uuid,sqlc.arg(apply_change)::
 SELECT amuniva.restore_account(sqlc.arg(user_id)::uuid,sqlc.arg(operator_id)::text,sqlc.arg(reason)::text)::boolean;
 
 -- name: PurgeDueAccount :one
-SELECT amuniva.purge_due_account()::boolean;
+SELECT amuniva.purge_due_account()::text;
 
 -- name: PurgeRetention :one
 SELECT amuniva.purge_retention()::bigint;

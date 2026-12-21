@@ -7,13 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
 )
 
 const deletePath = "/api/v1/me/deletion"
@@ -81,6 +84,10 @@ func TestAccountDeletionSettledHistoryAndPurge(t *testing.T) {
 	addHouseholdFixtureMember(f, home.ID, user.user, "MEMBER")
 	base := "/api/v1/spaces/" + home.ID
 	name, address := rand.Text(), strings.ToLower(rand.Text())+"@example.test"
+	// Another user requested the address before it was assigned to this account.
+	f.check(f.send("POST", "/api/v1/me/email-change", payer.token, "change",
+		fmt.Sprintf(`{"currentPassword":"budget-long-test-passphrase","newEmail":%q}`, address)), 202, "")
+	deletionAssert(t, f, "SELECT EXISTS(SELECT FROM amuniva.email_changes WHERE user_id=$1 AND new_email=$2)", payer.user, address)
 	f.exec("UPDATE amuniva.users SET display_name=$2,email=$3,marketing_emails=true,avatar_icon='sun' WHERE id=$1", user.user, name, address)
 	pa, ua := f.account(payer, "BANK", "0"), f.account(user, "BANK", "100")
 	pc, uc := f.category(payer, "EXPENSE", 0), f.category(user, "EXPENSE", 0)
@@ -124,8 +131,8 @@ func TestAccountDeletionSettledHistoryAndPurge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var removed bool
-	if err := tx.QueryRow(ctx, "SELECT amuniva.purge_due_account()").Scan(&removed); err != nil || !removed {
+	var removed string
+	if err := tx.QueryRow(ctx, "SELECT amuniva.purge_due_account()").Scan(&removed); err != nil || removed != "PURGED" {
 		t.Fatal("staged purge", err)
 	}
 	if err := tx.Rollback(ctx); err != nil {
@@ -139,6 +146,8 @@ func TestAccountDeletionSettledHistoryAndPurge(t *testing.T) {
 	}
 	res = f.send("GET", expense, payer.token, "", "")
 	f.check(res, 200, "")
+	deletionAssert(t, f, `SELECT email<>$2 AND NOT EXISTS(SELECT FROM amuniva.email_changes WHERE user_id=$1)
+ FROM amuniva.users WHERE id=$1`, payer.user, address)
 	if !strings.Contains(res.Body.String(), `"accountDeleted":true`) || strings.Contains(res.Body.String(), name) {
 		t.Fatal("missing anonymized history")
 	}
@@ -229,4 +238,111 @@ func TestAccountDeletionDisabledMembersAndInvitation(t *testing.T) {
 		t.Fatal(code)
 	}
 	deletionAssert(t, f, "SELECT NOT EXISTS(SELECT FROM amuniva.space_memberships WHERE user_id=$1 AND space_kind='HOUSEHOLD' AND status='ACTIVE')", target.user)
+}
+
+func TestAccountDeletionSQLCancelsChallenge(t *testing.T) {
+	f := newBudgetFixture(t)
+	user := f.register()
+	f.exec("UPDATE amuniva.user_sessions SET revoked_at=now() WHERE user_id=$1", user.user)
+	f.exec("INSERT INTO amuniva.mfa_login_challenges(user_id,token_hash) VALUES ($1,sha256(uuidv7()::text::bytea))", user.user)
+	deletionAssert(t, f, "SELECT cardinality(amuniva.account_deletion($1,false))=0", user.user)
+	deletionAssert(t, f, "SELECT EXISTS(SELECT FROM amuniva.mfa_login_challenges WHERE user_id=$1)", user.user)
+	deletionAssert(t, f, "SELECT cardinality(amuniva.account_deletion($1,true))=0", user.user)
+	deletionAssert(t, f, "SELECT NOT EXISTS(SELECT FROM amuniva.mfa_login_challenges WHERE user_id=$1)", user.user)
+}
+
+func TestAccountDeletionLargeLedger(t *testing.T) {
+	f := newBudgetFixture(t)
+	user := f.register()
+	bank := f.account(user, "BANK", "0")
+	category := f.category(user, "EXPENSE", 0)
+	// Keep the standard suite small. The load profile exercises the historical
+	// five-second cutoff without asserting a minimum duration on fast hardware.
+	batches := 2
+	if os.Getenv("AMUNIVA_TEST_LARGE_PURGE") == "1" {
+		batches = 80
+	}
+	for range batches {
+		f.exec(`SELECT amuniva.record_financial_transaction(
+			$1::uuid,$2::uuid,'EXPENSE',$3::uuid,NULL,$4::uuid,100::bigint,NULL,DATE '2026-11-01')
+			FROM generate_series(1,1000)`, user.space, user.user, bank, category)
+	}
+	deletionAssert(t, f, "SELECT count(*)=$2 FROM amuniva.financial_transactions WHERE space_id=$1 AND kind='EXPENSE'", user.space, batches*1000)
+	f.check(f.send("POST", deletePath, user.token, "close", deleteBody), 202, "")
+	f.exec("UPDATE amuniva.users SET deletion_scheduled_at=now()-interval '1 day' WHERE id=$1", user.user)
+	ctx := t.Context()
+	pool := spaceTestPool(t, "DB_TEST_WORKER_URL")
+	if batches > 2 {
+		// Compare the role default on the same data, rolling back either result.
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		var outcome string
+		start := time.Now()
+		if err := tx.QueryRow(ctx, "SELECT amuniva.purge_due_account()").Scan(&outcome); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("default statement_timeout, %d movements: %s in %s", batches*1000, outcome, time.Since(start))
+		if err := tx.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	worker := db.NewOutboxStore(pool)
+	if done, err := worker.PurgeDueAccount(ctx); err != nil || !done {
+		t.Fatal("large ledger purge", err)
+	}
+	t.Logf("worker, %d movements: purged in %s", batches*1000, time.Since(start))
+	deletionAssert(t, f, "SELECT NOT EXISTS(SELECT FROM amuniva.spaces WHERE id=$1)", user.space)
+	if _, err := worker.PurgeRetention(ctx, 1000); err != nil {
+		t.Fatal(err)
+	}
+	var timeout string
+	if err := pool.QueryRow(ctx, "SHOW statement_timeout").Scan(&timeout); err != nil || timeout != "5s" {
+		t.Fatal("worker timeout leaked", timeout, err)
+	}
+}
+
+func TestAccountDeletionDefersBlockedAccount(t *testing.T) {
+	f := newBudgetFixture(t)
+	first, second := f.register(), f.register()
+	for _, user := range []budgetUser{first, second} {
+		f.check(f.send("POST", deletePath, user.token, "close", deleteBody), 202, "")
+	}
+	f.exec(`UPDATE amuniva.users SET deletion_scheduled_at=now()-CASE WHEN id=$1 THEN interval '2 days' ELSE interval '1 day' END WHERE id IN ($1,$2)`, first.user, second.user)
+	ctx := t.Context()
+	worker := db.NewOutboxStore(spaceTestPool(t, "DB_TEST_WORKER_URL"))
+	// Hold a conflicting row lock until PostgreSQL reports lock_timeout. The
+	// failed account must remain intact and ineligible after releasing the lock.
+	tx, err := f.owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, "SELECT id FROM amuniva.spaces WHERE id=$1 FOR UPDATE", first.space); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := worker.PurgeDueAccount(ctx); done || !errors.Is(err, outbox.ErrPurgeDeferred) {
+		t.Fatal("expected deferral", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deletionAssert(t, f, `SELECT purge_attempts=1 AND purge_next_attempt_at BETWEEN now()+interval '59 minutes' AND now()+interval '1 hour'
+	AND purged_at IS NULL AND EXISTS(SELECT FROM amuniva.user_credentials WHERE user_id=$1)
+	FROM amuniva.users WHERE id=$1`, first.user)
+	if done, err := worker.PurgeDueAccount(ctx); !done || err != nil {
+		t.Fatal("blocked queue", err)
+	}
+	deletionAssert(t, f, "SELECT purged_at IS NOT NULL FROM amuniva.users WHERE id=$1", second.user)
+	if done, err := worker.PurgeDueAccount(ctx); done || err != nil {
+		t.Fatal("premature attempt", err)
+	}
+	f.exec("UPDATE amuniva.users SET purge_next_attempt_at=now()-interval '1 minute' WHERE id=$1", first.user)
+	if done, err := worker.PurgeDueAccount(ctx); !done || err != nil {
+		t.Fatal("failed to resume", err)
+	}
+	deletionAssert(t, f, "SELECT purged_at IS NOT NULL AND purge_attempts=0 AND purge_next_attempt_at IS NULL FROM amuniva.users WHERE id=$1", first.user)
 }

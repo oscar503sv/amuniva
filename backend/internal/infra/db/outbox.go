@@ -13,11 +13,12 @@ import (
 )
 
 type OutboxStore struct {
+	pool    *pgxpool.Pool
 	queries *dbgen.Queries
 }
 
 func NewOutboxStore(pool *pgxpool.Pool) *OutboxStore {
-	return &OutboxStore{queries: dbgen.New(pool)}
+	return &OutboxStore{pool: pool, queries: dbgen.New(pool)}
 }
 
 func (s *OutboxStore) Claim(ctx context.Context, batchSize int32) ([]outbox.Claim, error) {
@@ -131,10 +132,38 @@ func (s *OutboxStore) FactorNotice(ctx context.Context, id, user pgtype.UUID, ki
 	return row.Recipient, row.Locale, int(row.Remaining), err
 }
 
+// Only these two bounded maintenance operations may exceed the role's 5s
+// statement timeout. SET LOCAL expires on commit and on rollback.
+func runPrivacyPurge[T any](ctx context.Context, pool *pgxpool.Pool, query func(*dbgen.Queries, context.Context) (T, error)) (T, error) {
+	var result T
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '120s'"); err != nil {
+			return err
+		}
+		var err error
+		result, err = query(dbgen.New(tx), ctx)
+		return err
+	})
+	return result, err
+}
+
 func (s *OutboxStore) PurgeDueAccount(ctx context.Context) (bool, error) {
-	return s.queries.PurgeDueAccount(ctx)
+	result, err := runPrivacyPurge(ctx, s.pool, (*dbgen.Queries).PurgeDueAccount)
+	if err != nil {
+		return false, err
+	}
+	switch result {
+	case "PURGED":
+		return true, nil
+	case "EMPTY":
+		return false, nil
+	case "DEFERRED":
+		return false, outbox.ErrPurgeDeferred
+	default:
+		return false, errors.New("unexpected account purge result")
+	}
 }
 
 func (s *OutboxStore) PurgeRetention(ctx context.Context, _ int32) (int64, error) {
-	return s.queries.PurgeRetention(ctx)
+	return runPrivacyPurge(ctx, s.pool, (*dbgen.Queries).PurgeRetention)
 }

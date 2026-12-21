@@ -868,6 +868,18 @@ Aplicar 00071 con goose antes de desplegar el worker, la API y la SPA coordinada
 
 ### Operación y copias
 
-El worker procesa al arranque y cada WORKER_SESSION_PURGE_INTERVAL (una hora por defecto) hasta WORKER_BATCH_SIZE cuentas por ciclo (10 por defecto). Cada transacción elige la siguiente vencida y se puede interrumpir sin dejar libros parciales. La retención general se procesa en lotes de hasta 1 000 por tabla. Vigilar errores de purga, atraso, cuota, entregas agotadas y duración frente al límite SQL del worker. Una cuenta grande o una inconsistencia persistente puede frenar la cola. Aislar el incidente y corregir por migración revisada, sin borrar datos manualmente. Revisar eventos agotados antes de 30 días.
+El worker procesa al arranque y cada WORKER_SESSION_PURGE_INTERVAL (una hora por defecto) hasta WORKER_BATCH_SIZE cuentas por ciclo (10 por defecto). Cada transacción elige la siguiente vencida y se puede interrumpir sin dejar libros parciales. La retención general se procesa en lotes de hasta 1 000 por tabla. Cada llamada a `purge_due_account()` o `purge_retention()` se ejecuta en una transacción con `SET LOCAL statement_timeout = '120s'`. El contexto de Go permite 130 segundos para que PostgreSQL pueda revertir y confirmar el aplazamiento. La conexión recupera su límite normal de cinco segundos al salir. El worker mantiene el latido cada diez segundos mientras espera. Los envíos pueden retrasarse mientras se procesa el lote.
+
+Una purga fallida revierte el borrado de la cuenta y registra el siguiente intento a 1, 2, 4, 8, 16 y después 24 horas, sin límite de intentos. Cada intento consume un puesto del lote. La próxima ejecución selecciona solo cuentas elegibles. Un fallo de conexión o del propio registro de aplazamiento puede abortar la transacción y detener ese lote. El ciclo siguiente vuelve a evaluar las fechas.
+
+### Alerta de purga
+
+Configurar en el colector del worker una alerta por la primera aparición del nivel ERROR con `msg` igual a `account purge deferred`, `account purge failed` o `retention purge failed`. Agrupar durante una hora por entorno y mensaje, sin UUID, correos, texto de errores SQL ni payloads. Avisar a operaciones y privacidad. Escalar a guardia si se repite en el siguiente ciclo o si no se puede confirmar la recuperación en 24 horas.
+
+Comprobar ejecución del worker, versión de esquema, contención y capacidad de la base. Revisar el atraso de notificaciones y las entregas agotadas antes de 30 días. Si persiste, reproducir con datos sintéticos y desplegar una corrección revisada. Nunca cambiar las fechas, desactivar triggers ni borrar filas manualmente. Verificar que la cola vuelve a avanzar y documentar la resolución en el expediente restringido.
+
+Para medir el límite en PostgreSQL 19 de pruebas, desde backend con las conexiones de integración aisladas ejecutar `AMUNIVA_TEST_LARGE_PURGE=1 go test -race -tags integration -count=1 -v -run '^TestAccountDeletionLargeLedger$' ./cmd/api`. La prueba genera 80 000 movimientos por la función contable del dominio, compara la ejecución del rol con la del worker y comprueba que la conexión recupera el límite de cinco segundos. La variante normal genera 2 000.
+
+### Caducidad de las copias
 
 La política documentada de copias cifradas mantiene 14 diarias y ocho semanales y conserva cada copia de actualización hasta cerrar su ventana de reversión. No se ha medido la caducidad efectiva del bucket. Verificar poda, versiones y copias extraordinarias en cada ensayo. La supresión llega a las copias por expiración. Tras restaurar una copia aislada, conciliar las solicitudes y cancelaciones posteriores con el registro restringido, impedir accesos y envíos, reaplicar los cierres y las purgas vencidas y verificar el resultado antes de reabrir. Si no es posible reconstruir las bajas de forma fiable, no reabrir y escalar a seguridad.

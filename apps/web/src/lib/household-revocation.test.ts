@@ -2,7 +2,10 @@ import { setTestFetch } from "../features/movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { watchHouseholdAccess } from "./household-revocation";
+import {
+  publishRevocation,
+  watchHouseholdAccess,
+} from "./household-revocation";
 import {
   profileKey,
   sessionIdentityQuery,
@@ -70,6 +73,40 @@ function fixture(seedSession = true) {
 }
 
 describe("household access verification", () => {
+  it("revalidates the other tab without redirecting the tab confirming deletion", async () => {
+    const channels = new Set<Channel>();
+    class Channel {
+      onmessage?: (event: { data: unknown }) => void;
+      constructor() {
+        channels.add(this);
+      }
+      postMessage(data: unknown) {
+        for (const channel of channels)
+          if (channel !== this) channel.onmessage?.({ data });
+      }
+      close() {
+        channels.delete(this);
+      }
+    }
+    vi.stubGlobal("BroadcastChannel", Channel);
+    const sender = fixture();
+    const other = fixture();
+    const fetchSession = vi.fn(async () => new Response(null, { status: 401 }));
+    setTestFetch(fetchSession);
+    try {
+      publishRevocation(null, sender.client);
+      await vi.waitFor(() => expect(other.sessionLost).toHaveBeenCalledOnce());
+      expect(fetchSession).toHaveBeenCalledOnce();
+      expect(sender.sessionLost).not.toHaveBeenCalled();
+      expect(channels.size).toBe(2);
+    } finally {
+      sender.stop();
+      other.stop();
+      vi.unstubAllGlobals();
+    }
+    expect(channels.size).toBe(0);
+  });
+
   it("limits spaced signals and runs a trailing verification for each type", async () => {
     vi.useFakeTimers();
     const { client, householdLost, sessionLost, stop } = fixture();

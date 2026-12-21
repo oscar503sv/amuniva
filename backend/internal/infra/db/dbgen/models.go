@@ -678,6 +678,8 @@ type AmunivaUser struct {
 	MarketingEmails      bool
 	DeletionScheduledAt  pgtype.Timestamptz
 	PurgedAt             pgtype.Timestamptz
+	PurgeAttempts        int32
+	PurgeNextAttemptAt   pgtype.Timestamptz
 }
 
 type AmunivaUserCredential struct {

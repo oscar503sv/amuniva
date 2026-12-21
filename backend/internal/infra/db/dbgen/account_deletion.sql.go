@@ -28,12 +28,12 @@ func (q *Queries) AccountDeletion(ctx context.Context, arg AccountDeletionParams
 }
 
 const purgeDueAccount = `-- name: PurgeDueAccount :one
-SELECT amuniva.purge_due_account()::boolean
+SELECT amuniva.purge_due_account()::text
 `
 
-func (q *Queries) PurgeDueAccount(ctx context.Context) (bool, error) {
+func (q *Queries) PurgeDueAccount(ctx context.Context) (string, error) {
 	row := q.db.QueryRow(ctx, purgeDueAccount)
-	var column_1 bool
+	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
 }

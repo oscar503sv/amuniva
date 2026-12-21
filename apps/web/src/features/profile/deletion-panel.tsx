@@ -41,7 +41,7 @@ export function DeletionPanel({ cancel }: { cancel: () => void }) {
     },
     onSuccess: async () => {
       form.current?.reset();
-      publishRevocation(null);
+      publishRevocation(null, client);
       try {
         await router.navigate({ to: "/account-deletion", replace: true });
       } finally {

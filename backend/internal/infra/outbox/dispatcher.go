@@ -3,6 +3,7 @@ package outbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -39,6 +40,9 @@ type Stats struct {
 	PendingCount, OldestPendingAgeSeconds, DeadCount int64
 }
 
+// ErrPurgeDeferred means PostgreSQL rolled back one erasure and committed its backoff.
+var ErrPurgeDeferred = errors.New("account purge deferred")
+
 type Store interface {
 	Claim(context.Context, int32) ([]Claim, error)
 	Ack(context.Context, Claim) (bool, error)
@@ -71,6 +75,7 @@ func New(store Store, registry Registry, logger *slog.Logger, opts Options) *Dis
 
 const (
 	dbTimeout         = 5 * time.Second
+	privacyTimeout    = 130 * time.Second // allow PostgreSQL to record a 120s timeout and commit
 	leaseBudget       = 4*time.Minute + 30*time.Second
 	purgeBatch        = 1000
 	maxBatchesPerPoll = 8
@@ -250,12 +255,42 @@ func (d *Dispatcher) reportLag(ctx context.Context) {
 }
 
 func (d *Dispatcher) purge(ctx context.Context) {
-	// Each account commits independently. Limit work per tick to avoid starving delivery.
+	// The worker health check expires at 30s. Keep reporting liveness while
+	// the longer, individually time-bounded privacy queries run.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.purgePrivacy(ctx)
+	}()
+	pulse := time.NewTicker(10 * time.Second)
+	defer pulse.Stop()
+	for {
+		select {
+		case <-pulse.C:
+			d.heartbeat()
+		case <-done:
+			d.heartbeat()
+			d.purgeBatches(ctx, "expired sessions", dbTimeout, d.store.PurgeSessions)
+			d.purgeBatches(ctx, "expired user tokens", dbTimeout, d.store.PurgeUserTokens)
+			d.purgeBatches(ctx, "processed outbox events", dbTimeout, d.store.PurgeProcessed)
+			return
+		}
+	}
+}
+
+func (d *Dispatcher) purgePrivacy(ctx context.Context) {
+	// Each attempt commits independently and consumes one slot, even on deferral.
 	for range d.opts.BatchSize {
-		queryCtx, cancel := context.WithTimeout(ctx, d.opts.HandlerTimeout)
+		if ctx.Err() != nil {
+			return
+		}
+		queryCtx, cancel := context.WithTimeout(ctx, privacyTimeout)
 		removed, err := d.store.PurgeDueAccount(queryCtx)
 		cancel()
-		d.heartbeat()
+		if errors.Is(err, ErrPurgeDeferred) {
+			d.log.Error("account purge deferred")
+			continue
+		}
 		if err != nil {
 			d.logError(ctx, "account purge failed", err)
 			break
@@ -264,22 +299,21 @@ func (d *Dispatcher) purge(ctx context.Context) {
 			break
 		}
 	}
-	d.purgeBatches(ctx, "retention", d.store.PurgeRetention)
-	d.purgeBatches(ctx, "expired sessions", d.store.PurgeSessions)
-	d.purgeBatches(ctx, "expired user tokens", d.store.PurgeUserTokens)
-	d.purgeBatches(ctx, "processed outbox events", d.store.PurgeProcessed)
+	d.purgeBatches(ctx, "retention", privacyTimeout, d.store.PurgeRetention)
 }
 
 func (d *Dispatcher) purgeIdempotency(ctx context.Context) {
-	d.purgeBatches(ctx, "expired idempotency records", d.store.PurgeIdempotency)
+	d.purgeBatches(ctx, "expired idempotency records", dbTimeout, d.store.PurgeIdempotency)
 }
 
-func (d *Dispatcher) purgeBatches(ctx context.Context, name string, purge func(context.Context, int32) (int64, error)) {
+func (d *Dispatcher) purgeBatches(ctx context.Context, name string, timeout time.Duration, purge func(context.Context, int32) (int64, error)) {
 	for ctx.Err() == nil {
-		queryCtx, cancel := context.WithTimeout(ctx, dbTimeout)
+		queryCtx, cancel := context.WithTimeout(ctx, timeout)
 		count, err := purge(queryCtx, purgeBatch)
 		cancel()
-		d.heartbeat()
+		if timeout == dbTimeout {
+			d.heartbeat()
+		}
 		if err != nil {
 			d.logError(ctx, name+" purge failed", err)
 			return
