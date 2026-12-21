@@ -211,7 +211,8 @@ func (q *Queries) HouseholdBudgetCategories(ctx context.Context, arg HouseholdBu
 const householdBudgetExpenses = `-- name: HouseholdBudgetExpenses :many
 SELECT e.public_id, e.expense_date, ec.category_id,
        (CASE WHEN adj.negative THEN -p.amount_minor ELSE p.amount_minor END)::bigint AS amount,
-       coalesce(m.id, 0)::bigint AS member_key, coalesce(u.display_name, '')::text AS display_name
+       coalesce(encode(sha256(uuid_send(m.space_id) || uuid_send(m.user_id)), 'hex'), '')::text AS member_key,
+       coalesce(u.display_name, '')::text AS display_name
 FROM amuniva.shared_expenses e
 JOIN amuniva.shared_expense_payments p ON p.expense_id = e.id AND p.space_id = e.space_id
 LEFT JOIN amuniva.shared_expense_adjustments adj ON adj.expense_id = e.id
@@ -234,12 +235,13 @@ type HouseholdBudgetExpensesRow struct {
 	ExpenseDate pgtype.Date
 	CategoryID  pgtype.UUID
 	Amount      int64
-	MemberKey   int64
+	MemberKey   string
 	DisplayName string
 }
 
 // As in ReadHouseholdContributions, disputes keep the original payment until voiding.
-// The internal membership key is used only to group namesakes. All former payers share zero.
+// Scope the UI key to the household without returning a global user UUID or internal ID.
+// The ACTIVE-only join leaves all former payers in the same anonymous bucket.
 func (q *Queries) HouseholdBudgetExpenses(ctx context.Context, arg HouseholdBudgetExpensesParams) ([]HouseholdBudgetExpensesRow, error) {
 	rows, err := q.db.Query(ctx, householdBudgetExpenses, arg.SpaceID, arg.PeriodStart, arg.PeriodEnd)
 	if err != nil {

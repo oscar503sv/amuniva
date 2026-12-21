@@ -21,8 +21,8 @@ export function PaidBy({
   if (!payments.length) return null;
   return (
     <dl className="budget-payers" aria-label={t.budgetPaidBy}>
-      {payments.map(({ displayName, former, paid }, index) => (
-        <div key={index}>
+      {payments.map(({ memberKey, displayName, former, paid }) => (
+        <div key={former ? "former" : memberKey}>
           <dt>
             {former
               ? t.budgetFormer

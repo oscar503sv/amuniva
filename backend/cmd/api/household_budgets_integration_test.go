@@ -123,13 +123,20 @@ func TestHouseholdBudgetIsolationAndConcurrency(t *testing.T) {
 	alloc := "/allocations/" + d.Categories[0].ID
 	f.check(f.editHomeBudget(b, "PUT", p+alloc, d.Version, `{"amount":"5.15"}`), 204, "")
 	f.check(f.editHomeBudget(a, "DELETE", p+alloc, d.Version, ""), 409, "BUDGET_VERSION_CONFLICT")
+	updated := f.homeDetail(b, p)
+	f.check(f.editHomeBudget(b, "PUT", p+alloc, updated.Version, `{"amount":"5.15"}`), 204, "")
+	if unchanged := f.homeDetail(a, p); unchanged.Version != updated.Version || !unchanged.UpdatedAt.Equal(updated.UpdatedAt) {
+		t.Fatal("unchanged allocation advanced budget version")
+	}
 	copied := f.createHomeBudget(b, h.home.ID, "2027-01", true)
 	if copied.TotalLimit == nil || d.TotalLimit == nil || *copied.TotalLimit != *d.TotalLimit || len(copied.Allocations) != 1 || copied.Allocations[0].Allocated != "5.15" || copied.Totals.Spent != "0.00" {
 		t.Fatal("wrong copy")
 	}
 	cp := homeBudgetPath(h.home.ID) + "/" + copied.ID
 	f.check(f.editHomeBudget(b, "DELETE", cp+alloc, copied.Version, ""), 204, "")
-	f.check(f.editHomeBudget(b, "DELETE", cp, f.homeDetail(b, cp).Version, ""), 204, "")
+	removed := f.homeDetail(b, cp)
+	f.check(f.editHomeBudget(b, "DELETE", cp+alloc, removed.Version, ""), 404, "NOT_FOUND")
+	f.check(f.editHomeBudget(b, "DELETE", cp, removed.Version, ""), 204, "")
 	f.check(f.send("POST", homeBudgetPath(h.home.ID), b.token, "home-budget-2027-01", `{"period":"2027-01","copyFromPrevious":true}`), 404, "NOT_FOUND")
 	var edits, memberWrites int
 	err := f.owner.QueryRow(t.Context(), `SELECT count(*) FILTER(WHERE action='BUDGET_LIMIT_UPDATED'), count(*) FILTER(WHERE actor_user_id=$2 AND action<>'BUDGET_LIMIT_UPDATED') FROM amuniva.audit_events WHERE resource_type='BUDGET' AND space_id=$1`, h.home.ID, b.user).Scan(&edits, &memberWrites)
@@ -155,6 +162,11 @@ func TestHouseholdBudgetSpendingAndFormerMembers(t *testing.T) {
 	if d.Totals.Spent != "200.00" || d.Unbudgeted.Spent != "200.00" || len(d.Uncategorized) != 2 {
 		t.Fatal("wrong unclassified spending")
 	}
+	formerIndex := slices.IndexFunc(d.Uncategorized, func(c planning.Contribution) bool { return c.DisplayName == "Former fixture" })
+	if formerIndex < 0 || len(d.Uncategorized[formerIndex].MemberKey) != 64 || d.Uncategorized[0].MemberKey == d.Uncategorized[1].MemberKey {
+		t.Fatal("missing or duplicate membership key")
+	}
+	memberKey := d.Uncategorized[formerIndex].MemberKey
 	cat := d.Categories[0].ID
 	assign := fmt.Sprintf(`{"categoryId":%q}`, cat)
 	f.check(f.editHomeBudget(b, "PUT", p+"/expenses/"+otherMonth, d.Version, assign), 404, "NOT_FOUND")
@@ -164,7 +176,7 @@ func TestHouseholdBudgetSpendingAndFormerMembers(t *testing.T) {
 		f.check(f.editHomeBudget(b, "PUT", p+"/expenses/"+id, f.homeDetail(b, p).Version, assign), 204, "")
 	}
 	d = f.homeDetail(b, p)
-	if len(d.Allocations) != 1 || d.Allocations[0].Available != "-74.50" || d.Categories[0].Spent != "200.00" || d.Unbudgeted.Spent != "0.00" || len(d.Categories[0].Contributions) != 2 || !slices.Contains(d.Contributions, planning.Contribution{DisplayName: "Former fixture", Paid: "100.00"}) {
+	if len(d.Allocations) != 1 || d.Allocations[0].Available != "-74.50" || d.Categories[0].Spent != "200.00" || d.Unbudgeted.Spent != "0.00" || len(d.Categories[0].Contributions) != 2 || !slices.Contains(d.Contributions, planning.Contribution{MemberKey: memberKey, DisplayName: "Former fixture", Paid: "100.00"}) || !slices.Equal(d.Contributions, d.Categories[0].Contributions) {
 		t.Fatal("payment attribution must ignore 40/60 shares")
 	}
 	w := f.send("GET", p, b.token, "", "")
@@ -196,9 +208,9 @@ func TestHouseholdBudgetSpendingAndFormerMembers(t *testing.T) {
 	f.check(f.editHomeBudget(b, "DELETE", p, d.Version, ""), 404, "NOT_FOUND")
 	f.check(f.send("POST", homeBudgetPath(h.home.ID), b.token, "after-removal", `{"period":"2026-12"}`), 404, "NOT_FOUND")
 	w = f.send("GET", p, a.token, "", "")
-	checkPrivacySentinels(t, w, []string{"Former fixture", b.user, b.space, h.partnerCat})
+	checkPrivacySentinels(t, w, []string{"Former fixture", memberKey, b.user, b.space, h.partnerCat})
 	d = f.homeDetail(a, p)
-	if d.Totals.Spent != "100.00" || len(d.Contributions) != 1 || !d.Contributions[0].Former || !d.Categories[0].Contributions[0].Former {
+	if d.Totals.Spent != "100.00" || len(d.Contributions) != 1 || !d.Contributions[0].Former || d.Contributions[0].MemberKey != "" || !d.Categories[0].Contributions[0].Former {
 		t.Fatal("missing anonymous former payer")
 	}
 }

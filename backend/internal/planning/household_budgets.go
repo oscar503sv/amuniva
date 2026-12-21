@@ -14,6 +14,7 @@ import (
 )
 
 type Contribution struct {
+	MemberKey   string `json:"memberKey,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
 	Former      bool   `json:"former"`
 	Paid        string `json:"paid"`
@@ -118,13 +119,13 @@ func (s *Budgets) GetHousehold(ctx context.Context, space spaces.AuthorizedSpace
 }
 
 type payerTotals struct {
-	keys    []int64
-	amounts map[int64]int64
+	keys    []string
+	amounts map[string]int64
 }
 
-func (p *payerTotals) add(key, amount int64) error {
+func (p *payerTotals) add(key string, amount int64) error {
 	if p.amounts == nil {
-		p.amounts = make(map[int64]int64)
+		p.amounts = make(map[string]int64)
 	}
 	if _, ok := p.amounts[key]; !ok {
 		p.keys = append(p.keys, key)
@@ -137,10 +138,10 @@ func (p *payerTotals) add(key, amount int64) error {
 	return nil
 }
 
-func (p *payerTotals) contributions(names map[int64]string, format func(int64) string) []Contribution {
+func (p *payerTotals) contributions(names map[string]string, format func(int64) string) []Contribution {
 	result := make([]Contribution, 0, len(p.keys))
 	for _, key := range p.keys {
-		result = append(result, Contribution{DisplayName: names[key], Former: key == 0, Paid: format(p.amounts[key])})
+		result = append(result, Contribution{MemberKey: key, DisplayName: names[key], Former: key == "", Paid: format(p.amounts[key])})
 	}
 	return result
 }
@@ -156,7 +157,7 @@ func householdSummary(row repository.Budget, categories []repository.HouseholdBu
 		indexes[c.ID] = i + 1
 		rows[i+1] = repository.Breakdown{CategoryID: c.ID, Allocated: c.Allocated}
 	}
-	names := make(map[int64]string)
+	names := make(map[string]string)
 	var total payerTotals
 	for _, e := range expenses {
 		index, found := indexes[e.CategoryID]
@@ -168,7 +169,7 @@ func householdSummary(row repository.Budget, categories []repository.HouseholdBu
 			return HouseholdDetail{}, errSummaryOverflow
 		}
 		rows[index].Spent = value
-		if e.MemberKey != 0 {
+		if e.MemberKey != "" {
 			names[e.MemberKey] = e.DisplayName
 		}
 		if err := byCategory[index].add(e.MemberKey, e.Amount); err != nil {

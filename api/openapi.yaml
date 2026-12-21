@@ -7281,6 +7281,10 @@ components:
         additionalProperties: false
         required: [former, paid]
         properties:
+          memberKey:
+            description: Clave estable del integrante activo dentro del hogar. Se omite en el grupo de exintegrantes.
+            type: string
+            pattern: '^[0-9a-f]{64}$'
           displayName:
             type: string
           former:

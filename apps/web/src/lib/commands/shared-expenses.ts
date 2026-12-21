@@ -94,7 +94,7 @@ export function invalidateSharedExpenses(
   ];
   if (impact !== "expense")
     keys.push(
-      budgetKeys.all(spaceId),
+      budgetKeys.all(spaceId, "household"),
       sharedExpenseKeys.contributions(spaceId),
       settlementKey(spaceId),
       personalBalancesKey,

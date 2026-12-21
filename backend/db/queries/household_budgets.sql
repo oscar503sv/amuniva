@@ -49,10 +49,12 @@ WHERE c.space_id = $1 ORDER BY c.code;
 
 -- name: HouseholdBudgetExpenses :many
 -- As in ReadHouseholdContributions, disputes keep the original payment until voiding.
--- The internal membership key is used only to group namesakes. All former payers share zero.
+-- Scope the UI key to the household without returning a global user UUID or internal ID.
+-- The ACTIVE-only join leaves all former payers in the same anonymous bucket.
 SELECT e.public_id, e.expense_date, ec.category_id,
        (CASE WHEN adj.negative THEN -p.amount_minor ELSE p.amount_minor END)::bigint AS amount,
-       coalesce(m.id, 0)::bigint AS member_key, coalesce(u.display_name, '')::text AS display_name
+       coalesce(encode(sha256(uuid_send(m.space_id) || uuid_send(m.user_id)), 'hex'), '')::text AS member_key,
+       coalesce(u.display_name, '')::text AS display_name
 FROM amuniva.shared_expenses e
 JOIN amuniva.shared_expense_payments p ON p.expense_id = e.id AND p.space_id = e.space_id
 LEFT JOIN amuniva.shared_expense_adjustments adj ON adj.expense_id = e.id

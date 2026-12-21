@@ -83,10 +83,10 @@ func TestHouseholdBudgetPayerRangeAndPrivacy(t *testing.T) {
 	category := pgtype.UUID{Valid: true, Bytes: [16]byte{42}}
 	categories := []repository.HouseholdBudgetCategoriesRow{{ID: category, Allocated: 100}}
 	expenses := []repository.HouseholdBudgetExpensesRow{
-		{MemberKey: 1, DisplayName: "Taylor", Amount: 55, CategoryID: category},
-		{MemberKey: 2, DisplayName: "Taylor", Amount: 30, CategoryID: category},
-		{MemberKey: 0, DisplayName: "private", Amount: 25, CategoryID: category},
-		{MemberKey: 0, Amount: -10, CategoryID: category},
+		{MemberKey: "first", DisplayName: "Taylor", Amount: 55, CategoryID: category},
+		{MemberKey: "second", DisplayName: "Taylor", Amount: 30, CategoryID: category},
+		{DisplayName: "private", Amount: 25, CategoryID: category},
+		{Amount: -10, CategoryID: category},
 	}
 	d, err := householdSummary(row, categories, expenses)
 	if err != nil || len(d.Contributions) != 3 || d.Contributions[2] != (Contribution{Former: true, Paid: "0.15"}) || d.Totals.Spent != "1.00" || d.Allocations[0].Available != "0.00" {
@@ -99,7 +99,7 @@ func TestHouseholdBudgetPayerRangeAndPrivacy(t *testing.T) {
 			sign = -1
 		}
 		_, err = householdSummary(row, nil, []repository.HouseholdBudgetExpensesRow{
-			{MemberKey: 1, Amount: amount}, {MemberKey: 2, Amount: -sign}, {MemberKey: 1, Amount: sign},
+			{MemberKey: "first", Amount: amount}, {MemberKey: "second", Amount: -sign}, {MemberKey: "first", Amount: sign},
 		})
 		if !errors.Is(err, errSummaryOverflow) {
 			t.Fatalf("payer out of range: %v", err)

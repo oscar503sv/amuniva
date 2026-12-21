@@ -2927,6 +2927,8 @@ export interface components {
         };
         /** @description Pagado por integrante con actividad, incluidos ajustes firmados. Quienes salieron se agrupan sin nombre. */
         BudgetContributions: {
+            /** @description Clave estable del integrante activo dentro del hogar. Se omite en el grupo de exintegrantes. */
+            memberKey?: string;
             displayName?: string;
             former: boolean;
             paid: components["schemas"]["Money"];

@@ -16,7 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
-import { useBudgetMonth } from "../../lib/queries/budgets";
+import { budgetKeys, useBudgetMonth } from "../../lib/queries/budgets";
 import { useHouseholdSpace } from "../../lib/queries/spaces";
 import { HouseholdSpending } from "./household-spending";
 import { useCategories } from "../../lib/queries/categories";
@@ -108,7 +108,8 @@ function BudgetMonth({
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(period + "-01T00:00:00Z"));
-  const { month, detail } = useBudgetMonth(spaceId, period, household);
+  const scope = household ? "household" : "personal";
+  const { month, detail } = useBudgetMonth(spaceId, period, scope);
   const categories = useCategories(
     !household && month.data ? spaceId : undefined,
     "EXPENSE",
@@ -141,7 +142,10 @@ function BudgetMonth({
   const monthHeading = useRef<HTMLHeadingElement>(null);
   const client = useQueryClient();
   const retry = useRetryWait();
-  const invalidate = () => invalidateSpaceFinance(client, spaceId);
+  const invalidate = () =>
+    household
+      ? client.invalidateQueries({ queryKey: budgetKeys.all(spaceId, scope) })
+      : invalidateSpaceFinance(client, spaceId);
   const mutation = useWriteMutation({
     mutationFn: (command: BudgetCommand) =>
       writeBudget(

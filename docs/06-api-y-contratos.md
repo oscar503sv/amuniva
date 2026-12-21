@@ -448,9 +448,11 @@ Los importes de entrada son cadenas decimales positivas de hasta 10¹⁴ unidade
 
 ### Presupuestos del hogar (AMUNI-155, ADR-064)
 
-`/api/v1/spaces/{spaceId}/household-budgets` ofrece los mismos métodos y sufijos de la tabla anterior a ADMIN y MEMBER activos del hogar. La creación usa `Idempotency-Key` y admite copia. El detalle añade `version`, el catálogo `categories` con gasto y aportes por categoría, los aportes totales `contributions`, los pagos sin clasificar por integrante en `uncategorized` y la lista de pagos compartidos `expenses`. Un aporte lleva `paid` decimal, `former` y, cuando corresponde, `displayName`. El grupo de exintegrantes omite el nombre.
+`/api/v1/spaces/{spaceId}/household-budgets` ofrece los mismos métodos y sufijos de la tabla anterior a ADMIN y MEMBER activos del hogar. La creación usa `Idempotency-Key` y admite copia. El detalle añade `version`, el catálogo `categories` con gasto y aportes por categoría, los aportes totales `contributions`, los pagos sin clasificar por integrante en `uncategorized` y la lista de pagos compartidos `expenses`. Un aporte lleva `paid` decimal y `former`. Para integrantes activos se incluye una clave estable `memberKey` específica del hogar y, si existe, `displayName`. El grupo de exintegrantes omite ambos campos.
 
 Todas las mutaciones de un presupuesto existente exigen una única cabecera `Budget-Version` con la versión leída. En 409 `BUDGET_VERSION_CONFLICT`, consultar de nuevo antes de editar. `PUT /{budgetId}/expenses/{expenseId}` recibe `{"categoryId":"<uuid>"}` o `{"categoryId":null}` y devuelve 204. Solo acepta gastos vigentes del mes del presupuesto y categorías de ese hogar. Los recursos ajenos y las membresías inactivas devuelven 404.
+
+Con una versión vigente, repetir el mismo tope, importe de asignación o clasificación devuelve 204 sin cambiar la versión ni la fecha de actualización y sin registrar otro evento de auditoría. El presupuesto personal también devuelve 204 sin auditar una edición sin cambios. En ambos ámbitos, `DELETE /{budgetId}/allocations/{categoryId}` devuelve 404 cuando la asignación ya no existe.
 
 ## Obligaciones recurrentes (AMU-037/038/039)
 

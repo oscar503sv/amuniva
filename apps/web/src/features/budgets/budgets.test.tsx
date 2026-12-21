@@ -308,7 +308,7 @@ it.each([false, true])(
     ).toHaveLength(2);
     expect(
       router.options.context.queryClient.getQueryData(
-        budgetKeys.detail(spaceId, id),
+        budgetKeys.detail(spaceId, "personal", id),
       ),
     ).toBeDefined();
     const month = screen.getByRole("heading", { name: "February 2028" });
@@ -332,7 +332,7 @@ it("shows totals but keeps category actions loading until categories arrive", as
   await waitFor(() =>
     expect(
       router.options.context.queryClient.getQueryData(
-        budgetKeys.detail(spaceId, id),
+        budgetKeys.detail(spaceId, "personal", id),
       ),
     ).toBeDefined(),
   );
@@ -661,7 +661,7 @@ it("uses the existing session handler when a budget read returns 401", async () 
     expect(
       router.options.context.queryClient
         .getQueryCache()
-        .findAll({ queryKey: budgetKeys.all(spaceId) }),
+        .findAll({ queryKey: budgetKeys.all(spaceId, "personal") }),
     ).toHaveLength(0),
   );
 });
@@ -936,7 +936,12 @@ const homePath = "/api/v1/spaces/household/household-budgets";
 const homeRoute = "/app/household/budgets";
 function householdSample(): ApiSchemas["HouseholdBudgetDetail"] {
   const contributions = [
-    { former: false, displayName: "Taylor", paid: "32.27" },
+    {
+      former: false,
+      memberKey: "a".repeat(64),
+      displayName: "Taylor",
+      paid: "32.27",
+    },
     { former: true, paid: "12.73" },
   ];
   const budget = sample();
@@ -1003,6 +1008,42 @@ it("uses household payments, masks all amounts and classifies without personal c
   });
 });
 
+it("keeps each payer row when names match, payments change and the order changes", async () => {
+  const budget = householdSample();
+  const first = {
+    former: false,
+    memberKey: "a".repeat(64),
+    displayName: "Taylor",
+    paid: "32.27",
+  };
+  const second = {
+    former: false,
+    memberKey: "b".repeat(64),
+    displayName: "Taylor",
+    paid: "12.73",
+  };
+  budget.contributions = [first, second];
+  const { router } = await show({
+    path: homeRoute,
+    read: (call) => homeRead(budget, call),
+  });
+  await screen.findByRole("heading", { name: "Paid by member" });
+  const totalList = screen.getAllByLabelText("Paid by member")[0]!;
+  const firstRow = within(totalList).getByText("$32.27").parentElement;
+  budget.contributions = [
+    { ...second, paid: "14.73" },
+    { ...first, paid: "30.27" },
+  ];
+  await act(async () => {
+    await router.options.context.queryClient.invalidateQueries({
+      queryKey: budgetKeys.detail("household", "household", id),
+    });
+  });
+  expect((await within(totalList).findByText("$30.27")).parentElement).toBe(
+    firstRow,
+  );
+});
+
 it("keeps the revision from dialog open and reloads a conflict without overwriting", async () => {
   const budget = householdSample();
   const { calls, router } = await show({
@@ -1025,7 +1066,7 @@ it("keeps the revision from dialog open and reloads a conflict without overwriti
   budget.totalLimit = "158.00";
   await act(async () => {
     await router.options.context.queryClient.invalidateQueries({
-      queryKey: budgetKeys.all("household"),
+      queryKey: budgetKeys.all("household", "household"),
     });
   });
   await screen.findByText("$158.00");
