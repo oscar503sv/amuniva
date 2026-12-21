@@ -87,7 +87,11 @@ function HouseholdBalances({
       )}
       {hasFormer && (
         <p>
-          <Link to="/app" hash="former-balances">
+          <Link
+            to="/app"
+            hash="former-balances"
+            className="ui-button ui-button--secondary"
+          >
             {t.balanceFormerLink}
           </Link>
         </p>
