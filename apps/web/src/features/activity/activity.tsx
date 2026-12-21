@@ -141,10 +141,6 @@ export function History({
     ),
   );
   const originalType = (movement: Movement): Movement["type"] | undefined => {
-    // Every reversal projected from a shared expense reverses an EXPENSE, even
-    // when the original is outside the loaded page or filtered out.
-    if (movement.type === "REVERSAL" && movement.sharedExpense)
-      return "EXPENSE";
     if (movement.type !== "REVERSAL" || !movement.reversalOf)
       return movement.type;
     const originalId = movement.reversalOf;
@@ -159,8 +155,12 @@ export function History({
     );
   };
   const movementLabel = (movement: Movement) => {
-    if (movement.sharedExpense && movement.type === "EXPENSE")
-      return t.sharedExpense;
+    if (movement.sharedExpense) {
+      if (movement.type === "EXPENSE") return t.sharedExpense;
+      if (movement.type === "ADJUSTMENT") return t.sharedRefund;
+      if (movement.type === "REVERSAL" && movement.amount.startsWith("-"))
+        return t.sharedRefundReversal;
+    }
     if (movement.type === "RECEIVABLE_COLLECTION")
       return t.RECEIVABLE_COLLECTION;
     if (
@@ -207,6 +207,12 @@ export function History({
         )
       : undefined;
   const effect = (movement: Movement): MovementEffect => {
+    // Shared reversals carry the original signed consumption even if the
+    // original is outside the loaded page. Display its opposite effect.
+    if (movement.sharedExpense) {
+      const refund = movement.amount.startsWith("-");
+      return refund !== (movement.type === "REVERSAL") ? "INCOME" : "EXPENSE";
+    }
     if (movement.adjustment) return movement.adjustment.direction;
     if (movement.type !== "REVERSAL") return movement.type;
     const original = originalType(movement);
@@ -216,7 +222,7 @@ export function History({
   };
   const amount = (movement: Movement) => {
     const direction = effect(movement);
-    const units = usdMinor(movement.amount);
+    const units = usdMinor(movement.amount.replace(/^-/, ""));
     return renderMoney(
       (direction === "EXPENSE" || direction === "DECREASE"
         ? -units
@@ -253,7 +259,10 @@ export function History({
                 t.filterType,
                 Object.keys(symbols).map((key) => ({
                   id: key,
-                  name: t[key as Movement["type"]],
+                  name:
+                    key === "ADJUSTMENT"
+                      ? t.adjustmentFilter
+                      : t[key as Movement["type"]],
                 })),
               ],
               ["accountId", t.filterAccount, accounts.data ?? []],

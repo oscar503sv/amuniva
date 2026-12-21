@@ -13,7 +13,9 @@ import (
 type AccountRow = dbgen.GetUserFinancialAccountRow
 
 func GetAccount(ctx context.Context, db DB, space spaces.AuthorizedSpace, id pgtype.UUID) (AccountRow, error) {
-	return dbgen.New(db).GetUserFinancialAccount(ctx, dbgen.GetUserFinancialAccountParams{SpaceID: space.SpaceID(), ID: id})
+	return dbgen.New(db).GetUserFinancialAccount(ctx, dbgen.GetUserFinancialAccountParams{
+		SpaceID: space.SpaceID(), ActorID: space.ActorUserID(), ID: id,
+	})
 }
 
 func FindActiveCardPaymentObligation(ctx context.Context, db DB, space spaces.AuthorizedSpace, cardID pgtype.UUID) (pgtype.UUID, error) {
@@ -23,7 +25,9 @@ func FindActiveCardPaymentObligation(ctx context.Context, db DB, space spaces.Au
 }
 
 func ListAccounts(ctx context.Context, db DB, space spaces.AuthorizedSpace, status string) ([]AccountRow, error) {
-	rows, err := dbgen.New(db).ListUserFinancialAccounts(ctx, dbgen.ListUserFinancialAccountsParams{SpaceID: space.SpaceID(), StatusFilter: status})
+	rows, err := dbgen.New(db).ListUserFinancialAccounts(ctx, dbgen.ListUserFinancialAccountsParams{
+		SpaceID: space.SpaceID(), ActorID: space.ActorUserID(), StatusFilter: status,
+	})
 	result := make([]AccountRow, len(rows))
 	for i, row := range rows {
 		result[i] = AccountRow(row)

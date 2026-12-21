@@ -12,7 +12,7 @@ case "${DB_TEST_MIGRATE_URL:-}" in
   *) echo "DB_TEST_MIGRATE_URL debe apuntar a postgres_test" >&2; exit 1 ;;
 esac
 
-python3 - "$1" backend/db/migrations/00047_shared_expense_consumption_projection.sql <<'PY' |
+python3 - "$1" backend/db/migrations/00060_shared_refund_projections.sql backend/db/migrations/00055_shared_expense_adjustments.sql <<'PY' |
 import re
 import sys
 from pathlib import Path
@@ -45,6 +45,8 @@ BEGIN
         INSERT INTO amuniva.households (space_id, created_by_user_id) VALUES (home,sample.actor);
         INSERT INTO amuniva.space_memberships (space_id,space_kind,user_id,role)
         VALUES (home,'HOUSEHOLD',sample.actor,'ADMIN'), (home,'HOUSEHOLD',participant,'MEMBER');
+        INSERT INTO amuniva.budgets(space_id, currency_code, period, total_limit)
+        VALUES (sample.space_id, 'USD', DATE '2026-11-01', 100000);
         FOR i IN 1..(CASE scenario WHEN 1 THEN 4000 ELSE 12 END) LOOP
             expense := amuniva.command_shared_expense(home, sample.actor, NULL, 'REGISTER',
                 sample.account, sample.category, sample.actor, 'Benchmark', DATE '2026-12-01' - (i % 30),
@@ -58,6 +60,8 @@ BEGIN
 END;
 $$;
 SET CONSTRAINTS ALL IMMEDIATE;
+ANALYZE amuniva.financial_transactions;
+ANALYZE amuniva.shared_expenses;
 ANALYZE amuniva.journal_entries;
 ANALYZE amuniva.shared_expense_postings;
 ANALYZE amuniva.journal_postings;
@@ -68,18 +72,18 @@ SELECT s.name, (SELECT count(*) FROM amuniva.journal_entries j WHERE j.space_id 
 FROM amuniva.spaces s WHERE s.name IN ('Espacio sintético 1','Espacio sintético 2') ORDER BY s.name;
 """)
 def prepare(name, migration, function, params, types):
-    body = migration.split(f"CREATE FUNCTION amuniva.{function}(", 1)[1].split("AS $$", 1)[1].split("$$;", 1)[0]
+    body = migration.split(f"FUNCTION amuniva.{function}(", 1)[1].split("AS $$", 1)[1].split("$$;", 1)[0]
     body = re.sub(r"\bp_\w+\b", lambda match: f"${params.index(match[0]) + 1}", body)
     print(f"PREPARE {name} ({types}) AS {body.strip()}")
 
 
-for name, file in zip(("before", "after"), sys.argv[1:], strict=True):
-    migration = Path(file).read_text()
+baseline, history, budget = (Path(file).read_text() for file in sys.argv[1:])
+for name, migration, consumption in (("before", baseline, baseline), ("after", history, budget)):
     prepare(f"history_{name}", migration, "read_shared_expense_movements",
             ("p_space", "p_actor", "p_id", "p_account", "p_category", "p_types",
              "p_from", "p_to", "p_before", "p_before_id", "p_limit"),
             "uuid,uuid,uuid,uuid,uuid,text[],date,date,date,uuid,integer")
-    prepare(f"budget_{name}", migration, "get_shared_expense_budget_consumption",
+    prepare(f"budget_{name}", consumption, "get_shared_expense_budget_consumption",
             ("p_space", "p_actor", "p_from", "p_to"), "uuid,uuid,date,date")
 for scenario in (1, 2):
     print(f"""SELECT id AS target_space, personal_owner_user_id AS target_actor
@@ -93,6 +97,30 @@ FROM amuniva.spaces WHERE name = 'Espacio sintético {scenario}' \\gset""")
                 print(f"\\echo scenario={scenario} attempt={attempt} version={name} query={query}")
                 print(f"""EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)
 EXECUTE {query}_{name} (:'target_space', :'target_actor', {args});""")
+# Also exercise the actual sqlc statements, including the entire budget
+# breakdown. PostgreSQL can switch to a generic plan after five executions.
+def sqlc_query(file, name):
+    source = Path(f"backend/internal/infra/db/dbgen/{file}.sql.go").read_text()
+    return source.split(f"const {name} = `", 1)[1].split("`", 1)[0]
+
+for scenario in (1, 2):
+    print(f"""SELECT s.id AS target_space, s.personal_owner_user_id AS target_actor, b.id AS budget_id
+FROM amuniva.spaces s JOIN amuniva.budgets b ON b.space_id = s.id AND b.period = DATE '2026-11-01'
+WHERE s.name = 'Espacio sintético {scenario}' \\gset""")
+    for mode in ("auto", "force_generic_plan"):
+        print(f"SET LOCAL plan_cache_mode = {mode};")
+        for query, file, name, args in (
+            ("history", "transactions", "readSharedExpenseMovements",
+             ":'target_space', :'target_actor', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 50"),
+            ("breakdown", "budgets", "getBudgetBreakdown",
+             ":'target_space', DATE '2026-11-01', DATE '2026-12-01', :'target_actor', :'budget_id'"),
+        ):
+            print(f"PREPARE {query} AS {sqlc_query(file, name)};")
+            for attempt in range(1, 9):
+                print(f"\\echo scenario={scenario} attempt={attempt} mode={mode} query={query}")
+                print(f"EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) EXECUTE {query} ({args});")
+            print(f"SELECT name, generic_plans, custom_plans FROM pg_prepared_statements WHERE name = '{query}';")
+            print(f"DEALLOCATE {query};")
 print("ROLLBACK;")
 PY
   psql "$DB_TEST_MIGRATE_URL" -v ON_ERROR_STOP=1 -X |

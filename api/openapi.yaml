@@ -2144,7 +2144,8 @@ paths:
       operationId: correctAccountOpeningBalance
       summary: Corregir el saldo inicial de una cuenta
       description: |
-        Solo para cuentas activas sin movimientos visibles. La clave pertenece
+        Solo para cuentas activas sin actividad contable distinta de la apertura
+        y sus correcciones. La clave pertenece
         al actor y a esta operación; el hash incluye espacio, cuenta e importe
         normalizado. Repetir la misma solicitud devuelve la cuenta actual sin
         otra corrección. Otra solicitud con la misma clave devuelve 409
@@ -2205,7 +2206,8 @@ paths:
       operationId: adjustAccountBalance
       summary: Conciliar el saldo de una cuenta
       description: |
-        Solo para cuentas activas con movimientos. Envía el saldo real como
+        Solo para cuentas activas con actividad contable distinta de la apertura
+        y sus correcciones. Envía el saldo real como
         decimal firmado. Para pasivos, un valor positivo es deuda y uno
         negativo es crédito a favor. El efectivo no puede quedar negativo.
         La diferencia se calcula bajo bloqueo y está limitada a 10¹⁴ unidades
@@ -6120,7 +6122,7 @@ components:
           $ref: '#/components/schemas/Money'
         spent:
           $ref: '#/components/schemas/Money'
-          description: Incluye gastos sin asignación.
+          description: Consumo neto, incluidos los gastos sin asignación. Puede ser negativo por devoluciones.
         available:
           description: Tope menos gasto total, o null si el presupuesto carece de tope.
           oneOf:
@@ -6185,8 +6187,9 @@ components:
       pattern: '^-?[0-9]+\.[0-9]{2}$'
       description: |
         Importe formateado con la escala fija de la moneda (USD: 2 decimales).
-        En saldos el signo es posible según el tipo de cuenta (ADR-016); en
-        movimientos el importe es positivo. Nunca se expresa como número JSON.
+        Los saldos, disponibles y consumos netos admiten signo. En movimientos
+        el importe es positivo salvo en devoluciones compartidas y sus
+        reversiones, que conservan la parte negativa original. Siempre es un string.
     EmptyObject:
       type: object
       additionalProperties: false
@@ -6379,7 +6382,7 @@ components:
                 format: date
               kind:
                 type: string
-                enum: [EXPENSE, REVERSAL]
+                enum: [EXPENSE, ADJUSTMENT, REVERSAL]
               categoryId:
                 type: [string, 'null']
                 format: uuid
@@ -6392,7 +6395,7 @@ components:
               fundedMinor:
                 type: string
                 pattern: '^-?[0-9]+$'
-                description: Total financiado desde la fuente personal en centavos de USD.
+                description: Créditos menos débitos de la cuenta personal en centavos de USD. Una devolución tiene signo negativo y su reversión, positivo.
         nextCursor:
           type: [string, 'null']
           format: uuid
@@ -7095,7 +7098,7 @@ components:
           description: Hay apartados vigentes y superan el saldo.
         openingBalanceEditable:
           type: boolean
-          description: La cuenta está activa y no tiene movimientos visibles. En ese caso, balance es el saldo inicial vigente.
+          description: La cuenta está activa y solo admite historial de apertura y sus correcciones. Incluso una operación compartida revertida impide corregirla.
         creditCard:
           oneOf:
             - $ref: '#/components/schemas/CreditCard'
@@ -7860,7 +7863,7 @@ components:
           type: object
           additionalProperties: false
           required: [expenseId, householdId]
-          description: Identificadores para consultar GET /api/v1/spaces/{householdId}/shared-expenses/{expenseId}. El importe de este movimiento es la parte de consumo propia.
+          description: Identificadores para consultar GET /api/v1/spaces/{householdId}/shared-expenses/{expenseId}. El importe es el consumo propio firmado. Una devolución es ADJUSTMENT con importe negativo y adjustment nulo. REVERSAL conserva el importe del original.
           properties:
             expenseId:
               $ref: '#/components/schemas/Uuid'
