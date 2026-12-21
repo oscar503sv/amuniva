@@ -15,7 +15,7 @@ export function usePrivateAmount({ value, onChange }: AmountControl) {
   const [edited, setEdited] = useState(false);
   const conceal = hidden && !edited;
   return {
-    type: hidden ? "password" : "text",
+    type: "text",
     placeholder: conceal && value ? t.amountHidden : undefined,
     value: conceal ? "" : value,
     onChange: (event) => {

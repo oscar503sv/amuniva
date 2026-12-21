@@ -1055,7 +1055,7 @@ it.each(["Pay", "Adjust amount"])(
     fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
     fireEvent.click(button);
     const input = await screen.findByLabelText("Amount (USD)");
-    expect(input).toHaveAttribute("type", "password");
+    expect(input).toHaveAttribute("type", "text");
     expect(input).toHaveValue("");
     expect(screen.getByRole("dialog").innerHTML).not.toContain("45.50");
   },
@@ -1199,7 +1199,10 @@ it("retains card color and submits the untouched suggestion without exposing it 
   const dialog = await screen.findByRole("dialog", { name: "Pay · Card bill" });
   const amount = within(dialog).getByLabelText("Amount (USD)");
   expect(dialog.querySelector("[data-card-color=plum]")).toBeVisible();
-  expect(amount).toHaveAttribute("type", "password");
+  expect(amount).toHaveAttribute("type", "text");
+  expect(amount).toHaveAttribute("placeholder", "Amount hidden");
+  expect(amount).toHaveAttribute("inputmode", "decimal");
+  amount.focus();
   expect(amount).toHaveValue("");
   expect(document.body.innerHTML).not.toContain("51.37");
   fireEvent.click(within(dialog).getByRole("button", { name: "Pay" }));
@@ -1235,10 +1238,12 @@ it("shows the loan identity on a recurring obligation and masks its expected amo
   const dialog = await screen.findByRole("dialog");
   const amount = dialog.querySelector("input[inputmode=decimal]")!;
   expect(amount).toHaveValue("");
-  expect(amount).toHaveAttribute("type", "password");
+  expect(amount).toHaveAttribute("type", "text");
   expect(document.body.innerHTML).not.toContain("211.39");
   fireEvent.change(amount, { target: { value: "11.53" } });
   expect(amount).toHaveValue("11.53");
+  expect(amount).not.toHaveAttribute("placeholder");
+  expect(dialog.innerHTML).not.toContain("211.39");
 });
 
 it("pays a card-linked occurrence with a prefilled card payment dialog", async () => {
