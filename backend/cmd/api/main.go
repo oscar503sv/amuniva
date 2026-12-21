@@ -200,6 +200,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	planninghttp.RegisterObligations(mux, planning.NewObligations(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
 	planninghttp.RegisterGoals(mux, planning.NewGoals(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	ledgerhttp.Register(mux, ledger.NewAccountsWithClock(pool, now), spaceService, sessions, logger, cfg.AllowedOrigin, now, rateLimits)
+	httpx.RegisterMonitoringAdmission(mux, cfg.TrustedProxyCIDRs, now)
 	httpx.RegisterHealth(mux, logger, pool, httpx.HealthOptions{Timeout: cfg.ReadyTimeout})
 }
 

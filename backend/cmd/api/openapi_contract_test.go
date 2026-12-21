@@ -146,7 +146,7 @@ func readOpenAPIRoutes(t *testing.T) []string {
 		if !strings.HasPrefix(path, "/") || node.Kind != yaml.MappingNode {
 			t.Fatalf("invalid path item %q", path)
 		}
-		if !strings.HasPrefix(path, "/api/v1/") && !strings.HasPrefix(path, "/health/") && path != "/email/unsubscribe" {
+		if !strings.HasPrefix(path, "/api/v1/") && !strings.HasPrefix(path, "/health/") && path != "/email/unsubscribe" && path != "/monitoring/admit" {
 			t.Fatalf("unexpected path prefix %q", path)
 		}
 		methods := 0

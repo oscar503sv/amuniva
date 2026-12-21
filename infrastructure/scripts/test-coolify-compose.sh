@@ -28,7 +28,10 @@ validate() {
   (.networks.amuniva.internal == true and
    .networks.proxy_api.internal == true and
    (.networks.egress.internal // false) == false) and
-  (.services.api.networks | keys == ["amuniva", "egress", "proxy_api"]) and
+  (.services.api.networks | keys == ["amuniva", "proxy_api"]) and
+  (.services.api.environment.SENTRY_API_TUNNEL == "1") and
+  (.services.proxy.networks.proxy_api.aliases == ["sentry-proxy"]) and
+  (.services.proxy.environment.PROXY_API_SUBNET == .networks.proxy_api.ipam.config[0].subnet) and
   (.services.worker.networks | keys == ["amuniva", "egress"]) and
   (.services.proxy.networks | keys == ["egress", "proxy_api"]) and
   all(.services.postgres, .services.migrate; .networks | keys == ["amuniva"]) and
@@ -110,7 +113,7 @@ rejected_mutation() {
 
 rejected_mutation ports '/^  api:$/a\    ports: ["8080:8080"]'
 rejected_mutation bind 's|caddy_data:/data|./host:/data|'
-rejected_mutation ipv4_address 's/^      proxy_api: {}/      proxy_api: {ipv4_address: 172.31.154.20}/'
+rejected_mutation ipv4_address 's/^      proxy_api:$/      proxy_api:\n        ipv4_address: 172.31.154.20/'
 rejected_mutation profile '/^  worker:$/a\    profiles: [dev]'
 rejected_mutation cap_add '/^  api:$/a\    cap_add: [NET_BIND_SERVICE]'
 rejected_mutation pid '/^  api:$/a\    pid: host'
@@ -132,7 +135,9 @@ rejected_mutation proxy_api_internal '/^  proxy_api:$/,+1 s/internal: true/inter
 rejected_mutation egress_internal '/^  egress:$/a\    internal: true'
 rejected_mutation api_networks '/^  api:$/,/^  proxy:$/ { /^      amuniva: {}/d; }'
 rejected_mutation worker_networks '/^  worker:$/,/^  migrate:$/ { /^      - egress$/d; }'
-rejected_mutation proxy_networks '/^  proxy:$/,/^  worker:$/ s/^      proxy_api: {}/      amuniva: {}/'
+rejected_mutation api_egress '/^  api:$/,/^  proxy:$/ { /^      amuniva: {}/a\      egress: {}
+}'
+rejected_mutation proxy_networks '/^  proxy:$/,/^  worker:$/ s/^      proxy_api:$/      amuniva:/'
 rejected_mutation postgres_networks '/^x-postgres:/,/^services:$/ s/^    - amuniva$/    - egress/'
 rejected_mutation migrate_networks '/^  migrate:$/a\    networks: [egress]'
 rejected_mutation mem_limit '/^    mem_limit:/d'

@@ -12,6 +12,7 @@ import (
 )
 
 func TestMonitoringEnvelopes(t *testing.T) {
+	t.Setenv("SENTRY_API_TUNNEL", "")
 	received := make(chan string, 10)
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/42/envelope/" {

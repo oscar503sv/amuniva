@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/monitoring/admit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Control interno de cuota del túnel
+         * @description Subpetición de Caddy sin cuerpo. Solo se admite desde un proxy de confianza. No se publica en la SPA.
+         */
+        get: operations["admitMonitoringEnvelope"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -3735,6 +3755,29 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admitMonitoringEnvelope: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Monitoring-Client": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entrega permitida. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     healthLive: {
         parameters: {
             query?: never;

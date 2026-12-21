@@ -112,6 +112,7 @@ const (
 )
 
 var unscopedRoutes = map[string]privacyScope{
+	"GET /monitoring/admit":                        publicRoute,
 	"GET /health/live":                             publicRoute,
 	"GET /health/ready":                            publicRoute,
 	"GET /api/v1/ping":                             publicRoute,

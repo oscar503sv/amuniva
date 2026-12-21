@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx/sentrytunnel"
 )
 
 type clientKey struct{}
@@ -29,7 +30,8 @@ func Start(ctx context.Context) (context.Context, func(), error) {
 	if dsn == "" {
 		return ctx, func() {}, nil
 	}
-	if !publicDSN.MatchString(dsn) {
+	parsed, err := sentry.NewDsn(dsn)
+	if err != nil || !publicDSN.MatchString(dsn) || parsed.GetPort() < 1 || parsed.GetPort() > 65535 {
 		return ctx, nil, errors.New("invalid SENTRY_DSN")
 	}
 	environment, release := os.Getenv("SENTRY_ENVIRONMENT"), os.Getenv("SENTRY_RELEASE")
@@ -43,7 +45,7 @@ func Start(ctx context.Context) (context.Context, func(), error) {
 		return ctx, nil, errors.New("invalid SENTRY_ENVIRONMENT or SENTRY_RELEASE")
 	}
 	off := &sentry.KeyValueCollectionBehavior{Mode: sentry.CollectionOff}
-	client, err := sentry.NewClient(sentry.ClientOptions{
+	opts := sentry.ClientOptions{
 		Dsn: dsn, Environment: environment, Release: release,
 		EnableTracing: false, DisableClientReports: true,
 		DataCollection: &sentry.DataCollection{
@@ -52,7 +54,11 @@ func Start(ctx context.Context) (context.Context, func(), error) {
 		},
 		Integrations: func([]sentry.Integration) []sentry.Integration { return nil },
 		BeforeSend:   beforeSend(environment, release),
-	})
+	}
+	if os.Getenv("SENTRY_API_TUNNEL") == "1" {
+		opts.HTTPClient = sentrytunnel.NewClient()
+	}
+	client, err := sentry.NewClient(opts)
 	if err != nil {
 		return ctx, nil, errors.New("invalid SENTRY_DSN")
 	}
@@ -124,8 +130,9 @@ func beforeSend(environment, release string) func(*sentry.Event, *sentry.EventHi
 			Tags:      map[string]string{"component": component, "go": runtime.Version()},
 			Exception: []sentry.Exception{exception},
 		}
-		if failure.status != 0 {
-			clean.Fingerprint = []string{component, kind, failure.route}
+		clean.Fingerprint = []string{component, kind, failure.route}
+		if failure.status == 0 {
+			clean.Fingerprint = append(clean.Fingerprint, "{{ default }}")
 		}
 		return clean
 	}

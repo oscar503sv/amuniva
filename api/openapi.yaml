@@ -45,6 +45,28 @@ tags:
   - name: Metas
     description: Metas personales con apartados sobre cuentas.
 paths:
+  /monitoring/admit:
+    get:
+      tags: [Operación]
+      operationId: admitMonitoringEnvelope
+      summary: Control interno de cuota del túnel
+      description: Subpetición de Caddy sin cuerpo. Solo se admite desde un proxy de confianza. No se publica en la SPA.
+      security: []
+      parameters:
+        - in: header
+          name: X-Monitoring-Client
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Entrega permitida.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /health/live:
     get:
       tags: [Operación]
