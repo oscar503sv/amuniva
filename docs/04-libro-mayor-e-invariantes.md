@@ -252,7 +252,7 @@ Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQ
 
 Los importes esperados y los vencimientos son datos de planificación. Generar, omitir o ajustar un vencimiento conserva intactos movimientos, asientos, partidas y saldos. Vincular un movimiento vigente reutiliza su importe real y no exige que su cuenta esté activa. Desvincular conserva el movimiento; revertir un movimiento vinculado exige reactivar las cuentas archivadas (ADR-030).
 
-Solo una obligación sin tarjeta ni préstamo admite `/pay`. El servidor bloquea la obligación antes del vencimiento y rechaza los vínculos especiales con 422 `OBLIGATION_PAYMENT_TYPE_MISMATCH`. Una tarjeta requiere `/card-payment` y un préstamo o deuda informal requiere `/loan-payment`.
+Solo una obligación sin tarjeta ni préstamo admite `/pay`. El servidor bloquea la obligación antes del vencimiento y rechaza el pago directo de obligaciones de tarjeta, préstamo o deuda informal con 422 `OBLIGATION_PAYMENT_TYPE_MISMATCH`, sin crear asiento. Una tarjeta requiere `/card-payment` y un préstamo o deuda informal requiere `/loan-payment`.
 
 El pago directo de una obligación ordinaria registra un único gasto por la fachada normal del libro mayor y vincula su movimiento al vencimiento en la misma transacción. Los presupuestos atribuyen el gasto a su fecha efectiva y a su categoría vigente. Un fallo de contabilización revierte los cambios de planificación y la reserva de idempotencia. La descripción opcional del pago sigue las reglas de los movimientos y, si falta, usa el nombre de la obligación; el listado y el detalle de movimientos exponen el vínculo en `obligationPayment` dentro del mismo espacio (ADR-036).
 
