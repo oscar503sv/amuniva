@@ -51,6 +51,8 @@ export const householdMessages = {
     myInvitationsNotice:
       "Tienes invitaciones pendientes para unirte a un hogar.",
     invitationUnnamedInviter: "Administrador del hogar",
+    invitationSignIn:
+      "Inicia sesión con el correo que recibió la invitación al hogar.",
     invitationPreviewTitle: "Invitación a un hogar",
     invitationIntro: "{inviter} te invita a unirte a {household}.",
     invitationAccept: "Aceptar invitación",
@@ -113,6 +115,8 @@ export const householdMessages = {
     myInvitations: "Pending invitations",
     myInvitationsNotice: "You have pending invitations to join a household.",
     invitationUnnamedInviter: "Household admin",
+    invitationSignIn:
+      "Use the email address that received the household invitation.",
     invitationPreviewTitle: "Household invitation",
     invitationIntro: "{inviter} invited you to join {household}.",
     invitationAccept: "Accept invitation",

@@ -14,6 +14,7 @@ import type { FormEvent } from "react";
 import { hasSession, postAuth } from "./lib/api";
 import { RequestError } from "./lib/request-error";
 import { errorMessage } from "./lib/errors";
+import { PageHeader } from "./layout/page-header";
 import { BackLink } from "./layout/back-link";
 import { useI18n } from "./lib/i18n";
 import type { Message } from "./lib/messages";
@@ -37,6 +38,7 @@ const forms = {
     endpoint: "register",
     fields: ["email", "password"],
     success: "registered",
+    resultTitle: "checkMail",
   },
   forgot: {
     title: "forgotTitle",
@@ -45,6 +47,7 @@ const forms = {
     endpoint: "password-reset/request",
     fields: ["email"],
     success: "recoverySent",
+    resultTitle: "checkMail",
   },
   verify: {
     title: "verify",
@@ -53,6 +56,7 @@ const forms = {
     endpoint: "email-verification/confirm",
     fields: [],
     success: "verified",
+    resultTitle: "verifiedEmail",
   },
   reset: {
     title: "reset",
@@ -61,6 +65,7 @@ const forms = {
     endpoint: "password-reset/confirm",
     fields: ["newPassword"],
     success: "resetDone",
+    resultTitle: "passwordUpdated",
   },
 } as const;
 
@@ -108,10 +113,6 @@ export function AuthPage({
   const queryClient = useQueryClient();
   const form = forms[mode];
   const submitting = useRef(false);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-  }, []);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState<string>();
@@ -199,11 +200,7 @@ export function AuthPage({
   if (mode === "verify" && !getToken?.() && !failure && !done) {
     return (
       <>
-        <h1 ref={heading} tabIndex={-1}>
-          {t.verificationRequestTitle}
-        </h1>
-        <p className="page-description">{t.verificationRequestIntro}</p>
-        <VerificationRequestForm />
+        <VerificationRequestForm standalone />
         <div className="auth-links">
           <BackLink destination="login" />
         </div>
@@ -212,6 +209,11 @@ export function AuthPage({
   }
 
   const error = missingLink ? "invalidLink" : failure;
+  const title = missingLink
+    ? "linkUnavailable"
+    : done && "resultTitle" in form
+      ? form.resultTitle
+      : form.title;
   const successText =
     done && "success" in form
       ? mode === "register" && submittedEmail
@@ -220,10 +222,12 @@ export function AuthPage({
       : undefined;
   return (
     <>
-      <h1 ref={heading} tabIndex={-1}>
-        {t[form.title]}
-      </h1>
-      <p className="page-description">{t[form.intro]}</p>
+      <PageHeader key={title}>{t[title]}</PageHeader>
+      {!done && !missingLink && (
+        <p className="page-description">
+          {redirectTo ? t.invitationSignIn : t[form.intro]}
+        </p>
+      )}
       <Alert>{error && !retryWait.wait ? t[error] : undefined}</Alert>
       <RetryWait wait={retryWait.wait} />
       <Alert tone="success">{successText}</Alert>
@@ -247,7 +251,7 @@ export function AuthPage({
                   inputMode="email"
                   spellCheck={false}
                   autoCapitalize="none"
-                  autoComplete="email"
+                  autoComplete={mode === "forgot" ? "email" : "username"}
                   error={invalid ? t[invalid] : undefined}
                 />
               );
@@ -293,12 +297,22 @@ export function AuthPage({
           )}
           <Button type="submit" busy={busy} disabled={retryWait.blocked}>
             {t[form.submit]}
+            <Icon name={mode === "forgot" ? "mail" : "arrow"} />
           </Button>
           <span className="visually-hidden" role="status">
             {busy ? t.sending : ""}
           </span>
         </form>
       )}
+      {mode === "reset" && missingLink && (
+        <Link className="ui-button ui-button--primary" to="/forgot-password">
+          <span className="ui-button__label">
+            <Icon name="mail" />
+            {t.sendLink}
+          </span>
+        </Link>
+      )}
+      {mode === "verify" && failure === "invalidLink" && <VerificationResend />}
       <div className="auth-links">
         {mode === "login" ? (
           <>
@@ -306,19 +320,13 @@ export function AuthPage({
               <Icon name="lock" />
               {t.forgot}
             </Link>
-            <Link className="auth-register" to="/register">
-              {t.register}
-              <Icon name="arrow" />
-            </Link>
+            <div className="auth-register">
+              {t.newHere}
+              <Link to="/register">{t.register}</Link>
+            </div>
           </>
         ) : (
           <BackLink destination="login" />
-        )}
-        {mode === "reset" && missingLink && (
-          <Link to="/forgot-password">{t.sendLink}</Link>
-        )}
-        {mode === "verify" && failure === "invalidLink" && (
-          <VerificationResend />
         )}
       </div>
     </>
@@ -413,7 +421,11 @@ function RegisteredVerificationResend({ email }: { email: string }) {
   );
 }
 
-function VerificationRequestForm() {
+function VerificationRequestForm({
+  standalone = false,
+}: {
+  standalone?: boolean;
+}) {
   const { t } = useI18n();
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -454,6 +466,14 @@ function VerificationRequestForm() {
 
   return (
     <>
+      {standalone && (
+        <PageHeader key={sent ? "sent" : "request"}>
+          {sent ? t.checkMail : t.verificationRequestTitle}
+        </PageHeader>
+      )}
+      {standalone && !sent && (
+        <p className="page-description">{t.verificationRequestIntro}</p>
+      )}
       {!sent && (
         <form className="auth-form" noValidate onSubmit={submit}>
           <Field
@@ -467,7 +487,12 @@ function VerificationRequestForm() {
             autoComplete="email"
             error={fieldError ? t[fieldError] : undefined}
           />
-          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
+          <Button
+            type="submit"
+            icon="mail"
+            busy={busy}
+            disabled={retryWait.blocked}
+          >
             {t.resendEmail}
           </Button>
         </form>

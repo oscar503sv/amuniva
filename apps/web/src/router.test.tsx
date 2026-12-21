@@ -1268,3 +1268,47 @@ it("keeps the public 404 focused and offers a localized way home", async () => {
     "/",
   );
 });
+
+it.each([
+  ["/login", "current-password"],
+  ["/register", "new-password"],
+])(
+  "identifies the account and password for autofill on %s",
+  async (path, password) => {
+    show(path, vi.fn());
+    expect(await screen.findByLabelText("Correo electrónico")).toHaveAttribute(
+      "autocomplete",
+      "username",
+    );
+    expect(screen.getByLabelText("Contraseña")).toHaveAttribute(
+      "autocomplete",
+      password,
+    );
+    if (path === "/register") {
+      expect(screen.getByLabelText("Confirmar contraseña")).toHaveAttribute(
+        "autocomplete",
+        "new-password",
+      );
+    }
+  },
+);
+
+it("focuses the generic recovery result and removes the request instructions", async () => {
+  show(
+    "/forgot-password",
+    vi.fn().mockResolvedValue(new Response(null, { status: 202 })),
+  );
+  const email = await screen.findByLabelText("Correo electrónico");
+  expect(email).toHaveAttribute("autocomplete", "email");
+  fireEvent.change(email, { target: { value: "user@example.test" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
+  expect(
+    await screen.findByRole("heading", { name: "Revisa tu correo" }),
+  ).toHaveFocus();
+  expect(screen.queryByText(/Te enviaremos un enlace/)).toBeNull();
+  expect(screen.getByText(/Si el correo está asociado/)).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
+  expect(
+    screen.getByRole("heading", { name: "Check your email" }),
+  ).toBeVisible();
+});
