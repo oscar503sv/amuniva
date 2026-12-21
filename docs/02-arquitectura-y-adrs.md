@@ -810,7 +810,13 @@ La edición conserva el pagador y genera un nuevo UUIDv7. El actor indica descri
 
 Se rechazan estados terminales, gastos en anulación, ajustes y gastos con perdones de ADR-055. Toda aplicación vigente de EP-09, aun pendiente o disputada, impide editar. Tras un pago confirmado se usa el ajuste vinculado. Una cancelación libera la reserva. Un reemplazo admite otra edición únicamente cuando ha terminado la anulación anterior, incluidas las reversiones administrativas pendientes.
 
-La bandeja unifica las dos decisiones en «Gasto editado» y compara fecha, descripción, total y parte propia. Mientras se pueda responder, el servidor rechaza los comandos ordinarios que separarían las decisiones. Si el reemplazo se disputa, se anula o se perdona la nueva parte, vuelve a quedar disponible la confirmación pendiente del original. El historial compartido conserva ambas filas. La actividad personal conserva originales y contraasientos con sus fechas y enlaza a la cadena solo para integrantes activos. Cada detalle permite recorrer un paso en cada sentido con `replaces` y `replacedBy`.
+La bandeja unifica las dos decisiones en «Gasto editado» y compara fecha, descripción, total y parte propia. Solo se puede responder a una nueva parte pendiente con `ACCEPT_EDIT` o `REJECT_EDIT` y con el reemplazo en `CONFIRMED`. Los comandos ordinarios `ACCEPT` y `REJECT` nunca son válidos para responder a un reemplazo. Cuando corresponde la acción combinada, el servidor impide confirmar por separado la anulación de la parte original.
+
+**Decisión de producto.** En cuanto un participante rechaza su nueva parte, el reemplazo pasa a `DISPUTED`. Los demás participantes ya no pueden aceptar ni rechazar sus nuevas partes. Solo pueden confirmar la anulación pendiente de su parte original. Para volver a pedir el consentimiento de todos, el pagador debe esperar a que termine la anulación anterior y editar de nuevo el gasto en disputa. Esa edición inicia otra anulación y crea otro reemplazo, conforme a ADR-017.
+
+Si se anula el reemplazo o se perdona la nueva parte, el participante también puede confirmar por separado la anulación pendiente de su parte original.
+
+El historial compartido conserva ambas filas. La actividad personal conserva originales y contraasientos con sus fechas y enlaza a la cadena solo para integrantes activos. Cada detalle permite recorrer un paso en cada sentido con `replaces` y `replacedBy`.
 
 ### Transacción e integridad
 
