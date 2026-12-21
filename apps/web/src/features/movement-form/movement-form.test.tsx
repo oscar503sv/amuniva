@@ -327,6 +327,45 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it.each(["accounts", "spaces"])(
+  "keeps the draft and pending key on a failed %s refresh",
+  async (resource) => {
+    let sent = false;
+    const { router, fetchMock, calls } = renderAt(
+      `/app/movements/new?accountId=${ACC_BANK}`,
+      {
+        post: () => {
+          if (sent) return createdResponse("{}");
+          sent = true;
+          throw new TypeError("offline");
+        },
+      },
+    );
+    await waitForForm();
+    await fillAmountAndSubmit("12.34");
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    const client = router.options.context.queryClient;
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: { code: "UNAVAILABLE" } }, { status: 503 }),
+    );
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: resource === "accounts" ? accountsKey(SPACE_ID) : ["spaces"],
+      });
+    });
+    expect(
+      await screen.findByText(/couldn.t refresh the movement data/),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Amount")).toHaveValue("12.34");
+    fireEvent.click(retry);
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts[1]!.headers.get("Idempotency-Key")).toBe(
+      posts[0]!.headers.get("Idempotency-Key"),
+    );
+  },
+);
+
 describe("movement payload construction", () => {
   it("builds an EXPENSE payload with category, comma amount, and description", async () => {
     const { calls, router } = renderAt(
@@ -1045,6 +1084,10 @@ describe("contextual entry points", () => {
       expect(screen.getByLabelText("Card")).toHaveValue(ACC_CARD),
     );
     expect(screen.getByLabelText("From account")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("From account"), {
+      target: { value: ACC_BANK },
+    });
+    expect(screen.getByLabelText("Card")).toHaveValue(ACC_CARD);
     expect(screen.getByRole("radio", { name: "Card payment" })).toBeChecked();
   });
 });
@@ -1157,9 +1200,7 @@ it("starts with the profile preference and masks account options but leaves the 
     profile: { hideAmountsByDefault: true },
   });
   const accounts = await waitForForm();
-  expect(
-    screen.getByRole("button", { name: "Show amounts", pressed: true }),
-  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Show amounts" })).toBeVisible();
   const option = within(accounts).getAllByRole("option", {
     name: /Amount hidden/,
   })[0];

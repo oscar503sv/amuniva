@@ -1,6 +1,8 @@
 export const movementFormMessages = {
   es: {
     movementTitle: "Nuevo movimiento",
+    movementRefreshFailed:
+      "No pudimos actualizar los datos del movimiento. Conservamos tu borrador.",
     movementSpaceBadge: "Mi espacio · Privado",
     movementSpacePrivacy: "Solo tú ves este movimiento.",
     movementIntro:
@@ -95,6 +97,8 @@ export const movementFormMessages = {
   },
   en: {
     movementTitle: "New movement",
+    movementRefreshFailed:
+      "We couldn't refresh the movement data. Your draft is still here.",
     movementSpaceBadge: "My space · Private",
     movementSpacePrivacy: "Only you can see this movement.",
     movementIntro:
