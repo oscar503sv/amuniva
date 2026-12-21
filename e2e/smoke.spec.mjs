@@ -122,5 +122,39 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await audit("Menú de cuenta");
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await link("Perfil y preferencias").click();
+  await expect(
+    page.getByRole("heading", { name: "Perfil", exact: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 480 });
+  await checkSidebarScroll(page);
+  await button("Colapsar barra lateral").click();
+  await expect(button("Expandir barra lateral")).toBeVisible();
+  await checkSidebarScroll(page);
   expect(errors).toEqual([]);
 });
+
+async function checkSidebarScroll(page) {
+  const sidebar = page.locator("aside.sidebar");
+  const menu = sidebar.locator("summary");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const height = await page.evaluate(
+    () => document.documentElement.scrollHeight,
+  );
+  expect(height).toBeGreaterThan(page.viewportSize().height);
+  expect(await sidebar.evaluate((node) => node.offsetHeight)).toBe(height);
+  const before = await menu.boundingBox();
+  const nav = sidebar.locator(".sidebar-nav");
+  await nav.evaluate((node) => (node.scrollTop = node.scrollHeight));
+  expect(await nav.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  );
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  // scrollHeight rounds to whole pixels, while sticky offsets can be fractional.
+  expect(Math.abs((await menu.boundingBox()).y - before.y)).toBeLessThanOrEqual(
+    0.5,
+  );
+}

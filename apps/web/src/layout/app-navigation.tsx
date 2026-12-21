@@ -213,12 +213,8 @@ export function AppNavigation({
     // close fires when routing is initiated outside the drawer as well.
   }, [href]);
 
-  const sidebar = (
-    <aside
-      className="sidebar"
-      data-rail={rail || undefined}
-      data-space={context}
-    >
+  const sidebarPanel = (
+    <div className="sidebar-panel">
       <header className="sidebar-brand">
         <Brand />
         {layout === "desktop" && (
@@ -405,6 +401,15 @@ export function AppNavigation({
         )}
       </nav>
       <div className="sidebar-user">{userMenu}</div>
+    </div>
+  );
+  const sidebar = (
+    <aside
+      className="sidebar"
+      data-rail={rail || undefined}
+      data-space={context}
+    >
+      {sidebarPanel}
     </aside>
   );
 
