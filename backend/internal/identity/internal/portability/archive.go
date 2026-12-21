@@ -38,8 +38,10 @@ data.json holds the original data with one array per CSV (UTF-8 with BOM).
 USD amounts are fixed two-place decimal strings. Negative amounts come from
 integers. An apostrophe protects risky CSV text. Empty fields may mean null.
 Civil dates use the profile time_zone. Timestamps use UTC (Z). *_id links
-public UUIDs, ledger_ref links ledger accounts within this ZIP. *_member is
-self or a file-specific alias. *_at denotes an instant, *_date a civil date.
+public UUIDs, ledger_ref links ledger accounts within this ZIP. *_member uses
+self for you. Each counterparty appears as "Integrante" followed by a
+hexadecimal identifier unique to this file.
+*_at denotes an instant, *_date a civil date.
 annual_rate_e4 is the annual percentage × 10000. basis_points are hundredths
 of a percentage point. share is your portion, payer_total the total if you
 paid. Positive net means receivable. Postings (debit, credit) explain movements.

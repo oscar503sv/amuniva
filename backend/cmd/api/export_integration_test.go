@@ -108,6 +108,10 @@ func TestExportData(t *testing.T) {
 	if json.Unmarshal(files["data.json"], &data) != nil || string(data["export_version"]) != "1" || !bytes.Contains(files["README.txt"], []byte("export_version")) {
 		t.Fatal("missing version")
 	}
+	_, english, ok := bytes.Cut(files["README.txt"], []byte("\nEN\n"))
+	if !ok || !bytes.Contains(english, []byte("Integrante")) || !bytes.Contains(english, []byte("hexadecimal")) {
+		t.Fatal("missing English explanation of counterparty aliases")
+	}
 	rows := map[string][]map[string]any{}
 	for name, value := range data {
 		if name == "export_version" || name == "time_zone" || name == "generated_at" {

@@ -34,11 +34,10 @@ export default function ExportDialog({
     mutationFn: async () => {
       if (!form.current || !factor.data) return;
       const data = new FormData(form.current);
+      const code = String(data.get("code") ?? "").trim();
       await downloadExport({
         currentPassword: String(data.get("currentPassword")),
-        ...(factor.data.enabled
-          ? { code: String(data.get("code")).trim() }
-          : {}),
+        ...(factor.data.enabled && code ? { code } : {}),
       });
     },
     onError: retry.block,

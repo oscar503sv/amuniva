@@ -194,7 +194,7 @@ it("keeps setup secrets and one-time codes out of persistent browser storage", a
   expect(JSON.stringify(localStorage)).not.toContain(secret);
 });
 
-it("requires a second factor for export and keeps the full export cooldown across reopen", async () => {
+function mockExportDialog() {
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: {
       configurable: true,
@@ -209,6 +209,35 @@ it("requires a second factor for export and keeps the full export cooldown acros
       },
     },
   });
+}
+
+it.each(["", "   "])(
+  "omits a blank export code (%j) with 2FA enabled",
+  async (code) => {
+    mockExportDialog();
+    const bodies: unknown[] = [];
+    setTestFetch(async (input) => {
+      const req = input as Request;
+      if (req.method === "GET")
+        return Response.json({ enabled: true, remaining: 8 });
+      bodies.push(await req.json());
+      return failure("INVALID_CREDENTIALS", 400);
+    });
+    showSecurity();
+    fireEvent.click(button("Export my data"));
+    const current = await screen.findByLabelText("Current password");
+    fireEvent.change(current, { target: { value: "current-pass" } });
+    fireEvent.change(screen.getByLabelText("Authenticator or recovery code"), {
+      target: { value: code },
+    });
+    fireEvent.submit(current.closest("form")!);
+    expect(await screen.findByText(/verify your credentials/)).toBeVisible();
+    expect(bodies).toEqual([{ currentPassword: "current-pass" }]);
+  },
+);
+
+it("requires a second factor for export and keeps the full export cooldown across reopen", async () => {
+  mockExportDialog();
   let attempts = 0;
   setTestFetch(async (input) => {
     const req = input as Request;
