@@ -182,7 +182,7 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
   expect(writes[0]).toMatchObject({
     method: "POST",
     path: root + "/invitations",
-    key: expect.any(String),
+    key: expect.stringMatching(/^[0-9a-f-]{36}$/i),
     body: { email: "friend@example.test" },
   });
 

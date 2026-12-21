@@ -83,7 +83,6 @@ export async function inviteMember(
   email: string,
   key: string,
 ) {
-  if (!key) throw new Error("Missing invitation key");
   return unwrap(
     await apiClient.POST("/api/v1/spaces/{spaceId}/invitations", {
       params: {

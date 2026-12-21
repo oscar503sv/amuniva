@@ -199,18 +199,15 @@ function InvitationEditor({
   const errorId = useId();
   const [email, setEmail] = useState("");
   const [invalidEmail, setInvalidEmail] = useState(false);
-  const request = useRef<{ email: string; key: string }>(undefined);
+  type Invite = { email: string; key: string };
+  const request = useRef<Invite>(undefined);
   const mutation = useWriteMutation({
-    mutationFn: async (command: { email?: string; invitationId?: string }) => {
-      if (command.invitationId) {
+    mutationFn: async (command: Invite | { invitationId: string }) => {
+      if ("invitationId" in command) {
         await cancelInvitation(spaceId, command.invitationId);
         return;
       }
-      await inviteMember(
-        spaceId,
-        command.email ?? "",
-        request.current?.key ?? "",
-      );
+      await inviteMember(spaceId, command.email, command.key);
     },
     onSuccess: async () => {
       request.current = undefined;
@@ -244,7 +241,7 @@ function InvitationEditor({
     if (request.current?.email !== trimmed) {
       request.current = { email: trimmed, key: crypto.randomUUID() };
     }
-    mutation.mutate({ email: trimmed });
+    mutation.mutate(request.current);
   }
 
   return (
