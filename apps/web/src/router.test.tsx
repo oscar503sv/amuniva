@@ -1251,3 +1251,20 @@ it("skips directly to the public main and focuses the next route heading", async
   expect(await screen.findByRole("heading", { level: 1 })).toHaveFocus();
   expect(document.title).toMatch(/Amuniva/);
 });
+
+it("keeps the public 404 focused and offers a localized way home", async () => {
+  show("/missing-page", vi.fn());
+  expect(
+    await screen.findByRole("heading", { name: "Página no encontrada" }),
+  ).toHaveFocus();
+  expect(screen.getByRole("link", { name: "Inicio" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
+  expect(screen.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+});

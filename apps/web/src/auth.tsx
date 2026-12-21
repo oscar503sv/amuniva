@@ -1,25 +1,16 @@
 import { verificationResendKey } from "./lib/queries/session";
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
-  Card,
   Field,
   Icon,
   LoadingState,
-  SkipLink,
   PasswordField,
 } from "@amuniva/ui";
-import { SiteFooter } from "./layout/site-footer";
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
-import { Landscape } from "./landscape";
+import type { FormEvent } from "react";
 import { hasSession, postAuth } from "./lib/api";
 import { RequestError } from "./lib/request-error";
 import { errorMessage } from "./lib/errors";
@@ -30,40 +21,6 @@ import { RetryWait, useRetryWait } from "./lib/retry-wait";
 import { isUnauthenticated } from "./lib/profile";
 import { publishRevocation } from "./lib/household-revocation";
 import { clearSessionCache } from "./lib/session-cache";
-
-export function Brand() {
-  const { t } = useI18n();
-  return (
-    <span className="brand">
-      <span className="brand-mark" aria-hidden="true" />
-      {t.brand}
-    </span>
-  );
-}
-
-export function PublicLayout({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
-  const pathname = useLocation({ select: (location) => location.pathname });
-  return (
-    <div className="public-layout">
-      <SkipLink label={t.skip} />
-      <header className="public-header">
-        <Brand />
-      </header>
-      <main className="public-main" id="main-content" tabIndex={-1}>
-        <div className="public-intro">
-          <p className="tagline">{t.tagline}</p>
-          <p>{t.intro}</p>
-          <Landscape />
-        </div>
-        <Card key={pathname} className="public-card route-enter">
-          {children}
-        </Card>
-      </main>
-      <SiteFooter />
-    </div>
-  );
-}
 
 const forms = {
   login: {

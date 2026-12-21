@@ -102,71 +102,9 @@ a {
   transform: rotate(74deg);
 }
 
-.public-layout {
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  min-block-size: 100dvh;
-  max-inline-size: 90rem;
-  margin-inline: auto;
-  padding: var(--space-lg);
-}
-.public-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  align-items: center;
-  justify-content: space-between;
-  padding-block-end: var(--space-xl);
-}
-.public-main {
-  display: grid;
-  align-content: start;
-  gap: var(--space-xl);
-  inline-size: 100%;
-  max-inline-size: 32rem;
-  margin-inline: auto;
-  padding-block-end: var(--space-lg);
-}
-.public-intro {
-  display: grid;
-  gap: var(--space-sm);
-  align-content: start;
-}
-.tagline {
-  font-size: clamp(1.5rem, 6vw, 2.25rem);
-  font-weight: 800;
-}
-.public-intro p + p {
-  color: var(--color-muted);
-  font-size: var(--font-caption);
-  max-inline-size: 39ch;
-}
-.landscape {
-  display: none;
-}
-.public-card {
-  padding: clamp(var(--space-lg), 5vw, 2.5rem);
-  box-shadow: var(--elevation-raised);
-}
-.public-card h1 {
-  font-size: clamp(1.5rem, 4vw, 2rem);
-}
 .page-description {
   margin-block: var(--space-sm) var(--space-xl);
   color: var(--color-muted);
-}
-.auth-form {
-  display: grid;
-  gap: var(--space-lg);
-  margin-block-start: var(--space-xl);
-}
-.auth-form .ui-button {
-  margin-block-start: var(--space-xs);
-  min-block-size: 3rem;
-  font-size: var(--font-body);
-}
-.public-card .ui-notice:not(:empty) {
-  margin-block: var(--space-lg);
 }
 .back-link {
   display: inline-flex;
@@ -189,29 +127,6 @@ a {
   outline-offset: 2px;
 }
 
-.auth-links {
-  display: grid;
-  justify-items: center;
-  margin-block-start: var(--space-md);
-}
-.auth-links a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-sm);
-  min-block-size: 2.75rem;
-  font-size: var(--font-caption);
-  text-align: center;
-}
-.auth-links .auth-register {
-  inline-size: 100%;
-  margin-block-start: var(--space-md);
-  padding-block-start: var(--space-lg);
-  border-block-start: 1px solid var(--color-divider);
-}
-.auth-links > .auth-form {
-  inline-size: 100%;
-}
 .email-status {
   display: flex;
   align-items: center;
@@ -222,86 +137,6 @@ a {
 .email-status[data-verified="false"] {
   color: var(--color-warning);
 }
-.resend-verification {
-  display: grid;
-  gap: var(--space-sm);
-  margin-block-start: var(--space-xl);
-}
-.resend-countdown {
-  color: var(--color-muted);
-  font-size: var(--font-caption);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (min-width: 54rem) {
-  .public-layout {
-    padding: var(--space-section) var(--space-panel);
-  }
-  .public-header {
-    padding-block-end: var(--space-section);
-  }
-  .public-main {
-    grid-template-columns: minmax(0, 1fr) minmax(25rem, 1fr);
-    gap: 0;
-    align-self: center;
-    max-inline-size: 72rem;
-    border-radius: var(--radius-card);
-    box-shadow: var(--elevation-raised);
-    padding: 0;
-    margin-block-end: var(--space-section);
-    background: var(--color-surface);
-  }
-  .public-intro {
-    border-radius: var(--radius-card) 0 0 var(--radius-card);
-    background: var(--color-sage);
-    isolation: isolate;
-    position: relative;
-    overflow: hidden;
-    gap: var(--space-lg);
-    padding: var(--space-panel);
-    padding-block-end: 59%;
-    min-block-size: 33rem;
-  }
-  .public-intro::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    background: var(--color-ivory);
-    opacity: 0.65;
-  }
-  .tagline {
-    font-size: clamp(2.375rem, 4.4vw, 3.875rem);
-    max-inline-size: 10ch;
-    text-wrap: balance;
-  }
-  .public-intro p + p {
-    color: var(--color-ink);
-    font-size: var(--font-body);
-  }
-  .landscape {
-    display: block;
-    position: absolute;
-    inset: auto 0 0;
-    inline-size: 100%;
-    block-size: auto;
-  }
-  .public-card {
-    align-self: center;
-    inline-size: 100%;
-    max-inline-size: 31rem;
-    margin-inline: auto;
-    padding: var(--space-panel);
-    border: none;
-    box-shadow: none;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .route-enter {
-    animation: ui-enter var(--motion-normal) var(--motion-enter);
-  }
-}
-
 .dashboard {
   max-inline-size: 72rem;
   margin-inline: auto;
