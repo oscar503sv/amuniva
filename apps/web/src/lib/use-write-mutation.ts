@@ -19,6 +19,11 @@ export function useSubmission() {
   return { busy, begin, finish };
 }
 
+/**
+ * One submission at a time per hook instance. Until it settles, mutateAsync
+ * returns the first promise even for different variables. Later variables and
+ * callbacks are ignored. Use separate instances for independent submissions.
+ */
 export function useWriteMutation<TData, TVariables = void, TContext = unknown>(
   options: UseMutationOptions<TData, Error, TVariables, TContext>,
 ) {
