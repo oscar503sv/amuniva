@@ -46,6 +46,12 @@ func (tx Tx) LockActiveSessionUser(ctx context.Context, id int64, userID pgtype.
 // RevokeAllSessionsForUser runs inside the caller's transaction. A status
 // change must lock/update the user before calling this method.
 func (tx Tx) RevokeAllSessionsForUser(ctx context.Context, userID pgtype.UUID) error {
+	if err := tx.queries.CancelPendingFactor(ctx, userID); err != nil {
+		return err
+	}
+	if err := tx.queries.DeleteLoginChallenge(ctx, userID); err != nil {
+		return err
+	}
 	return tx.queries.RevokeAllSessionsForUser(ctx, userID)
 }
 

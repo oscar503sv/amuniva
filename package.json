@@ -13,7 +13,7 @@
     "lint": "eslint apps packages",
     "test": "pnpm --filter @amuniva/web test",
     "test:lint": "node --test tools/eslint-plugin-amuniva/index.test.mjs",
-    "test:e2e": "playwright test e2e/smoke.spec.mjs --reporter=line",
+    "test:e2e": "playwright test e2e/smoke.spec.mjs e2e/totp.spec.mjs --reporter=line",
     "size": "node tools/check-bundle.mjs",
     "format": "prettier --write apps packages eslint.config.mjs package.json pnpm-workspace.yaml"
   },

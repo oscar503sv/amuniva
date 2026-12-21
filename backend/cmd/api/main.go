@@ -69,6 +69,10 @@ func start() error {
 	if err != nil {
 		return err
 	}
+	cfg.TOTPKey, err = config.LoadTOTPKey(os.LookupEnv, cfg.UnsubscribeKey)
+	if err != nil {
+		return err
+	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	warnIfUntrustedProxyCIDRsMissing(cfg, logger)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
@@ -164,7 +168,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	mux.HandleFunc("GET /api/v1/ping", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-	sessions := identity.New(pool, cfg.RegisterMinDuration)
+	sessions := identity.NewWithTOTP(pool, cfg.RegisterMinDuration, cfg.TOTPKey)
 	rateLimits := httpapi.NewUserRateLimiters(now)
 	httpapi.Register(mux, sessions, logger, httpapi.Options{
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,

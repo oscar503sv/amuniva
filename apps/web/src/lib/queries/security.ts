@@ -15,3 +15,11 @@ export const confirmationSessionQuery = queryOptions({
   retry: false,
   gcTime: 0,
 });
+
+export const factorQuery = queryOptions({
+  queryKey: ["session", "totp"],
+  queryFn: async ({ signal }) =>
+    unwrap(await apiClient.GET("/api/v1/me/totp", { signal })),
+  retry: false,
+  gcTime: 0,
+});

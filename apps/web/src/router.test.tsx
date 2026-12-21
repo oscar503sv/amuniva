@@ -1362,3 +1362,44 @@ it("focuses the generic recovery result and removes the request instructions", a
     screen.getByRole("heading", { name: "Check your email" }),
   ).toBeVisible();
 });
+
+it("keeps the public login on the second step until verification succeeds", async () => {
+  const fetch = vi.fn((path: string) => {
+    if (path.endsWith("/auth/login"))
+      return Promise.resolve(new Response(null, { status: 202 }));
+    if (path.endsWith("/auth/login/verify"))
+      return Promise.resolve(new Response(null, { status: 204 }));
+    if (path.endsWith("/me/profile"))
+      return Promise.resolve(Response.json(profile));
+    return Promise.resolve(new Response(null, { status: 404 }));
+  });
+  const router = await show("/login", fetch);
+  fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
+    target: { value: "user@example.test" },
+  });
+  fireEvent.change(screen.getByLabelText("Contraseña"), {
+    target: { value: "password-fixture" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+  const code = await screen.findByLabelText("Código de verificación");
+  expect(code).toHaveFocus();
+  expect(code).toHaveAttribute("autocomplete", "one-time-code");
+  expect(code).toHaveAttribute("inputmode", "numeric");
+  expect(router.state.location.pathname).toBe("/login");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText("Contraseña")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Usar un código de recuperación" }),
+  );
+  const recovery = screen.getByLabelText("Código de recuperación");
+  expect(recovery).toHaveFocus();
+  fireEvent.change(recovery, { target: { value: "A".repeat(26) } });
+  fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+  await screen.findByRole("heading", { name: "Hello, Ada" });
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/auth/login/verify",
+    expect.objectContaining({
+      body: JSON.stringify({ email: profile.email, code: "A".repeat(26) }),
+    }),
+  );
+});

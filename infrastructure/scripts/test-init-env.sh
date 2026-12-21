@@ -28,6 +28,7 @@ mode_of() {
 secret_dir="$work/.env.secrets"
 email_token_key="$secret_dir/email_token_key"
 unsubscribe_key="$secret_dir/email_unsubscribe_key"
+totp_key="$secret_dir/totp_key"
 resend_secret="$secret_dir/resend_api_key"
 
 # Primera ejecución: modos 0444, token hexadecimal de 32 bytes y clave vacía.
@@ -42,6 +43,11 @@ run_init_env
 [ "$(mode_of "$unsubscribe_key")" = 444 ] || fail "modo de email_unsubscribe_key"
 [[ "$(< "$unsubscribe_key")" =~ ^[0-9a-f]{64}$ ]] || fail "formato de email_unsubscribe_key"
 ! cmp -s "$unsubscribe_key" "$email_token_key" || fail "las claves deben ser independientes"
+[ "$(mode_of "$totp_key")" = 444 ] || fail "modo de totp_key"
+[[ "$(< "$totp_key")" =~ ^[0-9a-f]{64}$ ]] || fail "formato de totp_key"
+! cmp -s "$totp_key" "$email_token_key" || fail "totp_key debe ser independiente"
+! cmp -s "$totp_key" "$unsubscribe_key" || fail "totp_key debe ser independiente"
+totp_hash=$(sha256sum "$totp_key" | cut -d" " -f1)
 unsubscribe_hash=$(sha256sum "$unsubscribe_key" | cut -d" " -f1)
 email_hash=$(sha256sum "$email_token_key" | cut -d' ' -f1)
 resend_hash=$(sha256sum "$resend_secret" | cut -d' ' -f1)
@@ -54,6 +60,8 @@ run_init_env
 [ "$(sha256sum "$resend_secret" | cut -d' ' -f1)" = "$resend_hash" ] || fail "resend_api_key cambió de contenido"
 
 [ "$(sha256sum "$unsubscribe_key" | cut -d" " -f1)" = "$unsubscribe_hash" ] || fail "email_unsubscribe_key cambió"
+
+[ "$(sha256sum "$totp_key" | cut -d" " -f1)" = "$totp_hash" ] || fail "totp_key cambió"
 
 # Instalaciones antiguas con modo 0600: corrige permisos sin tocar contenido.
 printf '%s' 'clave-de-prueba' | install -m 0600 /dev/stdin "$resend_secret"

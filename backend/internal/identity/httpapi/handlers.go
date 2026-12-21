@@ -19,13 +19,15 @@ import (
 )
 
 const (
-	cookieName   = "__Host-amuniva_session"
-	maxBodyBytes = 8 << 10
+	challengeCookie = "__Host-amuniva_challenge"
+	cookieName      = "__Host-amuniva_session"
+	maxBodyBytes    = 8 << 10
 )
 
 type Service interface {
 	Register(context.Context, string, string) error
 	LoginReplacingSession(context.Context, string, string, string, string) (identity.Session, error)
+	CompleteLogin(context.Context, string, string, string, string, string) (identity.Session, error)
 	SessionValidator
 	Logout(context.Context, identity.Principal) error
 	LogoutAll(context.Context, identity.Principal) error
@@ -86,9 +88,51 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 		if err != nil {
 			return err
 		}
+		if session.Challenge != "" {
+			setChallenge(w, session.Challenge, 300)
+			w.WriteHeader(http.StatusAccepted)
+			return nil
+		}
+		if _, present := uniqueCookie(r, challengeCookie); present {
+			setChallenge(w, "", -1)
+		}
 		setSessionCookie(w, session.Token, session.ExpiresAt, 0)
 		w.WriteHeader(http.StatusNoContent)
 		return nil
+	})
+	codeIPs := newIPLimiter()
+	verify := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if retry := codeIPs.attempt(clientIPs.resolve(r), time.Now()); retry > 0 {
+			httpx.WriteRateLimit(w, retry)
+			return
+		}
+		var email, code string
+		fields := map[string]*string{"email": &email, "code": &code}
+		decoder := readJSONBody(w, r)
+		if decoder == nil {
+			return
+		}
+		if !decodeStringFields(decoder, fields) || len(fields) != 0 {
+			writeValidation(w, []string{"body"})
+			return
+		}
+		challenge, _ := uniqueCookie(r, challengeCookie)
+		previous, _ := sessionCookie(r)
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		session, err := service.CompleteLogin(ctx, email, challenge, code, previous, r.UserAgent())
+		if err != nil {
+			writeServiceError(ctx, logger, w, err)
+			return
+		}
+		setChallenge(w, "", -1)
+		setSessionCookie(w, session.Token, session.ExpiresAt, 0)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	checkOrigin := httpx.RequireSameOrigin(opts.AllowedOrigin, verify)
+	mux.HandleFunc("POST /api/v1/auth/login/verify", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		checkOrigin.ServeHTTP(w, r)
 	})
 	rateLimits := opts.RateLimits
 	if rateLimits == nil {
@@ -178,4 +222,8 @@ func writeServiceError(ctx context.Context, logger *slog.Logger, w http.Response
 		logger.ErrorContext(ctx, "authentication failed", "request_id", w.Header().Get("X-Request-ID"), "error_type", fmt.Sprintf("%T", err))
 		httpx.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Error interno.", nil)
 	}
+}
+
+func setChallenge(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: challengeCookie, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
 }

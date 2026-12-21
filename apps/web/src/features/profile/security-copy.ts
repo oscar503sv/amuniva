@@ -1,5 +1,32 @@
 export const securityCopy = {
   es: {
+    factor: "Verificación en dos pasos",
+    factorCode: "Código de la aplicación o de recuperación",
+    enabled: "La verificación en dos pasos está activa.",
+    remaining: "Códigos de recuperación restantes: {count}.",
+    setup: "Configurar aplicación",
+    confirm: "Activar verificación",
+    regenerate: "Regenerar códigos",
+    disable: "Desactivar verificación",
+    cancelFactor: "Cancelar",
+    disabled: "Desactivaste la verificación en dos pasos.",
+    qr: "Código QR para tu aplicación de autenticación",
+    manual: "Clave manual",
+    codesTitle: "Guarda tus códigos de recuperación",
+    saveCodes:
+      "Solo se muestran una vez. Guárdalos fuera de este dispositivo. Cada código sirve para iniciar sesión una vez si pierdes acceso a la aplicación.",
+    savedCodes: "Ya guardé los códigos",
+    lost: "La operación ya se procesó. Si perdiste la respuesta, vuelve a configurar la aplicación o regenera los códigos.",
+    instructions: {
+      setup:
+        "Añade una aplicación de autenticación para proteger tu cuenta. Confirma tu contraseña para empezar.",
+      confirm:
+        "Escanea el QR o introduce la clave manual en tu aplicación. Escribe el primer código en los próximos 10 minutos. Al activar, se cerrarán las demás sesiones web.",
+      regenerate:
+        "Se invalidarán todos los códigos anteriores. Confirma tu contraseña y usa un código nuevo.",
+      disable:
+        "Solo necesitarás la contraseña para entrar. Se eliminarán los códigos de recuperación y se cerrarán las demás sesiones web.",
+    },
     title: "Seguridad",
     password: "Cambiar contraseña",
     updatePassword: "Guardar contraseña",
@@ -30,6 +57,33 @@ export const securityCopy = {
     back: "Volver al perfil",
   },
   en: {
+    factor: "Two-step verification",
+    factorCode: "Authenticator or recovery code",
+    enabled: "Two-step verification is on.",
+    remaining: "Recovery codes remaining: {count}.",
+    setup: "Set up authenticator",
+    confirm: "Enable verification",
+    regenerate: "Regenerate codes",
+    disable: "Disable verification",
+    cancelFactor: "Cancel",
+    disabled: "Two-step verification is off.",
+    qr: "QR code for your authenticator app",
+    manual: "Manual key",
+    codesTitle: "Save your recovery codes",
+    saveCodes:
+      "You’ll only see these once. Store them somewhere safe outside this device. Each code lets you sign in once if you lose access to your app.",
+    savedCodes: "I’ve saved my codes",
+    lost: "This operation already completed. If you missed the response, set up your app again or regenerate your codes.",
+    instructions: {
+      setup:
+        "Add an authenticator app to protect your account. Confirm your password to get started.",
+      confirm:
+        "Scan the QR code or enter the manual key in your app. Enter the first code within 10 minutes. Enabling verification signs you out of other web sessions.",
+      regenerate:
+        "All previous codes will stop working. Confirm your password and use a fresh code.",
+      disable:
+        "Only your password will be required to sign in. This deletes your recovery codes and signs you out of other web sessions.",
+    },
     title: "Security",
     password: "Change password",
     updatePassword: "Save password",

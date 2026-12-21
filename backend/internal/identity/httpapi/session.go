@@ -27,10 +27,14 @@ func PrincipalFromContext(ctx context.Context) (identity.Principal, bool) {
 
 // Detect duplicate names even if net/http would drop a malformed value.
 func sessionCookie(r *http.Request) (raw string, present bool) {
+	return uniqueCookie(r, cookieName)
+}
+
+func uniqueCookie(r *http.Request, cookie string) (raw string, present bool) {
 	for _, line := range r.Header.Values("Cookie") {
 		for part := range strings.SplitSeq(line, ";") {
 			name, value, _ := strings.Cut(strings.TrimSpace(part), "=")
-			if strings.TrimSpace(name) != cookieName {
+			if strings.TrimSpace(name) != cookie {
 				continue
 			}
 			if present {

@@ -53,12 +53,14 @@ validate() {
   all(.volumes[]; (has("driver_opts") or has("external") | not)) and
   (.secrets | keys == [
     "app_migrator_password", "app_readonly_password", "app_runtime_password",
-    "app_worker_password", "email_token_key", "email_unsubscribe_key", "postgres_admin_password", "resend_api_key"
+    "app_worker_password", "email_token_key", "email_unsubscribe_key", "postgres_admin_password", "resend_api_key", "totp_key"
   ]) and
   all(.secrets | to_entries[];
     .value.file == ($secrets_dir + "/" + .key) and
     (.value | has("environment") or has("external") | not)
   ) and
+  (.services.api.environment.TOTP_KEY_FILE == "/run/secrets/totp_key") and
+  ([.services | to_entries[] | select(any(.value.secrets[]?; .source == "totp_key")) | .key] == ["api"]) and
   (.services.migrate.restart == "no") and
   all(.services.api, .services.worker;
     .depends_on.postgres.condition == "service_healthy" and

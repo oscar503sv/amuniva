@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-const origin = "http://localhost:18502";
+const origin = process.env.AMUNIVA_E2E_ORIGIN ?? "http://localhost:18502";
+if (!/^http:\/\/localhost:\d+$/.test(origin)) throw new Error("Local E2E only");
 test.use({
   baseURL: origin,
   locale: "es-SV",
