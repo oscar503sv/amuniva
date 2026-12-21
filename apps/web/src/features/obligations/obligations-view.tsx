@@ -1,7 +1,8 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import type { DialogHandle } from "@amuniva/ui";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -84,7 +85,7 @@ export function ObligationsView({
   const obligations =
     query.data?.pages.flatMap((page) => page.obligations) ?? [];
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (command: ListCommand) => {
       if (command.kind === "archive") {
         await archiveObligation(spaceId, command.obligation.id);

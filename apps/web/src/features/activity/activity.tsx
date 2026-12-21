@@ -1,3 +1,4 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { errorMessage } from "../../lib/errors";
 import { isLoanAccountType } from "../loans/form";
 import { useSubmission } from "../../lib/use-write-mutation";
@@ -9,7 +10,7 @@ import { PageHeader } from "../../layout/page-header";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -514,7 +515,7 @@ function MovementDetail({
       ),
     retry: false,
   });
-  const reversal = useMutation({
+  const reversal = useWriteMutation({
     mutationFn: () =>
       personalWrite(
         client,

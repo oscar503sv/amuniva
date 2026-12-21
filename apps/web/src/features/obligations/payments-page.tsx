@@ -1,7 +1,8 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Alert,
@@ -279,7 +280,7 @@ function UpcomingPaymentsView({
     overdueFrom: defaultFrom,
     overdueTo: addDays(today, -1),
   });
-  const skipMutation = useMutation({
+  const skipMutation = useWriteMutation({
     mutationFn: async (input: {
       kind: "skip" | "unskip";
       occurrenceId: string;

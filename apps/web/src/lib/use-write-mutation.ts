@@ -19,21 +19,33 @@ export function useSubmission() {
   return { busy, begin, finish };
 }
 
-export function useWriteMutation<TData, TVariables = void>(
-  options: Omit<UseMutationOptions<TData, Error, TVariables>, "onSettled">,
+export function useWriteMutation<TData, TVariables = void, TContext = unknown>(
+  options: UseMutationOptions<TData, Error, TVariables, TContext>,
 ) {
   const submission = useSubmission();
-  const mutation = useMutation({ ...options, onSettled: submission.finish });
+  const mutation = useMutation(options);
+  const pending = useRef<Promise<TData> | undefined>(undefined);
+
+  function mutateAsync(...args: Parameters<typeof mutation.mutateAsync>) {
+    if (pending.current) return pending.current;
+    submission.begin();
+    const request = mutation.mutateAsync(...args).finally(() => {
+      pending.current = undefined;
+      submission.finish();
+    });
+    pending.current = request;
+    return request;
+  }
+
   return {
-    error: mutation.error,
-    isError: mutation.isError,
-    isSuccess: mutation.isSuccess,
+    ...mutation,
     isPending: submission.busy || mutation.isPending,
-    // Reset only the displayed result. An in-flight write still owns the
-    // submission lock until onSettled, even if the observer detaches.
-    reset: mutation.reset,
-    mutate(variables: TVariables) {
-      if (submission.begin()) mutation.mutate(variables);
+    // reset() only detaches the observer. The original request still owns the lock.
+    mutateAsync,
+    mutate(...args: Parameters<typeof mutation.mutate>) {
+      void mutateAsync(...args).catch(() => {
+        // Like Query's mutate(), report errors through the observer and callbacks.
+      });
     },
   };
 }

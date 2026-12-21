@@ -1,10 +1,11 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import type { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, DateInput, Field } from "@amuniva/ui";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
@@ -66,7 +67,7 @@ export function BalanceAdjustmentForm({
         difference < -100_000_000_000_000n));
   const dateInvalid = !!date && validateEffectiveDate(date, today) !== null;
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (body: ApiSchemas["BalanceAdjustmentRequest"]) => {
       return personalWrite(
         client,

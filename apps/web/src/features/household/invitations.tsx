@@ -1,3 +1,4 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import {
   adminInvitationsAnchor,
   myInvitationsAnchor,
@@ -5,7 +6,7 @@ import {
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { type DialogHandle, Alert, Button, Card } from "@amuniva/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -133,7 +134,7 @@ function AdminInvitationRow({
   onChanged: () => Promise<void>;
 }) {
   const { t, locale } = useI18n();
-  const resend = useMutation({
+  const resend = useWriteMutation({
     mutationFn: async () => {
       await unwrap(
         await apiClient.POST(
@@ -207,7 +208,7 @@ function InvitationEditor({
   const [email, setEmail] = useState("");
   const [invalidEmail, setInvalidEmail] = useState(false);
   const request = useRef<{ email: string; key: string }>(undefined);
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (command: { email?: string; invitationId?: string }) => {
       if (command.invitationId) {
         await unwrap(
@@ -403,7 +404,7 @@ function MyInvitationRow({
   onResult: (result: "accepted" | "declined") => void;
 }) {
   const { t, locale } = useI18n();
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (accept: boolean) => {
       await unwrap(
         await apiClient.POST(

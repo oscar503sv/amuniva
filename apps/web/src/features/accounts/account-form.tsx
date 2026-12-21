@@ -1,3 +1,4 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import type { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
@@ -6,7 +7,7 @@ import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait } from "../../lib/retry-wait";
 import type { useRetryWait } from "../../lib/retry-wait";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -176,7 +177,7 @@ export function AccountForm({
     parseAmountToMinor(loanInstallment.trim()).ok &&
     validPaymentDay(loanPaymentDay.trim()) !== undefined;
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (input: {
       create: ApiSchemas["CreateAccountRequest"];
       patch: ApiSchemas["PatchAccountRequest"];

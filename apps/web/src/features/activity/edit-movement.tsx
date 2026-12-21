@@ -1,7 +1,8 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type DialogHandle, Alert, Button, Field, Select } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -37,7 +38,7 @@ export function EditMovement({
   const [category, setCategory] = useState(initialCategory);
   const [description, setDescription] = useState(initialDescription);
   const [invalidDescription, setInvalidDescription] = useState(false);
-  const edit = useMutation({
+  const edit = useWriteMutation({
     mutationFn: async (body: ApiSchemas["MovementPatch"]) =>
       unwrap(
         await apiClient.PATCH(movementDetailPath, {

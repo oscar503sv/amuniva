@@ -1,10 +1,10 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { LeaveDialog } from "../settlements/leave-dialog";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { type DialogHandle, Button, Card, EmptyState } from "@amuniva/ui";
 import {
   skipToken,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -280,7 +280,7 @@ function HouseholdEditor({
   const errorId = useId();
   const [name, setName] = useState(editor.kind === "rename" ? editor.name : "");
   const [invalidName, setInvalidName] = useState(false);
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: saveHousehold,
     onSuccess: async (_, command) => {
       const invalidations = [client.invalidateQueries({ queryKey: spacesKey })];

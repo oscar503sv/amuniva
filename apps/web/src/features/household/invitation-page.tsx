@@ -1,6 +1,7 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import { Alert, Button, Card, LoadingState } from "@amuniva/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageHeader } from "../../layout/page-header";
@@ -51,7 +52,7 @@ export function HouseholdInvitationPage({
       );
     },
   });
-  const respond = useMutation({
+  const respond = useWriteMutation({
     mutationFn: async (accept: boolean) => {
       await unwrap(
         await apiClient.POST(

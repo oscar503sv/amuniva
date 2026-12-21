@@ -1,6 +1,7 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type DialogHandle,
   Alert,
@@ -291,7 +292,7 @@ export function ObligationFormDialog({
         account.id === values.cardAccountId),
   );
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (input: SubmitInput) => {
       if (input.kind === "create") {
         await createObligation(queryClient, spaceId, input.body);

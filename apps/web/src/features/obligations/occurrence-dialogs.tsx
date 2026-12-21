@@ -1,8 +1,9 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type DialogHandle,
   Alert,
@@ -142,7 +143,7 @@ export function CardPaymentDialog({
     document.getElementById(field)?.focus();
   }, [errors, busy]);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (body: ApiSchemas["CardPaymentRequest"]) =>
       personalWrite(
         queryClient,
@@ -494,7 +495,7 @@ function ResolvedPaymentDialog({
     document.getElementById(field)?.focus();
   }, [errors, busy]);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (body: ApiSchemas["PayOccurrenceRequest"]) =>
       personalWrite(
         queryClient,
@@ -970,7 +971,7 @@ function ResolvedLinkDialog({
     : undefined;
   if (selectedId && !selected) setSelectedId(undefined);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (transactionId: string) =>
       personalWrite(
         queryClient,
@@ -1210,7 +1211,7 @@ export function AdjustOccurrenceDialog({
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (value: string) =>
       adjustOccurrence(spaceId, occurrence.id, value),
     retry: false,
@@ -1341,7 +1342,7 @@ export function UnlinkOccurrenceDialog({
   const { retryWait, error, setError } = useMutationError();
   const [busy, setBusy] = useState(false);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: () => unlinkOccurrence(spaceId, occurrence.id),
     retry: false,
   });

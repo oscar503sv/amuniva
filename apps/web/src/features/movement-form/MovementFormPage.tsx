@@ -1,3 +1,4 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { errorMessage, isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
@@ -7,7 +8,7 @@ import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { QueryState } from "../finance";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -389,7 +390,7 @@ function MovementFormContent({
   const annualRateRef = useRef<HTMLInputElement>(null);
   const installmentAmountRef = useRef<HTMLInputElement>(null);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (submission: Submission) =>
       personalWrite(
         queryClient,
