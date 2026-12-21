@@ -189,7 +189,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 
 **Estado:** Aprobado 2026-12-18.
 
-- El titular activo del espacio personal puede corregir el saldo inicial de una cuenta activa hasta que tenga un movimiento visible, incluso si ese movimiento se revierte. La búsqueda incluye ambos lados de transferencias y pagos de tarjeta.
+- El titular activo del espacio personal puede corregir el saldo inicial de una cuenta activa hasta que tenga un movimiento visible o actividad contable distinta de aperturas y sus correcciones, incluso si la operación se revierte. La búsqueda incluye ambos lados de transferencias y pagos de tarjeta, gastos compartidos, reembolsos y usos de metas (00061).
 - La corrección usa un POST contable dedicado con idempotencia. El PATCH de cuenta conserva su función de editar metadatos. El replay devuelve la cuenta actual y no añade otro asiento ni evento. El hash incluye espacio, cuenta e importe normalizado.
 - Una fachada SQL bloquea la cuenta financiera, comprueba su historial y revierte la apertura vigente con una referencia al asiento original. Para un valor positivo contabiliza una apertura frente a `OPENING_EQUITY`; al corregir a cero solo escribe la reversión. Una apertura desde cero crea directamente el nuevo asiento.
 - Se descartaron mutar el asiento original y archivar o recrear la cuenta porque perderían la trazabilidad del saldo o la continuidad del recurso. Se eligió una reversión enlazada en lugar de un ajuste por diferencia para identificar la apertura vigente y conservar la historia completa.
@@ -253,7 +253,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 
 **Estado:** Aprobado 2026-12-18.
 
-- El titular del espacio personal indica el saldo real de una cuenta activa que ya tiene movimientos. ADR-035 sigue rigiendo las cuentas sin movimientos visibles. Una cuenta archivada requiere reactivación y devuelve 409 `ACCOUNT_ARCHIVED`.
+- El titular del espacio personal indica el saldo real de una cuenta activa que ya tiene movimientos. ADR-035 sigue rigiendo las cuentas sin actividad ajena a la apertura y sus correcciones. Una cuenta archivada requiere reactivación y devuelve 409 `ACCOUNT_ARCHIVED`.
 - Para activos, el saldo expresa fondos y un saldo negativo indica sobregiro cuando ADR-016 lo permite. Para tarjetas y otros pasivos, el valor positivo expresa deuda y el negativo expresa crédito a favor. El efectivo exige saldo no negativo.
 - La fachada `adjust_financial_account_balance` bloquea primero la cuenta financiera con `FOR NO KEY UPDATE`, asegura la contrapartida y bloquea ambos saldos materializados con `FOR UPDATE` en orden ascendente de ID, el mismo orden de contabilización y reversión. Calcula saldo real menos saldo vigente según la clase. Si coincide devuelve 409 `BALANCE_UNCHANGED`. La contrapartida `BALANCE_ADJUSTMENT` es patrimonio interno separado de `OPENING_EQUITY`. Se crea perezosamente al primer ajuste válido por espacio, con el índice único de cuentas de sistema y sin backfill.
 - El tipo visible `ADJUSTMENT` usa el tipo homónimo del libro mayor. El movimiento guarda la magnitud del ajuste y una nota opcional como descripción. La API deriva `adjustment.direction` de la partida inmutable de la cuenta y de su clase. El contraasiento presenta la dirección opuesta. Aparece en Actividad, admite reversión auditada y queda fuera de presupuestos y de los totales de ingresos y gastos. La auditoría del alta registra identificadores sin importes ni nota.
@@ -426,6 +426,8 @@ El diseño preserva los asientos y sus referencias, evita duplicar filas de `fin
 
 **Enmienda del 2026-12-20, decisión del usuario.** Los gastos nuevos usan una cuenta o tarjeta propia activa. La parte positiva del pagador se contabiliza al confirmar y entra en su presupuesto e historial. Los gastos históricos con financiación externa conservan la proyección de las partes que sí fueron contabilizadas.
 
+**Actualización de EP-09 (00055 y 00060).** El consumo propio se calcula como débito menos crédito de `EXPENSE`. Antes de limitar originales y reversiones, el historial descarta los adelantos sin consumo propio y resuelve la cuenta de financiación en ambas direcciones. La devolución aparece como `ADJUSTMENT` con `sharedExpense` e importe negativo. Su reversión conserva ese importe y el enlace al original. La actividad contable específica calcula los signos de cada asiento, incluida la financiación desde la cuenta personal. El permiso de lectura sigue siendo exclusivo del titular.
+
 **Rendimiento.** El detalle resuelve el asiento original por UUID. El historial materializa los vínculos filtrados por titular en `shared_expense_postings` y busca cada asiento por su clave o por la referencia de reversión. Ordena y limita cada rama antes de enriquecer la página. El presupuesto también parte de los vínculos del titular y comprueba fecha y reversión por asiento. El trabajo crece con los vínculos de ese titular.
 
 En PostgreSQL 19.0, la base sintética partió de 90 000 asientos ordinarios y llegó a 94 814 tras añadir los casos compartidos. La tabla compara medianas de tres ejecuciones calientes de `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`. La página tiene un límite de 50 y el presupuesto mide noviembre de 2026.
@@ -446,7 +448,7 @@ SYNTH_USERS=1000 SYNTH_LIGHT_PER_SPACE=30 SYNTH_HEAVY_1=30000 SYNTH_HEAVY_2=3000
 task db:explain-shared -- /tmp/baseline-47.sql
 ```
 
-La última tarea compara los cuerpos SQL bajo un plan personalizado, revierte los datos compartidos de medición y falla si el plan nuevo vuelve a un recorrido global de `journal_entries`.
+La tarea compara los cuerpos SQL bajo un plan personalizado y falla si el plan nuevo vuelve a un recorrido global de `journal_entries`. Desde 00060 también mide las consultas completas de sqlc para historial compartido y desglose presupuestario con ocho ejecuciones por modo de plan. Al terminar revierte los datos compartidos y presupuestos de medición.
 
 **Reversión (Down).** El Down de 00047 elimina solo las dos funciones, sin tocar asientos, vínculos ni datos. Antes de ejecutarlo hay que retirar la versión del backend que invoca esas funciones, porque su presupuesto, su historial y el detalle de movimientos fallarían sin ellas. Con el backend anterior desplegado, el Down es seguro en cualquier momento.
 
@@ -506,6 +508,7 @@ La última tarea compara los cuerpos SQL bajo un plan personalizado, revierte lo
 | 048 | Un hogar activo por usuario y al menos un ADMIN activo por hogar (AMU-051/054/056) | Propuesto 2026-12-19 |
 | 049 | Registro compartido y aceptación individual (EP-08) | Propuesto |
 | 050 | Consumo compartido en presupuesto e historial personal | Propuesto |
+| 058 | Emisión de eventos de movimientos personales cuando exista un consumidor | Aprobado 2026-12-20 |
 
 ## Herramientas Go (fijadas en DB-01)
 
@@ -626,3 +629,9 @@ La fachada pública de reversión delega la contabilización al núcleo existent
 El replay conserva la respuesta del momento de la creación. Guarda una copia privada vinculada por FK a la reserva idempotente. La purga de la reserva elimina la copia y conserva el historial de la meta y del movimiento. Los importes y las descripciones quedan fuera de logs y auditoría.
 
 El Down de 00059 se admite cuando aún no existe historial de usos. Falla atómicamente si hay algún uso, incluso revertido. Con datos, se mantiene 00059 y se corrige hacia adelante. La fachada de reversión en la base conserva el reapartado ante solicitudes de un backend anterior. Las lecturas anteriores calculan mal el progreso de una meta con usos, por lo que un rollback de aplicación requiere conservar la lectura compatible antes de volver a exponer las metas.
+
+## ADR-058 — Outbox de movimientos personales
+
+**Estado** Aprobado por el usuario el 2026-12-20.
+
+Hoy ningún consumidor procesa eventos de movimientos personales. Se difiere su emisión, incluidas las reversiones, hasta incorporar el primer consumidor. El asiento, el movimiento, la auditoría y la referencia idempotente se confirman juntos. Al incorporar el consumidor, el evento se insertará en esa misma transacción con identificadores mínimos y entrega idempotente. La decisión mantiene las garantías de las operaciones que ya emiten eventos.

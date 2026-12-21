@@ -135,8 +135,27 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 - La API y el contrato de AMU-034/035/036 cubren el espacio personal. La interfaz de usuario y las reglas de acceso y atribución para presupuestos de hogar quedan pendientes.
 - En PostgreSQL 19.0, el caso sintético de `db-explain.sql` con 51 000 movimientos leyó 239 gastos candidatos en el mes consultado. El plan usó `financial_transactions_history_kind_idx` (00017) y `financial_transactions_reversal_key`, con 250 bloques compartidos en caché y 0,282 ms de ejecución en esa corrida. El conjunto carecía de reversiones.
 - El resumen consulta los movimientos del mes en cada lectura. Si los espacios con mucho historial elevan el coste, evaluar el plan con datos representativos antes de materializar resultados. Recategorizar o revertir cambia el resumen de forma inmediata, incluso para meses anteriores.
-- Una suma que supera el rango de `int64` devuelve un error interno en lugar de truncar el importe. El gasto neto es no negativo y el disponible puede quedar bajo cero.
+- Una suma que supera el rango de `int64` devuelve un error interno en lugar de truncar el importe. El gasto neto puede ser negativo por devoluciones de otro mes o categoría. El disponible puede quedar bajo cero o superar el tope.
 - La migración 00019 impide deshacer el esquema con datos o auditoría presupuestaria. Si fuese necesario revertir la aplicación, conservar el esquema y aplicar una corrección hacia adelante.
+
+## Despliegue de proyecciones de EP-09
+
+Aplicar 00060 y 00061 antes del backend actualizado. Desplegar también el cliente que distingue una devolución compartida de una conciliación de saldo. El Down de 00060 recupera las lecturas anteriores, que omiten devoluciones y pueden truncar páginas. El de 00061 restaura las dos fachadas de escritura previas y elimina la función usada por las consultas de cuentas nuevas. Revertir solo en desarrollo, con tráfico detenido y el backend anterior. En despliegues con actividad compartida se corrige hacia adelante para evitar reabrir la corrección de saldos iniciales. Ninguna de las dos migraciones reescribe asientos.
+
+### Planes del historial y del presupuesto en PostgreSQL 19.0
+
+El 2026-12-20 se midieron 90 000 movimientos ordinarios en 1 000 espacios sintéticos, más 4 012 gastos compartidos con una anulación cada cinco gastos. Para reproducir, usar la carga de ADR-050 en una base de pruebas aislada y migrada y pasar `backend/db/migrations/00047_shared_expense_consumption_projection.sql` como argumento a `task db:explain-shared`. La página solicita 50 resultados y el presupuesto abarca noviembre de 2026. Los tiempos son medianas de las ejecuciones 6 a 8 de `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF) EXECUTE` sobre las consultas generadas por sqlc, en milisegundos.
+
+| Vínculos del titular | Modo | Historial compartido | GetBudgetBreakdown |
+|---|---|---:|---:|
+| 4 000 | auto | 17,899 | 17,983 |
+| 4 000 | force_generic_plan | 18,114 | 17,970 |
+| 12 | auto | 1,747 | 0,892 |
+| 12 | force_generic_plan | 1,714 | 0,882 |
+
+En `auto`, las dos consultas usaron cinco planes personalizados y tres genéricos en cada espacio. Las funciones internas conservan `force_custom_plan`. En el caso denso, la octava ejecución del historial devolvió 50 filas con 29 207 aciertos de búfer. El desglose usó `financial_transactions_history_kind_idx` para 311 gastos ordinarios y agregó 3 200 consumos compartidos con 32 810 aciertos en total.
+
+El cuerpo SQL del historial denso pasó de 8,765 ms en 00047 a 15,855 ms en 00060 (mediana de tres ejecuciones calientes con plan personalizado). El coste adicional corresponde a leer las partidas antes de paginar. En el caso disperso se accedió a 12 vínculos por `shared_expense_postings_personal_idx`. En ambos casos se buscaron las partidas por `journal_postings_journal_entry_id_idx`, y los originales y contraasientos por sus índices. El coste crece con el historial propio. Estas mediciones locales excluyen la red y el procesamiento HTTP.
 
 ## Política y confirmaciones pendientes en hogares
 
