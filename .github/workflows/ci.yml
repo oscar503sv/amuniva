@@ -157,7 +157,7 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Rutas registradas vs api/openapi.yaml
         working-directory: backend
-        run: go test ./cmd/api -run '^TestOpenAPIContractMatchesRegisteredRoutes$' -count=1
+        run: go test ./cmd/api -run '^(TestOpenAPIContractMatchesRegisteredRoutes|TestRegisteredRoutePrivacy)$' -count=1
       - name: Configurar Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:

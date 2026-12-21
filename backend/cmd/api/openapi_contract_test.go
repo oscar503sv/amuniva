@@ -28,7 +28,7 @@ func (r *recordingRouter) HandleFunc(pattern string, handler func(http.ResponseW
 	r.ServeMux.HandleFunc(pattern, handler)
 }
 
-func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
+func registeredRouter() *recordingRouter {
 	cfg := config.API{
 		Addr:                         "127.0.0.1:8080",
 		AllowedOrigin:                "https://app.amuniva.test",
@@ -47,7 +47,11 @@ func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
 	}
 	mux := &recordingRouter{ServeMux: http.NewServeMux()}
 	registerRoutes(mux, cfg, slog.New(slog.DiscardHandler), &fakePool{}, time.Now)
+	return mux
+}
 
+func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
+	mux := registeredRouter()
 	for _, pattern := range mux.patterns {
 		requireNoTailWildcard(t, "registered route", pattern)
 	}
@@ -156,6 +160,10 @@ func readOpenAPIRoutes(t *testing.T) []string {
 			}
 			methods++
 			operation := node.Content[i+1]
+			route := method + " " + path
+			if scope, ok := routeScope(route); !ok || operationUsesSession(operation) != (scope != publicRoute) {
+				t.Errorf("%s: missing privacy classification or inconsistent sessionCookie security", route)
+			}
 			operationId := yamlScalar(operation, "operationId")
 			if operationId == "" {
 				t.Fatalf("%s %s has no operationId", method, path)

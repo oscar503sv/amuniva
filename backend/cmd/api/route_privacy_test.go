@@ -1,0 +1,184 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+const privacySpacePrefix = "/api/v1/spaces/"
+const privacyMissingID = "00000000-0000-7000-8000-000000000001"
+
+type privacyScope string
+
+const (
+	personal  privacyScope = "PERSONAL"
+	household privacyScope = "HOUSEHOLD"
+	both      privacyScope = "PERSONAL/HOUSEHOLD"
+)
+
+// Keep this inventory in sync with the contract and the matrix in docs/08.
+var privacyRoutes = map[string]privacyScope{
+	"GET /shared-expense-activity":                             personal,
+	"GET /shared-expenses/balances":                            household,
+	"GET /shared-expenses/contributions":                       household,
+	"GET /shared-expenses":                                     household,
+	"GET /shared-expenses/{expenseId}":                         household,
+	"GET /shared-expenses/default-split":                       household,
+	"PUT /shared-expenses/default-split":                       household,
+	"GET ":                                                     both,
+	"PATCH ":                                                   household,
+	"GET /reimbursements":                                      household,
+	"POST /reimbursements":                                     household,
+	"POST /reimbursements/{reimbursementId}/commands":          household,
+	"DELETE /membership":                                       household,
+	"POST /shared-expenses/{expenseId}/gift":                   household,
+	"POST /shared-expenses/{expenseId}/adjustments":            household,
+	"POST /shared-expenses":                                    household,
+	"POST /shared-expenses/{expenseId}/commands":               household,
+	"GET /members":                                             household,
+	"PATCH /members/{memberId}":                                household,
+	"DELETE /members/{memberId}":                               household,
+	"GET /categories":                                          personal,
+	"GET /accounts":                                            personal,
+	"POST /accounts":                                           personal,
+	"GET /accounts/{accountId}":                                personal,
+	"PATCH /accounts/{accountId}":                              personal,
+	"POST /accounts/{accountId}/opening-balance-correction":    personal,
+	"POST /accounts/{accountId}/balance-adjustment":            personal,
+	"POST /accounts/{accountId}/archive":                       personal,
+	"POST /accounts/{accountId}/reactivate":                    personal,
+	"GET /accounts/{accountId}/installment-purchases":          personal,
+	"POST /accounts/{accountId}/installment-purchases":         personal,
+	"GET /accounts/{accountId}/loan":                           personal,
+	"PATCH /accounts/{accountId}/loan":                         personal,
+	"GET /accounts/{accountId}/loan/suggestion":                personal,
+	"GET /accounts/{accountId}/loan/schedule":                  personal,
+	"POST /accounts/{accountId}/loan/payments":                 personal,
+	"POST /accounts/{accountId}/loan/disbursements":            personal,
+	"GET /accounts/{accountId}/receivable":                     personal,
+	"PATCH /accounts/{accountId}/receivable":                   personal,
+	"POST /accounts/{accountId}/receivable/collections":        personal,
+	"POST /accounts/{accountId}/receivable/lendings":           personal,
+	"GET /transactions":                                        personal,
+	"POST /transactions":                                       personal,
+	"GET /transactions/{transactionId}":                        personal,
+	"PATCH /transactions/{transactionId}":                      personal,
+	"POST /transactions/{transactionId}/reversal":              personal,
+	"GET /budgets":                                             personal,
+	"POST /budgets":                                            personal,
+	"GET /budgets/{budgetId}":                                  personal,
+	"PATCH /budgets/{budgetId}":                                personal,
+	"DELETE /budgets/{budgetId}":                               personal,
+	"PUT /budgets/{budgetId}/allocations/{categoryId}":         personal,
+	"DELETE /budgets/{budgetId}/allocations/{categoryId}":      personal,
+	"GET /obligations":                                         personal,
+	"POST /obligations":                                        personal,
+	"GET /obligations/{obligationId}":                          personal,
+	"PATCH /obligations/{obligationId}":                        personal,
+	"DELETE /obligations/{obligationId}":                       personal,
+	"GET /obligation-occurrences/summary":                      personal,
+	"GET /obligation-occurrences":                              personal,
+	"PATCH /obligation-occurrences/{occurrenceId}":             personal,
+	"POST /obligation-occurrences/{occurrenceId}/link":         personal,
+	"DELETE /obligation-occurrences/{occurrenceId}/link":       personal,
+	"POST /obligation-occurrences/{occurrenceId}/pay":          personal,
+	"POST /obligation-occurrences/{occurrenceId}/loan-payment": personal,
+	"POST /obligation-occurrences/{occurrenceId}/card-payment": personal,
+	"POST /obligation-occurrences/{occurrenceId}/skip":         personal,
+	"DELETE /obligation-occurrences/{occurrenceId}/skip":       personal,
+	"GET /reminders":                                           personal,
+	"POST /reminders/{occurrenceId}/dismiss":                   personal,
+	"POST /reminders/{occurrenceId}/snooze":                    personal,
+	"GET /goals":                                               personal,
+	"POST /goals":                                              personal,
+	"GET /goals/{goalId}":                                      personal,
+	"PATCH /goals/{goalId}":                                    personal,
+	"GET /goals/{goalId}/contributions":                        personal,
+	"POST /goals/{goalId}/uses":                                personal,
+	"POST /goals/{goalId}/contributions":                       personal,
+	"POST /goals/{goalId}/contributions/{contributionId}/void": personal,
+	"GET /invitations":                                         household,
+	"POST /invitations":                                        household,
+	"DELETE /invitations/{invitationId}":                       household,
+	"POST /invitations/{invitationId}/resend":                  household,
+}
+
+const (
+	publicRoute  privacyScope = "PUBLIC"
+	sessionRoute privacyScope = "SESSION"
+)
+
+var unscopedRoutes = map[string]privacyScope{
+	"GET /health/live":                             publicRoute,
+	"GET /health/ready":                            publicRoute,
+	"GET /api/v1/ping":                             publicRoute,
+	"POST /api/v1/auth/register":                   publicRoute,
+	"POST /api/v1/auth/login":                      publicRoute,
+	"GET /api/v1/auth/session":                     sessionRoute,
+	"POST /api/v1/auth/logout":                     publicRoute,
+	"POST /api/v1/auth/logout-all":                 sessionRoute,
+	"POST /api/v1/auth/email-verification/request": publicRoute,
+	"POST /api/v1/auth/email-verification/resend":  sessionRoute,
+	"POST /api/v1/auth/email-verification/confirm": publicRoute,
+	"POST /api/v1/auth/password-reset/request":     publicRoute,
+	"POST /api/v1/auth/password-reset/confirm":     publicRoute,
+	"GET /api/v1/me/profile":                       sessionRoute,
+	"PATCH /api/v1/me/profile":                     sessionRoute,
+	"POST /api/v1/households":                      sessionRoute,
+	"GET /api/v1/spaces":                           sessionRoute,
+	"GET /api/v1/me/shared-expense-inbox":          sessionRoute,
+	"POST /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift":                sessionRoute,
+	"POST /api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void":                sessionRoute,
+	"GET /api/v1/me/household-balances":                                                          sessionRoute,
+	"POST /api/v1/me/household-balances/{householdId}/reimbursements":                            sessionRoute,
+	"POST /api/v1/me/household-balances/{householdId}/reimbursements/{reimbursementId}/commands": sessionRoute,
+	"GET /api/v1/household-invitations":                                                          sessionRoute,
+	"POST /api/v1/household-invitations/preview":                                                 sessionRoute,
+	"POST /api/v1/household-invitations/accept":                                                  sessionRoute,
+	"POST /api/v1/household-invitations/decline":                                                 sessionRoute,
+	"POST /api/v1/household-invitations/{invitationId}/accept":                                   sessionRoute,
+	"POST /api/v1/household-invitations/{invitationId}/decline":                                  sessionRoute,
+}
+
+func routeScope(pattern string) (privacyScope, bool) {
+	method, path, _ := strings.Cut(pattern, " ")
+	if suffix, scoped := strings.CutPrefix(path, privacySpacePrefix+"{spaceId}"); scoped {
+		scope, ok := privacyRoutes[method+" "+suffix]
+		return scope, ok
+	}
+	scope, ok := unscopedRoutes[pattern]
+	return scope, ok
+}
+
+func TestRegisteredRoutePrivacy(t *testing.T) {
+	mux := registeredRouter()
+	if len(mux.patterns) != len(unscopedRoutes)+len(privacyRoutes) {
+		t.Errorf("privacy inventory contains %d operations for %d registered routes", len(unscopedRoutes)+len(privacyRoutes), len(mux.patterns))
+	}
+	parameter := regexp.MustCompile(`\{[^}]+\}`)
+	for _, pattern := range mux.patterns {
+		scope, ok := routeScope(pattern)
+		if !ok {
+			t.Errorf("unclassified route %s", pattern)
+			continue
+		}
+		if scope == publicRoute {
+			continue
+		}
+		t.Run(pattern, func(t *testing.T) {
+			method, path, _ := strings.Cut(pattern, " ")
+			req := httptest.NewRequest(method, parameter.ReplaceAllString(path, privacyMissingID), strings.NewReader("{}"))
+			req.Header.Set("Origin", "https://app.amuniva.test")
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Idempotency-Key", "anonymous")
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"code":"UNAUTHENTICATED"`) || w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("expected uncached UNAUTHENTICATED response, got %d", w.Code)
+			}
+		})
+	}
+}
