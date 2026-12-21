@@ -24,7 +24,7 @@ const card = {
   creditCard: { color: "plum", paymentDueDay: 9 },
 };
 
-function show(accounts: (typeof wallet)[], locale: "es" | "en" = "en") {
+async function show(accounts: (typeof wallet)[], locale: "es" | "en" = "en") {
   const reads: string[] = [];
   setTestFetch(async (input, init) => {
     const url = new URL(new Request(input, init).url);
@@ -69,12 +69,13 @@ function show(accounts: (typeof wallet)[], locale: "es" | "en" = "en") {
     locale,
     createMemoryHistory({ initialEntries: ["/app"] }),
   );
+  await router.load();
   render(<RouterProvider router={router} />);
   return reads;
 }
 
 it("shares a single personal ALL read with history and excludes archived and hidden accounts from shortcuts and totals", async () => {
-  const reads = show([
+  const reads = await show([
     wallet,
     { ...wallet, id: "hidden", includeInOverview: false },
     { ...wallet, id: "archived", status: "ARCHIVED" },
@@ -91,7 +92,7 @@ it("shares a single personal ALL read with history and excludes archived and hid
 });
 
 it("reserves a shortcut for a card and carries its color and privacy into the list", async () => {
-  show(
+  await show(
     [
       wallet,
       { ...wallet, id: "two", name: "Diaria", type: "BANK" },
@@ -125,7 +126,7 @@ it("reserves a shortcut for a card and carries its color and privacy into the li
 
 it("distinguishes a credit balance from an amount owed and falls back to green", async () => {
   const credit = { ...card, balance: "-5.00", creditCard: null };
-  show([credit]);
+  await show([credit]);
   const shortcut = await screen.findByRole("link", {
     name: /Pacific.*Credit balance/,
   });

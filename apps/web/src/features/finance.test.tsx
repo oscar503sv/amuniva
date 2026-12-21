@@ -87,7 +87,7 @@ function failure(status: number, code: string, fields?: string[]) {
   };
 }
 
-function show(path: string, { refetchOnWindowFocus = true } = {}) {
+async function show(path: string, { refetchOnWindowFocus = true } = {}) {
   vi.stubGlobal(
     "fetch",
     vi
@@ -98,15 +98,16 @@ function show(path: string, { refetchOnWindowFocus = true } = {}) {
           : Response.json(profile),
       ),
   );
-  const router = makeRouter(
-    "en",
-    createMemoryHistory({ initialEntries: [path] }),
-  );
+  const history = createMemoryHistory({ initialEntries: [path] });
+  const router = makeRouter("en", history);
   if (!refetchOnWindowFocus) {
     router.options.context!.queryClient.setQueryDefaults(["spaces"], {
       refetchOnWindowFocus: false,
     });
   }
+  // Resolve the initial lazy route before starting the UI assertion clock.
+  // Component queries still run on mount, including their loading and error states.
+  await router.load();
   render(<RouterProvider router={router} />);
   return router;
 }
@@ -191,7 +192,7 @@ beforeEach(() => {
 });
 
 it("reads only from the personal space, sums precisely, switches status and clears finance data on logout", async () => {
-  const router = show("/app/accounts");
+  const router = await show("/app/accounts");
   expect(await screen.findByText("$100,000,000,000,000.01")).toBeVisible();
   expect(get).toHaveBeenCalledWith(
     "/api/v1/spaces/{spaceId}/accounts",
@@ -226,7 +227,7 @@ it("maps field errors, renews the creation key after validation and refreshes ac
       failure(422, "VALIDATION_FAILED", ["openingBalance"]),
     )
     .mockResolvedValueOnce(success(account));
-  show("/app/accounts");
+  await show("/app/accounts");
   const trigger = await screen.findByRole("button", { name: "Create account" });
   trigger.focus();
   fireEvent.click(trigger);
@@ -285,7 +286,7 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
   post
     .mockReturnValueOnce(pending)
     .mockResolvedValueOnce(success({ ...movement, type: "REVERSAL" }));
-  show("/app/activity");
+  await show("/app/activity");
   const row = await screen.findByRole("button", { name: /Income/ });
   fireEvent.click(row);
   fireEvent.click(
@@ -380,7 +381,7 @@ it("keeps the card reversal direction when the original arrives on a later page"
     if (path.endsWith("/{transactionId}")) return success(reversal);
     return fallback?.(path, options);
   });
-  show("/app/activity");
+  await show("/app/activity");
   const row = await screen.findByRole("button", {
     name: /Reversal.*Visa → Wallet/,
   });
@@ -394,7 +395,7 @@ it("keeps the card reversal direction when the original arrives on a later page"
 });
 
 it("filters activity with the contract parameters and loads the next cursor", async () => {
-  show("/app/activity");
+  await show("/app/activity");
   await screen.findByRole("button", { name: /Income/ });
   fireEvent.change(screen.getByLabelText("Type"), {
     target: { value: "INCOME" },
@@ -449,7 +450,7 @@ it.each([
   "shows a localized reversal error for %s %s",
   async (status, code, message) => {
     post.mockResolvedValueOnce(failure(status, code));
-    show("/app/activity");
+    await show("/app/activity");
     fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Reverse transaction" }),
@@ -473,7 +474,7 @@ it.each([
         : defaultGet?.(path, options),
     );
 
-    show("/app/accounts/primary");
+    await show("/app/accounts/primary");
     await screen.findByRole("button", { name: "More actions" });
     const payment = screen.queryByRole("link", { name: "Pay card" });
     if (canPay) {
@@ -505,7 +506,7 @@ it.each([
       return defaultGet?.(path, options);
     });
     post.mockResolvedValueOnce(success(account));
-    show("/app/accounts/primary");
+    await show("/app/accounts/primary");
     await chooseAccountAction(label);
     const dialog = screen.getByRole("dialog", { name: label });
     expect(post).not.toHaveBeenCalled();
@@ -553,8 +554,8 @@ it("shows loading, an empty list and recovery from a read error", async () => {
       return success({ accounts: [] });
     return fallback?.(path, options);
   });
-  show("/app/accounts");
-  expect(await screen.findByRole("status")).toHaveTextContent("Loading");
+  await show("/app/accounts");
+  expect(await screen.findByText("Loading…")).toHaveRole("status");
   finish(failure(503, "AUTH_UNAVAILABLE"));
   fireEvent.click(
     await screen.findByRole("button", { name: /retry|try again/i }),
@@ -573,7 +574,7 @@ it("does not request history for an account denied by the server", async () => {
       return failure(404, "NOT_FOUND");
     return defaultGet?.(path, options);
   });
-  show("/app/accounts/foreign");
+  await show("/app/accounts/foreign");
   const heading = await screen.findByRole("heading", {
     name: "Page not found",
   });
@@ -606,7 +607,7 @@ it("refreshes balances, history and movement detail after a successful reversal"
       reversalOf: movement.id,
     }),
   );
-  const router = show("/app/activity");
+  const router = await show("/app/activity");
   const expectInvalidation = watchDashboardInvalidation(
     router.options.context.queryClient,
     spaceId,
@@ -637,7 +638,7 @@ it("refreshes balances, history and movement detail after a successful reversal"
 
 it("redirects a component query's expired session to login and clears the cache", async () => {
   get.mockResolvedValueOnce(failure(401, "UNAUTHENTICATED"));
-  const router = show("/app/accounts");
+  const router = await show("/app/accounts");
   await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
   await waitFor(() =>
     expect(
@@ -677,7 +678,7 @@ it.each([
       }
       return success({ accounts: [account], categories: [] });
     });
-    show("/app/activity");
+    await show("/app/activity");
     const row = await screen.findByRole("button", { name: /Reversal/ });
     expect(within(row).getByText(amount)).toHaveClass(color);
     fireEvent.click(row);
@@ -751,7 +752,7 @@ it.each([
         accounts: [card],
       });
     });
-    show("/app/accounts");
+    await show("/app/accounts");
     expect(await screen.findByText(debt)).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: /^Card\s*Credit card/ }));
     const availableLabel = await screen.findByText("Available credit");
@@ -788,7 +789,7 @@ it.each([
       finish = resolve;
     });
     request.mockReturnValueOnce(pending);
-    show(path);
+    await show(path);
     if (path === "/app/accounts/primary") {
       await chooseAccountAction(action);
     } else {
@@ -821,7 +822,7 @@ it.each([
 );
 
 it("explains why an account with movements cannot correct its opening balance", async () => {
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   expect(editor.queryByLabelText("Opening balance (USD)")).toBeNull();
@@ -837,7 +838,7 @@ it("asks the user to reactivate an archived account before correcting its openin
       ? Promise.resolve(success({ ...account, status: "ARCHIVED" }))
       : read(path, options),
   );
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   expect(editor.queryByLabelText("Opening balance (USD)")).toBeNull();
@@ -893,7 +894,7 @@ function mockBalanceAdjustment(accountState: Partial<typeof account> = {}) {
 it("previews signed adjustments, prevents a zero adjustment, and shows a reversible activity entry", async () => {
   const adjustment = mockBalanceAdjustment();
   post.mockResolvedValue(success(adjustment));
-  const router = show("/app/accounts/primary");
+  const router = await show("/app/accounts/primary");
   const expectInvalidation = watchDashboardInvalidation(
     router.options.context.queryClient,
     spaceId,
@@ -949,7 +950,7 @@ it.each([
   { status: "ARCHIVED", openingBalanceEditable: false },
 ])("hides balance adjustment for account state %j", async (state) => {
   mockBalanceAdjustment(state);
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   expect(await screen.findByRole("heading", { name: "Wallet" })).toBeVisible();
   await openAccountActions();
   expect(
@@ -964,7 +965,7 @@ it("honors Retry-After and keeps the adjustment key when a request is retried", 
   post
     .mockResolvedValueOnce(limited)
     .mockResolvedValueOnce(failure(409, "ACCOUNT_ARCHIVED"));
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   await chooseAccountAction("Adjust balance");
   const dialog = within(screen.getByRole("dialog", { name: "Adjust balance" }));
   const submit = dialog.getByRole("button", { name: "Adjust balance" });
@@ -1030,7 +1031,7 @@ it.each([
       }
       return read(path, options);
     });
-    show("/app/activity");
+    await show("/app/activity");
     const row = await screen.findByRole("button", { name: new RegExp(label) });
     expect(within(row).getByText(signed)).toHaveClass(color);
     fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
@@ -1052,7 +1053,7 @@ it.each([
 
 it("masks the saved balance and live adjustment in privacy mode", async () => {
   mockBalanceAdjustment();
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   await screen.findByRole("button", { name: "More actions" });
   fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
   await chooseAccountAction("Adjust balance");
@@ -1074,7 +1075,7 @@ it("corrects a changed opening balance before updating account metadata", async 
   patch.mockResolvedValueOnce(
     success(account) as Awaited<ReturnType<typeof patch>>,
   );
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   const opening = editor.getByLabelText("Opening balance (USD)");
@@ -1112,7 +1113,7 @@ it("corrects a changed opening balance before updating account metadata", async 
 it("shows a correction conflict and leaves metadata unsaved", async () => {
   mockEditableOpening();
   post.mockResolvedValueOnce(failure(409, "OPENING_BALANCE_NOT_EDITABLE"));
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   await chooseAccountAction("Edit account");
   const editor = within(screen.getByRole("dialog", { name: "Edit account" }));
   fireEvent.change(editor.getByLabelText("Opening balance (USD)"), {
@@ -1134,7 +1135,7 @@ it("reuses the correction key when a response is lost and skips an unchanged met
   post.mockResolvedValueOnce(
     success(account) as Awaited<ReturnType<typeof post>>,
   );
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   await chooseAccountAction("Edit account");
   const dialog = screen.getByRole("dialog", { name: "Edit account" });
   const editor = within(dialog);
@@ -1161,7 +1162,7 @@ it("retries metadata without repeating a confirmed correction when the patch fai
   patch.mockResolvedValueOnce(
     success(account) as Awaited<ReturnType<typeof patch>>,
   );
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   await chooseAccountAction("Edit account");
   const dialog = screen.getByRole("dialog", { name: "Edit account" });
   const editor = within(dialog);
@@ -1184,7 +1185,7 @@ it("retries metadata without repeating a confirmed correction when the patch fai
 
 it("redirects an expired mutation session and clears account data", async () => {
   post.mockResolvedValueOnce(failure(401, "UNAUTHENTICATED"));
-  const router = show("/app/accounts/primary");
+  const router = await show("/app/accounts/primary");
   await chooseAccountAction("Archive account");
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }),
@@ -1218,7 +1219,7 @@ it("shows the linked obligation payment in activity rows and details", async () 
       return success(linked);
     return baseGet(path, options);
   });
-  show("/app/activity");
+  await show("/app/activity");
   const row = await screen.findByRole("button", {
     name: /Payment of Internet/,
   });
@@ -1252,7 +1253,7 @@ it("shows a shared expense share without an account and without reversal actions
       return success(share);
     return baseGet(path, options);
   });
-  show("/app/activity");
+  await show("/app/activity");
   const row = await screen.findByRole("button", { name: /Shared expense/ });
   expect(row).toBeVisible();
   expect(within(row).queryByText("Account")).not.toBeInTheDocument();
@@ -1301,7 +1302,7 @@ it("does not link a shared expense share once the person left that household", a
       return success(share);
     return baseGet(path, options);
   });
-  show("/app/activity");
+  await show("/app/activity");
   fireEvent.click(
     await screen.findByRole("button", { name: /Shared expense/ }),
   );
@@ -1347,7 +1348,7 @@ it.each(["removed", "request failed"] as const)(
     });
     // Exercise the detail's explicit focus refresh independently of the
     // default focus behavior of the personal page's own space query.
-    show("/app/activity", { refetchOnWindowFocus: false });
+    await show("/app/activity", { refetchOnWindowFocus: false });
     fireEvent.click(
       await screen.findByRole("button", { name: /Shared expense/ }),
     );
@@ -1395,7 +1396,7 @@ it.each([
         return success({ transactions: [item], nextCursor: null });
       return baseGet(path, options);
     });
-    show("/app/activity");
+    await show("/app/activity");
     const row = await screen.findByRole("button", { name: new RegExp(label) });
     expect(within(row).getByText(amount)).toBeVisible();
   },
@@ -1421,7 +1422,7 @@ it("shows a shared expense reversal as a positive amount when the original is no
       return success({ transactions: [reversal], nextCursor: null });
     return baseGet(path, options);
   });
-  show("/app/activity");
+  await show("/app/activity");
   const row = await screen.findByRole("button", { name: /Reversal/ });
   expect(within(row).getByText(/^\+/)).toBeVisible();
 });
@@ -1439,7 +1440,7 @@ it("edits movement metadata and refetches finance data", async () => {
     saved = true;
     return success(updated) as Awaited<ReturnType<typeof patch>>;
   });
-  const router = show("/app/activity");
+  const router = await show("/app/activity");
   const expectInvalidation = watchDashboardInvalidation(
     router.options.context.queryClient,
     spaceId,
@@ -1487,7 +1488,7 @@ it("keeps the edit retry wait and opens the existing reversal confirmation", asy
       headers: { "Retry-After": "60" },
     }),
   });
-  show("/app/activity");
+  await show("/app/activity");
   fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   let editor = within(screen.getByRole("dialog", { name: "Edit" }));
@@ -1513,7 +1514,7 @@ it("keeps the edit retry wait and opens the existing reversal confirmation", asy
 });
 
 it("dismisses only the movement editor on Escape and returns to its opener", async () => {
-  show("/app/activity");
+  await show("/app/activity");
   fireEvent.click(await screen.findByRole("button", { name: /Income/ }));
   const edit = await screen.findByRole("button", { name: "Edit" });
   edit.focus();
@@ -1543,7 +1544,7 @@ it("accepts credit card days up to 31 and explains the month-end rule", async ()
       },
     }) as Awaited<ReturnType<typeof post>>,
   );
-  show("/app/accounts");
+  await show("/app/accounts");
   fireEvent.click(
     await screen.findByRole("button", { name: "Create account" }),
   );
@@ -1581,7 +1582,7 @@ it("accepts credit card days up to 31 and explains the month-end rule", async ()
 it.each(["Statement day", "Payment due day"])(
   "shows a clear field error for an invalid %s",
   async (label) => {
-    show("/app/accounts");
+    await show("/app/accounts");
     fireEvent.click(
       await screen.findByRole("button", { name: "Create account" }),
     );
@@ -1617,7 +1618,7 @@ it.each(["Statement day", "Payment due day"])(
 );
 
 it("keeps overview, accounts, and movement details masked while navigating", async () => {
-  const router = show("/app");
+  const router = await show("/app");
   expect(await screen.findByText("$100,000,000,000,000.01")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
   expect(screen.getAllByText("$••••").length).toBeGreaterThan(0);
@@ -1655,7 +1656,7 @@ it("keeps overview, accounts, and movement details masked while navigating", asy
 });
 
 it("previews the default and selected card colors in the new account form", async () => {
-  show("/app/accounts");
+  await show("/app/accounts");
   fireEvent.click(
     await screen.findByRole("button", { name: "Create account" }),
   );
@@ -1717,7 +1718,7 @@ it("renders a private card detail and sends color-only edits as metadata", async
       ? Promise.resolve(success(card))
       : baseGet!(path, options),
   );
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   const debt = await screen.findByText("$25.00");
   const visual = debt.closest(".credit-card-visual");
   expect(visual).toHaveAttribute("data-card-color", "ocean");
@@ -1826,7 +1827,7 @@ it("renders card installment summary, purchase progress, and activity badge", as
       return success({ accounts: [card] });
     return baseGet?.(path, options);
   });
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   expect(
     await screen.findByRole("heading", { name: "Installment purchases" }),
   ).toBeVisible();
@@ -1873,7 +1874,7 @@ it("shows the installment badge for a purchase in activity", async () => {
       });
     return baseGet?.(path, options);
   });
-  show("/app/activity");
+  await show("/app/activity");
   expect(await screen.findByText("Installments 3/12")).toBeVisible();
 });
 
@@ -1906,7 +1907,7 @@ it("creates a payment obligation from an active card prefilled with the card and
       return success({ accounts: [card, account] });
     return baseGet?.(path, options);
   });
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   fireEvent.click(
     await screen.findByRole("button", { name: "Create payment obligation" }),
   );
@@ -1970,7 +1971,7 @@ it("hides the create payment obligation action when the card already has one", a
       return success(card);
     return baseGet?.(path, options);
   });
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   expect(await screen.findByRole("link", { name: "Pay card" })).toBeVisible();
   await waitFor(() =>
     expect(
@@ -2005,7 +2006,7 @@ it.each([
       }
       return defaultGet?.(path, options);
     });
-    show("/app/accounts");
+    await show("/app/accounts");
     expect(await screen.findByText(message)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Wallet")).toBeVisible();
@@ -2026,7 +2027,7 @@ it.each([429, 503])(
           }
         : defaultGet?.(path, options),
     );
-    show("/app/accounts");
+    await show("/app/accounts");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled(),
     );
@@ -2048,7 +2049,7 @@ it("keeps the other dashboard sections usable when accounts fail", async () => {
       return success({ occurrences: [] });
     return defaultGet?.(path, options);
   });
-  show("/app");
+  await show("/app");
   expect(
     await screen.findByText("You don't have a budget for this month yet."),
   ).toBeVisible();
@@ -2072,7 +2073,7 @@ it("treats a forbidden goal deep link like a missing goal", async () => {
       ? failure(403, "FORBIDDEN")
       : defaultGet?.(path, options),
   );
-  show("/app/goals/foreign");
+  await show("/app/goals/foreign");
   expect(
     await screen.findByRole("heading", { name: "Page not found" }),
   ).toHaveFocus();
@@ -2097,7 +2098,7 @@ it("shows an account's balance, earmarks, available funds, and deficit", async (
       ? Promise.resolve(success(earmarked))
       : baseGet!(path, options),
   );
-  show("/app/accounts/primary");
+  await show("/app/accounts/primary");
   expect(
     await screen.findByText("Your earmarks exceed your balance"),
   ).toBeVisible();
@@ -2136,7 +2137,7 @@ it("counts receivables as assets without adding them to available or earmarked f
         )
       : baseGet!(path, options),
   );
-  show("/app");
+  await show("/app");
   const assets = await screen.findByText("Assets", { selector: "dt" });
   expect(assets.nextElementSibling).toHaveTextContent("$150.00");
   expect(
@@ -2158,7 +2159,7 @@ it("shows account placeholders only on initial load, keeping cached rows on refe
       });
     return fallback?.(path, options);
   });
-  const router = show("/app/accounts");
+  const router = await show("/app/accounts");
   await waitFor(() =>
     expect(
       document.querySelector('.ui-loading--cards[data-visible="true"]'),
@@ -2196,7 +2197,7 @@ it.each([
   ["/app/movements/new", "Back to home", "/app"],
   ["/app/settings/profile", "Back to home", "/app"],
 ])("links %s to its parent even on direct entry", async (path, name, href) => {
-  show(path);
+  await show(path);
   const link = await screen.findByRole("link", { name });
   expect(link).toHaveAttribute("href", href);
   expect(link).not.toHaveAttribute("aria-current");
