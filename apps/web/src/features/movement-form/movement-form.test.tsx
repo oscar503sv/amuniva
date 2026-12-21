@@ -786,7 +786,7 @@ describe("idempotency and submission protection", () => {
     ).toBeVisible();
     const amountInput = screen.getByLabelText("Amount");
     expect(amountInput).toHaveAttribute("aria-invalid", "true");
-    expect(amountInput).toHaveFocus();
+    await waitFor(() => expect(amountInput).toHaveFocus());
 
     fireEvent.change(amountInput, { target: { value: "30.00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save movement" }));
@@ -849,7 +849,7 @@ describe("error mapping", () => {
       screen.getByText("This account doesn't have enough balance."),
     ).toBeVisible();
     expect(accountSelect).toHaveAttribute("aria-invalid", "true");
-    expect(accountSelect).toHaveFocus();
+    await waitFor(() => expect(accountSelect).toHaveFocus());
   });
 
   it("maps IDEMPOTENCY_KEY_REUSED (409) to a clear message", async () => {
@@ -901,7 +901,7 @@ describe("error mapping", () => {
       ),
     ).toBeVisible();
     expect(destination).toHaveAttribute("aria-invalid", "true");
-    expect(destination).toHaveFocus();
+    await waitFor(() => expect(destination).toHaveFocus());
     expect(screen.getByLabelText("Description (optional)")).toHaveAttribute(
       "aria-invalid",
       "true",
@@ -934,7 +934,7 @@ describe("client validation and accessibility", () => {
     expect(accountError).toBeVisible();
     expect(accountError.parentElement).toHaveAttribute("aria-live", "polite");
     expect(accountSelect).toHaveAttribute("aria-invalid", "true");
-    expect(accountSelect).toHaveFocus();
+    await waitFor(() => expect(accountSelect).toHaveFocus());
     expect(screen.getByText("Fill in this field.")).toBeVisible();
     expect(postCalls(calls)).toHaveLength(0);
   });
@@ -960,7 +960,8 @@ describe("client validation and accessibility", () => {
     expect(
       screen.getByText("Enter a valid amount with up to 2 decimals."),
     ).toBeVisible();
-    expect(screen.getByLabelText("Amount")).toHaveFocus();
+    const amount = screen.getByLabelText("Amount");
+    await waitFor(() => expect(amount).toHaveFocus());
     expect(postCalls(calls)).toHaveLength(0);
     expect(posted).toBe(false);
   });
@@ -1064,8 +1065,9 @@ describe("success flow", () => {
     )) as HTMLSelectElement;
     await waitFor(() => expect(accountSelect).toHaveValue(ACC_BANK));
     expect(screen.getByRole("radio", { name: "Expense" })).toBeChecked();
-    expect(screen.getByLabelText("Amount")).toHaveValue("");
-    expect(screen.getByLabelText("Amount")).toHaveFocus();
+    const amount = screen.getByLabelText("Amount");
+    expect(amount).toHaveValue("");
+    await waitFor(() => expect(amount).toHaveFocus());
     expect(screen.queryByText("Movement saved.")).not.toBeInTheDocument();
 
     await fillAmountAndSubmit("20");
@@ -1388,7 +1390,7 @@ describe("installment purchases", () => {
       ),
     ).toBeVisible();
     expect(count).toHaveAttribute("aria-invalid", "true");
-    expect(count).toHaveFocus();
+    await waitFor(() => expect(count).toHaveFocus());
     expect(postCalls(calls)).toHaveLength(0);
 
     fireEvent.change(count, { target: { value: "3" } });
@@ -1403,7 +1405,7 @@ describe("installment purchases", () => {
       ),
     ).toBeVisible();
     expect(installmentInput).toHaveAttribute("aria-invalid", "true");
-    expect(installmentInput).toHaveFocus();
+    await waitFor(() => expect(installmentInput).toHaveFocus());
     expect(postCalls(calls)).toHaveLength(0);
   });
 

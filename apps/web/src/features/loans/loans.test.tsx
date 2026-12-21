@@ -958,7 +958,7 @@ it("retries the same disbursement once and uses the refreshed balance after a co
   expect(keys[0]).toBeTruthy();
   fireEvent.click(retry);
   const success = await screen.findByText("Disbursement recorded.");
-  expect(success).toHaveFocus();
+  await waitFor(() => expect(success).toHaveFocus());
   expect(keys).toEqual([keys[0], keys[0]]);
   expect(screen.queryByText(/If your bank changed/)).toBeNull();
   expect(opener).not.toBeInTheDocument();
@@ -998,7 +998,7 @@ it("allows additional informal debt without the bank warning or edit suggestion"
   expect(dialog.queryByText(/This will increase your debt/)).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "Record disbursement" }));
   expect(await screen.findByText("Disbursement recorded.")).toBeVisible();
-  expect(more).toHaveFocus();
+  await waitFor(() => expect(more).toHaveFocus());
   expect(screen.queryByText(/If your bank changed/)).toBeNull();
   expect(screen.getAllByRole("button", { name: "Edit details" })).toHaveLength(
     1,

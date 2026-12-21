@@ -417,12 +417,11 @@ describe("anchor focus", () => {
       home: household("ADMIN"),
       pending: 1,
     });
-    expect(
-      await screen.findByRole("heading", {
-        level: 3,
-        name: "Pending invitations",
-      }),
-    ).toHaveFocus();
+    const heading = await screen.findByRole("heading", {
+      level: 3,
+      name: "Pending invitations",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
   });
 
   it("closes the mobile drawer and focuses the target instead of the menu button", async () => {

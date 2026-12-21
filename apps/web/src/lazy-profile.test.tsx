@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { showLogin } from "./lazy-routes.test-support";
 
@@ -16,8 +16,10 @@ it("loads the profile route only on demand and focuses its heading", async () =>
   expect(settingsLoaded).not.toHaveBeenCalled();
   expect(router.options.defaultPreload).toBe("intent");
   await act(() => router.navigate({ to: "/app/settings/profile" }));
-  expect(
-    await screen.findByRole("heading", { name: "Profile", level: 1 }),
-  ).toHaveFocus();
+  const heading = await screen.findByRole("heading", {
+    name: "Profile",
+    level: 1,
+  });
+  await waitFor(() => expect(heading).toHaveFocus());
   expect(settingsLoaded).toHaveBeenCalledTimes(1);
 });

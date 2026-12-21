@@ -127,9 +127,10 @@ it("keeps a service error on the protected route and retries", async () => {
 it("moves focus to the auth heading on navigation", async () => {
   const fetch = vi.fn();
   await show("/login", fetch);
-  expect(
-    await screen.findByRole("heading", { name: "Iniciar sesión" }),
-  ).toHaveFocus();
+  const heading = await screen.findByRole("heading", {
+    name: "Iniciar sesión",
+  });
+  await waitFor(() => expect(heading).toHaveFocus());
 });
 
 it.each([
@@ -1272,7 +1273,11 @@ it("skips directly to the public main and focuses the next route heading", async
   fireEvent.click(screen.getByRole("link", { name: "Ir al contenido" }));
   expect(main).toHaveFocus();
   await act(() => router.navigate({ to: "/register" }));
-  expect(await screen.findByRole("heading", { level: 1 })).toHaveFocus();
+  const heading = await screen.findByRole("heading", {
+    level: 1,
+    name: "Crear cuenta",
+  });
+  await waitFor(() => expect(heading).toHaveFocus());
   expect(document.title).toMatch(/Amuniva/);
 });
 
@@ -1304,9 +1309,10 @@ it("keeps marketing opt-in independent of household email changes", async () => 
 
 it("keeps the public 404 focused and offers a localized way home", async () => {
   await show("/missing-page", vi.fn());
-  expect(
-    await screen.findByRole("heading", { name: "Página no encontrada" }),
-  ).toHaveFocus();
+  const heading = await screen.findByRole("heading", {
+    name: "Página no encontrada",
+  });
+  await waitFor(() => expect(heading).toHaveFocus());
   expect(screen.getByRole("link", { name: "Inicio" })).toHaveAttribute(
     "href",
     "/",
@@ -1352,9 +1358,10 @@ it("focuses the generic recovery result and removes the request instructions", a
   expect(email).toHaveAttribute("autocomplete", "email");
   fireEvent.change(email, { target: { value: "user@example.test" } });
   fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
-  expect(
-    await screen.findByRole("heading", { name: "Revisa tu correo" }),
-  ).toHaveFocus();
+  const heading = await screen.findByRole("heading", {
+    name: "Revisa tu correo",
+  });
+  await waitFor(() => expect(heading).toHaveFocus());
   expect(screen.queryByText(/Te enviaremos un enlace/)).toBeNull();
   expect(screen.getByText(/Si el correo está asociado/)).toBeVisible();
   fireEvent.click(screen.getByRole("radio", { name: "English" }));
