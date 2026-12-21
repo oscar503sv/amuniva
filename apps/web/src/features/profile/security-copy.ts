@@ -1,0 +1,63 @@
+export const securityCopy = {
+  es: {
+    title: "Seguridad",
+    password: "Cambiar contraseña",
+    updatePassword: "Guardar contraseña",
+    email: "Cambiar correo",
+    sessions: "Sesiones activas",
+    data: "Exportar o eliminar datos",
+    soon: "Próximamente",
+    current: "Contraseña actual",
+    newEmail: "Nuevo correo electrónico",
+    passwordNote: "Al cambiar tu contraseña se cerrarán las demás sesiones.",
+    emailNote: "Seguirás usando tu correo actual hasta que confirmes el nuevo.",
+    sent: "Te enviamos un enlace si el correo está disponible. Caduca en 30 minutos.",
+    passwordDone: "Contraseña actualizada. Cerramos las demás sesiones.",
+    thisSession: "Esta sesión",
+    other: "Otro navegador",
+    created: "Inicio",
+    last: "Última actividad",
+    endOthers: "Cerrar las demás sesiones",
+    ended: "Sesión cerrada.",
+    endedOthers: "Cerramos las demás sesiones.",
+    privacy:
+      "El navegador es aproximado. La actividad se actualiza cada cinco minutos como máximo.",
+    confirmIntro:
+      "Usa tu nuevo correo la próxima vez que inicies sesión. Al confirmar, se cerrarán las demás sesiones.",
+    confirmed:
+      "Tu nuevo correo ya está verificado. Cerramos las demás sesiones.",
+    login: "Inicia sesión con tu correo anterior para confirmar el cambio.",
+    back: "Volver al perfil",
+  },
+  en: {
+    title: "Security",
+    password: "Change password",
+    updatePassword: "Save password",
+    email: "Change email",
+    sessions: "Active sessions",
+    data: "Export or delete data",
+    soon: "Coming soon",
+    current: "Current password",
+    newEmail: "New email address",
+    passwordNote: "Changing your password signs you out of all other sessions.",
+    emailNote:
+      "Keep using your current email until you confirm the new address.",
+    sent: "We sent a link if the email is available. It expires in 30 minutes.",
+    passwordDone: "Password updated. All other sessions have been signed out.",
+    thisSession: "This session",
+    other: "Other browser",
+    created: "Started",
+    last: "Last active",
+    endOthers: "Sign out of other sessions",
+    ended: "Session signed out.",
+    endedOthers: "All other sessions have been signed out.",
+    privacy:
+      "Browser names are approximate. Activity updates at most once every five minutes.",
+    confirmIntro:
+      "Once confirmed, use your new email to sign in. All other sessions will be signed out.",
+    confirmed:
+      "Your new email is verified. All other sessions have been signed out.",
+    login: "Sign in with your previous email to confirm the change.",
+    back: "Back to profile",
+  },
+} as const;

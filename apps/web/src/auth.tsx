@@ -101,11 +101,13 @@ export function AuthPage({
   getToken,
   clearToken,
   redirectTo,
+  onSignedIn,
 }: {
   mode: Mode;
   getToken?: () => string | undefined;
   clearToken?: () => void;
   redirectTo?: "/household-invitations";
+  onSignedIn?: () => void;
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -184,7 +186,8 @@ export function AuthPage({
         publishRevocation(null);
       }
       if (mode === "login") {
-        await navigate({ to: redirectTo ?? "/app", replace: true });
+        if (onSignedIn) onSignedIn();
+        else await navigate({ to: redirectTo ?? "/app", replace: true });
       } else setDone(true);
     } catch (error) {
       retryWait.block(error);

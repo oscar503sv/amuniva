@@ -90,22 +90,24 @@ describe("API errors", () => {
 });
 
 describe("email link tokens", () => {
-  it.each(["/verify-email", "/reset-password", "/household-invitations"])(
-    "reads the fragment and replaces the URL for %s",
-    (path) => {
-      window.history.replaceState(
-        { retained: true },
-        "",
-        path + "?other=1&token=query#token=one%2Btwo",
-      );
-      const initialLength = window.history.length;
-      expect(takeLinkToken(window.location, window.history)).toBe("one+two");
-      expect(window.location.hash).toBe("");
-      expect(window.location.search).toBe("?other=1");
-      expect(window.history.state).toEqual({ retained: true });
-      expect(window.history.length).toBe(initialLength);
-    },
-  );
+  it.each([
+    "/confirm-email-change",
+    "/verify-email",
+    "/reset-password",
+    "/household-invitations",
+  ])("reads the fragment and replaces the URL for %s", (path) => {
+    window.history.replaceState(
+      { retained: true },
+      "",
+      path + "?other=1&token=query#token=one%2Btwo",
+    );
+    const initialLength = window.history.length;
+    expect(takeLinkToken(window.location, window.history)).toBe("one+two");
+    expect(window.location.hash).toBe("");
+    expect(window.location.search).toBe("?other=1");
+    expect(window.history.state).toEqual({ retained: true });
+    expect(window.history.length).toBe(initialLength);
+  });
 
   it("ignores tokens from the query and removes ambiguous fragments", () => {
     window.history.replaceState(

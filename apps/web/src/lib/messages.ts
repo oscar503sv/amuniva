@@ -40,6 +40,9 @@ const es = {
   intro: "Organiza tus cuentas, sigue tus metas y comparte gastos en casa.",
   newHere: "¿Primera vez aquí?",
   checkMail: "Revisa tu correo",
+  confirmEmailChange: "Confirmar cambio de correo",
+  reauthenticationFailed:
+    "No pudimos verificar tus credenciales. Inténtalo de nuevo.",
   passwordUpdated: "Contraseña actualizada",
   linkUnavailable: "Enlace no disponible",
   login: "Iniciar sesión",
@@ -186,6 +189,8 @@ const en: Record<keyof typeof es, string> = {
   intro: "Manage your accounts, track your goals and share household expenses.",
   newHere: "New here?",
   checkMail: "Check your email",
+  confirmEmailChange: "Confirm email change",
+  reauthenticationFailed: "We couldn’t verify your credentials. Try again.",
   passwordUpdated: "Password updated",
   linkUnavailable: "Link unavailable",
   login: "Sign in",

@@ -11,8 +11,9 @@ export async function idempotentWrite<T>(
   target: string,
   payload: unknown,
   send: (key: string) => Promise<T>,
+  persistence: "tab" | "memory" = "tab",
 ): Promise<T> {
-  const key = await pendingKey(client, scope, target, payload);
+  const key = await pendingKey(client, scope, target, payload, persistence);
   try {
     const result = await send(key);
     forgetPending(client, scope, target, key);
