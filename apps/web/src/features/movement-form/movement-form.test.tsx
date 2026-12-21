@@ -341,6 +341,11 @@ it.each(["accounts", "spaces"])(
         },
       },
     );
+    await screen.findByRole(
+      "heading",
+      { level: 1, name: "New movement" },
+      { timeout: 3000 },
+    );
     await waitForForm();
     await fillAmountAndSubmit("12.34");
     const retry = await screen.findByRole("button", { name: "Try again" });

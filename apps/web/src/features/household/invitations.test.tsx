@@ -157,6 +157,11 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
   );
   render(<RouterProvider router={router} />);
 
+  await screen.findByRole(
+    "heading",
+    { level: 1, name: "Our household" },
+    { timeout: 3000 },
+  );
   expect(await screen.findByText("2/6 spots used")).toBeVisible();
   fireEvent.click(
     await screen.findByRole("button", { name: "Invite by email" }),

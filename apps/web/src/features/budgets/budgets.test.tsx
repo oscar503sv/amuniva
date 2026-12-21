@@ -248,6 +248,11 @@ afterEach(() => vi.useRealTimers());
 
 it("loads the profile month, uses only the personal space, and stops at both inclusive bounds", async () => {
   const { calls } = show();
+  await screen.findByRole(
+    "heading",
+    { level: 1, name: "Budgets" },
+    { timeout: 3000 },
+  );
   expect(await screen.findByText("February 2028")).toBeVisible();
   expect(await screen.findByText("A plan for this month")).toBeVisible();
   expect(calls.find((call) => call.path === budgets)?.query).toEqual({
