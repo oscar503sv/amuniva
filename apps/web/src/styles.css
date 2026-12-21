@@ -311,19 +311,11 @@ a {
   margin-block-end: var(--space-lg);
 }
 .finance-toolbar,
-.account-group h2,
 .account-kind {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   flex-wrap: wrap;
-}
-.account-controls {
-  justify-content: space-between;
-  margin-block-end: var(--space-lg);
-}
-.account-controls {
-  align-items: end;
 }
 .finance-toolbar a {
   min-block-size: 2.75rem;
@@ -417,16 +409,8 @@ a {
     box-shadow: 0 0 0 1px var(--color-green);
   }
 }
-.account-group h2 .ui-icon,
 .account-kind .ui-icon {
   color: var(--color-green);
-}
-.account-group > .finance-total {
-  margin-block: var(--space-md) var(--space-lg);
-  font-size: clamp(1.5rem, 2vw, 1.875rem);
-}
-.account-group .ui-list {
-  border-block-start: 1px solid var(--color-divider);
 }
 .account-detail dl {
   display: grid;
@@ -541,20 +525,6 @@ a {
   .account-detail dd {
     text-align: start;
   }
-}
-
-@media (max-width: 24rem) {
-  .account-controls {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: stretch;
-  }
-}
-
-.account-funds {
-  display: grid;
-  text-align: end;
-  overflow-wrap: anywhere;
 }
 
 .household-membership-notice {

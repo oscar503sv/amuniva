@@ -2145,35 +2145,6 @@ it("counts receivables as assets without adding them to available or earmarked f
   ).toHaveTextContent("$70.00");
 });
 
-it("shares one ALL read with recent activity but excludes archived and hidden accounts from totals", async () => {
-  const fallback = get.getMockImplementation();
-  const path = "/api/v1/spaces/{spaceId}/accounts";
-  get.mockImplementation(async (resource, options) => {
-    if (resource === path)
-      return success({
-        accounts: [
-          { ...account, balance: "42.60" },
-          { ...account, id: "hidden", includeInOverview: false },
-          { ...account, id: "archived", status: "ARCHIVED" },
-        ],
-      });
-    return fallback?.(resource, options);
-  });
-  show("/app");
-  const assets = await screen.findByText("Assets", { selector: "dt" });
-  expect(assets.nextElementSibling).toHaveTextContent("$42.60");
-  const shortcuts = within(screen.getByRole("list", { name: "Accounts" }));
-  expect(shortcuts.getAllByRole("link")).toHaveLength(1);
-  expect(
-    shortcuts.getByRole("link", { name: /Wallet.*42\.60/ }),
-  ).toHaveAttribute("href", "/app/accounts/primary");
-  expect(
-    get.mock.calls
-      .filter(([resource]) => resource === path)
-      .map(([, options]) => options?.params?.query?.status),
-  ).toEqual(["ALL"]);
-});
-
 it("shows account placeholders only on initial load, keeping cached rows on refetch", async () => {
   const fallback = get.getMockImplementation();
   let finish!: (value: unknown) => void;

@@ -5,13 +5,7 @@ import { moneyStringToMinor } from "../../lib/money";
 
 type Account = ApiSchemas["Account"];
 
-export function AccountFunds({
-  account,
-  compact = false,
-}: {
-  account: Account;
-  compact?: boolean;
-}) {
+export function AccountFunds({ account }: { account: Account }) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const money = (amount: string) =>
@@ -27,16 +21,7 @@ export function AccountFunds({
       [t.goalAvailable, account.available],
     );
   }
-  return compact ? (
-    <span className="account-funds">
-      {fields.map(([label, value]) => (
-        <small key={label}>
-          {label} · {money(value)}
-        </small>
-      ))}
-      {account.earmarksOverdrawn && <small>{t.goalOverdrawn}</small>}
-    </span>
-  ) : (
+  return (
     <>
       <dl>
         {fields.map(([label, value]) => (

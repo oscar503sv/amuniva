@@ -30,6 +30,8 @@ import {
   ResourceNotFound,
 } from "../finance";
 import { History } from "../activity";
+import { AccountLink } from "./account-link";
+import "./accounts.css";
 import { AccountFunds } from "./earmarks";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
@@ -159,42 +161,40 @@ function AccountsList({
         </Card>
       )}
       {!!result.data?.length && (
-        <div className="finance-grid">
+        <div className="account-groups">
           {(["ASSET", "LIABILITY"] as const).map((classification) => {
             const group = result.data.filter(
               (account) => account.class === classification,
             );
+            const asset = classification === "ASSET";
+            const label = asset ? t.assets : t.debts;
             return (
-              <Card key={classification} className="account-group">
-                <h2>
-                  <Icon name={classification === "ASSET" ? "wallet" : "card"} />
-                  {classification === "ASSET" ? t.assets : t.debts}
-                </h2>
-                <p className="finance-total">
-                  {renderMoney(
-                    accountTotal(group, classification).toString(),
-                    locale,
-                    currency,
-                  )}
-                </p>
-                <ul className="ui-list">
-                  {group.map((account) => (
-                    <li key={account.id}>
-                      <Link
-                        className="ui-row"
-                        to="/app/accounts/$accountId"
-                        params={{ accountId: account.id }}
-                      >
-                        <span>
-                          <strong>{account.name}</strong>
-                          <small>{t[account.type]}</small>
-                        </span>
-                        <AccountFunds account={account} compact />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
+              <section key={classification} className="account-group">
+                <header className="summary-hero" data-class={classification}>
+                  <h2>
+                    <Icon name={asset ? "wallet" : "card"} />
+                    {label}
+                  </h2>
+                  <p className="summary-amount">
+                    {renderMoney(
+                      accountTotal(group, classification).toString(),
+                      locale,
+                      currency,
+                    )}
+                  </p>
+                </header>
+                {group.length ? (
+                  <ul aria-label={label}>
+                    {group.map((account) => (
+                      <li key={account.id}>
+                        <AccountLink account={account} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="account-group__empty">{t.emptyAccountGroup}</p>
+                )}
+              </section>
             );
           })}
         </div>
