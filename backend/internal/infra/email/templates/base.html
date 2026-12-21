@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="{{.Locale}}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+<title>{{.Title}} · Amuniva</title>
+<style>
+@media (max-width:480px){.pad{padding:24px 20px!important}h1{font-size:29px!important}}
+@media (prefers-color-scheme:dark){.bg{background:#172923!important}.card{background:#233B32!important;color:#F6F3EA!important}.muted,.link{color:#D2E6D8!important}.brand{color:#A7CCB1!important}.note{background:#314D42!important}}
+</style>
+</head>
+<body class="bg" style="margin:0;background:#F6F3EA;font-family:Arial,sans-serif">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">{{.Intro}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:26px 12px">
+{{mso}}<table role="presentation" width="600"><tr><td>{{endMSO}}
+<table class="card" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;table-layout:fixed;background:#fffef9;color:#233B32;border-radius:28px;text-align:left;overflow-wrap:anywhere">
+<tr><td class="pad" style="padding:36px 44px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td class="brand" style="font:bold 26px Georgia,serif;letter-spacing:-1px;color:#275E4C">Amuniva</td>
+<td align="right"><span style="font-size:28px;color:#A7CCB1">●</span><span style="font-size:20px;color:#E8B6A0">●</span></td>
+</tr></table>
+<h1 style="font:normal 36px/1.15 Georgia,serif;letter-spacing:-1px;margin:34px 0 16px">{{.Title}}</h1>
+<p style="font-size:17px;line-height:1.55;margin:0 0 24px">{{.Intro}}</p>
+{{if .Button}}
+{{mso}}<v:roundrect href="{{.ActionURL}}" style="height:48px;width:234px;v-text-anchor:middle" arcsize="50%" stroke="f" fillcolor="#275E4C"><w:anchorlock/><center style="color:white;font:bold 16px Arial">{{.Button}}</center></v:roundrect>{{endMSO}}
+<a href="{{.ActionURL}}" style="mso-hide:all;display:inline-block;text-align:center;background:#275E4C;color:#ffffff;font:bold 16px/48px Arial,sans-serif;text-decoration:none;border-radius:24px;width:234px;max-width:100%">{{.Button}}</a>
+<p class="muted" style="margin:20px 0 24px;color:#475F55;font-size:14px;line-height:1.5">{{if .English}}Or copy this link into your browser{{else}}O copia este enlace en tu navegador{{end}}<br>
+<a class="link" style="color:#275E4C;word-break:break-all" href="{{.ActionURL}}">{{.ActionURL}}</a></p>
+{{end}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="note" style="background:#EEF4EB;padding:16px 18px;border-radius:16px;font-size:15px;line-height:1.5">{{.Note}}</td></tr></table>
+</td></tr>
+<tr><td class="pad muted" style="border-top:1px solid #A7CCB1;padding:22px 44px 28px;font-size:13px;line-height:1.6;color:#475F55">
+<strong>Amuniva</strong> · {{.Reason}}<br>
+{{if .English}}Support{{else}}Soporte{{end}} · {{with .Footer.Support}}<a class="link" style="color:#275E4C" href="mailto:{{.}}">{{.}}</a>{{else}}{{if .English}}Reply to this email{{else}}Responde a este correo{{end}}{{end}}
+{{with .Footer.PrivacyURL}} · <a class="link" style="color:#275E4C" href="{{.}}">{{if $.English}}Privacy{{else}}Privacidad{{end}}</a>{{end}}
+{{with .Footer.TermsURL}} · <a class="link" style="color:#275E4C" href="{{.}}">{{if $.English}}Terms{{else}}Términos{{end}}</a>{{end}}
+{{with .Footer.PostalAddress}}<br>{{.}}{{end}}
+</td></tr></table>
+{{mso}}</td></tr></table>{{endMSO}}
+</td></tr></table></body></html>

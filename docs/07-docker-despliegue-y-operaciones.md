@@ -125,6 +125,9 @@ siete días, además de eventos procesados hace más de 30 días.
 
 ## Correo transaccional (AMU-105, AMU-011, ADR-029)
 
+**Antes de desplegar con Resend, configura `EMAIL_SUPPORT` con un buzón atendido.**
+Si falta o su dirección es inválida, el worker no arranca y se acumulan eventos en el outbox.
+
 Solo el worker se conecta a la red `egress` para salir por HTTPS hacia Resend. También
 mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
 `resend_api_key` y `email_token_key` se montan exclusivamente en el worker.
@@ -136,9 +139,20 @@ mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
 | `WEB_BASE_URL` | Sin valor | Origen público de los enlaces, sin ruta, consulta ni fragmento. Usa HTTPS en producción. El .env de desarrollo nuevo usa `http://localhost:5173`, igual que `API_ALLOWED_ORIGIN`. |
 | `APP_ENV` | `production` si no está definido en Compose | `development` habilita el driver `smtp` local; cualquier otro valor o su ausencia lo bloquea (fail-closed). `.env.example` lo deja comentado: descoméntalo solo para el sandbox. |
 | `EMAIL_DRIVER` | `log` | Simula entregas. Usa `resend` para el proveedor real o `smtp` solo en el sandbox local con `APP_ENV=development`. |
+| `EMAIL_SUPPORT` | vacío | Buzón atendido obligatorio con Resend. Solo en simulación o Mailpit se admite responder al mensaje si falta. |
+| `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL` | vacío | Enlaces HTTPS independientes. Omitir hasta publicar AMU-101. |
+| `EMAIL_POSTAL_ADDRESS` | vacío | Dirección postal real opcional en una línea. |
 | `EMAIL_FROM` | vacío | Obligatorio para Resend y `smtp`. Usa `Amuniva <no-reply@mail.amuniva.com>` con el dominio verificado. |
 | `SMTP_ADDR` | vacío | `host:puerto` del sandbox SMTP local. Solo se acepta `mailpit` (red interna de Compose), `localhost` o loopback (incluida `[::ffff:127.0.0.1]`) con puerto válido; sin AUTH ni TLS (ADR-031). |
 | `RESEND_API_KEY_FILE` | `/run/secrets/resend_api_key` | Ruta al secreto de archivo. Con `resend` debe contener una clave y tener como máximo 4096 bytes. |
+
+La confirmación inicial y el restablecimiento encolan respectivamente `identity.welcome`
+e `identity.password_changed` en la misma transacción. Solo se guarda el ID de usuario.
+El worker resuelve cada destinatario con la función de 00062 y un reclamo vigente.
+Resend recibe el ID estable del evento. SMTP de desarrollo puede duplicar si falla el
+acuse tras la entrega. El aviso de seguridad no contiene tokens. Para revertir en
+desarrollo, detener la API, drenar eventos y detener el worker antes del down de
+00062. En producción usar una migración correctiva hacia adelante.
 
 El inicializador crea `.env.secrets/resend_api_key` vacío con permisos `0444`,
 igual que los secretos de PostgreSQL, y conserva el directorio padre con

@@ -92,6 +92,7 @@ func TestActionURL(t *testing.T) {
 		dev, allowed bool
 	}{
 		{actionURL, false, true},
+		{"", false, false},
 		{"http://localhost:5173/account", true, true},
 		{"http://127.0.0.1/account", true, true},
 		{"http://localhost/account", false, false},
@@ -133,6 +134,30 @@ func TestLogSender(t *testing.T) {
 	for _, value := range []string{`"level":"INFO"`, `"email_kind":"verify_email"`, `"locale":"es"`, `"idempotency_key":"fixture-event"`} {
 		if !strings.Contains(output.String(), value) {
 			t.Fatal("missing email log metadata")
+		}
+	}
+}
+
+func TestSharedLayout(t *testing.T) {
+	f := Footer{Support: "support@example.test", PrivacyURL: "https://example.test/privacy", TermsURL: "https://example.test/terms", PostalAddress: "<Office>"}
+	for _, locale := range []Locale{LocaleEN, LocaleES} {
+		m, err := Render(KindWelcome, locale, WelcomeData{Action{To: recipient, ActionURL: actionURL, Footer: f}})
+		if err != nil || !strings.Contains(m.HTML, "<v:roundrect") || strings.Contains(m.HTML, "<Office>") || strings.Contains(m.HTML, "<img") {
+			t.Fatalf("invalid layout: %v", err)
+		}
+		for _, value := range []string{f.Support, f.TermsURL, f.PrivacyURL, actionURL} {
+			if !strings.Contains(m.HTML, value) || !strings.Contains(m.Text, value) {
+				t.Fatal("missing footer or action")
+			}
+		}
+		m, err = Render(KindPasswordChanged, locale, PasswordChangedData{To: recipient})
+		if err != nil || strings.Contains(m.HTML, "href=") || strings.Contains(m.Text, "https:") {
+			t.Fatal("unexpected link")
+		}
+	}
+	for _, f := range []Footer{{Support: "invalid"}, {PrivacyURL: "javascript:alert(1)"}, {TermsURL: "http://example.test"}, {PostalAddress: "bad\nheader"}} {
+		if f.Validate() == nil {
+			t.Error("accepted invalid footer")
 		}
 	}
 }

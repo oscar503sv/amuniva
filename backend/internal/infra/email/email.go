@@ -19,6 +19,8 @@ type Kind string
 type Locale string
 
 const (
+	KindWelcome             Kind = "welcome"
+	KindPasswordChanged     Kind = "password_changed"
 	KindVerifyEmail         Kind = "verify_email"
 	KindResetPassword       Kind = "reset_password"
 	KindHouseholdInvitation Kind = "household_invitation"
@@ -29,6 +31,7 @@ const (
 
 // Action contains the destination and link common to transactional emails.
 type Action struct {
+	Footer    Footer
 	To        string
 	ActionURL string
 	// AllowLocalHTTP must come from a development-only configuration signal.
@@ -51,6 +54,32 @@ type HouseholdInvitationData struct {
 	InviterName   string
 	HouseholdName string
 	ExpiresInDays int
+}
+
+type WelcomeData struct{ Action }
+type PasswordChangedData struct {
+	To     string
+	Footer Footer
+}
+
+type Footer struct{ Support, PrivacyURL, TermsURL, PostalAddress string }
+
+func (f Footer) Validate() error {
+	if f.Support != "" {
+		a, err := mail.ParseAddress(f.Support)
+		if err != nil || a.Address != f.Support || strings.ContainsAny(f.Support, "?#%&") || HasHeaderControl(f.Support) {
+			return errors.New("invalid EMAIL_SUPPORT")
+		}
+	}
+	for _, link := range []string{f.PrivacyURL, f.TermsURL} {
+		if link != "" && !validActionURL(Action{ActionURL: link}) {
+			return errors.New("invalid email legal URL")
+		}
+	}
+	if HasHeaderControl(f.PostalAddress) {
+		return errors.New("invalid EMAIL_POSTAL_ADDRESS")
+	}
+	return nil
 }
 
 type Message struct {
@@ -109,7 +138,11 @@ var templates embed.FS
 var (
 	subjects = texttemplate.Must(texttemplate.New("subjects").Option("missingkey=error").ParseFS(templates, "templates/*.subject"))
 	plain    = texttemplate.Must(texttemplate.New("text").Option("missingkey=error").ParseFS(templates, "templates/*.txt"))
-	html     = htmltemplate.Must(htmltemplate.New("html").Option("missingkey=error").ParseFS(templates, "templates/*.html"))
+	html     = htmltemplate.Must(htmltemplate.New("html").Funcs(htmltemplate.FuncMap{
+		// html/template strips comments. Preserve only these constant Outlook delimiters.
+		"mso":    func() htmltemplate.HTML { return "<!--[if mso]>" },
+		"endMSO": func() htmltemplate.HTML { return "<![endif]-->" },
+	}).Option("missingkey=error").ParseFS(templates, "templates/*.html"))
 )
 
 func Render(kind Kind, locale Locale, data any) (Message, error) {
@@ -118,23 +151,37 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 	}
 
 	var action Action
+	var copyText content
 	switch value := data.(type) {
 	case VerifyEmailData:
 		if kind != KindVerifyEmail || value.ExpiresInMinutes <= 0 {
 			return Message{}, errors.New("invalid email verification data")
 		}
 		action = value.Action
+		copyText = verification(locale, value.ExpiresInMinutes)
 	case ResetPasswordData:
 		if kind != KindResetPassword || value.ExpiresInMinutes <= 0 {
 			return Message{}, errors.New("invalid password reset data")
 		}
 		action = value.Action
+		copyText = reset(locale, value.ExpiresInMinutes)
 	case HouseholdInvitationData:
 		if kind != KindHouseholdInvitation || value.ExpiresInDays <= 0 ||
 			strings.TrimSpace(value.InviterName) == "" || strings.TrimSpace(value.HouseholdName) == "" {
 			return Message{}, errors.New("invalid household invitation data")
 		}
 		action = value.Action
+		copyText = invitation(locale, value)
+	case WelcomeData:
+		if kind != KindWelcome {
+			return Message{}, errors.New("invalid welcome data")
+		}
+		action, copyText = value.Action, welcome(locale)
+	case PasswordChangedData:
+		if kind != KindPasswordChanged {
+			return Message{}, errors.New("invalid security notice")
+		}
+		action, copyText = Action{To: value.To, Footer: value.Footer}, passwordChanged(locale)
 	default:
 		return Message{}, errors.New("unsupported email template data")
 	}
@@ -142,15 +189,24 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 	if err != nil || HasHeaderControl(action.To) {
 		return Message{}, errors.New("invalid email recipient")
 	}
-	if !validActionURL(action) {
+	if err := action.Footer.Validate(); err != nil {
+		return Message{}, err
+	}
+	if (action.ActionURL != "" || copyText.Button != "") && !validActionURL(action) {
 		return Message{}, errors.New("invalid email action URL")
 	}
 
 	name := string(kind) + "." + string(locale)
+	view := struct {
+		content
+		Action
+		English bool
+		Locale  Locale
+	}{copyText, action, locale == LocaleEN, locale}
 	var subject, markup, body bytes.Buffer
 	if subjects.ExecuteTemplate(&subject, name+".subject", data) != nil ||
-		html.ExecuteTemplate(&markup, name+".html", data) != nil ||
-		plain.ExecuteTemplate(&body, name+".txt", data) != nil {
+		html.ExecuteTemplate(&markup, "base.html", view) != nil ||
+		plain.ExecuteTemplate(&body, "base.txt", view) != nil {
 		return Message{}, errors.New("could not render email template")
 	}
 	renderedSubject := subject.String()

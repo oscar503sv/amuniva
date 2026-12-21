@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"errors"
+	"github.com/jackc/pgx/v5"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -81,4 +83,12 @@ func (s *OutboxStore) IssueHouseholdInvitation(ctx context.Context, eventID, inv
 		EventID: eventID, InvitationID: invitationID, TokenHash: hash,
 	})
 	return row.Recipient, row.Locale, row.ExpiresAt.Time, row.HouseholdName, row.InviterName, row.ShouldSend, err
+}
+
+func (s *OutboxStore) AccountEmail(ctx context.Context, eventID, userID pgtype.UUID, eventType string) (string, string, error) {
+	row, err := s.queries.AccountEmail(ctx, dbgen.AccountEmailParams{EventID: eventID, UserID: userID, EventType: eventType})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	return row.Recipient, row.Locale, err
 }

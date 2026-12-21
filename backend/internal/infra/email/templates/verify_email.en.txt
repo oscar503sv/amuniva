@@ -1,7 +1,0 @@
-Confirm that this email address belongs to you.
-
-Verify email address: {{.ActionURL}}
-
-This link is valid for {{.ExpiresInMinutes}} min.
-
-If you didn’t request this email, you can ignore it.

@@ -38,3 +38,7 @@ FROM amuniva.issue_household_invitation(sqlc.arg(event_id)::uuid,
 
 -- name: PurgeExpiredUserTokens :one
 SELECT amuniva.purge_expired_user_tokens(sqlc.arg(batch_size)::integer)::bigint;
+
+-- name: AccountEmail :one
+SELECT recipient::text, locale::text
+FROM amuniva.account_email(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(event_type)::text);

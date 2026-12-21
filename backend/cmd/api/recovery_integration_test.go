@@ -193,6 +193,24 @@ func TestRecoveryRoutes(t *testing.T) {
 	for _, session := range []identity.Session{sessionA, sessionB} {
 		wantStatus(request("GET", "/auth/session", "", session.Token, ""), 401)
 	}
+	for _, kind := range []string{"identity.welcome", "identity.password_changed"} {
+		var event string
+		if err := owner.QueryRow(ctx, `SELECT count(*), min(event_id::text) FROM amuniva.outbox_events WHERE aggregate_public_id=$1 AND event_type=$2`, user, kind).Scan(&count, &event); err != nil || count != 1 {
+			t.Fatalf("notice %s count %d: %v", kind, count, err)
+		}
+		check := func(id, typ string, allowed bool) {
+			t.Helper()
+			var sent bool
+			if err := worker.QueryRow(ctx, `SELECT EXISTS(SELECT FROM amuniva.account_email($1,$2,$3) WHERE recipient=$4 AND locale='en')`, event, id, typ, email).Scan(&sent); err != nil || sent != allowed {
+				t.Fatalf("notice recipient authorization: %v", err)
+			}
+		}
+		check(user, kind, false)
+		claim(event)
+		check(event, kind, false)
+		check(user, resetKind, false)
+		check(user, kind, true)
+	}
 	var events, throttleOK bool
 	if err := owner.QueryRow(ctx, `SELECT
 		(SELECT count(*)=4 FROM amuniva.auth_events WHERE user_id=$1 AND event_type IN

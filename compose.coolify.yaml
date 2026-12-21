@@ -135,6 +135,10 @@ services:
       WEB_BASE_URL: "${WEB_BASE_URL:?indica la URL pública HTTPS}"
       EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
       EMAIL_DRIVER: "${EMAIL_DRIVER:-resend}"
+      EMAIL_SUPPORT: "${EMAIL_SUPPORT:-}"
+      EMAIL_PRIVACY_URL: "${EMAIL_PRIVACY_URL:-}"
+      EMAIL_TERMS_URL: "${EMAIL_TERMS_URL:-}"
+      EMAIL_POSTAL_ADDRESS: "${EMAIL_POSTAL_ADDRESS:-}"
       EMAIL_FROM: "${EMAIL_FROM:?indica el remitente verificado}"
       SMTP_ADDR: "${SMTP_ADDR:-}"
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key

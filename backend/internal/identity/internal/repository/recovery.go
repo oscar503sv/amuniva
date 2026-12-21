@@ -142,6 +142,9 @@ func ConfirmVerification(ctx context.Context, db DB, hash []byte) error {
 		if err != nil || changed == 0 {
 			return err
 		}
+		if err := tx.enqueueEmail(ctx, id, "identity.welcome"); err != nil {
+			return err
+		}
 		return tx.Event(ctx, id, "EMAIL_VERIFIED")
 	})
 }
@@ -166,6 +169,9 @@ func ConfirmPasswordReset(ctx context.Context, db DB, tokenHash []byte, password
 			return err
 		}
 		if err := tx.Event(ctx, id, "SESSION_REVOKED"); err != nil {
+			return err
+		}
+		if err := tx.enqueueEmail(ctx, id, "identity.password_changed"); err != nil {
 			return err
 		}
 		return tx.Event(ctx, id, "PASSWORD_RESET_COMPLETED")

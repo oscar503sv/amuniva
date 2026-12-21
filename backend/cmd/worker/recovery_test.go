@@ -228,3 +228,73 @@ func TestEmailSMTPPermanentFailureDroppedFirstAttempt(t *testing.T) {
 		}
 	}
 }
+
+func (s *tokenStoreFixture) AccountEmail(context.Context, pgtype.UUID, pgtype.UUID, string) (string, string, error) {
+	s.calls++
+	if !s.sends {
+		return "", "", nil
+	}
+	return "person@example.test", "en", nil
+}
+
+func TestAccountNoticeWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		reason  string
+		sends   bool
+		origin  string
+		sendErr error
+		wantErr bool
+	}{
+		{"recipient_unavailable", false, "https://example.test", nil, false},
+		{"render_failed", true, "invalid#token=private", nil, true},
+		{"send_permanent", true, "https://example.test", fmt.Errorf("%w: private details", email.ErrPermanent), false},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			event := tokenEmailEvent("identity.welcome")
+			store := &tokenStoreFixture{sends: tc.sends}
+			sender := &tokenSenderFixture{err: tc.sendErr}
+			h := buildRegistry(store, sender, workerConfig{webBaseURL: tc.origin}, logger)[event.Type]
+			if err := h.Handle(t.Context(), event); (err != nil) != tc.wantErr {
+				t.Fatal("unexpected retry decision")
+			}
+			output := logs.String()
+			for _, want := range []string{`"level":"WARN"`, `"reason":"` + tc.reason + `"`, `"event_id":"` + event.EventID + `"`, `"event_type":"` + event.Type + `"`} {
+				if !strings.Contains(output, want) {
+					t.Fatalf("missing warning field %s", want)
+				}
+			}
+			for _, private := range []string{event.AggregateID, "person@example.test", "#token=", "private"} {
+				if strings.Contains(output, private) {
+					t.Fatal("private notice details leaked")
+				}
+			}
+		})
+	}
+}
+
+func TestAccountNotices(t *testing.T) {
+	for _, typ := range []string{"identity.welcome", "identity.password_changed"} {
+		store, sender := &tokenStoreFixture{}, &tokenSenderFixture{}
+		h := buildRegistry(store, sender, workerConfig{webBaseURL: "https://example.test"}, slog.Default())[typ]
+		event := tokenEmailEvent(typ)
+		bad := event
+		bad.AggregateID = event.EventID
+		if h.Handle(t.Context(), bad) == nil || store.calls != 0 {
+			t.Fatal("accepted mismatched user")
+		}
+		if h.Handle(t.Context(), event) != nil || len(sender.keys) != 0 {
+			t.Fatal("sent to unavailable user")
+		}
+		store.sends = true
+		for range 2 {
+			if err := h.Handle(t.Context(), event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if sender.keys[0] != event.EventID || sender.keys[1] != event.EventID || strings.Contains(sender.messages[0].HTML, "#token") || strings.Contains(sender.messages[0].Text, "/app") != (typ == "identity.welcome") {
+			t.Fatal("unsafe notice or unstable key")
+		}
+	}
+}

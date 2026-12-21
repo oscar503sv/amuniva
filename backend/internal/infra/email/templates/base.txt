@@ -1,0 +1,18 @@
+Amuniva
+
+{{.Title}}
+
+{{.Intro}}
+{{if .Button}}
+{{.Button}} → {{.ActionURL}}
+{{end}}
+{{.Note}}
+
+—
+Amuniva
+{{.Reason}}
+{{if .English}}Support{{else}}Soporte{{end}} · {{if .Footer.Support}}{{.Footer.Support}}{{else if .English}}Reply to this email{{else}}Responde a este correo{{end}}
+{{with .Footer.PrivacyURL}}{{if $.English}}Privacy{{else}}Privacidad{{end}} · {{.}}
+{{end}}{{with .Footer.TermsURL}}{{if $.English}}Terms{{else}}Términos{{end}} · {{.}}
+{{end}}{{with .Footer.PostalAddress}}{{.}}
+{{end}}

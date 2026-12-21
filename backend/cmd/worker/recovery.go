@@ -18,11 +18,13 @@ import (
 )
 
 type userTokenStore interface {
+	AccountEmail(context.Context, pgtype.UUID, pgtype.UUID, string) (string, string, error)
 	IssueUserToken(context.Context, pgtype.UUID, pgtype.UUID, string, []byte) (string, string, time.Time, bool, error)
 	IssueHouseholdInvitation(context.Context, pgtype.UUID, pgtype.UUID, []byte) (string, string, time.Time, string, string, bool, error)
 }
 
 type tokenEmailHandler struct {
+	footer         email.Footer
 	store          userTokenStore
 	sender         email.Sender
 	logger         *slog.Logger
@@ -35,16 +37,19 @@ type tokenEmailHandler struct {
 
 func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, logger *slog.Logger) outbox.Registry {
 	verify := tokenEmailHandler{
-		store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
+		footer: cfg.footer, store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
 		origin: cfg.webBaseURL, allowLocalHTTP: cfg.allowLocalHTTP, purpose: "EMAIL_VERIFY", now: time.Now,
 	}
 	reset := verify
 	reset.purpose = "PASSWORD_RESET"
 	invitation := householdInvitationEmailHandler{
-		store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
+		footer: cfg.footer, store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
 		origin: cfg.webBaseURL, allowLocalHTTP: cfg.allowLocalHTTP, now: time.Now,
 	}
+	account := accountHandler{store: store, sender: sender, cfg: cfg, logger: logger}
 	return outbox.Registry{
+		"identity.welcome":                               account,
+		"identity.password_changed":                      account,
 		"identity.email_verification.requested":          verify,
 		"identity.password_reset.requested":              reset,
 		"household.invitation.requested":                 invitation,
@@ -97,7 +102,7 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 		return nil
 	}
 	minutes := int(math.Ceil(remaining.Minutes()))
-	action := email.Action{To: recipient, AllowLocalHTTP: h.allowLocalHTTP}
+	action := email.Action{Footer: h.footer, To: recipient, AllowLocalHTTP: h.allowLocalHTTP}
 	var message email.Message
 	if h.purpose == "EMAIL_VERIFY" {
 		action.ActionURL = h.origin + "/verify-email#token=" + token
@@ -123,4 +128,42 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 		return err
 	}
 	return nil
+}
+
+type accountHandler struct {
+	logger *slog.Logger
+	store  userTokenStore
+	sender email.Sender
+	cfg    workerConfig
+}
+
+func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
+	id, user, valid := tokenEventIDs(event)
+	if !valid || (event.Type != "identity.welcome" && event.Type != "identity.password_changed") {
+		return errors.New("invalid account notice")
+	}
+	to, locale, err := h.store.AccountEmail(ctx, id, user, event.Type)
+	if err != nil {
+		return err
+	}
+	if to == "" {
+		h.logger.WarnContext(ctx, "account email skipped", "event_type", event.Type, "event_id", event.EventID, "reason", "recipient_unavailable")
+		return nil
+	}
+	var msg email.Message
+	if event.Type == "identity.welcome" {
+		msg, err = email.Render(email.KindWelcome, email.Locale(locale), email.WelcomeData{Action: email.Action{To: to, ActionURL: h.cfg.webBaseURL + "/app", AllowLocalHTTP: h.cfg.allowLocalHTTP, Footer: h.cfg.footer}})
+	} else {
+		msg, err = email.Render(email.KindPasswordChanged, email.Locale(locale), email.PasswordChangedData{To: to, Footer: h.cfg.footer})
+	}
+	if err != nil {
+		h.logger.WarnContext(ctx, "account email failed", "event_type", event.Type, "event_id", event.EventID, "reason", "render_failed")
+		return err
+	}
+	err = h.sender.Send(ctx, msg, event.EventID)
+	if email.IsPermanent(err) {
+		h.logger.WarnContext(ctx, "account email dropped", "event_type", event.Type, "event_id", event.EventID, "reason", "send_permanent")
+		return nil
+	}
+	return err
 }

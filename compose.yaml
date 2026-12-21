@@ -142,6 +142,10 @@ services:
       WEB_BASE_URL: "${WEB_BASE_URL:-}"
       EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
       EMAIL_DRIVER: "${EMAIL_DRIVER:-log}"
+      EMAIL_SUPPORT: "${EMAIL_SUPPORT:-}"
+      EMAIL_PRIVACY_URL: "${EMAIL_PRIVACY_URL:-}"
+      EMAIL_TERMS_URL: "${EMAIL_TERMS_URL:-}"
+      EMAIL_POSTAL_ADDRESS: "${EMAIL_POSTAL_ADDRESS:-}"
       EMAIL_FROM: "${EMAIL_FROM:-}"
       SMTP_ADDR: "${SMTP_ADDR:-}"
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key

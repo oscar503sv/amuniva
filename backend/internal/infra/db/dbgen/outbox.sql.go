@@ -11,6 +11,29 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accountEmail = `-- name: AccountEmail :one
+SELECT recipient::text, locale::text
+FROM amuniva.account_email($1::uuid, $2::uuid, $3::text)
+`
+
+type AccountEmailParams struct {
+	EventID   pgtype.UUID
+	UserID    pgtype.UUID
+	EventType string
+}
+
+type AccountEmailRow struct {
+	Recipient string
+	Locale    string
+}
+
+func (q *Queries) AccountEmail(ctx context.Context, arg AccountEmailParams) (AccountEmailRow, error) {
+	row := q.db.QueryRow(ctx, accountEmail, arg.EventID, arg.UserID, arg.EventType)
+	var i AccountEmailRow
+	err := row.Scan(&i.Recipient, &i.Locale)
+	return i, err
+}
+
 const ackOutboxEvent = `-- name: AckOutboxEvent :one
 SELECT amuniva.ack_outbox_event($1::bigint, $2::uuid)::boolean
 `
