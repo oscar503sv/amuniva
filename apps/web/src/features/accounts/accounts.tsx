@@ -1,11 +1,11 @@
-import { useSubmission } from "../../lib/use-write-mutation";
+import { useSubmission, useWriteMutation } from "../../lib/use-write-mutation";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, Card, EmptyState, Icon, Select } from "@amuniva/ui";
 import type { DialogHandle } from "@amuniva/ui";
@@ -273,7 +273,7 @@ function AccountDetail({
   const retryWait = useRetryWait();
   const editWait = useRetryWait();
   const adjustmentWait = useRetryWait();
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (archive: boolean) =>
       unwrap(
         await apiClient.POST(

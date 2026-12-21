@@ -451,8 +451,12 @@ it.each([
     await chooseAccountAction(label);
     const dialog = screen.getByRole("dialog", { name: label });
     expect(post).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    const confirm = within(dialog).getByRole("button", { name: "Confirm" });
+    fireEvent.click(confirm);
+    expect(confirm).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(confirm);
     expect(await screen.findByText("Account saved.")).toBeVisible();
+    expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith(
       `/api/v1/spaces/{spaceId}/accounts/{accountId}/${action}`,
       {

@@ -1,3 +1,5 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { personalWrite } from "../../lib/idempotent-write";
 import { errorMessage } from "../../lib/errors";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { Message } from "../../lib/messages";
@@ -8,22 +10,31 @@ import {
 } from "../../lib/queries/budgets";
 
 export type BudgetCommand =
-  | { kind: "create"; period: string; copy: boolean; key: string }
+  | { kind: "create"; period: string; copy: boolean }
   | { kind: "limit"; budgetId: string; amount: string | null }
   | { kind: "assign"; budgetId: string; categoryId: string; amount: string }
   | { kind: "remove"; budgetId: string; categoryId: string }
   | { kind: "delete"; budgetId: string };
 
-export async function writeBudget(spaceId: string, command: BudgetCommand) {
+export async function writeBudget(
+  client: QueryClient,
+  spaceId: string,
+  command: BudgetCommand,
+) {
   if (command.kind === "create") {
-    await unwrap(
-      await apiClient.POST(budgetsPath, {
-        params: {
-          path: { spaceId },
-          header: { "Idempotency-Key": command.key },
-        },
-        body: { period: command.period, copyFromPrevious: command.copy },
-      }),
+    const body = { period: command.period, copyFromPrevious: command.copy };
+    await personalWrite(
+      client,
+      spaceId,
+      `budget:${command.period}`,
+      body,
+      async (key) =>
+        unwrap(
+          await apiClient.POST(budgetsPath, {
+            params: { path: { spaceId }, header: { "Idempotency-Key": key } },
+            body,
+          }),
+        ),
     );
     return;
   }

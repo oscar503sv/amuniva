@@ -1,9 +1,11 @@
+import { webcrypto } from "node:crypto";
 import { setTestFetch } from "../movement-form/test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -549,6 +551,26 @@ it("validates amounts, maps API field errors, edits and clears the limit, then d
   fireEvent.click(confirm.getByRole("button", { name: "Delete budget" }));
   expect(await screen.findByText("A plan for this month")).toBeVisible();
   expect(calls.find((call) => call.method === "DELETE")?.path).toBe(detailPath);
+});
+
+it("reuses a pending budget creation key after reload and rejects double clicks", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  const first = show({ write: () => failure(503, "NOT_READY") });
+  const create = await screen.findByRole("button", { name: "Create budget" });
+  fireEvent.click(create);
+  expect(create).toBeDisabled();
+  fireEvent.click(create);
+  await screen.findByText(/The service is having a temporary problem/);
+  const writes = first.calls.filter((call) => call.method === "POST");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]!.key).toBeTruthy();
+  cleanup();
+  const second = show();
+  fireEvent.click(await screen.findByRole("button", { name: "Create budget" }));
+  await screen.findByText("Budget updated.");
+  expect(second.calls.find((call) => call.method === "POST")?.key).toBe(
+    writes[0]!.key,
+  );
 });
 
 it("keeps a creation key across retries, waits on 429, and replaces rejected keys", async () => {
