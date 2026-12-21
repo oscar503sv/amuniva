@@ -209,10 +209,8 @@ export function sharedExpenseError(error: unknown): Message {
   return errorMessage(error);
 }
 
-// One stable Idempotency-Key per pending attempt. The attempt outlives the
-// dialog and a reload when tab storage is available. If the response is lost,
-// resending the same payload reuses the key so the server replays instead of
-// creating a second resource. A different payload starts a new attempt.
+// Retry each unresolved payload with its own key. The last attempt per
+// target also survives reload when tab storage is available.
 export function useIdempotentExpenseWrite(
   userId: string | undefined,
   spaceId: string,

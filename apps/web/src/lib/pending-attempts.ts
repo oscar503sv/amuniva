@@ -7,7 +7,8 @@ const saltKey = `${prefix}salt`;
 // Keep the client TTL below the server retention period (7 days).
 const ttlMs = 24 * 60 * 60 * 1000;
 const householdVersions = new Map<string, number>();
-let stores = new WeakMap<QueryClient, Map<string, Attempt>>();
+type AttemptsByPayload = Map<string, Attempt>;
+let stores = new WeakMap<QueryClient, Map<string, AttemptsByPayload>>();
 
 function storage<T>(operation: (store: Storage) => T): T | undefined {
   try {
@@ -99,8 +100,8 @@ function readAttempt(store: Storage, id: string): Attempt | undefined {
   store.removeItem(id);
 }
 
-// Each user/space scope has one slot per target. A different payload
-// replaces the slot, so switching from A to B and back to A starts a new A.
+// Keep unresolved payloads separately in memory. Only the latest attempt
+// per target is persisted, with the existing signed tab format and TTL.
 export async function pendingKey(
   client: QueryClient,
   scope: string,
@@ -141,18 +142,20 @@ export async function pendingKey(
       ? storage((store) => readAttempt(store, legacyId))
       : undefined;
   const memoryHash = memoryFingerprint(text);
-  const current = persisted ?? legacy ?? memory.get(id);
   const now = Date.now();
-  const expected = persisted || legacy ? fingerprint : memoryHash;
+  const attempts = memory.get(id) ?? new Map<string, Attempt>();
+  for (const [hash, attempt] of attempts) {
+    if (now - attempt.createdAt >= ttlMs) attempts.delete(hash);
+  }
+  const stored = persisted ?? legacy;
   const matching =
-    current &&
-    current.fingerprint === expected &&
-    now - current.createdAt < ttlMs
-      ? current
-      : undefined;
+    stored && stored.fingerprint === fingerprint
+      ? stored
+      : attempts.get(memoryHash);
   const key = matching?.key ?? crypto.randomUUID();
   const createdAt = matching?.createdAt ?? now;
-  memory.set(id, { key, fingerprint: memoryHash, createdAt });
+  attempts.set(memoryHash, { key, fingerprint: memoryHash, createdAt });
+  memory.set(id, attempts);
   // A failed signature leaves the existing entry intact for a later retry.
   if (fingerprint && (!persisted || matching !== persisted)) {
     storage((store) => {
@@ -172,7 +175,13 @@ export function forgetPending(
 ) {
   const id = entry(scope, target);
   const memory = stores.get(client);
-  if (memory?.get(id)?.key === key) memory.delete(id);
+  const attempts = memory?.get(id);
+  if (attempts) {
+    for (const [hash, attempt] of attempts) {
+      if (attempt.key === key) attempts.delete(hash);
+    }
+    if (!attempts.size) memory?.delete(id);
+  }
   storage((store) => {
     if (readAttempt(store, id)?.key === key) store.removeItem(id);
   });

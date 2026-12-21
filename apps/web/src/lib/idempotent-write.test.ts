@@ -2,7 +2,7 @@ import { webcrypto } from "node:crypto";
 import { ApiError } from "@amuniva/api-client";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
-import { personalWrite } from "./idempotent-write";
+import { idempotentWrite, personalWrite } from "./idempotent-write";
 import { pendingKey } from "./pending-attempts";
 import { sessionIdentityQuery } from "./profile";
 
@@ -92,3 +92,58 @@ it("adopts an unresolved goal use from before the user-scoped upgrade only once"
   expect(await replay()).toBe(previous);
   expect(await replay()).not.toBe(previous);
 });
+
+it.each(["tab", "memory"] as const)(
+  "replays a committed expense after another transient failure (%s)",
+  async (persistence) => {
+    const client = new QueryClient();
+    const committed = new Map<string, string>();
+    const send = vi.fn(async (key: string) => {
+      if (committed.has(key)) return committed.get(key);
+      if (committed.size === 0) {
+        committed.set(key, "original");
+        throw new TypeError("response lost");
+      }
+      throw new ApiError(new Response(null, { status: 503 }));
+    });
+    const write = (payload: unknown) =>
+      idempotentWrite(
+        client,
+        "actor/home",
+        "register",
+        payload,
+        send,
+        persistence,
+      );
+    await expect(
+      write({ description: "Dinner", totalMinor: "1200" }),
+    ).rejects.toThrow("response lost");
+    await expect(
+      write({ description: "Lunch", totalMinor: "1200" }),
+    ).rejects.toMatchObject({ status: 503 });
+    await expect(
+      write({ totalMinor: "1200", description: "Dinner" }),
+    ).resolves.toBe("original");
+    const [first, second, replay] = send.mock.calls.map(([key]) => key);
+    expect(replay).toBe(first);
+    expect(second).not.toBe(first);
+    expect(
+      await pendingKey(
+        client,
+        "actor/home",
+        "register",
+        { description: "Lunch", totalMinor: "1200" },
+        persistence,
+      ),
+    ).toBe(second);
+    expect(
+      await pendingKey(
+        client,
+        "actor/home",
+        "register",
+        { description: "Dinner", totalMinor: "1200" },
+        persistence,
+      ),
+    ).not.toBe(first);
+  },
+);

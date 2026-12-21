@@ -830,7 +830,7 @@ ADR-064 excluye el pago anterior desde `VOIDING` y cuenta el nuevo al financiars
 
 Puede haber contención por hogar, una cuenta archivada puede impedir revertir y una salida puede demorar indefinidamente una reversión personal. Se conserva el consentimiento del titular y la conciliación de ADR-053. Desplegar 00068 con goose antes de la API y actualizar la web coordinadamente, pues un cliente anterior desconoce las nuevas acciones. El Down bloquea la tabla de enlaces, aborta con historial y restaura la fachada anterior solo en desarrollo vacío. Con datos se corrige hacia delante.
 
-## ADR-066 — Protección de invitaciones entre hogares (AMUNI-157)
+## ADR-066 — Protección de invitaciones y reintentos del hogar (AMUNI-157)
 
 **Estado** Propuesto el 2026-12-21.
 
@@ -839,3 +839,9 @@ Cada destinatario normalizado por `identity.NormalizeEmail` admite cinco invitac
 Después de autorizar al administrador y bloquear su hogar según ADR-048, la transacción toma un bloqueo asesor de PostgreSQL sobre el hash del correo con prefijo de operación. Una colisión solo serializa solicitudes independientes. Una sentencia posterior en READ COMMITTED cuenta las filas por correo exacto y ve cualquier alta confirmada durante la espera. El bloqueo dura hasta el fin de la transacción. Tanto el alta como el reenvío verifican la cuota antes de modificar invitaciones o crear eventos. Se conserva el 429 `RATE_LIMITED` de ADR-048. La espera global sugerida es de 60 segundos, ampliable por la cuota local del propio hogar. La respuesta omite identidad, contadores, otros hogares y fechas de terceros. Una cuota ocupada puede retrasar invitaciones legítimas hasta una respuesta o caducidad.
 
 Aplicar 00069 con goose antes de actualizar todas las instancias de API. El índice por correo y fecha complementa el índice parcial de pendientes de 00038. Su creación puede bloquear escrituras, por lo que conviene desplegar en baja actividad. El Down en desarrollo elimina solo el índice. En despliegues con datos, conservarlo y corregir hacia delante.
+
+### Reintentos de escrituras con clave
+
+La web conserva en memoria un intento por usuario, espacio, operación, recurso y huella del cuerpo canónico. Si una respuesta se pierde y se envía otro cuerpo, volver al primero reutiliza su clave. El mecanismo se comparte con los demás formularios de `idempotentWrite` y `personalWrite` porque siguen el mismo contrato de resolución. Una respuesta satisfactoria o un rechazo definitivo retira solo la clave correspondiente. Los intentos caducan en 24 horas y se limpian al cerrar sesión o revocar el hogar. El almacenamiento de pestaña, cuando se permite, conserva únicamente el último intento por destino con su HMAC y fecha.
+
+El servidor ya vincula la clave y el contenido al actor y a la operación en la transacción contable. Una clave nueva puede representar otra compra idéntica. No se impone unicidad por importe, fecha o descripción. Para cubrir varios intentos tras una recarga cabría conservar más huellas firmadas en la pestaña, previa revisión de retención y privacidad.
