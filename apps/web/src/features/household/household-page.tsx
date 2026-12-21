@@ -45,7 +45,7 @@ export function HouseholdPage({
   const createRequest = useRef<{ name: string; key: string }>(undefined);
   const space = household.data;
   const members = useHouseholdMembers(space?.id);
-  const plan = useSpacePlan(space?.id);
+  const plan = useSpacePlan(space?.id, space?.role);
   const admin = space?.role === "ADMIN";
   const dates = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
@@ -107,7 +107,7 @@ export function HouseholdPage({
           <Card className="household-roster">
             <div className="household-row">
               <h3>{t.householdMembers}</h3>
-              {!plan && members.isSuccess && (
+              {!space.planLimitsEnforced && !plan && members.isSuccess && (
                 <p className="shared-chip shared-chip--ok">
                   <Icon name="household" />
                   {t.householdSlots.replace(
@@ -117,7 +117,7 @@ export function HouseholdPage({
                 </p>
               )}
             </div>
-            {plan && <SpacePlan plan={plan} />}
+            {plan && <SpacePlan plan={plan} includeInvitations={admin} />}
             <QueryState query={members} layout="list" />
             {members.isSuccess && (
               <ul className="household-members">

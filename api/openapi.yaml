@@ -8026,7 +8026,7 @@ components:
       properties:
         query: { type: string, maxLength: 254, description: UUID o correo exacto (solo usuarios). }
     SpacePlan:
-      description: El uso personal incluye cuentas, metas y obligaciones activas. Los cupos del hogar incluyen integrantes activos e invitaciones pendientes vigentes.
+      description: El uso personal incluye cuentas, metas y obligaciones activas. En el hogar, MEMBER solo recibe el número de integrantes activos. Para ADMIN se suman las invitaciones pendientes vigentes.
       type: object
       additionalProperties: false
       required: [name, version, enforced, usage]
@@ -9889,6 +9889,9 @@ components:
         role:
           type: string
           enum: [OWNER, ADMIN, MEMBER]
+        planLimitsEnforced:
+          type: boolean
+          description: GET /spaces lo incluye solo en hogares con límites comerciales activos. Permite ocultar el indicador estructural mientras se consulta el plan.
     Category:
       type: object
       additionalProperties: false

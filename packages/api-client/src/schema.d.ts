@@ -3205,7 +3205,7 @@ export interface components {
             /** @description UUID o correo exacto (solo usuarios). */
             query: string;
         };
-        /** @description El uso personal incluye cuentas, metas y obligaciones activas. Los cupos del hogar incluyen integrantes activos e invitaciones pendientes vigentes. */
+        /** @description El uso personal incluye cuentas, metas y obligaciones activas. En el hogar, MEMBER solo recibe el número de integrantes activos. Para ADMIN se suman las invitaciones pendientes vigentes. */
         SpacePlan: {
             /** @enum {string} */
             name: "FREE" | "PLUS";
@@ -4210,6 +4210,8 @@ export interface components {
             currencyCode: string;
             /** @enum {string} */
             role: "OWNER" | "ADMIN" | "MEMBER";
+            /** @description GET /spaces lo incluye solo en hogares con límites comerciales activos. Permite ocultar el indicador estructural mientras se consulta el plan. */
+            planLimitsEnforced?: boolean;
         };
         Category: {
             id: components["schemas"]["Uuid"];

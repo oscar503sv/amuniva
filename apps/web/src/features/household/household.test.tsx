@@ -2,8 +2,15 @@ import { setTestFetch } from "../movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { renderRoute } from "../../render-route.test-support";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
+import { spacePlanKey } from "../../lib/queries/plan";
 import { makeRouter } from "../../router";
 
 const spaceId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
@@ -45,7 +52,7 @@ type Write = {
 async function show(
   start?: ApiSchemas["Space"],
   failFirstCreate = false,
-  failPlan = false,
+  loadPlan?: () => Response | Promise<Response>,
 ) {
   let current = start;
   let members = initialMembers.map((member) => ({
@@ -82,7 +89,7 @@ async function show(
         case `/api/v1/spaces/${personalId}/reminders`:
           return Response.json({ reminders: [], count: 0, nextCursor: null });
         case root + "/plan":
-          if (failPlan) return new Response(null, { status: 500 });
+          if (loadPlan) return loadPlan();
           return Response.json({
             name: "FREE",
             version: 1,
@@ -149,7 +156,7 @@ async function show(
     createMemoryHistory({ initialEntries: ["/app/household"] }),
   );
   await renderRoute(router);
-  return writes;
+  return { writes, client: router.options.context.queryClient };
 }
 
 beforeEach(() => {
@@ -170,7 +177,7 @@ beforeEach(() => {
 });
 
 it("creates from the empty state and retries the same normalized name with the original key", async () => {
-  const writes = await show(undefined, true);
+  const { writes } = await show(undefined, true);
   expect(
     await screen.findByRole("link", { name: "Household" }),
   ).toHaveAttribute("href", "/app/household");
@@ -206,7 +213,7 @@ it("creates from the empty state and retries the same normalized name with the o
 });
 
 it("explains what leaving means before the only admin opens the dialog", async () => {
-  const writes = await show(household);
+  const { writes } = await show(household);
   expect(
     await screen.findByRole("heading", { name: "Your membership" }),
   ).toBeVisible();
@@ -230,7 +237,7 @@ it("explains what leaving means before the only admin opens the dialog", async (
 });
 
 it("lets admins rename, change a role and confirm removal", async () => {
-  const writes = await show(household);
+  const { writes } = await show(household);
   fireEvent.click(
     await screen.findByRole("button", { name: "Rename household" }),
   );
@@ -280,7 +287,7 @@ it("lets admins rename, change a role and confirm removal", async () => {
 });
 
 it("shows the member list without administrative controls to members", async () => {
-  const writes = await show({ ...household, role: "MEMBER" });
+  const { writes } = await show({ ...household, role: "MEMBER" });
   expect(await screen.findByText("Sam")).toBeVisible();
   expect(await screen.findByText("2/6 spots used")).toBeVisible();
   expect(screen.queryByText(/Plan ·/)).toBeNull();
@@ -310,7 +317,56 @@ it("links to both household areas and identifies the private transaction destina
 });
 
 it("keeps the roster and structural capacity when plan lookup fails", async () => {
-  await show(household, false, true);
+  await show(household, false, () => new Response(null, { status: 500 }));
   expect(await screen.findByText("2/6 spots used")).toBeVisible();
   expect(screen.queryByText(/Plan ·|Try again|Limit reached/)).toBeNull();
+});
+
+it("hides unknown limits during the first lookup and after a failed refresh", async () => {
+  let resolve!: (value: Response) => void;
+  const pending = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  let reload = false;
+  const home = { ...household, planLimitsEnforced: true };
+  const { client } = await show(home, false, () =>
+    reload ? new Response(null, { status: 500 }) : pending,
+  );
+  expect(await screen.findByText("Sam")).toBeVisible();
+  expect(screen.queryByText(/spots used/)).toBeNull();
+  resolve(
+    Response.json({
+      name: "FREE",
+      version: 1,
+      enforced: true,
+      usage: [{ resource: "members", used: 2, limit: 2 }],
+    }),
+  );
+  expect(await screen.findByText(/2 \/ 2/)).toBeVisible();
+  reload = true;
+  await act(() =>
+    client.invalidateQueries({ queryKey: spacePlanKey(spaceId) }),
+  );
+  await waitFor(() => expect(screen.queryByText(/Plan ·/)).toBeNull());
+  expect(screen.queryByText(/spots used|Try again/)).toBeNull();
+  expect(screen.getByText("Sam")).toBeVisible();
+});
+
+it("labels member usage without exposing pending invitations", async () => {
+  const home = {
+    ...household,
+    role: "MEMBER" as const,
+    planLimitsEnforced: true,
+  };
+  await show(home, false, () =>
+    Response.json({
+      name: "FREE",
+      version: 1,
+      enforced: true,
+      usage: [{ resource: "members", used: 2, limit: 2 }],
+    }),
+  );
+  expect(await screen.findByText(/2 \/ 2/)).toBeVisible();
+  expect(screen.getByText("Members", { selector: "dt" })).toBeVisible();
+  expect(screen.queryByText("Members and pending invitations")).toBeNull();
 });

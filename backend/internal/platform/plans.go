@@ -74,10 +74,6 @@ func (s *Service) ChangePlan(ctx context.Context, a Actor, target string, action
 		if !id.Valid {
 			return ErrMissing
 		}
-		op.reason = strings.TrimSpace(input.Reason)
-		if !validReason(op.reason) {
-			return &identity.ValidationError{Fields: []string{"reason"}}
-		}
 		space, own, err := lockBeneficiary(ctx, tx, id, a.user, action)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrMissing
@@ -87,9 +83,13 @@ func (s *Service) ChangePlan(ctx context.Context, a Actor, target string, action
 		}
 		if own {
 			op.action = "SELF_" + op.action
-			if a.role != "Owner" {
-				return identity.ErrConsoleDenied
-			}
+		}
+		op.reason = strings.TrimSpace(input.Reason)
+		if !validReason(op.reason) {
+			return &identity.ValidationError{Fields: []string{"reason"}}
+		}
+		if own && a.role != "Owner" {
+			return identity.ErrConsoleDenied
 		}
 		var n int64
 		if action == GrantUser || action == GrantHome {
@@ -107,10 +107,10 @@ func (s *Service) ChangePlan(ctx context.Context, a Actor, target string, action
 				}
 				end = pgtype.Timestamptz{Time: at, Valid: true}
 			}
-			if err := tx.RetireExpiredGrant(ctx, space); err != nil {
-				return err
+			n, err = tx.CreateGrant(ctx, repository.GrantPlus{SpaceID: space, Version: spaces.CurrentPlusVersion, Actor: a.user, ExpiresAt: end})
+			if errors.Is(err, repository.ErrGrantExpiry) {
+				return &identity.ValidationError{Fields: []string{"expiresAt"}}
 			}
-			n, err = tx.GrantPlus(ctx, repository.GrantPlus{SpaceID: space, Version: spaces.CurrentPlusVersion, Actor: a.user, ExpiresAt: end})
 		} else {
 			grant := parseID(input.GrantID)
 			if !grant.Valid {

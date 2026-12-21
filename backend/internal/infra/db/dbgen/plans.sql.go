@@ -90,7 +90,7 @@ SELECT p.plan::text AS plan,p.version::integer AS version,
  (SELECT count(*) FROM amuniva.obligations o WHERE o.space_id=p.space_id AND o.status='ACTIVE')::bigint AS obligations,
  ((SELECT count(*) FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
    WHERE m.space_id=p.space_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE')
- + (SELECT count(*) FROM amuniva.household_invitations i WHERE i.household_space_id=p.space_id
+ + (SELECT count(*) FROM amuniva.household_invitations i WHERE actor.role='ADMIN' AND i.household_space_id=p.space_id
     AND i.status='PENDING' AND i.expires_at>statement_timestamp()))::bigint AS members
 FROM amuniva.space_plans p
 JOIN amuniva.space_memberships actor ON actor.space_id=p.space_id AND actor.status='ACTIVE'

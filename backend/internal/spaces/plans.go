@@ -11,6 +11,8 @@ import (
 
 type PlanPolicy struct{ Enforced bool }
 
+func (s *Service) PlanLimitsEnforced() bool { return s.policy.Enforced }
+
 type Resource string
 
 const (

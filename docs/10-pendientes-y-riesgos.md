@@ -56,7 +56,7 @@ Lo que **no** está documentado y hay que confirmar con Wompi antes de AMU-078:
 2. **Eventos de suscripción:** cobro mensual fallido, cancelación por parte del cliente y tarjeta vencida. El webhook documentado solo notifica **transacciones exitosas**; un cobro fallido no avisa. Hace falta una conciliación periódica desde el worker (consultar suscripciones y transacciones) para pasar a `PAST_DUE`/período de gracia.
 3. **Reembolsos y anulaciones:** no hay endpoint documentado. La política de reembolsos se gestiona desde el panel o por soporte hasta confirmar.
 4. **Unicidad de `idExterno`/`identificadorEnlaceComercio`:** no se dice si Wompi rechaza duplicados. La idempotencia se garantiza de nuestro lado (por `IdTransaccion` y por nuestro ID de orden).
-5. **Requisitos de comercio.** Wompi admite el alta como persona natural según informó el titular el 2026-12-21, sin verificación en la documentación del proveedor. Falta completar la vinculación de la cuenta de liquidación. Confirmar con el proveedor los requisitos de habilitación y liquidación antes de cobrar. En el MVP solo se cobra en El Salvador; aceptar tarjetas de otros países se revisa al expandir (Centroamérica, luego México y Sudamérica), y puede requerir otro proveedor por país.
+5. **Habilitación y liquidación.** Confirmar con Wompi los requisitos técnicos para habilitar cobros y liquidaciones en El Salvador, las monedas admitidas y las restricciones para tarjetas emitidas en otros países.
 6. **Tarjetas de prueba:** no se listan; solo CVV `111` simula rechazo (no aplica con 3DS).
 7. **Tokenización:** existe `/Tokenizacion`, pero no se documenta cómo cobrar con el token. No se usará para cobros recurrentes hasta confirmarlo.
 

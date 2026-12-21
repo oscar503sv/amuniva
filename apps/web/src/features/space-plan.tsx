@@ -3,7 +3,13 @@ import { labels } from "../lib/catalogs/plans";
 import { useI18n } from "../lib/i18n";
 import "./space-plan.css";
 
-export function SpacePlan({ plan }: { plan: ApiSchemas["SpacePlan"] }) {
+export function SpacePlan({
+  plan,
+  includeInvitations = false,
+}: {
+  plan: ApiSchemas["SpacePlan"];
+  includeInvitations?: boolean;
+}) {
   const { locale } = useI18n();
   const t = labels[locale];
   const { name, usage } = plan;
@@ -18,7 +24,11 @@ export function SpacePlan({ plan }: { plan: ApiSchemas["SpacePlan"] }) {
       <dl>
         {usage.map(({ resource, used, limit }) => (
           <div key={resource}>
-            <dt>{t[resource]}</dt>
+            <dt>
+              {resource === "members" && includeInvitations
+                ? t.membersAndInvitations
+                : t[resource]}
+            </dt>
             <dd>
               {used} / {limit ?? t.unlimited}
               {limit !== null && used >= limit && (

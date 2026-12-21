@@ -90,6 +90,7 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 			default:
 				body, err := json.Marshal(result)
 				if err != nil {
+					logger.ErrorContext(ctx, "console response encoding failed", "request_id", w.Header().Get("X-Request-ID"))
 					httpx.WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Error interno.", nil)
 					return
 				}

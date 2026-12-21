@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
@@ -13,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/platform"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
@@ -270,8 +273,13 @@ func TestPlanHouseholdLimits(t *testing.T) {
 	}
 	f.check(f.send("GET", "/api/v1/spaces/"+home.ID+"/plan", loser.token, "", ""), 404, "NOT_FOUND")
 	f.check(f.send("GET", admin.path()+"/plan", winner.token, "", ""), 404, "NOT_FOUND")
-	if p := f.plan(winner, home.ID); len(p.Usage) != 1 || p.Usage[0].Used != 3 {
-		t.Error("usage must include the remaining pending invitation")
+	for _, server := range []supportFixture{f, beta} {
+		if p := server.plan(winner, home.ID); len(p.Usage) != 1 || p.Usage[0].Used != 2 {
+			t.Error("member usage must not reveal pending invitations")
+		}
+		if p := server.plan(admin, home.ID); len(p.Usage) != 1 || p.Usage[0].Used != 3 {
+			t.Error("admin usage must include the remaining pending invitation")
+		}
 	}
 	aged := email()
 	hash := sha256.Sum256([]byte(aged))
@@ -407,7 +415,7 @@ func TestPlanGrantExpiryBounds(t *testing.T) {
 	}
 	_, err := f.owner.Exec(t.Context(), `INSERT INTO amuniva.plan_grants(space_id,version,granted_by,expires_at) VALUES($1,1,$2,statement_timestamp()+interval '11 years')`, actor.space, actor.user)
 	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "plan_grants_check" {
 		t.Error("missing expiry check")
 	}
 }
@@ -441,7 +449,17 @@ func TestConsolePlanSerializationFailure(t *testing.T) {
 	_, _, token := f.staff("Admin")
 	u := f.register()
 	f.exec(`INSERT INTO amuniva.auth_events(user_id,event_type,occurred_at) VALUES($1,'LOGIN_SUCCEEDED','10000-01-01 00:00:00+00')`, u.user)
+	var logs strings.Builder
+	f.handler = newServer(contractConfig(), slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})), f.runtime).Handler
 	f.check(f.post(token, "users/search", searchBody(u.user), 500), 500, "INTERNAL_ERROR")
+	if !strings.Contains(logs.String(), "console response encoding failed") {
+		t.Error("missing serialization log")
+	}
+	for _, private := range []string{token, u.user, u.space, "@", "10000-01-01", "lastLogin", "users/search"} {
+		if strings.Contains(logs.String(), private) {
+			t.Error("private data in serialization log")
+		}
+	}
 }
 
 func TestPlanSuspensionPreservesMembership(t *testing.T) {
@@ -466,5 +484,98 @@ func TestPlanSuspensionPreservesMembership(t *testing.T) {
 	member.token = session.Token
 	if f.plan(member, home.ID).Usage[0].Used != 3 || f.plan(member, member.space).Name != "FREE" {
 		t.Fatal("reactivation failed to restore both spaces")
+	}
+}
+
+func TestPlanHouseholdListPolicy(t *testing.T) {
+	beta := newSupport(t)
+	u := beta.register()
+	h := createHouseholdFixture(t, beta.budgetFixture, u, "home", `{"name":"Home"}`)
+	for _, on := range []bool{true, false} {
+		server := beta.limits(on)
+		w := server.send("GET", "/api/v1/spaces", u.token, "", "")
+		server.check(w, 200, "")
+		rows := decodeBudgetFixture[[]map[string]any](t, w)
+		if len(rows) != 2 {
+			t.Fatal("unexpected membership count")
+		}
+		for _, r := range rows {
+			if on && r["id"] == h.ID {
+				if r["planLimitsEnforced"] != true {
+					t.Error("missing commercial limits marker")
+				}
+				supportKeys(t, r, "id", "kind", "name", "currencyCode", "role", "planLimitsEnforced")
+			} else {
+				supportKeys(t, r, "id", "kind", "name", "currencyCode", "role")
+			}
+		}
+	}
+}
+
+func TestConsolePlanInvalidSelfReason(t *testing.T) {
+	f := newSupport(t)
+	actor, _, token := f.staff("Admin")
+	own := createHouseholdFixture(t, f.budgetFixture, actor, "own-home", `{"name":"Own"}`)
+	for _, target := range []struct{ kind, id, prefix string }{{"users", actor.user, "SELF_USER_PLUS_"}, {"households", own.ID, "SELF_HOUSEHOLD_PLUS_"}} {
+		t.Run(target.kind, func(t *testing.T) {
+			path := target.kind + "/" + target.id + "/"
+			f.post(token, path+"grant-plus", `{"reason":"x"}`, 400)
+			f.post(token, path+"revoke-plus", fmt.Sprintf(`{"reason":"x","grantId":%q}`, own.ID), 400)
+			deletionAssert(t, f.budgetFixture, `SELECT count(*)=2 AND count(DISTINCT action)=2 AND bool_and(NOT success AND reason IS NULL)
+FROM amuniva.console_events WHERE actor_id=$1 AND target_id=$2 AND action IN ($3,$4)`, actor.user, target.id, target.prefix+"GRANT", target.prefix+"REVOKE")
+		})
+	}
+}
+
+// Replace a validated parameter immediately before the actual PostgreSQL
+// insert to exercise database-only rejections without changing either clock.
+type planCheckPool struct {
+	databasePool
+	expiry bool
+}
+type planCheckTx struct {
+	pgx.Tx
+	expiry bool
+}
+
+func (p planCheckPool) BeginTx(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error) {
+	tx, err := p.databasePool.BeginTx(ctx, opts)
+	return planCheckTx{tx, p.expiry}, err
+}
+func (tx planCheckTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	child, err := tx.Tx.Begin(ctx)
+	return planCheckTx{child, tx.expiry}, err
+}
+func (tx planCheckTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if strings.HasPrefix(sql, "-- name: GrantPlus ") {
+		if tx.expiry {
+			args[3] = pgtype.Timestamptz{Time: time.Now().AddDate(11, 0, 0), Valid: true}
+		} else {
+			args[1] = int32(999)
+		}
+	}
+	return tx.Tx.Exec(ctx, sql, args...)
+}
+func TestConsolePlanDatabaseCheck(t *testing.T) {
+	f := newSupport(t)
+	actor, _, token := f.staff("Admin")
+	u := f.register()
+	body := fmt.Sprintf(`{"reason":"Beta trial","expiresAt":%q}`, time.Now().UTC().AddDate(1, 0, 0).Format(time.RFC3339))
+	for _, expiry := range []bool{false, true} {
+		f.handler = newServer(contractConfig(), slog.New(slog.DiscardHandler), planCheckPool{f.runtime, expiry}).Handler
+		w := f.request(token, "users/"+u.user+"/grant-plus", body, f.origin)
+		if expiry {
+			f.check(w, 400, "VALIDATION_FAILED")
+			if !strings.Contains(w.Body.String(), `"fields":["expiresAt"]`) {
+				t.Error("wrong validation field")
+			}
+		} else {
+			f.check(w, 500, "INTERNAL_ERROR")
+		}
+	}
+	deletionAssert(t, f.budgetFixture, `SELECT count(*)=1 AND bool_and(NOT success AND reason IS NULL) FROM amuniva.console_events
+ WHERE actor_id=$1 AND target_id=$2 AND action='USER_PLUS_GRANT'`, actor.user, u.user)
+	if f.plan(u, u.space).Name != "FREE" {
+		t.Fatal("failed insert granted benefits")
 	}
 }

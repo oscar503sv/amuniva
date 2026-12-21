@@ -176,6 +176,7 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
     { timeout: 3000 },
   );
   expect(await screen.findByText("Plan · Free")).toBeVisible();
+  expect(screen.getByText("Members and pending invitations")).toBeVisible();
   expect(screen.queryByText("2/6 spots used")).toBeNull();
   expect(screen.queryByText(/Limit reached/)).toBeNull();
   expect(screen.getByText(/2 \/ 3/)).toBeVisible();

@@ -1,13 +1,17 @@
-import { apiClient, unwrap } from "@amuniva/api-client";
+import { type ApiSchemas, apiClient, unwrap } from "@amuniva/api-client";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { householdRevalidateMs } from "./spaces";
 
 export const spacePlanKey = (spaceId?: string) =>
   ["space-plan", spaceId] as const;
 
-export function useSpacePlan(spaceId?: string) {
+export function useSpacePlan(
+  spaceId?: string,
+  role?: ApiSchemas["Space"]["role"],
+) {
   const query = useQuery({
-    queryKey: spacePlanKey(spaceId),
+    // Never reuse an admin count when household permissions change.
+    queryKey: role ? [...spacePlanKey(spaceId), role] : spacePlanKey(spaceId),
     queryFn: spaceId
       ? async ({ signal }) =>
           unwrap(

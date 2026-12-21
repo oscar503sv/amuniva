@@ -30,6 +30,8 @@ func Register(mux httpx.Router, service *spaces.Service, sessions identityhttp.S
 		result := make([]spaceResponse, len(items))
 		for i, item := range items {
 			result[i] = responseFor(item)
+			// Suppress the beta capacity badge before the plan request completes.
+			result[i].PlanLimitsEnforced = item.Kind == spaces.KindHousehold && service.PlanLimitsEnforced()
 		}
 		writeJSON(w, result)
 	})
@@ -67,11 +69,12 @@ func Register(mux httpx.Router, service *spaces.Service, sessions identityhttp.S
 }
 
 type spaceResponse struct {
-	ID           string      `json:"id"`
-	Kind         spaces.Kind `json:"kind"`
-	Name         string      `json:"name"`
-	CurrencyCode string      `json:"currencyCode"`
-	Role         spaces.Role `json:"role"`
+	ID                 string      `json:"id"`
+	Kind               spaces.Kind `json:"kind"`
+	Name               string      `json:"name"`
+	CurrencyCode       string      `json:"currencyCode"`
+	Role               spaces.Role `json:"role"`
+	PlanLimitsEnforced bool        `json:"planLimitsEnforced,omitempty"`
 }
 
 func responseFor(space spaces.Space) spaceResponse {
