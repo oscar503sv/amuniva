@@ -10,7 +10,19 @@ import { es } from "./es";
 import { en } from "./en";
 import "./document.css";
 
-export function LegalDocument({ kind }: { kind: "terms" | "privacy" }) {
+export type LegalKind = "terms" | "privacy";
+
+function LegalDate() {
+  const { locale } = useI18n();
+  const copy = { es, en }[locale];
+  return (
+    <p>
+      {copy.date} · <time dateTime={legalVersion}>{legalVersion}</time>
+    </p>
+  );
+}
+
+export function LegalDocument({ kind }: { kind: LegalKind }) {
   const { t, locale } = useI18n();
   const copy = { es, en }[locale];
   const sections = copy[kind];
@@ -26,9 +38,7 @@ export function LegalDocument({ kind }: { kind: "terms" | "privacy" }) {
         <div className="legal-hero">
           <div>
             <h1>{privacy ? t.privacyPolicy : t.terms}</h1>
-            <p>
-              {copy.date} · <time dateTime={legalVersion}>{legalVersion}</time>
-            </p>
+            <LegalDate />
           </div>
           <Landscape />
         </div>
@@ -45,34 +55,7 @@ export function LegalDocument({ kind }: { kind: "terms" | "privacy" }) {
               ))}
             </ol>
           </nav>
-          <article>
-            {sections.map(([id, title, ...paragraphs]) => (
-              <section key={id} aria-labelledby={id}>
-                <h2 id={id} tabIndex={-1}>
-                  {title}
-                </h2>
-                {paragraphs.map((text) => (
-                  <p key={text}>{text}</p>
-                ))}
-                {(id === "controller" ||
-                  id === "contact" ||
-                  id === "rights") && (
-                  <a href={"mailto:" + legalContact}>{legalContact}</a>
-                )}
-                {id === "rights" && (
-                  <p>
-                    <a
-                      href="https://www.jurisprudencia.gob.sv/DocumentosBoveda/R/2/2020-2029/2024/11/11685F.HTML"
-                      rel="noreferrer"
-                    >
-                      {copy.source}
-                    </a>
-                  </p>
-                )}
-              </section>
-            ))}
-            <a href="#contents">{copy.top}</a>
-          </article>
+          <LegalArticle kind={kind} />
         </div>
       </main>
       <SiteFooter>
@@ -83,5 +66,48 @@ export function LegalDocument({ kind }: { kind: "terms" | "privacy" }) {
         )}
       </SiteFooter>
     </div>
+  );
+}
+
+export function LegalArticle({
+  kind,
+  modal = false,
+}: {
+  kind: LegalKind;
+  modal?: boolean;
+}) {
+  const { locale } = useI18n();
+  const copy = { es, en }[locale];
+  const sections = copy[kind];
+  const Heading = modal ? "h3" : "h2";
+  return (
+    <article>
+      {modal && <LegalDate />}
+      {sections.map(([id, title, ...paragraphs]) => (
+        <section key={id} aria-labelledby={id}>
+          <Heading id={id} tabIndex={-1}>
+            {title}
+          </Heading>
+          {paragraphs.map((text) => (
+            <p key={text}>{text}</p>
+          ))}
+          {(id === "controller" || id === "contact" || id === "rights") && (
+            <a href={"mailto:" + legalContact}>{legalContact}</a>
+          )}
+          {id === "rights" && (
+            <p>
+              <a
+                href="https://www.jurisprudencia.gob.sv/DocumentosBoveda/R/2/2020-2029/2024/11/11685F.HTML"
+                target={modal ? "_blank" : undefined}
+                rel="noreferrer"
+              >
+                {copy.source}
+              </a>
+            </p>
+          )}
+        </section>
+      ))}
+      {!modal && <a href="#contents">{copy.top}</a>}
+    </article>
   );
 }

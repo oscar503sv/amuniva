@@ -2,7 +2,7 @@ import { Button, LoadingState } from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useRouter } from "@tanstack/react-router";
 import { useRef } from "react";
-import { LegalCheckbox } from "../../layout/legal-links";
+import LegalCheckbox from "../../layout/legal-checkbox";
 import { PageHeader } from "../../layout/page-header";
 import { postAuth } from "../../lib/api";
 import { acceptLegal } from "../../lib/commands/security";

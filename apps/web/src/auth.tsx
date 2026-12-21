@@ -1,4 +1,3 @@
-import { LegalCheckbox } from "./layout/legal-links";
 import { verificationResendKey } from "./lib/queries/session";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +22,8 @@ import { RetryWait, useRetryWait } from "./lib/retry-wait";
 import { isUnauthenticated } from "./lib/profile";
 import { publishRevocation } from "./lib/household-revocation";
 import { clearSessionCache } from "./lib/session-cache";
+
+const LegalCheckbox = lazy(() => import("./layout/legal-checkbox"));
 
 const LoginCode = lazy(() =>
   import("./login-code").then(({ LoginCode }) => ({ default: LoginCode })),
@@ -258,7 +259,7 @@ export function AuthPage({
         : t[form.success]
       : undefined;
   return (
-    <>
+    <Suspense fallback={<LoadingState layout="form" label={t.loading} />}>
       <PageHeader key={title}>{t[title]}</PageHeader>
       {!done && !missingLink && (
         <p className="page-description">
@@ -373,7 +374,7 @@ export function AuthPage({
           <BackLink destination="login" />
         )}
       </div>
-    </>
+    </Suspense>
   );
 }
 
