@@ -95,6 +95,7 @@ export const sharedExpenseMessages = {
     sharedErrDescription: "Escribe una descripción de 1 a 500 caracteres.",
     sharedErrAmount: "Escribe un importe válido mayor que cero.",
     sharedErrDateFuture: "La fecha no puede ser posterior a hoy.",
+    sharedErrDateRequired: "Escribe una fecha.",
     sharedErrDateInvalid: "Elige una fecha válida.",
     sharedErrPayer: "Elige quién pagó.",
     sharedErrParticipants: "Elige al menos un participante.",
@@ -122,7 +123,7 @@ export const sharedExpenseMessages = {
       "Esta operación ya se usó con otros datos. Vuelve a abrir el formulario.",
     sharedInbox: "Mis pendientes",
     sharedInboxIntro: "Respuestas que el hogar espera de ti.",
-    sharedInboxEmpty: "No tienes nada pendiente.",
+    sharedInboxEmpty: "No tienes gastos compartidos pendientes de respuesta.",
     sharedInboxEmptyHint:
       "Cuando alguien registre un gasto en el que participes, aparecerá aquí.",
     sharedInboxPayer: "Confirma si pagaste este gasto ({total})",
@@ -246,6 +247,7 @@ export const sharedExpenseMessages = {
     sharedErrDescription: "Enter a description of 1 to 500 characters.",
     sharedErrAmount: "Enter a valid amount greater than zero.",
     sharedErrDateFuture: "The date can’t be later than today.",
+    sharedErrDateRequired: "Enter a date.",
     sharedErrDateInvalid: "Choose a valid date.",
     sharedErrPayer: "Choose who paid.",
     sharedErrParticipants: "Choose at least one participant.",
@@ -274,7 +276,7 @@ export const sharedExpenseMessages = {
       "This operation was already used with different data. Reopen the form.",
     sharedInbox: "My to-dos",
     sharedInboxIntro: "Answers the household is waiting for from you.",
-    sharedInboxEmpty: "You have nothing pending.",
+    sharedInboxEmpty: "No shared expenses are waiting for your response.",
     sharedInboxEmptyHint:
       "When someone adds an expense you take part in, it will show up here.",
     sharedInboxPayer: "Confirm whether you paid this expense ({total})",

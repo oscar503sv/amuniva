@@ -31,6 +31,8 @@ export const activityMessages = {
     reversedSuccess: "Reversión registrada.",
     alreadyReversed: "Este movimiento ya se revirtió.",
     notReversible: "Este movimiento no se puede revertir.",
+    reversalOverpayment:
+      "No puedes revertir este movimiento porque la cuenta por cobrar quedaría con saldo negativo.",
     insufficientCash: "No hay suficiente efectivo para revertir el movimiento.",
     filterType: "Tipo",
     filterAccount: "Cuenta",
@@ -96,6 +98,8 @@ export const activityMessages = {
     reversedSuccess: "Reversal recorded.",
     alreadyReversed: "This transaction has already been reversed.",
     notReversible: "This transaction cannot be reversed.",
+    reversalOverpayment:
+      "Reversing this transaction would leave the receivable with a negative balance.",
     insufficientCash: "There is insufficient cash to reverse this transaction.",
     filterType: "Type",
     filterAccount: "Account",

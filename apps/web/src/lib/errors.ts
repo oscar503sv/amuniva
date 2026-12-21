@@ -11,6 +11,12 @@ const errorMessages: Record<string, Message | undefined> = {
 };
 
 const clientErrors: Record<string, Message | undefined> = {
+  ACCOUNT_ARCHIVED: "adjustmentArchived",
+  RECEIVABLE_OVERPAYMENT: "sharedOverpayment",
+  INSUFFICIENT_AVAILABLE: "settlementAvailable",
+  INSUFFICIENT_EARMARK: "settlementEarmark",
+  IDEMPOTENCY_KEY_REUSED: "idempotencyReused",
+  TRANSIENT_CONFLICT: "transientConflict",
   ACCOUNT_HAS_EARMARKS: "accountHasEarmarks",
   HOUSEHOLD_LIMIT_REACHED: "householdLimit",
   HOUSEHOLD_FULL: "householdFull",
@@ -21,6 +27,17 @@ const clientErrors: Record<string, Message | undefined> = {
   LAST_ADMIN: "householdLastAdmin",
   HOUSEHOLD_SELF_REMOVAL: "householdSelfRemoval",
 };
+
+// A timed-out, throttled or transient write can be retried with the same key.
+// A domain rejection (e.g. a state conflict or overspend) ends the attempt.
+export function isTransientWriteError(error: ClientError) {
+  return (
+    error.code === "TRANSIENT_CONFLICT" ||
+    error.status === 408 ||
+    error.status === 429 ||
+    error.status >= 500
+  );
+}
 
 export function errorStatus(error: unknown): number | undefined {
   if (error instanceof ApiError || error instanceof ClientError)
@@ -37,7 +54,9 @@ export function errorMessage(
   fallback: Message = "genericError",
 ): Message {
   if (error instanceof ClientError) {
-    const message = clientErrors[error.code];
+    const message = Object.hasOwn(clientErrors, error.code)
+      ? clientErrors[error.code]
+      : undefined;
     if (message) return message;
   }
   if (error instanceof ApiError) {
@@ -50,13 +69,7 @@ export function errorMessage(
   if (status === 403) return "permissionError";
   if (status === 404)
     return fallback === "genericError" ? "notFound" : fallback;
-  if (
-    status === 409 ||
-    (status === 503 &&
-      error instanceof ClientError &&
-      error.code === "TRANSIENT_CONFLICT")
-  )
-    return "transientConflict";
+  if (status === 409) return "transientConflict";
   if (status === 429) return "rateLimited";
   if (status !== undefined && status >= 500)
     return fallback === "genericError" ? "requestServerError" : fallback;

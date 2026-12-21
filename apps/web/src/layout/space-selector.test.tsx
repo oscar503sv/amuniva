@@ -135,7 +135,13 @@ describe("space selector", () => {
       "aria-current",
     );
     const items = within(await menu());
-    for (const name of ["Home", "Activity", "Accounts", "Budgets", "Goals"]) {
+    for (const name of [
+      "My space",
+      "Activity",
+      "Accounts",
+      "Budgets",
+      "Goals",
+    ]) {
       expect(items.getByRole("link", { name })).toBeVisible();
     }
     expect(
@@ -149,7 +155,7 @@ describe("space selector", () => {
     ).toBeNull();
   });
 
-  it("gives the household its own icon, distinct from Home and My space", async () => {
+  it("gives the household its own icon, distinct from both My space links", async () => {
     show({ path: "/app", home: household("ADMIN") });
     const spaces = within(await selector());
     const iconPath = (link: HTMLElement) =>
@@ -159,7 +165,7 @@ describe("space selector", () => {
     );
     expect(householdIcon).toBeTruthy();
     expect(householdIcon).not.toBe(
-      iconPath(within(await menu()).getByRole("link", { name: "Home" })),
+      iconPath(within(await menu()).getByRole("link", { name: "My space" })),
     );
     expect(householdIcon).not.toBe(
       iconPath(spaces.getByRole("link", { name: "My space" })),
@@ -181,7 +187,13 @@ describe("space selector", () => {
       await items.findByRole("link", { name: "Household overview" }),
     ).toHaveAttribute("aria-current", "page");
     expect(items.getByRole("link", { name: "Settings" })).toBeVisible();
-    for (const name of ["Home", "Activity", "Accounts", "Budgets", "Goals"]) {
+    for (const name of [
+      "My space",
+      "Activity",
+      "Accounts",
+      "Budgets",
+      "Goals",
+    ]) {
       expect(items.queryByRole("link", { name })).toBeNull();
     }
     expect(items.queryByRole("link", { name: "Payments" })).toBeNull();
@@ -292,6 +304,11 @@ describe("space selector", () => {
       "/app/household#household-invitations",
     );
     expect(invite.querySelector(".sidebar-count")).toBeNull();
+    const received = items.getByRole("link", { name: /Pending invitations/ });
+    const path = (link: HTMLElement) =>
+      link.querySelector("svg path")?.getAttribute("d");
+    expect(path(invite)).toBeTruthy();
+    expect(path(invite)).not.toBe(path(received));
   });
 
   it("localizes the selector and the context header", async () => {

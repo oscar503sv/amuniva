@@ -499,7 +499,9 @@ it("shows an accessible bell badge, reminders with relative dates, and dismisses
   expect(
     screen.getByRole("button", { name: "Reminders, 1 pending" }),
   ).toBeVisible();
-  expect(await screen.findByText("Reminder dismissed.")).toBeInTheDocument();
+  expect(
+    await within(dialog).findByText("Reminder dismissed."),
+  ).toBeInTheDocument();
 
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Snooze · Internet" }),
@@ -576,7 +578,9 @@ it("recovers from a load error and pays from a reminder", async () => {
   );
   expect(payDialog.getByLabelText("Amount (USD)")).toHaveValue("900.00");
   fireEvent.click(payDialog.getByRole("button", { name: "Pay" }));
-  expect(await screen.findByText("Payment recorded.")).toBeVisible();
+  const notice = await screen.findByText("Payment recorded.");
+  expect(notice).toHaveAttribute("role", "status");
+  expect(notice.closest("dialog")).toBeNull();
   await waitFor(() =>
     expect(
       screen.getByRole("button", { name: "Reminders, 1 pending" }),
@@ -636,7 +640,7 @@ it("loads more reminders with an accessible announcement and focus", async () =>
   fireEvent.click(loadMore);
   expect(await within(dialog).findByText("Gym")).toBeVisible();
   expect(
-    await screen.findByText("Loaded 1 more reminders."),
+    await within(dialog).findByText("Loaded 1 more reminders."),
   ).toBeInTheDocument();
   expect(within(dialog).getByText("Gym").closest("li")).toHaveFocus();
   expect(

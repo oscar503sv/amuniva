@@ -42,7 +42,7 @@ export function HouseholdInvitationPage({
   const [result, setResult] = useState<"accepted" | "declined">();
   const preview = useQuery({
     queryKey: ["household-invitation-preview", token],
-    enabled: Boolean(token) && profile.emailVerified,
+    enabled: !result && Boolean(token) && profile.emailVerified,
     retry: false,
     queryFn: async () => {
       return unwrap(
@@ -76,6 +76,23 @@ export function HouseholdInvitationPage({
     },
   });
 
+  if (result) {
+    return (
+      <>
+        <PageHeader>{t.invitationPreviewTitle}</PageHeader>
+        <Alert tone="success">
+          {result === "accepted" ? t.invitationAccepted : t.invitationDeclined}
+        </Alert>
+        <div className="auth-links">
+          {result === "accepted" ? (
+            <Link to="/app/household">{t.invitationGoHousehold}</Link>
+          ) : (
+            <Link to="/app">{t.invitationBackHome}</Link>
+          )}
+        </div>
+      </>
+    );
+  }
   if (!profile.emailVerified) {
     return (
       <>
@@ -133,17 +150,6 @@ export function HouseholdInvitationPage({
   return (
     <>
       <PageHeader>{t.invitationPreviewTitle}</PageHeader>
-      {result && (
-        <Alert tone="success">
-          {
-            t[
-              result === "accepted"
-                ? "invitationAccepted"
-                : "invitationDeclined"
-            ]
-          }
-        </Alert>
-      )}
       <Card>
         <h2>{preview.data.householdName}</h2>
         <p>
@@ -157,24 +163,22 @@ export function HouseholdInvitationPage({
           </time>
         </p>
       </Card>
-      {!result && (
-        <div className="household-actions">
-          <Button
-            busy={respond.isPending}
-            disabled={respond.isError}
-            onClick={() => respond.mutate(true)}
-          >
-            {t.invitationAccept}
-          </Button>
-          <Button
-            variant="quiet"
-            disabled={respond.isPending || respond.isError}
-            onClick={() => respond.mutate(false)}
-          >
-            {t.invitationDecline}
-          </Button>
-        </div>
-      )}
+      <div className="household-actions">
+        <Button
+          busy={respond.isPending}
+          disabled={respond.isError}
+          onClick={() => respond.mutate(true)}
+        >
+          {t.invitationAccept}
+        </Button>
+        <Button
+          variant="quiet"
+          disabled={respond.isPending || respond.isError}
+          onClick={() => respond.mutate(false)}
+        >
+          {t.invitationDecline}
+        </Button>
+      </div>
       {respond.isError && (
         <RequestError
           error={respond.error}
@@ -184,11 +188,6 @@ export function HouseholdInvitationPage({
               respond.mutate(respond.variables);
           }}
         />
-      )}
-      {result && (
-        <div className="auth-links">
-          <Link to="/app/household">{t.invitationGoHousehold}</Link>
-        </div>
       )}
     </>
   );

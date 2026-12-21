@@ -160,7 +160,14 @@ export function ExpenseSettlementDialog({
   const server = serverFieldErrors(mutation.error);
   const amountError =
     server.amount || fields.includes("deltaMinor") || (submitted && !parsed.ok);
-  const dateError = server.date || (submitted && invalidDate);
+  const dateError =
+    server.date || (submitted && invalidDate)
+      ? invalidDate === "empty"
+        ? t.sharedErrDateRequired
+        : invalidDate === "future"
+          ? t.sharedErrDateFuture
+          : t.sharedErrDateInvalid
+      : undefined;
   const descriptionError =
     server.description || (submitted && invalidDescription);
   const splitError =
@@ -306,6 +313,7 @@ export function ExpenseSettlementDialog({
               <label htmlFor={`${id}-date`}>{t.settlementDate}</label>
               <DateInput
                 id={`${id}-date`}
+                required
                 value={date}
                 min="1900-01-01"
                 max={today}
@@ -315,14 +323,14 @@ export function ExpenseSettlementDialog({
                   mutation.reset();
                 }}
                 aria-invalid={Boolean(dateError)}
-                aria-describedby={`${id}-date-error`}
+                aria-describedby={dateError ? `${id}-date-error` : undefined}
               />
               <span
                 id={`${id}-date-error`}
                 className="ui-field__error"
                 aria-live="polite"
               >
-                {dateError && t.sharedErrDateFuture}
+                {dateError}
               </span>
             </div>
             <fieldset className="shared-fieldset" disabled={busy}>

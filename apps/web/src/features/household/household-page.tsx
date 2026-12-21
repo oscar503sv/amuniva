@@ -221,20 +221,22 @@ export function HouseholdPage({
         />
       )}
       {admin && space && <AdminInvitations spaceId={space.id} />}
-      {space && (
+      {space && members.isSuccess && (
         <div className="shared-actions">
           <Button variant="secondary" onClick={() => setLeaving(true)}>
             {t.settlementLeave}
           </Button>
         </div>
       )}
-      {space && leaving && (
+      {space && members.isSuccess && leaving && (
         <LeaveDialog
           spaceId={space.id}
+          householdName={space.name}
+          lastMember={members.data.length === 1}
           lastAdmin={
             admin &&
-            (members.data?.length ?? 0) > 1 &&
-            !members.data?.some(
+            members.data.length > 1 &&
+            !members.data.some(
               ({ isSelf, role }) => !isSelf && role === "ADMIN",
             )
           }

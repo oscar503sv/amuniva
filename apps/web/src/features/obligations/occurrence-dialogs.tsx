@@ -1,3 +1,4 @@
+import { isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -270,33 +271,17 @@ export function CardPaymentDialog({
             ["accountId", "amount", "effectiveDate", "description"] as const
           ).find((field) => mapped[field]);
           if (first) pendingFocus.current = `${baseId}-${first}`;
-        } else if (
-          failure.status === 422 ||
-          failure.code === "INSUFFICIENT_CASH"
-        ) {
+        } else if (failure.code === "INSUFFICIENT_CASH") {
           setErrors({ accountId: "paymentsInsufficientCash" });
-          setError(undefined);
           pendingFocus.current = `${baseId}-accountId`;
-        } else if (failure.status === 409) {
-          const message: Message =
-            failure.code === "IDEMPOTENCY_KEY_REUSED"
-              ? "paymentsKeyConflict"
-              : failure.code === "ALREADY_REVERSED"
-                ? "paymentsAlreadyReversed"
-                : "paymentsStateConflict";
-          setErrors({});
-          setError({ message, retryable: false });
+        } else if (failure.status !== 401) {
+          retryWait.block(failure);
+          setError({
+            message: obligationError(failure),
+            retryable: isTransientWriteError(failure),
+          });
           if (failure.code === "OBLIGATION_STATE_CONFLICT")
             void invalidateObligationFinance(queryClient, spaceId);
-        } else if (failure.status === 429) {
-          retryWait.block(failure);
-          setError({ message: "rateLimited", retryable: true });
-        } else if (failure.status === 401) {
-          setError(undefined);
-        } else if (failure.status >= 500) {
-          setError({ message: "paymentsActionError", retryable: true });
-        } else {
-          setError({ message: obligationError(failure), retryable: false });
         }
       } else {
         setError({ message: "obligationsNetworkError", retryable: true });
@@ -650,33 +635,17 @@ function ResolvedPaymentDialog({
         } else if (failure.code === "OBLIGATION_PAYMENT_TYPE_MISMATCH") {
           setError({ message: "paymentsTypeChanged", retryable: false });
           void invalidateObligationFinance(queryClient, spaceId);
-        } else if (
-          failure.status === 422 ||
-          failure.code === "INSUFFICIENT_CASH"
-        ) {
+        } else if (failure.code === "INSUFFICIENT_CASH") {
           setErrors({ accountId: "paymentsInsufficientCash" });
-          setError(undefined);
           pendingFocus.current = `${baseId}-accountId`;
-        } else if (failure.status === 409) {
-          const message: Message =
-            failure.code === "IDEMPOTENCY_KEY_REUSED"
-              ? "paymentsKeyConflict"
-              : failure.code === "ALREADY_REVERSED"
-                ? "paymentsAlreadyReversed"
-                : "paymentsStateConflict";
-          setErrors({});
-          setError({ message, retryable: false });
+        } else if (failure.status !== 401) {
+          retryWait.block(failure);
+          setError({
+            message: obligationError(failure),
+            retryable: isTransientWriteError(failure),
+          });
           if (failure.code === "OBLIGATION_STATE_CONFLICT")
             void invalidateObligationFinance(queryClient, spaceId);
-        } else if (failure.status === 429) {
-          retryWait.block(failure);
-          setError({ message: "rateLimited", retryable: true });
-        } else if (failure.status === 401) {
-          setError(undefined);
-        } else if (failure.status >= 500) {
-          setError({ message: "paymentsActionError", retryable: true });
-        } else {
-          setError({ message: obligationError(failure), retryable: false });
         }
       } else {
         setError({ message: "obligationsNetworkError", retryable: true });

@@ -2,6 +2,7 @@ import { setTestFetch } from "../movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -156,6 +157,11 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
   );
   render(<RouterProvider router={router} />);
 
+  await screen.findByRole(
+    "heading",
+    { level: 1, name: "Our household" },
+    { timeout: 3000 },
+  );
   expect(await screen.findByText("2/6 spots used")).toBeVisible();
   fireEvent.click(
     await screen.findByRole("button", { name: "Invite by email" }),
@@ -402,6 +408,12 @@ it("previews and accepts an invitation from the email link", async () => {
   expect(screen.getByText(/Household admin invited you/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
   expect(await screen.findByText("You joined the household.")).toBeVisible();
+  await act(async () => {
+    await router.options.context.queryClient.invalidateQueries({
+      queryKey: ["household-invitation-preview"],
+    });
+  });
+  expect(screen.getByText("You joined the household.")).toBeVisible();
   expect(writes).toEqual([
     {
       method: "POST",

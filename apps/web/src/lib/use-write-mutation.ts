@@ -29,6 +29,8 @@ export function useWriteMutation<TData, TVariables = void>(
     isError: mutation.isError,
     isSuccess: mutation.isSuccess,
     isPending: submission.busy || mutation.isPending,
+    // Reset only the displayed result. An in-flight write still owns the
+    // submission lock until onSettled, even if the observer detaches.
     reset: mutation.reset,
     mutate(variables: TVariables) {
       if (submission.begin()) mutation.mutate(variables);

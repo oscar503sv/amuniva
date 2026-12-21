@@ -1,3 +1,4 @@
+import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { formatCivilDate } from "../obligations/dates";
 import { ApiError } from "@amuniva/api-client";
 import { useWriteMutation } from "../../lib/use-write-mutation";
@@ -53,10 +54,6 @@ export function settlementError(error: unknown): Message {
     switch (code) {
       case "OPEN_REIMBURSEMENT_LIMIT":
         return "reimbursementOpenLimit";
-      case "INSUFFICIENT_AVAILABLE":
-        return "settlementAvailable";
-      case "INSUFFICIENT_EARMARK":
-        return "settlementEarmark";
       case "ACCOUNT_ARCHIVED":
         return "sharedAccountUnavailable";
       case "LAST_ADMIN":
@@ -112,6 +109,7 @@ export function PaymentDialog({
   const [date, setDate] = useState(today);
   const [reason, setReason] = useState<DisputeReason>();
   const [submitted, setSubmitted] = useState(false);
+  const retryWait = useRetryWait();
   const write = useIdempotentExpenseWrite(selfId, householdId);
 
   const mutation = useWriteMutation({
@@ -124,6 +122,7 @@ export function PaymentDialog({
         (key) => writePayment(householdId, personal, key, request),
       ),
     onError: (error) => {
+      retryWait.block(error);
       if (!(error instanceof ApiError)) return;
       const missing = error.status === 403 || error.status === 404;
       if (missing || error.status === 409 || error.status === 422)
@@ -176,7 +175,8 @@ export function PaymentDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (mutation.isPending || !available) return;
+    if (mutation.isPending || !available || retryWait.blocked) return;
+    retryWait.clear();
     setSubmitted(true);
     mutation.reset();
     if (
@@ -367,7 +367,9 @@ export function PaymentDialog({
         {!available && !mutation.isSuccess && !mutation.isPending && (
           <Alert tone="error">{t.reimbursementActionUnavailable}</Alert>
         )}
+        <RetryWait wait={retryWait.wait} />
         {available &&
+          !retryWait.wait &&
           mutation.error &&
           !amountError &&
           !accountError &&
@@ -379,7 +381,11 @@ export function PaymentDialog({
           <Button
             type="submit"
             busy={mutation.isPending}
-            disabled={!available || (needsAccount && !eligible.length)}
+            disabled={
+              !available ||
+              retryWait.blocked ||
+              (needsAccount && !eligible.length)
+            }
           >
             {t[paymentLabels[action.kind]]}
           </Button>

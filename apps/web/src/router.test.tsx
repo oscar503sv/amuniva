@@ -8,7 +8,8 @@ import {
   within,
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { profileKey } from "./lib/profile";
+import { clearSessionCache } from "./lib/session-cache";
+import { profileKey, sessionIdentityQuery } from "./lib/profile";
 import { makeRouter } from "./router";
 
 const privateQueryKey = ["accounts"] as const;
@@ -346,6 +347,14 @@ it("logs in with the documented request, then loads and clears the profile on lo
 
 it("posts reset with the fragment token and the newPassword field", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  const postMessage = vi.fn();
+  vi.stubGlobal(
+    "BroadcastChannel",
+    class {
+      postMessage = postMessage;
+      close() {}
+    },
+  );
   const router = show("/reset-password", fetch, "test-token");
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["previous user"]);
@@ -357,6 +366,7 @@ it("posts reset with the fragment token and the newPassword field", async () => 
   });
   fireEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
   expect(await screen.findByText(/Tu contraseña se actualizó/)).toBeVisible();
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith({ spaceId: null });
   expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
   expect(fetch).toHaveBeenCalledWith(
     "/api/v1/auth/password-reset/confirm",
@@ -896,6 +906,7 @@ it("opens the avatar menu, closes it with Escape and links to profile settings",
   show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
   const trigger = openAccountMenu();
+  expect(trigger).toHaveAccessibleName("Account menu Ada user@example.test");
   expect(trigger).toHaveTextContent("Ada");
   expect(trigger).toHaveTextContent(profile.email);
   expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
@@ -972,13 +983,13 @@ it("rolls back the optimistic profile, retains the draft, and honors Retry-After
   );
   const save = screen.getByRole("button", { name: "Save changes" });
   fireEvent.click(save);
-  await screen.findByLabelText("Account menu: Grace Hopper");
+  await screen.findByLabelText(/Account menu Grace Hopper/);
   await act(async () =>
     complete(
       new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
     ),
   );
-  expect(await screen.findByLabelText("Account menu: Ada")).toBeVisible();
+  expect(await screen.findByLabelText(/Account menu Ada/)).toBeVisible();
   expect(name).toHaveValue("Grace Hopper");
   expect(
     screen.getByRole("checkbox", { name: "Hide amounts on open" }),
@@ -1000,6 +1011,9 @@ it("uses an email initial and resends verification from the signed-in profile", 
   expect(
     await screen.findByRole("img", { name: "Avatar preview" }),
   ).toHaveTextContent("U");
+  const menu = screen.getByLabelText(/Account menu/);
+  expect(menu).toHaveAccessibleName("Account menu user@example.test");
+  expect(within(menu).getAllByText(profile.email)).toHaveLength(1);
   const resend = screen.getByRole("button", {
     name: "Resend verification email",
   });
@@ -1018,29 +1032,40 @@ it("lets the per-tab privacy override take precedence over the profile after rem
       Response.json({ ...profile, hideAmountsByDefault: true }),
     ),
   );
-  const atProfile = () =>
-    render(
-      <RouterProvider
-        router={makeRouter(
-          "en",
-          createMemoryHistory({ initialEntries: ["/app/settings/profile"] }),
-        )}
-      />,
+  const atProfile = (userId = "owner") => {
+    const router = makeRouter(
+      "en",
+      createMemoryHistory({ initialEntries: ["/app/settings/profile"] }),
     );
+    const client = router.options.context.queryClient;
+    client.setQueryData(sessionIdentityQuery.queryKey, {
+      userId,
+      expiresAt: "2030-01-01T00:00:00Z",
+    });
+    return { ...render(<RouterProvider router={router} />), client };
+  };
   const first = atProfile();
-  const toggle = await screen.findByRole("button", {
-    name: "Show amounts",
-    pressed: true,
-  });
+  const toggle = await screen.findByRole("button", { name: "Show amounts" });
+  expect(toggle).not.toHaveAttribute("aria-pressed");
   fireEvent.click(toggle);
   expect(toggle).toHaveAccessibleName("Hide amounts");
-  expect(toggle).toHaveAttribute("aria-pressed", "false");
-  expect(sessionStorage.getItem("amuniva:hide-amounts")).toBe("false");
-
   first.unmount();
-  atProfile();
+  const reload = atProfile();
   expect(
-    await screen.findByRole("button", { name: "Hide amounts", pressed: false }),
+    await screen.findByRole("button", { name: "Hide amounts" }),
+  ).toBeVisible();
+  reload.unmount();
+  const changed = atProfile("another-user");
+  expect(
+    await screen.findByRole("button", { name: "Show amounts" }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Show amounts" }));
+  changed.unmount();
+  await clearSessionCache(changed.client);
+  expect(sessionStorage.getItem("amuniva:hide-amounts")).toBeNull();
+  atProfile("another-user");
+  expect(
+    await screen.findByRole("button", { name: "Show amounts" }),
   ).toBeVisible();
 });
 

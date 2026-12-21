@@ -351,7 +351,7 @@ export function AppNavigation({
                 to="/app/household"
                 hash={adminInvitationsAnchor}
                 label={t.householdInviteMembers}
-                icon="mail"
+                icon="userPlus"
                 onClick={closeDrawer}
               />
             )}
@@ -360,7 +360,7 @@ export function AppNavigation({
           <ul>
             <NavItem
               to="/app"
-              label={t.home}
+              label={t.spacePersonal}
               icon="home"
               onClick={closeDrawer}
             />

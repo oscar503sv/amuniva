@@ -11,7 +11,8 @@ import {
   EmptyState,
   Icon,
 } from "@amuniva/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -90,24 +91,15 @@ function BudgetMonth({
   const [saveCount, setSaveCount] = useState(0);
   const [saved, setSaved] = useState(false);
   const monthHeading = useRef<HTMLHeadingElement>(null);
-  const creationKeys = useRef(new Map<string, string>());
   const client = useQueryClient();
   const retry = useRetryWait();
   const invalidate = () => invalidateSpaceFinance(client, spaceId);
-  const mutation = useMutation({
-    mutationFn: (command: BudgetCommand) => writeBudget(spaceId, command),
+  const mutation = useWriteMutation({
+    mutationFn: (command: BudgetCommand) =>
+      writeBudget(client, spaceId, command),
     retry: false,
-    onError: async (error, command) => {
+    onError: async (error) => {
       retry.block(error);
-      if (
-        command.kind === "create" &&
-        error instanceof ApiError &&
-        (error.status === 404 || error.code === "IDEMPOTENCY_KEY_REUSED")
-      ) {
-        creationKeys.current.delete(
-          JSON.stringify([command.period, command.copy]),
-        );
-      }
       if (
         error instanceof ApiError &&
         (error.status === 404 || error.code === "BUDGET_PERIOD_EXISTS")
@@ -116,10 +108,6 @@ function BudgetMonth({
       }
     },
     onSuccess: async (_, command) => {
-      if (command.kind === "create") {
-        creationKeys.current.delete(JSON.stringify([command.period, false]));
-        creationKeys.current.delete(JSON.stringify([command.period, true]));
-      }
       await invalidate();
       function finishSave() {
         setEdit(undefined);
@@ -150,14 +138,6 @@ function BudgetMonth({
     retry.clear();
     setSaved(false);
     mutation.mutate(command);
-  }
-
-  function create(copy: boolean) {
-    if (mutation.isPending || retry.blocked) return;
-    const slot = JSON.stringify([period, copy]);
-    const key = creationKeys.current.get(slot) ?? crypto.randomUUID();
-    creationKeys.current.set(slot, key);
-    submit({ kind: "create", period, copy, key });
   }
 
   function step(offset: number) {
@@ -207,14 +187,14 @@ function BudgetMonth({
             <p>{t.budgetEmptyHint}</p>
             <div className="budget-actions">
               <Button
-                onClick={() => create(false)}
+                onClick={() => submit({ kind: "create", period, copy: false })}
                 disabled={retry.blocked || mutation.isPending}
               >
                 {t.budgetCreate}
               </Button>
               <Button
                 variant="secondary"
-                onClick={() => create(true)}
+                onClick={() => submit({ kind: "create", period, copy: true })}
                 disabled={retry.blocked || mutation.isPending}
               >
                 {t.budgetCopy}

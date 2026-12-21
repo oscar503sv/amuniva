@@ -66,7 +66,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Alert, Avatar, Button, Card, Icon, LoadingState } from "@amuniva/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AuthPage, LanguageControl, PublicLayout } from "./auth";
 import { MovementFormPage } from "./features/movement-form/MovementFormPage";
 import { postAuth, updatePreferredLocale } from "./lib/api";
@@ -608,6 +608,7 @@ function ProfilePage() {
   const editingProfile = useIsMutating({ mutationKey: profileEditKey }) > 0;
   const [membershipLostPath, setMembershipLostPath] = useState<string>();
   const household = useHouseholdSpace();
+  const menuId = useId();
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const attachAccountMenu = useCallback((menu: HTMLDetailsElement | null) => {
     accountMenu.current = menu;
@@ -741,14 +742,20 @@ function ProfilePage() {
   return (
     <I18n initial={locale}>
       <RouteTitle />
-      <PrivacyProvider defaultHidden={profile.hideAmountsByDefault ?? false}>
+      <PrivacyProvider
+        key={profile.email}
+        defaultHidden={profile.hideAmountsByDefault ?? false}
+      >
         <AppNavigation
           timeZone={profile.timeZone}
           remindersEnabled={profile.remindersEnabled !== false}
           emailVerified={profile.emailVerified}
           userMenu={
             <details className="account-menu" ref={attachAccountMenu}>
-              <summary aria-label={`${t.accountMenu}: ${userName}`}>
+              <summary aria-labelledby={`${menuId}-label ${menuId}-identity`}>
+                <span className="visually-hidden" id={`${menuId}-label`}>
+                  {t.accountMenu}
+                </span>
                 <Avatar
                   size="sm"
                   displayName={profile.displayName}
@@ -756,9 +763,12 @@ function ProfilePage() {
                   icon={profile.avatarIcon}
                   color={profile.avatarColor}
                 />
-                <span className="account-menu-identity">
+                <span
+                  className="account-menu-identity"
+                  id={`${menuId}-identity`}
+                >
                   <strong>{userName}</strong>
-                  <span>{profile.email}</span>
+                  {userName !== profile.email && <span>{profile.email}</span>}
                 </span>
                 <Icon name="chevronDown" />
               </summary>

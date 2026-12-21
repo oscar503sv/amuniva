@@ -1,3 +1,5 @@
+import { errorMessage } from "../../lib/errors";
+import { isLoanAccountType } from "../loans/form";
 import { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
@@ -122,7 +124,6 @@ export function History({
     filters.to &&
     filters.from > filters.to
   );
-  const client = useQueryClient();
   const result = useTransactions(
     spaceId,
     { ...filters, accountId: accountId ?? filters.accountId, limit },
@@ -137,25 +138,6 @@ export function History({
   const categoryNames = new Map(
     categories.data?.map(({ id, name }) => [id, name]),
   );
-  const entryTypes = new Map(
-    result.data?.pages.flatMap((page) =>
-      page.transactions.map(({ id, type }) => [id, type] as const),
-    ),
-  );
-  const originalType = (movement: Movement): Movement["type"] | undefined => {
-    if (movement.type !== "REVERSAL" || !movement.reversalOf)
-      return movement.type;
-    const originalId = movement.reversalOf;
-    return (
-      entryTypes.get(originalId) ??
-      client.getQueryData<Movement>([
-        "finance",
-        spaceId,
-        "transaction",
-        originalId,
-      ])?.type
-    );
-  };
   const movementLabel = (movement: Movement) => {
     if (movement.sharedExpense) {
       if (movement.type === "EXPENSE") return t.sharedExpense;
@@ -180,15 +162,23 @@ export function History({
     if (!movement.counterAccountId) return primary;
     const counter =
       accountNames.get(movement.counterAccountId) ?? t.unknownAccount;
-    const source =
-      movement.type === "REVERSAL" ? originalType(movement) : movement.type;
+    // Reversals keep both account IDs. Loan disbursements and collections
+    // originally flowed into the primary account. Other two-account writes
+    // (including loan payments, which keep their breakdown) flowed out.
+    if (movement.type === "REVERSAL") {
+      const counterType = accountTypes.get(movement.counterAccountId);
+      if (
+        movement.receivableCollection ||
+        (counterType && isLoanAccountType(counterType) && !movement.loanPayment)
+      )
+        return `${primary} → ${counter}`;
+      if (!counterType && !movement.loanPayment)
+        return `${primary} · ${counter}`;
+      return `${counter} → ${primary}`;
+    }
     const reversed =
-      movement.type === "REVERSAL"
-        ? source === "TRANSFER" ||
-          source === "CARD_PAYMENT" ||
-          source === "LOAN_PAYMENT"
-        : movement.type === "RECEIVABLE_COLLECTION" ||
-          movement.type === "LOAN_DISBURSEMENT";
+      movement.type === "RECEIVABLE_COLLECTION" ||
+      movement.type === "LOAN_DISBURSEMENT";
     return (reversed ? [counter, primary] : [primary, counter]).join(" → ");
   };
   const category = (movement: Movement) => {
@@ -216,11 +206,11 @@ export function History({
       return refund !== (movement.type === "REVERSAL") ? "INCOME" : "EXPENSE";
     }
     if (movement.adjustment) return movement.adjustment.direction;
-    if (movement.type !== "REVERSAL") return movement.type;
-    const original = originalType(movement);
-    if (original === "EXPENSE") return "INCOME";
-    if (original === "INCOME") return "EXPENSE";
-    return "REVERSAL";
+    // Ordinary reversals carry no original type. Keep their magnitude
+    // neutral even after loading another page or opening the original.
+    if (movement.type === "REVERSAL" && movement.installmentPlan)
+      return "INCOME";
+    return movement.type;
   };
   const amount = (movement: Movement) => {
     const direction = effect(movement);
@@ -579,20 +569,26 @@ function MovementDetail({
     (!movement.counterAccountId || isAccountActive(movement.counterAccountId));
   const code =
     reversal.error instanceof ApiError ? reversal.error.code : undefined;
-  const error =
-    code === "ALREADY_REVERSED"
-      ? t.alreadyReversed
-      : code === "NOT_REVERSIBLE"
-        ? t.notReversible
-        : code === "INSUFFICIENT_CASH"
-          ? t.insufficientCash
-          : code === "ACCOUNT_ARCHIVED"
-            ? reactivateAccount
-            : code === "GOAL_STATE_CONFLICT"
-              ? reactivateGoal
-              : code === "INSUFFICIENT_AVAILABLE"
-                ? t.goalUseReversalInsufficient
-                : t.genericError;
+  function reversalError() {
+    switch (code) {
+      case "ALREADY_REVERSED":
+        return t.alreadyReversed;
+      case "NOT_REVERSIBLE":
+        return t.notReversible;
+      case "INSUFFICIENT_CASH":
+        return t.insufficientCash;
+      case "RECEIVABLE_OVERPAYMENT":
+        return t.reversalOverpayment;
+      case "ACCOUNT_ARCHIVED":
+        return reactivateAccount;
+      case "GOAL_STATE_CONFLICT":
+        return reactivateGoal;
+      case "INSUFFICIENT_AVAILABLE":
+        return t.goalUseReversalInsufficient;
+      default:
+        return t[errorMessage(reversal.error)];
+    }
+  }
   return (
     <>
       <div>
@@ -762,7 +758,7 @@ function MovementDetail({
             </Button>
           )}
           <Alert>
-            {reversal.isError && !retryWait.wait ? error : undefined}
+            {reversal.isError && !retryWait.wait ? reversalError() : undefined}
           </Alert>
           <RetryWait wait={retryWait.wait} />
           <Alert tone="success">

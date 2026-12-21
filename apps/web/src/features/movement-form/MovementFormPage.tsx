@@ -1,3 +1,4 @@
+import { errorMessage, isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { PageHeader } from "../../layout/page-header";
@@ -225,7 +226,7 @@ export function MovementFormPage({
   const { t } = useI18n();
   const spaceQuery = usePersonalSpace();
 
-  if (spaceQuery.isPending || spaceQuery.isError || !spaceQuery.data) {
+  if (!spaceQuery.data) {
     return (
       <MovementPageFrame>
         <QueryState query={spaceQuery} />
@@ -236,6 +237,9 @@ export function MovementFormPage({
 
   return (
     <MovementPageFrame>
+      {spaceQuery.isRefetchError && (
+        <QueryState query={spaceQuery} fallback="movementRefreshFailed" />
+      )}
       <MovementFormLoader
         key={spaceQuery.data.id}
         space={spaceQuery.data}
@@ -261,20 +265,25 @@ function MovementFormLoader({
   const { t } = useI18n();
   const accountsQuery = useAccounts(space.id, "ACTIVE");
 
-  if (accountsQuery.isPending || accountsQuery.isError) {
+  if (!accountsQuery.data) {
     return (
       <QueryState query={accountsQuery} loadingLabel={t.loadingMovementData} />
     );
   }
 
   return (
-    <MovementFormContent
-      space={space}
-      accounts={accountsQuery.data}
-      profile={profile}
-      initialType={initialType}
-      initialAccountId={initialAccountId}
-    />
+    <>
+      {accountsQuery.isRefetchError && (
+        <QueryState query={accountsQuery} fallback="movementRefreshFailed" />
+      )}
+      <MovementFormContent
+        space={space}
+        accounts={accountsQuery.data}
+        profile={profile}
+        initialType={initialType}
+        initialAccountId={initialAccountId}
+      />
+    </>
   );
 }
 
@@ -400,16 +409,17 @@ function MovementFormContent({
   const sourceAccount = sourceOptions.find(
     (account) => account.id === values.accountId,
   );
-  const destinationOptions = activeAccounts.filter((account) => {
-    if (account.id === values.accountId) return false;
+  function allowsDestination(account: Account, source: Account | undefined) {
+    if (account.id === source?.id) return false;
     if (values.type === "TRANSFER" && account.class !== "ASSET") return false;
     if (values.type === "CARD_PAYMENT" && account.type !== "CREDIT_CARD")
       return false;
     if (!isDestinationType(values.type)) return false;
-    if (sourceAccount && account.currency !== sourceAccount.currency)
-      return false;
-    return true;
-  });
+    return !source || account.currency === source.currency;
+  }
+  const destinationOptions = activeAccounts.filter((account) =>
+    allowsDestination(account, sourceAccount),
+  );
   const categoryOptions = (categoriesQuery.data ?? []).filter(
     (category: Category) => category.active && category.kind === categoryKind,
   );
@@ -574,21 +584,27 @@ function MovementFormContent({
     value: string,
   ) {
     if (inFlight.current || values[field] === value) return;
+    const nextAccount =
+      field === "accountId"
+        ? activeAccounts.find((account) => account.id === value)
+        : undefined;
     setValues((previous) => {
       const next = { ...previous, [field]: value };
       if (
         field === "accountId" &&
         isDestinationType(previous.type) &&
-        previous.counterAccountId
+        previous.counterAccountId &&
+        !activeAccounts.some(
+          (account) =>
+            account.id === previous.counterAccountId &&
+            allowsDestination(account, nextAccount),
+        )
       ) {
         next.counterAccountId = "";
       }
       return next;
     });
     if (field === "accountId") {
-      const nextAccount = activeAccounts.find(
-        (account) => account.id === value,
-      );
       if (nextAccount?.type !== "CREDIT_CARD") {
         setInstallmentsEnabled(false);
         setInstallmentTouched(false);
@@ -858,32 +874,16 @@ function MovementFormContent({
         }
         return;
       }
-      if (error.status === 422 || error.code === "INSUFFICIENT_CASH") {
+      if (error.code === "INSUFFICIENT_CASH") {
         setErrors({ accountId: "insufficientCashAccount" });
         setFormError("movementInsufficientCash");
         setRetryable(false);
         pendingFocus.current = "accountId";
         return;
       }
-      if (error.status === 409 && error.code === "IDEMPOTENCY_KEY_REUSED") {
-        setErrors({});
-        setFormError("idempotencyReused");
-        setRetryable(false);
-        return;
-      }
-      if (error.status === 429) {
+      if (isTransientWriteError(error)) {
         retryWait.block(error);
-        setFormError("rateLimited");
-        setRetryable(true);
-        return;
-      }
-      if (error.status >= 500) {
-        retryWait.block(error);
-        setFormError(
-          error.code === "TRANSIENT_CONFLICT"
-            ? "transientConflict"
-            : "serverError",
-        );
+        setFormError(errorMessage(error, "serverError"));
         setRetryable(true);
         return;
       }
@@ -895,6 +895,8 @@ function MovementFormContent({
       }
       if (error.status === 404) {
         setFormError("notFoundError");
+      } else if (error.status === 409 || error.status === 422) {
+        setFormError(errorMessage(error, "movementSaveFailed"));
       } else {
         setFormError("movementSaveFailed");
       }

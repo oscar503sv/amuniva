@@ -218,14 +218,18 @@ export function obligationError(error: unknown): Message {
   if (!(error instanceof ApiError))
     return errorMessage(error, "paymentsActionError");
   if (error.status === 404) return "paymentsNotFound";
-  if (error.status === 409) {
-    if (error.code === "IDEMPOTENCY_KEY_REUSED") return "paymentsKeyConflict";
-    if (error.code === "ALREADY_REVERSED") return "paymentsAlreadyReversed";
-    return "paymentsStateConflict";
+  switch (error.code) {
+    case "IDEMPOTENCY_KEY_REUSED":
+      return "paymentsKeyConflict";
+    case "ALREADY_REVERSED":
+      return "paymentsAlreadyReversed";
+    case "OBLIGATION_STATE_CONFLICT":
+      return "paymentsStateConflict";
+    case "OBLIGATION_PAYMENT_TYPE_MISMATCH":
+      return "paymentsTypeChanged";
+    case "INSUFFICIENT_CASH":
+      return "paymentsInsufficientCash";
   }
-  if (error.status === 422 || error.code === "INSUFFICIENT_CASH")
-    return "paymentsInsufficientCash";
-  if (error.status === 429) return "rateLimited";
   if (error.status === 400) return "invalidInput";
   return errorMessage(error, "paymentsActionError");
 }

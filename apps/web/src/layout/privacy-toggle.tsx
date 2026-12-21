@@ -35,7 +35,7 @@ export function PrivacyToggle() {
         type="button"
         className="ui-button ui-button--quiet privacy-toggle__button"
         aria-label={label}
-        aria-pressed={hidden}
+        data-hidden={hidden}
         onFocus={(event) => {
           setFocus(event.currentTarget.matches(":focus-visible"));
           setDismissed(false);
