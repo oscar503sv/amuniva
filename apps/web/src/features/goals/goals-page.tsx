@@ -1,3 +1,4 @@
+import { GoalLandscape } from "./goal-landscape";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError } from "@amuniva/api-client";
 import {
@@ -5,7 +6,6 @@ import {
   Alert,
   Button,
   Card,
-  EmptyState,
   Icon,
   Select,
 } from "@amuniva/ui";
@@ -241,9 +241,11 @@ function GoalList({
   return (
     <>
       <div className="goal-actions goal-toolbar">
-        <Button icon="plus" onClick={create}>
-          {t.goalNew}
-        </Button>
+        {(status === "ARCHIVED" || !list.isSuccess || rows.length > 0) && (
+          <Button icon="plus" onClick={create}>
+            {t.goalNew}
+          </Button>
+        )}
         <label>
           {t.goalStatus}{" "}
           <Select
@@ -300,27 +302,20 @@ function GoalList({
           </ul>
         ) : (
           <Card className="goal-empty">
-            <EmptyState
-              icon="star"
-              title={t.goalEmpty}
-              description={
-                status === "ARCHIVED" ? t.archivedEmptyHint : t.goalEmptyHint
-              }
-              action={
-                status === "ARCHIVED" ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setStatus("ACTIVE")}
-                  >
-                    {t.goalActive}
-                  </Button>
-                ) : (
-                  <Button icon="plus" onClick={create}>
-                    {t.goalNew}
-                  </Button>
-                )
-              }
-            />
+            <GoalLandscape />
+            <h2>{t.goalEmpty}</h2>
+            <p>
+              {status === "ARCHIVED" ? t.archivedEmptyHint : t.goalEmptyHint}
+            </p>
+            {status === "ARCHIVED" ? (
+              <Button variant="secondary" onClick={() => setStatus("ACTIVE")}>
+                {t.goalActive}
+              </Button>
+            ) : (
+              <Button icon="plus" onClick={create}>
+                {t.goalNew}
+              </Button>
+            )}
           </Card>
         ))}
     </>

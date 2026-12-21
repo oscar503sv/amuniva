@@ -358,6 +358,15 @@ it("records a withdrawal, shows domain errors and starts a new attempt after a d
   await expectInvalidation();
 });
 
+it("offers a single create action when there are no active goals", async () => {
+  show({ list: true, rows: [] });
+  await screen.findByText("There are no goals with this status.");
+  fireEvent.click(screen.getByRole("button", { name: "Create goal" }));
+  expect(
+    await screen.findByRole("dialog", { name: "Create goal" }),
+  ).toBeVisible();
+});
+
 it("hides goal and history amounts and keeps the target out of the edit form in privacy mode", async () => {
   show({ hidden: true });
   expect(await screen.findByRole("heading", { name: "Trip" })).toBeTruthy();

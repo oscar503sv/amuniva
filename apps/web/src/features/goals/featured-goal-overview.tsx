@@ -5,9 +5,8 @@ import { useGoals } from "../../lib/queries/goals";
 import { QueryState } from "../finance";
 import { todayInTimeZone } from "../../lib/effective-date";
 import { GoalProgress } from "./goal-progress";
-import "./goals.css";
-
 import { featuredGoal } from "./featured-goal";
+import "./goals.css";
 
 export function FeaturedGoalOverview({
   spaceId,

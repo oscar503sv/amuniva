@@ -309,7 +309,7 @@
 }
 
 .goal-progress__states[data-overdue] .summary-status {
-  color: var(--color-danger);
+  color: var(--color-ink);
   background: var(--color-peach);
 }
 
@@ -472,18 +472,40 @@
 
 .goal-empty {
   text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-md);
+  padding-block: var(--space-panel);
 }
-
-.goal-empty .ui-empty > .ui-icon {
-  inline-size: 5rem;
-  block-size: 5rem;
-  padding: var(--space-lg);
-  border-radius: 50%;
-  background: var(--skin-sage-bg);
+.goal-empty h2,
+.goal-empty p {
+  margin: 0;
+}
+.goal-empty p {
+  color: var(--color-muted);
+}
+.goal-landscape {
+  inline-size: min(100%, 17.5rem);
   color: var(--color-green);
+}
+.goal-landscape__sun {
+  fill: var(--color-peach);
+}
+.goal-landscape__sky {
+  fill: var(--skin-sage-bg);
+}
+.goal-landscape__hill {
   fill: var(--color-sage);
 }
-
+.goal-landscape__flag {
+  fill: var(--skin-terracotta-bg);
+}
+.goal-landscape__trail {
+  fill: var(--color-ivory);
+}
+.goal-toolbar label:only-child {
+  margin-inline-end: auto;
+}
 .goal-dialog-name,
 .goals-page > [role="status"]:not(:empty) {
   display: flex;
@@ -551,6 +573,7 @@
   }
 }
 @media (forced-colors: active) {
+  .goal-landscape,
   .goal-hero::before {
     display: none;
   }
