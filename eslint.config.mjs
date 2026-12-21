@@ -7,7 +7,7 @@ import amuniva from "./tools/eslint-plugin-amuniva/index.mjs";
 const app = ["apps/web/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"];
 const tests = [
   "**/*.test.{ts,tsx}",
-  "**/*.test-support.ts",
+  "**/*.test-support.{ts,tsx}",
   "**/test-setup.ts",
   "**/test-request.ts",
 ];
