@@ -301,9 +301,6 @@ function UpcomingPaymentsView({
   const occurrences =
     occurrencesQuery.data?.pages.flatMap((page) => page.occurrences) ?? [];
   const groups = groupOccurrences(occurrences, today);
-  const linkedIds = occurrences
-    .map((occurrence) => occurrence.transactionId)
-    .filter((id): id is string => Boolean(id));
   const noObligations = obligationsQuery.isSuccess && obligations.length === 0;
   const loading = occurrencesQuery.isPending || obligationsQuery.isPending;
   const failedQuery = occurrencesQuery.isError
@@ -678,8 +675,6 @@ function UpcomingPaymentsView({
           obligationName={dialogOccurrenceName(dialog.occurrence)}
           accounts={accounts}
           categories={categories}
-          knownLinkedIds={linkedIds}
-          today={today}
           onClose={closeDialog}
           onDone={(message) => {
             closeDialog();
@@ -743,19 +738,21 @@ function PaymentsSummary({
     <section className="payments-summary" aria-label={t.paymentsSummaryLabel}>
       <dl>
         <div>
-          <dt>
-            {t.paymentsSummaryMonth}
-            {query.data.monthPartial && ` · ${t.paymentsPartial}`}
-          </dt>
-          <dd className="finance-money">
-            {renderMoney(query.data.monthPendingMinor, locale, currency)}
-          </dd>
+          <dt>{t.paymentsSummaryMonth}</dt>
+          {query.data.month.length === 0 ? (
+            <dd className="finance-money">
+              {renderMoney("0", locale, currency)}
+            </dd>
+          ) : (
+            query.data.month.map((total) => (
+              <dd key={total.currency} className="finance-money">
+                {renderMoney(total.pendingMinor, locale, total.currency)}
+              </dd>
+            ))
+          )}
         </div>
         <div>
-          <dt>
-            {t.paymentsSummaryOverdue}
-            {query.data.overduePartial && ` · ${t.paymentsPartial}`}
-          </dt>
+          <dt>{t.paymentsSummaryOverdue}</dt>
           <dd className="finance-money">{query.data.overdueCount}</dd>
         </div>
       </dl>

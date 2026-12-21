@@ -37,6 +37,7 @@ const coCard2 = "0193d88a-9e4b-7ade-9856-a9c7ba23e6d9";
 const occCardDue = "0193d88a-9e4b-7ade-9856-a9c7ba23e6ca";
 const occCardPlans = "0193d88a-9e4b-7ade-9856-a9c7ba23e6cb";
 const base = `/api/v1/spaces/${spaceId}`;
+const summaryPath = base + "/obligation-occurrences/summary";
 const today = "2026-12-17";
 const defaultFrom = addDays(today, -275);
 const defaultTo = addDays(today, 90);
@@ -243,6 +244,12 @@ function show(
         }),
         movement(linkedMovementId, "EXPENSE", "45.50", "Already linked", {
           effectiveDate: "2026-12-10",
+          obligationPayment: {
+            occurrenceId: occPaid,
+            obligationId: internetId,
+            obligationName: "Internet",
+            dueDate: "2026-12-10",
+          },
         }),
       ]
     ).map((item) => ({ ...item })),
@@ -298,6 +305,13 @@ function show(
             obligations: state.obligations,
             nextCursor: null,
           });
+        case summaryPath:
+          return Response.json({
+            month: [
+              { currency: "USD", pendingMinor: "97550", pendingCount: 3 },
+            ],
+            overdueCount: 1,
+          } satisfies ApiSchemas["ObligationOccurrenceSummary"]);
         case base + "/obligation-occurrences": {
           let items = state.occurrences.filter(
             (item) =>
@@ -507,47 +521,54 @@ it("groups occurrences with the profile timezone, marks overdue, and shows real 
   expect(within(summary).getByText("Overdue")).toBeVisible();
   expect(within(summary).getByText("1")).toBeVisible();
   expect(screen.getByLabelText("Status")).toHaveValue("PENDING");
+  expect(calls.filter((call) => call.path === summaryPath)).toMatchObject([
+    {
+      method: "GET",
+      query: {
+        monthFrom: "2026-12-01",
+        monthTo: "2026-12-31",
+        overdueFrom: defaultFrom,
+        overdueTo: addDays(today, -1),
+      },
+    },
+  ]);
   expect(
-    calls.some(
-      (call) =>
-        call.path === base + "/obligation-occurrences" &&
-        call.query.to === addDays(today, -1) &&
-        call.query.from === defaultFrom,
-    ),
-  ).toBe(true);
-
-  expect(
-    calls.some(
-      (call) =>
-        call.path === base + "/obligation-occurrences" &&
-        call.query.from === defaultFrom &&
-        call.query.to === defaultTo &&
-        call.query.status === "PENDING",
-    ),
-  ).toBe(true);
+    calls.filter((call) => call.path === base + "/obligation-occurrences"),
+  ).toMatchObject([
+    {
+      method: "GET",
+      query: { from: defaultFrom, to: defaultTo, status: "PENDING" },
+    },
+  ]);
 });
 
-it("labels only truncated totals and lets the status selector include closed occurrences", async () => {
+it("renders complete totals by currency independently of list pages and status", async () => {
   const { calls } = show({
+    paginate: true,
     read: (call) => {
-      if (
-        call.path !== base + "/obligation-occurrences" ||
-        call.query.to !== addDays(today, -1)
-      )
-        return;
-      const page = Number(call.query.cursor ?? 0);
+      if (call.path !== summaryPath) return;
       return Response.json({
-        occurrences: [baseOccurrences()[0]],
-        nextCursor: String(page + 1),
+        month: [
+          { currency: "MXN", pendingMinor: "12345", pendingCount: 2 },
+          {
+            currency: "USD",
+            pendingMinor: "9007199254740993",
+            pendingCount: 5001,
+          },
+        ],
+        overdueCount: 5012,
       });
     },
   });
-  expect(await screen.findByText("Overdue · Partial total")).toBeVisible();
   const summary = within(
-    screen.getByRole("region", { name: "Payment summary" }),
+    await screen.findByRole("region", { name: "Payment summary" }),
   );
-  expect(summary.getByText("50")).toBeVisible();
+  expect(await summary.findByText("5012")).toBeVisible();
+  expect(summary.getByText("MX$123.45")).toBeVisible();
+  expect(summary.getByText("$90,071,992,547,409.93")).toBeVisible();
   expect(summary.getByText("Pending this month")).toBeVisible();
+  expect(summary.getByText("Overdue")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Load more" })).toBeVisible();
   fireEvent.change(screen.getByLabelText("Status"), { target: { value: "" } });
   await waitFor(() =>
     expect(screen.getByLabelText("Show paid and skipped")).toBeChecked(),
@@ -564,6 +585,39 @@ it("labels only truncated totals and lets the status selector include closed occ
       ),
     ).toBe(true),
   );
+  expect(calls.filter((call) => call.path === summaryPath)).toHaveLength(1);
+});
+
+it("keeps the list usable while the summary loads, fails and retries with an empty month", async () => {
+  let resolve!: (response: Response) => void;
+  const pending = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  let attempts = 0;
+  const { calls } = show({
+    read: (call) => {
+      if (call.path !== summaryPath) return;
+      if (++attempts === 1) return pending;
+      return Response.json({ month: [], overdueCount: 0 });
+    },
+  });
+  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  const loading = screen.getByRole("region", { name: "Payment summary" });
+  expect(loading.querySelector(".ui-loading--summary")).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  resolve(failure(500, "INTERNAL_ERROR"));
+  expect(
+    await screen.findByText("We couldn't load the summary."),
+  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Overdue" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("$0.00")).toBeVisible();
+  expect(calls.filter((call) => call.path === summaryPath)).toHaveLength(2);
+  expect(
+    calls.filter((call) => call.path === base + "/obligation-occurrences"),
+  ).toHaveLength(1);
 });
 
 it("drops hostile and oversized search parameters from the route", async () => {
@@ -626,6 +680,13 @@ it("loads more occurrences through the cursor", async () => {
 it("keeps a stable Idempotency-Key when paying retries after a server error", async () => {
   let attempts = 0;
   const { calls, router } = show({
+    read: (call) => {
+      if (call.path === summaryPath && attempts === 2)
+        return Response.json({
+          month: [{ currency: "USD", pendingMinor: "93000", pendingCount: 2 }],
+          overdueCount: 1,
+        });
+    },
     write: (call) => {
       if (call.path.endsWith("/pay")) {
         attempts++;
@@ -673,12 +734,14 @@ it("keeps a stable Idempotency-Key when paying retries after a server error", as
       effectiveDate: today,
     },
   });
+  expect(await screen.findByText("$930.00")).toBeVisible();
+  expect(calls.filter((call) => call.path === summaryPath)).toHaveLength(2);
   expect(
     calls.filter(
       (call) =>
         call.method === "GET" && call.path === base + "/obligation-occurrences",
-    ).length,
-  ).toBeGreaterThan(4);
+    ),
+  ).toHaveLength(2);
 });
 
 it("sends a normalized optional description when paying", async () => {
@@ -803,6 +866,13 @@ it("links an eligible movement, skips an occurrence, and undoes the skip", async
   expect(dialog.queryByText("Card payment")).not.toBeInTheDocument();
   expect(dialog.queryByText("Reversed")).not.toBeInTheDocument();
   expect(dialog.queryByText("Already linked")).not.toBeInTheDocument();
+  expect(
+    calls.filter(
+      (call) =>
+        call.path === base + "/obligation-occurrences" &&
+        call.query.status === "PAID",
+    ),
+  ).toHaveLength(0);
 
   fireEvent.change(dialog.getByLabelText("Search movements"), {
     target: { value: "card" },
@@ -1524,12 +1594,7 @@ it.each(["CARD_PAYMENT", "LOAN_PAYMENT"] as const)(
 
 it("skips hidden summaries, reuses fresh totals on return and refetches after invalidation", async () => {
   const { calls, router } = show({ path: "/app/payments?tab=obligations" });
-  const summaries = () =>
-    calls.filter(
-      (call) =>
-        call.path === base + "/obligation-occurrences" &&
-        call.query.to !== defaultTo,
-    );
+  const summaries = () => calls.filter((call) => call.path === summaryPath);
   await screen.findByRole("button", { name: "New obligation" });
   expect(summaries()).toHaveLength(0);
   const switchTab = (tab?: "obligations") =>
@@ -1547,16 +1612,16 @@ it("skips hidden summaries, reuses fresh totals on return and refetches after in
     );
   await switchTab();
   await screen.findByText("$975.50");
-  expect(summaries()).toHaveLength(2);
+  expect(summaries()).toHaveLength(1);
   await switchTab("obligations");
   await screen.findByRole("button", { name: "New obligation" });
   await switchTab();
   await screen.findByText("$975.50");
-  expect(summaries()).toHaveLength(2);
+  expect(summaries()).toHaveLength(1);
   await act(() =>
     router.options.context.queryClient.invalidateQueries({
       queryKey: ["finance", spaceId, "occurrences"],
     }),
   );
-  expect(summaries()).toHaveLength(4);
+  expect(summaries()).toHaveLength(2);
 });
