@@ -96,13 +96,18 @@
   color: var(--color-danger);
 }
 
+.account-actions__menu button:disabled {
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
 .account-actions__menu button:focus-visible {
   outline: 2px solid var(--color-green);
   outline-offset: -2px;
 }
 
 @media (hover: hover) {
-  .account-actions__menu button:hover {
+  .account-actions__menu button:enabled:hover {
     background: var(--color-ivory);
   }
 }

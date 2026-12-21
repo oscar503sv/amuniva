@@ -17,7 +17,14 @@ import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { FORBIDDEN_DESCRIPTION_RE, parseAmountToMinor } from "../../lib/money";
+import {
+  FORBIDDEN_DESCRIPTION_RE,
+  moneyStringToMinor,
+  parseAmountToMinor,
+  type MinorUnits,
+} from "../../lib/money";
+import { loanKeys, type Loan } from "../../lib/queries/loans";
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import {
   todayInTimeZone,
   validateEffectiveDate,
@@ -41,25 +48,35 @@ const FIELD_ORDER: readonly FieldName[] = [
   "description",
 ];
 
+function exceedsOriginalAmount(loan: Loan, increase: MinorUnits = 0n) {
+  if (loan.type !== "LOAN") return false;
+  const pending = BigInt(
+    moneyStringToMinor(loan.pendingBalance, loan.currency),
+  );
+  const original = BigInt(
+    moneyStringToMinor(loan.originalAmount, loan.currency),
+  );
+  return pending + increase > original;
+}
+
 export function LoanDisbursementDialog({
   spaceId,
   loanAccountId,
-  currency,
+  loan,
   timeZone,
   accounts,
-  successMessage = "loanDisbursementSaved",
   onClose,
   onDone,
 }: {
   spaceId: string;
   loanAccountId: string;
-  currency: string;
+  loan: Loan;
   timeZone: string;
   accounts: Account[];
-  successMessage?: Message;
   onClose: () => void;
   onDone: (message: Message) => void;
 }) {
+  const { currency } = loan;
   const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
@@ -84,8 +101,36 @@ export function LoanDisbursementDialog({
     message: Message;
     retryable: boolean;
   }>();
-  const [busy, setBusy] = useState(false);
-  const inFlight = useRef(false);
+  const parsedAmount = parseAmountToMinor(values.amount.trim());
+  const showWarning =
+    parsedAmount.ok && exceedsOriginalAmount(loan, parsedAmount.minor);
+  const mutation = useWriteMutation({
+    mutationFn: (body: ApiSchemas["LoanDisbursementRequest"]) =>
+      personalWrite(
+        queryClient,
+        spaceId,
+        `loan-disbursement:${loanAccountId}`,
+        body,
+        (key) => recordLoanDisbursement(spaceId, loanAccountId, body, key),
+      ),
+    onSuccess: async () => {
+      await invalidateLoanFinance(queryClient, spaceId);
+      // Prefer the refreshed balance, which can include concurrent payments.
+      const refreshed = queryClient.getQueryState<Loan>(
+        loanKeys.detail(spaceId, loanAccountId),
+      );
+      const suggestEdit =
+        refreshed?.status === "success" && refreshed.data
+          ? exceedsOriginalAmount(refreshed.data)
+          : showWarning;
+      dialogRef.current?.close(() =>
+        onDone(
+          suggestEdit ? "loanDisbursementSavedReview" : "loanDisbursementSaved",
+        ),
+      );
+    },
+  });
+  const busy = mutation.isPending;
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -96,7 +141,7 @@ export function LoanDisbursementDialog({
   }, [errors, busy, baseId]);
 
   function update(field: keyof typeof values, value: string) {
-    if (inFlight.current || values[field] === value) return;
+    if (busy || values[field] === value) return;
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => {
       const next = { ...previous };
@@ -122,14 +167,13 @@ export function LoanDisbursementDialog({
     ) {
       next.accountId = "loanAccountInvalid";
     }
-    const parsed = parseAmountToMinor(values.amount.trim());
-    if (!parsed.ok) {
+    if (!parsedAmount.ok) {
       next.amount =
-        parsed.reason === "empty"
+        parsedAmount.reason === "empty"
           ? "loanAmountRequired"
-          : parsed.reason === "zero"
+          : parsedAmount.reason === "zero"
             ? "loanAmountZero"
-            : parsed.reason === "tooLarge"
+            : parsedAmount.reason === "tooLarge"
               ? "loanAmountTooLarge"
               : "loanAmountInvalid";
     }
@@ -153,14 +197,14 @@ export function LoanDisbursementDialog({
     ) {
       next.description = "loanDescriptionInvalid";
     }
-    if (Object.keys(next).length > 0 || !parsed.ok) {
+    if (Object.keys(next).length > 0 || !parsedAmount.ok) {
       return { ok: false, errors: next };
     }
     return {
       ok: true,
       body: {
         accountId: values.accountId,
-        amount: parsed.canonical,
+        amount: parsedAmount.canonical,
         effectiveDate: values.effectiveDate,
         ...(description ? { description } : {}),
       },
@@ -169,7 +213,7 @@ export function LoanDisbursementDialog({
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (inFlight.current || retryWait.blocked) return;
+    if (busy || retryWait.blocked) return;
     retryWait.clear();
     const result = validate();
     if (!result.ok) {
@@ -178,21 +222,10 @@ export function LoanDisbursementDialog({
       focusFirst(result.errors);
       return;
     }
-    inFlight.current = true;
-    setBusy(true);
     setErrors({});
     setFormError(undefined);
-    const body = result.body;
     try {
-      await personalWrite(
-        queryClient,
-        spaceId,
-        `loan-disbursement:${loanAccountId}`,
-        body,
-        (key) => recordLoanDisbursement(spaceId, loanAccountId, body, key),
-      );
-      await invalidateLoanFinance(queryClient, spaceId);
-      dialogRef.current?.close(() => onDone(successMessage));
+      await mutation.mutateAsync(result.body);
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
@@ -243,13 +276,8 @@ export function LoanDisbursementDialog({
       } else {
         setFormError({ message: "loanNetworkError", retryable: true });
       }
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
     }
   }
-
-  const parsedPreview = parseAmountToMinor(values.amount.trim());
 
   return (
     <FinanceDialog
@@ -312,11 +340,16 @@ export function LoanDisbursementDialog({
             error={errors.amount ? t[errors.amount] : undefined}
             onChange={(event) => update("amount", event.target.value)}
           />
-          {parsedPreview.ok && (
+          {parsedAmount.ok && (
             <p className="loan-hint" role="status" aria-live="polite">
-              {renderMoney(parsedPreview.minor.toString(), locale, currency)}
+              {renderMoney(parsedAmount.minor.toString(), locale, currency)}
             </p>
           )}
+          <Alert tone="warning">
+            {showWarning && !busy && !mutation.isSuccess
+              ? t.loanDisbursementWarning
+              : undefined}
+          </Alert>
           <FieldFrame
             id={`${baseId}-effectiveDate`}
             label={t.loanPaymentDate}

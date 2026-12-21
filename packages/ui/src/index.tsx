@@ -352,7 +352,7 @@ export function Alert({
   tone = "error",
 }: {
   children?: ReactNode;
-  tone?: "error" | "success";
+  tone?: "error" | "success" | "warning";
 }) {
   return (
     <div
@@ -362,7 +362,7 @@ export function Alert({
     >
       {children && (
         <div className={`ui-alert ui-alert--${tone}`}>
-          <Icon name={tone === "error" ? "alert" : "check"} />
+          <Icon name={tone === "success" ? "check" : "alert"} />
           {children}
         </div>
       )}
