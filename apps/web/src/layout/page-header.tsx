@@ -9,6 +9,7 @@ import type { SpaceContext } from "../lib/space-context";
 
 export const PageChrome = createContext<{
   bell: ReactNode;
+  openReminders?: () => void;
   userMenu: ReactNode;
   mobile: boolean;
   space: { context: SpaceContext; name: string };

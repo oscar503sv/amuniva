@@ -1048,10 +1048,14 @@ it("previews identity edits, focuses an invalid name and submits only valid chan
   fireEvent.click(save);
   expect(await screen.findByText("Changes saved.")).toBeVisible();
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
-    displayName: "Zoé Rivera",
-    weekStart: "SUNDAY",
-  });
+  expect(fetch).toHaveBeenNthCalledWith(
+    2,
+    "/api/v1/me/profile",
+    expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ displayName: "Zoé Rivera", weekStart: "SUNDAY" }),
+    }),
+  );
   expect(
     screen.getByRole("button", { name: /Account menu Zoé Rivera/ }),
   ).toBeVisible();

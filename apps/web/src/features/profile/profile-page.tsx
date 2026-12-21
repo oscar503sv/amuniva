@@ -1,6 +1,6 @@
 import { financeKey } from "../../lib/queries/finance";
 import { useWriteMutation } from "../../lib/use-write-mutation";
-import { PageHeader } from "../../layout/page-header";
+import { PageChrome, PageHeader } from "../../layout/page-header";
 import {
   Alert,
   Avatar,
@@ -14,7 +14,7 @@ import {
 } from "@amuniva/ui";
 import type { AvatarIcon } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { use, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ProfileHero } from "./profile-hero";
 import { updateProfile } from "../../lib/api";
@@ -46,6 +46,10 @@ const icons = {
 const settings = {
   es: {
     personal: "Datos personales",
+    manage: "Gestionar",
+    manageReminders: "Gestionar recordatorios",
+    enabled: "Activados",
+    disabled: "Desactivados",
     customize: "Tu avatar",
     unchanged: "Sin cambios pendientes",
     changed: "Cambios sin guardar",
@@ -77,6 +81,10 @@ const settings = {
   },
   en: {
     personal: "Personal details",
+    manage: "Manage",
+    manageReminders: "Manage reminders",
+    enabled: "Enabled",
+    disabled: "Disabled",
     customize: "Your avatar",
     unchanged: "No pending changes",
     changed: "Unsaved changes",
@@ -184,6 +192,7 @@ function TimeZoneField({
 export function ProfileSettings({ profile }: { profile: Profile }) {
   const { locale, t } = useI18n();
   const labels = settings[locale];
+  const chrome = use(PageChrome);
   const language = locale === "es" ? 0 : 1;
   const queryClient = useQueryClient();
   const retry = useRetryWait();
@@ -413,6 +422,26 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
                 />
               </label>
             </fieldset>
+            <div className="profile-reminders">
+              <Icon name="bell" />
+              <div>
+                {t.remindersTitle}
+                <span>
+                  {profile.remindersEnabled === false
+                    ? labels.disabled
+                    : labels.enabled}
+                </span>
+              </div>
+              <Button
+                variant="secondary"
+                aria-haspopup="dialog"
+                aria-label={labels.manageReminders}
+                disabled={!chrome?.openReminders}
+                onClick={chrome?.openReminders}
+              >
+                {labels.manage}
+              </Button>
+            </div>
           </Card>
         </div>
         <div className="profile-save" data-active={dirty || saved || undefined}>

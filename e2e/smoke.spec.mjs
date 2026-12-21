@@ -161,6 +161,37 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await expect(
     page.getByRole("heading", { name: "Perfil", exact: true }),
   ).toBeVisible();
+  await audit("Perfil");
+  await page.getByRole("radio", { name: "Búho" }).check();
+  await page.getByRole("radio", { name: "Ciruela" }).check();
+  await expect(
+    page.getByRole("img", { name: "Vista previa del avatar" }),
+  ).toHaveAttribute("data-avatar-color", "plum");
+  await expect(menu.locator(".ui-avatar")).toHaveAttribute(
+    "data-avatar-color",
+    "green",
+  );
+  const savedProfile = page.waitForResponse(
+    (r) => r.request().method() === "PATCH" && r.url().endsWith("/me/profile"),
+  );
+  await button("Guardar cambios").click();
+  const patch = await savedProfile;
+  expect(patch.ok()).toBe(true);
+  expect(patch.request().postDataJSON()).toEqual({
+    avatarIcon: "owl",
+    avatarColor: "plum",
+  });
+  await expect(page.getByText("Cambios guardados.")).toBeVisible();
+  await expect(menu.locator(".ui-avatar")).toHaveAttribute(
+    "data-avatar-color",
+    "plum",
+  );
+  await button("Gestionar recordatorios").click();
+  await expect(
+    page.getByRole("dialog", { name: "Recordatorios" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button("Gestionar recordatorios")).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 480 });
   await checkSidebarScroll(page);
   await button("Colapsar barra lateral").click();

@@ -185,14 +185,18 @@ export function AppNavigation({
     remindersEnabled,
   );
   // Personal reminders never surface while the household context is active.
+  const bellTrigger = useRef<HTMLButtonElement>(null);
   const bell =
     context === "personal" ? (
       <RemindersBell
+        triggerRef={bellTrigger}
         spaceId={space.data?.id}
         timeZone={timeZone}
         remindersEnabled={remindersEnabled}
       />
     ) : null;
+  const openReminders =
+    bell && space.data?.id ? () => bellTrigger.current?.click() : undefined;
   const spaceChrome = {
     context,
     name:
@@ -415,7 +419,9 @@ export function AppNavigation({
   );
 
   return (
-    <PageChrome value={{ bell, userMenu, mobile, space: spaceChrome }}>
+    <PageChrome
+      value={{ bell, openReminders, userMenu, mobile, space: spaceChrome }}
+    >
       <div className="app-frame" data-rail={rail || undefined}>
         <SkipLink label={t.skip} />
         {mobile ? (
