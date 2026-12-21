@@ -3,6 +3,7 @@ import { Icon } from "./icon";
 import type { IconName } from "./icon";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -26,24 +27,90 @@ export function Spinner() {
   return <span className="ui-spinner" aria-hidden="true" />;
 }
 
-export function Skeleton() {
+type SkeletonShape = "line" | "block" | "card" | "row";
+
+export function Skeleton({ shape = "line" }: { shape?: SkeletonShape }) {
   return (
-    <div className="ui-skeleton" aria-hidden="true" aria-busy="true" inert />
+    <div
+      className={`ui-skeleton ui-skeleton--${shape}`}
+      aria-hidden="true"
+      aria-busy="true"
+      inert
+    />
   );
 }
 
-export function LoadingState({ label }: { label: string }) {
+const layouts = {
+  text: ["line", "line"],
+  summary: ["block", "block"],
+  card: ["card"],
+  cards: ["card", "card"],
+  list: ["row", "row", "row"],
+  form: ["line", "block", "line", "block", "line", "block"],
+  page: ["line", "card", "row", "row"],
+} as const satisfies Record<string, readonly SkeletonShape[]>;
+
+export type LoadingLayout = keyof typeof layouts;
+
+const LoadingContext = createContext<((label: string) => () => void) | null>(
+  null,
+);
+
+// A page can contain several independently loading sections. Keep one live
+// region mounted, outside the inert shapes, until the last section is ready.
+export function LoadingGroup({ children }: { children: ReactNode }) {
   const status = useRef<HTMLParagraphElement>(null);
+  const pending = useRef(0);
+  const register = useCallback((label: string) => {
+    if (++pending.current === 1 && status.current)
+      status.current.textContent = label;
+    return () => {
+      if (--pending.current === 0 && status.current)
+        status.current.textContent = "";
+    };
+  }, []);
+  return (
+    <LoadingContext.Provider value={register}>
+      <p className="ui-loading__status" role="status" ref={status} />
+      {children}
+    </LoadingContext.Provider>
+  );
+}
+
+export function LoadingState({
+  label,
+  layout = "text",
+  immediate = false,
+}: {
+  label: string;
+  layout?: LoadingLayout;
+  immediate?: boolean;
+}) {
+  const register = useContext(LoadingContext);
+  const status = useRef<HTMLParagraphElement>(null);
+  const [visible, setVisible] = useState(immediate);
   useEffect(() => {
-    // Mount the live region before announcing pending work.
+    if (register) return register(label);
     if (status.current) status.current.textContent = label;
-  }, [label]);
+  }, [label, register]);
+  useEffect(() => {
+    if (immediate) return;
+    const timer = window.setTimeout(() => setVisible(true), 175);
+    return () => window.clearTimeout(timer);
+  }, [immediate]);
   return (
     <div className="ui-loading">
-      <p role="status" ref={status} />
-      <div aria-busy="true" className="ui-loading__skeletons">
-        <Skeleton />
-        <Skeleton />
+      {!register && (
+        <p className="ui-loading__status" role="status" ref={status} />
+      )}
+      <div
+        aria-busy="true"
+        className={`ui-loading__skeletons ui-loading--${layout}`}
+        data-visible={visible}
+      >
+        {layouts[layout].map((shape, index) => (
+          <Skeleton key={index} shape={shape} />
+        ))}
       </div>
     </div>
   );
@@ -579,7 +646,9 @@ export function Dialog({
           value={{ dismiss, disabled: closeDisabled }}
         >
           <div className="ui-dialog__body" ref={body}>
-            {children}
+            <LoadingContext.Provider value={null}>
+              {children}
+            </LoadingContext.Provider>
           </div>
         </DialogDismissContext.Provider>
       </div>

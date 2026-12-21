@@ -273,7 +273,7 @@ function RemindersBellContent({
             {!remindersEnabled ? (
               <p className="reminders-disabled">{t.remindersDisabledHint}</p>
             ) : remindersQuery.isPending ? (
-              <LoadingState label={t.remindersLoading} />
+              <LoadingState layout="list" label={t.remindersLoading} />
             ) : remindersQuery.isError && reminders.length === 0 ? (
               <ObligationQueryError
                 error={remindersQuery.error}

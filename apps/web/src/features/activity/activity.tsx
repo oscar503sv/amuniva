@@ -310,7 +310,7 @@ export function History({
         </Alert>
       ) : (
         <>
-          <QueryState query={result} />
+          <QueryState query={result} layout="list" />
           <div aria-live="polite">
             {result.isSuccess && groups.size === 0 && (
               <EmptyState
@@ -602,7 +602,7 @@ function MovementDetail({
           </h3>
         )}
       </div>
-      <QueryState query={detail} />
+      <QueryState query={detail} layout="card" />
       {movement && (
         <>
           <p>

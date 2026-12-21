@@ -107,7 +107,7 @@ export function SharedExpenseInboxPage({
           ? t.settlementInboxRefreshed
           : ""}
       </div>
-      <QueryState query={query} />
+      <QueryState query={query} layout="cards" />
       {query.isSuccess &&
         (items.length === 0 ? (
           <EmptyState

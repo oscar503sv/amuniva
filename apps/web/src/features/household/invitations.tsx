@@ -87,7 +87,7 @@ export function AdminInvitations({ spaceId }: { spaceId: string }) {
             {t.invitationInvite}
           </Button>
         </div>
-        <QueryState query={invitations} />
+        <QueryState query={invitations} layout="list" />
         {invitations.isSuccess && invitations.data.length === 0 && (
           <p>{t.invitationPendingEmpty}</p>
         )}
@@ -350,7 +350,8 @@ export function MyInvitationsSection({
     ]);
   }
   if (!emailVerified) return null;
-  if (invitations.isError) return <QueryState query={invitations} />;
+  if (invitations.isPending || invitations.isError)
+    return <QueryState query={invitations} layout="list" />;
   if (!invitations.data?.length) {
     return result ? (
       <Alert tone="success">

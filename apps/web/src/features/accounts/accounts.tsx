@@ -6,9 +6,17 @@ import { apiClient, unwrap } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Alert, Button, Card, EmptyState, Icon, Select } from "@amuniva/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  EmptyState,
+  Icon,
+  Select,
+  LoadingState,
+} from "@amuniva/ui";
 import type { DialogHandle } from "@amuniva/ui";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
@@ -30,8 +38,6 @@ import { CreditCardVisual } from "./credit-card-visual";
 import { CardInstallmentsPanel } from "./card-installments";
 import { CreateCardObligationDialog } from "../obligations/create-card-obligation-dialog";
 import { accountTotal } from "./account-total";
-import { lazy, Suspense } from "react";
-import { RoutePending } from "../../lib/lazy-page";
 import { isLoanAccountType } from "../loans/form";
 
 import { isReceivableAccountType } from "../receivables/form";
@@ -126,7 +132,7 @@ function AccountsList({
         </label>
       </div>
       <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
-      <QueryState query={result} />
+      <QueryState query={result} layout="cards" />
       {result.isSuccess && result.data.length === 0 && (
         <Card>
           <EmptyState
@@ -303,7 +309,7 @@ function AccountDetail({
     return (
       <>
         <PageHeader>{t.accounts}</PageHeader>
-        <QueryState query={result} />
+        <QueryState query={result} layout="cards" />
       </>
     );
   const card = account.creditCard;
@@ -373,7 +379,7 @@ function AccountDetail({
       >
         {account.name}
       </PageHeader>
-      <QueryState query={result} />
+      <QueryState query={result} layout="cards" />
       <Alert tone="success">
         {saved === "adjustment"
           ? t.adjustmentSaved
@@ -395,7 +401,9 @@ function AccountDetail({
           }
         >
           {isReceivableAccountType(account.type) ? (
-            <Suspense fallback={<RoutePending />}>
+            <Suspense
+              fallback={<LoadingState layout="card" label={t.loading} />}
+            >
               <ReceivablePanel
                 account={account}
                 spaceId={spaceId}
@@ -404,7 +412,9 @@ function AccountDetail({
               />
             </Suspense>
           ) : isLoanAccountType(account.type) ? (
-            <Suspense fallback={<RoutePending />}>
+            <Suspense
+              fallback={<LoadingState layout="card" label={t.loading} />}
+            >
               <LoanPanel
                 account={account}
                 spaceId={spaceId}

@@ -229,7 +229,7 @@ export function MovementFormPage({
   if (!spaceQuery.data) {
     return (
       <MovementPageFrame>
-        <QueryState query={spaceQuery} />
+        <QueryState query={spaceQuery} layout="form" />
         {spaceQuery.isSuccess && <Alert>{t.movementNoPersonalSpace}</Alert>}
       </MovementPageFrame>
     );
@@ -238,7 +238,11 @@ export function MovementFormPage({
   return (
     <MovementPageFrame>
       {spaceQuery.isRefetchError && (
-        <QueryState query={spaceQuery} fallback="movementRefreshFailed" />
+        <QueryState
+          query={spaceQuery}
+          layout="form"
+          fallback="movementRefreshFailed"
+        />
       )}
       <MovementFormLoader
         key={spaceQuery.data.id}
@@ -267,14 +271,22 @@ function MovementFormLoader({
 
   if (!accountsQuery.data) {
     return (
-      <QueryState query={accountsQuery} loadingLabel={t.loadingMovementData} />
+      <QueryState
+        query={accountsQuery}
+        layout="form"
+        loadingLabel={t.loadingMovementData}
+      />
     );
   }
 
   return (
     <>
       {accountsQuery.isRefetchError && (
-        <QueryState query={accountsQuery} fallback="movementRefreshFailed" />
+        <QueryState
+          query={accountsQuery}
+          layout="form"
+          fallback="movementRefreshFailed"
+        />
       )}
       <MovementFormContent
         space={space}

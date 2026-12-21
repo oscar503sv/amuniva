@@ -583,7 +583,7 @@ function ProfilePending() {
   return (
     <PublicLayout>
       <h1>{t.personal}</h1>
-      <LoadingState label={t.loading} />
+      <LoadingState layout="form" label={t.loading} />
     </PublicLayout>
   );
 }

@@ -178,7 +178,7 @@ function BudgetMonth({
         </>
       )}
       <Alert tone="success">{saved ? t.budgetSaved : undefined}</Alert>
-      <QueryState query={month} />
+      <QueryState query={month} layout="page" />
       {month.isSuccess && month.data === null && (
         <Card className="budget-empty">
           <EmptyState icon="budget">
@@ -206,6 +206,7 @@ function BudgetMonth({
       {month.isSuccess && month.data && (
         <QueryState
           query={detail}
+          layout="cards"
           fallback={budgetError(detail.error).message}
           refetch={async () => {
             const refreshed = await month.refetch();
@@ -215,7 +216,7 @@ function BudgetMonth({
       )}
       {budget && (
         <>
-          <QueryState query={categories} />
+          <QueryState query={categories} layout="cards" />
           {categories.data && (
             <BudgetSummary
               budget={budget}

@@ -86,7 +86,7 @@ function ExpenseList({ context }: { context: HouseholdContext }) {
   return (
     <section className="shared-section" aria-labelledby="shared-list-title">
       <h2 id="shared-list-title">{t.sharedExpenses}</h2>
-      <QueryState query={query} />
+      <QueryState query={query} layout="cards" />
       {query.isSuccess &&
         (expenses.length === 0 ? (
           <EmptyState

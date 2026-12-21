@@ -39,7 +39,7 @@ export function FeaturedGoalOverview({
   return (
     <Card className="goal-card">
       <h3>{t.goalFeatured}</h3>
-      <QueryState query={query} />
+      <QueryState query={query} layout="card" />
       {goal ? (
         <>
           <div className="goal-card__header">

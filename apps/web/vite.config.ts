@@ -8,6 +8,8 @@ export default defineConfig({
   // pueda mantener font-src 'self' sin 'data:'.
   build: {
     assetsInlineLimit: 0,
+    // Dialogs and dashboard widgets share feature styles across entry routes.
+    cssCodeSplit: false,
     rolldownOptions: {
       output: {
         codeSplitting: {

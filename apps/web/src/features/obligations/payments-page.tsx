@@ -13,7 +13,6 @@ import {
   LoadingState,
   SegmentedControl,
   Select,
-  Skeleton,
 } from "@amuniva/ui";
 import { useState } from "react";
 
@@ -159,7 +158,7 @@ function PaymentsContent({
   if (accountsQuery.isPending || categoriesQuery.isPending) {
     return (
       <div className="payments-section">
-        <LoadingState label={t.paymentsLoading} />
+        <LoadingState layout="list" label={t.paymentsLoading} />
       </div>
     );
   }
@@ -598,7 +597,7 @@ function UpcomingPaymentsView({
       {!rangeValid ? (
         <Alert>{t.paymentsInvalidRange}</Alert>
       ) : loading ? (
-        <LoadingState label={t.paymentsLoading} />
+        <LoadingState layout="list" label={t.paymentsLoading} />
       ) : failedQuery ? (
         <ObligationQueryError
           error={failedQuery.error}
@@ -727,11 +726,7 @@ function PaymentsSummary({
   if (query.isPending) {
     return (
       <section className="payments-summary" aria-label={t.paymentsSummaryLabel}>
-        <p role="status" className="visually-hidden">
-          {t.paymentsSummaryLoading}
-        </p>
-        <Skeleton />
-        <Skeleton />
+        <LoadingState layout="summary" label={t.paymentsSummaryLoading} />
       </section>
     );
   }

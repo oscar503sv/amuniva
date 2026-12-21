@@ -48,9 +48,9 @@ export function UpcomingPaymentsOverview({
   return (
     <section className="payments-overview">
       <h3>{t.paymentsUpcomingTab}</h3>
-      <QueryState query={occurrences} />
+      <QueryState query={occurrences} layout="list" />
       {occurrences.isSuccess && items.length > 0 && (
-        <QueryState query={obligations} />
+        <QueryState query={obligations} layout="list" />
       )}
       {occurrences.isSuccess && items.length === 0 && (
         <EmptyState icon="calendar" title={t.paymentsOverviewEmpty} />

@@ -1,6 +1,6 @@
 import type { Profile } from "../lib/api";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Alert, Avatar, Button, Icon } from "@amuniva/ui";
+import { Alert, Avatar, Button, Icon, LoadingGroup } from "@amuniva/ui";
 import {
   Link,
   Outlet,
@@ -279,7 +279,9 @@ export function AppShell() {
                 </Button>
               )}
             </div>
-            <Outlet />
+            <LoadingGroup>
+              <Outlet />
+            </LoadingGroup>
           </div>
         </AppNavigation>
       </PrivacyProvider>

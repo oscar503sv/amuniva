@@ -93,7 +93,7 @@ function ExpenseDetail({
         <PageHeader actions={null} breadcrumb={<BackLink />}>
           {t.sharedExpenseDetail}
         </PageHeader>
-        <QueryState query={query} />
+        <QueryState query={query} layout="page" />
       </>
     );
 

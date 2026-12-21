@@ -163,7 +163,7 @@ export function ObligationsView({
         </Button>
       </div>
       {query.isPending ? (
-        <LoadingState label={t.loading} />
+        <LoadingState layout="list" label={t.loading} />
       ) : query.isError ? (
         <ObligationQueryError
           error={query.error}

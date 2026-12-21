@@ -1,5 +1,5 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
-import { Alert, Button, Card } from "@amuniva/ui";
+import { Alert, Button, Card, LoadingState } from "@amuniva/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -118,7 +118,7 @@ export function HouseholdInvitationPage({
     return (
       <>
         <PageHeader>{t.invitationPreviewTitle}</PageHeader>
-        <p role="status">{t.loading}</p>
+        <LoadingState label={t.loading} layout="card" />
       </>
     );
   }

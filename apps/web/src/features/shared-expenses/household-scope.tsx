@@ -35,7 +35,7 @@ export function HouseholdScope({
     return (
       <>
         {fallback}
-        <QueryState query={household} />
+        <QueryState query={household} layout="page" />
       </>
     );
   if (!space)
@@ -57,7 +57,7 @@ export function HouseholdScope({
     return (
       <>
         {fallback}
-        <QueryState query={members} />
+        <QueryState query={members} layout="list" />
       </>
     );
   return children({

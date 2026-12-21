@@ -256,7 +256,7 @@ function GoalList({
           </Select>
         </label>
       </div>
-      <QueryState query={list} />
+      <QueryState query={list} layout="cards" />
       {list.isSuccess &&
         (list.data.length ? (
           <ul className="goal-grid">
@@ -454,7 +454,7 @@ function GoalDetail({
       <Link to="/app/goals" search={{ create: undefined }}>
         {t.goalBack}
       </Link>
-      <QueryState query={query} />
+      <QueryState query={query} layout="list" />
       {goal && (
         <>
           <Card className="goal-card">
@@ -575,7 +575,7 @@ function GoalHistory({
   return (
     <Card className="goal-card">
       <h3>{t.goalHistory}</h3>
-      <QueryState query={query} />
+      <QueryState query={query} layout="list" />
       {query.data &&
         (contributions.length ? (
           <ul className="goal-history">

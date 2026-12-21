@@ -27,8 +27,10 @@ export function BudgetOverview({
   return (
     <section className="budget-overview">
       <h3>{t.budgetMonthStatus}</h3>
-      <QueryState query={month} />
-      {month.isSuccess && month.data && <QueryState query={detail} />}
+      <QueryState query={month} layout="summary" />
+      {month.isSuccess && month.data && (
+        <QueryState query={detail} layout="summary" />
+      )}
       {budget && (
         <dl className="budget-metrics">
           <div>

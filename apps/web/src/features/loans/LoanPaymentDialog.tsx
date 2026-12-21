@@ -8,6 +8,7 @@ import {
   Button,
   DateInput,
   Field,
+  LoadingState,
   Select,
 } from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
@@ -408,9 +409,7 @@ export function LoanPaymentDialog({
           </Button>
         )}
         {suggestion.isPending && (
-          <p className="loan-hint" role="status">
-            {t.loanPaymentSuggestionLoading}
-          </p>
+          <LoadingState label={t.loanPaymentSuggestionLoading} />
         )}
         {suggestion.isError && <Alert>{t.loanPaymentSuggestionError}</Alert>}
         <fieldset disabled={busy} className="payments-fieldset">

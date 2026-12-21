@@ -22,7 +22,7 @@ export function lazyPage<T extends object>(
 
 export function RoutePending() {
   const { t } = useI18n();
-  return <LoadingState label={t.loading} />;
+  return <LoadingState layout="page" label={t.loading} immediate />;
 }
 
 export function PageLoadError() {

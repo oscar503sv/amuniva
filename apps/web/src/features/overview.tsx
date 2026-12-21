@@ -61,7 +61,7 @@ function OverviewContent({
   );
   return (
     <>
-      <QueryState query={result} />
+      <QueryState query={result} layout="summary" />
       {result.isSuccess && accounts?.length === 0 && (
         <EmptyState
           icon="wallet"
