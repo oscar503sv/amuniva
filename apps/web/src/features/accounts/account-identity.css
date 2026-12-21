@@ -1,0 +1,46 @@
+.card-artwork {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 48%;
+  opacity: 0.15;
+  pointer-events: none;
+  z-index: -1;
+}
+.account-mark {
+  display: inline-grid;
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  place-items: center;
+  inline-size: 2.75rem;
+  aspect-ratio: 1;
+  border-radius: var(--radius-control);
+  background: var(--skin-bg);
+  color: var(--skin-fg);
+}
+.account-mark[data-card-color] {
+  inline-size: 3.75rem;
+  aspect-ratio: 1.586;
+  border-radius: var(--space-sm);
+  box-shadow: var(--elevation-low);
+}
+.account-mark .card-artwork {
+  inline-size: 100%;
+  opacity: 0.55;
+  stroke-width: 3;
+}
+.account-mark svg:not([class]) {
+  position: absolute;
+  inline-size: 25%;
+  inset-inline-start: 14%;
+  inset-block-start: 23%;
+}
+@media (forced-colors: active) {
+  .account-mark {
+    border: 1px solid CanvasText;
+  }
+  .card-artwork {
+    display: none;
+  }
+}

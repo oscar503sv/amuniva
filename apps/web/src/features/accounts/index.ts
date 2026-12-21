@@ -3,3 +3,4 @@ export {
   type AccountManagementAction,
 } from "./account-actions";
 export { accountTotal } from "./account-total";
+export { AccountMark } from "./account-identity";

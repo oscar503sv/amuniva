@@ -46,16 +46,6 @@
   font-size: var(--font-body);
 }
 
-.credit-card-visual__wave {
-  position: absolute;
-  z-index: -1;
-  inset-block-start: 5%;
-  inset-inline-end: -1px;
-  inline-size: 45%;
-  opacity: 0.2;
-  pointer-events: none;
-}
-
 .credit-card-visual__details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -110,17 +100,11 @@
   min-inline-size: 0;
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (forced-colors: active) {
   .credit-card-visual {
-    transition:
-      background-color 160ms ease,
-      color 160ms ease,
-      transform 160ms ease;
+    border: 1px solid CanvasText;
   }
-}
-
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .credit-card-visual:hover {
-    transform: rotate(-0.5deg);
+  .credit-card-visual__meter {
+    appearance: auto;
   }
 }
