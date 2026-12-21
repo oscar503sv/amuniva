@@ -1,7 +1,8 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import type { DialogHandle } from "@amuniva/ui";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -11,15 +12,19 @@ import type { Category } from "../../lib/queries/categories";
 import type { Obligation } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { moneyStringToMinor } from "../movement-form/amount";
-import { todayInTimeZone } from "../movement-form/date";
+import { moneyStringToMinor } from "../../lib/money";
+import { todayInTimeZone } from "../../lib/effective-date";
 import {
   archiveObligation,
   invalidateObligationFinance,
   obligationError,
   updateObligation,
-} from "./commands";
-import { formatCivilDate, nextOccurrenceDates, recurrenceLabel } from "./dates";
+} from "../../lib/commands/obligations";
+import {
+  formatCivilDate,
+  nextOccurrenceDates,
+  recurrenceLabel,
+} from "../../lib/obligation-dates";
 import { ObligationFormDialog } from "./obligation-form";
 import { ObligationQueryError } from "./query-error";
 
@@ -84,7 +89,7 @@ export function ObligationsView({
   const obligations =
     query.data?.pages.flatMap((page) => page.obligations) ?? [];
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (command: ListCommand) => {
       if (command.kind === "archive") {
         await archiveObligation(spaceId, command.obligation.id);

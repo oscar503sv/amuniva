@@ -10,7 +10,7 @@ import {
 } from "../../lib/queries/shared-expenses";
 import type { SharedExpense } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
-import { formatCivilDate } from "../obligations/dates";
+import { formatCivilDate } from "../../lib/obligation-dates";
 import { Contributions } from "./contributions";
 import { methodLabel } from "./expense-actions";
 import { HouseholdScope } from "./household-scope";

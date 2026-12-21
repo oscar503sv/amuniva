@@ -183,3 +183,11 @@ export function useSharedExpenseInboxCount(enabled: boolean) {
     more: Boolean(first?.nextCursor),
   };
 }
+
+export type ExpenseAction =
+  | "CONFIRM_PAYER"
+  | "REJECT_PAYER"
+  | "ACCEPT"
+  | "REJECT"
+  | "VOID"
+  | "CONFIRM_VOID";

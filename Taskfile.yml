@@ -207,7 +207,7 @@ tasks:
     requires:
       vars: [DB_TEST_MIGRATE_URL, DB_TEST_RUNTIME_URL, DB_TEST_READONLY_URL, DB_TEST_WORKER_URL]
     cmds:
-      - go test -race -tags integration -count=1 ./...
+      - bash ../infrastructure/scripts/test-integration.sh
 
   db:test-migrations:
     desc: "Compara el esquema tras up → down a 0 → up (borra datos de postgres_test)"

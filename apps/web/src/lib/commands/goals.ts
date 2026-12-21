@@ -1,16 +1,16 @@
-import { errorMessage } from "../../lib/errors";
+import { errorMessage } from "../errors";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient } from "@tanstack/react-query";
-import { personalWrite } from "../../lib/idempotent-write";
-import type { Message } from "../../lib/messages";
+import { personalWrite } from "../idempotent-write";
+import type { Message } from "../messages";
 import {
   goalContributionsPath,
   goalPath,
   goalsPath,
   goalUsesPath,
   voidGoalContributionPath,
-} from "../../lib/queries/goals";
+} from "../queries/goals";
 
 export type UseGoalCommand = {
   kind: "use";

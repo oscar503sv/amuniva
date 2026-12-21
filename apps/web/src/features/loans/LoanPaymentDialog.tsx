@@ -24,16 +24,19 @@ import {
   FORBIDDEN_DESCRIPTION_RE,
   MAX_MINOR_UNITS,
   parseNonNegativeAmountToMinor,
-} from "../movement-form/amount";
-import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
-import { FieldFrame } from "../obligations/field-frame";
+} from "../../lib/money";
+import {
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
+import { FieldFrame } from "../obligations";
 import {
   payOccurrenceLoan,
   recordLoanPayment,
   invalidateLoanFinance,
-} from "./commands";
+} from "../../lib/commands/loans";
 import { loanActionError } from "./errors";
-import { isReceivableAccountType } from "../receivables/form";
+import { isReceivableAccountType } from "../receivables";
 
 type Account = ApiSchemas["Account"];
 type BreakdownField =

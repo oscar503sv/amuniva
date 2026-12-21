@@ -782,6 +782,10 @@
   line-height: 1;
 }
 
+.ui-avatar[data-initials]::before {
+  content: attr(data-initials);
+}
+
 .ui-avatar .ui-icon {
   width: 58%;
   height: 58%;

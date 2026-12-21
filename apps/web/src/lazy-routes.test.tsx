@@ -1,19 +1,7 @@
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { makeRouter } from "./router";
+import { showLogin } from "./lazy-routes.test-support";
 
-const settingsLoaded = vi.hoisted(() => vi.fn());
-vi.mock("./features/profile/profile-page", async (importOriginal) => {
-  settingsLoaded();
-  return importOriginal();
-});
 vi.mock("./features/goals/goals-page", () => {
   throw new TypeError(
     "Failed to fetch dynamically imported module: retired.js",
@@ -30,40 +18,6 @@ const renderBudget = vi.hoisted(() => vi.fn());
 vi.mock("./features/budgets/budgets", () => ({
   BudgetsPage: () => renderBudget(),
 }));
-
-function showLogin() {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () =>
-      Response.json({
-        displayName: "Ada",
-        email: "user@example.test",
-        preferredLocale: "en",
-        timeZone: "America/El_Salvador",
-        emailVerified: false,
-        remindersEnabled: false,
-      }),
-    ),
-  );
-  const router = makeRouter(
-    "en",
-    createMemoryHistory({ initialEntries: ["/login"] }),
-  );
-  render(<RouterProvider router={router} />);
-  return router;
-}
-
-it("loads the profile route only on demand and focuses its heading", async () => {
-  const router = showLogin();
-  await screen.findByRole("heading", { name: "Sign in" });
-  expect(settingsLoaded).not.toHaveBeenCalled();
-  expect(router.options.defaultPreload).toBe("intent");
-  await act(() => router.navigate({ to: "/app/settings/profile" }));
-  expect(
-    await screen.findByRole("heading", { name: "Profile", level: 1 }),
-  ).toHaveFocus();
-  expect(settingsLoaded).toHaveBeenCalledTimes(1);
-});
 
 it("offers a manual reload when the route chunk is unavailable", async () => {
   const router = showLogin();

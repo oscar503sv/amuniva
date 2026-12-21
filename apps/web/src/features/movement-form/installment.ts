@@ -1,5 +1,9 @@
-import { formatMinorToDecimal } from "./amount";
-import { civilDate, isCivilDate, parseCivilDate } from "../obligations/dates";
+import { formatMinorToDecimal } from "../../lib/money";
+import {
+  civilDate,
+  isCivilDate,
+  parseCivilDate,
+} from "../../lib/obligation-dates";
 
 export const MIN_INSTALLMENT_COUNT = 2;
 export const MAX_INSTALLMENT_COUNT = 60;

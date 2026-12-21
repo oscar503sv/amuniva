@@ -1,7 +1,8 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { PageHeader } from "../../layout/page-header";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   Alert,
@@ -34,24 +35,24 @@ import type {
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { PersonalSpace } from "../finance";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
-import { moneyStringToMinor } from "../movement-form/amount";
-import { todayInTimeZone } from "../movement-form/date";
+import { isLoanAccountType } from "../loans";
+import { isReceivableAccountType } from "../receivables";
+import { moneyStringToMinor } from "../../lib/money";
+import { todayInTimeZone } from "../../lib/effective-date";
 import {
   invalidateObligationFinance,
   obligationError,
   skipOccurrence,
   unskipOccurrence,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import {
   addDays,
   formatCivilDate,
   groupOccurrences,
   monthBounds,
   validOccurrenceRange,
-} from "./dates";
-import type { RecurrenceGroupKey } from "./dates";
+} from "../../lib/obligation-dates";
+import type { RecurrenceGroupKey } from "../../lib/obligation-dates";
 import { CardInstallmentsDueNote } from "./card-installments-due";
 import { ObligationsView } from "./obligations-view";
 import {
@@ -279,7 +280,7 @@ function UpcomingPaymentsView({
     overdueFrom: defaultFrom,
     overdueTo: addDays(today, -1),
   });
-  const skipMutation = useMutation({
+  const skipMutation = useWriteMutation({
     mutationFn: async (input: {
       kind: "skip" | "unskip";
       occurrenceId: string;

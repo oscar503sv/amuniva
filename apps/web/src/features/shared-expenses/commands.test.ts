@@ -2,8 +2,14 @@ import { QueryClient } from "@tanstack/react-query";
 import { expect, it } from "vitest";
 import { sharedExpenseKeys } from "../../lib/queries/shared-expenses";
 import { spacesKey } from "../../lib/queries/spaces";
-import { personalBalancesKey, settlementKey } from "../settlements/queries";
-import { commandImpact, invalidateSharedExpenses } from "./commands";
+import {
+  personalBalancesKey,
+  settlementKey,
+} from "../../lib/queries/settlements";
+import {
+  commandImpact,
+  invalidateSharedExpenses,
+} from "../../lib/commands/shared-expenses";
 
 it.each([
   ["REJECT_PAYER", false, false],

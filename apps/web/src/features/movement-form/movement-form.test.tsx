@@ -16,7 +16,7 @@ import type { Profile } from "../../lib/api";
 import { accountsKey } from "../../lib/queries/accounts";
 import { transactionsKey } from "../../lib/queries/transactions";
 import { makeRouter } from "../../router";
-import { todayInTimeZone } from "./date";
+import { todayInTimeZone } from "../../lib/effective-date";
 
 const SPACE_ID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
 const ACC_WALLET = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";

@@ -1,4 +1,4 @@
-import { todayInTimeZone } from "../movement-form/date";
+import { todayInTimeZone } from "../../lib/effective-date";
 
 export function currentPeriod(timeZone: string, now = new Date()): string {
   return todayInTimeZone(timeZone, now).slice(0, 7);

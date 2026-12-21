@@ -64,6 +64,25 @@ it("redirects to login on a protected route when the profile returns 401", async
   );
 });
 
+it("clears private data when a navigation revalidates a different profile", async () => {
+  const fetch = vi
+    .fn()
+    .mockImplementation(() => Promise.resolve(Response.json(profile)));
+  const router = show("/app", fetch);
+  await screen.findByRole("heading", { name: "Hello, Ada" });
+  const client = router.options.context.queryClient;
+  client.setQueryData(privateQueryKey, ["private"]);
+  sessionStorage.setItem("amuniva:hide-amounts", "previous:false");
+  fetch.mockImplementation(() =>
+    Promise.resolve(Response.json({ ...profile, email: "other@example.test" })),
+  );
+  await act(() => router.navigate({ to: "/app/accounts" }));
+  expect(router.state.location.pathname).toBe("/login");
+  expect(client.getQueryData(privateQueryKey)).toBeUndefined();
+  expect(client.getQueryData(profileKey)).toBeUndefined();
+  expect(sessionStorage.getItem("amuniva:hide-amounts")).toBeNull();
+});
+
 it("keeps a service error on the protected route and retries", async () => {
   const fetch = vi
     .fn()

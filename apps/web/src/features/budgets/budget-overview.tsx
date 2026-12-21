@@ -1,5 +1,5 @@
 import { useMoneyFormat } from "../../lib/privacy";
-import { moneyStringToMinor } from "../movement-form/amount";
+import { moneyStringToMinor } from "../../lib/money";
 import { EmptyState, Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "../../lib/i18n";

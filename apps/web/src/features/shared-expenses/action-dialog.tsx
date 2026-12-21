@@ -27,7 +27,7 @@ import {
   invalidateSharedExpenses,
   sharedExpenseError,
   useIdempotentExpenseWrite,
-} from "./commands";
+} from "../../lib/commands/shared-expenses";
 import {
   CategoryField,
   FundingFields,

@@ -21,11 +21,11 @@ import {
   sharedExpenseKeys,
   useSharedExpenseInbox,
 } from "../../lib/queries/shared-expenses";
-import { settlementKey } from "../settlements/queries";
+import { settlementKey } from "../../lib/queries/settlements";
 import { makeRouter } from "../../router";
-import { todayInTimeZone } from "../movement-form/date";
+import { todayInTimeZone } from "../../lib/effective-date";
 import { availableActions } from "./expense-actions";
-import { sharedExpenseError } from "./commands";
+import { sharedExpenseError } from "../../lib/commands/shared-expenses";
 
 const householdId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
 const personalId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";

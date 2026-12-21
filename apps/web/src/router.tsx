@@ -1,16 +1,13 @@
 import { ApiError as ClientError } from "@amuniva/api-client";
-import { invitationTokenStorageKey } from "./lib/queries/household-invitations";
+import { saveInvitationToken } from "./lib/queries/household-invitations";
 import {
   lazyPage,
   PageLoadError,
   RoutePending,
   ChunkError,
 } from "./lib/lazy-page";
-import { validateEffectiveDate } from "./features/movement-form/date";
-import {
-  isCivilDate,
-  validOccurrenceRange,
-} from "./features/obligations/dates";
+import { validateEffectiveDate } from "./lib/effective-date";
+import { isCivilDate, validOccurrenceRange } from "./lib/obligation-dates";
 import { PageHeader } from "./layout/page-header";
 import type {
   PaymentsFilters,
@@ -41,7 +38,7 @@ import type { Profile } from "./lib/api";
 import { RequestError } from "./lib/request-error";
 import { I18n, useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
-import { isUnauthenticated, profileQuery } from "./lib/profile";
+import { isUnauthenticated, profileQuery, ProfileChanged } from "./lib/profile";
 import { clearSessionCache } from "./lib/session-cache";
 
 type Context = {
@@ -117,14 +114,14 @@ const householdInvitation = createRoute({
     try {
       return await queryClient.fetchQuery(profileQuery);
     } catch (error) {
+      if (error instanceof ProfileChanged) {
+        await clearSessionCache(queryClient);
+        throw redirect({ to: "/login", replace: true });
+      }
       if (isUnauthenticated(error)) {
         const token = getToken();
         if (token) {
-          try {
-            window.sessionStorage.setItem(invitationTokenStorageKey, token);
-          } catch {
-            // Ignore storage failures; the link remains unusable without a session.
-          }
+          saveInvitationToken(token);
         }
         throw redirect({
           to: "/login",
@@ -211,7 +208,8 @@ export const app = createRoute({
     try {
       return await queryClient.fetchQuery(profileQuery);
     } catch (error) {
-      if (!isUnauthenticated(error)) throw error;
+      if (!(error instanceof ProfileChanged) && !isUnauthenticated(error))
+        throw error;
       await clearSessionCache(queryClient);
       throw redirect({ to: "/login", replace: true });
     }

@@ -5,8 +5,8 @@ import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
 import { FinanceDialogCancel, FinanceDialog } from "../finance";
-import { parseAmountToMinor } from "../movement-form/amount";
-import type { BudgetCommand, budgetError } from "./commands";
+import { parseAmountToMinor } from "../../lib/money";
+import type { BudgetCommand, budgetError } from "../../lib/commands/budgets";
 
 export type BudgetEdit =
   | { kind: "limit"; budgetId: string; amount: string | null }

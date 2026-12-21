@@ -1,3 +1,5 @@
+import { financeKey } from "../../lib/queries/finance";
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { PageHeader } from "../../layout/page-header";
 import {
   Alert,
@@ -10,7 +12,7 @@ import {
   SkinPicker,
 } from "@amuniva/ui";
 import type { AvatarIcon } from "@amuniva/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { VerificationResend } from "../../auth";
@@ -180,7 +182,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
   const [nameInvalid, setNameInvalid] = useState(false);
   const [saved, setSaved] = useState(false);
   const current = { ...profile, ...draft };
-  const save = useMutation({
+  const save = useWriteMutation({
     mutationKey: profileEditKey,
     mutationFn: updateProfile,
     async onMutate(patch) {
@@ -208,7 +210,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
         (stored) => stored && { ...stored, ...changedValues(updated, patch) },
       );
       if (patch.timeZone !== undefined) {
-        void queryClient.invalidateQueries({ queryKey: ["finance"] });
+        void queryClient.invalidateQueries({ queryKey: financeKey });
       }
       setDraft({});
       setSaved(true);

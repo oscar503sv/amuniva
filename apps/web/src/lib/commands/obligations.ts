@@ -1,15 +1,15 @@
-import { personalWrite } from "../../lib/idempotent-write";
-import { errorMessage } from "../../lib/errors";
-import { invalidateSpaceFinance } from "../../lib/queries/finance";
+import { personalWrite } from "../idempotent-write";
+import { errorMessage } from "../errors";
+import { invalidateSpaceFinance } from "../queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient } from "@tanstack/react-query";
-import type { Message } from "../../lib/messages";
+import type { Message } from "../messages";
 import {
   obligationPath,
   obligationsPath,
   occurrencePath,
-} from "../../lib/queries/obligations";
+} from "../queries/obligations";
 
 export type CreateObligationRequest = ApiSchemas["CreateObligationRequest"];
 export type UpdateObligationRequest = ApiSchemas["UpdateObligationRequest"];

@@ -1,3 +1,4 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { errorMessage, isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
@@ -7,7 +8,7 @@ import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { QueryState } from "../finance";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -27,16 +28,22 @@ import { useAccounts } from "../../lib/queries/accounts";
 import { useCategories } from "../../lib/queries/categories";
 import type { Category } from "../../lib/queries/categories";
 import { usePersonalSpace } from "../../lib/queries/spaces";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
+import { isLoanAccountType } from "../loans";
+import { isReceivableAccountType } from "../receivables";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import {
   formatMinorToDecimal,
   moneyStringToMinor,
   parseAmountToMinor,
-} from "./amount";
-import { createInstallmentPurchase, createMovement } from "./api";
-import { todayInTimeZone, validateEffectiveDate } from "./date";
+} from "../../lib/money";
+import {
+  createInstallmentPurchase,
+  createMovement,
+} from "../../lib/commands/movements";
+import {
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
 import {
   buildInstallmentPreview,
   nextCardInstallmentDate,
@@ -55,7 +62,7 @@ import type {
   MovementType,
   MovementValues,
 } from "./payload";
-import { formatCivilDate, isCivilDate } from "../obligations/dates";
+import { formatCivilDate, isCivilDate } from "../../lib/obligation-dates";
 import "./movement-form.css";
 
 type Account = ApiSchemas["Account"];
@@ -389,7 +396,7 @@ function MovementFormContent({
   const annualRateRef = useRef<HTMLInputElement>(null);
   const installmentAmountRef = useRef<HTMLInputElement>(null);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (submission: Submission) =>
       personalWrite(
         queryClient,

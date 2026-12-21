@@ -8,9 +8,20 @@ export default defineConfig({
   // pueda mantener font-src 'self' sin 'data:'.
   build: {
     assetsInlineLimit: 0,
+    manifest: true,
     // Dialogs and dashboard widgets share feature styles across entry routes.
     cssCodeSplit: false,
     rolldownOptions: {
+      // Public feature indexes contain exports only. Importing a shared helper
+      // must not preload all dialogs re-exported from the same index.
+      treeshake: {
+        moduleSideEffects: [
+          {
+            test: /[\\/]src[\\/]features[\\/][^\\/]+[\\/]index\.ts$/,
+            sideEffects: false,
+          },
+        ],
+      },
       output: {
         codeSplitting: {
           includeDependenciesRecursively: false,

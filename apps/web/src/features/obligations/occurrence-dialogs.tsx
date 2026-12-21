@@ -1,8 +1,9 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type DialogHandle,
   Alert,
@@ -28,14 +29,13 @@ import type {
 import { useTransactions } from "../../lib/queries/transactions";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
-import { LoanPaymentDialog } from "../loans/LoanPaymentDialog";
+import { isLoanAccountType, LoanPaymentDialog } from "../loans";
+import { isReceivableAccountType } from "../receivables";
+import { moneyStringToMinor, parseAmountToMinor } from "../../lib/money";
 import {
-  moneyStringToMinor,
-  parseAmountToMinor,
-} from "../movement-form/amount";
-import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
 import {
   adjustOccurrence,
   invalidateObligationFinance,
@@ -44,9 +44,9 @@ import {
   payOccurrence,
   payOccurrenceCard,
   unlinkOccurrence,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import { CardInstallmentsDueNote } from "./card-installments-due";
-import { formatCivilDate } from "./dates";
+import { formatCivilDate } from "../../lib/obligation-dates";
 import { FieldFrame } from "./field-frame";
 
 type Account = ApiSchemas["Account"];
@@ -142,7 +142,7 @@ export function CardPaymentDialog({
     document.getElementById(field)?.focus();
   }, [errors, busy]);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (body: ApiSchemas["CardPaymentRequest"]) =>
       personalWrite(
         queryClient,
@@ -494,7 +494,7 @@ function ResolvedPaymentDialog({
     document.getElementById(field)?.focus();
   }, [errors, busy]);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (body: ApiSchemas["PayOccurrenceRequest"]) =>
       personalWrite(
         queryClient,
@@ -970,7 +970,7 @@ function ResolvedLinkDialog({
     : undefined;
   if (selectedId && !selected) setSelectedId(undefined);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (transactionId: string) =>
       personalWrite(
         queryClient,
@@ -1210,7 +1210,7 @@ export function AdjustOccurrenceDialog({
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (value: string) =>
       adjustOccurrence(spaceId, occurrence.id, value),
     retry: false,
@@ -1341,7 +1341,7 @@ export function UnlinkOccurrenceDialog({
   const { retryWait, error, setError } = useMutationError();
   const [busy, setBusy] = useState(false);
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: () => unlinkOccurrence(spaceId, occurrence.id),
     retry: false,
   });

@@ -1,3 +1,4 @@
+import { verificationResendKey } from "./lib/queries/session";
 import {
   Link,
   useLocation,
@@ -554,7 +555,7 @@ export function VerificationResend({
 }) {
   const { t } = useI18n();
   const session = useQuery({
-    queryKey: ["session", "verification-resend"],
+    queryKey: verificationResendKey,
     enabled: !authenticated,
     queryFn: ({ signal }) => hasSession(signal),
     retry: false,

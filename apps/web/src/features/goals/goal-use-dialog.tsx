@@ -18,12 +18,12 @@ import {
   FORBIDDEN_DESCRIPTION_RE,
   moneyStringToMinor,
   parseAmountToMinor,
-} from "../movement-form/amount";
+} from "../../lib/money";
 import {
   MIN_EFFECTIVE_DATE,
   validateEffectiveDate,
-} from "../movement-form/date";
-import { goalError, type UseGoalCommand } from "./commands";
+} from "../../lib/effective-date";
+import { goalError, type UseGoalCommand } from "../../lib/commands/goals";
 
 const fieldMessages = {
   accountId: "selectAccount",

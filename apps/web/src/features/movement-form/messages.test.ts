@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { messages } from "../../lib/messages";
-import { movementFormMessages } from "./messages";
+import { movementFormMessages } from "../../lib/catalogs/movement-form";
 
 describe("movement form i18n", () => {
   it("has the same keys in Spanish and English", () => {

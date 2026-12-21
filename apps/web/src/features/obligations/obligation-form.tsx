@@ -1,6 +1,7 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   type DialogHandle,
   Alert,
@@ -20,17 +21,17 @@ import type {
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { parseAmountToMinor } from "../movement-form/amount";
-import { todayInTimeZone } from "../movement-form/date";
+import { parseAmountToMinor } from "../../lib/money";
+import { todayInTimeZone } from "../../lib/effective-date";
 import {
   createObligation,
   invalidateObligationFinance,
   updateObligation,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import type {
   CreateObligationRequest,
   UpdateObligationRequest,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import {
   DATE_ONLY_RE,
   MIN_OBLIGATION_DATE,
@@ -42,10 +43,10 @@ import {
   nextOccurrenceDates,
   parseCivilDate,
   validRecurrence,
-} from "./dates";
+} from "../../lib/obligation-dates";
 import { FieldFrame } from "./field-frame";
-import { isLoanAccountType } from "../loans/form";
-import { isReceivableAccountType } from "../receivables/form";
+import { isLoanAccountType } from "../loans";
+import { isReceivableAccountType } from "../receivables";
 
 type Account = ApiSchemas["Account"];
 type Frequency = ObligationRecurrence["frequency"];
@@ -291,7 +292,7 @@ export function ObligationFormDialog({
         account.id === values.cardAccountId),
   );
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (input: SubmitInput) => {
       if (input.kind === "create") {
         await createObligation(queryClient, spaceId, input.body);

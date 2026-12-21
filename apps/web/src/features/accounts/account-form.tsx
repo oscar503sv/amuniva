@@ -1,12 +1,18 @@
+import {
+  createAccount,
+  patchAccount,
+  correctOpening,
+} from "../../lib/commands/accounts";
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import type { useSubmission } from "../../lib/use-write-mutation";
 import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
-import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
+import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait } from "../../lib/retry-wait";
 import type { useRetryWait } from "../../lib/retry-wait";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -20,22 +26,18 @@ import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { usdMinor } from "../../lib/format";
-import {
-  accountPath,
-  accountsPath,
-  useAccounts,
-} from "../../lib/queries/accounts";
-import { todayInTimeZone } from "../movement-form/date";
+import { useAccounts } from "../../lib/queries/accounts";
+import { todayInTimeZone } from "../../lib/effective-date";
 import {
   parseAmountToMinor,
   parseNonNegativeAmountToMinor,
-} from "../movement-form/amount";
-import { FieldFrame } from "../obligations/field-frame";
+} from "../../lib/money";
+import { FieldFrame } from "../obligations";
 import {
   createObligation,
   invalidateObligationFinance,
-} from "../obligations/commands";
-import type { CreateObligationRequest } from "../obligations/commands";
+} from "../../lib/commands/obligations";
+import type { CreateObligationRequest } from "../../lib/commands/obligations";
 import { CreditCardVisual } from "./credit-card-visual";
 import {
   isLoanAccountType,
@@ -46,15 +48,15 @@ import {
   validPaymentDay,
   validRate,
   validTerm,
-} from "../loans/form";
-import { loanActionError } from "../loans/errors";
+  loanActionError,
+} from "../loans";
 import {
   isReceivableAccountType,
   normalizeReceivableText,
   validDebtor,
   validReceivableExpectedDate,
   validReceivableNote,
-} from "../receivables/form";
+} from "../receivables";
 
 export const accountTypes = [
   "CASH",
@@ -176,7 +178,7 @@ export function AccountForm({
     parseAmountToMinor(loanInstallment.trim()).ok &&
     validPaymentDay(loanPaymentDay.trim()) !== undefined;
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (input: {
       create: ApiSchemas["CreateAccountRequest"];
       patch: ApiSchemas["PatchAccountRequest"];
@@ -191,27 +193,13 @@ export function AccountForm({
             spaceId,
             `opening-correction:${account.id}`,
             usdMinor(openingBalance).toString(),
-            async (key) =>
-              unwrap(
-                await apiClient.POST(
-                  `${accountPath}/opening-balance-correction`,
-                  {
-                    params: { path, header: { "Idempotency-Key": key } },
-                    body: { openingBalance },
-                  },
-                ),
-              ),
+            async (key) => correctOpening(path, openingBalance, key),
           );
           setAppliedOpening(input.correction);
         }
         if (Object.keys(input.patch).length) {
           try {
-            await unwrap(
-              await apiClient.PATCH(accountPath, {
-                params: { path },
-                body: input.patch,
-              }),
-            );
+            await patchAccount(path, input.patch);
           } catch (error) {
             if (input.correction !== undefined) {
               void invalidateSpaceFinance(client, spaceId);
@@ -235,13 +223,7 @@ export function AccountForm({
         spaceId,
         "create-account",
         canonical,
-        async (key) =>
-          unwrap(
-            await apiClient.POST(accountsPath, {
-              params: { path: { spaceId }, header: { "Idempotency-Key": key } },
-              body: input.create,
-            }),
-          ),
+        async (key) => createAccount(spaceId, input.create, key),
       );
     },
     onSuccess: async () => {

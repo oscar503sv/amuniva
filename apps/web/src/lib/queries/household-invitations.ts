@@ -22,3 +22,34 @@ export function useMyHouseholdInvitations(emailVerified: boolean) {
       : skipToken,
   });
 }
+
+export function consumeInvitationToken() {
+  try {
+    const stored = window.sessionStorage.getItem(invitationTokenStorageKey);
+    if (stored) window.sessionStorage.removeItem(invitationTokenStorageKey);
+    return stored ?? "";
+  } catch {
+    return "";
+  }
+}
+export function saveInvitationToken(token: string) {
+  try {
+    window.sessionStorage.setItem(invitationTokenStorageKey, token);
+  } catch {
+    // Ignore storage failures; the link remains unusable without a session.
+  }
+}
+export const householdInvitationsKey = ["household-invitations"] as const;
+export const invitationsKey = (spaceId: string) =>
+  [...householdInvitationsKey, spaceId] as const;
+export const invitationPreviewKey = (token: string) =>
+  ["household-invitation-preview", token] as const;
+
+export async function listInvitations(spaceId: string, signal: AbortSignal) {
+  return unwrap(
+    await apiClient.GET("/api/v1/spaces/{spaceId}/invitations", {
+      params: { path: { spaceId } },
+      signal,
+    }),
+  );
+}

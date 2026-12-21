@@ -1,12 +1,21 @@
+import { sessionIdentityKey } from "./queries/session";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import { queryOptions } from "@tanstack/react-query";
-import { ApiError, getProfile } from "./api";
+import { ApiError, getProfile, type Profile } from "./api";
 
 export const profileEditKey = ["profile", "edit"] as const;
 export const profileKey = ["session", "profile"] as const;
+export class ProfileChanged extends Error {}
+
 export const profileQuery = queryOptions({
   queryKey: profileKey,
-  queryFn: ({ signal }) => getProfile(signal),
+  queryFn: async ({ client, signal }) => {
+    // Profile has no user ID. Check before publishing the new data to observers.
+    const previous = client.getQueryData<Profile>(profileKey);
+    const fresh = await getProfile(signal);
+    if (previous && previous.email !== fresh.email) throw new ProfileChanged();
+    return fresh;
+  },
   retry: false,
   gcTime: 0,
 });
@@ -38,7 +47,7 @@ export function sessionRequestSignal(signal: AbortSignal) {
 
 // The profile response has no user ID. Cache the identity of its authenticated session separately.
 export const sessionIdentityQuery = queryOptions({
-  queryKey: ["session", "settlement-identity"] as const,
+  queryKey: sessionIdentityKey,
   queryFn: async ({ signal }) =>
     unwrap(
       await apiClient.GET("/api/v1/auth/session", {

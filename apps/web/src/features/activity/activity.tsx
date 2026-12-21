@@ -1,15 +1,21 @@
+import { reverseMovement } from "../../lib/commands/movements";
+import {
+  useMovementDetail,
+  useActivityCategories,
+  useTransactions,
+} from "../../lib/queries/transactions";
+import { useWriteMutation, useSubmission } from "../../lib/use-write-mutation";
 import { errorMessage } from "../../lib/errors";
-import { isLoanAccountType } from "../loans/form";
-import { useSubmission } from "../../lib/use-write-mutation";
+import { isLoanAccountType } from "../loans";
 import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { Link } from "@tanstack/react-router";
 import { PageHeader } from "../../layout/page-header";
-import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
+import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -25,12 +31,10 @@ import { formatDate, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccounts } from "../../lib/queries/accounts";
 import { useIsHouseholdMember } from "../../lib/queries/spaces";
-import { useTransactions } from "../../lib/queries/transactions";
 import type { TransactionFilters } from "../../lib/queries/transactions";
 import { FinanceDialog, PersonalSpace, QueryState } from "../finance";
-import "../receivables/receivables.css";
 
-import { EditMovement, movementDetailPath } from "./edit-movement";
+import { EditMovement } from "./edit-movement";
 
 type Movement = ApiSchemas["Movement"];
 type MovementEffect =
@@ -101,18 +105,7 @@ export function History({
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const accounts = useAccounts(spaceId, "ALL");
-  const categories = useQuery({
-    queryKey: ["finance", spaceId, "activity-categories"],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await apiClient.GET("/api/v1/spaces/{spaceId}/categories", {
-          signal,
-          params: { path: { spaceId } },
-        }),
-      ),
-    select: (data) => data.categories,
-    retry: false,
-  });
+  const categories = useActivityCategories(spaceId);
   const [filters, setFilters] = useState<TransactionFilters>(initialFilters);
   const [selected, setSelected] = useState(initialMovementId);
   const [success, setSuccess] = useState(false);
@@ -503,38 +496,15 @@ function MovementDetail({
     if (confirming) confirmation.current?.focus();
   }, [confirming]);
   const [reversed, setReversed] = useState(false);
-  const detail = useQuery({
-    queryKey: ["finance", spaceId, "transaction", id],
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await apiClient.GET(movementDetailPath, {
-          signal,
-          params: { path: { spaceId, transactionId } },
-        }),
-      ),
-    retry: false,
-  });
-  const reversal = useMutation({
+  const detail = useMovementDetail(spaceId, id);
+  const reversal = useWriteMutation({
     mutationFn: () =>
       personalWrite(
         client,
         spaceId,
         `reversal:${id}`,
         { transactionId },
-        async (key) =>
-          unwrap(
-            await apiClient.POST(
-              "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal",
-              {
-                params: {
-                  path: { spaceId, transactionId },
-                  header: {
-                    "Idempotency-Key": key,
-                  },
-                },
-              },
-            ),
-          ),
+        async (key) => reverseMovement(spaceId, transactionId, key),
       ),
     onError: retryWait.block,
     onSettled: reversing.finish,

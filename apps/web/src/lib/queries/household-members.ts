@@ -8,7 +8,7 @@ export const householdMembersKey = ["household-members"] as const;
 
 export function useHouseholdMembers(spaceId: string | undefined) {
   return useQuery({
-    queryKey: [...householdMembersKey, spaceId],
+    queryKey: membersKey(spaceId),
     retry: false,
     queryFn: spaceId
       ? async ({ signal }) =>
@@ -21,3 +21,6 @@ export function useHouseholdMembers(spaceId: string | undefined) {
       : skipToken,
   });
 }
+
+export const membersKey = (spaceId?: string) =>
+  [...householdMembersKey, spaceId] as const;

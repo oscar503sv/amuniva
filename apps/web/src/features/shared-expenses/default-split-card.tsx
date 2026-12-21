@@ -1,5 +1,6 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { Alert, Button, Card, Field, SegmentedControl } from "@amuniva/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -11,7 +12,10 @@ import {
 import type { DefaultSplitRule } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { QueryState } from "../finance";
-import { saveDefaultSplit, sharedExpenseError } from "./commands";
+import {
+  saveDefaultSplit,
+  sharedExpenseError,
+} from "../../lib/commands/shared-expenses";
 import {
   basisPointsToPercent,
   memberOrder,
@@ -107,7 +111,7 @@ function RuleEditor({
     ),
   );
   const [invalid, setInvalid] = useState(false);
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (next: DefaultSplitRule) => saveDefaultSplit(spaceId, next),
     retry: false,
     onSuccess: async () => {

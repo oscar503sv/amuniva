@@ -12,8 +12,8 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { messages } from "../../lib/messages";
 import { makeRouter } from "../../router";
-import { activityMessages } from "../activity/messages";
-import { receivableMessages } from "./messages";
+import { activityMessages } from "../../lib/catalogs/activity";
+import { receivableMessages } from "../../lib/catalogs/receivables";
 
 const spaceId = "personal";
 const bankId = "bank";

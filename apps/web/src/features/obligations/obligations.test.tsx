@@ -13,8 +13,8 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { messages } from "../../lib/messages";
 import { makeRouter } from "../../router";
-import { addDays } from "./dates";
-import { obligationMessages } from "./messages";
+import { addDays } from "../../lib/obligation-dates";
+import { obligationMessages } from "../../lib/catalogs/obligations";
 
 const spaceId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
 const wallet = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";

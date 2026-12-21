@@ -48,8 +48,11 @@ export function Avatar({
         .map((word) => [...word][0])
         .join("")
     : [...(email ?? "")][0];
+  // Keep decorative initials out of the visible label of a menu trigger.
+  const decorative = size === "sm" && !label && !icon;
   return (
     <span
+      data-initials={decorative ? initials?.toUpperCase() : undefined}
       className="ui-avatar"
       data-avatar-size={size}
       data-avatar-color={icon ? (color ?? "green") : "green"}
@@ -71,7 +74,7 @@ export function Avatar({
           <path d={paths[icon]} />
         </svg>
       ) : (
-        initials?.toUpperCase()
+        !decorative && initials?.toUpperCase()
       )}
     </span>
   );

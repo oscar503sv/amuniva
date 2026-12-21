@@ -22,8 +22,8 @@ import { PersonalSpace, QueryState } from "../finance";
 import { BudgetDialog } from "./budget-dialog";
 import type { BudgetEdit } from "./budget-dialog";
 import { BudgetSummary } from "./budget-summary";
-import { budgetError, writeBudget } from "./commands";
-import type { BudgetCommand } from "./commands";
+import { budgetError, writeBudget } from "../../lib/commands/budgets";
+import type { BudgetCommand } from "../../lib/commands/budgets";
 import { currentPeriod, shiftPeriod } from "./period";
 import "./budgets.css";
 

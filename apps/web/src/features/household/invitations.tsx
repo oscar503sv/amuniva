@@ -1,19 +1,28 @@
 import {
+  respondToInvitation,
+  inviteMember,
+  cancelInvitation,
+  resendInvitation,
+} from "../../lib/commands/households";
+import {
+  listInvitations,
+  householdInvitationsKey,
+  invitationsKey,
+  myHouseholdInvitationsKey,
+  useMyHouseholdInvitations,
+} from "../../lib/queries/household-invitations";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import {
   adminInvitationsAnchor,
   myInvitationsAnchor,
 } from "./invitation-anchors";
-import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { type DialogHandle, Alert, Button, Card } from "@amuniva/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import { AnchorHeading } from "./anchor-heading";
-import {
-  myHouseholdInvitationsKey,
-  useMyHouseholdInvitations,
-} from "../../lib/queries/household-invitations";
 import { householdMembersKey } from "../../lib/queries/household-members";
 import { spacesKey } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
@@ -24,7 +33,7 @@ type Invitation = ApiSchemas["HouseholdInvitation"];
 type PendingInvitation = ApiSchemas["PendingHouseholdInvitation"];
 
 export { householdMembersKey };
-export const householdInvitationsKey = ["household-invitations"] as const;
+export { householdInvitationsKey };
 export { myHouseholdInvitationsKey };
 export function expiryText(
   locale: string,
@@ -59,19 +68,13 @@ export function AdminInvitations({ spaceId }: { spaceId: string }) {
   const client = useQueryClient();
   const [editor, setEditor] = useState<AdminEditor>();
   const invitations = useQuery({
-    queryKey: [...householdInvitationsKey, spaceId],
+    queryKey: invitationsKey(spaceId),
     retry: false,
-    queryFn: async ({ signal }) =>
-      unwrap(
-        await apiClient.GET("/api/v1/spaces/{spaceId}/invitations", {
-          params: { path: { spaceId } },
-          signal,
-        }),
-      ),
+    queryFn: async ({ signal }) => listInvitations(spaceId, signal),
   });
   async function refresh() {
     await client.invalidateQueries({
-      queryKey: [...householdInvitationsKey, spaceId],
+      queryKey: invitationsKey(spaceId),
     });
   }
   return (
@@ -133,19 +136,9 @@ function AdminInvitationRow({
   onChanged: () => Promise<void>;
 }) {
   const { t, locale } = useI18n();
-  const resend = useMutation({
+  const resend = useWriteMutation({
     mutationFn: async () => {
-      await unwrap(
-        await apiClient.POST(
-          "/api/v1/spaces/{spaceId}/invitations/{invitationId}/resend",
-          {
-            params: {
-              path: { spaceId, invitationId: invitation.id },
-            },
-            body: {},
-          },
-        ),
-      );
+      await resendInvitation(spaceId, invitation.id);
     },
     onSuccess: onChanged,
   });
@@ -206,38 +199,22 @@ function InvitationEditor({
   const errorId = useId();
   const [email, setEmail] = useState("");
   const [invalidEmail, setInvalidEmail] = useState(false);
-  const request = useRef<{ email: string; key: string }>(undefined);
-  const mutation = useMutation({
-    mutationFn: async (command: { email?: string; invitationId?: string }) => {
-      if (command.invitationId) {
-        await unwrap(
-          await apiClient.DELETE(
-            "/api/v1/spaces/{spaceId}/invitations/{invitationId}",
-            {
-              params: {
-                path: { spaceId, invitationId: command.invitationId },
-              },
-            },
-          ),
-        );
+  type Invite = { email: string; key: string };
+  const request = useRef<Invite>(undefined);
+  const mutation = useWriteMutation({
+    mutationFn: async (command: Invite | { invitationId: string }) => {
+      if ("invitationId" in command) {
+        await cancelInvitation(spaceId, command.invitationId);
         return;
       }
-      await unwrap(
-        await apiClient.POST("/api/v1/spaces/{spaceId}/invitations", {
-          params: {
-            path: { spaceId },
-            header: { "Idempotency-Key": request.current?.key ?? "" },
-          },
-          body: { email: command.email ?? "" },
-        }),
-      );
+      await inviteMember(spaceId, command.email, command.key);
     },
     onSuccess: async () => {
       request.current = undefined;
       await Promise.all([
         onChanged(),
         client.invalidateQueries({
-          queryKey: [...householdInvitationsKey, spaceId],
+          queryKey: invitationsKey(spaceId),
         }),
       ]);
       dialogRef.current?.close();
@@ -264,7 +241,7 @@ function InvitationEditor({
     if (request.current?.email !== trimmed) {
       request.current = { email: trimmed, key: crypto.randomUUID() };
     }
-    mutation.mutate({ email: trimmed });
+    mutation.mutate(request.current);
   }
 
   return (
@@ -403,19 +380,9 @@ function MyInvitationRow({
   onResult: (result: "accepted" | "declined") => void;
 }) {
   const { t, locale } = useI18n();
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: async (accept: boolean) => {
-      await unwrap(
-        await apiClient.POST(
-          accept
-            ? "/api/v1/household-invitations/{invitationId}/accept"
-            : "/api/v1/household-invitations/{invitationId}/decline",
-          {
-            params: { path: { invitationId: invitation.id } },
-            body: {},
-          },
-        ),
-      );
+      await respondToInvitation(invitation.id, accept);
       return accept;
     },
     onSuccess: async (accept) => {

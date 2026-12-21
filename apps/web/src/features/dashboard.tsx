@@ -3,7 +3,7 @@ import { PageHeader } from "../layout/page-header";
 import { useI18n } from "../lib/i18n";
 import { useCurrentProfile } from "../router";
 import { Overview } from "./overview";
-import { FormerBalances } from "./settlements/balances";
+import { FormerBalances } from "./settlements";
 
 export function Dashboard() {
   const profile = useCurrentProfile();

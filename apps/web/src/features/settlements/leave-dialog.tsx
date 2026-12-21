@@ -1,4 +1,4 @@
-import { apiClient, unwrap } from "@amuniva/api-client";
+import { leaveHousehold } from "../../lib/commands/households";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -28,12 +28,7 @@ export function LeaveDialog({
   const client = useQueryClient();
   const navigate = useNavigate();
   const leave = useWriteMutation({
-    mutationFn: async () =>
-      unwrap(
-        await apiClient.DELETE("/api/v1/spaces/{spaceId}/membership", {
-          params: { path: { spaceId } },
-        }),
-      ),
+    mutationFn: async () => leaveHousehold(spaceId),
     onSuccess: async () => {
       publishRevocation(spaceId);
       await revokeHousehold(client, spaceId);

@@ -1,3 +1,4 @@
+import { useWriteMutation } from "../lib/use-write-mutation";
 import type { Profile } from "../lib/api";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Alert, Avatar, Button, Icon, LoadingGroup } from "@amuniva/ui";
@@ -8,11 +9,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import {
-  useIsMutating,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { LanguageControl } from "../auth";
 import { RouteTitle, useCurrentProfile } from "../router";
 import {
@@ -110,13 +107,14 @@ export function AppShell() {
   const userName = profile.displayName ?? profile.email;
   const localeWait = useRetryWait();
   const logoutWait = useRetryWait();
-  const localeUpdate = useMutation({
+  const localeUpdate = useWriteMutation({
     mutationFn: updatePreferredLocale,
     onError: localeWait.block,
   });
-  const locale = localeUpdate.isPending
-    ? localeUpdate.variables
-    : browserLocale(profile.preferredLocale);
+  const locale =
+    localeUpdate.isPending && localeUpdate.variables
+      ? localeUpdate.variables
+      : browserLocale(profile.preferredLocale);
   const t = messages[locale];
 
   function changeLocale(next: Locale) {

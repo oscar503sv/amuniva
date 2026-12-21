@@ -1,3 +1,4 @@
+import { personalBalancesKey } from "./queries/settlements";
 import {
   profileKey,
   sessionIdentityQuery,
@@ -289,5 +290,5 @@ export async function revokeHousehold(client: QueryClient, spaceId: string) {
   // The aggregate inbox spans spaces. Reset its snapshot and refetch any
   // active observer so the tab immediately drops stale task summaries.
   void client.resetQueries(inbox);
-  void client.invalidateQueries({ queryKey: ["personal-household-balances"] });
+  void client.invalidateQueries({ queryKey: personalBalancesKey });
 }

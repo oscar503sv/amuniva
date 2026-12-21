@@ -22,11 +22,14 @@ import {
   FORBIDDEN_DESCRIPTION_RE,
   moneyStringToMinor,
   parseAmountToMinor,
-} from "../movement-form/amount";
-import { createMovement } from "../movement-form/api";
-import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
-import { FieldFrame } from "../obligations/field-frame";
-import { invalidateReceivableFinance } from "./commands";
+} from "../../lib/money";
+import { createMovement } from "../../lib/commands/movements";
+import {
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
+import { FieldFrame } from "../obligations";
+import { invalidateReceivableFinance } from "../../lib/commands/receivables";
 import { receivableActionError } from "./errors";
 
 type FieldName = "categoryId" | "amount" | "effectiveDate" | "description";

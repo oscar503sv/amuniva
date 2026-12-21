@@ -1,16 +1,15 @@
+import { patchMovement } from "../../lib/commands/movements";
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
-import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
+import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type DialogHandle, Alert, Button, Field, Select } from "@amuniva/ui";
 import { useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import { RetryWait } from "../../lib/retry-wait";
 import type { useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-
-export const movementDetailPath =
-  "/api/v1/spaces/{spaceId}/transactions/{transactionId}";
 
 export function EditMovement({
   spaceId,
@@ -37,14 +36,9 @@ export function EditMovement({
   const [category, setCategory] = useState(initialCategory);
   const [description, setDescription] = useState(initialDescription);
   const [invalidDescription, setInvalidDescription] = useState(false);
-  const edit = useMutation({
+  const edit = useWriteMutation({
     mutationFn: async (body: ApiSchemas["MovementPatch"]) =>
-      unwrap(
-        await apiClient.PATCH(movementDetailPath, {
-          params: { path: { spaceId, transactionId: movement.id } },
-          body,
-        }),
-      ),
+      patchMovement(spaceId, movement.id, body),
     onError: wait.block,
     onSuccess: (updated) => {
       client.setQueryData(

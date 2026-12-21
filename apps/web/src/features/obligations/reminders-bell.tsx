@@ -1,5 +1,6 @@
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { ApiError } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -21,13 +22,13 @@ import {
 import type { Reminder } from "../../lib/queries/reminders";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialog } from "../finance";
-import { moneyStringToMinor } from "../movement-form/amount";
+import { moneyStringToMinor } from "../../lib/money";
 import {
   dismissReminder,
   invalidateObligationFinance,
   obligationError,
   snoozeReminder,
-} from "./commands";
+} from "../../lib/commands/obligations";
 import { CardInstallmentsDueNote } from "./card-installments-due";
 import { ObligationQueryError } from "./query-error";
 import "./reminders.css";
@@ -106,7 +107,7 @@ function RemindersBellContent({
     );
     items?.[index]?.focus({ preventScroll: true });
   }, [reminders.length]);
-  const action = useMutation({
+  const action = useWriteMutation({
     mutationFn: async (input: {
       kind: "dismiss" | "snooze";
       occurrenceId: string;
@@ -119,7 +120,7 @@ function RemindersBellContent({
     },
     retry: false,
   });
-  const toggle = useMutation({
+  const toggle = useWriteMutation({
     mutationFn: (next: boolean) => updateRemindersEnabled(next),
     retry: false,
   });

@@ -23,13 +23,16 @@ import {
   MAX_MINOR_UNITS,
   moneyStringToMinor,
   parseNonNegativeAmountToMinor,
-} from "../movement-form/amount";
-import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
-import { FieldFrame } from "../obligations/field-frame";
+} from "../../lib/money";
+import {
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
+import { FieldFrame } from "../obligations";
 import {
   invalidateReceivableFinance,
   recordReceivableCollection,
-} from "./commands";
+} from "../../lib/commands/receivables";
 import { receivableActionError } from "./errors";
 import { isReceivableAccountType } from "./form";
 

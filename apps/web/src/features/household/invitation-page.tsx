@@ -1,12 +1,19 @@
-import { apiClient, unwrap } from "@amuniva/api-client";
+import {
+  respondWithToken,
+  previewInvitation,
+} from "../../lib/commands/households";
+import {
+  invitationPreviewKey,
+  consumeInvitationToken,
+} from "../../lib/queries/household-invitations";
+import { useWriteMutation } from "../../lib/use-write-mutation";
 import { Alert, Button, Card, LoadingState } from "@amuniva/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import type { Profile } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
-import { invitationTokenStorageKey } from "../../lib/queries/household-invitations";
 import { spacesKey } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import {
@@ -30,37 +37,20 @@ export function HouseholdInvitationPage({
   const [token] = useState(() => {
     const memory = getToken?.();
     if (memory) return memory;
-    try {
-      const stored = window.sessionStorage.getItem(invitationTokenStorageKey);
-      if (stored) window.sessionStorage.removeItem(invitationTokenStorageKey);
-      return stored ?? "";
-    } catch {
-      return "";
-    }
+    return consumeInvitationToken();
   });
   const [result, setResult] = useState<"accepted" | "declined">();
   const preview = useQuery({
-    queryKey: ["household-invitation-preview", token],
+    queryKey: invitationPreviewKey(token),
     enabled: !result && Boolean(token) && profile.emailVerified,
     retry: false,
     queryFn: async () => {
-      return unwrap(
-        await apiClient.POST("/api/v1/household-invitations/preview", {
-          body: { token },
-        }),
-      );
+      return previewInvitation(token);
     },
   });
-  const respond = useMutation({
+  const respond = useWriteMutation({
     mutationFn: async (accept: boolean) => {
-      await unwrap(
-        await apiClient.POST(
-          accept
-            ? "/api/v1/household-invitations/accept"
-            : "/api/v1/household-invitations/decline",
-          { body: { token } },
-        ),
-      );
+      await respondWithToken(token, accept);
       return accept;
     },
     onSuccess: async (accept) => {
