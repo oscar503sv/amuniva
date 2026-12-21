@@ -444,6 +444,7 @@ func TestObligationsLinkAndAuthorization(t *testing.T) {
 	item := root + "/" + o.ID
 	for _, tc := range []struct{ method, path, body string }{
 		{"GET", root, ""}, {"POST", root, "{}"}, {"GET", item, ""}, {"PATCH", item, "{}"}, {"DELETE", item, ""},
+		{"GET", summaryRange, ""},
 		{"GET", occurrenceRange, ""}, {"PATCH", first, `{"expectedAmount":"2"}`},
 		{"POST", first + "/link", linkBody(valid.ID)}, {"DELETE", first + "/link", ""},
 		{"POST", first + "/pay", fmt.Sprintf(`{"accountId":%q,"amount":"1","effectiveDate":%q}`, bank, day)},
@@ -451,7 +452,7 @@ func TestObligationsLinkAndAuthorization(t *testing.T) {
 	} {
 		f.check(f.send(tc.method, f.user.path()+tc.path, other.token, "cross", tc.body), 404, "NOT_FOUND")
 		f.check(f.send(tc.method, "/api/v1/spaces/"+household+tc.path, f.user.token, "house", tc.body), 404, "NOT_FOUND")
-		if tc.path != root && tc.path != occurrenceRange {
+		if tc.path != root && tc.path != occurrenceRange && tc.path != summaryRange {
 			f.check(f.send(tc.method, other.path()+tc.path, other.token, "foreign-id", tc.body), 404, "NOT_FOUND")
 		}
 	}
@@ -525,6 +526,7 @@ func TestObligationBackfillAndCoveredList(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.check(backfill(), 200, "")
+	f.check(f.request("GET", summaryRange, "", ""), 200, "")
 	if err := lock.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
 	}

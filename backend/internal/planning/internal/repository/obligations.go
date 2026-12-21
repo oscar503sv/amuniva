@@ -3,6 +3,7 @@ package repository
 import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 
 type (
+	SummarizePendingOccurrencesParams      = dbgen.SummarizePendingOccurrencesParams
 	SetObligationMaterializedThroughParams = dbgen.SetObligationMaterializedThroughParams
 	GetOccurrenceTransactionPublicIDParams = dbgen.GetOccurrenceTransactionPublicIDParams
 	LockExpenseObligationParams            = dbgen.LockExpenseObligationParams

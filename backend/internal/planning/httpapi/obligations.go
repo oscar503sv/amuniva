@@ -49,6 +49,7 @@ func RegisterObligations(mux httpx.Router, service *planning.Obligations, author
 	mux.Handle("PATCH "+item, wrapWrite(h.patch, true))
 	mux.Handle("DELETE "+item, wrapWrite(h.archive, true))
 	mux.Handle("GET "+occurrencesPath, wrap(h.listOccurrences, false))
+	mux.Handle("GET "+occurrencesPath+"/summary", wrap(h.summarizeOccurrences, false))
 	mux.Handle("POST "+occurrence+"/link", wrapWrite(h.link, true))
 	mux.Handle("DELETE "+occurrence+"/link", wrapWrite(occurrenceTransition(service.Unlink), true))
 	mux.Handle("POST "+occurrence+"/pay", wrapWrite(h.pay, true))
@@ -142,6 +143,19 @@ func (h obligationHandlers) listOccurrences(w http.ResponseWriter, r *http.Reque
 	page, err := h.service.ListOccurrences(r.Context(), space, query.Get("from"), query.Get("to"), query.Get("status"), query.Get("cursor"))
 	if err == nil {
 		writeJSON(w, http.StatusOK, page)
+	}
+	return err
+}
+
+func (h obligationHandlers) summarizeOccurrences(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	query, err := readQuery(r.URL.RawQuery, "monthFrom", "monthTo", "overdueFrom", "overdueTo")
+	if err != nil {
+		return err
+	}
+	summary, err := h.service.SummarizeOccurrences(r.Context(), space,
+		query.Get("monthFrom"), query.Get("monthTo"), query.Get("overdueFrom"), query.Get("overdueTo"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, summary)
 	}
 	return err
 }
@@ -265,7 +279,7 @@ func (h obligationHandlers) writeError(w http.ResponseWriter, r *http.Request, e
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
 	case errors.Is(err, idempotency.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "La clave ya se usó con otra solicitud.", nil)
-	case errors.Is(err, transactions.ErrTransientAdjustmentConflict):
+	case errors.Is(err, posting.ErrTransientConflict):
 		w.Header().Set("Retry-After", "1")
 		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
 	case errors.Is(err, planning.ErrObligationPaymentType):

@@ -316,6 +316,11 @@ function show(options: ShowOptions = {}) {
             obligations: state.obligations,
             nextCursor: null,
           });
+        case base + "/obligation-occurrences/summary":
+          return Response.json({
+            month: [{ currency: "USD", pendingMinor: "10000", pendingCount: 1 }],
+            overdueCount: 0,
+          });
         case base + "/obligation-occurrences": {
           const items = state.occurrences.filter(
             (item) =>

@@ -20,10 +20,7 @@ import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
 import { ObligationQueryError } from "./query-error";
-import {
-  usePaymentObligation,
-  usePaidOccurrenceTransactionIds,
-} from "../../lib/queries/obligations";
+import { usePaymentObligation } from "../../lib/queries/obligations";
 import type {
   Obligation,
   ObligationOccurrence,
@@ -49,7 +46,7 @@ import {
   unlinkOccurrence,
 } from "./commands";
 import { CardInstallmentsDueNote } from "./card-installments-due";
-import { addDays, formatCivilDate } from "./dates";
+import { formatCivilDate } from "./dates";
 import { FieldFrame } from "./field-frame";
 
 type Account = ApiSchemas["Account"];
@@ -833,8 +830,6 @@ type LinkDialogProps = {
   obligationName: string;
   accounts: Account[];
   categories: Category[];
-  knownLinkedIds: string[];
-  today: string;
   onClose: () => void;
   onDone: (message: Message) => void;
 };
@@ -878,8 +873,6 @@ function ResolvedLinkDialog({
   obligationName,
   accounts,
   categories,
-  knownLinkedIds,
-  today,
   onClose,
   onDone,
   obligation,
@@ -899,8 +892,6 @@ function ResolvedLinkDialog({
   const [busy, setBusy] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
-  const windowFrom = addDays(today, -275);
-  const windowTo = addDays(today, 90);
   const type = obligation.cardAccountId
     ? "CARD_PAYMENT"
     : obligation.loanAccountId
@@ -912,18 +903,11 @@ function ResolvedLinkDialog({
     ...(destination ? { accountId: destination } : {}),
     limit: 30,
   });
-  const paid = usePaidOccurrenceTransactionIds(
-    spaceId,
-    windowFrom,
-    windowTo,
-    true,
-  );
 
   useEffect(() => {
     if (transactions.isError) blockQueryWait(transactions.error);
   }, [transactions.error, transactions.isError]);
 
-  const linked = new Set<string>([...knownLinkedIds, ...(paid.data ?? [])]);
   const accountNames = new Map(
     accounts.map((account) => [account.id, account.name]),
   );
@@ -945,8 +929,7 @@ function ResolvedLinkDialog({
         !movement.reversedBy &&
         !movement.obligationPayment &&
         movement.type === type &&
-        (!destination || movement.counterAccountId === destination) &&
-        !linked.has(movement.id),
+        (!destination || movement.counterAccountId === destination),
     )
     .filter((movement) => {
       if (!normalizedSearch) return true;

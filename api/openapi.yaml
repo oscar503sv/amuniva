@@ -3842,6 +3842,64 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/obligation-occurrences/summary:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Obligaciones]
+      operationId: summarizeObligationOccurrences
+      summary: Resumir vencimientos pendientes
+      description: >-
+        Dos rangos civiles inclusivos e independientes de hasta 366 días cada uno.
+        Si cualquiera intersecta la ventana de materialización, se recuperan los vencimientos igual que en el listado.
+        Cuenta cada pendiente en ambos rangos si se solapan. Incluye los pendientes conservados tras pausar o archivar.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: monthFrom
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/DateOnly'
+        - name: monthTo
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/DateOnly'
+        - name: overdueFrom
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/DateOnly'
+        - name: overdueTo
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/DateOnly'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObligationOccurrenceSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/TransientConflict'
   /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -5919,6 +5977,35 @@ components:
           oneOf:
             - $ref: '#/components/schemas/OccurrenceCursor'
             - type: 'null'
+    ObligationOccurrenceSummary:
+      type: object
+      additionalProperties: false
+      required: [month, overdueCount]
+      properties:
+        month:
+          type: array
+          description: Una fila por moneda con pendientes en el rango mensual, en orden de código. Vacío si no hay pendientes.
+          items:
+            type: object
+            additionalProperties: false
+            required: [currency, pendingMinor, pendingCount]
+            properties:
+              currency:
+                type: string
+                pattern: '^[A-Z]{3}$'
+              pendingMinor:
+                type: string
+                pattern: '^[1-9][0-9]*$'
+                description: Suma de los importes esperados en unidades menores. Si excede int64 se devuelve 500 sin totales parciales.
+              pendingCount:
+                type: integer
+                format: int64
+                minimum: 1
+        overdueCount:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Total de pendientes entre overdueFrom y overdueTo.
     Reminder:
       type: object
       additionalProperties: false
