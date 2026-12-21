@@ -65,19 +65,21 @@ export async function request(
 export async function postAuth(
   path: AuthPath,
   payload?: Record<string, string>,
-): Promise<void> {
-  await request(`/auth/${path}`, {
+): Promise<number> {
+  const response = await request(`/auth/${path}`, {
     method: "POST",
     ...(payload && {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
   });
+  return response.status;
 }
 
 type AuthPath =
   | "register"
   | "login"
+  | "login/verify"
   | "logout"
   | "email-verification/confirm"
   | "email-verification/request"

@@ -1,3 +1,4 @@
+import { LoginCode } from "./login-code";
 import { verificationResendKey } from "./lib/queries/session";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -116,6 +117,7 @@ export function AuthPage({
   const form = forms[mode];
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [challengeEmail, setChallengeEmail] = useState<string>();
   const [done, setDone] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState<string>();
   const [failure, setFailure] = useState<Message>();
@@ -127,6 +129,21 @@ export function AuthPage({
   const linkRequired = mode === "verify" || mode === "reset";
   const missingLink = linkRequired && !getToken?.() && !done;
 
+  async function signedIn() {
+    await clearSessionCache(queryClient);
+    router.clearCache();
+    publishRevocation(null);
+    if (onSignedIn) onSignedIn();
+    else await navigate({ to: redirectTo ?? "/app", replace: true });
+  }
+  if (mode === "login" && challengeEmail)
+    return (
+      <LoginCode
+        email={challengeEmail}
+        onSuccess={signedIn}
+        onBack={() => setChallengeEmail(undefined)}
+      />
+    );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const token = getToken?.();
@@ -175,20 +192,22 @@ export function AuthPage({
     submitting.current = true;
     setBusy(true);
     try {
-      await postAuth(form.endpoint, payload);
+      const status = await postAuth(form.endpoint, payload);
       element.reset();
+      if (mode === "login" && status === 202) {
+        setChallengeEmail(payload.email);
+        return;
+      }
       clearToken?.();
       if (mode === "register" && payload.email)
         setSubmittedEmail(payload.email);
-      if (mode === "login" || mode === "reset") {
+      if (mode === "reset") {
         await clearSessionCache(queryClient);
         router.clearCache();
         publishRevocation(null);
       }
-      if (mode === "login") {
-        if (onSignedIn) onSignedIn();
-        else await navigate({ to: redirectTo ?? "/app", replace: true });
-      } else setDone(true);
+      if (mode === "login") await signedIn();
+      else setDone(true);
     } catch (error) {
       retryWait.block(error);
       const message = errorMessage(error);

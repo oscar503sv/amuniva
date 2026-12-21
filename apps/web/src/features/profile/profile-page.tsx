@@ -515,7 +515,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
           </Button>
         </div>
       </form>
-      <SecuritySection timeZone={profile.timeZone} />
+      <SecuritySection email={profile.email} timeZone={profile.timeZone} />
     </div>
   );
 }

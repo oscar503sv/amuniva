@@ -45,6 +45,17 @@ const es = {
     "No pudimos verificar tus credenciales. Inténtalo de nuevo.",
   passwordUpdated: "Contraseña actualizada",
   linkUnavailable: "Enlace no disponible",
+  twoStep: "Verificación en dos pasos",
+  totpIntro:
+    "Escribe el código de seis dígitos de tu aplicación de autenticación. Tienes cinco minutos.",
+  totpLabel: "Código de verificación",
+  recoveryIntro:
+    "Escribe uno de los códigos que guardaste al activar la verificación en dos pasos. Cada código se usa una sola vez.",
+  recoveryLabel: "Código de recuperación",
+  useRecovery: "Usar un código de recuperación",
+  useApp: "Usar la aplicación de autenticación",
+  invalidCode:
+    "No pudimos verificar el código. Prueba con uno nuevo o vuelve a iniciar sesión.",
   login: "Iniciar sesión",
   loginIntro: "Accede a tu espacio personal.",
   register: "Crear cuenta",
@@ -193,6 +204,16 @@ const en: Record<keyof typeof es, string> = {
   reauthenticationFailed: "We couldn’t verify your credentials. Try again.",
   passwordUpdated: "Password updated",
   linkUnavailable: "Link unavailable",
+  twoStep: "Two-step verification",
+  totpIntro:
+    "Enter the six-digit code from your authenticator app within five minutes.",
+  totpLabel: "Verification code",
+  recoveryIntro:
+    "Enter one of the codes you saved when you enabled two-step verification. Each code works only once.",
+  recoveryLabel: "Recovery code",
+  useRecovery: "Use a recovery code",
+  useApp: "Use the authenticator app",
+  invalidCode: "We couldn’t verify the code. Try a new one or sign in again.",
   login: "Sign in",
   loginIntro: "Access your personal space.",
   register: "Create account",
