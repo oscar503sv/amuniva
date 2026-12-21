@@ -224,10 +224,12 @@ El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzab
 
 | Ruta | Referencia (bytes gzip) | Tope | Margen |
 | --- | ---: | ---: | ---: |
-| `/login` | 158 153 | 165 000 | 6 847 (4,1 %) |
-| `/app` | 188 787 | 198 000 | 9 213 (4,7 %) |
+| `/login` | 160 884 | 165 000 | 4 116 (2,5 %) |
+| `/app` | 190 539 | 198 000 | 7 461 (3,8 %) |
 
 Si cambia la división de rutas, actualiza las entradas de [check-bundle.mjs](../tools/check-bundle.mjs). Ante un exceso, ejecuta `pnpm build && pnpm size` en la base y en el cambio con la misma versión de Node y dependencias instaladas con `--frozen-lockfile`. Revisa los imports estáticos y difiere los módulos ajenos a la pantalla. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario. Si el aumento es necesario, documenta el coste y el motivo en el PR y ajusta el tope de la ruta afectada y esta tabla en el mismo cambio.
+
+El SDK de monitoreo se importa en tiempo ocioso solo cuando hay DSN. El E2E verifica las dos sondas y la CSP sin DSN, luego recrea API y proxy con un DSN sintético y un colector HTTPS efímero. Playwright comprueba la CSP, el evento y el 429 al sexto envío aunque se falsifiquen las cabeceras de IP. El colector rechaza cabeceras ajenas a la lista permitida, tanto en el recorrido web como en el privado de la API. Repetir esta prueba al cambiar Caddy.
 
 El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia temporal con secretos generados por `init-env.sh`. Reserva los puertos de loopback 18500–18504 y las subredes 172.31.204.0/24 y 172.31.205.0/24. Ejecuta una sola instancia por host. Puedes indicar un Chromium local con `CHROMIUM_PATH`. El script elimina el stack y los volúmenes al salir.
 

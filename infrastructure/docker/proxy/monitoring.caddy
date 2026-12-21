@@ -1,0 +1,74 @@
+# Caddy 2.11 applies header_up after preparing Via and X-Forwarded-*.
+# The HTTPS collector test asserts the actual wire headers for both paths.
+(ingest) {
+	rewrite * /api/{$SENTRY_PROJECT:0}/envelope/?
+	reverse_proxy {$SENTRY_ORIGIN:https://disabled.invalid} {
+		header_up -*
+		header_up Host {$SENTRY_HOST:disabled.invalid}
+		header_up Content-Type application/x-sentry-envelope
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 5s
+		}
+		handle_response {
+			copy_response_headers {
+				include Retry-After X-Sentry-Rate-Limits
+			}
+			respond "" {rp.status_code}
+		}
+	}
+}
+
+(browser_monitoring) {
+	@envelope {
+		path /monitoring/envelope
+		method POST
+		header Content-Type application/x-sentry-envelope
+		header Sec-Fetch-Site same-origin
+		expression `{env.SENTRY_PROJECT} != ""`
+	}
+	handle @envelope {
+		request_body {
+			max_size 32KiB
+		}
+		# Expanded forward_auth avoids its automatic X-Forwarded-Method and
+		# X-Forwarded-Uri (including the original query). GET leaves the body
+		# unread for ingestion. Only a 204 from the limiter permits delivery.
+		reverse_proxy {args[0]} {
+			method GET
+			rewrite /monitoring/admit?
+			header_up -*
+			header_up X-Monitoring-Client {client_ip}
+			transport http {
+				dial_timeout 1s
+				response_header_timeout 2s
+			}
+			@admitted status 204
+			handle_response @admitted {
+				import ingest
+			}
+		}
+	}
+	handle /monitoring/envelope {
+		respond 404
+	}
+}
+
+# Unpublished, dedicated API hop. Match the TCP peer, never an XFF value.
+http://:8090 {
+	@apiEnvelope {
+		remote_ip {$PROXY_API_SUBNET:172.30.111.0/24}
+		method POST
+		path /api/{$SENTRY_PROJECT:0}/envelope/
+		expression `{env.SENTRY_PROJECT} != ""`
+	}
+	handle @apiEnvelope {
+		request_body {
+			max_size 32KiB
+		}
+		import ingest
+	}
+	handle {
+		respond 404
+	}
+}

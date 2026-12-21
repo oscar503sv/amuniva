@@ -303,9 +303,8 @@ it.each([false, true])(
         budgetKeys.detail(spaceId, id),
       ),
     ).toBeDefined();
-    expect(
-      screen.getByRole("heading", { name: "February 2028" }),
-    ).toHaveFocus();
+    const month = screen.getByRole("heading", { name: "February 2028" });
+    await waitFor(() => expect(month).toHaveFocus());
     if (!copy)
       expect(screen.getByRole("button", { name: "Set limit" })).toBeVisible();
   },
@@ -592,9 +591,10 @@ it("keeps a creation key across retries, waits on 429, and replaces rejected key
   });
   const create = await screen.findByRole("button", { name: "Create budget" });
   fireEvent.click(create);
-  expect(
-    await screen.findByRole("group", { name: /Too many attempts/ }),
-  ).toHaveFocus();
+  const status = await screen.findByRole("group", {
+    name: /Too many attempts/,
+  });
+  await waitFor(() => expect(status).toHaveFocus());
   expect(create).toBeDisabled();
   act(() => vi.setSystemTime(new Date("2028-03-01T02:00:01Z")));
   await waitFor(() => expect(create).toBeEnabled(), { timeout: 2500 });

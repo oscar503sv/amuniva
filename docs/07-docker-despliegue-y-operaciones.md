@@ -37,7 +37,7 @@ los contenedores y conserva el volumen de PostgreSQL.
   access log para no generar ruido; los fallos de readiness (503) sí se
   registran.
 - `/health/*` es solo para sondas internas (Compose y operación). El proxy
-  inverso de AMU-110 no debe publicar estas rutas en Internet.
+  inverso publica únicamente los alias `/healthz` y `/readyz` para las dos sondas (ADR-062).
 - El Dockerfile compila con `CGO_ENABLED=0` y usa bases fijadas por digest.
   Las imágenes finales usan distroless/static sin shell y UID/GID 65532.
   Compose configura un sistema de archivos de solo lectura, elimina las
@@ -137,8 +137,10 @@ Si falta o su dirección es inválida, el worker no arranca y se acumulan evento
 Sin una clave válida ninguno arranca, incluso con el driver de simulación. Ambos
 deben leer la misma clave, distinta de la que usa el worker para verificar correos.
 
-Solo el worker se conecta a la red `egress` para salir por HTTPS hacia Resend. También
-mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
+El worker usa `egress` para salir por HTTPS hacia Resend y la red interna
+`amuniva` para PostgreSQL. En Coolify el proxy también usa `egress`
+para monitoreo. La API se mantiene en redes internas y envía los eventos por
+`proxy_api` al puerto privado 8090 del proxy (ADR-062). Los secretos
 `resend_api_key` y `email_token_key` se montan exclusivamente en el worker.
 
 | Variable | Predeterminado en Compose | Comportamiento |
@@ -375,7 +377,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   local/desarrollo; en producción se revisará firewall y red de ingreso.
 - **Estáticos:** build multi-stage con `node:26.14.0-alpine` y `pnpm@12.26.0`,
   `pnpm install --frozen-lockfile` y `pnpm build`; `apps/web/dist` se sirve desde
-  `/srv`. Vite usa `build.assetsInlineLimit: 0` para no incrustar fuentes `data:`
+  `/srv/assets` y el HTML de ejecución desde `/tmp/spa`. Vite usa `build.assetsInlineLimit: 0` para no incrustar fuentes `data:`
   y mantener `font-src 'self'`. `/api/*` va a `api-internal:8080` en local
   (alias de `api` solo en `amuniva`); en producción `Caddyfile.prod` usa
   `api-coolify:8080` (alias de `api` solo en `proxy_api`). Cualquier otra ruta
@@ -421,9 +423,14 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   `PROXY_API_SUBNET`, por defecto `172.30.111.0/24`; alias `api-coolify`). En
   producción la API confía en toda esa CIDR porque no hay más servicios en ella,
   más la CIDR de la red del recurso del stack (donde está Traefik); el proxy llega a la API por `api-coolify`.
-  En local el tráfico sigue por `api-internal` y la confianza es solo la /32
+  La API envía sus envelopes por el alias privado `sentry-proxy:8090` en esa misma red.
+  En local el tráfico de Caddy a la API sigue por `api-internal` y la confianza es solo la /32
   `.10`. Si producción y staging comparten VPS, cada uno necesita su propia
   subred.
+
+### Monitoreo de errores y disponibilidad (AMUNI-158)
+
+Seguir el [runbook de Owlee en Coolify](07-owlee.md) para las variables de API, worker y web, las sondas, el monitor externo y las copias. Sin DSN la CSP mantiene solo el origen propio en `connect-src`.
 
 ### Runbook: desplegar con Coolify (PENDIENTE DE EJECUCIÓN)
 

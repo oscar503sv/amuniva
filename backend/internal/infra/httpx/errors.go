@@ -11,6 +11,10 @@ func writeError(w http.ResponseWriter, status int, code, message string) int {
 
 // WriteError writes the common API envelope. Details must contain only safe metadata.
 func WriteError(w http.ResponseWriter, status int, code, message string, details any) int {
+	// Expected retries and failed readiness probes have dedicated signals.
+	if response, ok := w.(*responseWriter); ok && response.status == 0 && status == http.StatusServiceUnavailable {
+		response.expectedFailure = code == "TRANSIENT_CONFLICT" || code == "NOT_READY"
+	}
 	if details == nil {
 		details = struct{}{}
 	}

@@ -73,3 +73,17 @@ func TestDispatcherPurgesIdempotencyBeforeHourlyMaintenance(t *testing.T) {
 		}
 	})
 }
+
+type panickingHandler struct{}
+
+func (panickingHandler) Handle(_ context.Context, event Event) error {
+	panic(event.Payload)
+}
+
+func TestPanicDoesNotChangeRetryClassification(t *testing.T) {
+	dispatcher := New(nil, Registry{"test": panickingHandler{}}, slog.New(slog.DiscardHandler), Options{})
+	got := dispatcher.handle(t.Context(), Event{Type: "test", Payload: "private@example.test #token=private"})
+	if got != "panic:string" {
+		t.Fatal("unexpected panic classification")
+	}
+}

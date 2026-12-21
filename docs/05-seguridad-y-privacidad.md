@@ -46,7 +46,7 @@ Al no usar un proveedor externo, estos controles son responsabilidad del código
 - `audit_events` registra cambios sensibles (perfil, cuentas y movimientos personales) con actor, recurso y acción, sin copiar descripciones ni payloads sensibles. Para una corrección de saldo inicial guarda ambos importes en unidades menores.
 - Exportación solo de información autorizada; eliminación con retención/ciclo de vida explícito.
 - Controles de sesión de soporte: elevación acotada, consentimiento cuando corresponda, duración limitada, auditoría y revocación.
-- No grabación de pantallas financieras en analítica y no volcar payloads sensibles en Sentry/logs.
+- Sin grabación de pantallas financieras ni payloads sensibles en Sentry o logs. El [ADR-062](02-arquitectura-y-adrs.md#adr-062--monitoreo-de-errores-y-disponibilidad-amuni-158) limita los eventos a metadatos técnicos y excluye cualquier identificador de usuario.
 
 ### Seguridad de la cuenta (AMUNI-153)
 

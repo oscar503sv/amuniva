@@ -2225,11 +2225,10 @@ describe("household settlement", () => {
     expect(
       screen.getByRole("button", { name: "Record payment" }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("heading", {
-        name: "Balances with former household members",
-      }),
-    ).toHaveFocus();
+    const heading = await screen.findByRole("heading", {
+      name: "Balances with former household members",
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
   });
 
   it("hides the former-member section when there are only current-member balances", async () => {
@@ -2812,9 +2811,8 @@ describe("household settlement", () => {
         expect(
           await screen.findByText("You no longer belong to this household."),
         ).toHaveAttribute("role", "status");
-        expect(
-          screen.getByRole("heading", { name: "Personal inbox" }),
-        ).toHaveFocus();
+        const heading = screen.getByRole("heading", { name: "Personal inbox" });
+        await waitFor(() => expect(heading).toHaveFocus());
       } finally {
         sessionStorage.removeItem(slot);
       }
@@ -3245,7 +3243,8 @@ describe("household settlement", () => {
       });
       const submit = form.getByRole("button", { name: "Record payment" });
       fireEvent.click(submit);
-      expect(await form.findByRole("group", { name: label })).toHaveFocus();
+      const retryNotice = await form.findByRole("group", { name: label });
+      await waitFor(() => expect(retryNotice).toHaveFocus());
       expect(submit).toBeDisabled();
       fireEvent.submit(submit.closest("form")!);
       expect(writes).toHaveLength(1);

@@ -10,11 +10,12 @@ cd -- "$scratch"
 export API_ALLOWED_ORIGIN=https://amuniva.example WEB_BASE_URL=https://amuniva.example
 export API_TRUSTED_PROXY_CIDRS=172.31.154.0/24,172.31.155.0/24
 export PROXY_TRUSTED_PROXY_CIDRS=172.31.155.0/24 PROXY_API_SUBNET=172.31.154.0/24
+unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE
 export EMAIL_FROM=ops@amuniva.example
 # La ruta de ejemplo queda fuera del contexto de build. config no lee sus archivos.
 export AMUNIVA_SECRETS_DIR=/data/amuniva/validation-secrets
 
-compose=(docker compose --env-file /dev/null)
+compose=(docker compose -p "${COMPOSE_PROJECT_NAME:-coolify-validation-$$}" --env-file /dev/null)
 validate() {
   local model
   # Coolify también interpreta el YAML fuente y espera la cadena "no".
@@ -28,12 +29,19 @@ validate() {
    .networks.proxy_api.internal == true and
    (.networks.egress.internal // false) == false) and
   (.services.api.networks | keys == ["amuniva", "proxy_api"]) and
+  (.services.api.environment.SENTRY_API_TUNNEL == "1") and
+  (.services.proxy.networks.proxy_api.aliases == ["sentry-proxy"]) and
+  (.services.proxy.environment.PROXY_API_SUBNET == .networks.proxy_api.ipam.config[0].subnet) and
   (.services.worker.networks | keys == ["amuniva", "egress"]) and
-  (.services.proxy.networks | keys == ["proxy_api"]) and
+  (.services.proxy.networks | keys == ["egress", "proxy_api"]) and
   all(.services.postgres, .services.migrate; .networks | keys == ["amuniva"]) and
   all(.services.api, .services.worker, .services.migrate, .services.proxy;
     .read_only == true and .cap_drop == ["ALL"] and
     (.user // "" | test("^[1-9][0-9]*(:[0-9]+)?$"))
+  ) and
+  all(.services.api, .services.worker, .services.proxy;
+    .environment.SENTRY_DSN == "" and .environment.SENTRY_ENVIRONMENT == "production" and
+    .build.args.SENTRY_RELEASE == "local"
   ) and
   (.services.proxy | has("mem_limit") and has("pids_limit")) and
   ((.configs // {}) | length == 0) and
@@ -73,6 +81,17 @@ if ! validate compose.coolify.yaml; then
   exit 1
 fi
 
+SENTRY_DSN=https://public@collector.invalid/42 SENTRY_ENVIRONMENT=staging SENTRY_RELEASE=abc123 \
+  "${compose[@]}" -f compose.coolify.yaml config --format json |
+  jq -e '
+    all(.services.api, .services.worker, .services.proxy;
+      .environment.SENTRY_DSN == "https://public@collector.invalid/42" and
+      .environment.SENTRY_ENVIRONMENT == "staging" and .build.args.SENTRY_RELEASE == "abc123" and
+      (.build.args | has("SENTRY_DSN") | not)
+    ) and
+    all(.services.postgres, .services.migrate; .environment | has("SENTRY_DSN") | not)
+  ' >/dev/null
+
 for key in API_ALLOWED_ORIGIN API_TRUSTED_PROXY_CIDRS PROXY_TRUSTED_PROXY_CIDRS WEB_BASE_URL EMAIL_FROM AMUNIVA_SECRETS_DIR; do
   if env -u "$key" "${compose[@]}" -f compose.coolify.yaml config --quiet 2>/dev/null; then
     echo "Compose aceptó la ausencia de $key." >&2
@@ -96,7 +115,7 @@ rejected_mutation() {
 
 rejected_mutation ports '/^  api:$/a\    ports: ["8080:8080"]'
 rejected_mutation bind 's|caddy_data:/data|./host:/data|'
-rejected_mutation ipv4_address 's/^      proxy_api: {}/      proxy_api: {ipv4_address: 172.31.154.20}/'
+rejected_mutation ipv4_address 's/^      proxy_api:$/      proxy_api:\n        ipv4_address: 172.31.154.20/'
 rejected_mutation profile '/^  worker:$/a\    profiles: [dev]'
 rejected_mutation cap_add '/^  api:$/a\    cap_add: [NET_BIND_SERVICE]'
 rejected_mutation pid '/^  api:$/a\    pid: host'
@@ -118,7 +137,9 @@ rejected_mutation proxy_api_internal '/^  proxy_api:$/,+1 s/internal: true/inter
 rejected_mutation egress_internal '/^  egress:$/a\    internal: true'
 rejected_mutation api_networks '/^  api:$/,/^  proxy:$/ { /^      amuniva: {}/d; }'
 rejected_mutation worker_networks '/^  worker:$/,/^  migrate:$/ { /^      - egress$/d; }'
-rejected_mutation proxy_networks '/^  proxy:$/,/^  worker:$/ s/^      proxy_api: {}/      amuniva: {}/'
+rejected_mutation api_egress '/^  api:$/,/^  proxy:$/ { /^      amuniva: {}/a\      egress: {}
+}'
+rejected_mutation proxy_networks '/^  proxy:$/,/^  worker:$/ s/^      proxy_api:$/      amuniva:/'
 rejected_mutation postgres_networks '/^x-postgres:/,/^services:$/ s/^    - amuniva$/    - egress/'
 rejected_mutation migrate_networks '/^  migrate:$/a\    networks: [egress]'
 rejected_mutation mem_limit '/^    mem_limit:/d'

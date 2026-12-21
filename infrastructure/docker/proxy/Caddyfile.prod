@@ -1,7 +1,7 @@
 # Proxy de producción de Amuniva (AMU-110) detrás de Coolify/Traefik.
 #
-# En producción TLS y ACME los terminan Coolify/Traefik; este Caddy solo escucha
-# HTTP interno en 8080. El command de compose.coolify.yaml selecciona este
+# En producción TLS y ACME los terminan Coolify/Traefik; este Caddy escucha
+# HTTP interno en 8080 y reserva 8090 para el envío de la API. El command de compose.coolify.yaml selecciona este
 # archivo de la imagen del proxy. Requiere PROXY_TRUSTED_PROXY_CIDRS
 # con el/los CIDR de la red del recurso del stack (Traefik se une a ella; no la
 # red compartida coolify) (ver docs/07, runbook de Coolify pendiente de ejecución).
@@ -23,6 +23,8 @@
 	}
 }
 
+import /etc/caddy/monitoring.caddy
+
 http://:8080 {
 	request_body {
 		max_size {$PROXY_MAX_BODY_BYTES:1048576}
@@ -39,7 +41,7 @@ http://:8080 {
 
 	# La confirmación de baja conserva la CSP sin scripts de la API.
 	@webCSP not path /email/unsubscribe
-	header @webCSP >Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	header @webCSP >Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'{$SENTRY_CSP}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 	handle_errors {
 		header {
@@ -48,13 +50,17 @@ http://:8080 {
 			X-Content-Type-Options "nosniff"
 			Referrer-Policy "no-referrer"
 			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
-			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'{$SENTRY_CSP}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		}
 		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 
-	@backend path /api/* /email/unsubscribe
+	import browser_monitoring api-coolify:8080
+
+	@backend path /api/* /email/unsubscribe /healthz /readyz
 	handle @backend {
+		rewrite /healthz /health/live?
+		rewrite /readyz /health/ready?
 		reverse_proxy api-coolify:8080 {
 			header_down -Server
 			header_down -Via
@@ -73,8 +79,8 @@ http://:8080 {
 	}
 
 	handle {
-		root * /srv
-		try_files {path} /index.html
+		root * /tmp/spa
+		rewrite * /index.html
 		header Cache-Control "no-cache"
 		file_server
 	}

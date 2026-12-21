@@ -590,7 +590,7 @@ it("does not request history for an account denied by the server", async () => {
   const heading = await screen.findByRole("heading", {
     name: "Page not found",
   });
-  expect(heading).toHaveFocus();
+  await waitFor(() => expect(heading).toHaveFocus());
   expect(
     within(screen.getByRole("main")).getByRole("link", {
       name: "Back to accounts",
@@ -2090,9 +2090,10 @@ it("treats a forbidden goal deep link like a missing goal", async () => {
       : defaultGet?.(path, options),
   );
   await show("/app/goals/foreign");
-  expect(
-    await screen.findByRole("heading", { name: "Page not found" }),
-  ).toHaveFocus();
+  const heading = await screen.findByRole("heading", {
+    name: "Page not found",
+  });
+  await waitFor(() => expect(heading).toHaveFocus());
   expect(
     within(screen.getByRole("main")).getByRole("link", {
       name: "Back to goals",

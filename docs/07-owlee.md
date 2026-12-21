@@ -1,0 +1,69 @@
+# Piloto de Owlee en Coolify
+
+AMUNI-158 · [ADR-062](02-arquitectura-y-adrs.md#adr-062--monitoreo-de-errores-y-disponibilidad-amuni-158) · [Operación del stack](07-docker-despliegue-y-operaciones.md)
+
+Procedimiento pendiente de ejecución en Coolify. Empezar en staging con datos sintéticos. Owlee es software temprano. Fijar versión y conservar la imagen y el respaldo previos a cada actualización. El proveedor no garantiza una migración inversa.
+
+## 1. Crear un servicio independiente
+
+1. Crear DNS para `monitor.amuniva.com`. En Coolify usar un recurso de imagen Docker separado, `ghcr.io/coollabsio/owlee:0.1.0`. Verificar la procedencia y fijar el digest de la versión comprobada. Configurar dominio HTTPS y puerto **interno** 8080 detrás de Traefik. No publicar puertos del host, dar acceso al socket Docker, compartir la red de PostgreSQL ni montar secretos de Amuniva.
+2. Limitar el recurso inicialmente a 0,5 vCPU y 512 MiB. Usar una réplica con un volumen persistente exclusivo en `/var/lib/owlee`. Dejar `OWLEE_DATABASE_URL` sin definir para usar SQLite. Verificar los límites efectivos en el despliegue y medir memoria, reinicios por OOM, CPU, disco libre y latencia de la API antes y después. Si hay presión, bajar cuotas o detener el piloto.
+3. Fijar estas variables en el recurso de Owlee.
+
+| Variable | Valor |
+| --- | --- |
+| `OWLEE_ENV` | `production` |
+| `OWLEE_PUBLIC_ORIGIN` | `https://monitor.amuniva.com` sin barra final |
+| `OWLEE_APP_KEY` | Secreto persistente. Generar una sola vez con `openssl rand -base64 32` en una terminal privada y custodiar fuera del VPS |
+| `OWLEE_PROXY_HOPS`, `OWLEE_TRUSTED_PROXIES` | `0` y `none` respectivamente. Contar por par TCP sin interpretar cabeceras reenviadas |
+| `OWLEE_CHECK_RETENTION_DAYS`, `OWLEE_ERROR_RETENTION_DAYS` | `14` cada una |
+| `OWLEE_SMTP_HOST`, `OWLEE_SMTP_PORT`, `OWLEE_SMTP_FROM`, `OWLEE_SMTP_USERNAME`, `OWLEE_SMTP_PASSWORD` | Para alertas por correo, configurar un remitente y credenciales propios. Sin SMTP no se entregan los avisos por correo |
+
+4. Restringir el panel y el alta inicial por VPN o lista de IP administrativas en Traefik. Permitir a los emisores del VPS únicamente `POST /api/<id-numérico>/envelope/` por HTTPS. Comprobar la IP de salida real del VPS y que la ruta de ingesta queda fuera de cualquier redirección al login. No hace falta abrirla a los navegadores. En el punto de entrada de Traefik del monitor mantener `forwardedHeaders.insecure=false` y `forwardedHeaders.trustedIPs` vacío. Aplicar la lista de IP al par de red. Si el punto de entrada compartido requiere confianza adicional, aislar el ingreso antes de cambiar la configuración global. No habilitar registro abierto, analítica, replay, integraciones de logs, mapas de fuentes ni acceso público a datos internos.
+5. Desde los logs **privados** de primer arranque abrir la URL de inicialización con token de un uso. No pegarla en tickets. Crear al propietario con contraseña única de gestor. Mantener solo administradores y proteger el acceso con MFA en la pasarela si la versión instalada carece de segundo factor. Restringir los logs de Coolify, desactivar logs detallados de peticiones y evitar que el proxy registre consultas o cabeceras. Guardar las credenciales SMTP o el webhook de Discord como secretos.
+
+Referencias de la versión fijada para [instalación, TLS y copias](https://github.com/coollabsio/owlee/blob/v0.1.0/docs/install.md), [variables](https://github.com/coollabsio/owlee/blob/v0.1.0/docs/configuration.md) y [monitores, alertas e ingesta](https://github.com/coollabsio/owlee/blob/v0.1.0/docs/usage.md).
+
+## 2. Conectar los tres emisores
+
+En Owlee crear un proyecto y en **Apps** una aplicación de errores por entorno. Mantener desactivado **Store replays**. Configurar protección contra picos y un límite diario inicial de 1 000 eventos por entorno. En **Ingest protection → Allowed domains** configurar el host de la web de ese entorno sin comodines. Owlee permite peticiones sin `Origin` ni `Referer`, como las del túnel y los SDK de servidor. Esta opción solo filtra algunos envíos directos desde otras páginas. El DSN contiene una clave pública de escritura. No usar un token administrativo ni un DSN con contraseña. Rotar la clave en caso de abuso.
+
+En el recurso Git de Amuniva con `compose.coolify.yaml`, establecer las variables siguientes para el despliegue.
+
+| Variable | Configuración |
+| --- | --- |
+| `SENTRY_DSN` | En ejecución. Copiar el DSN HTTPS de **Apps**, con clave pública alfanumérica, host, puerto opcional entre 1 y 65535 y proyecto numérico, sin parámetros. Vacío desactiva los tres emisores |
+| `SENTRY_ENVIRONMENT` | En ejecución. `staging` o `production`. Predeterminado `production` en Coolify y `development` en local |
+| `SENTRY_RELEASE` | Argumento de build para las tres imágenes. Asignar el SHA del commit antes de construir. Predeterminado `local`. Tanto release como entorno admiten 1–64 letras ASCII, dígitos, puntos, guiones y guiones bajos |
+
+Construir las imágenes la primera vez y en cada nueva release. Para cambiar de destino o entorno basta recrear API, worker y proxy con las mismas imágenes. El proxy prepara el HTML de arranque en tmpfs y deriva el destino de la CSP del DSN. El proxy y Go rechazan configuraciones inválidas al arrancar. La web omite la carga si la validación del meta falla. Retirarlo y recrear los tres servicios para recuperar el modo desactivado. No imprimir la configuración interpolada, los envelopes ni los DSN completos.
+
+- Comprobar DNS y salida HTTPS del proxy y el worker hacia el host del monitor en el puerto configurado (443 por defecto). Restringir la salida del proxy a ese destino y permitir al worker además el correo. No añadir `egress` a las redes de proxies confiables.
+- La API solo tiene redes internas. Mantener `SENTRY_API_TUNNEL=1` fijado en Compose. La API envía al alias `sentry-proxy:8090` en `proxy_api`. Caddy solo acepta en ese puerto el POST del proyecto desde un par TCP de `PROXY_API_SUBNET`. No publicarlo ni asignarle un dominio. Traefik debe apuntar al 8080. Verificar que solo proxy y API comparten esa subred y que Caddy llega a la API mediante `api-coolify:8080`.
+- En staging comprobar que `/login` mantiene `script-src 'self'` y `connect-src 'self' https://monitor.amuniva.com`. Tras la carga del chunk diferido, provocar una excepción sintética en la consola de una sesión de prueba con `setTimeout(() => { throw new TypeError("synthetic") }, 0)`. Observar el POST a `/monitoring/envelope` y el evento en **Issues**. Verificar componente, release, entorno y plantilla de ruta. Inspeccionar el JSON allí sin copiarlo. Un 200 no garantiza almacenamiento si actúa un filtro.
+- Verificar que no hay URL real, texto, cookies, usuario, datos financieros ni IP del visitante. A la salida de Caddy solo se verá el origen de red del VPS. El Traefik de destino puede añadir sus propias cabeceras con la IP del servidor y Owlee verá a ese Traefik como par TCP. El túnel admite un máximo de 32 KiB y exige POST del mismo origen con tipo de envelope. El DSN viaja en la cabecera del envelope, compatible con la [ingesta de Owlee](https://github.com/coollabsio/owlee/blob/v0.1.0/internal/errortrack/ingest.go).
+- Verificar API y worker con pruebas aisladas y luego observar los primeros fallos reales por componente. No incluir rutas de fallo en producción. No se notifican errores 4xx, `TRANSIENT_CONFLICT` ni `NOT_READY`. No hay entrega garantizada durante una caída. Con el DSN vacío comprobar que desaparecen el meta y el origen adicional, que no se descarga el SDK y que el túnel responde 404.
+
+### Límites y alertas obligatorias del piloto
+
+1. En el ingreso de Amuniva, fijar `PROXY_TRUSTED_PROXY_CIDRS` a los pares de Traefik del recurso y `API_TRUSTED_PROXY_CIDRS` a las redes internas de la cadena de proxies según [la configuración de Coolify](07-docker-despliegue-y-operaciones.md). Impedir acceso directo al puerto 8080. Caddy resuelve el cliente con `trusted_proxies_strict`, descarta las cabeceras originales y envía solo la IP resuelta a `GET /monitoring/admit` por la red interna. La web no puede invocar ese endpoint a través del proxy. El límite por IP es 5 por minuto y 50 por 24 horas (IPv6 por /64), por instancia de API. Las ventanas son fijas, usan memoria acotada, se reinician al desplegar y pueden agrupar a varios usuarios tras NAT. Si la API no responde, Caddy rechaza el envío web. Comprobar en staging que la sexta petición desde una IP recibe 429 con `Retry-After` y que otra IP conserva su cuota.
+2. En [Caddy 2.11.9](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/reverseproxy.go#L934-L943), la preparación añade `Via` y `X-Forwarded-*` antes de [aplicar las reglas de cabeceras por upstream](https://github.com/caddyserver/caddy/blob/v2.11.9/modules/caddyhttp/reverseproxy/reverseproxy.go#L705-L718). `header_up -*` las elimina. Ejecutar el E2E con receptor TLS antes de actualizar Caddy. Debe fallar si recibe esas cabeceras, cookies, autorización o el agente de usuario del visitante. El límite y el filtrado de cabeceras no validan el contenido de un envelope fabricado por terceros.
+3. Todos los emisores comparten el límite por IP de Owlee detrás del Traefik del monitor, además de la cuota por aplicación, la protección contra picos y el máximo diario. Una campaña distribuida todavía puede agotar el cupo y perder errores legítimos. Antes de habilitar el piloto, configurar avisos externos por correo o Discord si en cinco minutos aparecen 429 en `/monitoring/envelope` o en la ingesta del monitor, o aumenta el contador de descartes de la aplicación. Usar métricas agregadas por ruta fija y estado en los dos ingresos, sin registrar IP, consultas, mensajes, cabeceras ni cuerpos. Para los descartes, integrar la lectura autenticada del contador de la versión instalada con el sistema de alertas y contrastarla con el panel de cuota diaria. Verificar la alerta en staging. No asumir que los avisos de Issues cubren los descartes.
+4. Al recibir un aviso, revisar **Admin → Ingest quotas**, el panel de cuota y el último motivo de descarte. Los contadores de almacenados y descartados son volátiles, cuentan claves válidas y pueden omitir rechazos previos a la identificación de la app. La cuota diaria se reinicia a las 00:00 UTC. Distinguir filtros (pueden responder 200), picos reales, errores de almacenamiento y abuso. Si hay abuso, restringir el ingreso y rotar la clave sin subir automáticamente el límite. Repetir el envío sintético y verificar almacenamiento.
+
+## 3. Sondas, alertas y página de estado
+
+1. En Owlee crear dos monitores HTTP GET públicos, sin credenciales, intervalo inicial de 60 s y timeout de 5 s. Exigir 200 y que el cuerpo contenga `"status":"ok"`. Usar el dominio público, ya que las sondas del servidor en producción rechazan destinos privados.
+   - `https://amuniva.com/healthz` comprueba Traefik, Caddy y el proceso de API.
+   - `https://amuniva.com/readyz` comprueba también PostgreSQL. Un fallo de base devuelve 503. Si solo falla esta sonda, revisar PostgreSQL, conexiones y migraciones antes de reiniciar la aplicación.
+2. Crear un canal de correo con SMTP o de Discord con webhook entrante privado. Asociar ambos monitores, configurar aviso tras dos fallos consecutivos y recuperación, y activar avisos de errores del proyecto. Ensayar la caída y recuperación con un monitor temporal en staging que espere un estado incorrecto. Confirmar recepción en el destinatario. No reenviar eventos crudos.
+3. **Monitor externo imprescindible.** El VPS y Owlee pueden caer juntos. En [UptimeRobot Free](https://uptimerobot.com/pricing/) crear un monitor HTTP(S) de `https://amuniva.com/healthz`, elegir cinco minutos, habilitar alertas de caída y recuperación a un correo externo al VPS y verificarlo. Sin tokens ni cabeceras. Probar la entrega con una URL temporal que devuelva 404, por ejemplo un archivo inexistente bajo `/assets/`. Mantenerlo incluso al cambiar de proveedor.
+4. Opcionalmente publicar una página de estado con componentes de alto nivel y mensajes revisados. Omitir nombres internos, clientes e incidentes privados. Si se aloja en el mismo VPS también desaparece durante una caída completa. No abrir el dashboard para publicarla.
+
+## 4. Copias, restauración y salida
+
+Programar cada noche y antes de actualizar la ejecución de `/owlee backup /var/lib/owlee/backup-<fecha-UTC>.sqlite` dentro del contenedor, con un nombre nuevo. Extraer la instantánea consistente con `docker cp` desde un job administrativo, cifrarla y transferirla fuera del VPS. Verificar integridad y recepción antes de eliminar el temporal del volumen y del host. Guardar siete días, alertar si falta la copia diaria y custodiar la versión correspondiente de `OWLEE_APP_KEY` por separado. No copiar en vivo el archivo principal de SQLite.
+
+Ensayar mensualmente en una instancia aislada, sin envíos de alertas. Con el servicio parado, restaurar `owlee.sqlite` en un volumen limpio con el propietario original, sin ficheros WAL o SHM antiguos. Arrancar con la misma imagen y clave. Comprobar acceso, configuración de canales, monitores y eventos. Para volver a una versión anterior restaurar su copia previa.
+
+Para pasar a Sentry Cloud, comprobar cuota, región, acceso administrativo, supresión de IP, retención y condiciones de tratamiento. Si la retención del plan excede la política, resolverlo antes del cambio. Crear proyecto, sustituir únicamente `SENTRY_DSN`, recrear los tres emisores y repetir la comprobación en staging. No cambiar el código ni recompilar la SPA. Migrar ambas sondas y alertas fuera de Owlee antes de retirarlo. Tras confirmar la recepción, revocar el DSN anterior, desactivar monitores y canales duplicados, retirar dominio y servicio en Coolify, eliminar el volumen cuando termine la ventana de reversión y dejar expirar los respaldos y sus claves según la política.

@@ -676,11 +676,12 @@ it("loads more reminders with an accessible announcement and focus", async () =>
   expect(within(dialog).queryByText("Gym")).not.toBeInTheDocument();
   const loadMore = within(dialog).getByRole("button", { name: "Load more" });
   fireEvent.click(loadMore);
-  expect(await within(dialog).findByText("Gym")).toBeVisible();
+  const reminder = await within(dialog).findByText("Gym");
+  expect(reminder).toBeVisible();
   expect(
     await within(dialog).findByText("Loaded 1 more reminders."),
   ).toBeInTheDocument();
-  expect(within(dialog).getByText("Gym").closest("li")).toHaveFocus();
+  await waitFor(() => expect(reminder.closest("li")).toHaveFocus());
   expect(
     within(dialog).queryByRole("button", { name: "Load more" }),
   ).not.toBeInTheDocument();
