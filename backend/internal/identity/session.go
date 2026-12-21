@@ -197,3 +197,6 @@ func (s *Service) withLockedSession(ctx context.Context, actor Principal, fn fun
 		return fn(tx)
 	})
 }
+
+// SessionDigest validates the opaque cookie encoding. The caller must check its realm in PostgreSQL.
+func SessionDigest(raw string) ([32]byte, bool) { return sessionHash(raw) }

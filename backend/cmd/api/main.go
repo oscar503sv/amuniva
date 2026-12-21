@@ -28,6 +28,7 @@ import (
 	ledgerhttp "github.com/oscar503sv/amuniva/backend/internal/ledger/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 	planninghttp "github.com/oscar503sv/amuniva/backend/internal/planning/httpapi"
+	"github.com/oscar503sv/amuniva/backend/internal/platform"
 	"github.com/oscar503sv/amuniva/backend/internal/sharedexpenses"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
@@ -176,6 +177,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 		w.WriteHeader(http.StatusNoContent)
 	})
 	sessions := identity.NewWithTOTP(pool, cfg.RegisterMinDuration, cfg.TOTPKey)
+	httpapi.RegisterConsole(mux, sessions, platform.New(pool), logger, cfg.ConsoleOrigin, cfg.TrustedProxyCIDRs)
 	rateLimits := httpapi.NewUserRateLimiters(now)
 	httpapi.Register(mux, sessions, logger, httpapi.Options{
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,

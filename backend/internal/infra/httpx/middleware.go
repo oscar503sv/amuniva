@@ -144,7 +144,7 @@ func (w *responseWriter) FlushError() error {
 }
 
 func isAPIPath(p string) bool {
-	return p == "/api/v1" || strings.HasPrefix(p, "/api/v1/")
+	return p == "/console/api/v1" || strings.HasPrefix(p, "/console/api/v1/") || p == "/api/v1" || strings.HasPrefix(p, "/api/v1/")
 }
 
 func (w *responseWriter) WriteHeader(status int) {

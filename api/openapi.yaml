@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     Contrato HTTP fuente de verdad de la API Go de Amuniva (ADR-019).
-    Las rutas de negocio salvo la baja RFC 8058 viven bajo `/api/v1`; `/health/*` y
+    Las rutas de negocio salvo la consola y la baja RFC 8058 viven bajo `/api/v1`; `/health/*` y
     `GET /api/v1/ping` son endpoints operativos. Los importes son strings
     decimales en unidades menores formateadas (nunca números JSON) y las
     fechas civiles usan `YYYY-MM-DD`.
@@ -24,6 +24,8 @@ info:
 servers:
   - url: /
 tags:
+  - name: Consola
+    description: Origen exclusivo de consola. Las escrituras requieren Origin exacto y la cookie USER nunca autoriza estas rutas.
   - name: Operación
     description: Sondas operativas fuera del contrato de negocio.
   - name: Autenticación
@@ -47,6 +49,267 @@ tags:
   - name: Metas
     description: Metas personales con apartados sobre cuentas.
 paths:
+  /console/api/v1/login:
+    post:
+      tags: [Consola]
+      operationId: consoleLogin
+      summary: Validar contraseña y emitir desafío de cinco minutos. Devuelve el secreto solo para el alta.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Validar contraseña y emitir desafío de cinco minutos. Devuelve el secreto solo para el alta.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Set-Cookie:
+              schema: { type: string }
+              description: Desafío o sesión de consola, o su eliminación.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleFactor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/verify:
+    post:
+      tags: [Consola]
+      operationId: consoleVerify
+      summary: Confirmar TOTP con la cookie de desafío. Un código de recuperación solo inicia otra alta.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleCode'
+      responses:
+        '200':
+          description: Confirmar TOTP con la cookie de desafío. Un código de recuperación solo inicia otra alta.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Set-Cookie:
+              schema: { type: string }
+              description: Desafío o sesión de consola, o su eliminación.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleFactor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/me:
+    get:
+      tags: [Consola]
+      operationId: consoleMe
+      summary: Consultar rol y permisos de la sesión.
+      security: [{ consoleCookie: [] }]
+      responses:
+        '200':
+          description: Consultar rol y permisos de la sesión.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/logout:
+    post:
+      tags: [Consola]
+      operationId: consoleLogout
+      summary: Revocar la sesión y borrar las cookies de consola.
+      security: [{ consoleCookie: [] }]
+      responses:
+        '204':
+          description: Revocar la sesión y borrar las cookies de consola.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Set-Cookie:
+              schema: { type: string }
+              description: Desafío o sesión de consola, o su eliminación.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/roles:
+    get:
+      tags: [Consola]
+      operationId: consoleRoles
+      summary: Listar las asignaciones como Owner.
+      security: [{ consoleCookie: [] }]
+      responses:
+        '200':
+          description: Listar las asignaciones como Owner.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConsoleAssignment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      tags: [Consola]
+      operationId: consoleAssign
+      summary: Asignar un rol por correo verificado como Owner. Revoca sesiones si cambia el rol.
+      security: [{ consoleCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleGrant'
+      responses:
+        '204':
+          description: Asignar un rol por correo verificado como Owner. Revoca sesiones si cambia el rol.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/roles/{userId}:
+    delete:
+      tags: [Consola]
+      operationId: consoleRevoke
+      summary: Retirar el acceso a otra cuenta como Owner.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Retirar el acceso a otra cuenta como Owner.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/audit:
+    get:
+      tags: [Consola]
+      operationId: consoleAudit
+      summary: Consultar los últimos 100 eventos como Admin u Owner.
+      security: [{ consoleCookie: [] }]
+      responses:
+        '200':
+          description: Consultar los últimos 100 eventos como Admin u Owner.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConsoleEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /monitoring/admit:
     get:
       tags: [Operación]
@@ -6551,6 +6814,11 @@ paths:
           $ref: '#/components/responses/TransientConflict'
 components:
   securitySchemes:
+    consoleCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-amuniva_console
+      description: Sesión opaca CONSOLE con TOTP confirmado, HttpOnly, Secure, SameSite Strict y Path /.
     sessionCookie:
       type: apiKey
       in: cookie
@@ -6896,6 +7164,15 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
+    ConsoleUnauthorized:
+      description: Sesión de consola ausente, caducada o revocada.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
     Unauthorized:
       description: |
         `UNAUTHENTICATED`: sesión ausente o inválida. Si llegó una cookie
@@ -7050,6 +7327,56 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    ConsoleRole:
+      type: string
+      enum: [Owner, Admin, Support, Billing, Viewer]
+    ConsoleGrant:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/ConsoleRole' }
+    ConsoleAssignment:
+      type: object
+      required: [userId, email, role]
+      properties:
+        userId: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/ConsoleRole' }
+    ConsoleProfile:
+      type: object
+      required: [userId, role, permissions]
+      properties:
+        userId: { type: string, format: uuid }
+        role: { $ref: '#/components/schemas/ConsoleRole' }
+        permissions:
+          type: array
+          items: { type: string, enum: [self, roles.manage, audit.read] }
+    ConsoleEvent:
+      type: object
+      required: [at, actor, action, success]
+      properties:
+        at: { type: string, format: date-time }
+        actor: { type: string, description: UUID o CLI o UNKNOWN }
+        target: { type: string, format: uuid }
+        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE] }
+        role: { $ref: '#/components/schemas/ConsoleRole' }
+        success: { type: boolean }
+    ConsoleCode:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, minLength: 6, maxLength: 26 }
+    ConsoleFactor:
+      type: object
+      properties:
+        secret: { type: string, description: Alta pendiente sin sesión }
+        codes:
+          type: array
+          items: { type: string }
+          description: Códigos de recuperación mostrados una sola vez tras confirmar el alta.
     OccurrenceStatus:
       type: string
       enum: [PENDING, PAID, SKIPPED]
@@ -7858,7 +8185,7 @@ components:
           type: array
           items:
             type: string
-            enum: [DELETION_BALANCE, DELETION_LAST_ADMIN, DELETION_TASK, DELETION_PAYMENT]
+            enum: [DELETION_BALANCE, DELETION_LAST_OWNER, DELETION_LAST_ADMIN, DELETION_TASK, DELETION_PAYMENT]
     ExportRequest:
       type: object
       additionalProperties: false
@@ -9906,6 +10233,7 @@ components:
         - INVITATION_STATE_CONFLICT
         - EMAIL_NOT_VERIFIED
         - DELETION_BALANCE
+        - DELETION_LAST_OWNER
         - DELETION_LAST_ADMIN
         - DELETION_TASK
         - DELETION_PAYMENT
@@ -9964,7 +10292,7 @@ components:
           type: array
           items:
             type: string
-            enum: [DELETION_BALANCE, DELETION_LAST_ADMIN, DELETION_TASK, DELETION_PAYMENT]
+            enum: [DELETION_BALANCE, DELETION_LAST_OWNER, DELETION_LAST_ADMIN, DELETION_TASK, DELETION_PAYMENT]
         fields:
           type: array
           items:

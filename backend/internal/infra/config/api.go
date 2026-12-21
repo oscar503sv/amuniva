@@ -14,7 +14,7 @@ import (
 
 type API struct {
 	TOTPKey, UnsubscribeKey                                   [32]byte
-	Addr, AllowedOrigin                                       string
+	Addr, AllowedOrigin, ConsoleOrigin                        string
 	ReadHeaderTimeout, ReadTimeout, WriteTimeout, IdleTimeout time.Duration
 	ShutdownTimeout, DBConnectTimeout, ReadyTimeout           time.Duration
 	RegisterMinDuration                                       time.Duration
@@ -49,6 +49,15 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		return API{}, errors.New("API_ALLOWED_ORIGIN must be a serialized HTTP or HTTPS origin")
 	}
 
+	cfg.ConsoleOrigin = value("CONSOLE_ORIGIN", "")
+	if cfg.ConsoleOrigin != "" {
+		u, err := url.Parse(cfg.ConsoleOrigin)
+		web, _ := url.Parse(cfg.AllowedOrigin)
+		if err != nil || !validOrigin(cfg.ConsoleOrigin) || strings.EqualFold(u.Hostname(), web.Hostname()) ||
+			(u.Scheme != "https" && u.Hostname() != "console.localhost") {
+			return API{}, errors.New("CONSOLE_ORIGIN requires a separate HTTPS host or console.localhost")
+		}
+	}
 	durations := []struct {
 		key, fallback string
 		dst           *time.Duration

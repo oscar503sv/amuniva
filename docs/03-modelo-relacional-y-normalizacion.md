@@ -27,8 +27,11 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `user_credentials` | user_id | hash Argon2id en formato PHC (incluye parámetros); tabla aparte para que ninguna consulta de `users` arrastre el hash |
 | `user_sessions` | bigint | `token_hash bytea UNIQUE` (`octet_length = 32`), `kind` USER/CONSOLE, `absolute_expires_at`, `idle_expires_at`, `revoked_at`, `mfa_verified_at` (consola); índice `(user_id) WHERE revoked_at IS NULL` |
 | `user_tokens` | bigint | `purpose` (EMAIL_VERIFY, PASSWORD_RESET), `token_hash bytea UNIQUE`, `expires_at`, `consumed_at`; consumo atómico con `UPDATE … WHERE consumed_at IS NULL AND expires_at > now() RETURNING` |
-| `mfa_totp_factors` | bigint | secreto **cifrado** en aplicación (AES-GCM, `key_id` para rotación), `last_used_step` contra reutilización; códigos de recuperación en tabla aparte, hasheados y de un solo uso |
-| `mfa_recovery_codes` | bigint | `code_hash bytea UNIQUE` de 32 bytes, `used_at` para registrar el consumo |
+| `mfa_totp_factors` | bigint | un activo por `(user_id, purpose)` para USER y CONSOLE en 00073, secreto **cifrado** en aplicación (AES-GCM, `key_id` para rotación), `last_used_step` contra reutilización; códigos de recuperación en tabla aparte, hasheados y de un solo uso |
+| `console_roles` | user_id | un rol administrativo por usuario, sin acceso a espacios |
+| `console_challenges` | user_id | FK al rol con borrado en cascada, hash único, alta cifrada opcional y cinco intentos en cinco minutos |
+| `console_events` | bigint | historial administrativo de 365 días, UUID de actor y objetivo, acción, fecha, rol y resultado |
+| `mfa_recovery_codes` | bigint | `purpose` inmutable USER o CONSOLE, `code_hash bytea UNIQUE` de 32 bytes, `used_at` para registrar el consumo |
 | `auth_events` | bigint | append-only: login, fallo, cambio de contraseña, revocación, MFA; sin contraseñas ni tokens |
 | `audit_events` | bigint | append-only: actor, acción tipada, recurso, `request_id` y `space_id` opcional. La corrección de apertura incluye dos importes en unidades menores |
 | `spaces` | uuidv7 | `kind` PERSONAL/HOUSEHOLD, `currency_code` FK; `UNIQUE (id, kind, currency_code)` para FKs con discriminador; `kind` y `currency_code` inmutables |

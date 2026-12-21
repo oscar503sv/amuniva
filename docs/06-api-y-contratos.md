@@ -603,3 +603,20 @@ La ruta requiere la migración `00070_data_export.sql` y el worker con soporte p
 La respuesta 200 es `application/zip` con `Content-Disposition: attachment; filename="amuniva-YYYY-MM-DD.zip"` (fecha UTC), `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`. El límite es de 64 MiB sin comprimir y 25 s de generación. Una interrupción durante el streaming exige descartar el archivo parcial. Antes de la entrega se usa el error habitual, incluidos 400 `INVALID_CREDENTIALS` o `VALIDATION_FAILED`, 401 sin sesión, 403 por origen, 413 por cuerpo excesivo y 429 `RATE_LIMITED` con `Retry-After` en segundos.
 
 `README.txt` documenta el esquema en ES/EN. `data.json` contiene `export_version` (entero 1), `generated_at` (UTC), `time_zone` (zona IANA del perfil) y un array por CSV con el nombre sin extensión. Cada objeto usa los nombres de las columnas. Los arrays vacíos tienen un CSV con cabecera. CSV usa UTF-8 con BOM y comas. JSON distingue null de texto vacío y conserva el texto sin el apóstrofo de protección CSV. Los valores monetarios son strings decimales USD, incluidos negativos. Las fechas civiles son YYYY-MM-DD. Los campos `*_member` distinguen `self` y alias locales. Los UUID públicos y `ledger_ref` relacionan los archivos. Los campos nuevos compatibles pueden agregarse en v1. Un cambio de significado o tipo exige otra versión.
+
+## Consola (ADR-070)
+
+Rutas bajo `/console/api/v1` en el host administrativo. El tag Consola de OpenAPI usa `consoleCookie` para las rutas protegidas. Todas las escrituras exigen Origin exacto. Todas las respuestas de API se sirven con `no-store`.
+
+| Método y ruta | Entrada y resultado |
+|---|---|
+| POST /login | `email` y `password`. 200 con cookie de desafío y objeto vacío, o `secret` para alta. |
+| POST /verify | `code` y cookie de desafío. 200 con la sesión y un objeto vacío o `codes` tras confirmar alta. Con recuperación devuelve `secret` y otro desafío sin sesión. |
+| GET /me | UUID, rol y permisos efectivos. |
+| POST /logout | Revoca sesión y borra cookies con 204. |
+| GET /roles | Owner obtiene el directorio de asignaciones con UUID, correo y rol. |
+| PUT /roles | Owner indica `email` verificado y `role`. 204 sin efectos si ya coincide. |
+| DELETE /roles/{userId} | Owner retira la asignación de otra persona. 204 o 404 si falta. |
+| GET /audit | Owner y Admin obtienen hasta 100 eventos en orden descendente. |
+
+El cierre personal puede devolver `DELETION_LAST_OWNER` en la consulta de bloqueos o como 409 al confirmar. Hay que asignar otro Owner primero.

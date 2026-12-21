@@ -225,7 +225,7 @@ func writeSecurityError(ctx context.Context, logger *slog.Logger, w http.Respons
 	var blocked *identity.DeletionBlocked
 	switch {
 	case errors.As(err, &blocked):
-		httpx.WriteError(w, http.StatusConflict, blocked.Blockers[0], "Resuelve los pendientes del hogar.", blocked)
+		httpx.WriteError(w, http.StatusConflict, blocked.Blockers[0], "Resuelve los pendientes antes de cerrar la cuenta.", blocked)
 	case errors.Is(err, identity.ErrUnauthenticated):
 		writeInvalidSession(w, true, false)
 	case errors.Is(err, identity.ErrInvalidCredentials):

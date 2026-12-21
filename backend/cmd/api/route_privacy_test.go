@@ -119,10 +119,19 @@ var privacyRoutes = map[string]privacyScope{
 
 const (
 	publicRoute  privacyScope = "PUBLIC"
+	consoleRoute privacyScope = "CONSOLE"
 	sessionRoute privacyScope = "SESSION"
 )
 
 var unscopedRoutes = map[string]privacyScope{
+	"POST /console/api/v1/login":                   publicRoute,
+	"POST /console/api/v1/verify":                  publicRoute,
+	"POST /console/api/v1/logout":                  consoleRoute,
+	"GET /console/api/v1/me":                       consoleRoute,
+	"GET /console/api/v1/roles":                    consoleRoute,
+	"PUT /console/api/v1/roles":                    consoleRoute,
+	"DELETE /console/api/v1/roles/{userId}":        consoleRoute,
+	"GET /console/api/v1/audit":                    consoleRoute,
 	"GET /monitoring/admit":                        publicRoute,
 	"GET /health/live":                             publicRoute,
 	"GET /health/ready":                            publicRoute,
@@ -202,6 +211,10 @@ func TestRegisteredRoutePrivacy(t *testing.T) {
 			method, path, _ := strings.Cut(pattern, " ")
 			req := httptest.NewRequest(method, parameter.ReplaceAllString(path, privacyMissingID), strings.NewReader("{}"))
 			req.Header.Set("Origin", "https://app.amuniva.test")
+			if scope == consoleRoute {
+				req.Host = "console.amuniva.test"
+				req.Header.Set("Origin", "https://console.amuniva.test")
+			}
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Idempotency-Key", "anonymous")
 			w := httptest.NewRecorder()

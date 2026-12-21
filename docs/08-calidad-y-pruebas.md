@@ -233,8 +233,9 @@ El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzab
 
 | Ruta | Referencia (bytes gzip) | Tope | Margen |
 | --- | ---: | ---: | ---: |
-| `/login` | 160 884 | 165 000 | 4 116 (2,5 %) |
-| `/app` | 190 539 | 198 000 | 7 461 (3,8 %) |
+| `/login` | 163 973 | 165 000 | 1 027 (0,6 %) |
+| `/app` | 193 204 | 198 000 | 4 796 (2,4 %) |
+| Consola completa | 118 192 | 125 000 | 6 808 (5,4 %) |
 
 Si cambia la división de rutas, actualiza las entradas de [check-bundle.mjs](../tools/check-bundle.mjs). Ante un exceso, ejecuta `pnpm build && pnpm size` en la base y en el cambio con la misma versión de Node y dependencias instaladas con `--frozen-lockfile`. Revisa los imports estáticos y difiere los módulos ajenos a la pantalla. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario. Si el aumento es necesario, documenta el coste y el motivo en el PR y ajusta el tope de la ruta afectada y esta tabla en el mismo cambio.
 
@@ -242,11 +243,11 @@ El SDK de monitoreo se importa en tiempo ocioso solo cuando hay DSN. El E2E veri
 
 La prueba `e2e/legal.spec.mjs` requiere el stack desechable de CI. El script registra una cuenta sintética con una contraseña aleatoria y cambia su versión de aceptación solo en esa base. Playwright comprueba que debe renovar para acceder y que conserva las opciones de exportar y cerrar la cuenta. También comprueba el alta explícita, la lectura en diálogo sin perder la ruta ni el estado del formulario, el retorno del foco, las anclas y el cambio de idioma. Axe revisa ambos diálogos, el registro y las páginas públicas. En el registro, el diálogo de Términos y las páginas públicas detiene la animación de entrada a mitad del recorrido.
 
-El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia temporal con secretos generados por `init-env.sh`. Reserva los puertos de loopback 18500–18504 y las subredes 172.31.204.0/24 y 172.31.205.0/24. Ejecuta una sola instancia por host. Puedes indicar un Chromium local con `CHROMIUM_PATH`. El script elimina el stack y los volúmenes al salir.
+El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia temporal con secretos generados por `init-env.sh`. Reserva los puertos de loopback 18500–18505 y las subredes 172.31.204.0/24 y 172.31.205.0/24. Ejecuta una sola instancia por host. Puedes indicar un Chromium local con `CHROMIUM_PATH`. El script elimina el stack y los volúmenes al salir.
 
 ### Reglas automáticas y edición asistida
 
-[ESLint](../eslint.config.mjs) aplica el [plugin local](../tools/eslint-plugin-amuniva/index.mjs) al código de producto web y UI. El máximo es de 600 líneas efectivas y 1500 en pruebas. `legacyCaps` fija topes individuales para ocho módulos de producción y tres suites existentes hasta dividirlos. Las pruebas y utilidades de fixtures pueden simular red, almacenamiento y texto literal. El cliente generado mantiene su propia comprobación de contrato.
+[ESLint](../eslint.config.mjs) aplica el [plugin local](../tools/eslint-plugin-amuniva/index.mjs) al código de producto web, consola y UI. El máximo es de 600 líneas efectivas y 1500 en pruebas. `legacyCaps` fija topes individuales para ocho módulos de producción y tres suites existentes hasta dividirlos. Las pruebas y utilidades de fixtures pueden simular red, almacenamiento y texto literal. El cliente generado mantiene su propia comprobación de contrato.
 
 Las escrituras tipadas de `apiClient` se definen en `apps/web/src/lib/commands`. El contrato generado exige la cabecera para las operaciones que la declaran. Usa el mismo intento para reintentos de una escritura incierta. Las operaciones que carecen de esa cabecera en el contrato, como actualizar metadatos, conservan su firma. `lib/api.ts` encapsula la sesión y el perfil. Las consultas y sus claves se definen en `lib/queries`. En las consultas usa una importación nombrada de `apiClient`. El plugin bloquea la desestructuración de métodos de escritura y las importaciones dinámicas o de espacio de nombres del cliente fuera de comandos.
 
@@ -298,3 +299,11 @@ El piso de los ajustes se verifica también sin consultar la vista de capacidad.
 ### Ciclo del hogar (AMUNI-157)
 
 `pnpm test:e2e` incluye `household.spec.mjs`. Usa dos sesiones y el enlace de Mailpit para crear un hogar, invitar, compartir un gasto y aceptar una parte. Comprueba los saldos de ambos titulares, el pago y su confirmación, el saldo liquidado y el 404 con la misma sesión tras salir. Axe comprueba también el contraste a mitad de la entrada de listas y diálogos.
+
+## Consola administrativa (ADR-070)
+
+Los scripts raíz de pnpm cubren web y consola. ESLint aplica las reglas de límites de módulos y escrituras a ambas aplicaciones. El hook compartido se encuentra en `packages/query-hooks`. La consola tiene un presupuesto gzip propio para toda su entrada estática, incluido el generador local de QR. El job de contrato compara cada ruta con la cookie de su ámbito.
+
+`TestConsoleFoundation` requiere la base de pruebas PostgreSQL 19 sin asignaciones iniciales. Comprueba el bootstrap, los cinco roles por HTTP, la separación de sesiones, factores y códigos, reuso, recuperación, caducidad, bloqueo, cierre de cuenta, cambio de contraseña, auditoría y las carreras de confirmación y revocación mutua. `TestConsoleOwnerRecovery` prueba la transferencia de emergencia, sus dos eventos CLI, el rechazo de cuentas no elegibles, la separación de privilegios de BD y HTTP, la invalidación de sesiones y desafíos y la carrera de cambio de rol contra el cierre del actor. `TestConsoleRetention` comprueba la ventana de 365 días y los privilegios de mantenimiento.
+
+El script de CI crea dos cuentas sintéticas verificadas en la base desechable y ejecuta el bootstrap real por stdin. `e2e/console.spec.mjs` comprueba en Chromium el alta, los códigos, la gestión de acceso, el historial y la salida. Revisa CSP, desbordamiento y hallazgos de axe graves y críticos, también con el historial en pantalla pequeña.

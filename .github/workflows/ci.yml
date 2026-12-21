@@ -130,6 +130,7 @@ jobs:
         run: |
           seed=$(node -p 'require("node:crypto").randomInt(1, 2147483647)')
           echo "Vitest seed $seed"
+          pnpm --filter @amuniva/console test --maxWorkers=1 --sequence.shuffle --sequence.seed="$seed"
           pnpm --filter @amuniva/web test --maxWorkers=1 --sequence.shuffle --sequence.seed="$seed"
       - name: Validar Caddyfiles del proxy
         run: |

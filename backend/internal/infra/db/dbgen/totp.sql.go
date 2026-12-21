@@ -14,7 +14,7 @@ import (
 const acceptWebFactor = `-- name: AcceptWebFactor :execrows
 UPDATE amuniva.mfa_totp_factors
 SET last_used_step = $3, confirmed_at = coalesce(confirmed_at, clock_timestamp())
-WHERE user_id = $1 AND id = $2 AND disabled_at IS NULL
+WHERE purpose='USER' AND user_id = $1 AND id = $2 AND disabled_at IS NULL
   AND (last_used_step IS NULL OR last_used_step < $3)
   AND (confirmed_at IS NOT NULL OR created_at > clock_timestamp() - interval '10 minutes')
 `
@@ -53,7 +53,7 @@ func (q *Queries) AttemptLoginChallenge(ctx context.Context, arg AttemptLoginCha
 
 const cancelPendingFactor = `-- name: CancelPendingFactor :exec
 DELETE FROM amuniva.mfa_totp_factors
-WHERE user_id=$1 AND confirmed_at IS NULL AND enrollment_session_id IS NOT NULL
+WHERE purpose='USER' AND user_id=$1 AND confirmed_at IS NULL AND enrollment_session_id IS NOT NULL
 `
 
 func (q *Queries) CancelPendingFactor(ctx context.Context, userID pgtype.UUID) error {
@@ -63,7 +63,7 @@ func (q *Queries) CancelPendingFactor(ctx context.Context, userID pgtype.UUID) e
 
 const consumeRecoveryCode = `-- name: ConsumeRecoveryCode :execrows
 UPDATE amuniva.mfa_recovery_codes SET used_at = clock_timestamp()
-WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
+WHERE purpose='USER' AND user_id = $1 AND code_hash = $2 AND used_at IS NULL
 `
 
 type ConsumeRecoveryCodeParams struct {
@@ -80,7 +80,7 @@ func (q *Queries) ConsumeRecoveryCode(ctx context.Context, arg ConsumeRecoveryCo
 }
 
 const countRecoveryCodes = `-- name: CountRecoveryCodes :one
-SELECT count(*)::integer FROM amuniva.mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL
+SELECT count(*)::integer FROM amuniva.mfa_recovery_codes WHERE purpose='USER' AND user_id = $1 AND used_at IS NULL
 `
 
 func (q *Queries) CountRecoveryCodes(ctx context.Context, userID pgtype.UUID) (int32, error) {
@@ -100,7 +100,7 @@ func (q *Queries) DeleteLoginChallenge(ctx context.Context, userID pgtype.UUID) 
 }
 
 const deleteRecoveryCodes = `-- name: DeleteRecoveryCodes :exec
-DELETE FROM amuniva.mfa_recovery_codes WHERE user_id = $1
+DELETE FROM amuniva.mfa_recovery_codes WHERE purpose='USER' AND user_id = $1
 `
 
 func (q *Queries) DeleteRecoveryCodes(ctx context.Context, userID pgtype.UUID) error {
@@ -109,7 +109,7 @@ func (q *Queries) DeleteRecoveryCodes(ctx context.Context, userID pgtype.UUID) e
 }
 
 const deleteWebFactor = `-- name: DeleteWebFactor :exec
-DELETE FROM amuniva.mfa_totp_factors WHERE user_id = $1 AND enrollment_session_id IS NOT NULL
+DELETE FROM amuniva.mfa_totp_factors WHERE purpose='USER' AND user_id = $1 AND enrollment_session_id IS NOT NULL
 `
 
 func (q *Queries) DeleteWebFactor(ctx context.Context, userID pgtype.UUID) error {
@@ -125,7 +125,7 @@ WITH notice AS (
 )
 INSERT INTO amuniva.mfa_recovery_notices(event_id,remaining)
 SELECT event_id, (SELECT count(*)::integer FROM amuniva.mfa_recovery_codes
-                  WHERE user_id=$1 AND used_at IS NULL) FROM notice
+                  WHERE purpose='USER' AND user_id=$1 AND used_at IS NULL) FROM notice
 `
 
 func (q *Queries) EnqueueRecoveryNotice(ctx context.Context, userID pgtype.UUID) error {
@@ -161,7 +161,7 @@ const getWebFactor = `-- name: GetWebFactor :one
 SELECT id, secret_ciphertext, key_id, confirmed_at, last_used_step, enrollment_session_id,
        (created_at > clock_timestamp() - interval '10 minutes')::boolean AS fresh
 FROM amuniva.mfa_totp_factors
-WHERE user_id = $1 AND disabled_at IS NULL AND enrollment_session_id IS NOT NULL
+WHERE purpose='USER' AND user_id = $1 AND disabled_at IS NULL AND enrollment_session_id IS NOT NULL
 `
 
 type GetWebFactorRow struct {

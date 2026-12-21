@@ -1,14 +1,13 @@
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
-const dist = new URL("../apps/web/dist/", import.meta.url);
-const manifest = JSON.parse(
-  readFileSync(new URL(".vite/manifest.json", dist), "utf8"),
-);
-
 // Include every static dependency of the HTML entry and the matched lazy
 // components. A shared chunk is fetched only once per cold navigation.
-function check(route, entries, limit) {
+function check(route, entries, limit, app = "web") {
+  const dist = new URL(`../apps/${app}/dist/`, import.meta.url);
+  const manifest = JSON.parse(
+    readFileSync(new URL(".vite/manifest.json", dist), "utf8"),
+  );
   const visited = new Set();
   let bytes = 0;
   function visit(id) {
@@ -29,3 +28,4 @@ check(
   ["index.html", "src/layout/app-shell.tsx", "src/features/dashboard.tsx"],
   198000,
 );
+check("console", ["index.html"], 125000, "console");

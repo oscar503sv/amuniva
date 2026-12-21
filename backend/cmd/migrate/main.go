@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -20,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
+	"github.com/oscar503sv/amuniva/backend/internal/platform"
 )
 
 type lookupEnv func(string) (string, bool)
@@ -98,6 +100,16 @@ func runOps(args []string, lookup lookupEnv, out io.Writer) error {
 		return errors.New("invalid migrate command")
 	}
 	switch args[0] {
+	case "bootstrap-console":
+		if len(args) != 1 {
+			return errors.New("usage: migrate bootstrap-console < email-file")
+		}
+		return bootstrapConsole(lookup, os.Stdin)
+	case "console-recover":
+		if len(args) != 1 {
+			return errors.New("usage: migrate console-recover < owner-and-successor-ids")
+		}
+		return recoverConsole(lookup, os.Stdin)
 	case "restore-account":
 		return restoreAccount(args[1:], lookup, out)
 	case "ledger-verify":
@@ -274,4 +286,27 @@ func safeErrorType(err error) string {
 		return "PostgreSQL SQLSTATE " + state
 	}
 	return fmt.Sprintf("%T", err)
+}
+
+// Read from stdin to keep the address out of process arguments and container metadata.
+func bootstrapConsole(lookup lookupEnv, in io.Reader) error {
+	scanner := bufio.NewScanner(in)
+	if !scanner.Scan() {
+		return errors.New("missing account address")
+	}
+	email := scanner.Text()
+	if scanner.Scan() || scanner.Err() != nil {
+		return errors.New("expected one address")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	pool, err := openMigratePool(ctx, lookup)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := platform.New(pool).Bootstrap(ctx, email); err != nil {
+		return errors.New("bootstrap failed: check verified active account and absence of console roles")
+	}
+	return nil
 }

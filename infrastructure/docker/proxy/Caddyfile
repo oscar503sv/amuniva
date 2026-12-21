@@ -77,3 +77,9 @@ http://:8080 {
 		file_server
 	}
 }
+
+import /etc/caddy/console.caddy
+
+http://:8081 {
+	import console api-internal:8080
+}

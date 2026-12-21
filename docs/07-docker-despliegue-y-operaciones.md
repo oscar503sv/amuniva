@@ -567,6 +567,7 @@ requieren configuración.
 | `AMUNIVA_SECRETS_DIR` | Sí | No | — | Ruta absoluta fuera del checkout, p. ej. `/data/amuniva/secrets` | Compose |
 | `PROXY_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de la red del recurso, separadas por espacios | proxy |
 | `API_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de `proxy_api` y del recurso, separadas por comas | api |
+| `CONSOLE_ORIGIN` | Sí | No | — | Origen HTTPS de consola con host distinto de la web, sin ruta ni puerto interno | api |
 | `API_ALLOWED_ORIGIN`, `WEB_BASE_URL` | Sí | No | — | Origen HTTPS del entorno, sin puerto interno | api, worker respectivamente |
 | `EMAIL_SUPPORT` | Sí con Resend | No | — | Buzón real atendido | worker |
 | `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL`, `EMAIL_POSTAL_ADDRESS` | No | No | — | Pie legal opcional | worker |
@@ -883,3 +884,39 @@ Para medir el límite en PostgreSQL 19 de pruebas, desde backend con las conexio
 ### Caducidad de las copias
 
 La política documentada de copias cifradas mantiene 14 diarias y ocho semanales y conserva cada copia de actualización hasta cerrar su ventana de reversión. No se ha medido la caducidad efectiva del bucket. Verificar poda, versiones y copias extraordinarias en cada ensayo. La supresión llega a las copias por expiración. Tras restaurar una copia aislada, conciliar las solicitudes y cancelaciones posteriores con el registro restringido, impedir accesos y envíos, reaplicar los cierres y las purgas vencidas y verificar el resultado antes de reabrir. Si no es posible reconstruir las bajas de forma fiable, no reabrir y escalar a seguridad.
+
+## Despliegue y primer Owner de consola (ADR-070)
+
+1. Aplicar goose hasta 00073 y desplegar API, worker y proxy de la misma versión antes de habilitar la consola. Evitar instancias antiguas que consulten códigos sin distinguir propósito. Conservar la clave TOTP externa y respaldarla de forma cifrada.
+2. En local abrir `http://console.localhost:8449`. Compose publica el segundo listener Caddy en loopback y deriva el origen del puerto `CONSOLE_HOST_PORT`. Se probó en Chromium. Si el navegador rechaza Secure en HTTP local, usar HTTPS local sin relajar las cookies.
+3. En Coolify crear DNS y TLS para `console.<dominio>`. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.<dominio>` en la API sin ruta ni barra final. Usar hosts separados también en staging. El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
+4. Verificar que el host administrativo entrega la CSP con `default-src 'none'`, solo sirve recursos propios y rechaza `/api/v1/ping`. Comprobar 401 sin sesión en `/console/api/v1/me` y que el host web no reenvía rutas administrativas. Revisar TLS y la cadena de proxies en staging antes de producción.
+5. Con una cuenta existente, activa y de correo verificado, ejecutar desde el servidor el job de migración con un único correo por stdin. En una terminal del proyecto Compose seleccionado, usar el nombre explícito de ese entorno.
+
+```bash
+read -r -p 'Correo verificado: ' address
+printf '%s\n' "$address" | docker compose -p "$COMPOSE_PROJECT_NAME" run --rm -T migrate bootstrap-console
+unset address
+```
+
+El comando falla si ya hay asignaciones. El primer Owner debe enrolar de inmediato el autenticador de consola, custodiar los códigos fuera de línea y asignar otro Owner. Con contraseña y un código de respaldo se puede dar de alta un autenticador nuevo. Perder también el lote requiere intervención operativa con verificación de identidad. El bootstrap no sirve para recuperar acceso.
+
+### Recuperación de emergencia del único Owner
+
+Reservar este procedimiento para la pérdida del acceso del único Owner cuando no se puede recuperar con sus credenciales y códigos. Si queda otro Owner, usar la gestión ordinaria de roles. La transferencia retira el rol anterior y sustituye cualquier rol del sucesor por Owner. Conserva los factores y códigos de ambas cuentas y no modifica el acceso personal.
+
+1. Abrir un incidente restringido. Dos responsables distintos deben comprobar y aprobar el cambio. Verificar por un canal interno previamente registrado la identidad del titular y del sucesor autorizado, su vinculación con la organización y la pérdida de acceso. Si se sospecha una toma de cuenta o no se puede acreditar la solicitud, detener el procedimiento y escalar a seguridad. No confiar únicamente en el correo de la petición ni solicitar contraseñas, TOTP o códigos de recuperación.
+2. Verificar el entorno de destino. Cotejar los dos UUID de cuenta con el registro de personal autorizado y la asignación vigente. Comprobar que la cuenta sucesora es distinta, está activa, tiene el correo verificado y su titular controla su contraseña y su autenticador si ya estaba enrolado. Registrar en el incidente el folio, operador, aprobador, hora y UUID aprobados, sin secretos. Restringir el acceso al job de migraciones.
+3. Desde una terminal de servidor de confianza, ejecutar el job puntual de la imagen **migrate** de la misma versión con la red privada y el secreto de `app_migrator`. Utilizar stdin sin trazas de shell, con dos UUID canónicos en minúsculas, uno por línea. Primero el Owner saliente y después el sucesor.
+
+```bash
+read -r -p 'UUID del único Owner: ' previous
+read -r -p 'UUID de la cuenta sucesora: ' successor
+printf '%s\n' "$previous" "$successor" | docker compose -p "$COMPOSE_PROJECT_NAME" run --rm -T migrate console-recover
+unset previous successor
+```
+
+4. Ante un error o resultado incierto, comprobar el estado y el historial antes de repetir. El comando exige que el primer UUID siga siendo el único Owner. No cambiar tablas a mano. La transacción revoca las sesiones CONSOLE y los desafíos de ambas cuentas. No crea una sesión.
+5. El sucesor inicia sesión con su contraseña y su TOTP de consola, enrolándolo primero si procede. Verificar en Auditoría los eventos `OWNER_GRANTED` del sucesor y `OWNER_REMOVED` del titular anterior, ambos con actor `CLI`, rol Owner y fecha de la intervención. Conciliarlos con el folio y notificar el cambio a ambos por los canales registrados. Asignar otro Owner de respaldo y cerrar el incidente.
+
+**Reversión de 00073.** Solo en desarrollo o CI sin asignaciones, eventos, factores ni códigos de consola puede ejecutarse un down de goose. La migración rechaza descartar esos datos bajo bloqueo y restaura los triggers e índice anteriores. Los factores y códigos USER preexistentes mantienen su propósito por defecto. En un entorno compartido retirar el enrutamiento de consola, mantener el backend consciente de ambos propósitos y corregir hacia adelante con una nueva migración. Ensayar cualquier restauración de respaldo en una base aislada.

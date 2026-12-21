@@ -72,6 +72,14 @@ func (s *Service) verifyCode(ctx context.Context, tx repository.Tx, user pgtype.
 	if err != nil {
 		return false, err
 	}
+	accepted := s.matchStep(secret, code)
+	if accepted == 0 || accepted <= f.LastUsedStep.Int64 {
+		return false, nil
+	}
+	return tx.AcceptStep(ctx, user, f.ID, accepted)
+}
+
+func (s *Service) matchStep(secret []byte, code string) int64 {
 	step := s.now().Unix() / 30
 	var accepted int64
 	for i := step - 1; i <= step+1; i++ {
@@ -79,10 +87,7 @@ func (s *Service) verifyCode(ctx context.Context, tx repository.Tx, user pgtype.
 			accepted = i
 		}
 	}
-	if accepted == 0 || accepted <= f.LastUsedStep.Int64 {
-		return false, nil
-	}
-	return tx.AcceptStep(ctx, user, f.ID, accepted)
+	return accepted
 }
 
 type FactorStatus struct {

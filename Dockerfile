@@ -44,6 +44,7 @@ WORKDIR /src
 RUN npm install --global pnpm@12.26.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/web ./apps/web
+COPY apps/console ./apps/console
 COPY packages ./packages
 RUN pnpm install --frozen-lockfile && pnpm build
 
@@ -52,13 +53,15 @@ ARG SENTRY_RELEASE=local
 ENV SENTRY_RELEASE=$SENTRY_RELEASE
 COPY infrastructure/docker/proxy/Caddyfile /etc/caddy/Caddyfile
 COPY infrastructure/docker/proxy/Caddyfile.prod /etc/caddy/Caddyfile.prod
+COPY infrastructure/docker/proxy/console.caddy /etc/caddy/console.caddy
 COPY infrastructure/docker/proxy/monitoring.caddy /etc/caddy/monitoring.caddy
 COPY infrastructure/docker/proxy/entrypoint.sh /usr/local/bin/proxy-entrypoint
 COPY --from=web-build /src/apps/web/dist /srv
+COPY --from=web-build /src/apps/console/dist /srv-console
 RUN mkdir -p /config /data && chown -R 1000:1000 /config /data /srv
 USER 1000:1000
 ENV HOME=/tmp
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["/bin/sh", "/usr/local/bin/proxy-entrypoint"]
 CMD ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
 

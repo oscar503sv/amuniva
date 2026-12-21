@@ -35,6 +35,7 @@ func (r *recordingRouter) HandleFunc(pattern string, handler func(http.ResponseW
 func contractConfig() config.API {
 	return config.API{
 		Addr:                         "127.0.0.1:8080",
+		ConsoleOrigin:                "https://console.amuniva.test",
 		AllowedOrigin:                "https://app.amuniva.test",
 		ReadHeaderTimeout:            5 * time.Second,
 		ReadTimeout:                  15 * time.Second,
@@ -102,6 +103,10 @@ func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
 			// Exercise the real HTTP stack without credentials or database writes.
 			req := httptest.NewRequest(method, parameter.ReplaceAllString(path, privacyMissingID), nil)
 			req.Header.Set("Sec-Fetch-Site", "same-origin")
+			if strings.HasPrefix(path, "/console/") {
+				req.Host = "console.amuniva.test"
+				req.Header.Set("Origin", "https://console.amuniva.test")
+			}
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
@@ -134,7 +139,7 @@ func (document openAPIDocument) declaresNoStore(t *testing.T, path string, respo
 		header := yamlChild(yamlChild(response, "headers"), "Cache-Control")
 		if header != nil && yamlScalar(header, "$ref") == "#/components/headers/CacheControlNoStore" {
 			declared = true
-		} else if strings.HasPrefix(path, "/api/v1/") {
+		} else if strings.HasPrefix(path, "/api/v1/") || strings.HasPrefix(path, "/console/api/v1/") {
 			t.Errorf("response %s must declare CacheControlNoStore", responses.Content[i].Value)
 		}
 	}
@@ -225,7 +230,7 @@ func (document openAPIDocument) routes(t *testing.T) []string {
 		if !strings.HasPrefix(path, "/") || node.Kind != yaml.MappingNode {
 			t.Fatalf("invalid path item %q", path)
 		}
-		if !strings.HasPrefix(path, "/api/v1/") && !strings.HasPrefix(path, "/health/") && path != "/email/unsubscribe" && path != "/monitoring/admit" {
+		if !strings.HasPrefix(path, "/api/v1/") && !strings.HasPrefix(path, "/console/api/v1/") && !strings.HasPrefix(path, "/health/") && path != "/email/unsubscribe" && path != "/monitoring/admit" {
 			t.Fatalf("unexpected path prefix %q", path)
 		}
 		methods := 0
@@ -240,7 +245,8 @@ func (document openAPIDocument) routes(t *testing.T) []string {
 			methods++
 			operation := node.Content[i+1]
 			route := method + " " + path
-			if scope, ok := routeScope(route); !ok || operationUsesSession(operation) != (scope != publicRoute) {
+			scope, ok := routeScope(route)
+			if !ok || operationUsesSession(operation) != (scope != publicRoute && scope != consoleRoute) || operationUsesCookie(operation, "consoleCookie") != (scope == consoleRoute) {
 				t.Errorf("%s: missing privacy classification or inconsistent sessionCookie security", route)
 			}
 			operationId := yamlScalar(operation, "operationId")
@@ -290,12 +296,16 @@ func yamlChild(node *yaml.Node, key string) *yaml.Node {
 }
 
 func operationUsesSession(operation *yaml.Node) bool {
+	return operationUsesCookie(operation, "sessionCookie")
+}
+
+func operationUsesCookie(operation *yaml.Node, cookie string) bool {
 	security := yamlChild(operation, "security")
 	if security == nil || security.Kind != yaml.SequenceNode {
 		return false
 	}
 	for _, entry := range security.Content {
-		if yamlChild(entry, "sessionCookie") != nil {
+		if yamlChild(entry, cookie) != nil {
 			return true
 		}
 	}

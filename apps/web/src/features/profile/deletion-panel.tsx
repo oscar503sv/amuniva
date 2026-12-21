@@ -69,7 +69,9 @@ export function DeletionPanel({
     return (
       <section className="security-panel">
         <h3>{copy.blockers}</h3>
-        {restricted ? (
+        {status.data.blockers.includes("DELETION_LAST_OWNER") ? (
+          <p>{t.deletionLastOwner}</p>
+        ) : restricted ? (
           <p>
             {copy.help} <a href={"mailto:" + legalContact}>{legalContact}</a>
           </p>

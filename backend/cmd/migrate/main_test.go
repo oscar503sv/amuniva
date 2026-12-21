@@ -118,3 +118,20 @@ func TestRunOpsRequiresPasswordFile(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestConsoleRecoveryInput(t *testing.T) {
+	const owner = "01900000-0000-7000-8000-000000000001"
+	const successor = "01900000-0000-7000-8000-000000000002"
+	noDB := func(string) (string, bool) {
+		t.Fatal("unexpected database access")
+		return "", false
+	}
+	if runOps([]string{"console-recover", owner, successor}, noDB, &bytes.Buffer{}) == nil {
+		t.Fatal("accepted command line identifiers")
+	}
+	for _, input := range []string{"", owner, owner + "\n" + owner, owner + "\ninvalid", owner + "\n" + successor + "\nextra", "00000000-0000-0000-0000-000000000000\n" + successor} {
+		if err := recoverConsole(noDB, strings.NewReader(input)); err == nil {
+			t.Fatal("accepted invalid input")
+		}
+	}
+}
