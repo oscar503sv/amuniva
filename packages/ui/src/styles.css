@@ -198,9 +198,6 @@
   display: grid;
   min-inline-size: 0;
 }
-.ui-field__control--action input {
-  padding-inline-end: 3.25rem;
-}
 .ui-field :is(input, select, textarea),
 .ui-control {
   font: inherit;
@@ -217,6 +214,9 @@
   transition:
     border-color var(--motion-fast),
     box-shadow var(--motion-fast);
+}
+.ui-field__control--action input {
+  padding-inline-end: 3.25rem;
 }
 .ui-field input::placeholder {
   color: var(--color-muted);

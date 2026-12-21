@@ -67,7 +67,14 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await expect(button("Sign in")).toBeVisible();
   await language("Español").check();
   await page.locator('input[name="email"]').fill(email);
-  await page.locator('input[name="password"]').fill(password);
+  const passwordInput = page.locator('input[name="password"]');
+  await passwordInput.fill(password);
+  // Long passwords must scroll before they run under the visibility toggle.
+  const padding = await passwordInput.evaluate((input) =>
+    parseFloat(getComputedStyle(input).paddingInlineEnd),
+  );
+  const toggle = await button("Mostrar contraseña").boundingBox();
+  expect(padding).toBeGreaterThanOrEqual(toggle.width);
   await audit("login");
   await button("Iniciar sesión").click();
   await expect(page).toHaveURL(/\/app\/?$/);

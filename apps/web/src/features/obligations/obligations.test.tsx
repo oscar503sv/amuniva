@@ -30,11 +30,11 @@ import {
 import { setTestFetch } from "../movement-form/test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -71,7 +71,7 @@ type Call = {
   key: string | null;
 };
 
-function show(
+async function show(
   options: {
     path?: string;
     locale?: "es" | "en";
@@ -321,7 +321,7 @@ function show(
     "en",
     createMemoryHistory({ initialEntries: [options.path ?? "/app/payments"] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return { calls, router };
 }
 
@@ -347,7 +347,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 it("groups occurrences with the profile timezone, marks overdue, and shows real summary totals", async () => {
-  const { calls } = show();
+  const { calls } = await show();
 
   expect(
     await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
@@ -401,7 +401,7 @@ it("groups occurrences with the profile timezone, marks overdue, and shows real 
 });
 
 it("renders complete totals by currency independently of list pages and status", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     paginate: true,
     read: (call) => {
       if (call.path !== summaryPath) return;
@@ -453,7 +453,7 @@ it("keeps the list usable while the summary loads, fails and retries with an emp
     resolve = done;
   });
   let attempts = 0;
-  const { calls } = show({
+  const { calls } = await show({
     read: (call) => {
       if (call.path !== summaryPath) return;
       if (++attempts === 1) return pending;
@@ -491,7 +491,7 @@ it("drops hostile and oversized search parameters from the route", async () => {
     to: "2026-12-32",
     showClosed: "maybe",
   });
-  const first = show({ path: "/app/payments?" + hostile.toString() });
+  const first = await show({ path: "/app/payments?" + hostile.toString() });
   expect(
     await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
   ).toBeVisible();
@@ -508,7 +508,7 @@ it("drops hostile and oversized search parameters from the route", async () => {
     ),
   ).toBe(false);
 
-  const oversized = show({
+  const oversized = await show({
     path: "/app/payments?from=2026-01-01&to=2027-12-31",
   });
   expect(
@@ -526,7 +526,7 @@ it("drops hostile and oversized search parameters from the route", async () => {
 });
 
 it("announces plural group counts in Spanish even when amounts are hidden", async () => {
-  show({
+  await show({
     locale: "es",
     occurrences: [
       occurrence(occToday, internetId, today, "45.50"),
@@ -541,7 +541,7 @@ it("announces plural group counts in Spanish even when amounts are hidden", asyn
 });
 
 it("loads more occurrences through the cursor", async () => {
-  const { calls } = show({ paginate: true, path: "/app/payments" });
+  const { calls } = await show({ paginate: true, path: "/app/payments" });
   expect(
     await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
   ).toBeVisible();
@@ -563,7 +563,7 @@ it("loads more occurrences through the cursor", async () => {
 
 it("keeps a stable Idempotency-Key when paying retries after a server error", async () => {
   let attempts = 0;
-  const { calls, router } = show({
+  const { calls, router } = await show({
     read: (call) => {
       if (call.path === summaryPath && attempts === 2)
         return Response.json({
@@ -629,7 +629,7 @@ it("keeps a stable Idempotency-Key when paying retries after a server error", as
 });
 
 it("sends a normalized optional description when paying", async () => {
-  const { calls } = show();
+  const { calls } = await show();
   fireEvent.click(
     await screen.findByRole("button", { name: "Pay · Internet" }),
   );
@@ -649,7 +649,7 @@ it("sends a normalized optional description when paying", async () => {
 });
 
 it("rejects an invalid payment description before sending", async () => {
-  const { calls } = show();
+  const { calls } = await show();
   fireEvent.click(
     await screen.findByRole("button", { name: "Pay · Internet" }),
   );
@@ -668,7 +668,7 @@ it("rejects an invalid payment description before sending", async () => {
 
 it("handles a 409 when paying and replaces the key on a new attempt", async () => {
   let attempts = 0;
-  const { calls } = show({
+  const { calls } = await show({
     write: (call) => {
       if (call.path.endsWith("/pay")) {
         attempts++;
@@ -706,7 +706,7 @@ it.each([
   "waits for Retry-After on a %i payment response",
   async (status, code, label) => {
     let attempts = 0;
-    const { calls } = show({
+    const { calls } = await show({
       write: (call) => {
         if (call.path.endsWith("/pay")) {
           attempts++;
@@ -739,7 +739,7 @@ it.each([
 );
 
 it("links an eligible movement, skips an occurrence, and undoes the skip", async () => {
-  const { calls } = show();
+  const { calls } = await show();
   fireEvent.click(
     await screen.findByRole("button", { name: "Link movement · Internet" }),
   );
@@ -818,7 +818,7 @@ it("links an eligible movement, skips an occurrence, and undoes the skip", async
 });
 
 it("validates and creates an obligation using string amounts and recurrence bounds", async () => {
-  const { calls } = show({ path: "/app/payments?tab=obligations" });
+  const { calls } = await show({ path: "/app/payments?tab=obligations" });
   fireEvent.click(
     await screen.findByRole("button", { name: "New obligation" }),
   );
@@ -891,7 +891,7 @@ it("validates and creates an obligation using string amounts and recurrence boun
 });
 
 it("switches conditional recurrence fields and validates yearly days", async () => {
-  show({ path: "/app/payments?tab=obligations" });
+  await show({ path: "/app/payments?tab=obligations" });
   fireEvent.click(
     await screen.findByRole("button", { name: "New obligation" }),
   );
@@ -925,7 +925,7 @@ it("switches conditional recurrence fields and validates yearly days", async () 
 });
 
 it("edits, pauses, resumes, and archives an obligation", async () => {
-  const { calls } = show({ path: "/app/payments?tab=obligations" });
+  const { calls } = await show({ path: "/app/payments?tab=obligations" });
   fireEvent.click(
     await screen.findByRole("button", { name: "Pause · Internet" }),
   );
@@ -972,7 +972,7 @@ it("edits, pauses, resumes, and archives an obligation", async () => {
 });
 
 it("shows the empty CTA and opens the first obligation form", async () => {
-  show({
+  await show({
     path: "/app/payments",
     obligations: [],
     occurrences: [],
@@ -992,7 +992,7 @@ it("shows the empty CTA and opens the first obligation form", async () => {
 
 it("shows a retryable error state and recovers", async () => {
   let failed = false;
-  const { calls } = show({
+  const { calls } = await show({
     read: (call) => {
       if (
         call.path === base + "/obligation-occurrences" &&
@@ -1025,7 +1025,7 @@ it("shows a retryable error state and recovers", async () => {
 });
 
 it("does not poll reminders on the overview when the global preference is disabled", async () => {
-  const { calls } = show({ path: "/app", remindersEnabled: false });
+  const { calls } = await show({ path: "/app", remindersEnabled: false });
   await screen.findByRole("link", { name: /View all payments/ });
   expect(calls.some((call) => call.path === base + "/reminders")).toBe(false);
   expect(
@@ -1034,7 +1034,7 @@ it("does not poll reminders on the overview when the global preference is disabl
 });
 
 it("shows a compact upcoming payments card on the overview", async () => {
-  const { calls } = show({ path: "/app" });
+  const { calls } = await show({ path: "/app" });
   const link = await screen.findByRole("link", {
     name: /View all payments/,
   });
@@ -1056,7 +1056,7 @@ it("shows a compact upcoming payments card on the overview", async () => {
 });
 
 it("shows the destination card in upcoming payments using only accounts included in the overview", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app",
     obligations: [
       obligation(coCard, "Card bill", "59.95", { cardAccountId: card }),
@@ -1075,7 +1075,7 @@ it("shows the destination card in upcoming payments using only accounts included
 it.each(["Pay", "Adjust amount"])(
   "keeps the original expense out of the %s dialog in private mode",
   async (action) => {
-    show();
+    await show();
     const button = await screen.findByRole("button", {
       name: action + " · Internet",
     });
@@ -1089,7 +1089,7 @@ it.each(["Pay", "Adjust amount"])(
 );
 
 it("adjusts an expected amount and unlinks a paid occurrence", async () => {
-  const { calls } = show();
+  const { calls } = await show();
   fireEvent.click(
     await screen.findByRole("button", { name: "Adjust amount · Internet" }),
   );
@@ -1153,7 +1153,7 @@ it("registers every obligation and payment message in both locales", () => {
 });
 
 it("masks payment summary and occurrence amounts", async () => {
-  show();
+  await show();
   await screen.findByText("$975.50");
   fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
   const summary = screen.getByRole("region", { name: "Payment summary" });
@@ -1170,7 +1170,7 @@ it("shows card installments due, a soft warning, and respects amount privacy", a
   const otherCardObligation = obligation(coCard2, "Card plans", "100.00", {
     cardAccountId: card,
   });
-  show({
+  await show({
     obligations: [cardObligation, otherCardObligation],
     occurrences: [
       occurrence(occCardDue, coCard, today, "50.00", {
@@ -1211,7 +1211,7 @@ it("shows card installments due, a soft warning, and respects amount privacy", a
 });
 
 it("retains card color and submits the untouched suggestion without exposing it in private mode", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     obligations: [
       obligation(coCard, "Card bill", "51.37", { cardAccountId: card }),
     ],
@@ -1247,7 +1247,7 @@ it("shows the loan identity on a recurring obligation and masks its expected amo
     type: "LOAN",
     class: "LIABILITY",
   };
-  show({
+  await show({
     path: "/app/payments?tab=obligations",
     read: (call) =>
       call.path === base + "/accounts"
@@ -1278,7 +1278,7 @@ it("pays a card-linked occurrence with a prefilled card payment dialog", async (
     cardAccountId: card,
     suggestedAccountId: wallet,
   });
-  const { calls } = show({
+  const { calls } = await show({
     obligations: [cardObligation],
     occurrences: [
       occurrence(occCardDue, coCard, today, "50.00", {
@@ -1320,7 +1320,7 @@ it("pays a card-linked occurrence with a prefilled card payment dialog", async (
 });
 
 it("links a card when creating an obligation", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app/payments?tab=obligations",
     obligations: [],
   });
@@ -1354,7 +1354,7 @@ it("blocks payment until the off-page obligation is resolved and retries a faile
     resolve = done;
   });
   let attempts = 0;
-  const { calls } = show({
+  const { calls } = await show({
     occurrences: [occurrence(occCardDue, coCard, today, "50.00")],
     read: ({ path }) => {
       if (path === base + "/obligations")
@@ -1395,7 +1395,7 @@ it.each([false, true])(
   async (isCard) => {
     const action = isCard ? "/card-payment" : "/pay";
     let tries = 0;
-    const { calls } = show({
+    const { calls } = await show({
       obligations: [
         obligation(internetId, "Internet", "45.50", {
           cardAccountId: isCard ? card : null,
@@ -1434,7 +1434,7 @@ it.each([false, true])(
 );
 
 it("rejects an incomplete obligation detail without enabling an expense", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     read: ({ path }) =>
       path === base + "/obligations/" + internetId
         ? Response.json({ id: internetId, name: "Internet" })
@@ -1449,7 +1449,7 @@ it("rejects an incomplete obligation detail without enabling an expense", async 
 });
 
 it("explains a payment type change after opening the form", async () => {
-  show({
+  await show({
     write: ({ path }) =>
       path.endsWith("/pay")
         ? failure(422, "OBLIGATION_PAYMENT_TYPE_MISMATCH")
@@ -1470,7 +1470,7 @@ it("explains a payment type change after opening the form", async () => {
 });
 
 it("clears a selection hidden by the search and refuses to submit it", async () => {
-  const { calls } = show();
+  const { calls } = await show();
   fireEvent.click(
     await screen.findByRole("button", { name: "Link movement · Internet" }),
   );
@@ -1491,7 +1491,7 @@ it("clears a selection hidden by the search and refuses to submit it", async () 
 });
 
 it("keeps pagination when the loaded movements do not match the search", async () => {
-  show({
+  await show({
     read: ({ path, query }) => {
       if (path === base + "/transactions")
         return Response.json(
@@ -1524,7 +1524,7 @@ it("keeps pagination when the loaded movements do not match the search", async (
 it.each(["CARD_PAYMENT", "LOAN_PAYMENT"] as const)(
   "resolves the obligation by ID and limits %s to its destination",
   async (type) => {
-    const { calls } = show({
+    const { calls } = await show({
       read: ({ path }) =>
         path === base + "/obligations/" + internetId
           ? Response.json(
@@ -1575,7 +1575,9 @@ it.each(["CARD_PAYMENT", "LOAN_PAYMENT"] as const)(
 );
 
 it("skips hidden summaries, reuses fresh totals on return and refetches after invalidation", async () => {
-  const { calls, router } = show({ path: "/app/payments?tab=obligations" });
+  const { calls, router } = await show({
+    path: "/app/payments?tab=obligations",
+  });
   const summaries = () => calls.filter((call) => call.path === summaryPath);
   await screen.findByRole("button", { name: "New obligation" });
   expect(summaries()).toHaveLength(0);
