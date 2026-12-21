@@ -175,6 +175,10 @@ Si vuelve a ocurrir, la prueba registra el cuerpo HTTP y, ante fallos de Postgre
 
 El GET de cuenta usa una transacción `REPEATABLE READ` de solo lectura para que el saldo, las cuotas y la obligación activa correspondan al mismo instante. En integración se observó un interbloqueo de un GET de cuenta concurrente con la prueba de `TRUNCATE ... CASCADE`. Esa prueba ahora cede los bloqueos al agotar 50 ms y vuelve a intentar la comprobación de inmutabilidad. Sigue sin confirmarse la causa del 500 histórico.
 
+## Despliegue del resumen de Pagos
+
+Publicar la API con `GET /obligation-occurrences/summary` antes de la web que lo consume. Para retirar el endpoint, revertir primero la web. Sin esa ruta la lista sigue disponible, pero el resumen muestra un error. La consulta elimina el límite de páginas del cliente y conserva el coste de recuperar calendarios sin cobertura. Ante un total por moneda superior a `int64`, revisar el volumen agregado sin registrar importes privados.
+
 ## Despliegue de purga y vínculos por tipo
 
 Se reutilizan la purga de 00004 y la cascada de 00059, sin migraciones nuevas. El primer ciclo puede encontrar muchas reservas vencidas. Vigilar los errores de purga y el retraso del outbox. Las respuestas privadas purgadas son irrecuperables por reversión de código. Si se revierte el worker, se interrumpe la purga hasta restablecerlo. En un rollback de la web se debe conservar la validación del servidor de ADR-036 para impedir vínculos incompatibles nuevos. Los vínculos históricos quedan intactos.
