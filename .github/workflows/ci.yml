@@ -122,8 +122,15 @@ jobs:
         run: |
           pnpm typecheck
           pnpm lint
+          pnpm test:lint
           pnpm test
           pnpm build
+          pnpm size
+      - name: Vitest en serie con orden aleatorio reproducible
+        run: |
+          seed=$(node -p 'require("node:crypto").randomInt(1, 2147483647)')
+          echo "Vitest seed $seed"
+          pnpm --filter @amuniva/web test --maxWorkers=1 --sequence.shuffle --sequence.seed="$seed"
       - name: Validar Caddyfiles del proxy
         run: |
           docker run --rm \
@@ -135,6 +142,29 @@ jobs:
             -v "$PWD/infrastructure/docker/proxy/Caddyfile.prod:/etc/caddy/Caddyfile:ro" \
             caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configurar Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Instalar pnpm
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+      - name: Chromium para Playwright
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Sesión, cuentas, movimiento, CSP y accesibilidad en Caddy
+        run: bash infrastructure/scripts/test-web-stack.sh
 
   contract:
     name: contract
