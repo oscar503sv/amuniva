@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 // Include every static dependency of the HTML entry and the matched lazy
@@ -37,3 +37,22 @@ for (const route of ["login", "users", "support"]) {
     "console",
   );
 }
+
+// Cap the complete static release, including both languages, errors and OG art.
+// PNG and WOFF2 are already compressed. Count all other files after gzip.
+const landing = new URL("../apps/landing/dist/", import.meta.url);
+let total = 0;
+for (const file of readdirSync(landing, {
+  recursive: true,
+  withFileTypes: true,
+})) {
+  if (!file.isFile()) continue;
+  if (/\.[cm]?js$/i.test(file.name))
+    throw new Error("Landing must be script-free");
+  const data = readFileSync(file.parentPath + "/" + file.name);
+  total += /\.(png|woff2)$/.test(file.name)
+    ? data.length
+    : gzipSync(data).length;
+}
+console.log("landing (all files)", total, "bytes, limit", 140000);
+if (total > 140000) process.exitCode = 1;

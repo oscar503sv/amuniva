@@ -4,8 +4,9 @@
 
 ```mermaid
 flowchart TB
-  WEB[Web SPA React + Vite] --> PROXY[Proxy TLS + estáticos]
-  CONSOLE[Console SPA React + Vite] --> PROXY
+  ROOT[amuniva.com] --> LANDING[Caddy estático independiente]
+  WEB[app.amuniva.com · Web SPA React + Vite] --> PROXY[Proxy TLS + estáticos]
+  CONSOLE[console.amuniva.com · Console SPA React + Vite] --> PROXY
   PROXY --> API[API Go net/http]
   API --> PG[(PostgreSQL 19)]
   API --> OUTBOX[(Outbox transaccional)]
@@ -51,6 +52,7 @@ backend/                          módulo Go único (go.mod)
   db/queries                      consultas SQL para sqlc
   sqlc.yaml
 api/openapi.yaml                  contrato HTTP fuente de verdad
+apps/landing                      HTML bilingüe generado en build (ADR-072)
 apps/web                          React + Vite + TanStack Router/Query, TypeScript
 apps/console                      consola React + Vite + TanStack (ADR-070)
 packages/api-client               cliente TS generado desde api/openapi.yaml (AMU-107)
@@ -173,7 +175,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 - **Límites y timeouts.** `request_body max_size` usa `PROXY_MAX_BODY_BYTES` con valor por defecto 1048576 (1 MiB), alineado con `API_MAX_BODY_BYTES` que Compose pasa a la API y al proxy; la API admite hasta 8 MiB configurable y el proxy debe moverse con ella. Timeouts del servidor: lectura de cabeceras 5s, cuerpo 15s, escritura 30s, inactividad 60s; cabeceras máximas 32 KiB; en el transporte hacia la API, `dial_timeout` 5s, `response_header_timeout` 30s y `expect_continue_timeout` 5s. Un cuerpo por encima del límite se rechaza en el proxy con 413 antes de llegar a la API.
 - **Endurecimiento del contenedor y red.** `read_only: true`, `cap_drop: [ALL]` (sin `NET_BIND_SERVICE` en local porque escucha en 8080), `no-new-privileges:true`, usuario `1000:1000`, `mem_limit: 128m`, `pids_limit: 128`, `/tmp` y `/config` en tmpfs, volumen `caddy_data` para `/data` y healthcheck con `curl` contra `/`. El `proxy` se conecta a `amuniva`, `proxy_api` y `host_access`: esta última es necesaria para publicar el puerto en loopback desde Compose y le da salida a internet, el mismo tradeoff aceptado para la API y Mailpit (una red `internal` aislada no publica puertos en el host en esta versión de Docker/Compose). Se acepta solo en local/desarrollo; en producción se revisará firewall y red de ingreso dedicada.
 - **Staging (APROBADO por el usuario el 2026-12-18).** Se aprueba staging ligero bajo demanda en `staging.amuniva.com`, aislado de producción, adaptado a Coolify: otro proyecto o entorno de Coolify con su propio recurso Compose, base PostgreSQL, volúmenes, secretos, correo y dominio propios; datos sintéticos; `X-Robots-Tag: noindex` mediante la opción de dominio de Coolify; acceso restringido (Basic Auth o allowlist); nunca compartiendo base, secretos ni volumen con producción. Si producción y staging comparten VPS con Coolify, cada uno debe usar una `PROXY_API_SUBNET` distinta y CIDRs de confianza propias. Queda pendiente de ejecución, no desplegado.
-- **Producción y verificación pendientes.** El despliegue en VPS con Coolify, DNS de `amuniva.com`, TLS/ACME real de Traefik, provisión de secretos, validación de CIDRs de Traefik/`proxy_api`, `testssl.sh` y su evidencia quedan pendientes de ejecución (runbook doc 07). `www.amuniva.com` no está configurado: si se decide publicar, añadir dominio/DNS y redirección en Coolify de forma explícita.
+- **Producción y verificación pendientes.** El despliegue en VPS con Coolify, DNS de `app.amuniva.com` y `console.amuniva.com`, TLS/ACME real de Traefik, provisión de secretos, validación de CIDRs de Traefik/`proxy_api`, `testssl.sh` y su evidencia quedan pendientes de ejecución (runbook doc 07). `www.amuniva.com` no está configurado: si se decide publicar, añadir dominio/DNS y redirección en Coolify de forma explícita.
 - **Riesgos y pendientes conocidos.** (1) Validar en Coolify real la subred de `proxy_api`, la conectividad Traefik→Caddy y los CIDR que se configuren; si Cloudflare proxied se activa delante de Traefik, habrá que revisar la cadena de proxies y decidir sobre `CF-Connecting-IP`/IP real (hoy no se implementa). Las cuotas por IP siguen siendo en memoria y por instancia de API. (2) El Compose local publica en loopback para desarrollo. En producción, verificar que el deployable de `compose.coolify.yaml` conserva la ausencia de `ports:`. (3) Validar el aprovisionamiento de secretos persistentes con ADR-046 en Coolify real. (4) Traefik/coolify pueden tener IPv4 e IPv6; incluir las CIDR reales de la **red del recurso** (no la red compartida `coolify` si «Connect to predefined network» está activo) en `PROXY_TRUSTED_PROXY_CIDRS` y `API_TRUSTED_PROXY_CIDRS`. Verificar con `docker network inspect` que la red del recurso no es la compartida y revisar que el proxy de Coolify no tenga `forwardedHeaders.insecure`.
 
 ## ADR-034 — Presupuestos mensuales por espacio (AMU-034/035/036)
@@ -1020,3 +1022,13 @@ ADR-068 excluye ambas tablas del ZIP automático por su finalidad interna, por l
 **Métricas.** El panel cuenta usuarios ACTIVE con evidencia de sesión USER en 30 días. Une el último uso de sesiones conservadas con inicios correctos registrados durante ese periodo, sin duplicar usuarios. Una sesión ya purgada cuyo login sea anterior a la ventana puede quedar fuera. Un hogar activo es un hogar sin archivar. Cada semana comienza el lunes UTC. Las ocho semanas incluyen la actual y cuentan altas por creación y bajas definitivas por purga. Una solicitud reversible aparece en purgas programadas o en reintento. La purga retira los eventos REQUESTED del titular, por lo que no serían una serie histórica estable. Los inicios de exportación autorizados se cuentan en los últimos siete días según la evidencia aún conservada.
 
 El panel separa OPEN, PENDING y RESOLVED. La salud del correo usa solo los tipos de entrega del registro del worker, con pendientes, antigüedad en segundos, agotados y último agotamiento retenido. Las purgas fallidas son cuentas en reintento. No hay histórico consultable de 5xx ni de pánicos en la aplicación. Se indica dónde consultar Owlee cuando se ha configurado (ADR-062). Suscriptores queda sin cifra hasta Planes y Wompi. El servidor limita las consultas a dos segundos por petición. Cada proceso de la API conserva una única copia de los agregados durante 30 segundos y serializa las recargas simultáneas. El plazo se cuenta desde la última carga correcta. Un acierto no prolonga el plazo y un fallo no permite reutilizar valores caducados. La comprobación de cuenta, sesión CONSOLE y rol bajo bloqueo precede a cada consulta de la caché. La respuesta HTTP mantiene `no-store`. Actualizar el panel puede devolver los mismos contadores durante ese intervalo.
+
+## ADR-072 — Landing estática y separación de dominios
+
+**Estado** Propuesta del 2026-12-21. Complementa ADR-005, ADR-012, ADR-033, ADR-069 y ADR-070. Despliegue pendiente.
+
+Publicar la presentación en `amuniva.com` como recurso Compose independiente en Coolify. La SPA y su API comparten `app.amuniva.com`, la consola usa `console.amuniva.com` y staging bajo demanda conserva `staging.amuniva.com`. No cambia el correo de envío ni el monitor. Sesiones y desafíos siguen limitados al host que los emite. La API acepta el origen de la web y verifica por separado el de consola. Configurar el worker con el origen de la web para los enlaces de correo.
+
+Vite compila CSS y genera HTML en español e inglés con componentes de React solo durante la compilación. Reutiliza paisaje, iconos, tokens, fuente y los catálogos de ADR-069 directamente. El sitio no ejecuta scripts, recoge correos ni necesita la API. La beta es gratuita y los planes anunciados en el documento 01 no activan cobros ni cuotas. Las cuatro páginas legales se publican junto con la landing y deben reconstruirse al versionar los textos de la web.
+
+La imagen sirve los archivos mediante Caddy sin privilegios, sin secretos ni red de la API. Traefik gestiona TLS. El recurso se puede publicar o retirar por separado según el [procedimiento de operaciones](07-docker-despliegue-y-operaciones.md#publicar-solo-la-landing-en-coolify-adr-072-pendiente-de-ejecución). El coste es coordinar la publicación de las revisiones legales en dos recursos. Vitest y Playwright comprueban que ambas lenguas coincidan con la fuente compartida.

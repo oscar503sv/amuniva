@@ -432,16 +432,60 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
 
 Seguir el [runbook de Owlee en Coolify](07-owlee.md) para las variables de API, worker y web, las sondas, el monitor externo y las copias. Sin DSN la CSP mantiene solo el origen propio en `connect-src`.
 
-### Runbook: desplegar con Coolify (PENDIENTE DE EJECUCIÓN)
+### Publicar solo la landing en Coolify (ADR-072, pendiente de ejecución)
+
+| Host | Destino |
+|---|---|
+| `amuniva.com` | Recurso estático independiente, `landing:8080` |
+| `app.amuniva.com` | Web, API y sondas, `proxy:8080` |
+| `console.amuniva.com` | Consola y API administrativa, `proxy:8081` |
+| `staging.amuniva.com` | Staging de la app bajo demanda según ADR-033 |
+
+`mail.amuniva.com` sigue reservado para envío y `monitor.amuniva.com` para Owlee.
+La landing se puede publicar antes de la app. No ejecutar la migración ni crear
+los recursos de la app para este paso.
+
+1. Revisar las capturas, las tarifas y los documentos públicos de la revisión que se va a publicar. Conservar el SHA anterior y anotar el destino y TTL actuales del DNS. Para probar el perfil opcional en local, desde la raíz:
+
+   ```bash
+   docker compose --profile landing config --quiet
+   docker compose --profile landing up -d --build --wait landing
+   pnpm test:landing
+   docker compose --profile landing stop landing
+   ```
+
+   Abrir `http://127.0.0.1:8450/`. Exportar `LANDING_HOST_PORT` antes de Compose y Playwright para cambiar el puerto. El perfil usa una red propia, sin API, y omite HSTS en HTTP local.
+2. En DNS crear el registro A del dominio raíz (`@`) hacia la IPv4 del VPS, en modo **DNS only**. Verificar que no haya AAAA apuntando a otro servidor. Dejar 80 y 443 accesibles para Traefik y HTTP-01. No publicar 8080. Se usa únicamente el dominio raíz. Si se incorpora `www`, añadir el CNAME hacia `amuniva.com`, configurar su certificado y redirección permanente al dominio raíz conservando ruta y consulta en Traefik, y probarlos antes de anunciarlo.
+3. Crear una aplicación **nueva** en Coolify desde el repositorio Git y la revisión aprobada. Seleccionar Docker Compose, Base Directory `/`, Docker Compose Location `/compose.landing.yaml`. Desactivar despliegues automáticos, **Connect to predefined network** y **Preserve repository during deployment**. No asignar secretos, archivos ni variables de la app. Verificar que el único servicio sea `landing` en su red de recurso independiente. El [Dockerfile](../apps/landing/Dockerfile) usa la raíz como contexto.
+4. En Domains de `landing` indicar `https://amuniva.com:8080`. El puerto es interno. Traefik termina TLS y redirige HTTP a HTTPS. Caddy sirve archivos por HTTP, con HSTS de un año sin `includeSubDomains`. Ejecutar **Deploy**, comprobar el SHA, el estado healthy y el certificado del dominio raíz. No activar autenticación ni `noindex` en este recurso público.
+5. Desde fuera del VPS, comprobar el registro, la redirección, seis respuestas 200 y dos respuestas 404. Revisar CSP con `default-src 'none'`, HSTS, compresión, ausencia de `Set-Cookie` y caché con revalidación para HTML. Abrir las páginas sin JavaScript, cambiar idioma y comprobar el correo. Verificar que la red no contenga servicios de la app.
+
+   ```bash
+   dig +short A amuniva.com
+   curl -sSI http://amuniva.com/
+   curl -sS --compressed -D - -o /dev/null https://amuniva.com/
+   for route in / /en/ /terms /privacy /en/terms /en/privacy /missing /api/v1/ping; do
+     curl -sS -o /dev/null -w '%{http_code} %{url_effective}\n' "https://amuniva.com$route"
+   done
+   testssl.sh --full https://amuniva.com
+   ```
+
+6. Para volver atrás, redesplegar el último SHA verificado del recurso y repetir las sondas. Si fue la primera publicación, restaurar el registro A anterior o retirar el nuevo, esperar su TTL y retirar el dominio y el recurso. Mantener HTTPS si existe un destino anterior por la persistencia de HSTS. Conservar siempre la versión legal vigente según ADR-069. Si difiere, publicar una corrección hacia delante. El resto de servicios y la base quedan intactos.
+
+Cuando la app esté pública, cambiar solo el enlace de `PrimaryLink` en
+[page.tsx](../apps/landing/src/page.tsx) y su etiqueta localizada. Actualizar entonces las
+pruebas que hoy excluyen ese destino. Para una nueva versión legal reconstruir y
+publicar también la landing con los mismos catálogos de la web y verificar la fecha en las cuatro rutas.
+
+### Runbook: desplegar la app con Coolify (PENDIENTE DE EJECUCIÓN)
 
 No se ha accedido a ningún VPS ni se ha modificado DNS. Fuentes oficiales de
 Coolify consultadas en ADR-033: Docker Compose, Networking in Coolify,
 Destinations, Services networking, Traefik overview, Caddy overview, Domains,
 Environment Variables y Applications see the Docker gateway IP.
 
-1. **DNS en Cloudflare.** Crear el registro `A` de `amuniva.com` apuntando a la
-   IP del VPS donde corre Coolify. No se configura `www.amuniva.com`; si se
-   decide publicar, añadir DNS y una redirección/dominio en Coolify. Para el
+1. **DNS en Cloudflare.** Crear el registro `A` de `app.amuniva.com` apuntando a la
+   IP del VPS donde corre Coolify. Repetir para `console.amuniva.com`. Para el
    arranque se recomienda **DNS only** (nube gris): Traefik/Coolify obtiene el
    certificado de Let's Encrypt por HTTP-01 y la IP real llega al origen. Si se
    activa **proxied** (nube naranja), Cloudflare termina TLS en el borde: usar
@@ -499,9 +543,9 @@ Environment Variables y Applications see the Docker gateway IP.
    Coolify no documenta una CIDR fija para sus redes gestionadas. Validar en
    Coolify real la red del recurso, el IPAM de `proxy_api` y el enlace
    Traefik → Caddy.
-5. **Dominio y TLS en Coolify.** En **Domains**, añadir `https://amuniva.com:8080`
-   al servicio `proxy` (el sufijo `:8080` indica el puerto interno del
-   contenedor; los visitantes usan 443). Coolify/Traefik gestionan el certificado
+5. **Dominio y TLS en Coolify.** En **Domains**, añadir `https://app.amuniva.com:8080`
+   y `https://console.amuniva.com:8081` al servicio `proxy`. Los sufijos indican los puertos
+   internos del contenedor. Los visitantes usan 443. Coolify/Traefik gestionan el certificado
    ACME/Let's Encrypt y la redirección HTTP→HTTPS; Caddy no hace ACME. Comprobar
    que el dominio apunta al VPS y que 80/443 están abiertos en el firewall del
    proveedor. Lanzar el primer **Deploy** y revisar la salida de `migrate`
@@ -509,10 +553,10 @@ Environment Variables y Applications see the Docker gateway IP.
    reenvía al cliente.
 6. **Verificación post-despliegue y evidencia.** Desde una máquina externa:
    ```bash
-   curl -sSI https://amuniva.com/
-   curl -sS -o /dev/null -w '%{http_code}\n' https://amuniva.com/api/v1/ping # 204
-   curl -sS https://amuniva.com/app/accounts | head
-   testssl.sh --full https://amuniva.com > /tmp/testssl-amuniva.txt 2>&1
+   curl -sSI https://app.amuniva.com/
+   curl -sS -o /dev/null -w '%{http_code}\n' https://app.amuniva.com/api/v1/ping # 204
+   curl -sS https://app.amuniva.com/app/accounts | head
+   testssl.sh --full https://app.amuniva.com > /tmp/testssl-amuniva.txt 2>&1
    ```
    Confirmar `migrate` en `exited (0)` y API, worker, proxy y PostgreSQL
    saludables. Revisar redirección HTTP→HTTPS, HSTS, CSP, `nosniff`, Referrer-Policy,
@@ -567,8 +611,8 @@ requieren configuración.
 | `AMUNIVA_SECRETS_DIR` | Sí | No | — | Ruta absoluta fuera del checkout, p. ej. `/data/amuniva/secrets` | Compose |
 | `PROXY_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de la red del recurso, separadas por espacios | proxy |
 | `API_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de `proxy_api` y del recurso, separadas por comas | api |
-| `CONSOLE_ORIGIN` | Sí | No | — | Origen HTTPS de consola con host distinto de la web, sin ruta ni puerto interno | api |
-| `API_ALLOWED_ORIGIN`, `WEB_BASE_URL` | Sí | No | — | Origen HTTPS del entorno, sin puerto interno | api, worker respectivamente |
+| `CONSOLE_ORIGIN` | Sí | No | — | `https://console.amuniva.com` en producción, sin ruta ni puerto interno | api |
+| `API_ALLOWED_ORIGIN`, `WEB_BASE_URL` | Sí | No | — | `https://app.amuniva.com` en producción, `https://staging.amuniva.com` en staging, sin puerto interno | api, worker respectivamente |
 | `EMAIL_SUPPORT` | Sí con Resend | No | — | Buzón real atendido | worker |
 | `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL`, `EMAIL_POSTAL_ADDRESS` | No | No | — | Pie legal opcional | worker |
 | `EMAIL_FROM` | Sí | No | — | Remitente del dominio verificado en Resend | worker |
@@ -889,7 +933,7 @@ La política documentada de copias cifradas mantiene 14 diarias y ocho semanales
 
 1. Aplicar goose hasta 00073 y desplegar API, worker y proxy de la misma versión antes de habilitar la consola. Evitar instancias antiguas que consulten códigos sin distinguir propósito. Conservar la clave TOTP externa y respaldarla de forma cifrada.
 2. En local abrir `http://console.localhost:8449`. Compose publica el segundo listener Caddy en loopback y deriva el origen del puerto `CONSOLE_HOST_PORT`. Se probó en Chromium. Si el navegador rechaza Secure en HTTP local, usar HTTPS local sin relajar las cookies.
-3. En Coolify crear DNS y TLS para `console.<dominio>`. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.<dominio>` en la API sin ruta ni barra final. Usar hosts separados también en staging. El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
+3. En Coolify crear DNS y TLS para `console.amuniva.com`. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.amuniva.com` en la API sin ruta ni barra final. Usar hosts separados también en staging. El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
 4. Verificar que el host administrativo entrega la CSP con `default-src 'none'`, solo sirve recursos propios y rechaza `/api/v1/ping`. Comprobar 401 sin sesión en `/console/api/v1/me` y que el host web no reenvía rutas administrativas. Revisar TLS y la cadena de proxies en staging antes de producción.
 5. Con una cuenta existente, activa y de correo verificado, ejecutar desde el servidor el job de migración con un único correo por stdin. En una terminal del proyecto Compose seleccionado, usar el nombre explícito de ese entorno.
 

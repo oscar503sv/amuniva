@@ -9,14 +9,15 @@
   "//": "infrastructure/scripts/test-web-stack.sh runs e2e/console.spec.mjs after the CLI bootstrap.",
   "scripts": {
     "dev": "pnpm --filter @amuniva/web dev",
-    "build": "pnpm --filter @amuniva/web --filter @amuniva/console build",
-    "typecheck": "pnpm --filter @amuniva/web --filter @amuniva/console typecheck",
+    "build": "pnpm --filter @amuniva/web --filter @amuniva/console --filter @amuniva/landing build",
+    "typecheck": "pnpm --filter @amuniva/web --filter @amuniva/console --filter @amuniva/landing typecheck",
     "lint": "eslint apps packages",
-    "test": "pnpm --filter @amuniva/web --filter @amuniva/console test",
+    "test": "pnpm --filter @amuniva/web --filter @amuniva/console --filter @amuniva/landing test",
     "test:lint": "node --test tools/eslint-plugin-amuniva/index.test.mjs",
     "test:e2e": "playwright test e2e/smoke.spec.mjs e2e/totp.spec.mjs e2e/household.spec.mjs e2e/export.spec.mjs e2e/deletion.spec.mjs e2e/legal.spec.mjs --reporter=line",
     "size": "node tools/check-bundle.mjs",
-    "format": "prettier --write apps packages eslint.config.mjs package.json pnpm-workspace.yaml"
+    "format": "prettier --write apps packages eslint.config.mjs package.json pnpm-workspace.yaml",
+    "test:landing": "playwright test e2e/landing.spec.mjs --reporter=line"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

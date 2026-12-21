@@ -164,6 +164,17 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Chromium para Playwright
         run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Landing estática, legales, CSP y accesibilidad
+        env:
+          COMPOSE_PROJECT_NAME: amuniva-landing-ci
+          LANDING_HOST_PORT: "18506"
+        run: |
+          docker compose -f compose.landing.yaml config --quiet
+          docker compose --profile landing config --quiet
+          trap 'docker compose --profile landing down -v --remove-orphans' EXIT
+          docker compose --profile landing up -d --build --wait landing
+          docker compose exec -T -e LANDING_MODE=production landing caddy validate --config /etc/caddy/Caddyfile
+          pnpm test:landing
       - name: Sesión, cuentas, movimiento, CSP y accesibilidad en Caddy
         run: bash infrastructure/scripts/test-web-stack.sh
 

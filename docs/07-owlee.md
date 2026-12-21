@@ -26,7 +26,7 @@ Referencias de la versión fijada para [instalación, TLS y copias](https://gith
 
 ## 2. Conectar los tres emisores
 
-En Owlee crear un proyecto y en **Apps** una aplicación de errores por entorno. Mantener desactivado **Store replays**. Configurar protección contra picos y un límite diario inicial de 1 000 eventos por entorno. En **Ingest protection → Allowed domains** configurar el host de la web de ese entorno sin comodines. Owlee permite peticiones sin `Origin` ni `Referer`, como las del túnel y los SDK de servidor. Esta opción solo filtra algunos envíos directos desde otras páginas. El DSN contiene una clave pública de escritura. No usar un token administrativo ni un DSN con contraseña. Rotar la clave en caso de abuso.
+En Owlee crear un proyecto y en **Apps** una aplicación de errores por entorno. Mantener desactivado **Store replays**. Configurar protección contra picos y un límite diario inicial de 1 000 eventos por entorno. En **Ingest protection → Allowed domains** configurar el host de la web de ese entorno sin comodines (`app.amuniva.com` o `staging.amuniva.com`). La landing no carga el SDK ni sirve las sondas de API. Owlee permite peticiones sin `Origin` ni `Referer`, como las del túnel y los SDK de servidor. Esta opción solo filtra algunos envíos directos desde otras páginas. El DSN contiene una clave pública de escritura. No usar un token administrativo ni un DSN con contraseña. Rotar la clave en caso de abuso.
 
 En el recurso Git de Amuniva con `compose.coolify.yaml`, establecer las variables siguientes para el despliegue.
 
@@ -54,10 +54,10 @@ Construir las imágenes la primera vez y en cada nueva release. Para cambiar de 
 ## 3. Sondas, alertas y página de estado
 
 1. En Owlee crear dos monitores HTTP GET públicos, sin credenciales, intervalo inicial de 60 s y timeout de 5 s. Exigir 200 y que el cuerpo contenga `"status":"ok"`. Usar el dominio público, ya que las sondas del servidor en producción rechazan destinos privados.
-   - `https://amuniva.com/healthz` comprueba Traefik, Caddy y el proceso de API.
-   - `https://amuniva.com/readyz` comprueba también PostgreSQL. Un fallo de base devuelve 503. Si solo falla esta sonda, revisar PostgreSQL, conexiones y migraciones antes de reiniciar la aplicación.
+   - `https://app.amuniva.com/healthz` comprueba Traefik, Caddy y el proceso de API.
+   - `https://app.amuniva.com/readyz` comprueba también PostgreSQL. Un fallo de base devuelve 503. Si solo falla esta sonda, revisar PostgreSQL, conexiones y migraciones antes de reiniciar la aplicación.
 2. Crear un canal de correo con SMTP o de Discord con webhook entrante privado. Asociar ambos monitores, configurar aviso tras dos fallos consecutivos y recuperación, y activar avisos de errores del proyecto. Ensayar la caída y recuperación con un monitor temporal en staging que espere un estado incorrecto. Confirmar recepción en el destinatario. No reenviar eventos crudos.
-3. **Monitor externo imprescindible.** El VPS y Owlee pueden caer juntos. En [UptimeRobot Free](https://uptimerobot.com/pricing/) crear un monitor HTTP(S) de `https://amuniva.com/healthz`, elegir cinco minutos, habilitar alertas de caída y recuperación a un correo externo al VPS y verificarlo. Sin tokens ni cabeceras. Probar la entrega con una URL temporal que devuelva 404, por ejemplo un archivo inexistente bajo `/assets/`. Mantenerlo incluso al cambiar de proveedor.
+3. **Monitor externo imprescindible.** El VPS y Owlee pueden caer juntos. En [UptimeRobot Free](https://uptimerobot.com/pricing/) crear un monitor HTTP(S) de `https://app.amuniva.com/healthz`, elegir cinco minutos, habilitar alertas de caída y recuperación a un correo externo al VPS y verificarlo. Sin tokens ni cabeceras. Probar la entrega con una URL temporal que devuelva 404, por ejemplo un archivo inexistente bajo `/assets/`. Mantenerlo incluso al cambiar de proveedor.
 4. Opcionalmente publicar una página de estado con componentes de alto nivel y mensajes revisados. Omitir nombres internos, clientes e incidentes privados. Si se aloja en el mismo VPS también desaparece durante una caída completa. No abrir el dashboard para publicarla.
 
 ## 4. Copias, restauración y salida

@@ -13,7 +13,7 @@
 
 - Free: $0. Plus: **$7.99/mes** o **$66.99/año**.
 - Una suscripción pagada por espacio beneficiario, con titular de facturación separado.
-- Límites propuestos sujetos a prueba/mercado: cuentas activas 3 / ilimitadas; presupuestos 3 / ilimitados; metas 1 / ilimitadas; obligaciones 5 / ilimitadas; hogar 2 / hasta 6 miembros.
+- Límites previstos de Free / Plus (ADR-072). Hasta 5 cuentas activas, 3 metas y 10 obligaciones en Free. Las tres son ilimitadas en Plus. Hogar de 2 personas en Free y hasta 6 en Plus. Ambos incluyen movimientos y presupuesto mensual sin límite. La beta privada es gratuita y aún no aplica estos límites. Plus está anunciado como próximo.
 - Transacciones manuales ilimitadas; downgrades no eliminan datos históricos.
 - Proveedor de pagos: **Wompi El Salvador** (cobra en USD). Su enlace recurrente documentado es solo mensual: el plan anual requiere un flujo propio (ver doc 10). Confirmar requisitos de comercio y liquidación **antes de activar monetización**.
 

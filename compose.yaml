@@ -41,6 +41,17 @@ x-postgres: &postgres
     - amuniva
 
 services:
+  landing:
+    extends:
+      file: compose.landing.yaml
+      service: landing
+    profiles: ["landing"]
+    environment:
+      LANDING_MODE: local
+    networks: [landing]
+    ports:
+      - "127.0.0.1:${LANDING_HOST_PORT:-8450}:8080"
+
   api:
     <<: *app
     build:
@@ -279,6 +290,7 @@ volumes:
   pgdata_test:
 
 networks:
+  landing:
   amuniva:
     internal: true
     ipam:
