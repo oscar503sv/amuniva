@@ -197,7 +197,8 @@ func (s *Accounts) GetReceivable(ctx context.Context, space spaces.AuthorizedSpa
 	return getReceivable(ctx, s.db, space, id)
 }
 
-func (s *Accounts) UpdateReceivable(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch ReceivablePatch) (Receivable, error) {
+func (s *Accounts) UpdateReceivable(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch ReceivablePatch) (_ Receivable, err error) {
+	defer func() { err = posting.MapTransientConflict(err) }()
 	if !CanAccessAccounts(space) || !id.Valid {
 		return Receivable{}, ErrAccountNotFound
 	}
@@ -319,8 +320,6 @@ func mapReceivableAccountError(err error) error {
 			return ValidationError("effectiveDate")
 		case "AM114":
 			return ValidationError("categoryId")
-		case "40P01", "40001", "55P03":
-			return posting.ErrTransientConflict
 		}
 	}
 	return posting.MapError(err)

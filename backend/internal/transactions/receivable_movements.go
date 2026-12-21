@@ -185,8 +185,6 @@ func mapReceivableCollectionError(err error) error {
 			return posting.ErrInsufficientCash
 		case "AM122":
 			return ErrReceivableOverpayment
-		case "40P01", "40001", "55P03":
-			return posting.ErrTransientConflict
 		}
 	}
 	return posting.MapError(err)

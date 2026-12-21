@@ -15,6 +15,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces/internal/repository"
 )
 
@@ -30,7 +31,7 @@ var (
 	ErrLastAdmin          = errors.New("household must retain an active admin")
 	ErrSelfRemoval        = errors.New("an admin cannot remove their own membership")
 	ErrHouseholdForbidden = errors.New("household admin required")
-	ErrHouseholdTransient = errors.New("transient household conflict")
+	ErrHouseholdTransient = posting.ErrTransientConflict
 )
 
 type InvalidHouseholdField string
@@ -143,7 +144,7 @@ func (s *Households) ListMembers(ctx context.Context, space AuthorizedSpace) ([]
 		SpaceID: space.SpaceID(), UserID: space.ActorUserID(),
 	})
 	if err != nil {
-		return nil, mapHouseholdError(err)
+		return nil, posting.MapTransientConflict(err)
 	}
 	if len(rows) == 0 {
 		return nil, ErrSpaceNotFound
@@ -328,18 +329,7 @@ func householdNotFound(err error) error {
 }
 
 func householdTx(ctx context.Context, db HouseholdDB, run func(pgx.Tx) error) error {
-	return mapHouseholdError(pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, run))
-}
-
-func mapHouseholdError(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		switch pgErr.Code {
-		case "40P01", "40001", "55P03":
-			return ErrHouseholdTransient
-		}
-	}
-	return err
+	return posting.MapTransientConflict(pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, run))
 }
 
 func (s *Households) Leave(ctx context.Context, space AuthorizedSpace) error {

@@ -788,3 +788,70 @@ func TestFinancialAccounts(t *testing.T) {
 		}
 	}
 }
+
+func TestFinancialWriteLockConflicts(t *testing.T) {
+	f := newBudgetFixture(t)
+	user := f.register()
+	id := f.account(user, "BANK", "10")
+	path := user.path() + "/accounts/" + id
+	asset := f.account(user, "OTHER_ASSET", "10")
+	movement := f.movement(user, "expense", "EXPENSE", asset, "", "", "1", "2026-11-30")
+	budget := f.create(user, "budget", `{"period":"2026-11"}`)
+	tx, err := f.owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	if _, err := tx.Exec(t.Context(), "SELECT id FROM amuniva.financial_accounts WHERE id IN ($1,$2) FOR UPDATE", id, asset); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), "SELECT id FROM amuniva.budgets WHERE id=$1 FOR UPDATE", budget.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, method, path, body string }{
+		{"account", "PATCH", path, `{"name":"Updated"}`},
+		{"opening", "POST", path + "/opening-balance-correction", `{"openingBalance":"12"}`},
+		{"movement", "PATCH", user.path() + "/transactions/" + movement.ID, `{"description":"Updated"}`},
+		{"budget", "PATCH", user.path() + "/budgets/" + budget.ID, `{"totalLimit":"12"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := f
+			f.t = t
+			w := f.send(tc.method, tc.path, user.token, "blocked", tc.body)
+			f.check(w, 503, "TRANSIENT_CONFLICT")
+			if w.Header().Get("Retry-After") != "1" {
+				t.Error("missing Retry-After")
+			}
+		})
+	}
+}
+
+func TestCardReadsOneSnapshot(t *testing.T) {
+	f := newBudgetFixture(t)
+	user := f.register()
+	card := f.installmentCard(user, "card", "20")
+	principal, err := identity.New(f.runtime, 0).ValidateSession(t.Context(), user.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := spaces.New(f.runtime).Authorize(t.Context(), principal, transactions.ParseID(user.space))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The profile clock runs after the account query, before loading plans.
+	accounts := ledger.NewAccountsWithClock(f.runtime, func() time.Time {
+		w := f.installmentPost(user, card.ID, "between-reads", `{"amount":"90","installments":3,"effectiveDate":"2026-11-30"}`)
+		f.check(w, 201, "")
+		return time.Date(2026, 12, 1, 0, 30, 0, 0, time.UTC)
+	})
+	got, err := accounts.Get(t.Context(), scope, transactions.ParseID(card.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Balance != "0.00" || got.Installments.ActivePlans != 0 {
+		t.Error("account and plans observed different snapshots")
+	}
+	if next := f.cardAccount(user, card.ID); next.Balance != "90.00" || next.Installments.ActivePlans != 1 {
+		t.Error("next read missed purchase")
+	}
+}

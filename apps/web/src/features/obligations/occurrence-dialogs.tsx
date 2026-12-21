@@ -827,17 +827,7 @@ function ResolvedPaymentDialog({
   );
 }
 
-export function LinkOccurrenceDialog({
-  spaceId,
-  occurrence,
-  obligationName,
-  accounts,
-  categories,
-  knownLinkedIds,
-  today,
-  onClose,
-  onDone,
-}: {
+type LinkDialogProps = {
   spaceId: string;
   occurrence: ObligationOccurrence;
   obligationName: string;
@@ -847,7 +837,54 @@ export function LinkOccurrenceDialog({
   today: string;
   onClose: () => void;
   onDone: (message: Message) => void;
-}) {
+};
+
+export function LinkOccurrenceDialog(props: LinkDialogProps) {
+  const { t } = useI18n();
+  const { spaceId, occurrence, onClose } = props;
+  const detail = usePaymentObligation(spaceId, occurrence.obligationId);
+  if (!detail.isFetchedAfterMount || !detail.isSuccess) {
+    return (
+      <FinanceDialog
+        title={t.paymentsLinkTitle}
+        focusKey={occurrence.id}
+        onClose={onClose}
+      >
+        {detail.isError ? (
+          <ObligationQueryError
+            error={detail.error}
+            message="paymentsTypeError"
+            onRetry={() => void detail.refetch()}
+          />
+        ) : (
+          <LoadingState label={t.paymentsCheckingType} />
+        )}
+      </FinanceDialog>
+    );
+  }
+  return (
+    <ResolvedLinkDialog
+      key={occurrence.id}
+      {...props}
+      obligation={detail.data}
+      onMismatch={() => void detail.refetch()}
+    />
+  );
+}
+
+function ResolvedLinkDialog({
+  spaceId,
+  occurrence,
+  obligationName,
+  accounts,
+  categories,
+  knownLinkedIds,
+  today,
+  onClose,
+  onDone,
+  obligation,
+  onMismatch,
+}: LinkDialogProps & { obligation: Obligation; onMismatch: () => void }) {
   const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { hidden, moneyText, renderMoney } = useMoneyFormat();
@@ -864,8 +901,15 @@ export function LinkOccurrenceDialog({
 
   const windowFrom = addDays(today, -275);
   const windowTo = addDays(today, 90);
+  const type = obligation.cardAccountId
+    ? "CARD_PAYMENT"
+    : obligation.loanAccountId
+      ? "LOAN_PAYMENT"
+      : "EXPENSE";
+  const destination = obligation.cardAccountId ?? obligation.loanAccountId;
   const transactions = useTransactions(spaceId, {
-    type: "EXPENSE,CARD_PAYMENT,LOAN_PAYMENT",
+    type,
+    ...(destination ? { accountId: destination } : {}),
     limit: 30,
   });
   const paid = usePaidOccurrenceTransactionIds(
@@ -899,7 +943,9 @@ export function LinkOccurrenceDialog({
       (movement) =>
         !movement.sharedExpense &&
         !movement.reversedBy &&
-        movement.type !== "REVERSAL" &&
+        !movement.obligationPayment &&
+        movement.type === type &&
+        (!destination || movement.counterAccountId === destination) &&
         !linked.has(movement.id),
     )
     .filter((movement) => {
@@ -936,6 +982,11 @@ export function LinkOccurrenceDialog({
         : b.effectiveDate.localeCompare(a.effectiveDate),
     );
 
+  const selected = transactions.isSuccess
+    ? candidates.find((item) => item.id === selectedId)
+    : undefined;
+  if (selectedId && !selected) setSelectedId(undefined);
+
   const mutation = useMutation({
     mutationFn: (transactionId: string) =>
       personalWrite(
@@ -959,7 +1010,7 @@ export function LinkOccurrenceDialog({
     event?.preventDefault();
     if (busy || retryWait.blocked) return;
     retryWait.clear();
-    if (!selectedId) {
+    if (!selected) {
       setSelectionError(true);
       pickerRef.current?.focus();
       return;
@@ -968,12 +1019,17 @@ export function LinkOccurrenceDialog({
     setError(undefined);
     setSelectionError(false);
     try {
-      await mutation.mutateAsync(selectedId);
+      await mutation.mutateAsync(selected.id);
       await invalidateObligationFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone("paymentsLinkedSuccess"));
     } catch (failure) {
       if (failure instanceof ApiError) {
-        if (failure.status === 409) {
+        if (failure.code === "OBLIGATION_PAYMENT_TYPE_MISMATCH") {
+          setSelectedId(undefined);
+          setError({ message: "paymentsLinkMismatch", retryable: false });
+          onMismatch();
+          void invalidateObligationFinance(queryClient, spaceId);
+        } else if (failure.status === 409) {
           const message: Message =
             failure.code === "IDEMPOTENCY_KEY_REUSED"
               ? "paymentsKeyConflict"
@@ -1113,16 +1169,17 @@ export function LinkOccurrenceDialog({
                 );
               })}
             </ul>
-            {transactions.hasNextPage && (
-              <Button
-                variant="secondary"
-                busy={transactions.isFetchingNextPage}
-                onClick={() => void transactions.fetchNextPage()}
-              >
-                {t.loadMore}
-              </Button>
-            )}
           </div>
+        )}
+        {transactions.isSuccess && transactions.hasNextPage && (
+          <Button
+            variant="secondary"
+            busy={transactions.isFetchingNextPage}
+            disabled={busy}
+            onClick={() => void transactions.fetchNextPage()}
+          >
+            {t.loadMore}
+          </Button>
         )}
         <div aria-live="polite">
           {selectionError && (

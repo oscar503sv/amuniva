@@ -57,6 +57,10 @@ func (s *OutboxStore) PurgeSessions(ctx context.Context, limit int32) (int64, er
 	return s.queries.PurgeExpiredSessions(ctx, limit)
 }
 
+func (s *OutboxStore) PurgeIdempotency(ctx context.Context, limit int32) (int64, error) {
+	return s.queries.PurgeIdempotencyRecords(ctx, limit)
+}
+
 func (s *OutboxStore) PurgeProcessed(ctx context.Context, limit int32) (int64, error) {
 	return s.queries.PurgeProcessedOutboxEvents(ctx, limit)
 }

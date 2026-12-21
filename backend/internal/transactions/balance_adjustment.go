@@ -85,7 +85,7 @@ func (s *Movements) AdjustBalance(ctx context.Context, space spaces.AuthorizedSp
 	if !account.Valid {
 		return Movement{}, spaces.ErrSpaceNotFound
 	}
-	result, err := s.write(ctx, space, key, "financial_transaction.adjust_balance", audit.ActionFinancialTransactionBalanceAdjusted,
+	return s.write(ctx, space, key, "financial_transaction.adjust_balance", audit.ActionFinancialTransactionBalanceAdjusted,
 		func(tx pgx.Tx, currency, today string) (writeCommand, error) {
 			exists, err := repository.AdjustmentAccountExists(ctx, tx, space, account)
 			if err != nil {
@@ -115,7 +115,6 @@ func (s *Movements) AdjustBalance(ctx context.Context, space spaces.AuthorizedSp
 				return id, mapAdjustmentError(err)
 			}}, nil
 		})
-	return result, mapAdjustmentRetryError(err)
 }
 
 func mapAdjustmentError(err error) error {
@@ -130,17 +129,6 @@ func mapAdjustmentError(err error) error {
 			return ErrBalanceAdjustmentUnavailable
 		case "AM120":
 			return ErrBalanceUnchanged
-		}
-	}
-	return err
-}
-
-func mapAdjustmentRetryError(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		switch pgErr.Code {
-		case "40P01", "40001", "55P03":
-			return posting.ErrTransientConflict
 		}
 	}
 	return err

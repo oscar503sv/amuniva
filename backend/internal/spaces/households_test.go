@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 )
 
 func TestHouseholdName(t *testing.T) {
@@ -29,12 +30,12 @@ func TestHouseholdName(t *testing.T) {
 
 func TestHouseholdTransientDatabaseErrors(t *testing.T) {
 	for _, code := range []string{"40P01", "40001", "55P03"} {
-		if err := mapHouseholdError(&pgconn.PgError{Code: code}); !errors.Is(err, ErrHouseholdTransient) {
+		if err := posting.MapTransientConflict(&pgconn.PgError{Code: code}); !errors.Is(err, ErrHouseholdTransient) {
 			t.Errorf("SQLSTATE %s should be transient, got %v", code, err)
 		}
 	}
 	unique := &pgconn.PgError{Code: "23505"}
-	if err := mapHouseholdError(unique); !errors.Is(err, unique) {
+	if err := posting.MapTransientConflict(unique); !errors.Is(err, unique) {
 		t.Fatalf("unexpected mapping for unrelated database error: %v", err)
 	}
 }

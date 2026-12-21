@@ -11,25 +11,27 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/transactions/internal/repository"
 )
 
+type LockedPayment struct {
+	ID               int64
+	Kind             MovementKind
+	CounterAccountID pgtype.UUID
+}
+
 // LockObligationPayment serializes linkage and reversal of an existing movement.
 // The caller holds the owner authorization lock and acquires the occurrence lock next.
-func LockObligationPayment(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) (int64, error) {
-	internalID, kind, err := repository.LockMovementForObligation(ctx, tx, space, id)
+func LockObligationPayment(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) (LockedPayment, error) {
+	row, err := repository.LockMovementForObligation(ctx, tx, space, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, spaces.ErrSpaceNotFound
+		return LockedPayment{}, spaces.ErrSpaceNotFound
 	}
 	if err != nil {
-		return 0, err
+		return LockedPayment{}, err
 	}
-	if kind != string(MovementExpense) && kind != string(MovementCardPayment) &&
-		kind != string(MovementLoanPayment) {
-		return 0, ValidationError("transactionId")
-	}
-	reversed, err := repository.IsMovementReversed(ctx, tx, space, internalID)
+	reversed, err := repository.IsMovementReversed(ctx, tx, space, row.ID)
 	if err == nil && reversed {
 		err = ErrAlreadyReversed
 	}
-	return internalID, err
+	return LockedPayment{ID: row.ID, Kind: MovementKind(row.Kind), CounterAccountID: row.OtherAccountID}, err
 }
 
 // RecordObligationExpense posts and audits an ordinary expense within the
@@ -50,16 +52,16 @@ func RecordObligationExpense(ctx context.Context, tx pgx.Tx, space spaces.Author
 	}); err != nil {
 		return 0, pgtype.UUID{}, err
 	}
-	internalID, _, err := repository.LockMovementForObligation(ctx, tx, space, publicID)
-	return internalID, publicID, err
+	locked, err := repository.LockMovementForObligation(ctx, tx, space, publicID)
+	return locked.ID, publicID, err
 }
 
 func reopenPaidOccurrence(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id pgtype.UUID) error {
-	internalID, err := LockObligationPayment(ctx, tx, space, id)
+	payment, err := LockObligationPayment(ctx, tx, space, id)
 	if err != nil {
 		return err
 	}
-	occurrence, err := repository.ReopenOccurrenceForReversal(ctx, tx, space, internalID)
+	occurrence, err := repository.ReopenOccurrenceForReversal(ctx, tx, space, payment.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

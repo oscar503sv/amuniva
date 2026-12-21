@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	"github.com/oscar503sv/amuniva/backend/internal/transactions/internal/repository"
 )
@@ -19,7 +20,8 @@ type MovementPatch struct {
 	Description *string
 }
 
-func (s *Movements) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch MovementPatch) (Movement, error) {
+func (s *Movements) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch MovementPatch) (_ Movement, err error) {
+	defer func() { err = posting.MapTransientConflict(err) }()
 	if !space.IsPersonalOwner() || !id.Valid {
 		return Movement{}, spaces.ErrSpaceNotFound
 	}

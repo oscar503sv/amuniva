@@ -847,22 +847,6 @@ func (q *Queries) MaterializeOccurrences(ctx context.Context, arg MaterializeOcc
 	return err
 }
 
-const occurrenceExists = `-- name: OccurrenceExists :one
-SELECT EXISTS (SELECT 1 FROM amuniva.obligation_occurrences WHERE space_id = $1 AND public_id = $2)
-`
-
-type OccurrenceExistsParams struct {
-	SpaceID  pgtype.UUID
-	PublicID pgtype.UUID
-}
-
-func (q *Queries) OccurrenceExists(ctx context.Context, arg OccurrenceExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, occurrenceExists, arg.SpaceID, arg.PublicID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const payOccurrence = `-- name: PayOccurrence :exec
 UPDATE amuniva.obligation_occurrences SET status = 'PAID', financial_transaction_id = $3, paid_at = now()
 WHERE id = $1 AND space_id = $2

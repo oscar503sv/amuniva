@@ -249,7 +249,26 @@ func TestJournalOwnerDefenses(t *testing.T) {
 		requireRollbackSQLState(t, owner, mutation, journalClosed, p.SpaceID)
 	}
 	requireRollbackSQLState(t, owner, "TRUNCATE amuniva.journal_postings", journalClosed)
-	requireRollbackSQLState(t, owner, "TRUNCATE amuniva.journal_entries CASCADE", journalClosed)
+	// CASCADE takes exclusive locks across several tables. Yield to concurrent
+	// API tests instead of deadlocking with readers that visit them in reverse.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		err := pgx.BeginFunc(ctx, owner, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '50ms'"); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "TRUNCATE amuniva.journal_entries CASCADE")
+			if err == nil {
+				return errors.New("unexpected successful truncate")
+			}
+			return err
+		})
+		if sqlState(err) != "55P03" {
+			requireJournalState(t, err, journalClosed)
+			break
+		}
+	}
 
 	for _, withPostings := range []bool{false, true} {
 		tx, err := owner.Begin(t.Context())
@@ -448,12 +467,18 @@ func TestJournalOpenMarkerFollowsSavepoint(t *testing.T) {
 
 	// El rollback recupera la marca de la primera cabecera. La segunda deja de ser visible.
 	mustExec(t, tx, insertPostings, first, p.LedgerAccountIds[0], p.SpaceID)
+	// Manual postings bypass the normal balance update. Repair the fixture
+	// before commit so concurrent verification never observes a discrepancy.
+	if _, err := dbgen.New(tx).RebuildLedgerBalances(t.Context(), dbgen.RebuildLedgerBalancesParams{SpaceID: p.SpaceID}); err != nil {
+		t.Fatal(err)
+	}
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	assertJournalCounts(t, runtime, p.SpaceID, 1, 2)
 	requireSQLState(t, owner, insertPostings, fkViolation, second, p.LedgerAccountIds[0], p.SpaceID)
 	requireSQLState(t, owner, insertPostings, journalClosed, first, p.LedgerAccountIds[0], p.SpaceID)
+	assertJournalConsistency(t, dbgen.New(runtime), p.SpaceID)
 }
 
 func TestPostingPinsAccountStatusUntilCommit(t *testing.T) {

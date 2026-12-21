@@ -156,26 +156,39 @@ func (s *Obligations) Link(ctx context.Context, space spaces.AuthorizedSpace, id
 			return obligationCommand{
 				request: [2]string{id.String(), movementID.String()},
 				run: func() (pgtype.UUID, error) {
-					found, err := repository.New(tx).OccurrenceExists(ctx, repository.OccurrenceExistsParams{SpaceID: space.SpaceID(), PublicID: id})
+					obligation, err := repository.New(tx).LockExpenseObligation(ctx, repository.LockExpenseObligationParams{
+						SpaceID: space.SpaceID(), PublicID: id,
+					})
 					if err != nil {
-						return id, err
-					}
-					if !found {
-						return id, spaces.ErrSpaceNotFound
+						return id, notFound(err)
 					}
 					// Reversal follows this same order: movement before occurrence.
 					movement, err := transactions.LockObligationPayment(ctx, tx, space, movementID)
 					if err != nil {
 						return id, err
 					}
+					if !matchesPayment(obligation.CardAccountID, obligation.LoanAccountID, movement) {
+						return id, ErrObligationPaymentType
+					}
 					row, err := lockOccurrence(ctx, tx, space, id, "PENDING")
 					if err != nil {
 						return id, err
 					}
-					return id, payOccurrence(ctx, tx, space, id, row.ID, movement, movementID, audit.ActionOccurrenceLinked)
+					return id, payOccurrence(ctx, tx, space, id, row.ID, movement.ID, movementID, audit.ActionOccurrenceLinked)
 				},
 			}, nil
 		})
+}
+
+func matchesPayment(card, loan pgtype.UUID, payment transactions.LockedPayment) bool {
+	switch {
+	case card.Valid:
+		return payment.Kind == transactions.MovementCardPayment && payment.CounterAccountID == card
+	case loan.Valid:
+		return payment.Kind == transactions.MovementLoanPayment && payment.CounterAccountID == loan
+	default:
+		return payment.Kind == transactions.MovementExpense
+	}
 }
 
 type ExpensePayment struct {

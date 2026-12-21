@@ -147,9 +147,6 @@ JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
 WHERE v.space_id = sqlc.arg(space_id) AND v.public_id = sqlc.arg(public_id)
 FOR SHARE OF o;
 
--- name: OccurrenceExists :one
-SELECT EXISTS (SELECT 1 FROM amuniva.obligation_occurrences WHERE space_id = $1 AND public_id = $2);
-
 -- name: ListReminders :many
 SELECT v.public_id AS occurrence_id, o.public_id AS obligation_id, o.name AS obligation_name,
        v.due_date, v.expected_minor, v.currency_code, o.card_account_id

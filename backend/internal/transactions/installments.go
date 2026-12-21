@@ -246,11 +246,9 @@ func mapInstallmentPlanError(err error) error {
 			if pgErr.ConstraintName == "card_installment_plans_purchase_check" {
 				return ValidationError("accountId")
 			}
-		case "40P01", "40001", "55P03":
-			return posting.ErrTransientConflict
 		}
 	}
-	return err
+	return posting.MapTransientConflict(err)
 }
 
 func (cmd installmentPurchaseCommand) run(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace) (pgtype.UUID, error) {

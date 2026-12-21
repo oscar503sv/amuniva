@@ -40,7 +40,6 @@ type (
 	LockObligationParams                   = dbgen.LockObligationParams
 	LockObligationRow                      = dbgen.LockObligationRow
 	LockOccurrenceParams                   = dbgen.LockOccurrenceParams
-	OccurrenceExistsParams                 = dbgen.OccurrenceExistsParams
 	LockOccurrenceRow                      = dbgen.LockOccurrenceRow
 	MaterializeOccurrencesParams           = dbgen.MaterializeOccurrencesParams
 	PayOccurrenceParams                    = dbgen.PayOccurrenceParams

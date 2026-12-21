@@ -5,10 +5,10 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger/internal/repository"
 	"github.com/oscar503sv/amuniva/backend/internal/skins"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
@@ -40,18 +40,11 @@ func (s *Accounts) SetArchived(ctx context.Context, space spaces.AuthorizedSpace
 	if archived {
 		status = "ARCHIVED"
 	}
-	result, err := s.mutate(ctx, space, id, AccountPatch{}, status)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		switch pgErr.Code {
-		case "40P01", "40001", "55P03":
-			return Account{}, ErrTransientConflict
-		}
-	}
-	return result, err
+	return s.mutate(ctx, space, id, AccountPatch{}, status)
 }
 
-func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch AccountPatch, status string) (Account, error) {
+func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch AccountPatch, status string) (_ Account, err error) {
+	defer func() { err = posting.MapTransientConflict(err) }()
 	if !CanAccessAccounts(space) || !id.Valid {
 		return Account{}, ErrAccountNotFound
 	}

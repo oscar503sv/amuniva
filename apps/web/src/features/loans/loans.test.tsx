@@ -986,7 +986,9 @@ it("offers loan payments as movements to link to an obligation", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: "Link movement · Auto loan" }),
   );
-  const dialog = within(screen.getByRole("dialog", { name: /Link movement/ }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Link movement · Auto loan" }),
+  );
   const row = await dialog.findByRole("button", {
     name: /Loan installment/,
   });
@@ -995,7 +997,7 @@ it("offers loan payments as movements to link to an obligation", async () => {
     calls.find(
       (call) => call.method === "GET" && call.path === `${base}/transactions`,
     )?.query.type,
-  ).toBe("EXPENSE,CARD_PAYMENT,LOAN_PAYMENT");
+  ).toBe("LOAN_PAYMENT");
   fireEvent.click(row);
   fireEvent.click(dialog.getByRole("button", { name: "Link movement" }));
   expect(await screen.findByText("Movement linked.")).toBeVisible();

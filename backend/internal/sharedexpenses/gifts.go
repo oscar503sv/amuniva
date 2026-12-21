@@ -61,7 +61,7 @@ func (s *Service) executeGift(ctx context.Context, key string, command repositor
 		}
 	}
 	if !command.Confirm {
-		if err := checkExpensePayer(ctx, q, command.HouseholdID, command.ActorID, command.ExpenseID, false, ErrUnavailable); err != nil {
+		if err := checkExpensePayer(ctx, q, command.HouseholdID, command.ActorID, command.ExpenseID, false); err != nil {
 			return err
 		}
 	}
@@ -144,7 +144,7 @@ func (s *Service) confirmPersonalAdminVoid(ctx context.Context, household, expen
 	return tx.Commit(ctx)
 }
 
-func checkExpensePayer(ctx context.Context, q *repository.Queries, household, actor, expense pgtype.UUID, allowRegistrar bool, denied error) error {
+func checkExpensePayer(ctx context.Context, q *repository.Queries, household, actor, expense pgtype.UUID, allowRegistrar bool) error {
 	payer, err := q.IsSharedExpensePayer(ctx, repository.IsSharedExpensePayerParams{
 		HouseholdID: household, ActorID: actor, ExpenseID: expense, AllowRegistrar: allowRegistrar,
 	})
@@ -152,7 +152,7 @@ func checkExpensePayer(ctx context.Context, q *repository.Queries, household, ac
 		return ErrUnavailable
 	}
 	if err == nil && !payer {
-		return denied
+		return ErrUnavailable
 	}
 	return err
 }

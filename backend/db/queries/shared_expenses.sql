@@ -302,6 +302,14 @@ SELECT (payer_user_id = sqlc.arg(actor_id)::uuid OR (sqlc.arg(allow_registrar)::
 FROM amuniva.shared_expenses
 WHERE space_id = sqlc.arg(household_id)::uuid AND public_id = sqlc.arg(expense_id)::uuid;
 
+-- name: CanVoidSharedExpense :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.shared_expenses
+    WHERE space_id = sqlc.arg(household_id)::uuid AND public_id = sqlc.arg(expense_id)::uuid
+      AND (payer_user_id = sqlc.arg(actor_id)::uuid
+           OR (status = 'PENDING_PAYER' AND registered_by_user_id = sqlc.arg(actor_id)::uuid))
+);
+
 -- name: HasSharedExpenseAllocation :one
 SELECT EXISTS (
     SELECT 1 FROM amuniva.shared_expenses AS e
