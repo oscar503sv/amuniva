@@ -46,7 +46,7 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 		footer: cfg.footer, store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
 		origin: cfg.webBaseURL, allowLocalHTTP: cfg.allowLocalHTTP, now: time.Now,
 	}
-	account := accountHandler{store, sender, cfg}
+	account := accountHandler{store: store, sender: sender, cfg: cfg, logger: logger}
 	return outbox.Registry{
 		"identity.welcome":                               account,
 		"identity.password_changed":                      account,
@@ -131,6 +131,7 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 }
 
 type accountHandler struct {
+	logger *slog.Logger
 	store  userTokenStore
 	sender email.Sender
 	cfg    workerConfig
@@ -142,8 +143,12 @@ func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
 		return errors.New("invalid account notice")
 	}
 	to, locale, err := h.store.AccountEmail(ctx, id, user, event.Type)
-	if err != nil || to == "" {
+	if err != nil {
 		return err
+	}
+	if to == "" {
+		h.logger.WarnContext(ctx, "account email skipped", "event_type", event.Type, "event_id", event.EventID, "reason", "recipient_unavailable")
+		return nil
 	}
 	var msg email.Message
 	if event.Type == "identity.welcome" {
@@ -152,10 +157,12 @@ func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
 		msg, err = email.Render(email.KindPasswordChanged, email.Locale(locale), email.PasswordChangedData{To: to, Footer: h.cfg.footer})
 	}
 	if err != nil {
+		h.logger.WarnContext(ctx, "account email failed", "event_type", event.Type, "event_id", event.EventID, "reason", "render_failed")
 		return err
 	}
 	err = h.sender.Send(ctx, msg, event.EventID)
 	if email.IsPermanent(err) {
+		h.logger.WarnContext(ctx, "account email dropped", "event_type", event.Type, "event_id", event.EventID, "reason", "send_permanent")
 		return nil
 	}
 	return err

@@ -125,6 +125,9 @@ siete días, además de eventos procesados hace más de 30 días.
 
 ## Correo transaccional (AMU-105, AMU-011, ADR-029)
 
+**Antes de desplegar con Resend, configura `EMAIL_SUPPORT` con un buzón atendido.**
+Si falta o su dirección es inválida, el worker no arranca y se acumulan eventos en el outbox.
+
 Solo el worker se conecta a la red `egress` para salir por HTTPS hacia Resend. También
 mantiene la conexión a la red interna `amuniva` para PostgreSQL. El secreto
 `resend_api_key` y `email_token_key` se montan exclusivamente en el worker.

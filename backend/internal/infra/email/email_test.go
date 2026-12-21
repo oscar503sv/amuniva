@@ -92,6 +92,7 @@ func TestActionURL(t *testing.T) {
 		dev, allowed bool
 	}{
 		{actionURL, false, true},
+		{"", false, false},
 		{"http://localhost:5173/account", true, true},
 		{"http://127.0.0.1/account", true, true},
 		{"http://localhost/account", false, false},

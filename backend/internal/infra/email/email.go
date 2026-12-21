@@ -192,7 +192,7 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 	if err := action.Footer.Validate(); err != nil {
 		return Message{}, err
 	}
-	if copyText.Button != "" && !validActionURL(action) {
+	if (action.ActionURL != "" || copyText.Button != "") && !validActionURL(action) {
 		return Message{}, errors.New("invalid email action URL")
 	}
 
