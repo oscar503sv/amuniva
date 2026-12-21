@@ -975,6 +975,9 @@ it("hides amounts in the receivable summary when privacy mode is active", async 
   await waitFor(() =>
     expect(screen.getAllByText("Amount hidden").length).toBeGreaterThan(0),
   );
+  expect(document.body).not.toHaveTextContent("60.00% collected");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(document.querySelector("[stroke-dasharray]")).toBeNull();
   expect(document.body).not.toHaveTextContent("40.00");
   expect(document.body).not.toHaveTextContent("$10.00");
   expect(document.body).not.toHaveTextContent("$5.00");

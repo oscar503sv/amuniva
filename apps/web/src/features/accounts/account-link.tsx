@@ -23,6 +23,13 @@ export function AccountLink({
       account.currency,
     );
   const card = account.type === "CREDIT_CARD";
+  const balance = BigInt(moneyStringToMinor(account.balance, account.currency));
+  const credit = card && balance < 0n;
+  const balanceLabel = credit
+    ? t.cardCreditBalance
+    : card
+      ? t.cardDebt
+      : t.balance;
   return (
     <Link
       className="account-link"
@@ -40,8 +47,16 @@ export function AccountLink({
       </span>
       <Icon name="next" />
       <span className="account-link__balance">
-        <small>{t.balance}</small>
-        <strong>{money(account.balance)}</strong>
+        <small className={preview && !credit ? "visually-hidden" : undefined}>
+          {balanceLabel}
+        </small>
+        <strong>
+          {renderMoney(
+            (credit ? -balance : balance).toString(),
+            locale,
+            account.currency,
+          )}
+        </strong>
       </span>
       {!preview && account.earmarked != null && account.available != null && (
         <span className="account-link__funds">

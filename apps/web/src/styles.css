@@ -310,8 +310,7 @@ a {
 .dashboard > .ui-notice:not(:empty) {
   margin-block-end: var(--space-lg);
 }
-.finance-toolbar,
-.account-kind {
+.finance-toolbar {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -409,28 +408,6 @@ a {
     box-shadow: 0 0 0 1px var(--color-green);
   }
 }
-.account-kind .ui-icon {
-  color: var(--color-green);
-}
-.account-detail dl {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--space-sm);
-  margin-block: var(--space-lg);
-  border-block-end: 1px solid var(--color-divider);
-  padding-block-end: var(--space-lg);
-}
-.account-detail dt,
-.account-kind {
-  font-size: var(--font-caption);
-  color: var(--color-muted);
-}
-.account-detail dd {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
 .finance-movement {
   display: flex;
   align-items: center;
@@ -518,12 +495,6 @@ a {
   .ui-row .finance-money {
     max-inline-size: 100%;
     margin-inline-start: auto;
-  }
-  .account-detail dl {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .account-detail dd {
-    text-align: start;
   }
 }
 

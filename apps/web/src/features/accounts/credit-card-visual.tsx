@@ -1,11 +1,13 @@
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
+import { StatusLabel } from "../../layout/finance-summary";
 import { CardArtwork } from "./account-identity";
 import "./credit-card-visual.css";
 
 export function CreditCardVisual({
   name,
+  status,
   currency,
   color,
   debt,
@@ -14,6 +16,7 @@ export function CreditCardVisual({
   paymentDueDay,
 }: {
   name: string;
+  status?: ApiSchemas["Account"]["status"];
   currency: string;
   color: ApiSchemas["CardColor"];
   debt: bigint | null;
@@ -39,8 +42,15 @@ export function CreditCardVisual({
       <CardArtwork />
       <div className="credit-card-visual__body">
         <div className="credit-card-visual__identity">
-          <p>{t.CREDIT_CARD}</p>
-          {name && <strong>{name}</strong>}
+          <div>
+            {status ? <h2>{t.CREDIT_CARD}</h2> : <p>{t.CREDIT_CARD}</p>}
+            {name && <strong>{name}</strong>}
+          </div>
+          {status && (
+            <StatusLabel icon={status === "ACTIVE" ? "check" : "archive"}>
+              {status === "ACTIVE" ? t.accountActive : t.accountArchived}
+            </StatusLabel>
+          )}
         </div>
         <dl className="credit-card-visual__details">
           <div className="credit-card-visual__debt">

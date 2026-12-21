@@ -11,7 +11,7 @@ import { QueryState } from "../finance";
 import { moneyStringToMinor } from "../../lib/money";
 import { todayInTimeZone } from "../../lib/effective-date";
 import { formatCivilDate } from "../../lib/obligation-dates";
-import { AccountActions } from "../accounts";
+import { AccountActions, RepaymentSummary } from "../accounts";
 import type { AccountManagementAction } from "../accounts";
 import { ReceivableCollectionDialog } from "./ReceivableCollectionDialog";
 import { ReceivableEditDialog } from "./ReceivableEditDialog";
@@ -48,17 +48,9 @@ export function ReceivablePanel({
   const money = (decimal: string) =>
     renderMoney(moneyStringToMinor(decimal, currency), locale, currency);
   const today = todayInTimeZone(timeZone);
-  const percentValue = receivable
-    ? Math.min(100, Math.max(0, Number(receivable.collectedPercentage) || 0))
-    : 0;
-
   if (!receivable) {
     return (
       <div className="receivable-panel">
-        <p className="account-kind">
-          <Icon name="wallet" />
-          {t[account.type]}
-        </p>
         <QueryState query={receivableQuery} layout="card" />
       </div>
     );
@@ -72,38 +64,14 @@ export function ReceivablePanel({
       <Alert tone="success">
         {announcement && !dialog ? t[announcement] : undefined}
       </Alert>
-      <p className="account-kind">
-        <Icon name="wallet" />
-        {t[account.type]} · {archived ? t.archived : t.active}
-      </p>
-      <section
-        className="receivable-hero"
-        aria-labelledby={`receivable-balance-${account.id}`}
-      >
-        <div>
-          <h3 id={`receivable-balance-${account.id}`}>
-            {t.receivablePendingBalance}
-          </h3>
-          <p className="receivable-hero__amount">
-            {money(receivable.pendingBalance)}
-          </p>
-        </div>
-        <div className="receivable-progress">
-          <div className="receivable-progress__label">
-            <span>{t.receivableProgress}</span>
-            <strong>
-              {receivable.collectedPercentage}% {t.receivableCollected}
-            </strong>
-          </div>
-          <progress
-            max={100}
-            value={percentValue}
-            aria-label={t.receivableProgress}
-            aria-valuetext={`${receivable.collectedPercentage}% ${t.receivableCollected}`}
-          />
-        </div>
-      </section>
-      <dl className="receivable-collected">
+      <RepaymentSummary
+        label={t.receivablePendingBalance}
+        amount={money(receivable.pendingBalance)}
+        progress={t.receivableProgress}
+        percentage={receivable.collectedPercentage}
+        suffix={t.receivableCollected}
+      />
+      <dl className="account-breakdown">
         <div>
           <dt>{t.receivablePrincipal}</dt>
           <dd>{money(receivable.principalCollected)}</dd>
@@ -117,7 +85,7 @@ export function ReceivablePanel({
           <dd>{money(receivable.forgivenAmount)}</dd>
         </div>
       </dl>
-      <dl className="receivable-facts">
+      <dl className="account-facts">
         <div>
           <dt>{t.receivableDebtor}</dt>
           <dd>{receivable.debtor}</dd>

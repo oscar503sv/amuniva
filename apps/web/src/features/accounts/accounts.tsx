@@ -32,6 +32,7 @@ import {
 import { History } from "../activity";
 import { AccountLink } from "./account-link";
 import "./accounts.css";
+import { AccountHeading } from "./balance-summary";
 import { AccountFunds } from "./earmarks";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
@@ -368,17 +369,9 @@ function AccountDetail({
               ? t.obligationsSaved
               : undefined}
       </Alert>
-      <div className="finance-grid">
-        <Card
-          className={
-            card
-              ? "account-credit-card"
-              : isLoanAccountType(account.type) ||
-                  isReceivableAccountType(account.type)
-                ? "account-loan"
-                : "account-detail"
-          }
-        >
+      <div className="finance-grid account-layout">
+        <Card className="account-detail">
+          {!card && <AccountHeading account={account} />}
           {isReceivableAccountType(account.type) ? (
             <Suspense
               fallback={<LoadingState layout="card" label={t.loading} />}
@@ -404,28 +397,18 @@ function AccountDetail({
           ) : (
             <>
               {card ? (
-                <>
-                  <CreditCardVisual
-                    name={account.name}
-                    currency={account.currency}
-                    color={card.color ?? "green"}
-                    debt={usdMinor(account.balance)}
-                    limit={card.limit === null ? null : usdMinor(card.limit)}
-                    statementDay={card.statementDay}
-                    paymentDueDay={card.paymentDueDay}
-                  />
-                  {!archive && <p className="account-kind">{t.archived}</p>}
-                </>
+                <CreditCardVisual
+                  name={account.name}
+                  status={account.status}
+                  currency={account.currency}
+                  color={card.color ?? "green"}
+                  debt={usdMinor(account.balance)}
+                  limit={card.limit === null ? null : usdMinor(card.limit)}
+                  statementDay={card.statementDay}
+                  paymentDueDay={card.paymentDueDay}
+                />
               ) : (
-                <>
-                  <p className="account-kind">
-                    <Icon
-                      name={account.class === "ASSET" ? "wallet" : "card"}
-                    />
-                    {t[account.type]} · {archive ? t.active : t.archived}
-                  </p>
-                  <AccountFunds account={account} />
-                </>
+                <AccountFunds account={account} />
               )}
               <AccountActions
                 domainActions={
@@ -433,7 +416,7 @@ function AccountDetail({
                     ? [
                         <Link
                           key="pay-card"
-                          className="ui-button ui-button--secondary"
+                          className="ui-button ui-button--primary"
                           to="/app/movements/new"
                           search={{
                             type: "CARD_PAYMENT",
@@ -472,7 +455,10 @@ function AccountDetail({
           )}
         </Card>
         <Card>
-          <h2>{t.activity}</h2>
+          <h2 className="account-history">
+            <Icon name="activity" />
+            {t.activity}
+          </h2>
           <History
             spaceId={spaceId}
             timeZone={timeZone}

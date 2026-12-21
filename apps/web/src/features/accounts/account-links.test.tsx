@@ -122,3 +122,17 @@ it("reserves a shortcut for a card and carries its color and privacy into the li
   expect(tile.outerHTML).not.toContain("12.45");
   expect(tile.querySelector("[style]")).toBeNull();
 });
+
+it("distinguishes a credit balance from an amount owed and falls back to green", async () => {
+  const credit = { ...card, balance: "-5.00", creditCard: null };
+  show([credit]);
+  const shortcut = await screen.findByRole("link", {
+    name: /Pacific.*Credit balance/,
+  });
+  expect(shortcut).toHaveTextContent("$5.00");
+  expect(shortcut).not.toHaveTextContent("-$5.00");
+  expect(shortcut.querySelector("[data-card-color]")).toHaveAttribute(
+    "data-card-color",
+    "green",
+  );
+});

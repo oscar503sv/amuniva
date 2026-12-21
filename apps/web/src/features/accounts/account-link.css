@@ -32,8 +32,7 @@
   margin-inline-start: auto;
   text-align: end;
 }
-.account-link[data-preview="true"] > .ui-icon,
-.account-link[data-preview="true"] .account-link__balance small {
+.account-link[data-preview="true"] > .ui-icon {
   display: none;
 }
 .account-link[data-preview="true"]:is(:hover, :focus-visible)

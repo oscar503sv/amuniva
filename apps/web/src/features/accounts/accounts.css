@@ -88,6 +88,11 @@
   align-items: center;
   gap: var(--space-sm);
 }
+@container (max-width: 25.99rem) {
+  .account-group .account-link__funds {
+    display: grid;
+  }
+}
 @container (min-width: 26rem) {
   .account-group .account-link:not([data-card-color]) {
     display: grid;
@@ -104,5 +109,31 @@
 @media (forced-colors: active) {
   .account-group .summary-hero {
     border: 1px solid CanvasText;
+  }
+}
+.account-layout .ui-card {
+  padding: clamp(var(--space-lg), 2vw, var(--space-xl));
+}
+.account-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-lg);
+}
+.account-history,
+.account-warning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.account-warning {
+  color: var(--color-warning);
+  font-weight: 650;
+}
+.account-history {
+  margin-block-end: var(--space-lg);
+}
+@container (max-width: 22rem) {
+  .account-detail .account-actions__domain[data-count] {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

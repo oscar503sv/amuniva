@@ -11,7 +11,7 @@ import { useLoan, useLoanSchedule } from "../../lib/queries/loans";
 import { formatCivilDate } from "../../lib/obligation-dates";
 import { moneyStringToMinor } from "../../lib/money";
 import { QueryState } from "../finance";
-import { AccountActions } from "../accounts";
+import { AccountActions, RepaymentSummary } from "../accounts";
 import type { AccountManagementAction } from "../accounts";
 import { LoanDisbursementDialog } from "./LoanDisbursementDialog";
 import { LoanEditDialog } from "./LoanEditDialog";
@@ -32,7 +32,7 @@ export function LoanPanel({
   managementActions: AccountManagementAction[];
 }) {
   const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
+  const { renderMoney, hidden } = useMoneyFormat();
   const loanQuery = useLoan(spaceId, account.id, true);
   const accountsQuery = useAccounts(spaceId, "ACTIVE");
   const categoriesQuery = useCategories(spaceId, "EXPENSE");
@@ -60,17 +60,9 @@ export function LoanPanel({
     pendingMinor < 0n ? t.loanCreditBalance : t.loanPendingBalance;
   const pendingValue =
     pendingMinor < 0n ? (-pendingMinor).toString() : pendingMinor.toString();
-  const percentValue = loan
-    ? Math.min(100, Math.max(0, Number(loan.paidPercentage) || 0))
-    : 0;
-
   if (!loan) {
     return (
       <div className="loan-panel">
-        <p className="account-kind">
-          <Icon name="card" />
-          {t[account.type]}
-        </p>
         <QueryState query={loanQuery} layout="card" />
       </div>
     );
@@ -114,40 +106,21 @@ export function LoanPanel({
           successText
         )}
       </Alert>
-      <p className="account-kind">
-        <Icon name="card" />
-        {t[account.type]} · {archived ? t.archived : t.active}
-      </p>
-      <section
-        className="loan-hero"
-        aria-labelledby={`loan-balance-${account.id}`}
-      >
-        <div>
-          <h3 id={`loan-balance-${account.id}`}>{pendingLabel}</h3>
-          <p className="loan-hero__amount">
-            {renderMoney(pendingValue, locale, currency)}
-          </p>
-        </div>
-        <div className="loan-progress">
-          <div className="loan-progress__label">
-            <span>{t.loanProgress}</span>
-            <strong>
-              {loan.paidPercentage}% {t.loanPaid}
-            </strong>
-          </div>
-          <progress
-            max={100}
-            value={percentValue}
-            aria-label={t.loanProgress}
-            aria-valuetext={`${loan.paidPercentage}% ${t.loanPaid}`}
-          />
-        </div>
-      </section>
+      <RepaymentSummary
+        label={pendingLabel}
+        amount={renderMoney(pendingValue, locale, currency)}
+        progress={t.loanProgress}
+        percentage={loan.paidPercentage}
+        suffix={t.loanPaid}
+      />
       <div>
         <h3 className="loan-paid-title" id={`loan-paid-${account.id}`}>
           {t.loanPaidTotals}
         </h3>
-        <dl className="loan-paid" aria-labelledby={`loan-paid-${account.id}`}>
+        <dl
+          className="account-breakdown"
+          aria-labelledby={`loan-paid-${account.id}`}
+        >
           <div>
             <dt>{t.loanPrincipal}</dt>
             <dd>{money(loan.principalPaid)}</dd>
@@ -162,7 +135,7 @@ export function LoanPanel({
           </div>
         </dl>
       </div>
-      <dl className="loan-facts">
+      <dl className="account-facts">
         <div>
           <dt>{t.loanCreditor}</dt>
           <dd>{loan.creditor}</dd>
@@ -173,7 +146,9 @@ export function LoanPanel({
         </div>
         <div>
           <dt>{t.loanAnnualRate}</dt>
-          <dd>{loan.annualRate !== null ? `${loan.annualRate}%` : "—"}</dd>
+          <dd>
+            {!hidden && loan.annualRate !== null ? `${loan.annualRate}%` : "—"}
+          </dd>
         </div>
         <div>
           <dt>{t.loanTermMonths}</dt>
@@ -275,7 +250,10 @@ export function LoanPanel({
           if (event.currentTarget.open) setScheduleOpen(true);
         }}
       >
-        <summary>{t.loanSchedule}</summary>
+        <summary>
+          {t.loanSchedule}
+          <Icon name="chevronDown" />
+        </summary>
         <div className="loan-schedule__body">
           <p className="loan-hint">{t.loanScheduleNote}</p>
           {schedule.isPending || schedule.isError ? (
