@@ -4013,6 +4013,7 @@ export interface components {
          */
         BadRequest: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4024,6 +4025,7 @@ export interface components {
         /** @description `INVALID_CREDENTIALS`: email desconocido, contraseña incorrecta o cuenta no activa. */
         InvalidCredentials: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4038,6 +4040,7 @@ export interface components {
          */
         Unauthorized: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "Set-Cookie": components["headers"]["SetCookieClear"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
@@ -4050,6 +4053,7 @@ export interface components {
         /** @description `FORBIDDEN_ORIGIN` si falla el control de origen de una escritura; `FORBIDDEN` si falta un rol permitido. */
         Forbidden: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4061,6 +4065,7 @@ export interface components {
         /** @description `NOT_FOUND`: recurso inexistente, ajeno, de otro tipo o identificador malformado/no canónico. */
         NotFound: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4072,6 +4077,7 @@ export interface components {
         /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación. */
         Conflict: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4083,6 +4089,7 @@ export interface components {
         /** @description `PAYLOAD_TOO_LARGE`: el cuerpo supera el límite (8 KiB en handlers JSON, o `API_MAX_BODY_BYTES` en el middleware). */
         PayloadTooLarge: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4094,6 +4101,7 @@ export interface components {
         /** @description `INSUFFICIENT_CASH`: el asiento dejaría una cuenta CASH con saldo negativo; `RECEIVABLE_OVERPAYMENT`: el asiento, ajuste, cobro, condonación, transferencia o reversión dejaría una cuenta por cobrar con saldo pendiente negativo; `NO_EARMARK`: la meta carece de apartado en la cuenta; `INSUFFICIENT_AVAILABLE`: el disponible no cubre el excedente del gasto o el reapartado. */
         UnprocessableEntity: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4105,6 +4113,7 @@ export interface components {
         /** @description `RATE_LIMITED`: cuota por IP, por sesión, por usuario o global excedida. */
         TooManyRequests: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
@@ -4117,6 +4126,7 @@ export interface components {
         /** @description `INTERNAL_ERROR`: fallo interno sin detalles sensibles. */
         InternalServerError: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4128,6 +4138,7 @@ export interface components {
         /** @description `TRANSIENT_CONFLICT` si PostgreSQL aborta por un conflicto transitorio de concurrencia, o `AUTH_UNAVAILABLE` si falla la sesión o autorización. */
         BalanceAdjustmentUnavailable: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
@@ -4140,6 +4151,7 @@ export interface components {
         /** @description `AUTH_UNAVAILABLE` si falla la sesión o autorización, o `NOT_READY` si PostgreSQL no responde. */
         ServiceUnavailable: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
                 [name: string]: unknown;
@@ -4151,6 +4163,7 @@ export interface components {
         /** @description `TRANSIENT_CONFLICT` si PostgreSQL aborta por un conflicto transitorio de concurrencia; reintentar con `Retry-After`. */
         TransientConflict: {
             headers: {
+                "Cache-Control": components["headers"]["CacheControlNoStore"];
                 "Retry-After": components["headers"]["RetryAfter"];
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
                 "X-Request-ID": components["headers"]["XRequestID"];
@@ -4257,7 +4270,7 @@ export interface components {
         XRequestID: string;
         /** @description Siempre `nosniff` en respuestas JSON y de error. */
         XContentTypeOptions: "nosniff";
-        /** @description Respuestas de autenticación, perfil, espacios, cuentas, movimientos, categorías y salud no se cachean. */
+        /** @description Impide almacenar la respuesta en cachés privadas o compartidas. */
         CacheControlNoStore: "no-store";
         /** @description Cookie de sesión emitida: `__Host-amuniva_session=<token>; Path=/; Secure; HttpOnly; SameSite=Lax; Expires=<fecha>`. */
         SetCookieSession: string;
@@ -4356,6 +4369,7 @@ export interface operations {
             /** @description Ping correcto. */
             204: {
                 headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
                     "X-Request-ID": components["headers"]["XRequestID"];
                     [name: string]: unknown;
                 };

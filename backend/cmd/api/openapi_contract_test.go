@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,8 +32,8 @@ func (r *recordingRouter) HandleFunc(pattern string, handler func(http.ResponseW
 	r.ServeMux.HandleFunc(pattern, handler)
 }
 
-func registeredRouter() *recordingRouter {
-	cfg := config.API{
+func contractConfig() config.API {
+	return config.API{
 		Addr:                         "127.0.0.1:8080",
 		AllowedOrigin:                "https://app.amuniva.test",
 		ReadHeaderTimeout:            5 * time.Second,
@@ -45,6 +49,10 @@ func registeredRouter() *recordingRouter {
 		EmailVerificationGlobalLimit: 100,
 		MaxBodyBytes:                 1 << 20,
 	}
+}
+
+func registeredRouter() *recordingRouter {
+	cfg := contractConfig()
 	mux := &recordingRouter{ServeMux: http.NewServeMux()}
 	registerRoutes(mux, cfg, slog.New(slog.DiscardHandler), &fakePool{}, time.Now)
 	return mux
@@ -56,7 +64,8 @@ func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
 		requireNoTailWildcard(t, "registered route", pattern)
 	}
 
-	specRoutes := readOpenAPIRoutes(t)
+	document := readOpenAPI(t)
+	specRoutes := document.routes(t)
 	actual := slices.Clone(mux.patterns)
 	slices.Sort(actual)
 	slices.Sort(specRoutes)
@@ -75,6 +84,61 @@ func TestOpenAPIContractMatchesRegisteredRoutes(t *testing.T) {
 		}
 		t.Fatalf("api/openapi.yaml is out of sync with registered routes\nregistered but missing in spec: %v\ndocumented but not registered: %v", missing, extra)
 	}
+
+	handler := newServer(contractConfig(), slog.New(slog.DiscardHandler), &fakePool{
+		ping: func(context.Context) error { return nil },
+	}).Handler
+	parameter := regexp.MustCompile(`\{[^}]+\}`)
+	for _, route := range specRoutes {
+		t.Run(route, func(t *testing.T) {
+			method, path, _ := strings.Cut(route, " ")
+			item := document.Paths[path]
+			operation := yamlChild(&item, strings.ToLower(method))
+			responses := yamlChild(operation, "responses")
+			if !document.declaresNoStore(t, path, responses) {
+				return
+			}
+
+			// Exercise the real HTTP stack without credentials or database writes.
+			req := httptest.NewRequest(method, parameter.ReplaceAllString(path, privacyMissingID), nil)
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			res := rec.Result()
+			_ = res.Body.Close()
+			if res.StatusCode >= 500 || yamlChild(responses, strconv.Itoa(res.StatusCode)) == nil {
+				t.Fatalf("unexpected HTTP %d", res.StatusCode)
+			}
+			if got := res.Header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+				t.Errorf("HTTP %d: Cache-Control = %q, want no-store", res.StatusCode, got)
+			}
+		})
+	}
+}
+
+func (document openAPIDocument) declaresNoStore(t *testing.T, path string, responses *yaml.Node) bool {
+	t.Helper()
+	if responses == nil || responses.Kind != yaml.MappingNode || len(responses.Content) == 0 {
+		t.Fatal("missing responses")
+	}
+	declared := false
+	for i := 0; i < len(responses.Content); i += 2 {
+		response := responses.Content[i+1]
+		if ref := yamlScalar(response, "$ref"); ref != "" {
+			response = yamlChild(&document.Components.Responses, strings.TrimPrefix(ref, "#/components/responses/"))
+			if response == nil {
+				t.Fatalf("unresolved response %s", ref)
+			}
+		}
+		header := yamlChild(yamlChild(response, "headers"), "Cache-Control")
+		if header != nil && yamlScalar(header, "$ref") == "#/components/headers/CacheControlNoStore" {
+			declared = true
+		} else if strings.HasPrefix(path, "/api/v1/") {
+			t.Errorf("response %s must declare CacheControlNoStore", responses.Content[i].Value)
+		}
+	}
+	return declared
 }
 
 // requireNoTailWildcard keeps the contract limited to named single-segment
@@ -120,16 +184,21 @@ func TestTailWildcardRejectsCatchAllAndAnchor(t *testing.T) {
 	}
 }
 
-func readOpenAPIRoutes(t *testing.T) []string {
+type openAPIDocument struct {
+	OpenAPI    string               `yaml:"openapi"`
+	Paths      map[string]yaml.Node `yaml:"paths"`
+	Components struct {
+		Responses yaml.Node `yaml:"responses"`
+	} `yaml:"components"`
+}
+
+func readOpenAPI(t testing.TB) openAPIDocument {
 	t.Helper()
 	data, err := os.ReadFile("../../../api/openapi.yaml")
 	if err != nil {
 		t.Fatalf("read api/openapi.yaml: %v", err)
 	}
-	var document struct {
-		OpenAPI string               `yaml:"openapi"`
-		Paths   map[string]yaml.Node `yaml:"paths"`
-	}
+	var document openAPIDocument
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		t.Fatalf("parse api/openapi.yaml: %v", err)
 	}
@@ -139,6 +208,16 @@ func readOpenAPIRoutes(t *testing.T) []string {
 	if len(document.Paths) == 0 {
 		t.Fatal("api/openapi.yaml defines no paths")
 	}
+	return document
+}
+
+func readOpenAPIRoutes(t *testing.T) []string {
+	t.Helper()
+	return readOpenAPI(t).routes(t)
+}
+
+func (document openAPIDocument) routes(t *testing.T) []string {
+	t.Helper()
 	operationIds := map[string]string{}
 	var routes []string
 	for path, node := range document.Paths {
@@ -227,17 +306,7 @@ func operationUsesSession(operation *yaml.Node) bool {
 // that requires the session cookie and verifies it declares 429 when asked.
 func readOpenAPISessionMutations(t testing.TB, requireRateLimit bool) []openAPISessionMutation {
 	t.Helper()
-	data, err := os.ReadFile("../../../api/openapi.yaml")
-	if err != nil {
-		t.Fatalf("read api/openapi.yaml: %v", err)
-	}
-	var document struct {
-		OpenAPI string               `yaml:"openapi"`
-		Paths   map[string]yaml.Node `yaml:"paths"`
-	}
-	if err := yaml.Unmarshal(data, &document); err != nil {
-		t.Fatalf("parse api/openapi.yaml: %v", err)
-	}
+	document := readOpenAPI(t)
 	var routes []openAPISessionMutation
 	var missing []string
 	for path, pathItem := range document.Paths {

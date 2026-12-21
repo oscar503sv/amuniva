@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -75,6 +76,10 @@ func Handler(mux *http.ServeMux, logger *slog.Logger, maxBodyBytes int64) http.H
 
 		if limitBody(response, r, maxBodyBytes) {
 			mux.ServeHTTP(response, r)
+			// Commit through the same writer even when the handler returns silently.
+			if response.status == 0 {
+				response.WriteHeader(http.StatusOK)
+			}
 		}
 	})
 }
@@ -138,9 +143,18 @@ func (w *responseWriter) FlushError() error {
 	return http.NewResponseController(w.Unwrap()).Flush()
 }
 
+func isAPIPath(p string) bool {
+	return p == "/api/v1" || strings.HasPrefix(p, "/api/v1/")
+}
+
 func (w *responseWriter) WriteHeader(status int) {
 	if w.status != 0 {
 		return
+	}
+	// Check both sides of ServeMux's path-cleaning redirects at commit time,
+	// after any panic recovery has cleared the original headers.
+	if p := w.request.URL.Path; isAPIPath(p) || isAPIPath(path.Clean("/"+p)) {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	if status >= 100 && status < 200 && status != http.StatusSwitchingProtocols {
 		w.ResponseWriter.WriteHeader(status)
