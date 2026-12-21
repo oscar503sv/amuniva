@@ -28,6 +28,7 @@ const (
 )
 
 var (
+	ErrInvitationUnavailable    = errors.New("invitation unavailable")
 	ErrEmailNotVerified         = errors.New("email is not verified")
 	ErrHouseholdMemberExists    = errors.New("email already belongs to an active member")
 	ErrInvitationAlreadyPending = errors.New("invitation already pending")
@@ -186,7 +187,7 @@ func (s *Households) Invite(ctx context.Context, space AuthorizedSpace, key, raw
 			result, err = readInvitationInSpace(ctx, repository.New(tx), space.SpaceID(), replayID)
 			return err
 		}
-		result, err = createInvitationTx(ctx, tx, space.SpaceID(), actor, email, audit.ActionHouseholdInvitationCreated)
+		result, err = s.createInvitationTx(ctx, tx, space.SpaceID(), actor, email, audit.ActionHouseholdInvitationCreated)
 		if err != nil {
 			return err
 		}
@@ -195,7 +196,7 @@ func (s *Households) Invite(ctx context.Context, space AuthorizedSpace, key, raw
 	return result.public(), err
 }
 
-func createInvitationTx(ctx context.Context, tx pgx.Tx, spaceID, actorID pgtype.UUID, email string, action audit.Action) (invitationData, error) {
+func (s *Households) createInvitationTx(ctx context.Context, tx pgx.Tx, spaceID, actorID pgtype.UUID, email string, action audit.Action) (invitationData, error) {
 	q := repository.New(tx)
 	member, err := q.HouseholdHasActiveMemberEmail(ctx, repository.HouseholdHasActiveMemberEmailParams{
 		SpaceID: spaceID, Email: email,
@@ -222,8 +223,8 @@ func createInvitationTx(ctx context.Context, tx pgx.Tx, spaceID, actorID pgtype.
 	if err != nil {
 		return invitationData{}, err
 	}
-	if int(usage.ActiveCount)+int(usage.PendingCount) >= MaxActiveHouseholdMembers {
-		return invitationData{}, ErrHouseholdFull
+	if err := s.policy.CheckMember(ctx, tx, spaceID, int64(usage.ActiveCount)+int64(usage.PendingCount)); err != nil {
+		return invitationData{}, err
 	}
 
 	if err := checkInvitationQuota(ctx, q, repository.HouseholdInvitationSendStateParams{
@@ -309,8 +310,8 @@ func (s *Households) ResendInvitation(ctx context.Context, space AuthorizedSpace
 		if err != nil {
 			return err
 		}
-		if int(usage.ActiveCount)+int(usage.PendingCount) >= MaxActiveHouseholdMembers {
-			return ErrHouseholdFull
+		if err := s.policy.CheckMember(ctx, tx, space.SpaceID(), int64(usage.ActiveCount)+int64(usage.PendingCount)); err != nil {
+			return err
 		}
 		if err := checkInvitationQuota(ctx, q, repository.HouseholdInvitationSendStateParams{
 			SpaceID: space.SpaceID(), Email: old.Email, ReplacingID: old.ID,
@@ -554,8 +555,12 @@ func (s *Households) respondInvitation(ctx context.Context, principal identity.P
 			if err != nil {
 				return err
 			}
-			if count.Total >= MaxActiveHouseholdMembers {
-				return ErrHouseholdFull
+			if err := s.policy.CheckMember(ctx, tx, householdID, count.Total); err != nil {
+				var limit *PlanLimit
+				if errors.As(err, &limit) || (s.policy.Enforced && errors.Is(err, ErrHouseholdFull)) {
+					return ErrInvitationUnavailable
+				}
+				return err
 			}
 			if _, err := q.GetOtherActiveHouseholdMembershipForUser(ctx, repository.GetOtherActiveHouseholdMembershipForUserParams{
 				UserID: actor, SpaceID: householdID,

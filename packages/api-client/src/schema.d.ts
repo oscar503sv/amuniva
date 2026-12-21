@@ -141,6 +141,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console/api/v1/users/{userId}/grant-plus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conceder Plus manual con vencimiento opcional en el espacio personal.
+         * @description Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
+         */
+        post: operations["consoleGrantUserPlus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/api/v1/users/{userId}/revoke-plus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revocar la concesión manual de Plus indicada en el espacio personal.
+         * @description Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
+         */
+        post: operations["consoleRevokeUserPlus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/api/v1/households/{householdId}/grant-plus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conceder Plus manual con vencimiento opcional al hogar.
+         * @description Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
+         */
+        post: operations["consoleGrantHouseholdPlus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/api/v1/households/{householdId}/revoke-plus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revocar la concesión manual de Plus indicada al hogar.
+         * @description Requiere plans.manage y motivo. Solo Owner puede gestionar su propio espacio personal o el hogar al que pertenece.
+         */
+        post: operations["consoleRevokeHouseholdPlus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/console/api/v1/users/{userId}/suspend": {
         parameters: {
             query?: never;
@@ -1026,6 +1106,31 @@ export interface paths {
          * @description Devuelve un arreglo ordenado por creación y luego por ID; vacío es `[]`.
          */
         get: operations["listSpaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Plan y uso del espacio
+         * @description Devuelve un espacio con membresía activa para cualquier rol. Un
+         *     identificador malformado, un espacio inexistente, ajeno o inactivo
+         *     devuelve el mismo 404 `NOT_FOUND`.
+         */
+        get: operations["getSpacePlan"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2907,7 +3012,7 @@ export interface paths {
         put?: never;
         /**
          * Invitar a un hogar
-         * @description Requiere rol ADMIN. Requiere una única Idempotency-Key. La caducidad es de 7 días, el rol al aceptar es MEMBER y el correo del destinatario no debe pertenecer a un integrante activo. La capacidad comprueba integrantes activos más invitaciones PENDING vigentes menores que 6. El enfriamiento es de 60 segundos por hogar y correo y de hasta 5 envíos por hogar en una hora; superarlo devuelve 429 con Retry-After. El token solo se almacena como hash y nunca se revela en la respuesta.
+         * @description Requiere rol ADMIN. Requiere una única Idempotency-Key. La caducidad es de 7 días, el rol al aceptar es MEMBER y el correo del destinatario no debe pertenecer a un integrante activo. La capacidad comprueba integrantes activos más invitaciones PENDING vigentes contra el máximo estructural de seis y, si procede, el límite comercial del hogar. El enfriamiento es de 60 segundos por hogar y correo y de hasta 5 envíos por hogar en una hora; superarlo devuelve 429 con Retry-After. El token solo se almacena como hash y nunca se revela en la respuesta.
          */
         post: operations["createHouseholdInvitation"];
         delete?: never;
@@ -3017,7 +3122,7 @@ export interface paths {
         put?: never;
         /**
          * Aceptar una invitación por token
-         * @description Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. Superar la capacidad devuelve 409 HOUSEHOLD_FULL y pertenecer a otro hogar 409 HOUSEHOLD_LIMIT_REACHED.
+         * @description Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. Con límites comerciales activos, cualquier tope de capacidad devuelve 409 INVITATION_UNAVAILABLE sin detalles. Con límites desactivados, el máximo estructural devuelve 409 HOUSEHOLD_FULL. Pertenecer a otro hogar devuelve 409 HOUSEHOLD_LIMIT_REACHED.
          */
         post: operations["acceptHouseholdInvitationByToken"];
         delete?: never;
@@ -3060,7 +3165,7 @@ export interface paths {
         put?: never;
         /**
          * Aceptar una invitación pendiente por identificador
-         * @description Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar y que el actor no tenga otro hogar activo. Una invitación ajena, usada, vencida o de otro correo devuelve 404 NOT_FOUND.
+         * @description Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar y que el actor no tenga otro hogar activo. Con límites comerciales activos, cualquier tope de capacidad devuelve 409 INVITATION_UNAVAILABLE sin detalles. Con límites desactivados, el máximo estructural devuelve 409 HOUSEHOLD_FULL. Una invitación ajena, usada, vencida o de otro correo devuelve 404 NOT_FOUND.
          */
         post: operations["acceptHouseholdInvitation"];
         delete?: never;
@@ -3100,11 +3205,48 @@ export interface components {
             /** @description UUID o correo exacto (solo usuarios). */
             query: string;
         };
+        /** @description El uso personal incluye cuentas, metas y obligaciones activas. En el hogar, MEMBER solo recibe el número de integrantes activos. Para ADMIN se suman las invitaciones pendientes vigentes. */
+        SpacePlan: {
+            /** @enum {string} */
+            name: "FREE" | "PLUS";
+            version: number;
+            enforced: boolean;
+            usage: {
+                /** @enum {string} */
+                resource: "accounts" | "goals" | "obligations" | "members";
+                used: number;
+                limit: number | null;
+            }[];
+        };
+        ConsolePlan: {
+            /** @enum {string} */
+            name: "FREE" | "PLUS";
+            version: number;
+            enforced: boolean;
+            /** Format: uuid */
+            grantId?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+        };
+        ConsolePlusGrant: {
+            reason: string;
+            /**
+             * Format: date-time
+             * @description Fecha futura hasta diez años desde la concesión.
+             */
+            expiresAt?: string;
+        };
+        ConsolePlusRevoke: {
+            reason: string;
+            /** Format: uuid */
+            grantId: string;
+        };
         ConsoleReason: {
             /** @description Motivo operativo sin información personal. */
             reason: string;
         };
         ConsoleUser: {
+            plan: components["schemas"]["ConsolePlan"];
             /** Format: uuid */
             userId: string;
             /** Format: email */
@@ -3135,6 +3277,7 @@ export interface components {
             }[];
         };
         ConsoleHousehold: {
+            plan: components["schemas"]["ConsolePlan"];
             /** Format: uuid */
             householdId: string;
             name: string;
@@ -3233,6 +3376,7 @@ export interface components {
             }[];
         };
         ConsoleOperations: {
+            manualPlus?: number;
             activeUsers: number;
             activeHouseholds: number;
             exports: number;
@@ -3258,7 +3402,7 @@ export interface components {
             /** Format: uuid */
             userId: string;
             role: components["schemas"]["ConsoleRole"];
-            permissions: ("self" | "roles.manage" | "audit.read" | "directory.read" | "users.support" | "users.moderate" | "operations.read" | "tickets.read" | "tickets.manage")[];
+            permissions: ("self" | "roles.manage" | "audit.read" | "directory.read" | "users.support" | "users.moderate" | "plans.manage" | "operations.read" | "tickets.read" | "tickets.manage")[];
         };
         ConsoleEvent: {
             /** Format: date-time */
@@ -3268,7 +3412,7 @@ export interface components {
             /** Format: uuid */
             target?: string;
             /** @enum {string} */
-            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE" | "USER_SEARCH" | "HOUSEHOLD_SEARCH" | "SUSPEND" | "REACTIVATE" | "REVOKE_SESSIONS" | "RESEND_VERIFICATION" | "TICKET_CREATE" | "TICKET_STATUS" | "TICKET_ASSIGN" | "TICKET_NOTE";
+            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE" | "USER_SEARCH" | "HOUSEHOLD_SEARCH" | "SUSPEND" | "REACTIVATE" | "REVOKE_SESSIONS" | "RESEND_VERIFICATION" | "USER_PLUS_GRANT" | "USER_PLUS_REVOKE" | "HOUSEHOLD_PLUS_GRANT" | "HOUSEHOLD_PLUS_REVOKE" | "SELF_USER_PLUS_GRANT" | "SELF_USER_PLUS_REVOKE" | "SELF_HOUSEHOLD_PLUS_GRANT" | "SELF_HOUSEHOLD_PLUS_REVOKE" | "TICKET_CREATE" | "TICKET_STATUS" | "TICKET_ASSIGN" | "TICKET_NOTE";
             reason?: string;
             role?: components["schemas"]["ConsoleRole"];
             success: boolean;
@@ -4066,6 +4210,8 @@ export interface components {
             currencyCode: string;
             /** @enum {string} */
             role: "OWNER" | "ADMIN" | "MEMBER";
+            /** @description GET /spaces lo incluye solo en hogares con límites comerciales activos. Permite ocultar el indicador estructural mientras se consulta el plan. */
+            planLimitsEnforced?: boolean;
         };
         Category: {
             id: components["schemas"]["Uuid"];
@@ -4589,7 +4735,7 @@ export interface components {
          * @description Catálogo estable de códigos. Estados: 400 `INVALID_REQUEST`,
          *     `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
          *     `UNAUTHENTICATED`; 403 `LEGAL_ACCEPTANCE_REQUIRED`, `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
-         *     405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
+         *     405 `METHOD_NOT_ALLOWED`; 409 `PLAN_LIMIT_REACHED`, `PLAN_GRANT_CONFLICT`, `INVITATION_UNAVAILABLE`, `IDEMPOTENCY_KEY_REUSED`,
          *     `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
          *     `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
          *     `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
@@ -4598,9 +4744,12 @@ export interface components {
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "LEGAL_ACCEPTANCE_REQUIRED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_STATE_CONFLICT" | "TICKET_STATE_CONFLICT" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "DELETION_BALANCE" | "DELETION_LAST_OWNER" | "DELETION_LAST_ADMIN" | "DELETION_TASK" | "DELETION_PAYMENT" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_REIMBURSEMENT_APPLIED" | "SHARED_EXPENSE_REPLACEMENT_PENDING" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "LEGAL_ACCEPTANCE_REQUIRED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "PLAN_LIMIT_REACHED" | "PLAN_GRANT_CONFLICT" | "INVITATION_UNAVAILABLE" | "HOUSEHOLD_FULL" | "HOUSEHOLD_STATE_CONFLICT" | "TICKET_STATE_CONFLICT" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "DELETION_BALANCE" | "DELETION_LAST_OWNER" | "DELETION_LAST_ADMIN" | "DELETION_TASK" | "DELETION_PAYMENT" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_REIMBURSEMENT_APPLIED" | "SHARED_EXPENSE_REPLACEMENT_PENDING" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
+            /** @enum {string} */
+            resource?: "accounts" | "goals" | "obligations" | "members";
+            limit?: number;
             blockers?: ("DELETION_BALANCE" | "DELETION_LAST_OWNER" | "DELETION_LAST_ADMIN" | "DELETION_TASK" | "DELETION_PAYMENT")[];
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
             fields?: string[];
@@ -5175,6 +5324,142 @@ export interface operations {
             401: components["responses"]["ConsoleUnauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleGrantUserPlus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsolePlusGrant"];
+            };
+        };
+        responses: {
+            /** @description Conceder Plus manual con vencimiento opcional en el espacio personal. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleRevokeUserPlus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsolePlusRevoke"];
+            };
+        };
+        responses: {
+            /** @description Revocar la concesión manual de Plus indicada en el espacio personal. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleGrantHouseholdPlus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsolePlusGrant"];
+            };
+        };
+        responses: {
+            /** @description Conceder Plus manual con vencimiento opcional al hogar. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleRevokeHouseholdPlus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                householdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsolePlusRevoke"];
+            };
+        };
+        responses: {
+            /** @description Revocar la concesión manual de Plus indicada al hogar. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
@@ -7097,6 +7382,44 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    getSpacePlan: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Identificador de solicitud opcional. Si es inválido o se repite se
+                 *     genera uno nuevo. La respuesta siempre lleva `X-Request-ID` y lo copia
+                 *     en `error.requestId`.
+                 */
+                "X-Request-ID"?: components["parameters"]["RequestIdHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Capacidades efectivas. Un límite nulo indica uso ilimitado. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacePlan"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     getSpace: {
         parameters: {
             query?: never;
@@ -9001,6 +9324,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];

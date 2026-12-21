@@ -274,7 +274,10 @@ func (h obligationHandlers) writeError(w http.ResponseWriter, r *http.Request, e
 	var invalid planning.ValidationError
 	var invalidMovement transactions.ValidationError
 	var tooLarge *http.MaxBytesError
+	var planLimit *spaces.PlanLimit
 	switch {
+	case errors.As(err, &planLimit):
+		httpx.WriteError(w, http.StatusConflict, "PLAN_LIMIT_REACHED", "El espacio alcanzó el límite del plan.", planLimit)
 	case errors.Is(err, spaces.ErrSpaceNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
 	case errors.Is(err, idempotency.ErrConflict):

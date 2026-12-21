@@ -7,6 +7,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -126,6 +127,7 @@ it("obeys Retry-After", async () => {
 });
 
 const account = {
+  plan: { name: "FREE", version: 1, enforced: false },
   userId: "target",
   email: "target@example.test",
   status: "ACTIVE",
@@ -139,12 +141,14 @@ async function showDirectory(
   permissions: string[],
   requests: Request[],
   result: typeof account & { consoleOwner?: boolean } = account,
+  ownRole?: "Admin" | "Owner",
 ) {
   return show("/users", (req) => {
     const path = new URL(req.url).pathname;
     if (path.endsWith("/me"))
       return Response.json({
-        userId: "actor",
+        userId: ownRole ? account.userId : "actor",
+        role: ownRole,
         permissions: ["self", ...permissions],
       });
     requests.push(req);
@@ -153,9 +157,15 @@ async function showDirectory(
       return Response.json({
         householdId: "home",
         name: "Casa",
+        plan: result.plan,
         createdAt: account.createdAt,
         members: [
-          { role: "MEMBER", status: "LEFT", joinedAt: account.createdAt },
+          {
+            userId: ownRole && account.userId,
+            role: "MEMBER",
+            status: ownRole ? "ACTIVE" : "LEFT",
+            joinedAt: account.createdAt,
+          },
         ],
       });
     if (path.endsWith("/resend-verification"))
@@ -163,6 +173,8 @@ async function showDirectory(
         {},
         { status: 429, headers: { "Retry-After": "1800" } },
       );
+    if (path.endsWith("/grant-plus") || path.endsWith("/revoke-plus"))
+      return new Response(null, { status: 204 });
     if (path.endsWith("/suspend")) return new Response(null, { status: 204 });
     throw Error("unexpected command");
   });
@@ -176,6 +188,29 @@ async function searchUser() {
     await screen.findByRole("heading", { name: account.email }),
   ).toBeVisible();
 }
+it("confirms a dated gift once and only sends the user ID", async () => {
+  const requests: Request[] = [];
+  await showDirectory(["directory.read", "plans.manage"], requests);
+  await searchUser();
+  fireEvent.click(await screen.findByRole("button", { name: "Grant Plus" }));
+  expect(requests).toHaveLength(1);
+  const reason = screen.getByLabelText("Reason");
+  fireEvent.change(reason, { target: { value: "  Beta tester  " } });
+  fireEvent.change(screen.getByLabelText(/Optional expiry/), {
+    target: { value: "2030-06-15T10:30" },
+  });
+  fireEvent.submit(reason.closest("form")!);
+  fireEvent.submit(reason.closest("form")!);
+  await waitFor(() =>
+    expect(
+      requests.filter((r) => r.url.endsWith("/users/target/grant-plus")),
+    ).toHaveLength(1),
+  );
+  expect(await requests[1]?.json()).toEqual({
+    reason: "Beta tester",
+    expiresAt: new Date("2030-06-15T10:30").toISOString(),
+  });
+});
 it("denies a direct visit without directory permission", async () => {
   const requests: Request[] = [];
   await showDirectory([], requests);
@@ -192,6 +227,8 @@ it("keeps exact searches out of URLs, hides writes for Billing and anonymizes fo
   expect(await requests[0]?.json()).toEqual({ query: account.email });
   expect(screen.queryByText("Close personal sessions")).toBeNull();
   expect(screen.queryByText("Suspend account")).toBeNull();
+  expect(await screen.findByText("Plan · Free")).toBeVisible();
+  expect(screen.queryByText("Grant Plus")).toBeNull();
   fireEvent.click(screen.getByText("Casa"));
   expect(await screen.findByText("Deleted account")).toBeVisible();
   expect(await requests[1]?.json()).toEqual({ query: "home" });
@@ -347,3 +384,33 @@ it("lets Billing read and comment once, without assignment or state actions", as
   fireEvent.click(screen.getByText("Español"));
   expect(screen.getByText("Añadir nota")).toBeVisible();
 });
+
+for (const role of ["Owner", "Admin"] as const) {
+  for (const active of [false, true]) {
+    it(`checks personal and household self-service for ${role} with active grant ${active}`, async () => {
+      const plan = active
+        ? { ...account.plan, name: "PLUS", grantId: "gift" }
+        : account.plan;
+      await showDirectory(
+        ["directory.read", "plans.manage"],
+        [],
+        { ...account, plan },
+        role,
+      );
+      await searchUser();
+      const label = active ? "Revoke Plus" : "Grant Plus";
+      const check = async () => {
+        expect(
+          await screen.findByText(active ? "Plan · Plus" : "Plan · Free"),
+        ).toBeVisible();
+        expect(Boolean(screen.queryByRole("button", { name: label }))).toBe(
+          role === "Owner",
+        );
+      };
+      await check();
+      fireEvent.click(screen.getByText("Casa"));
+      await screen.findByRole("heading", { name: "Casa" });
+      await check();
+    });
+  }
+}

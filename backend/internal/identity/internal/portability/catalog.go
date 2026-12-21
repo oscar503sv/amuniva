@@ -23,6 +23,10 @@ var entities = []entity{
  SELECT granted,recorded_at,source,text_version FROM amuniva.export_consents($1)`, true},
 	{"personal_space", "Espacio personal / Personal space", `
  SELECT id,name,currency_code,created_at,updated_at FROM amuniva.spaces WHERE id=$1`, false},
+	{"personal_plan", "Plan efectivo / Effective plan", `
+ SELECT plan,version FROM amuniva.space_plans WHERE space_id=$1`, false},
+	{"plan_grants", "Historial de concesiones / Grant history", `
+ SELECT origin,plan,version,starts_at,expires_at,revoked_at FROM amuniva.plan_grants WHERE space_id=$1 ORDER BY starts_at,id`, false},
 	{"accounts", "Cuentas financieras / Financial accounts", ledger + `
  SELECT a.id,l.ledger_ref,a.name,a.kind,a.currency_code,a.status,a.include_in_overview,a.created_at,a.updated_at
  FROM amuniva.financial_accounts a JOIN ledger l ON l.id=a.ledger_account_id WHERE a.space_id=$1 ORDER BY a.id`, false},

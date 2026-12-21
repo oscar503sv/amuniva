@@ -1,0 +1,18 @@
+.space-plan {
+  display: grid;
+  gap: var(--space-sm);
+  font-size: 0.9375rem;
+}
+.space-plan dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md) var(--space-xl);
+  margin: 0;
+}
+.space-plan dd,
+.space-plan p {
+  margin: 0;
+}
+.space-plan dd {
+  font-variant-numeric: tabular-nums;
+}

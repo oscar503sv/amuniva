@@ -211,3 +211,12 @@ func TestTOTPKeySeparation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPlanLimitsEnforced(t *testing.T) {
+	for _, v := range []string{"true", "false", "1", "", "TRUE", "other"} {
+		cfg, err := LoadAPI(lookup(map[string]string{"DB_RUNTIME_URL": sampleURL, "API_ALLOWED_ORIGIN": sampleOrigin, "PLAN_LIMITS_ENFORCED": v}))
+		if (err == nil) != (v == "true" || v == "false") || cfg.PlanLimitsEnforced != (v == "true") {
+			t.Errorf("unexpected flag handling for %q", v)
+		}
+	}
+}

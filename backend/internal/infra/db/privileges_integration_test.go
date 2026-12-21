@@ -21,7 +21,7 @@ type grant struct {
 func TestSchemaGrants(t *testing.T) {
 	conn := connect(t, "DB_TEST_MIGRATE_URL")
 	want := make(map[grant]bool)
-	for _, table := range []string{"console_roles", "console_challenges", "console_events"} {
+	for _, table := range []string{"console_roles", "console_challenges", "console_events", "space_plans"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "SELECT"}] = true
 	}
 	want[grant{grantee: "app_runtime", table: "console_challenges", privilege: "DELETE"}] = true
@@ -63,6 +63,7 @@ func TestSchemaGrants(t *testing.T) {
 		"users":                    {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled"},
 		"console_challenges":       {"user_id", "token_hash", "pending_secret"},
 		"console_tickets":          {"subject", "priority", "user_id", "household_id"},
+		"plan_grants":              {"space_id", "version", "granted_by", "expires_at"},
 		"console_ticket_history":   {"ticket_id", "actor_id", "action", "status", "assignee_id", "note"},
 		"console_events":           {"actor_id", "target_id", "action", "success", "reason"},
 		"mfa_login_challenges":     {"user_id", "token_hash"},
@@ -114,6 +115,7 @@ func TestSchemaGrants(t *testing.T) {
 		"mfa_login_challenges":   {"attempts"},
 		"console_challenges":     {"attempts"},
 		"console_tickets":        {"status", "closed_at", "assignee_id"},
+		"plan_grants":            {"expired", "revoked_at", "revoked_by"},
 		"mfa_recovery_codes":     {"used_at"},
 		"spaces":                 {"name", "updated_at"},
 		"space_memberships":      {"role", "status", "left_at", "updated_at"},
@@ -141,6 +143,7 @@ func TestSchemaGrants(t *testing.T) {
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
 		"console_tickets":        {"id", "subject", "priority", "status", "user_id", "household_id", "assignee_id", "created_at"},
+		"plan_grants":            {"id", "space_id", "origin", "plan", "version", "starts_at", "expires_at", "revoked_at", "expired"},
 		"console_ticket_history": {"id", "ticket_id", "actor_id", "occurred_at", "action", "status", "assignee_id", "note"},
 		"shared_expense_gifts":   {"expense_id", "participant_id", "requires_confirmation", "confirmed_at"},
 	} {
@@ -242,7 +245,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"account_deletion", "account_email", "ack_outbox_event", "adjust_financial_account_balance", "archive_empty_household", "assert_journal_balance", "assert_shared_expense_snapshot", "audit_household_lifecycle", "bootstrap_console", "can_correct_account_opening", "can_gift_shared_expense_part", "change_console_role", "claim_obligation_schedules", "claim_outbox_events", "command_household_reimbursement", "command_shared_expense", "command_shared_expense_admin_closure", "command_shared_expense_core", "command_shared_expense_gift", "console_health", "correct_financial_account_opening", "create_card_installment_plan", "deactivate_console", "email_change_notice", "export_applications", "export_consents", "export_notice", "export_payment_events", "export_reimbursements", "export_settlements", "export_shared_entries", "get_shared_expense_budget_consumption", "guard_adjustment_floor", "guard_closed_participant", "guard_console_retention", "guard_expense_reimbursement_change", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_goal_use_void", "guard_household_lifecycle_reversal", "guard_shared_expense_reversal", "guard_ticket_delete", "has_household_reimbursement_relationship", "has_household_reimbursement_role", "household_email", "household_reimbursement_capacity", "household_reimbursement_post", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_email_change", "issue_household_invitation", "issue_user_token",
+		"account_deletion", "account_email", "ack_outbox_event", "adjust_financial_account_balance", "archive_empty_household", "assert_journal_balance", "assert_shared_expense_snapshot", "audit_household_lifecycle", "bootstrap_console", "can_correct_account_opening", "can_gift_shared_expense_part", "change_console_role", "claim_obligation_schedules", "claim_outbox_events", "command_household_reimbursement", "command_shared_expense", "command_shared_expense_admin_closure", "command_shared_expense_core", "command_shared_expense_gift", "console_health", "correct_financial_account_opening", "create_card_installment_plan", "deactivate_console", "email_change_notice", "export_applications", "export_consents", "export_notice", "export_payment_events", "export_reimbursements", "export_settlements", "export_shared_entries", "get_shared_expense_budget_consumption", "guard_adjustment_floor", "guard_closed_participant", "guard_console_retention", "guard_expense_reimbursement_change", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_goal_use_void", "guard_household_lifecycle_reversal", "guard_plan_grant", "guard_shared_expense_reversal", "guard_ticket_delete", "has_household_reimbursement_relationship", "has_household_reimbursement_role", "household_email", "household_reimbursement_capacity", "household_reimbursement_post", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_email_change", "issue_household_invitation", "issue_user_token",
 		"limit_security_retry_retention", "list_personal_shared_expense_activity", "lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences", "mfa_notice",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",

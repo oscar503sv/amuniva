@@ -1,0 +1,28 @@
+export const labels = {
+  es: {
+    plan: "Plan",
+    FREE: "Free",
+    PLUS: "Plus",
+    accounts: "Cuentas activas",
+    goals: "Metas activas",
+    obligations: "Obligaciones activas",
+    members: "Integrantes",
+    membersAndInvitations: "Integrantes e invitaciones pendientes",
+    unlimited: "sin límite",
+    reached: "Límite alcanzado",
+    keep: "Puedes seguir usando lo que ya tienes. Para añadir o reactivar recursos, libera un cupo de ese tipo.",
+  },
+  en: {
+    plan: "Plan",
+    FREE: "Free",
+    PLUS: "Plus",
+    accounts: "Active accounts",
+    goals: "Active goals",
+    obligations: "Active obligations",
+    members: "Members",
+    membersAndInvitations: "Members and pending invitations",
+    unlimited: "unlimited",
+    reached: "Limit reached",
+    keep: "You can keep using what you have. Free up a spot of that type before adding or reactivating anything.",
+  },
+};

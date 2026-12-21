@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +19,7 @@ var ErrHouseholdConflict = errors.New("incompatible household membership")
 const maxSearchLength = 254
 
 type User struct {
+	Plan                Plan           `json:"plan"`
 	ConsoleOwner        bool           `json:"consoleOwner,omitempty"`
 	ID                  string         `json:"userId"`
 	Email               string         `json:"email"`
@@ -41,6 +41,7 @@ type HouseholdRef struct {
 }
 
 type Household struct {
+	Plan Plan `json:"plan"`
 	HouseholdRef
 	CreatedAt time.Time `json:"createdAt"`
 	Members   []Member  `json:"members"`
@@ -98,7 +99,7 @@ func (s *Service) run(ctx context.Context, a Actor, op operation, fn func(reposi
 		if rejection != nil {
 			var validation *identity.ValidationError
 			var limited *Limit
-			if !errors.Is(rejection, ErrMissing) && !errors.Is(rejection, ErrHouseholdConflict) &&
+			if !errors.Is(rejection, ErrGrantConflict) && !errors.Is(rejection, ErrMissing) && !errors.Is(rejection, ErrHouseholdConflict) &&
 				!errors.Is(rejection, identity.ErrConsoleDenied) && !errors.As(rejection, &validation) && !errors.As(rejection, &limited) {
 				return rejection
 			}
@@ -143,6 +144,14 @@ func (s *Service) SearchUser(ctx context.Context, a Actor, input string) (User, 
 			ID:           r.ID.String(), Email: r.Email, Status: r.Status, CreatedAt: r.CreatedAt.Time.UTC(),
 			DeletionScheduledAt: r.DeletionScheduledAt.Time.UTC(), Verified: r.Verified, TOTP: r.Totp, LastLogin: r.LastLogin.Time.UTC(),
 			Sessions: r.Sessions, LegalVersion: r.LegalVersion, AcceptedAt: r.RecordedAt.Time.UTC(), Households: make([]HouseholdRef, 0, len(homes))}
+		space, err := tx.PersonalPlanSpace(ctx, r.ID)
+		if err != nil {
+			return err
+		}
+		user.Plan, err = s.plan(ctx, tx, space)
+		if err != nil {
+			return err
+		}
 		for _, h := range homes {
 			user.Households = append(user.Households, HouseholdRef{h.SpaceID.String(), h.Name})
 		}
@@ -177,6 +186,10 @@ func (s *Service) SearchHousehold(ctx context.Context, a Actor, input string) (H
 			return err
 		}
 		home = Household{HouseholdRef: HouseholdRef{id.String(), r.Name}, CreatedAt: r.CreatedAt.Time.UTC(), Members: make([]Member, 0, len(members))}
+		home.Plan, err = s.plan(ctx, tx, r.SpaceID)
+		if err != nil {
+			return err
+		}
 		for _, m := range members {
 			home.Members = append(home.Members, Member{m.Member, m.Role, m.Status, m.JoinedAt.Time.UTC()})
 		}
@@ -236,7 +249,7 @@ func (s *Service) Act(ctx context.Context, a Actor, target string, action Action
 		}
 		if action.Permission() == Moderate {
 			reason = strings.TrimSpace(reason)
-			if n := utf8.RuneCountInString(reason); n < 3 || n > 120 || strings.Contains(reason, "@") || strings.IndexFunc(reason, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+			if !validReason(reason) {
 				return &identity.ValidationError{Fields: []string{"reason"}}
 			}
 			op.reason = reason
@@ -259,7 +272,7 @@ func (s *Service) Act(ctx context.Context, a Actor, target string, action Action
 			if r.Status != "ACTIVE" {
 				return ErrMissing
 			}
-			if err := checkMembership(ctx, tx, id, action); err != nil {
+			if err := s.checkMembership(ctx, tx, id, action); err != nil {
 				return err
 			}
 			// An unmatched update commits a rejection event. Do not revoke
@@ -275,7 +288,7 @@ func (s *Service) Act(ctx context.Context, a Actor, target string, action Action
 			if r.Status != "SUSPENDED" {
 				return ErrMissing
 			}
-			if err := checkMembership(ctx, tx, id, action); err != nil {
+			if err := s.checkMembership(ctx, tx, id, action); err != nil {
 				return err
 			}
 			return tx.SetStatus(ctx, id, "SUSPENDED", "ACTIVE")
@@ -300,8 +313,9 @@ func (s *Service) Act(ctx context.Context, a Actor, target string, action Action
 }
 
 // Changes to account status also change the active headcount (ADR-048).
-// Membership can change while waiting for the household lock.
-func checkMembership(ctx context.Context, tx repository.Tx, id pgtype.UUID, action Action) error {
+// Membership can change while waiting for the household lock. Reinstating an
+// existing member must never cost them access to their personal space due to a plan.
+func (s *Service) checkMembership(ctx context.Context, tx repository.Tx, id pgtype.UUID, action Action) error {
 	home, err := tx.ConsoleActiveHome(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

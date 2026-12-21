@@ -58,6 +58,7 @@ services:
       SENTRY_DSN: "${SENTRY_DSN:-}"
       SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-production}"
       API_LISTEN_ADDR: "0.0.0.0:8080"
+      PLAN_LIMITS_ENFORCED: "${PLAN_LIMITS_ENFORCED-false}"
       CONSOLE_ORIGIN: "${CONSOLE_ORIGIN:?indica el origen HTTPS de la consola}"
       API_ALLOWED_ORIGIN: "${API_ALLOWED_ORIGIN:?indica el origen público HTTPS}"
       API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"

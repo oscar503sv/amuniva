@@ -41,6 +41,7 @@ type Space struct {
 
 // AuthorizedSpace is a point-in-time snapshot of an active membership verified for the actor.
 type AuthorizedSpace struct {
+	policy      PlanPolicy
 	space       Space
 	actorUserID pgtype.UUID
 }
@@ -52,7 +53,12 @@ func (s AuthorizedSpace) Role() Role               { return s.space.Role }
 func (s AuthorizedSpace) Space() Space             { return s.space }
 
 type Service struct {
-	db repository.DB
+	policy PlanPolicy
+	db     repository.DB
+}
+
+func NewWithPlans(db repository.DB, policy PlanPolicy) *Service {
+	return &Service{db: db, policy: policy}
 }
 
 func New(db repository.DB) *Service {
@@ -74,7 +80,7 @@ func (s *Service) Authorize(ctx context.Context, principal identity.Principal, s
 	case err != nil:
 		return AuthorizedSpace{}, ErrUnavailable
 	default:
-		return AuthorizedSpace{space: visibleSpace(row), actorUserID: actor}, nil
+		return AuthorizedSpace{policy: s.policy, space: visibleSpace(row), actorUserID: actor}, nil
 	}
 }
 
