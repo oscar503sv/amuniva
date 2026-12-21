@@ -68,8 +68,7 @@ function NavItem({
     | "/app/household/inbox"
     | "/app/household/balances"
     | "/app/inbox"
-    | "/app/payments"
-    | "/app/settings/profile";
+    | "/app/payments";
   hash?: string;
   label: string;
   icon: IconName;
@@ -404,14 +403,6 @@ export function AppNavigation({
             </NavGroup>
           </ul>
         )}
-        <ul className="sidebar-settings">
-          <NavItem
-            to="/app/settings/profile"
-            label={t.settingsNavigation}
-            icon="profile"
-            onClick={closeDrawer}
-          />
-        </ul>
       </nav>
       <div className="sidebar-user">{userMenu}</div>
     </aside>

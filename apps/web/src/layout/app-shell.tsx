@@ -49,8 +49,17 @@ export function AppShell() {
       menu.open = false;
       menu.querySelector("summary")?.focus();
     }
+    function closeOutside(event: Event) {
+      if (menu?.open && !event.composedPath().includes(menu)) menu.open = false;
+    }
     menu?.addEventListener("keydown", closeOnEscape);
-    return () => menu?.removeEventListener("keydown", closeOnEscape);
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      menu?.removeEventListener("keydown", closeOnEscape);
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
   }, []);
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -104,7 +113,7 @@ export function AppShell() {
     };
   }, [queryClient]);
 
-  const userName = profile.displayName ?? profile.email;
+  const userName = profile.displayName !== profile.email && profile.displayName;
   const localeWait = useRetryWait();
   const logoutWait = useRetryWait();
   const localeUpdate = useWriteMutation({
@@ -182,7 +191,11 @@ export function AppShell() {
           remindersEnabled={profile.remindersEnabled !== false}
           emailVerified={profile.emailVerified}
           userMenu={
-            <details className="account-menu" ref={attachAccountMenu}>
+            <details
+              className="account-menu"
+              data-active={pathname === "/app/settings/profile" || undefined}
+              ref={attachAccountMenu}
+            >
               <summary aria-labelledby={`${menuId}-label ${menuId}-identity`}>
                 <span className="visually-hidden" id={`${menuId}-label`}>
                   {t.accountMenu}
@@ -198,12 +211,17 @@ export function AppShell() {
                   className="account-menu-identity"
                   id={`${menuId}-identity`}
                 >
-                  <strong>{userName}</strong>
-                  {userName !== profile.email && <span>{profile.email}</span>}
+                  {userName && <strong>{userName}</strong>}
+                  <span aria-hidden="true">{t.accountMenu}</span>
+                  <span className="visually-hidden">{profile.email}</span>
                 </span>
                 <Icon name="chevronDown" />
               </summary>
               <div className="account-menu-items">
+                <div className="account-menu-contact">
+                  {userName && <strong>{userName}</strong>}
+                  <span>{profile.email}</span>
+                </div>
                 <Link
                   className="account-menu-link"
                   to="/app/settings/profile"
@@ -213,7 +231,7 @@ export function AppShell() {
                   }}
                 >
                   <Icon name="profile" />
-                  {t.profileSettings}
+                  {t.settingsNavigation}
                 </Link>
                 <LanguageControl
                   onChange={changeLocale}

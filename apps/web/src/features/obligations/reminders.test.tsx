@@ -399,7 +399,10 @@ it("uses the native mobile drawer, restores focus on Escape and closes when navi
   expect(trigger).toHaveFocus();
 
   fireEvent.click(trigger);
-  fireEvent.click(within(drawer).getByRole("link", { name: "Settings" }));
+  fireEvent.click(within(drawer).getByLabelText(/Account menu/));
+  fireEvent.click(
+    within(drawer).getByRole("link", { name: "Profile and preferences" }),
+  );
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/app/settings/profile"),
   );

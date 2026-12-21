@@ -186,7 +186,10 @@ describe("space selector", () => {
     expect(
       await items.findByRole("link", { name: "Household overview" }),
     ).toHaveAttribute("aria-current", "page");
-    expect(items.getByRole("link", { name: "Settings" })).toBeVisible();
+    fireEvent.click(screen.getByLabelText(/Account menu/));
+    expect(
+      screen.getByRole("link", { name: "Profile and preferences" }),
+    ).toHaveAttribute("href", "/app/settings/profile");
     for (const name of [
       "My space",
       "Activity",

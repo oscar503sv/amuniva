@@ -927,17 +927,33 @@ it("opens the avatar menu, closes it with Escape and links to profile settings",
   const trigger = openAccountMenu();
   expect(trigger).toHaveAccessibleName("Account menu Ada user@example.test");
   expect(trigger).toHaveTextContent("Ada");
+  expect(
+    document.querySelectorAll('aside a[href="/app/settings/profile"]'),
+  ).toHaveLength(1);
+  expect(
+    screen.getByText(profile.email, { selector: ".account-menu-contact span" }),
+  ).toBeVisible();
+  fireEvent.pointerDown(document.body);
+  expect(trigger.closest("details")).not.toHaveAttribute("open");
+  openAccountMenu();
   expect(trigger).toHaveTextContent(profile.email);
   expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Profile" })).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Profile and preferences" }),
+  ).toBeVisible();
   expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
-  fireEvent.keyDown(screen.getByRole("link", { name: "Profile" }), {
-    key: "Escape",
-  });
+  fireEvent.keyDown(
+    screen.getByRole("link", { name: "Profile and preferences" }),
+    {
+      key: "Escape",
+    },
+  );
   expect(trigger).toHaveFocus();
   expect(trigger.closest("details")).not.toHaveAttribute("open");
   openAccountMenu();
-  fireEvent.click(screen.getByRole("link", { name: "Profile" }));
+  fireEvent.click(
+    screen.getByRole("link", { name: "Profile and preferences" }),
+  );
   expect(await screen.findByRole("heading", { name: "Profile" })).toBeVisible();
   expect(trigger.closest("details")).not.toHaveAttribute("open");
   expect(
