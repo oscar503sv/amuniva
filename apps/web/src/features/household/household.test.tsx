@@ -260,3 +260,17 @@ it("shows the member list without administrative controls to members", async () 
   ).toBeNull();
   expect(writes).toHaveLength(0);
 });
+
+it("links to both household areas and identifies the private transaction destination", async () => {
+  show({ ...household, role: "MEMBER" });
+  expect(
+    await screen.findByRole("link", { name: "View expenses" }),
+  ).toHaveAttribute("href", "/app/household/expenses");
+  expect(screen.getByRole("link", { name: "Check balances" })).toHaveAttribute(
+    "href",
+    "/app/household/balances",
+  );
+  expect(
+    screen.getByRole("link", { name: "New transaction" }),
+  ).toHaveAccessibleDescription("Only in My space");
+});

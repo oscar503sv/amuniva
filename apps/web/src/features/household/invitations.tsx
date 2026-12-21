@@ -85,6 +85,7 @@ export function AdminInvitations({ spaceId }: { spaceId: string }) {
             {t.invitationSection}
           </AnchorHeading>
           <Button
+            icon="userPlus"
             variant="secondary"
             onClick={() => setEditor({ kind: "invite" })}
           >
@@ -154,6 +155,7 @@ function AdminInvitationRow({
       </div>
       <div className="household-actions">
         <Button
+          icon="mail"
           variant="secondary"
           busy={resend.isPending}
           disabled={resend.isError}
@@ -163,6 +165,7 @@ function AdminInvitationRow({
           {t.invitationResend}
         </Button>
         <Button
+          icon="close"
           variant="quiet"
           aria-label={`${t.invitationRevoke} · ${invitation.email}`}
           onClick={onRevoke}
@@ -252,7 +255,7 @@ function InvitationEditor({
       closeDisabled={mutation.isPending}
       focusKey={revoke ? "revoke" : undefined}
     >
-      <form className="household-editor" onSubmit={submit}>
+      <form className="household-editor planning-form" onSubmit={submit}>
         {!revoke && (
           <label className="household-editor" htmlFor={emailId}>
             {t.invitationEmail}
@@ -401,6 +404,7 @@ function MyInvitationRow({
       </div>
       <div className="household-actions">
         <Button
+          icon="check"
           busy={mutation.isPending}
           disabled={mutation.isError}
           onClick={() => mutation.mutate(true)}
@@ -408,6 +412,7 @@ function MyInvitationRow({
           {t.invitationAccept}
         </Button>
         <Button
+          icon="close"
           variant="quiet"
           disabled={mutation.isPending || mutation.isError}
           onClick={() => mutation.mutate(false)}
