@@ -11,7 +11,7 @@ export AMUNIVA_NETWORK_SUBNET=172.31.204.0/24 AMUNIVA_NETWORK_IP_RANGE=172.31.20
 export PROXY_API_SUBNET=172.31.205.0/24 PROXY_INTERNAL_IP=172.31.204.10
 export API_TRUSTED_PROXY_CIDRS=172.31.204.10/32
 
-compose() (cd "$snapshot" && docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.yaml "$@")
+compose() (cd "$snapshot" && docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.yaml -f e2e/monitoring.compose.yaml "$@")
 cleanup() {
   if [[ -f "$snapshot/.env" ]]; then
     compose --profile '*' down -v --remove-orphans --rmi local
@@ -20,16 +20,36 @@ cleanup() {
 }
 trap cleanup EXIT
 git archive HEAD | tar -xC "$snapshot" --exclude=.git --exclude=.env --exclude=.env.secrets
+sed -i 's/127\.0\.0\.1:5433/127.0.0.1:18501/g;s/127\.0\.0\.1:5432/127.0.0.1:18500/g' "$snapshot/.env.example"
 "$snapshot/infrastructure/scripts/init-env.sh"
-sed -i 's/127\.0\.0\.1:5433/127.0.0.1:18501/g;s/127\.0\.0\.1:5432/127.0.0.1:18500/g' "$snapshot/.env"
+mkdir "$snapshot/collector-cert"
+openssl req -new -newkey rsa:2048 -nodes -x509 -days 1 -subj /CN=collector.invalid \
+  -addext 'subjectAltName=DNS:collector.invalid' \
+  -keyout "$snapshot/collector-cert/key.pem" -out "$snapshot/collector-cert/cert.pem" 2>/dev/null
 compose --profile '*' config --quiet
 compose build api migrate proxy
+for port in 0 65536; do
+  if compose run --rm --no-deps -e "SENTRY_DSN=https://public@collector.invalid:$port/42" \
+      proxy validate --config /etc/caddy/Caddyfile --adapter caddyfile >"$snapshot/rejected.log" 2>&1; then
+    echo "Proxy accepted an invalid DSN port" >&2
+    exit 1
+  fi
+  grep -q 'Invalid public monitoring configuration' "$snapshot/rejected.log"
+done
 compose run --rm migrate
 compose up -d --wait --wait-timeout 90 proxy
 pnpm test:e2e --output="$snapshot/test-results"
 
-# Use a synthetic, non-routable destination. Playwright intercepts the envelope.
+# Reach the disposable HTTPS collector through the real proxy, without mocks.
 export SENTRY_DSN=https://public@collector.invalid/42
 compose --profile '*' config --quiet
-compose up --no-deps -d --wait --wait-timeout 90 proxy
+compose up -d --wait --wait-timeout 90 collector proxy
+# Private listener accepts only the project path and a real proxy_api peer.
+code=$(compose exec -T proxy curl -sS -o /dev/null -w '%{http_code}' \
+  -H 'Via: PRIVATE' -H 'Authorization: Bearer PRIVATE' -d '{}' \
+  http://sentry-proxy:8090/api/42/envelope/)
+[[ $code == 202 ]]
+code=$(compose exec -T proxy curl -sS -o /dev/null -w '%{http_code}' \
+  -H 'X-Forwarded-For: 172.31.205.2' -d '{}' http://127.0.0.1:8090/api/42/envelope/)
+[[ $code == 404 ]]
 pnpm exec playwright test e2e/monitoring.spec.mjs --reporter=line --output="$snapshot/monitoring-results"

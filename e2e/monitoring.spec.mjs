@@ -23,7 +23,7 @@ test("deferred SDK sends only the error allowlist under Caddy CSP", async ({
     { name: "synthetic", value: "PRIVATE", url: origin },
   ]);
   const endpoint = origin + "/monitoring/envelope";
-  await page.route(endpoint, (route) => route.fulfill({ status: 202 }));
+  const delivered = page.waitForResponse(endpoint);
   const chunk = page.waitForResponse(/\/assets\/monitoring-[\w-]+\.js$/);
   const response = await page.goto("/login?q=PRIVATE#token=PRIVATE");
   const policy = response.headers()["content-security-policy"];
@@ -44,6 +44,10 @@ test("deferred SDK sends only the error allowlist under Caddy CSP", async ({
     (await chunk).url(),
   );
   const request = await received;
+  const result = await delivered;
+  expect(result.status()).toBe(202);
+  expect(result.headers()["set-cookie"]).toBeUndefined();
+  expect(await result.text()).toBe("");
   const headers = await request.allHeaders();
   expect(headers.cookie).toBeUndefined();
   expect(headers.referer).toBeUndefined();
@@ -69,4 +73,27 @@ test("deferred SDK sends only the error allowlist under Caddy CSP", async ({
   ])
     expect(event).not.toHaveProperty(key);
   expect(violations).toEqual([]);
+
+  // The TLS collector rejects *any* XFF, Via, Cookie, Authorization or other
+  // unapproved header. Forged client headers must not create new rate buckets.
+  for (let i = 0; i < 5; i++) {
+    const probe = await context.request.post(endpoint + "?token=PRIVATE", {
+      headers: {
+        "Sec-Fetch-Site": "same-origin",
+        "Content-Type": "application/x-sentry-envelope",
+        "X-Forwarded-For": "192.0.2." + i,
+        "X-Monitoring-Client": "192.0.2." + i,
+        "X-Forwarded-Host": "PRIVATE",
+        "X-Forwarded-Proto": "https",
+        Via: "PRIVATE",
+        Authorization: "Bearer PRIVATE",
+        "User-Agent": "Mozilla/5.0 PRIVATE",
+        Cookie: "session=PRIVATE",
+      },
+      data: "{}",
+    });
+    expect(probe.status()).toBe(i === 4 ? 429 : 202);
+    if (i === 4)
+      expect(Number(probe.headers()["retry-after"])).toBeGreaterThan(0);
+  }
 });
