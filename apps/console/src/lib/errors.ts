@@ -1,0 +1,11 @@
+import { ApiError } from "@amuniva/api-client";
+export function message(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.code === "INVALID_CREDENTIALS") return "invalid";
+    if (error.status === 401) return "expired";
+    if (error.status === 403) return "denied";
+    if (error.status === 400) return "bad";
+    if (error.status === 404) return "missing";
+  }
+  return "error";
+}

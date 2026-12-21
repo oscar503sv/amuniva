@@ -77,6 +77,29 @@ type AmunivaCardInstallmentPlan struct {
 	CreatedAt            pgtype.Timestamptz
 }
 
+type AmunivaConsoleChallenge struct {
+	UserID        pgtype.UUID
+	TokenHash     []byte
+	PendingSecret []byte
+	Attempts      int32
+	ExpiresAt     pgtype.Timestamptz
+}
+
+type AmunivaConsoleEvent struct {
+	ID         int64
+	OccurredAt pgtype.Timestamptz
+	ActorID    pgtype.UUID
+	TargetID   pgtype.UUID
+	Action     string
+	Role       pgtype.Text
+	Success    bool
+}
+
+type AmunivaConsoleRole struct {
+	UserID pgtype.UUID
+	Role   string
+}
+
 type AmunivaCreditCardDetail struct {
 	FinancialAccountID pgtype.UUID
 	AccountKind        string
@@ -397,6 +420,7 @@ type AmunivaMfaRecoveryCode struct {
 	CodeHash  []byte
 	CreatedAt pgtype.Timestamptz
 	UsedAt    pgtype.Timestamptz
+	Purpose   string
 }
 
 type AmunivaMfaRecoveryNotice struct {
@@ -414,6 +438,7 @@ type AmunivaMfaTotpFactor struct {
 	DisabledAt          pgtype.Timestamptz
 	CreatedAt           pgtype.Timestamptz
 	EnrollmentSessionID pgtype.Int8
+	Purpose             string
 }
 
 type AmunivaObligation struct {

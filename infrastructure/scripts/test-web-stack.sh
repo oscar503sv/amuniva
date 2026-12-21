@@ -6,6 +6,7 @@ snapshot=$(mktemp -d)
 unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE
 export COMPOSE_PROJECT_NAME="amuniva-lote7-$(openssl rand -hex 6)"
 export API_ALLOWED_ORIGIN=http://localhost:18502 PROXY_HOST_PORT=18502 API_HOST_PORT=18503
+export CONSOLE_HOST_PORT=18505 CONSOLE_ORIGIN=http://console.localhost:18505
 export PG_HOST_PORT=18500 PG_TEST_HOST_PORT=18501 MAILPIT_UI_HOST_PORT=18504
 export APP_ENV=development EMAIL_DRIVER=smtp SMTP_ADDR=mailpit:1025
 export EMAIL_FROM="Amuniva <no-reply@example.test>" EMAIL_SUPPORT=help@example.test
@@ -43,6 +44,8 @@ compose run --rm migrate
 compose --profile dev up -d --wait --wait-timeout 90 proxy worker mailpit
 # Only the disposable CI database gets this prior-version account. No test
 # routes, special credentials or version overrides exist in the application.
+export AMUNIVA_E2E_CONSOLE_PASSWORD
+AMUNIVA_E2E_CONSOLE_PASSWORD=$(openssl rand -hex 24)
 export AMUNIVA_E2E_LEGACY_PASSWORD
 AMUNIVA_E2E_LEGACY_PASSWORD=$(openssl rand -hex 24)
 node --input-type=module <<'JS'
@@ -55,13 +58,25 @@ const result = await fetch(origin + "/api/v1/auth/register", {
   body: JSON.stringify({email:"legacy-legal@example.test",password:process.env.AMUNIVA_E2E_LEGACY_PASSWORD,acceptedLegalVersion:legalVersion}),
 });
 if (result.status !== 202) throw new Error("Legacy fixture failed");
+for (const email of ["admin-console@example.test","viewer-console@example.test"]) {
+  const response = await fetch(origin + "/api/v1/auth/register", {
+    method: "POST", redirect: "error",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({email,password:process.env.AMUNIVA_E2E_CONSOLE_PASSWORD,acceptedLegalVersion:legalVersion}),
+  });
+  if (response.status !== 202) throw new Error("Console fixture failed");
+}
 JS
 compose exec -T postgres sh -ec '
   PGPASSWORD="$(cat /run/secrets/postgres_admin_password)" exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 ' <<'SQL'
 UPDATE amuniva.legal_acceptances SET text_version='2026-01-01'
 WHERE user_id=(SELECT id FROM amuniva.users WHERE email='legacy-legal@example.test');
+UPDATE amuniva.users SET email_verified_at=now()
+WHERE email IN ('admin-console@example.test','viewer-console@example.test');
 SQL
+printf '%s\n' admin-console@example.test | compose run --rm -T migrate bootstrap-console
+pnpm exec playwright test e2e/console.spec.mjs --reporter=line --output="$snapshot/console-results"
 pnpm test:e2e --output="$snapshot/test-results"
 
 # Reach the disposable HTTPS collector through the real proxy, without mocks.

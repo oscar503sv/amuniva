@@ -172,42 +172,12 @@ func (s *Service) LoginReplacingSession(ctx context.Context, email, secret, prev
 		if err != nil {
 			return err
 		}
-		if !account.Active {
-			return s.reject(ctx, tx, account, secret)
-		}
-		throttle, err := tx.Throttle(ctx, account)
+		throttle, matched, err := s.verifyLoginPassword(ctx, tx, account, secret)
 		if err != nil {
 			return err
 		}
-		if throttle.Until.After(s.now()) {
-			return s.reject(ctx, tx, account, secret)
-		}
-
-		hash, err := tx.LockHash(ctx, account)
-		if err != nil {
-			return err
-		}
-		match, rehash, err := s.passwords.Verify(ctx, secret, hash)
-		if errors.Is(err, password.ErrInvalidHash) {
-			return s.reject(ctx, tx, account, secret)
-		}
-		if err != nil {
-			return err
-		}
-		if !match {
-			if err := tx.SaveThrottle(ctx, account, afterFailure(throttle, s.now())); err != nil {
-				return err
-			}
+		if !matched {
 			return tx.Event(ctx, account.ID, "LOGIN_FAILED")
-		}
-		if rehash {
-			hash, err := s.passwords.Hash(ctx, secret)
-			if err != nil {
-				return err
-			}
-			if err := tx.Rehash(ctx, account, hash); err != nil {
-				return err
-			}
 		}
 		factor, err := tx.Factor(ctx, account.ID)
 		if err != nil {
@@ -317,4 +287,41 @@ func (s *Service) CompleteLogin(ctx context.Context, email, challenge, code, pre
 		return Session{}, ErrInvalidCredentials
 	}
 	return session, nil
+}
+
+// Both realms share the account lock, Argon2 budget and progressive lockout.
+// Failed attempts must commit the throttle and the realm-specific audit event.
+func (s *Service) verifyLoginPassword(ctx context.Context, tx repository.Tx, account repository.Account, secret string) (repository.Throttle, bool, error) {
+	var throttle repository.Throttle
+	var err error
+	if account.Active {
+		throttle, err = tx.Throttle(ctx, account)
+		if err != nil {
+			return throttle, false, err
+		}
+	}
+	if !account.Active || throttle.Until.After(s.now()) {
+		return throttle, false, s.passwords.Dummy(ctx, secret)
+	}
+	hash, err := tx.LockHash(ctx, account)
+	if err != nil {
+		return throttle, false, err
+	}
+	match, rehash, err := s.passwords.Verify(ctx, secret, hash)
+	if errors.Is(err, password.ErrInvalidHash) {
+		return throttle, false, s.passwords.Dummy(ctx, secret)
+	}
+	if err != nil {
+		return throttle, false, err
+	}
+	if !match {
+		return throttle, false, tx.SaveThrottle(ctx, account, afterFailure(throttle, s.now()))
+	}
+	if rehash {
+		hash, err = s.passwords.Hash(ctx, secret)
+		if err == nil {
+			err = tx.Rehash(ctx, account, hash)
+		}
+	}
+	return throttle, true, err
 }

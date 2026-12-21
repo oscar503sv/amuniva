@@ -85,3 +85,10 @@ http://:8080 {
 		file_server
 	}
 }
+
+import /etc/caddy/console.caddy
+
+http://:8081 {
+	header Strict-Transport-Security "max-age=31536000"
+	import console api-coolify:8080
+}

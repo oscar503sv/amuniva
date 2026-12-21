@@ -50,7 +50,7 @@ func TestLegalGateRegisteredRoutes(t *testing.T) {
 		if !ok {
 			t.Fatal(pattern)
 		}
-		if scope == publicRoute {
+		if scope == publicRoute || scope == consoleRoute {
 			continue
 		}
 		switch pattern {

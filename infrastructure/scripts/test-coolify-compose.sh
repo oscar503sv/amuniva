@@ -7,6 +7,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 cp -- "$repo/compose.coolify.yaml" "$scratch/"
 cd -- "$scratch"
 
+export CONSOLE_ORIGIN=https://console.amuniva.example
 export API_ALLOWED_ORIGIN=https://amuniva.example WEB_BASE_URL=https://amuniva.example
 export API_TRUSTED_PROXY_CIDRS=172.31.154.0/24,172.31.155.0/24
 export PROXY_TRUSTED_PROXY_CIDRS=172.31.155.0/24 PROXY_API_SUBNET=172.31.154.0/24
@@ -29,6 +30,7 @@ validate() {
    .networks.proxy_api.internal == true and
    (.networks.egress.internal // false) == false) and
   (.services.api.networks | keys == ["amuniva", "proxy_api"]) and
+  (.services.api.environment.CONSOLE_ORIGIN == "https://console.amuniva.example") and
   (.services.api.environment.SENTRY_API_TUNNEL == "1") and
   (.services.proxy.networks.proxy_api.aliases == ["sentry-proxy"]) and
   (.services.proxy.environment.PROXY_API_SUBNET == .networks.proxy_api.ipam.config[0].subnet) and
@@ -92,7 +94,7 @@ SENTRY_DSN=https://public@collector.invalid/42 SENTRY_ENVIRONMENT=staging SENTRY
     all(.services.postgres, .services.migrate; .environment | has("SENTRY_DSN") | not)
   ' >/dev/null
 
-for key in API_ALLOWED_ORIGIN API_TRUSTED_PROXY_CIDRS PROXY_TRUSTED_PROXY_CIDRS WEB_BASE_URL EMAIL_FROM AMUNIVA_SECRETS_DIR; do
+for key in CONSOLE_ORIGIN API_ALLOWED_ORIGIN API_TRUSTED_PROXY_CIDRS PROXY_TRUSTED_PROXY_CIDRS WEB_BASE_URL EMAIL_FROM AMUNIVA_SECRETS_DIR; do
   if env -u "$key" "${compose[@]}" -f compose.coolify.yaml config --quiet 2>/dev/null; then
     echo "Compose aceptó la ausencia de $key." >&2
     exit 1

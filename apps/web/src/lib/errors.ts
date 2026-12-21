@@ -63,6 +63,8 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
       return "invitationStateConflict";
     case "EMAIL_NOT_VERIFIED":
       return "invitationEmailNotVerified";
+    case "DELETION_LAST_OWNER":
+      return "deletionLastOwner";
     case "DELETION_LAST_ADMIN":
       return "deletionLastAdmin";
     case "DELETION_BALANCE":

@@ -24,7 +24,7 @@ flowchart TB
 ```text
 backend/                          módulo Go único (go.mod)
   cmd/api                         binario HTTP
-  cmd/migrate                     launcher de goose para el job de migración
+  cmd/migrate                     goose y operaciones de servidor, incluido bootstrap-console
   cmd/worker                      binario outbox / correos / webhooks
   internal/identity               registro, autenticación y ciclo de vida de sesión USER
     httpapi                       rutas de autenticación, middleware de sesión y límite por IP
@@ -52,7 +52,7 @@ backend/                          módulo Go único (go.mod)
   sqlc.yaml
 api/openapi.yaml                  contrato HTTP fuente de verdad
 apps/web                          React + Vite + TanStack Router/Query, TypeScript
-apps/console                      consola React + Vite + TanStack (pendiente)
+apps/console                      consola React + Vite + TanStack (ADR-070)
 packages/api-client               cliente TS generado desde api/openapi.yaml (AMU-107)
 packages/ui                       sistema visual Amuniva
 packages/design-tokens            tokens Soft Organic en CSS y TypeScript
@@ -741,7 +741,7 @@ La sesión USER revalidada y la contraseña actual autorizan un alta durante die
 
 Usamos [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) con HMAC-SHA-1, seis cifras, intervalos de 30 segundos y tolerancia de un paso en cada sentido. El secreto de 20 bytes procede de `crypto/rand`. La biblioteca estándar de Go permite verificarlo sin dependencias adicionales y comprobar los vectores del RFC. AES-256-GCM con nonce aleatorio incorporado autentica el usuario, la sesión de alta y la versión de clave `web-totp-v1`. El secreto solo sale de la API durante el alta por HTTPS. La SPA genera la URI otpauth y el SVG en el dispositivo con `qrcode.react` 4.2.0, fijado en el lockfile, sin dependencias de ejecución adicionales aparte de React. Se carga bajo demanda. No hay llamadas a terceros, estilos inline, imágenes data ni cambios de CSP.
 
-Cada lote incluye diez códigos de 128 bits aleatorios en Base32 sin relleno. Solo se conserva el SHA-256 del valor canónico en mayúsculas. La regeneración sustituye todo el lote. La desactivación elimina el factor y los códigos. Ambas exigen contraseña y TOTP o recuperación. Activar y desactivar cierran las demás sesiones USER y cancelan cambios de correo pendientes. La consola sigue separada. No hay un flujo TOTP de consola implementado en este corte. Antes de incorporarlo habrá que separar también los códigos y el índice de factor activo por propósito, hoy únicos por usuario.
+Cada lote incluye diez códigos de 128 bits aleatorios en Base32 sin relleno. Solo se conserva el SHA-256 del valor canónico en mayúsculas. La regeneración sustituye todo el lote. La desactivación elimina el factor y los códigos. Ambas exigen contraseña y TOTP o recuperación. Activar y desactivar cierran las demás sesiones USER y cancelan cambios de correo pendientes. La consola sigue separada. ADR-070 separa también los códigos y el índice de factor activo por propósito.
 
 El patrón de ADR-061 incluye el código en la huella HMAC cuando se aporta. Las reservas duran una hora. Un reintento exacto de desactivación devuelve 204. Para alta, confirmación y regeneración ya completadas devuelve 409 sin duplicar efectos ni guardar la respuesta secreta. Si se pierde la respuesta, consultar el estado y reiniciar el alta o regenerar el lote con prueba fresca. La web mantiene las claves de reintento en memoria y descarta los secretos al cerrar el panel. Las respuestas llevan `Cache-Control: no-store`.
 
@@ -950,3 +950,25 @@ El responsable es Oscar Aragón, persona natural bajo la marca Amuniva. El conta
 1. Revisar juntos ambos idiomas, preservar la revisión anterior en Git, asignar una fecha nueva sin reutilizar versiones y actualizar `identity.LegalVersion`, `LegalVersion` de OpenAPI, `apps/web/src/lib/legal.ts` y las pruebas de contrato y de interfaz que fijan la fecha. Las pruebas E2E y el script que prepara una cuenta con aceptación antigua importan la versión vigente de la web. Regenerar el cliente con `pnpm --filter @amuniva/api-client generate`. El literal generado comprueba el valor de la web en compilación.
 2. Aplicar 00072 con goose antes de la primera actualización. Desplegar API y SPA coordinadas, sin mezclar réplicas que exijan versiones distintas. La versión entra en efecto al desplegar. Verificar alta, sesión antigua, renovación, descarga, cierre y vínculos desde correos. Un cliente desactualizado debe recargar y revisar la nueva versión. Nunca reenviar automáticamente una aceptación de otra fecha.
 3. En desarrollo vacío, Down bloquea la tabla y rechaza perder evidencia. Con datos, conservarla y corregir hacia delante. Si hay que retirar textos, publicar una versión corregida. No revertir a un servidor que permita el acceso sin verificar la aceptación.
+
+## ADR-070 — Consola administrativa separada (AMU-085, AMU-086 y AMU-090)
+
+**Estado** Propuesto el 2026-12-21. Complementa ADR-008, ADR-012, ADR-033, ADR-061, ADR-063, ADR-067 y ADR-069.
+
+La identidad personal conserva su contraseña y su estado. Una asignación independiente habilita la consola para una cuenta activa con dirección verificada. Exigir la verificación evita conceder acceso a quien registró una dirección ajena. El primer Owner se crea únicamente desde `migrate bootstrap-console`, con el rol de migraciones y el correo por entrada estándar. Se reutilizan el binario operativo, los secretos de servidor y el aislamiento de `restore-account`. La función solo admite una tabla de roles vacía. La API carece de permiso para ejecutarla.
+
+La sesión administrativa exige contraseña y TOTP propio. La primera contraseña correcta habilita el alta del factor. La consola se sirve en otro host con CSP propia y cookies exclusivas. `identity` valida credenciales, desafíos y factores y emite la sesión. El transporte de identidad reutiliza validación JSON, límites por IP y lectura estricta de cookies. `platform` construye el actor administrativo desde la sesión y aplica esta lista cerrada de permisos en cada ruta.
+
+| Rol | self · sesión y salida | roles.manage · listar, asignar y revocar | audit.read · últimos 100 eventos |
+|---|---|---|---|
+| Owner | Sí | Sí | Sí |
+| Admin | Sí | No | Sí |
+| Support | Sí | No | No |
+| Billing | Sí | No | No |
+| Viewer | Sí | No | No |
+
+Las operaciones futuras de soporte, facturación y búsqueda requieren permisos y pruebas propios. Ninguna asignación concede acceso personal o de hogar. La aceptación de los textos B2C sigue siendo obligatoria para las rutas USER de ADR-069. La consola desempeña funciones internas sin operar en espacios y queda fuera de esa aceptación. No registra consentimientos por cuenta del usuario.
+
+La escritura de roles exige un Owner distinto del objetivo. PostgreSQL bloquea la cuenta objetivo, serializa las mutaciones de roles y vuelve a comprobar sesión y rol del actor antes de escribir. La desactivación de la cuenta retira el rol y rechaza dejar la consola sin Owner. El perfil comunica `DELETION_LAST_OWNER`. Restaurar la cuenta no restaura la asignación. Los cambios de rol revocan sesiones y desafíos de consola. Se conserva el factor confirmado ante una posible reasignación, hasta la purga de credenciales de ADR-067.
+
+El historial administrativo se guarda en la misma transacción que cada cambio. Mantiene los UUID seudónimos durante 365 días incluso tras anonimizar la cuenta, para conservar la atribución de actuaciones privilegiadas. Este plazo requiere la revisión de privacidad prevista en ADR-067. Las decisiones de autenticación y retención se detallan en el documento 05 y el despliegue y la reversión en el 07.

@@ -2,6 +2,7 @@ export const householdMessages = {
   es: {
     deletionScheduled: "Cuenta programada para eliminación",
     deletedAccount: "Cuenta eliminada",
+    deletionLastOwner: "Asigna otro Owner en la consola antes de cerrar tu cuenta.",
     deletionLastAdmin: "Designa a otra persona como administradora del hogar.",
     deletionTask: "Resuelve las tareas y confirmaciones pendientes del hogar.",
     deletionPayment: "Confirma o resuelve los pagos pendientes.",
@@ -77,6 +78,7 @@ export const householdMessages = {
   en: {
     deletionScheduled: "Account scheduled for deletion",
     deletedAccount: "Deleted account",
+    deletionLastOwner: "Assign another Owner in the console before closing your account.",
     deletionLastAdmin: "Assign another household administrator.",
     deletionTask: "Resolve pending household tasks and confirmations.",
     deletionPayment: "Confirm or resolve pending payments.",

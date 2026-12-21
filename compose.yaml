@@ -55,6 +55,7 @@ services:
       SENTRY_DSN: "${SENTRY_DSN:-}"
       SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-development}"
       API_LISTEN_ADDR: "0.0.0.0:8080"
+      CONSOLE_ORIGIN: "${CONSOLE_ORIGIN:-http://console.localhost:${CONSOLE_HOST_PORT:-8449}}"
       API_ALLOWED_ORIGIN: "${API_ALLOWED_ORIGIN:-http://localhost:5173}"
       API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
       API_REGISTER_GLOBAL_LIMIT: "${API_REGISTER_GLOBAL_LIMIT:-100}"
@@ -126,6 +127,7 @@ services:
       - /config:mode=1777
     ports:
       - "127.0.0.1:${PROXY_HOST_PORT:-8448}:8080"
+      - "127.0.0.1:${CONSOLE_HOST_PORT:-8449}:8081"
     networks:
       amuniva:
         ipv4_address: "${PROXY_INTERNAL_IP:-172.30.110.10}"

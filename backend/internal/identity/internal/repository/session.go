@@ -54,6 +54,9 @@ func (tx Tx) RevokeAllSessionsForUser(ctx context.Context, userID pgtype.UUID) e
 	if err := tx.queries.CancelPendingFactor(ctx, userID); err != nil {
 		return err
 	}
+	if err := tx.queries.ClearConsoleChallenge(ctx, userID); err != nil {
+		return err
+	}
 	if err := tx.queries.DeleteLoginChallenge(ctx, userID); err != nil {
 		return err
 	}

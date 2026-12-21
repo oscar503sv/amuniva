@@ -23,7 +23,7 @@ const browserIO = new Set([
 const boundaries = rule(
   {
     network:
-      "Move network and browser storage access to apps/web/src/lib. Use a typed query or command.",
+      "Move network and browser storage access to the app’s src/lib. Use a typed query or command.",
     write:
       "Define writes in lib/commands and pass Idempotency-Key via personalWrite or idempotentWrite where required by OpenAPI.",
     mutation:
@@ -31,13 +31,13 @@ const boundaries = rule(
     feature:
       "Import only the public index of another feature. Shared code belongs in lib.",
     lib: "lib cannot depend on features. Move shared contracts and utilities into lib.",
-    ui: "packages/ui must be independent of apps/web. Pass data through props.",
+    ui: "packages/ui must be independent of the apps. Pass data through props.",
     key: "Use a query key factory from lib/queries instead of an inline array.",
     privacy: "Use useMoneyFormat so hidden amounts remain private.",
   },
   (context) => {
     const file = fileName(context);
-    const lib = file.includes("/apps/web/src/lib/");
+    const lib = /\/apps\/(?:web|console)\/src\/lib\//.test(file);
     const commands = file.includes("/lib/commands/");
     const feature = file.match(/\/features\/([^/]+)\//)?.[1];
     const report = (node, messageId) => context.report({ node, messageId });
@@ -54,7 +54,9 @@ const boundaries = rule(
         : spec;
       if (
         file.includes("/packages/ui/") &&
-        /(?:^@amuniva\/web|(?:^|\/)apps\/web)(?:\/|$)/.test(target)
+        /(?:^@amuniva\/(?:web|console)|(?:^|\/)apps\/(?:web|console))(?:\/|$)/.test(
+          target,
+        )
       )
         report(node, "ui");
       const other = target.match(/(?:^|\/)features\/([^/]+)(?:\/(.*))?$/);

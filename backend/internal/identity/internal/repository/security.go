@@ -66,6 +66,9 @@ func (tx Tx) secureAccount(ctx context.Context, user pgtype.UUID, current int64,
 	if err := tx.queries.CancelPendingFactor(ctx, user); err != nil {
 		return err
 	}
+	if err := tx.queries.ClearConsoleChallenge(ctx, user); err != nil {
+		return err
+	}
 	if err := tx.queries.DeleteLoginChallenge(ctx, user); err != nil {
 		return err
 	}
@@ -123,6 +126,13 @@ func (tx Tx) ConfirmEmailChange(ctx context.Context, user pgtype.UUID, current i
 }
 
 func (tx Tx) AccountDeletion(ctx context.Context, user pgtype.UUID, apply bool) ([]string, error) {
+	last, err := tx.queries.LastConsoleOwner(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	if last.Bool {
+		return []string{"DELETION_LAST_OWNER"}, nil
+	}
 	if apply {
 		if err := tx.RevokeAllSessionsForUser(ctx, user); err != nil {
 			return nil, err
@@ -135,6 +145,10 @@ func (tx Tx) AccountDeletion(ctx context.Context, user pgtype.UUID, apply bool) 
 		}
 	}
 	blockers, err := tx.queries.AccountDeletion(ctx, dbgen.AccountDeletionParams{UserID: user, ApplyChange: apply})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "AM185" {
+		return []string{"DELETION_LAST_OWNER"}, nil
+	}
 	if err != nil || !apply || len(blockers) > 0 {
 		return blockers, err
 	}

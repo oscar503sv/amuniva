@@ -4,7 +4,10 @@ import hooks from "eslint-plugin-react-hooks";
 import a11y from "eslint-plugin-jsx-a11y";
 import amuniva from "./tools/eslint-plugin-amuniva/index.mjs";
 
-const app = ["apps/web/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"];
+const app = [
+  "apps/{web,console}/src/**/*.{ts,tsx}",
+  "packages/ui/src/**/*.{ts,tsx}",
+];
 const tests = [
   "**/*.test.{ts,tsx}",
   "**/*.test-support.{ts,tsx}",
