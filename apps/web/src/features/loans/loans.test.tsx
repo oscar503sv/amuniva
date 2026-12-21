@@ -1083,7 +1083,9 @@ it("masks loan balances, paid totals, and schedule amounts when amounts are hidd
   expect(screen.getAllByText("Amount hidden").length).toBeGreaterThan(0);
   expect(document.body).not.toHaveTextContent("800.00");
   expect(document.body).not.toHaveTextContent("200.00");
-  expect(screen.getByText("20.00% paid")).toBeVisible();
+  expect(document.body).not.toHaveTextContent("20.00% paid");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(document.querySelector("[stroke-dasharray]")).toBeNull();
 });
 
 it("pays a loan-linked occurrence through the loan-payment endpoint with a prefilled breakdown", async () => {

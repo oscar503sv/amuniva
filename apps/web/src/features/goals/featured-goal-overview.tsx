@@ -5,6 +5,7 @@ import { useGoals, type Goal } from "../../lib/queries/goals";
 import { QueryState } from "../finance";
 import { todayInTimeZone } from "../../lib/effective-date";
 import { GoalProgress } from "./goal-progress";
+import "./goals.css";
 
 function featuredGoal(goals: Goal[], today: string): Goal | undefined {
   const active = goals.filter(({ status }) => status === "ACTIVE");

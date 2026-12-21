@@ -1,10 +1,13 @@
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
+import { StatusLabel } from "../../layout/finance-summary";
+import { CardArtwork } from "./account-identity";
 import "./credit-card-visual.css";
 
 export function CreditCardVisual({
   name,
+  status,
   currency,
   color,
   debt,
@@ -13,6 +16,7 @@ export function CreditCardVisual({
   paymentDueDay,
 }: {
   name: string;
+  status?: ApiSchemas["Account"]["status"];
   currency: string;
   color: ApiSchemas["CardColor"];
   debt: bigint | null;
@@ -35,21 +39,18 @@ export function CreditCardVisual({
 
   return (
     <div className="credit-card-visual" data-card-color={color}>
-      <svg
-        className="credit-card-visual__wave"
-        viewBox="0 0 180 120"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M1 105C53 12 87 133 181 23M7 119C61 30 100 145 181 43M24 120C72 58 115 149 181 64"
-          stroke="currentColor"
-        />
-      </svg>
+      <CardArtwork />
       <div className="credit-card-visual__body">
         <div className="credit-card-visual__identity">
-          <p>{t.CREDIT_CARD}</p>
-          {name && <strong>{name}</strong>}
+          <div>
+            {status ? <h2>{t.CREDIT_CARD}</h2> : <p>{t.CREDIT_CARD}</p>}
+            {name && <strong>{name}</strong>}
+          </div>
+          {status && (
+            <StatusLabel icon={status === "ACTIVE" ? "check" : "archive"}>
+              {status === "ACTIVE" ? t.accountActive : t.accountArchived}
+            </StatusLabel>
+          )}
         </div>
         <dl className="credit-card-visual__details">
           <div className="credit-card-visual__debt">

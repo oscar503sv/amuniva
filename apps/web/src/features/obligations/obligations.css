@@ -266,12 +266,6 @@
   gap: var(--space-md);
 }
 
-.overview-card .payments-overview {
-  margin-block-start: var(--space-xl);
-  border-block-start: 1px solid var(--color-divider);
-  padding-block-start: var(--space-xl);
-}
-
 .payments-overview h3 {
   margin: 0;
 }

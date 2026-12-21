@@ -61,6 +61,11 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   expect(policy).not.toMatch(/unsafe-inline|unsafe-eval/);
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
+  const language = (name) =>
+    page.getByRole("contentinfo").getByRole("radio", { name });
+  await language("English").check();
+  await expect(button("Sign in")).toBeVisible();
+  await language("Español").check();
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
   await audit("login");
@@ -102,5 +107,137 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
     page.getByText("Movimiento registrado.", { exact: true }),
   ).toBeVisible();
   await audit("Confirmación");
+  await link("Actividad").click();
+  const expense = page.getByRole("button", { name: /Gasto.*Caja.*1\.25/ });
+  await expect(expense).toBeVisible();
+  const activePage = link("Actividad");
+  await expect(activePage).toHaveAttribute("aria-current", "page");
+  const activeSpace = page.locator('.space-selector [aria-current="true"]');
+  const { background, ink } = await activeSpace.evaluate((node) => ({
+    background: getComputedStyle(node).backgroundColor,
+    ink: getComputedStyle(node).color,
+  }));
+  await expect(activePage).toHaveCSS("background-color", background);
+  await expect(activePage).toHaveCSS("color", ink);
+  await expect(activePage.locator(".ui-icon")).toHaveCSS("stroke", ink);
+  await audit("Actividad");
+  await expense.click();
+  await expect(
+    dialog.getByRole("heading", { name: /Gasto.*1\.25/ }),
+  ).toBeVisible();
+  await audit("Detalle de movimiento");
+  await page.keyboard.press("Escape");
+  await expect(expense).toBeFocused();
+  for (const [name, locale] of [
+    ["English", "en"],
+    ["Español", "es"],
+  ]) {
+    const savedLocale = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PATCH" && r.url().endsWith("/me/profile"),
+    );
+    await language(name).check();
+    const response = await savedLocale;
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).preferredLocale).toBe(locale);
+    await expect(language(name)).toBeEnabled();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+  }
+  const menu = page.getByRole("button", { name: /Menú de cuenta/ });
+  const profile = page.getByRole("menuitem", { name: "Perfil y preferencias" });
+  const logout = page.getByRole("menuitem", { name: "Cerrar sesión" });
+  await menu.press("Enter");
+  await expect(
+    page.locator('aside a[href="/app/settings/profile"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('header a[href="/app/settings/profile"]'),
+  ).toHaveCount(1);
+  await expect(profile).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(logout).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(profile).toBeFocused();
+  await audit("Menú de cuenta");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await expect(profile).toBeFocused();
+  await page.locator(".page-header").click({ position: { x: 2, y: 2 } });
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await profile.click();
+  await expect(
+    page.getByRole("heading", { name: "Perfil", exact: true }),
+  ).toBeVisible();
+  await audit("Perfil");
+  await page.getByRole("radio", { name: "Búho" }).check();
+  await page.getByRole("radio", { name: "Ciruela" }).check();
+  await expect(
+    page.getByRole("img", { name: "Vista previa del avatar" }),
+  ).toHaveAttribute("data-avatar-color", "plum");
+  await expect(menu.locator(".ui-avatar")).toHaveAttribute(
+    "data-avatar-color",
+    "green",
+  );
+  const savedProfile = page.waitForResponse(
+    (r) => r.request().method() === "PATCH" && r.url().endsWith("/me/profile"),
+  );
+  await button("Guardar cambios").click();
+  const patch = await savedProfile;
+  expect(patch.ok()).toBe(true);
+  expect(patch.request().postDataJSON()).toEqual({
+    avatarIcon: "owl",
+    avatarColor: "plum",
+  });
+  await expect(page.getByText("Cambios guardados.")).toBeVisible();
+  await expect(menu.locator(".ui-avatar")).toHaveAttribute(
+    "data-avatar-color",
+    "plum",
+  );
+  await button("Gestionar recordatorios").click();
+  await expect(
+    page.getByRole("dialog", { name: "Recordatorios" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button("Gestionar recordatorios")).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 480 });
+  await checkSidebarScroll(page);
+  await button("Colapsar barra lateral").click();
+  await expect(button("Expandir barra lateral")).toBeVisible();
+  await checkSidebarScroll(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await menu.click();
+  await expect(profile).toBeFocused();
+  await audit("Menú móvil");
+  await expect(logout).toBeInViewport({ ratio: 1 });
+  await logout.click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(button("Iniciar sesión")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+async function checkSidebarScroll(page) {
+  const sidebar = page.locator("aside.sidebar");
+  const menu = sidebar.locator(".sidebar-brand");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const height = await page.evaluate(
+    () => document.documentElement.scrollHeight,
+  );
+  expect(height).toBeGreaterThan(page.viewportSize().height);
+  expect(await sidebar.evaluate((node) => node.offsetHeight)).toBe(height);
+  const before = await menu.boundingBox();
+  const nav = sidebar.locator(".sidebar-nav");
+  await nav.evaluate((node) => (node.scrollTop = node.scrollHeight));
+  expect(await nav.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  );
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  // scrollHeight rounds to whole pixels, while sticky offsets can be fractional.
+  expect(Math.abs((await menu.boundingBox()).y - before.y)).toBeLessThanOrEqual(
+    0.5,
+  );
+}

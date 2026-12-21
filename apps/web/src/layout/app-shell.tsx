@@ -1,16 +1,16 @@
 import { useWriteMutation } from "../lib/use-write-mutation";
 import type { Profile } from "../lib/api";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Alert, Avatar, Button, Icon, LoadingGroup } from "@amuniva/ui";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Button, LoadingGroup } from "@amuniva/ui";
 import {
-  Link,
   Outlet,
   useNavigate,
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { LanguageControl } from "../auth";
+import { AccountMenu } from "./account-menu";
+import { SiteFooter } from "./site-footer";
 import { RouteTitle, useCurrentProfile } from "../router";
 import {
   watchHouseholdAccess,
@@ -38,29 +38,12 @@ export function AppShell() {
   const editingProfile = useIsMutating({ mutationKey: profileEditKey }) > 0;
   const [membershipLostPath, setMembershipLostPath] = useState<string>();
   const household = useHouseholdSpace();
-  const menuId = useId();
-  const accountMenu = useRef<HTMLDetailsElement>(null);
-  const attachAccountMenu = useCallback((menu: HTMLDetailsElement | null) => {
-    accountMenu.current = menu;
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key !== "Escape" || !menu?.open) return;
-      event.preventDefault();
-      event.stopPropagation();
-      menu.open = false;
-      menu.querySelector("summary")?.focus();
-    }
-    menu?.addEventListener("keydown", closeOnEscape);
-    return () => menu?.removeEventListener("keydown", closeOnEscape);
-  }, []);
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
   const showMembershipLost = membershipLostPath === pathname && !household.data;
   if (membershipLostPath && !showMembershipLost)
     setMembershipLostPath(undefined);
-  useEffect(() => {
-    if (accountMenu.current) accountMenu.current.open = false;
-  }, [pathname]);
   useEffect(() => {
     return watchHouseholdAccess(
       queryClient,
@@ -104,7 +87,6 @@ export function AppShell() {
     };
   }, [queryClient]);
 
-  const userName = profile.displayName ?? profile.email;
   const localeWait = useRetryWait();
   const logoutWait = useRetryWait();
   const localeUpdate = useWriteMutation({
@@ -181,65 +163,38 @@ export function AppShell() {
           timeZone={profile.timeZone}
           remindersEnabled={profile.remindersEnabled !== false}
           emailVerified={profile.emailVerified}
+          footer={
+            pathname !== "/app/settings/profile" && (
+              <SiteFooter
+                onChange={changeLocale}
+                disabled={
+                  busy ||
+                  editingProfile ||
+                  localeUpdate.isPending ||
+                  localeWait.blocked
+                }
+              >
+                <div role="status">
+                  {localeUpdate.isError &&
+                    !isUnauthenticated(localeUpdate.error) &&
+                    !localeWait.wait && (
+                      <p className="page-description">{t.localeSaveFailed}</p>
+                    )}
+                </div>
+                <RetryWait wait={localeWait.wait} />
+              </SiteFooter>
+            )
+          }
           userMenu={
-            <details className="account-menu" ref={attachAccountMenu}>
-              <summary aria-labelledby={`${menuId}-label ${menuId}-identity`}>
-                <span className="visually-hidden" id={`${menuId}-label`}>
-                  {t.accountMenu}
-                </span>
-                <Avatar
-                  size="sm"
-                  displayName={profile.displayName}
-                  email={profile.email}
-                  icon={profile.avatarIcon}
-                  color={profile.avatarColor}
-                />
-                <span
-                  className="account-menu-identity"
-                  id={`${menuId}-identity`}
-                >
-                  <strong>{userName}</strong>
-                  {userName !== profile.email && <span>{profile.email}</span>}
-                </span>
-                <Icon name="chevronDown" />
-              </summary>
-              <div className="account-menu-items">
-                <Link
-                  className="account-menu-link"
-                  to="/app/settings/profile"
-                  onClick={(event) => {
-                    if (accountMenu.current) accountMenu.current.open = false;
-                    event.currentTarget.closest("dialog")?.close();
-                  }}
-                >
-                  <Icon name="profile" />
-                  {t.profileSettings}
-                </Link>
-                <LanguageControl
-                  onChange={changeLocale}
-                  disabled={
-                    busy ||
-                    editingProfile ||
-                    localeUpdate.isPending ||
-                    localeWait.blocked
-                  }
-                />
-                <Button
-                  variant="quiet"
-                  icon="logout"
-                  aria-label={t.logout}
-                  busy={busy}
-                  disabled={
-                    editingProfile ||
-                    localeUpdate.isPending ||
-                    logoutWait.blocked
-                  }
-                  onClick={() => void logout()}
-                >
-                  {t.logout}
-                </Button>
-              </div>
-            </details>
+            <AccountMenu
+              key={pathname}
+              profile={profile}
+              busy={busy}
+              disabled={
+                editingProfile || localeUpdate.isPending || logoutWait.blocked
+              }
+              onLogout={() => void logout()}
+            />
           }
         >
           <div className="dashboard">
@@ -247,14 +202,6 @@ export function AppShell() {
               {failure && !logoutWait.wait ? t[failure] : undefined}
             </Alert>
             <RetryWait wait={logoutWait.wait} />
-            <div role="status">
-              {localeUpdate.isError &&
-                !isUnauthenticated(localeUpdate.error) &&
-                !localeWait.wait && (
-                  <p className="page-description">{t.localeSaveFailed}</p>
-                )}
-            </div>
-            <RetryWait wait={localeWait.wait} />
             <div
               className="household-membership-notice"
               data-visible={showMembershipLost || undefined}

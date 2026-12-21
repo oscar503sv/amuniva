@@ -30,6 +30,9 @@ import {
   ResourceNotFound,
 } from "../finance";
 import { History } from "../activity";
+import { AccountLink } from "./account-link";
+import "./accounts.css";
+import { AccountHeading } from "./balance-summary";
 import { AccountFunds } from "./earmarks";
 import { BalanceAdjustmentForm } from "./balance-adjustment";
 import { AccountForm } from "./account-form";
@@ -159,42 +162,40 @@ function AccountsList({
         </Card>
       )}
       {!!result.data?.length && (
-        <div className="finance-grid">
+        <div className="account-groups">
           {(["ASSET", "LIABILITY"] as const).map((classification) => {
             const group = result.data.filter(
               (account) => account.class === classification,
             );
+            const asset = classification === "ASSET";
+            const label = asset ? t.assets : t.debts;
             return (
-              <Card key={classification} className="account-group">
-                <h2>
-                  <Icon name={classification === "ASSET" ? "wallet" : "card"} />
-                  {classification === "ASSET" ? t.assets : t.debts}
-                </h2>
-                <p className="finance-total">
-                  {renderMoney(
-                    accountTotal(group, classification).toString(),
-                    locale,
-                    currency,
-                  )}
-                </p>
-                <ul className="ui-list">
-                  {group.map((account) => (
-                    <li key={account.id}>
-                      <Link
-                        className="ui-row"
-                        to="/app/accounts/$accountId"
-                        params={{ accountId: account.id }}
-                      >
-                        <span>
-                          <strong>{account.name}</strong>
-                          <small>{t[account.type]}</small>
-                        </span>
-                        <AccountFunds account={account} compact />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </Card>
+              <section key={classification} className="account-group">
+                <header className="summary-hero" data-class={classification}>
+                  <h2>
+                    <Icon name={asset ? "wallet" : "card"} />
+                    {label}
+                  </h2>
+                  <p className="summary-amount">
+                    {renderMoney(
+                      accountTotal(group, classification).toString(),
+                      locale,
+                      currency,
+                    )}
+                  </p>
+                </header>
+                {group.length ? (
+                  <ul aria-label={label}>
+                    {group.map((account) => (
+                      <li key={account.id}>
+                        <AccountLink account={account} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="account-group__empty">{t.emptyAccountGroup}</p>
+                )}
+              </section>
             );
           })}
         </div>
@@ -368,17 +369,9 @@ function AccountDetail({
               ? t.obligationsSaved
               : undefined}
       </Alert>
-      <div className="finance-grid">
-        <Card
-          className={
-            card
-              ? "account-credit-card"
-              : isLoanAccountType(account.type) ||
-                  isReceivableAccountType(account.type)
-                ? "account-loan"
-                : "account-detail"
-          }
-        >
+      <div className="finance-grid account-layout">
+        <Card className="account-detail">
+          {!card && <AccountHeading account={account} />}
           {isReceivableAccountType(account.type) ? (
             <Suspense
               fallback={<LoadingState layout="card" label={t.loading} />}
@@ -404,28 +397,18 @@ function AccountDetail({
           ) : (
             <>
               {card ? (
-                <>
-                  <CreditCardVisual
-                    name={account.name}
-                    currency={account.currency}
-                    color={card.color ?? "green"}
-                    debt={usdMinor(account.balance)}
-                    limit={card.limit === null ? null : usdMinor(card.limit)}
-                    statementDay={card.statementDay}
-                    paymentDueDay={card.paymentDueDay}
-                  />
-                  {!archive && <p className="account-kind">{t.archived}</p>}
-                </>
+                <CreditCardVisual
+                  name={account.name}
+                  status={account.status}
+                  currency={account.currency}
+                  color={card.color ?? "green"}
+                  debt={usdMinor(account.balance)}
+                  limit={card.limit === null ? null : usdMinor(card.limit)}
+                  statementDay={card.statementDay}
+                  paymentDueDay={card.paymentDueDay}
+                />
               ) : (
-                <>
-                  <p className="account-kind">
-                    <Icon
-                      name={account.class === "ASSET" ? "wallet" : "card"}
-                    />
-                    {t[account.type]} · {archive ? t.active : t.archived}
-                  </p>
-                  <AccountFunds account={account} />
-                </>
+                <AccountFunds account={account} />
               )}
               <AccountActions
                 domainActions={
@@ -433,7 +416,7 @@ function AccountDetail({
                     ? [
                         <Link
                           key="pay-card"
-                          className="ui-button ui-button--secondary"
+                          className="ui-button ui-button--primary"
                           to="/app/movements/new"
                           search={{
                             type: "CARD_PAYMENT",
@@ -472,7 +455,10 @@ function AccountDetail({
           )}
         </Card>
         <Card>
-          <h2>{t.activity}</h2>
+          <h2 className="account-history">
+            <Icon name="activity" />
+            {t.activity}
+          </h2>
           <History
             spaceId={spaceId}
             timeZone={timeZone}

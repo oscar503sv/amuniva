@@ -79,26 +79,17 @@
   display: flex;
   align-items: center;
   gap: clamp(var(--space-md), 4cqi, var(--space-section));
-  color: var(--color-surface);
-  background: var(--color-green);
 }
 .budget-figures {
   min-inline-size: 0;
   flex: 1;
 }
-.budget-panels h3,
-.budget-metrics dt {
+.budget-panels h3 {
   font-size: var(--font-caption);
   font-weight: 650;
   letter-spacing: normal;
 }
-.budget-hero__amount {
-  font-size: clamp(1.5rem, 6cqi, 2.625rem);
-  font-weight: 760;
-  line-height: 1.3;
-  letter-spacing: -0.035em;
-}
-.budget-hero .budget-metrics,
+.budget-hero .summary-metrics,
 .budget-hero .budget-hint {
   margin-block: var(--space-md);
 }
@@ -118,29 +109,8 @@
   gap: var(--space-sm);
   min-inline-size: 0;
 }
-.budget-dial {
-  display: grid;
-  place-items: center;
-  inline-size: 100%;
-  container-type: inline-size;
-}
-.budget-dial > * {
-  grid-area: 1 / 1;
-}
-.budget-dial svg {
-  display: block;
-  inline-size: 100%;
-  stroke: var(--color-sage);
-}
-.budget-ring:not([data-status="normal"]) svg {
-  stroke: var(--color-peach);
-}
-.budget-dial__track {
-  stroke: var(--color-ink);
-}
-.budget-dial strong {
-  font-size: 18cqi;
-  letter-spacing: -0.04em;
+.budget-ring:is([data-status="over"], [data-status="near"], [data-status="at"]) {
+  --dial-fill: var(--color-peach);
 }
 .budget-breakdown {
   display: grid;
@@ -218,25 +188,10 @@
   font-size: 1.125rem;
   min-inline-size: 0;
 }
-.budget-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  inline-size: 100%;
-}
-.budget-metrics > div {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-}
 .budget-category dt,
 .budget-overview dt,
 .budget-categories .budget-hint {
   color: var(--color-muted);
-}
-.budget-metrics dd {
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
 }
 .budget-category dd[data-over="true"],
 .budget-remove:enabled {
@@ -284,19 +239,7 @@
   --budget-fill: var(--color-danger);
   --budget-tint: var(--color-peach);
 }
-.budget-status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-size: var(--font-caption);
-  font-weight: 700;
-  line-height: 1.35;
-}
-.budget-status .ui-icon {
-  inline-size: 1rem;
-  block-size: 1rem;
-}
-.budget-progress .budget-status {
+.budget-progress .summary-status {
   color: var(--budget-fill);
   background: color-mix(in srgb, var(--budget-tint) 32%, var(--color-surface));
   padding: var(--space-xs) var(--space-sm);
@@ -358,12 +301,6 @@
 @media (forced-colors: active) {
   .budget-bar {
     appearance: auto;
-  }
-  .budget-dial svg circle {
-    stroke: Highlight;
-  }
-  .budget-dial svg .budget-dial__track {
-    stroke: GrayText;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

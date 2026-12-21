@@ -399,7 +399,20 @@ it("uses the native mobile drawer, restores focus on Escape and closes when navi
   expect(trigger).toHaveFocus();
 
   fireEvent.click(trigger);
-  fireEvent.click(within(drawer).getByRole("link", { name: "Settings" }));
+  expect(
+    within(drawer).queryByLabelText(/Account menu/),
+  ).not.toBeInTheDocument();
+  fireEvent.click(within(drawer).getByRole("link", { name: "Activity" }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/app/activity"),
+  );
+  expect(drawer).not.toHaveAttribute("open");
+  const avatar = screen.getByRole("button", { name: /Account menu/ });
+  expect(trigger.closest("header")).toContainElement(avatar);
+  fireEvent.click(avatar);
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Profile and preferences" }),
+  );
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/app/settings/profile"),
   );
@@ -593,6 +606,31 @@ it("recovers from a load error and pays from a reminder", async () => {
         call.path === `${base}/obligation-occurrences/${occRent}/pay`,
     ),
   ).toBeDefined();
+});
+
+it("manages reminders from profile through the same dialog without submitting the draft", async () => {
+  const { calls, router } = show();
+  await screen.findByRole("button", { name: "Reminders, 2 pending" });
+  await act(() => router.navigate({ to: "/app/settings/profile" }));
+  const name = await screen.findByRole("textbox", { name: "Display name" });
+  fireEvent.change(name, { target: { value: "Draft" } });
+  const manage = screen.getByRole("button", { name: "Manage reminders" });
+  manage.focus();
+  fireEvent.click(manage);
+  const dialog = await screen.findByRole("dialog", { name: "Reminders" });
+  expect(calls.filter((c) => c.path === base + "/reminders")).toHaveLength(1);
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Disable reminders" }),
+  );
+  await within(dialog).findByRole("button", { name: "Enable reminders" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(screen.getByText("Disabled")).toBeVisible();
+  expect(name).toHaveValue("Draft");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+    { remindersEnabled: false },
+  ]);
 });
 
 it("toggles the global preference from the popover", async () => {

@@ -3,7 +3,7 @@ import { ApiError } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { type Ref, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { updateRemindersEnabled } from "../../lib/api";
 import type { Profile } from "../../lib/api";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -45,7 +45,9 @@ export function RemindersBell({
   spaceId,
   timeZone,
   remindersEnabled,
+  triggerRef,
 }: {
+  triggerRef?: Ref<HTMLButtonElement>;
   spaceId: string | undefined;
   timeZone: string;
   remindersEnabled: boolean;
@@ -64,6 +66,7 @@ export function RemindersBell({
   }
   return (
     <RemindersBellContent
+      triggerRef={triggerRef}
       spaceId={spaceId}
       timeZone={timeZone}
       remindersEnabled={remindersEnabled}
@@ -75,7 +78,9 @@ function RemindersBellContent({
   spaceId,
   timeZone,
   remindersEnabled,
+  triggerRef,
 }: {
+  triggerRef?: Ref<HTMLButtonElement>;
   spaceId: string;
   timeZone: string;
   remindersEnabled: boolean;
@@ -226,6 +231,7 @@ function RemindersBellContent({
   return (
     <div className="reminders-bell-wrap">
       <button
+        ref={triggerRef}
         type="button"
         className="ui-button ui-button--quiet reminders-bell"
         data-disabled={!remindersEnabled || undefined}

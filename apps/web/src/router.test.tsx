@@ -28,7 +28,9 @@ const profile = {
 };
 
 function openAccountMenu() {
-  const trigger = screen.getByLabelText(/Account menu|Menú de cuenta/);
+  const trigger = screen.getByRole("button", {
+    name: /Account menu|Menú de cuenta/,
+  });
   fireEvent.click(trigger);
   return trigger;
 }
@@ -109,6 +111,28 @@ it("moves focus to the auth heading on navigation", async () => {
   ).toHaveFocus();
 });
 
+it.each([
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/household-invitations",
+])("provides a single footer language control on %s", async (path) => {
+  show(
+    path,
+    vi.fn(async () => Response.json(profile)),
+  );
+  const footer = await screen.findByRole("contentinfo");
+  expect(footer).toContainElement(
+    screen.getByRole("radiogroup", { name: "Idioma" }),
+  );
+  fireEvent.click(within(footer).getByRole("radio", { name: "English" }));
+  expect(
+    within(footer).getByRole("radiogroup", { name: "Language" }),
+  ).toBeVisible();
+});
+
 it("applies the profile locale even after a guest language choice", async () => {
   const fetch = vi.fn().mockResolvedValue(
     Response.json({
@@ -141,7 +165,6 @@ it.each(["fr-FR", null])(
     expect(
       await screen.findByRole("heading", { name: "Hola, Ada" }),
     ).toBeVisible();
-    openAccountMenu();
     expect(screen.getByRole("radio", { name: "Español" })).toBeChecked();
     expect(screen.getByRole("radiogroup", { name: "Idioma" })).toBeVisible();
     expect(document.documentElement).toHaveAttribute("lang", "es");
@@ -161,8 +184,9 @@ it("updates the language optimistically and saves it to the profile query", asyn
     );
   const router = show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
-  openAccountMenu();
-  const selector = screen.getByRole("radio", { name: "Español" });
+  const selector = within(screen.getByRole("contentinfo")).getByRole("radio", {
+    name: "Español",
+  });
   fireEvent.click(selector);
   await waitFor(() => expect(selector).toBeDisabled());
   expect(screen.getByRole("heading", { name: "Hola, Ada" })).toBeVisible();
@@ -196,12 +220,12 @@ it("rolls the language back and announces a polite error if the profile update f
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   const router = show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
-  openAccountMenu();
   fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   const feedback = await screen.findByText(
     "We couldn’t save your language. Try again.",
   );
   expect(feedback.closest('[role="status"]')).toBeVisible();
+  expect(screen.getByRole("contentinfo")).toContainElement(feedback);
   expect(screen.getByRole("radio", { name: "Español" })).not.toBeChecked();
   expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
   expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
@@ -220,7 +244,6 @@ it("lets the global mutation handler clear the session after a profile PATCH ret
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
   await screen.findByRole("heading", { name: "Hello, Ada" });
-  openAccountMenu();
   fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
@@ -349,7 +372,7 @@ it("logs in with the documented request, then loads and clears the profile on lo
     }),
   );
   openAccountMenu();
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
   ).toBeVisible();
@@ -905,13 +928,13 @@ it.each([
     choice.avatarColor ?? "green",
   );
   if (choice.avatarIcon) {
-    const sidebarAvatar = screen
+    const headerAvatar = screen
       .getByLabelText(/Account menu/)
       .querySelector(".ui-avatar path");
-    expect(sidebarAvatar).toBeInTheDocument();
+    expect(headerAvatar).toBeInTheDocument();
     expect(avatar?.querySelector("path")).toHaveAttribute(
       "d",
-      sidebarAvatar?.getAttribute("d"),
+      headerAvatar?.getAttribute("d"),
     );
   } else {
     expect(avatar).toHaveTextContent("A");
@@ -926,23 +949,117 @@ it("opens the avatar menu, closes it with Escape and links to profile settings",
   await screen.findByRole("heading", { name: "Hello, Ada" });
   const trigger = openAccountMenu();
   expect(trigger).toHaveAccessibleName("Account menu Ada user@example.test");
-  expect(trigger).toHaveTextContent("Ada");
-  expect(trigger).toHaveTextContent(profile.email);
-  expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Profile" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
-  fireEvent.keyDown(screen.getByRole("link", { name: "Profile" }), {
-    key: "Escape",
-  });
+  const menu = screen.getByRole("menu", { name: "Account menu" });
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(trigger).toHaveAttribute("aria-controls", menu.id);
+  expect(trigger.closest("header")).toContainElement(menu);
+  expect(document.querySelector("aside")).not.toContainElement(trigger);
+  expect(
+    document.querySelectorAll('a[href="/app/settings/profile"]'),
+  ).toHaveLength(1);
+  const identity = document.querySelector(".account-menu__identity");
+  expect(identity).toHaveTextContent("Ada");
+  expect(identity).toHaveTextContent(profile.email);
+  expect(identity).toBeVisible();
+  expect(within(menu).queryByRole("radiogroup")).not.toBeInTheDocument();
+  expect(
+    within(screen.getByRole("contentinfo")).getByRole("radiogroup", {
+      name: "Language",
+    }),
+  ).toBeVisible();
+  const profileItem = () =>
+    screen.getByRole("menuitem", { name: "Profile and preferences" });
+  const signOut = () => screen.getByRole("menuitem", { name: "Sign out" });
+  expect(profileItem()).toHaveFocus();
+  expect(signOut()).toBeVisible();
+  fireEvent.click(document.body);
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
   expect(trigger).toHaveFocus();
-  expect(trigger.closest("details")).not.toHaveAttribute("open");
   openAccountMenu();
-  fireEvent.click(screen.getByRole("link", { name: "Profile" }));
+  const outside = screen.getByRole("radio", { name: "English" });
+  act(() => outside.focus());
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(outside).toHaveFocus();
+  fireEvent.keyDown(trigger, { key: "ArrowUp" });
+  expect(signOut()).toHaveFocus();
+  fireEvent.keyDown(signOut(), { key: "ArrowDown" });
+  expect(profileItem()).toHaveFocus();
+  fireEvent.keyDown(profileItem(), { key: "End" });
+  expect(signOut()).toHaveFocus();
+  fireEvent.keyDown(signOut(), { key: "Home" });
+  expect(profileItem()).toHaveFocus();
+  fireEvent.keyDown(profileItem(), { key: "Escape" });
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  expect(profileItem()).toHaveFocus();
+  fireEvent.keyDown(profileItem(), { key: "Tab" });
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  openAccountMenu();
+  fireEvent.click(profileItem());
   expect(await screen.findByRole("heading", { name: "Profile" })).toBeVisible();
-  expect(trigger.closest("details")).not.toHaveAttribute("open");
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Resend verification email" }),
   ).not.toBeInTheDocument();
+});
+
+it("previews identity edits, focuses an invalid name and submits only valid changes", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(
+      Response.json({
+        ...profile,
+        displayName: "Zoé Rivera",
+        weekStart: "SUNDAY",
+      }),
+    );
+  show("/app/settings/profile", fetch);
+  const field = await screen.findByRole("textbox", { name: "Display name" });
+  const save = screen.getByRole("button", { name: "Save changes" });
+  expect(screen.getByText("Email verified")).toBeVisible();
+  expect(screen.getByText("No pending changes")).toBeVisible();
+  expect(save).toBeDisabled();
+  for (const name of [
+    "Change password",
+    "Active sessions",
+    "Export or delete data",
+  ]) {
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+  }
+  fireEvent.change(field, { target: { value: " ".repeat(5) } });
+  fireEvent.click(save);
+  expect(field).toHaveFocus();
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.change(field, { target: { value: "  Zoe\u0301 Rivera  " } });
+  expect(
+    screen.getByRole("heading", { name: "Zoe\u0301 Rivera" }),
+  ).toBeVisible();
+  expect(screen.getByRole("img", { name: "Avatar preview" })).toHaveTextContent(
+    "ZR",
+  );
+  expect(screen.getByText("Unsaved changes")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /Account menu Ada/ }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: "Sunday" }));
+  fireEvent.click(save);
+  expect(await screen.findByText("Changes saved.")).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenNthCalledWith(
+    2,
+    "/api/v1/me/profile",
+    expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ displayName: "Zoé Rivera", weekStart: "SUNDAY" }),
+    }),
+  );
+  expect(
+    screen.getByRole("button", { name: /Account menu Zoé Rivera/ }),
+  ).toBeVisible();
+  expect(save).toBeDisabled();
 });
 
 it("previews avatar choices, saves them, and resets to initials", async () => {
@@ -983,6 +1100,32 @@ it("previews avatar choices, saves them, and resets to initials", async () => {
   );
 });
 
+it("keeps a single language editor in profile and saves it with the form", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(
+      Response.json({ ...profile, preferredLocale: "es" }),
+    );
+  show("/app/settings/profile", fetch);
+  await screen.findByRole("heading", { name: "Profile" });
+  const language = screen.getByRole("radiogroup", { name: "Language" });
+  expect(screen.getByRole("main")).toContainElement(language);
+  fireEvent.click(within(language).getByRole("radio", { name: "Español" }));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(document.documentElement).toHaveAttribute("lang", "es"),
+  );
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/me/profile",
+    expect.objectContaining({
+      method: "PATCH",
+      body: expect.stringContaining('"preferredLocale":"es"'),
+    }),
+  );
+});
+
 it("rolls back the optimistic profile, retains the draft, and honors Retry-After", async () => {
   let complete: (value: Response) => void = () => {};
   const fetch = vi
@@ -1003,6 +1146,9 @@ it("rolls back the optimistic profile, retains the draft, and honors Retry-After
   const save = screen.getByRole("button", { name: "Save changes" });
   fireEvent.click(save);
   await screen.findByLabelText(/Account menu Grace Hopper/);
+  expect(screen.getByText("Saving changes…")).toBeVisible();
+  expect(save).toHaveAttribute("aria-busy", "true");
+  expect(name).toBeDisabled();
   await act(async () =>
     complete(
       new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
@@ -1032,7 +1178,15 @@ it("uses an email initial and resends verification from the signed-in profile", 
   ).toHaveTextContent("U");
   const menu = screen.getByLabelText(/Account menu/);
   expect(menu).toHaveAccessibleName("Account menu user@example.test");
-  expect(within(menu).getAllByText(profile.email)).toHaveLength(1);
+  fireEvent.click(menu);
+  const identity = document.querySelector<HTMLElement>(
+    ".account-menu__identity",
+  )!;
+  expect(within(identity).getAllByText(profile.email)).toHaveLength(1);
+  expect(within(identity).getByText(profile.email)).toBeVisible();
+  expect(screen.getByRole("heading", { name: profile.email })).toBeVisible();
+  expect(screen.getByText("Email verification pending")).toBeVisible();
+  fireEvent.keyDown(menu, { key: "Escape" });
   const resend = screen.getByRole("button", {
     name: "Resend verification email",
   });

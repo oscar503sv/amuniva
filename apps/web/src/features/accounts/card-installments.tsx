@@ -18,7 +18,7 @@ export function CardInstallmentsPanel({
   spaceId: string;
 }) {
   const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
+  const { hidden, renderMoney } = useMoneyFormat();
   const query = useInstallmentPurchases(spaceId, account.id);
   const items =
     query.data?.pages.flatMap((page) => page.installmentPurchases ?? []) ?? [];
@@ -66,7 +66,7 @@ export function CardInstallmentsPanel({
                     <small>
                       {t.cardInstallmentsFirst}:{" "}
                       {formatCivilDate(item.firstInstallmentDate, locale)}
-                      {item.annualRate !== null
+                      {!hidden && item.annualRate !== null
                         ? ` · ${t.cardInstallmentsRate}: ${item.annualRate}%`
                         : ""}
                     </small>
@@ -77,17 +77,19 @@ export function CardInstallmentsPanel({
                 </div>
                 <div className="card-installments__progress">
                   <div className="card-installments__progress-label">
-                    <span>{progress}</span>
+                    {!hidden && <span>{progress}</span>}
                     <span>
                       {t.cardInstallmentsPending}: {money(item.pendingAmount)}
                     </span>
                   </div>
-                  <progress
-                    max={item.installments}
-                    value={item.paidInstallments}
-                    aria-label={`${t.cardInstallmentsProgressLabel}: ${progress}`}
-                    aria-valuetext={progress}
-                  />
+                  {!hidden && (
+                    <progress
+                      max={item.installments}
+                      value={item.paidInstallments}
+                      aria-label={`${t.cardInstallmentsProgressLabel}: ${progress}`}
+                      aria-valuetext={progress}
+                    />
+                  )}
                 </div>
                 <div className="card-installments__next">
                   {item.nextInstallmentDate && item.nextInstallmentAmount ? (

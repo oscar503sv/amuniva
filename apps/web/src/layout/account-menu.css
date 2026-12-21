@@ -1,0 +1,125 @@
+.account-menu {
+  position: relative;
+  flex: none;
+}
+
+.account-menu .ui-avatar[data-avatar-size="sm"] {
+  --avatar-size: 2.5rem;
+}
+
+.account-menu__trigger {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  cursor: pointer;
+  box-shadow: var(--elevation-low);
+}
+
+.account-menu__trigger[aria-expanded="true"] {
+  border-color: var(--color-green);
+}
+
+.account-menu__panel {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + var(--space-sm));
+  inline-size: min(20rem, calc(100vw - 2 * var(--page-gutter)));
+  max-block-size: calc(100dvh - 6rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: var(--space-sm);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  box-shadow: var(--elevation-raised);
+  font-size: var(--font-caption);
+}
+
+.account-menu__identity,
+.account-menu__profile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-control);
+}
+
+.account-menu__identity {
+  background: var(--skin-sage-bg);
+  margin-block-end: var(--space-sm);
+}
+
+.account-menu__identity strong {
+  display: block;
+  font-size: 1rem;
+}
+
+.account-menu__identity div > span {
+  color: var(--color-muted);
+}
+
+.account-menu__profile {
+  min-block-size: 2.75rem;
+  text-decoration: none;
+}
+.account-menu__profile .ui-icon:last-child {
+  margin-inline-start: auto;
+}
+
+.account-menu [role="separator"] {
+  margin: var(--space-md);
+  border-block-start: 1px solid var(--color-divider);
+}
+
+.account-menu .ui-button {
+  inline-size: 100%;
+  justify-items: start;
+  padding-inline: var(--space-md);
+}
+
+.account-menu .ui-button:enabled {
+  color: var(--color-danger);
+}
+
+.account-menu .ui-button__label {
+  gap: var(--space-md);
+}
+
+@media (hover: hover) {
+  .account-menu__trigger:hover {
+    border-color: var(--color-green);
+  }
+
+  .account-menu__profile:hover {
+    background: var(--skin-sage-bg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-menu__panel {
+    animation: account-enter var(--motion-normal) var(--motion-enter);
+  }
+}
+
+@keyframes account-enter {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--motion-distance)));
+  }
+}
+
+@media (forced-colors: active) {
+  .account-menu__panel {
+    border-color: CanvasText;
+  }
+  .account-menu__trigger[aria-expanded="true"] {
+    border-color: Highlight;
+  }
+}

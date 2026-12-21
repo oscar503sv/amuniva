@@ -32,7 +32,7 @@ export function BudgetOverview({
         <QueryState query={detail} layout="summary" />
       )}
       {budget && (
-        <dl className="budget-metrics">
+        <dl className="summary-metrics">
           <div>
             <dt>{t.budgetSpent}</dt>
             <dd>{money(budget.totals.spent, budget.currency)}</dd>

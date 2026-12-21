@@ -1,17 +1,10 @@
 import type { ApiSchemas } from "@amuniva/api-client";
+import { Icon } from "@amuniva/ui";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
 import { moneyStringToMinor } from "../../lib/money";
 
-type Account = ApiSchemas["Account"];
-
-export function AccountFunds({
-  account,
-  compact = false,
-}: {
-  account: Account;
-  compact?: boolean;
-}) {
+export function AccountFunds({ account }: { account: ApiSchemas["Account"] }) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const money = (amount: string) =>
@@ -20,33 +13,32 @@ export function AccountFunds({
       locale,
       account.currency,
     );
-  const fields: [string, string][] = [[t.balance, account.balance]];
-  if (account.earmarked != null && account.available != null) {
-    fields.push(
-      [t.goalEarmarked, account.earmarked],
-      [t.goalAvailable, account.available],
-    );
-  }
-  return compact ? (
-    <span className="account-funds">
-      {fields.map(([label, value]) => (
-        <small key={label}>
-          {label} · {money(value)}
-        </small>
-      ))}
-      {account.earmarksOverdrawn && <small>{t.goalOverdrawn}</small>}
-    </span>
-  ) : (
+  return (
     <>
-      <dl>
-        {fields.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd className="finance-total">{money(value)}</dd>
-          </div>
-        ))}
+      <dl className="summary-hero account-balance">
+        <div>
+          <dt>{t.balance}</dt>
+          <dd className="summary-amount">{money(account.balance)}</dd>
+        </div>
       </dl>
-      {account.earmarksOverdrawn && <p role="status">{t.goalOverdrawn}</p>}
+      {account.earmarked != null && account.available != null && (
+        <dl className="account-breakdown">
+          <div>
+            <dt>{t.goalEarmarked}</dt>
+            <dd>{money(account.earmarked)}</dd>
+          </div>
+          <div>
+            <dt>{t.goalAvailable}</dt>
+            <dd>{money(account.available)}</dd>
+          </div>
+        </dl>
+      )}
+      {account.earmarksOverdrawn && (
+        <p className="account-warning" role="status">
+          <Icon name="alert" />
+          {t.goalOverdrawn}
+        </p>
+      )}
     </>
   );
 }

@@ -1,0 +1,230 @@
+.ui-card.activity-page {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.activity-search {
+  padding: var(--space-sm) var(--space-lg);
+  background: var(--color-green);
+  color: var(--color-surface);
+  border-radius: var(--radius-card);
+}
+.activity-tools,
+.activity-tools button,
+.activity-page .finance-date,
+.movement-related {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.activity-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.activity-tools button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 750;
+  min-block-size: 2.75rem;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+}
+.activity-tools button + button {
+  font-size: var(--font-caption);
+}
+.activity-search :focus-visible {
+  outline: 3px solid var(--color-surface);
+  outline-offset: 2px;
+}
+.activity-tools [aria-expanded="true"] .ui-icon:last-child {
+  transform: rotate(180deg);
+}
+.activity-search .finance-filters {
+  padding-block: var(--space-sm) var(--space-lg);
+  margin: 0;
+  border: 0;
+}
+.activity-search .finance-filters[hidden] {
+  display: none;
+}
+.activity-search
+  .finance-filters
+  [data-active="true"]:not([aria-invalid="true"]) {
+  background-color: var(--skin-sage-bg);
+  box-shadow: inset 0 -3px var(--color-ink);
+}
+.activity-page .finance-date {
+  margin-block: var(--space-xl) var(--space-sm);
+  color: var(--color-green);
+}
+.activity-page .finance-date::after {
+  content: "";
+  flex: 1;
+  border-block-end: 1px solid var(--color-divider);
+}
+.activity-page .ui-list {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  padding: var(--space-xs) var(--space-md);
+  box-shadow: var(--elevation-low);
+}
+.activity-day .ui-row {
+  transition: none;
+}
+.activity-day .finance-movement {
+  min-inline-size: 0;
+  margin-inline-end: auto;
+}
+.activity-day .finance-icon {
+  border-radius: 50%;
+}
+.finance-icon:is([data-type="TRANSFER"], [data-type="CARD_PAYMENT"]) {
+  background: var(--skin-sage-bg);
+}
+.activity-description {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-caption);
+}
+.activity-page .finance-movement > span:last-child {
+  min-inline-size: 0;
+}
+.activity-page .ui-row > .ui-icon {
+  color: var(--color-muted);
+}
+.activity-page .ui-row > .account-mark {
+  inline-size: 3rem;
+}
+.activity-page > .ui-button {
+  margin-block-start: var(--space-lg);
+}
+@container (width < 34rem) {
+  .activity-page .ui-row > .ui-icon,
+  .activity-page .ui-row:has(> .account-mark) .finance-icon {
+    display: none;
+  }
+  .activity-page .ui-row {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr) fit-content(40%);
+    padding-inline: var(--space-xs);
+    gap: var(--space-sm);
+  }
+  .activity-page .finance-movement {
+    display: contents;
+  }
+  .activity-page .finance-movement > span:last-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .activity-page .ui-row > .account-mark,
+  .activity-page .finance-icon {
+    grid-column: 1;
+    grid-row: 1;
+    inline-size: 2.5rem;
+    justify-self: center;
+  }
+  .activity-page .finance-icon {
+    inline-size: 2.25rem;
+  }
+  .activity-page .ui-row .finance-money {
+    max-inline-size: 100%;
+    grid-column: 3;
+  }
+  .activity-description {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+@container (width < 20rem) {
+  .activity-page .ui-row {
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+  }
+  .activity-page .ui-row .finance-money {
+    grid-column: 2;
+    text-align: start;
+    margin-inline-start: 0;
+  }
+}
+.movement-receipt {
+  padding: var(--space-lg);
+  border-radius: var(--radius-card);
+  background: var(--color-green);
+  color: var(--color-surface);
+}
+.movement-receipt h3.finance-money {
+  color: inherit;
+  font-size: var(--font-caption);
+  line-height: 1.35;
+}
+.movement-receipt h3 > span:last-child {
+  display: block;
+  font-size: clamp(1.6rem, 7cqi, 2.4rem);
+}
+.movement-receipt p,
+.movement-dates dd,
+.movement-correction p {
+  margin: 0;
+}
+.movement-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-sm);
+  padding-block: var(--space-lg);
+  margin-block-end: var(--space-lg);
+  border-block-end: 1px dashed var(--color-divider);
+  font-size: var(--font-caption);
+  font-weight: 700;
+}
+.movement-related {
+  min-block-size: 2.75rem;
+}
+.movement-detail .reversal-confirmation,
+.movement-correction {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-control);
+  background: var(--color-ivory);
+}
+.movement-detail .reversal-confirmation p {
+  margin: 0;
+}
+.movement-detail .reversal-confirmation .ui-icon {
+  vertical-align: middle;
+  margin-inline-end: var(--space-xs);
+  color: var(--color-danger);
+}
+@media (hover: hover) {
+  .activity-tools button:hover {
+    text-decoration: underline;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity-tools .ui-icon:last-child,
+  .activity-page .ui-row > .ui-icon {
+    transition: transform var(--motion-normal) var(--motion-enter);
+  }
+  .activity-page .ui-row:is(:hover, :focus-visible) > .ui-icon {
+    transform: translateX(var(--space-xs));
+  }
+}
+@media (forced-colors: active) {
+  .activity-search,
+  .movement-receipt {
+    border: 1px solid CanvasText;
+    color: CanvasText;
+    background: Canvas;
+  }
+  .activity-search :focus-visible {
+    outline-color: Highlight;
+  }
+}

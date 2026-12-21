@@ -68,8 +68,7 @@ function NavItem({
     | "/app/household/inbox"
     | "/app/household/balances"
     | "/app/inbox"
-    | "/app/payments"
-    | "/app/settings/profile";
+    | "/app/payments";
   hash?: string;
   label: string;
   icon: IconName;
@@ -139,12 +138,14 @@ export function AppNavigation({
   remindersEnabled,
   emailVerified,
   userMenu,
+  footer,
   children,
 }: {
   timeZone: string;
   remindersEnabled: boolean;
   emailVerified: boolean;
   userMenu: ReactNode;
+  footer: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -184,14 +185,18 @@ export function AppNavigation({
     remindersEnabled,
   );
   // Personal reminders never surface while the household context is active.
+  const bellTrigger = useRef<HTMLButtonElement>(null);
   const bell =
     context === "personal" ? (
       <RemindersBell
+        triggerRef={bellTrigger}
         spaceId={space.data?.id}
         timeZone={timeZone}
         remindersEnabled={remindersEnabled}
       />
     ) : null;
+  const openReminders =
+    bell && space.data?.id ? () => bellTrigger.current?.click() : undefined;
   const spaceChrome = {
     context,
     name:
@@ -214,12 +219,8 @@ export function AppNavigation({
     // close fires when routing is initiated outside the drawer as well.
   }, [href]);
 
-  const sidebar = (
-    <aside
-      className="sidebar"
-      data-rail={rail || undefined}
-      data-space={context}
-    >
+  const sidebarPanel = (
+    <div className="sidebar-panel">
       <header className="sidebar-brand">
         <Brand />
         {layout === "desktop" && (
@@ -404,21 +405,23 @@ export function AppNavigation({
             </NavGroup>
           </ul>
         )}
-        <ul className="sidebar-settings">
-          <NavItem
-            to="/app/settings/profile"
-            label={t.settingsNavigation}
-            icon="profile"
-            onClick={closeDrawer}
-          />
-        </ul>
       </nav>
-      <div className="sidebar-user">{userMenu}</div>
+    </div>
+  );
+  const sidebar = (
+    <aside
+      className="sidebar"
+      data-rail={rail || undefined}
+      data-space={context}
+    >
+      {sidebarPanel}
     </aside>
   );
 
   return (
-    <PageChrome value={{ bell, mobile, space: spaceChrome }}>
+    <PageChrome
+      value={{ bell, openReminders, userMenu, mobile, space: spaceChrome }}
+    >
       <div className="app-frame" data-rail={rail || undefined}>
         <SkipLink label={t.skip} />
         {mobile ? (
@@ -445,6 +448,7 @@ export function AppNavigation({
               <Brand />
               <PrivacyToggle />
               {bell}
+              {userMenu}
             </header>
             <dialog
               className="sidebar-drawer"
@@ -467,9 +471,12 @@ export function AppNavigation({
         ) : (
           sidebar
         )}
-        <main className="app-content" id="main-content" tabIndex={-1}>
-          {children}
-        </main>
+        <div className="app-body">
+          <main className="app-content" id="main-content" tabIndex={-1}>
+            {children}
+          </main>
+          {footer}
+        </div>
       </div>
     </PageChrome>
   );

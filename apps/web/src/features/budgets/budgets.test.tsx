@@ -671,6 +671,43 @@ it("shows the current budget on the overview", async () => {
   ).toHaveAttribute("value", "100");
 });
 
+it.each([
+  ["68.25", "-8.25", "Over limit"],
+  ["60.00", "0.00", "At limit"],
+  ["48.00", "12.00", "Near limit"],
+  ["35.10", "24.90", "Within limit"],
+] as const)(
+  "keeps the budget status accessible while masking %s on the overview",
+  async (spent, available, status) => {
+    const budget = sample();
+    budget.totals = { ...budget.totals, spent, available };
+    show({ budget, path: "/app" });
+    const progress = await screen.findByRole("progressbar", {
+      name: "Monthly spending",
+    });
+    const card = progress.closest("section")!;
+    fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+    const label = within(card).getByText(status);
+    expect(label).toBeVisible();
+    expect(label.closest('[aria-hidden="true"]')).toBeNull();
+    expect(label.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(within(card).getAllByText("Amount hidden")).toHaveLength(2);
+    expect(
+      card.querySelector(
+        "progress, [aria-valuetext], [aria-valuenow], [stroke-dasharray]",
+      ),
+    ).toBeNull();
+    for (const amount of [spent, available, "60.00"])
+      expect(card.innerHTML).not.toContain(amount);
+    expect(card.innerHTML).not.toMatch(/\d\s*%/);
+    fireEvent.click(screen.getByRole("button", { name: "Show amounts" }));
+    expect(within(card).getByRole("progressbar")).toHaveAttribute(
+      "aria-valuetext",
+      `$${spent} of $60.00. ${status}.`,
+    );
+  },
+);
+
 it("uses the overview's own empty-budget text", async () => {
   show({ path: "/app" });
   expect(
@@ -698,28 +735,21 @@ it("renders Spanish and keeps both sets of budget translations", async () => {
   });
 });
 
-it("hides budget totals and progress descriptions while retaining the ratio", async () => {
+it("removes amounts, progress values and ring geometry in private mode", async () => {
   show({ budget: sample() });
-  const progress = await screen.findByRole("progressbar", {
-    name: "Monthly spending",
-  });
-  const ratio = (progress as HTMLProgressElement).value;
+  await screen.findByRole("progressbar", { name: "Monthly spending" });
+  await screen.findByRole("progressbar", { name: "Groceries" });
+  expect(document.querySelector("[stroke-dasharray]")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
-  expect(progress).toHaveValue(ratio);
-  expect(progress).toHaveAttribute(
-    "aria-valuetext",
-    "Amount hidden of Amount hidden. Over limit.",
-  );
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(document.querySelector("[stroke-dasharray]")).toBeNull();
   expect(document.body.innerHTML).not.toMatch(
     /68\.25|60\.00|70\.00|3\.25|45\.00|8\.25/,
   );
   expect(screen.queryByText(">100%")).not.toBeInTheDocument();
-  expect(
-    await screen.findByRole("progressbar", { name: "Groceries" }),
-  ).toHaveAttribute(
-    "aria-valuetext",
-    "Amount hidden of Amount hidden. At limit.",
-  );
+  expect(screen.getByText("Over limit")).toBeVisible();
+  expect(screen.getByText("At limit")).toBeVisible();
+  expect(screen.getByText("Near limit")).toBeVisible();
   for (const name of ["Edit limit", "Edit allocation · Groceries"]) {
     fireEvent.click(screen.getByRole("button", { name }));
     const dialog = within(screen.getByRole("dialog"));

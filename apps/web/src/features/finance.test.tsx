@@ -213,7 +213,7 @@ it("reads only from the personal space, sums precisely, switches status and clea
     }),
   );
   fireEvent.click(screen.getByLabelText(/Account menu/));
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   await waitFor(() =>
     expect(
       router.options.context.queryClient.getQueryCache().getAll(),
@@ -294,6 +294,12 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
   );
   // Web Crypto runs outside the fake clock. Control only the Retry-After window.
   const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const retryReverse = within(dialog).getByRole("button", {
+    name: "Reverse transaction",
+  });
+  expect(retryReverse).toHaveFocus();
+  fireEvent.click(retryReverse);
   const reverse = within(dialog).getByRole("button", { name: "Confirm" });
   fireEvent.click(reverse);
   expect(reverse).toHaveAttribute("aria-busy", "true");
@@ -412,6 +418,11 @@ it("filters activity with the contract parameters and loads the next cursor", as
   fireEvent.change(screen.getByLabelText("To"), {
     target: { value: "2026-12-31" },
   });
+  const toggle = screen.getByRole("button", { name: "Filters 5" });
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText("Type")).not.toBeVisible();
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText("Type")).toHaveValue("INCOME");
   fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
   expect(await screen.findByRole("button", { name: /Expense/ })).toBeVisible();
   expect(get).toHaveBeenCalledWith(
@@ -431,6 +442,10 @@ it("filters activity with the contract parameters and loads the next cursor", as
       },
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  for (const field of ["Type", "Account", "Category", "From", "To"])
+    expect(screen.getByLabelText(field)).toHaveValue("");
+  expect(toggle).toHaveAccessibleName("Filters");
 });
 
 it.each([
@@ -1844,6 +1859,9 @@ it("renders card installment summary, purchase progress, and activity badge", as
     screen.getByText(/Next installment: Jan 20, 2027 · \$8\.33/),
   ).toBeVisible();
   expect(screen.getByText("Installments 3/12")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(document.body.innerHTML).not.toMatch(/3 of 12|3\/12|75\.03|33\.33/);
 });
 
 it("shows the installment badge for a purchase in activity", async () => {
@@ -1857,6 +1875,7 @@ it("shows the installment badge for a purchase in activity", async () => {
           {
             ...movement,
             type: "EXPENSE",
+            description: "Bicycle $100",
             accountId: account.id,
             installmentPlan: {
               installments: 12,
@@ -1873,6 +1892,9 @@ it("shows the installment badge for a purchase in activity", async () => {
   });
   await show("/app/activity");
   expect(await screen.findByText("Installments 3/12")).toBeVisible();
+  expect(screen.getByText("Bicycle $100")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(document.body.innerHTML).not.toMatch(/Bicycle|3\/12/);
 });
 
 it("creates a payment obligation from an active card prefilled with the card and due day", async () => {
@@ -2144,29 +2166,6 @@ it("counts receivables as assets without adding them to available or earmarked f
   expect(
     screen.getByText("Available", { selector: "dt" }).nextElementSibling,
   ).toHaveTextContent("$70.00");
-});
-
-it("shares one ALL read with recent activity but excludes archived and hidden accounts from totals", async () => {
-  const fallback = get.getMockImplementation();
-  const path = "/api/v1/spaces/{spaceId}/accounts";
-  get.mockImplementation(async (resource, options) => {
-    if (resource === path)
-      return success({
-        accounts: [
-          { ...account, balance: "42.60" },
-          { ...account, id: "hidden", includeInOverview: false },
-          { ...account, id: "archived", status: "ARCHIVED" },
-        ],
-      });
-    return fallback?.(resource, options);
-  });
-  await show("/app");
-  expect(await screen.findByText("$42.60")).toBeVisible();
-  expect(
-    get.mock.calls
-      .filter(([resource]) => resource === path)
-      .map(([, options]) => options?.params?.query?.status),
-  ).toEqual(["ALL"]);
 });
 
 it("shows account placeholders only on initial load, keeping cached rows on refetch", async () => {

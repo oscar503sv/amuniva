@@ -1,6 +1,6 @@
 import { financeKey } from "../../lib/queries/finance";
 import { useWriteMutation } from "../../lib/use-write-mutation";
-import { PageHeader } from "../../layout/page-header";
+import { PageChrome, PageHeader } from "../../layout/page-header";
 import {
   Alert,
   Avatar,
@@ -9,13 +9,14 @@ import {
   Field,
   Icon,
   SegmentedControl,
+  Select,
   SkinPicker,
 } from "@amuniva/ui";
 import type { AvatarIcon } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { use, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { VerificationResend } from "../../auth";
+import { ProfileHero } from "./profile-hero";
 import { updateProfile } from "../../lib/api";
 import type { Profile, ProfilePatch } from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
@@ -44,6 +45,15 @@ const icons = {
 
 const settings = {
   es: {
+    personal: "Datos personales",
+    manage: "Gestionar",
+    manageReminders: "Gestionar recordatorios",
+    enabled: "Activados",
+    disabled: "Desactivados",
+    customize: "Tu avatar",
+    unchanged: "Sin cambios pendientes",
+    changed: "Cambios sin guardar",
+    saving: "Guardando cambios…",
     avatar: "Vista previa del avatar",
     icon: "Icono",
     color: "Color",
@@ -70,6 +80,15 @@ const settings = {
     saved: "Cambios guardados.",
   },
   en: {
+    personal: "Personal details",
+    manage: "Manage",
+    manageReminders: "Manage reminders",
+    enabled: "Enabled",
+    disabled: "Disabled",
+    customize: "Your avatar",
+    unchanged: "No pending changes",
+    changed: "Unsaved changes",
+    saving: "Saving changes…",
     avatar: "Avatar preview",
     icon: "Icon",
     color: "Color",
@@ -126,7 +145,7 @@ function TimeZoneField({
   ].sort();
   const term = search.trim().toLowerCase().replaceAll(" ", "_");
   return (
-    <div className="profile-fields">
+    <div className="profile-zone-fields">
       <Field
         label={labels.searchZone}
         type="search"
@@ -135,9 +154,8 @@ function TimeZoneField({
       />
       <div className="ui-field">
         <label htmlFor={id}>{t.timeZone}</label>
-        <select
+        <Select
           id={id}
-          className="profile-zone"
           value={value}
           aria-describedby={`${id}-hint`}
           onChange={(event) => onChange(event.target.value)}
@@ -151,7 +169,7 @@ function TimeZoneField({
                 {zone.replaceAll("_", " ")}
               </option>
             ))}
-        </select>
+        </Select>
         <p id={`${id}-hint`} className="page-description">
           {labels.zoneHint}
         </p>
@@ -174,11 +192,13 @@ function TimeZoneField({
 export function ProfileSettings({ profile }: { profile: Profile }) {
   const { locale, t } = useI18n();
   const labels = settings[locale];
+  const chrome = use(PageChrome);
   const language = locale === "es" ? 0 : 1;
   const queryClient = useQueryClient();
   const retry = useRetryWait();
   const sending = useRef(false);
   const [draft, setDraft] = useState<ProfilePatch>({});
+  const nameId = useId();
   const [nameInvalid, setNameInvalid] = useState(false);
   const [saved, setSaved] = useState(false);
   const current = { ...profile, ...draft };
@@ -239,6 +259,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
         (raw !== "" && !name)
       ) {
         setNameInvalid(true);
+        document.getElementById(nameId)?.focus();
         return;
       }
       patch.displayName = name || null;
@@ -248,149 +269,228 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
     save.mutate(patch);
   }
 
+  const dirty = Object.keys(draft).length > 0;
   return (
     <form className="profile-settings" onSubmit={submit}>
       <PageHeader back="home">{t.profileSettings}</PageHeader>
-      <Card className="profile-section">
-        <fieldset
-          disabled={save.isPending}
-          className="profile-fields profile-editable"
-          aria-label={t.profileSettings}
-        >
-          <Avatar
-            size="lg"
-            label={labels.avatar}
-            displayName={current.displayName}
-            email={profile.email}
-            icon={current.avatarIcon}
-            color={current.avatarColor}
-          />
-          <Field
-            label={labels.displayName}
-            autoComplete="nickname"
-            value={current.displayName ?? ""}
-            error={nameInvalid ? labels.nameError : undefined}
-            onChange={(event) => {
-              setNameInvalid(false);
-              edit({ displayName: event.target.value });
-            }}
-          />
-          <fieldset className="profile-options">
-            <legend>{labels.icon}</legend>
-            <div className="profile-choices">
-              <label className="profile-choice">
-                <input
-                  type="radio"
-                  name="avatar-icon"
-                  aria-label={labels.initials}
-                  checked={current.avatarIcon == null}
-                  onChange={() => edit({ avatarIcon: null, avatarColor: null })}
+      <ProfileHero current={current} label={labels.avatar} />
+      <div className="profile-editor">
+        <div className="profile-grid">
+          <Card className="profile-section">
+            <h2>
+              <Icon name="profile" />
+              {labels.personal}
+            </h2>
+            <fieldset
+              disabled={save.isPending}
+              className="profile-fields"
+              aria-label={labels.personal}
+            >
+              <Field
+                label={labels.displayName}
+                id={nameId}
+                autoComplete="nickname"
+                value={current.displayName ?? ""}
+                error={nameInvalid ? labels.nameError : undefined}
+                onChange={(event) => {
+                  setNameInvalid(false);
+                  edit({ displayName: event.target.value });
+                }}
+              />
+              <div className="profile-sample">
+                <Avatar
+                  displayName={current.displayName}
+                  email={profile.email}
+                  icon={current.avatarIcon}
+                  color={current.avatarColor}
                 />
-                <span>
-                  <Icon name="profile" />
-                  {labels.initials}
-                </span>
-              </label>
-              {selectableIcons.map((icon) => (
-                <label
-                  className="profile-choice"
-                  key={icon}
-                  title={icons[icon][language]}
-                >
-                  <input
-                    type="radio"
-                    name="avatar-icon"
-                    aria-label={icons[icon][language]}
-                    checked={current.avatarIcon === icon}
-                    onChange={() => edit({ avatarIcon: icon })}
-                  />
+                <div>
+                  <strong>{labels.customize}</strong>
                   <span>
-                    <Avatar size="sm" icon={icon} color={current.avatarColor} />
+                    {current.avatarIcon
+                      ? icons[current.avatarIcon][language]
+                      : labels.initials}
                   </span>
-                </label>
-              ))}
+                </div>
+              </div>
+              <fieldset className="profile-options">
+                <legend>{labels.icon}</legend>
+                <div className="profile-choices">
+                  <label className="profile-choice profile-initials">
+                    <input
+                      type="radio"
+                      name="avatar-icon"
+                      aria-label={labels.initials}
+                      checked={current.avatarIcon == null}
+                      onChange={() =>
+                        edit({ avatarIcon: null, avatarColor: null })
+                      }
+                    />
+                    <span>
+                      <Avatar
+                        size="sm"
+                        displayName={current.displayName}
+                        email={profile.email}
+                      />
+                      {labels.initials}
+                      <Icon name="check" />
+                    </span>
+                  </label>
+                  {selectableIcons.map((icon) => (
+                    <label
+                      className="profile-choice"
+                      key={icon}
+                      title={icons[icon][language]}
+                    >
+                      <input
+                        type="radio"
+                        name="avatar-icon"
+                        aria-label={icons[icon][language]}
+                        checked={current.avatarIcon === icon}
+                        onChange={() => edit({ avatarIcon: icon })}
+                      />
+                      <span>
+                        <Avatar
+                          size="sm"
+                          icon={icon}
+                          color={current.avatarColor}
+                        />
+                        <Icon name="check" />
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <SkinPicker
+                name="avatar-color"
+                label={labels.color}
+                locale={locale}
+                value={current.avatarColor}
+                defaultLabel={labels.defaultColor}
+                disabled={current.avatarIcon == null}
+                onChange={(avatarColor) => edit({ avatarColor })}
+              />
+            </fieldset>
+          </Card>
+          <Card className="profile-section">
+            <h2>
+              <Icon name="globe" />
+              {labels.preferences}
+            </h2>
+            <fieldset
+              className="profile-fields"
+              disabled={save.isPending}
+              aria-label={labels.preferences}
+            >
+              <div className="profile-setting">
+                <span>{t.language}</span>
+                <SegmentedControl
+                  label={t.language}
+                  value={current.preferredLocale}
+                  options={[
+                    { value: "es", label: t.spanish },
+                    { value: "en", label: t.english },
+                  ]}
+                  onChange={(preferredLocale) => edit({ preferredLocale })}
+                />
+              </div>
+              <TimeZoneField
+                value={current.timeZone}
+                onChange={(timeZone) => edit({ timeZone })}
+              />
+              <div className="profile-setting">
+                <span>{labels.week}</span>
+                <SegmentedControl
+                  label={labels.week}
+                  value={current.weekStart ?? "MONDAY"}
+                  options={[
+                    { value: "MONDAY", label: labels.monday },
+                    { value: "SUNDAY", label: labels.sunday },
+                  ]}
+                  onChange={(weekStart) => edit({ weekStart })}
+                />
+              </div>
+              <label className="profile-checkbox">
+                <Icon name="eyeOff" />
+                <span>{labels.hide}</span>
+                <input
+                  type="checkbox"
+                  checked={current.hideAmountsByDefault ?? false}
+                  onChange={(event) =>
+                    edit({ hideAmountsByDefault: event.target.checked })
+                  }
+                />
+              </label>
+            </fieldset>
+            <div className="profile-reminders">
+              <Icon name="bell" />
+              <div>
+                {t.remindersTitle}
+                <span>
+                  {profile.remindersEnabled === false
+                    ? labels.disabled
+                    : labels.enabled}
+                </span>
+              </div>
+              <Button
+                variant="secondary"
+                aria-haspopup="dialog"
+                aria-label={labels.manageReminders}
+                disabled={!chrome?.openReminders}
+                onClick={chrome?.openReminders}
+              >
+                {labels.manage}
+              </Button>
             </div>
-          </fieldset>
-          <SkinPicker
-            name="avatar-color"
-            label={labels.color}
-            locale={locale}
-            value={current.avatarColor}
-            defaultLabel={labels.defaultColor}
-            disabled={current.avatarIcon == null}
-            onChange={(avatarColor) => edit({ avatarColor })}
-          />
-        </fieldset>
-        <Field label={t.email} value={profile.email} readOnly />
-        <p className="email-status" data-verified={profile.emailVerified}>
-          <Icon name={profile.emailVerified ? "check" : "mail"} />
-          {profile.emailVerified ? t.verifiedEmail : t.pendingEmail}
-        </p>
-        {!profile.emailVerified && <VerificationResend authenticated />}
-      </Card>
-      <Card className="profile-section">
-        <h2>{labels.preferences}</h2>
-        <fieldset
-          className="profile-fields profile-editable"
-          disabled={save.isPending}
-          aria-label={labels.preferences}
-        >
-          <SegmentedControl
-            label={t.language}
-            value={current.preferredLocale}
-            options={[
-              { value: "es", label: "Español" },
-              { value: "en", label: "English" },
-            ]}
-            onChange={(preferredLocale) => edit({ preferredLocale })}
-          />
-          <TimeZoneField
-            value={current.timeZone}
-            onChange={(timeZone) => edit({ timeZone })}
-          />
-          <SegmentedControl
-            label={labels.week}
-            value={current.weekStart ?? "MONDAY"}
-            options={[
-              { value: "MONDAY", label: labels.monday },
-              { value: "SUNDAY", label: labels.sunday },
-            ]}
-            onChange={(weekStart) => edit({ weekStart })}
-          />
-          <label className="profile-checkbox">
-            <input
-              type="checkbox"
-              checked={current.hideAmountsByDefault ?? false}
-              onChange={(event) =>
-                edit({ hideAmountsByDefault: event.target.checked })
-              }
-            />
-            {labels.hide}
-          </label>
-        </fieldset>
-      </Card>
-      <div>
-        <Button
-          type="submit"
-          busy={save.isPending}
-          disabled={retry.blocked || Object.keys(draft).length === 0}
-        >
-          {labels.save}
-        </Button>
-        <Alert>
-          {save.isError && !retry.wait
-            ? t[errorMessage(save.error)]
-            : undefined}
-        </Alert>
-        <RetryWait wait={retry.wait} />
-        <Alert tone="success">{saved ? labels.saved : undefined}</Alert>
+          </Card>
+        </div>
+        <div className="profile-save" data-active={dirty || saved || undefined}>
+          <div className="profile-feedback">
+            <div role="status">
+              {!saved && !save.isError && !retry.wait && (
+                <span>
+                  <Icon name={dirty ? "edit" : "check"} />
+                  {save.isPending
+                    ? labels.saving
+                    : dirty
+                      ? labels.changed
+                      : labels.unchanged}
+                </span>
+              )}
+            </div>
+            <Alert>
+              {save.isError && !retry.wait
+                ? t[errorMessage(save.error)]
+                : undefined}
+            </Alert>
+            <RetryWait wait={retry.wait} />
+            <Alert tone="success">{saved ? labels.saved : undefined}</Alert>
+          </div>
+          <Button
+            type="submit"
+            icon="check"
+            busy={save.isPending}
+            disabled={retry.blocked || !dirty}
+          >
+            {labels.save}
+          </Button>
+        </div>
       </div>
-      <Card className="profile-section">
-        <h2>{labels.security}</h2>
-        <ul className="ui-list">
-          {[labels.password, labels.sessions, labels.data].map((item) => (
+      <Card className="profile-section profile-security">
+        <h2>
+          <Icon name="lock" />
+          {labels.security}
+        </h2>
+        <ul>
+          {(
+            [
+              [labels.password, "lock"],
+              [labels.sessions, "clock"],
+              [labels.data, "archive"],
+            ] as const
+          ).map(([item, icon]) => (
             <li className="profile-security-item" key={item}>
-              <Button disabled variant="quiet">
+              <Button disabled variant="quiet" icon={icon}>
                 {item}
               </Button>
               <span>{labels.soon}</span>
