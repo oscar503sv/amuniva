@@ -319,7 +319,9 @@ function show(options: ShowOptions = {}) {
           });
         case base + "/obligation-occurrences/summary":
           return Response.json({
-            month: [{ currency: "USD", pendingMinor: "10000", pendingCount: 1 }],
+            month: [
+              { currency: "USD", pendingMinor: "10000", pendingCount: 1 },
+            ],
             overdueCount: 0,
           });
         case base + "/obligation-occurrences": {
@@ -905,9 +907,7 @@ it.each(["success", "failure"])(
       /Disbursement recorded. If your bank changed/,
     );
     expect(
-      calls.filter(
-        (call) => call.method === "GET" && call.path === detailPath,
-      ),
+      calls.filter((call) => call.method === "GET" && call.path === detailPath),
     ).toHaveLength(2);
     expect(suggestion).toHaveFocus();
     const edit = within(
@@ -1137,6 +1137,67 @@ it("pays a loan-linked occurrence through the loan-payment endpoint with a prefi
   });
   expect(payment?.key).toMatch(/^[0-9a-f-]{36}$/);
   expect(calls.some((call) => call.path.endsWith("/pay"))).toBe(false);
+});
+
+it("submits the private loan suggestion untouched and retries with the same breakdown and key", async () => {
+  const loanOccurrence = occurrence();
+  const endpoint = `${base}/obligation-occurrences/${loanOccurrence.id}/loan-payment`;
+  const attempts: Call[] = [];
+  const suggestion = {
+    principal: "72.41",
+    interest: "21.36",
+    fees: "5.83",
+    total: "99.60",
+  };
+  show({
+    path: "/app/payments",
+    hideAmounts: true,
+    suggestion,
+    obligations: [obligation()],
+    occurrences: [loanOccurrence],
+    write: (call) => {
+      if (call.method !== "POST" || call.path !== endpoint) return;
+      attempts.push(call);
+      return attempts.length === 1
+        ? failure(503, "TRANSIENT_CONFLICT")
+        : new Response(null, { status: 204 });
+    },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Pay · Auto loan" }),
+  );
+  const modal = await screen.findByRole("dialog", { name: "Pay · Auto loan" });
+  const dialog = within(modal);
+  await waitFor(() =>
+    expect(dialog.getAllByPlaceholderText("Amount hidden")).toHaveLength(3),
+  );
+  for (const name of ["Principal", "Interest", "Fees"]) {
+    const input = dialog.getByRole("textbox", { name });
+    expect(input).toHaveValue("");
+    expect(input).toHaveAttribute("inputmode", "decimal");
+  }
+  const expectPrivate = () => {
+    for (const amount of Object.values(suggestion))
+      expect(modal.innerHTML).not.toContain(amount);
+  };
+  expectPrivate();
+  fireEvent.click(dialog.getByRole("button", { name: "Record payment" }));
+  const retry = await dialog.findByRole("button", { name: "Try again" });
+  expectPrivate();
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0]?.body).toEqual({
+    accountId: bankId,
+    principal: suggestion.principal,
+    interest: suggestion.interest,
+    fees: suggestion.fees,
+    effectiveDate: today,
+  });
+  expect(attempts[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+  fireEvent.click(retry);
+  expect(await screen.findByText("Payment recorded.")).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]?.body).toEqual(attempts[0]?.body);
+  expect(attempts[1]?.key).toBe(attempts[0]?.key);
 });
 
 it("links a loan account when creating an obligation and keeps loans out of the suggested account selector", async () => {
