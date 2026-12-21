@@ -1,8 +1,8 @@
 import { setTestFetch } from "../movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
 import { makeRouter } from "../../router";
 
 export const householdId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
@@ -111,7 +111,7 @@ type Options = {
 
 export const reads: string[] = [];
 
-export function show(options: Options) {
+export async function show(options: Options) {
   reads.length = 0;
   const role = options.role ?? "ADMIN";
   const expenses = options.expenses ?? [expense()];
@@ -328,6 +328,6 @@ export function show(options: Options) {
     createMemoryHistory({ initialEntries: [options.path] }),
   );
   options.onClient?.(router.options.context.queryClient);
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return writes;
 }

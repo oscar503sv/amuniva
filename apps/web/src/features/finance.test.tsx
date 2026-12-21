@@ -1,11 +1,11 @@
 import { focusManager } from "@tanstack/react-query";
 import { watchDashboardInvalidation } from "./dashboard-invalidation.test-support";
 import { apiClient } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../render-route.test-support";
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -105,10 +105,7 @@ async function show(path: string, { refetchOnWindowFocus = true } = {}) {
       refetchOnWindowFocus: false,
     });
   }
-  // Resolve the initial lazy route before starting the UI assertion clock.
-  // Component queries still run on mount, including their loading and error states.
-  await router.load();
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return router;
 }
 
@@ -263,7 +260,7 @@ it("maps field errors, renews the creation key after validation and refreshes ac
   expect(retry!.params.header["Idempotency-Key"]).not.toBe(
     first!.params.header["Idempotency-Key"],
   );
-  expect(trigger).toHaveFocus();
+  await waitFor(() => expect(trigger).toHaveFocus());
   await waitFor(() =>
     expect(
       get.mock.calls.filter(([path]) => path.endsWith("/accounts")).length,

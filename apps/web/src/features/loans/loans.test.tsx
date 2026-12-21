@@ -1,14 +1,9 @@
 import { setTestFetch } from "../movement-form/test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { messages } from "../../lib/messages";
 import { makeRouter } from "../../router";
@@ -232,7 +227,7 @@ type ShowOptions = {
   write?: (call: Call) => Response | Promise<Response> | undefined;
 };
 
-function show(options: ShowOptions = {}) {
+async function show(options: ShowOptions = {}) {
   const state = {
     accounts: (options.accounts ?? baseAccounts).map((item) => ({ ...item })),
     obligations: (options.obligations ?? []).map((item) => ({ ...item })),
@@ -370,7 +365,7 @@ function show(options: ShowOptions = {}) {
     options.locale ?? "en",
     createMemoryHistory({ initialEntries: [options.path ?? "/app/accounts"] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return { calls, router };
 }
 
@@ -426,7 +421,7 @@ it("registers loan messages in both locales", () => {
 
 it("creates a LOAN account, validates future disbursement dates, and retries the linked obligation without undoing the account", async () => {
   let obligationAttempts = 0;
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app/accounts",
     write: (call) => {
       if (call.method === "POST" && call.path === `${base}/accounts`) {
@@ -575,7 +570,7 @@ it("creates a LOAN account, validates future disbursement dates, and retries the
 });
 
 it("shows loan progress and schedule lazily, and records a payment prefilled from the suggestion", async () => {
-  const { calls, router } = show({
+  const { calls, router } = await show({
     path: `/app/accounts/${loanId}`,
     write: (call) => {
       if (
@@ -701,7 +696,7 @@ it("shows loan progress and schedule lazily, and records a payment prefilled fro
 });
 
 it("creates an existing informal debt from its opening balance", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app/accounts",
     write: (call) => {
       if (call.method === "POST" && call.path === `${base}/accounts`) {
@@ -792,7 +787,7 @@ function fillDisbursement(amount: string) {
 it.each(["0.00", "-0.01"])(
   "keeps disbursement outside the menu for a balance of %s",
   async (pendingBalance) => {
-    show({
+    await show({
       path: `/app/accounts/${loanId}`,
       loan: { ...loanFixture, pendingBalance },
     });
@@ -807,7 +802,7 @@ it.each(["0.00", "-0.01"])(
 );
 
 it("disables additional disbursements on archived loans and skips them with the keyboard", async () => {
-  show({
+  await show({
     path: `/app/accounts/${loanId}`,
     accounts: baseAccounts.map((item) =>
       item.id === loanId ? { ...item, status: "ARCHIVED" } : item,
@@ -825,7 +820,7 @@ it("disables additional disbursements on archived loans and skips them with the 
 });
 
 it("labels paid totals and warns only above the original loan amount for valid disbursements", async () => {
-  show({ path: `/app/accounts/${loanId}`, locale: "es" });
+  await show({ path: `/app/accounts/${loanId}`, locale: "es" });
   const heading = await screen.findByRole("heading", {
     name: "Pagado hasta hoy",
   });
@@ -870,7 +865,7 @@ it.each(["success", "failure"])(
   async (refresh) => {
     const loan = { ...loanFixture };
     const detailPath = `${base}/accounts/${loanId}/loan`;
-    const { calls } = show({
+    const { calls } = await show({
       path: `/app/accounts/${loanId}`,
       loan,
       read: (call) => {
@@ -909,7 +904,7 @@ it.each(["success", "failure"])(
     expect(
       calls.filter((call) => call.method === "GET" && call.path === detailPath),
     ).toHaveLength(2);
-    expect(suggestion).toHaveFocus();
+    await waitFor(() => expect(suggestion).toHaveFocus());
     const edit = within(
       screen.getByRole("group", { name: /Disbursement recorded/ }),
     ).getByRole("button", { name: "Edit details" });
@@ -933,7 +928,7 @@ it.each(["success", "failure"])(
 it("retries the same disbursement once and uses the refreshed balance after a concurrent payment", async () => {
   const loan = { ...loanFixture, pendingBalance: "0.00" };
   const keys: (string | null)[] = [];
-  show({
+  await show({
     path: `/app/accounts/${loanId}`,
     loan,
     write: (call) => {
@@ -982,7 +977,7 @@ it("allows additional informal debt without the bank warning or edit suggestion"
     pendingBalance: "100.00",
     originalAmount: "100.00",
   };
-  show({
+  await show({
     path: `/app/accounts/${debtId}`,
     loan,
     write: (call) => {
@@ -1011,7 +1006,7 @@ it("allows additional informal debt without the bank warning or edit suggestion"
 });
 
 it("updates loan details and records a disbursement", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: `/app/accounts/${loanId}`,
     write: (call) => {
       if (
@@ -1076,7 +1071,7 @@ it("updates loan details and records a disbursement", async () => {
 });
 
 it("masks loan balances, paid totals, and schedule amounts when amounts are hidden", async () => {
-  show({ path: `/app/accounts/${loanId}` });
+  await show({ path: `/app/accounts/${loanId}` });
   expect(await screen.findByText("$800.00")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
   expect(screen.queryByText("$800.00")).not.toBeInTheDocument();
@@ -1090,7 +1085,7 @@ it("masks loan balances, paid totals, and schedule amounts when amounts are hidd
 
 it("pays a loan-linked occurrence through the loan-payment endpoint with a prefilled breakdown", async () => {
   const loanOccurrence = occurrence();
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app/payments",
     obligations: [obligation()],
     occurrences: [loanOccurrence],
@@ -1149,7 +1144,7 @@ it("submits the private loan suggestion untouched and retries with the same brea
     fees: "5.83",
     total: "99.60",
   };
-  show({
+  await show({
     path: "/app/payments",
     hideAmounts: true,
     suggestion,
@@ -1201,7 +1196,7 @@ it("submits the private loan suggestion untouched and retries with the same brea
 });
 
 it("links a loan account when creating an obligation and keeps loans out of the suggested account selector", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app/payments?tab=obligations",
     obligations: [],
     write: (call) => {
@@ -1275,7 +1270,7 @@ it("offers loan payments as movements to link to an obligation", async () => {
       categoryId: foodId,
     },
   });
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app/payments",
     obligations: [obligation()],
     occurrences: [loanOccurrence],
@@ -1330,7 +1325,7 @@ it("shows loan payment breakdowns in activity and renders reversal adjustments w
     reversalOf: "loan-payment-one",
     loanPayment: detail,
   });
-  show({
+  await show({
     path: "/app/activity",
     transactions: [payment, reversal],
   });
@@ -1361,7 +1356,7 @@ it("shows loan payment breakdowns in activity and renders reversal adjustments w
 });
 
 it("excludes loan accounts from ordinary expense selectors but allows a contextual loan charge", async () => {
-  show({ path: "/app/movements/new?type=EXPENSE" });
+  await show({ path: "/app/movements/new?type=EXPENSE" });
   const ordinarySelect = (await screen.findByLabelText(
     "Account",
   )) as HTMLSelectElement;
@@ -1379,7 +1374,7 @@ it("excludes loan accounts from ordinary expense selectors but allows a contextu
 });
 
 it("submits a contextual charge from a loan account as an EXPENSE", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: `/app/movements/new?type=EXPENSE&accountId=${loanId}`,
     write: (call) => {
       if (call.method === "POST" && call.path === `${base}/transactions`) {

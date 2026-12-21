@@ -2,12 +2,12 @@ import { webcrypto } from "node:crypto";
 import { setTestFetch } from "../movement-form/test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -95,7 +95,7 @@ type Call = {
   key: string | null;
 };
 
-function show(
+async function show(
   options: {
     budget?: ApiSchemas["BudgetDetail"];
     write?: (call: Call) => Response | undefined;
@@ -220,7 +220,7 @@ function show(
     "en",
     createMemoryHistory({ initialEntries: [options.path ?? "/app/budgets"] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return { calls, router };
 }
 
@@ -247,7 +247,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 it("loads the profile month, uses only the personal space, and stops at both inclusive bounds", async () => {
-  const { calls } = show();
+  const { calls } = await show();
   await screen.findByRole(
     "heading",
     { level: 1, name: "Budgets" },
@@ -282,7 +282,7 @@ it("loads the profile month, uses only the personal space, and stops at both inc
 it.each([false, true])(
   "creates with copyFromPrevious=%s and refreshes the list and detail",
   async (copy) => {
-    const { calls, router } = show();
+    const { calls, router } = await show();
     fireEvent.click(
       await screen.findByRole("button", {
         name: copy ? "Copy from previous month" : "Create budget",
@@ -316,7 +316,7 @@ it("shows totals but keeps category actions loading until categories arrive", as
   const pendingCategories = new Promise<Response>((resolve) => {
     resolveCategories = resolve;
   });
-  const { router } = show({
+  const { router } = await show({
     budget: sample(),
     read: (call) =>
       call.path === base + "/categories" ? pendingCategories : undefined,
@@ -350,7 +350,7 @@ it("drops malformed Activity URL filters before sending the request", async () =
     from: "2028-13-99",
     to: "2028-02-30",
   });
-  const { calls, router } = show({ path: "/app/activity?" + hostile });
+  const { calls, router } = await show({ path: "/app/activity?" + hostile });
 
   expect(
     await screen.findByRole("heading", { name: "Activity" }),
@@ -377,7 +377,7 @@ it("presents totals, near-limit and overspent bars, warnings, and a working Acti
     overspent: true,
   };
   budget.totals.allocated = "65.00";
-  const { calls, router } = show({ budget });
+  const { calls, router } = await show({ budget });
   expect(
     await screen.findByText(
       "Your allocations add up to more than the monthly limit.",
@@ -429,7 +429,7 @@ it("restricts new allocations, supports edits on archived categories, and confir
       overspent: false,
     },
   ];
-  const { calls } = show({ budget });
+  const { calls } = await show({ budget });
   const assign = await screen.findByRole("button", {
     name: "Allocate to category",
   });
@@ -500,7 +500,7 @@ it("restricts new allocations, supports edits on archived categories, and confir
 
 it("validates amounts, maps API field errors, edits and clears the limit, then deletes the budget", async () => {
   let rejected = false;
-  const { calls, router } = show({
+  const { calls, router } = await show({
     budget: sample(),
     write: (call) => {
       if (call.method === "PATCH" && !rejected) {
@@ -562,7 +562,7 @@ it("validates amounts, maps API field errors, edits and clears the limit, then d
 
 it("reuses a pending budget creation key after reload and rejects double clicks", async () => {
   vi.stubGlobal("crypto", webcrypto);
-  const first = show({ write: () => failure(503, "NOT_READY") });
+  const first = await show({ write: () => failure(503, "NOT_READY") });
   const create = await screen.findByRole("button", { name: "Create budget" });
   fireEvent.click(create);
   expect(create).toBeDisabled();
@@ -572,7 +572,7 @@ it("reuses a pending budget creation key after reload and rejects double clicks"
   expect(writes).toHaveLength(1);
   expect(writes[0]!.key).toBeTruthy();
   cleanup();
-  const second = show();
+  const second = await show();
   fireEvent.click(await screen.findByRole("button", { name: "Create budget" }));
   await screen.findByText("Budget updated.");
   expect(second.calls.find((call) => call.method === "POST")?.key).toBe(
@@ -582,7 +582,7 @@ it("reuses a pending budget creation key after reload and rejects double clicks"
 
 it("keeps a creation key across retries, waits on 429, and replaces rejected keys", async () => {
   let attempt = 0;
-  const { calls } = show({
+  const { calls } = await show({
     write: () => {
       attempt++;
       if (attempt === 1)
@@ -617,7 +617,7 @@ it.each([
   [404, "NOT_FOUND", "This budget or category is no longer available."],
   [409, "BUDGET_PERIOD_EXISTS", "A budget already exists for this month."],
 ] as const)("localizes creation failure %s", async (status, code, message) => {
-  show({ write: () => failure(status, code) });
+  await show({ write: () => failure(status, code) });
   fireEvent.click(await screen.findByRole("button", { name: "Create budget" }));
   expect(await screen.findByText(message)).toBeVisible();
   expect(screen.queryByText("PRIVATE RAW ERROR")).not.toBeInTheDocument();
@@ -625,7 +625,7 @@ it.each([
 
 it("drops a stale detail after the month is refreshed", async () => {
   let stale = true;
-  show({
+  await show({
     budget: sample(),
     read: (call) => {
       if (call.path === detailPath) {
@@ -644,7 +644,7 @@ it("drops a stale detail after the month is refreshed", async () => {
 });
 
 it("uses the existing session handler when a budget read returns 401", async () => {
-  const { router } = show({
+  const { router } = await show({
     read: (call) =>
       call.path === budgets ? failure(401, "UNAUTHENTICATED") : undefined,
   });
@@ -659,7 +659,7 @@ it("uses the existing session handler when a budget read returns 401", async () 
 });
 
 it("shows the current budget on the overview", async () => {
-  show({ budget: sample(), path: "/app" });
+  await show({ budget: sample(), path: "/app" });
   expect(
     await screen.findByRole("link", { name: "View budget" }),
   ).toHaveAttribute("href", "/app/budgets");
@@ -681,7 +681,7 @@ it.each([
   async (spent, available, status) => {
     const budget = sample();
     budget.totals = { ...budget.totals, spent, available };
-    show({ budget, path: "/app" });
+    await show({ budget, path: "/app" });
     const progress = await screen.findByRole("progressbar", {
       name: "Monthly spending",
     });
@@ -709,14 +709,14 @@ it.each([
 );
 
 it("uses the overview's own empty-budget text", async () => {
-  show({ path: "/app" });
+  await show({ path: "/app" });
   expect(
     await screen.findByText("You don't have a budget for this month yet."),
   ).toBeVisible();
 });
 
 it("renders Spanish and keeps both sets of budget translations", async () => {
-  show({ locale: "es" });
+  await show({ locale: "es" });
   expect(
     await screen.findByRole("button", { name: "Copiar del mes anterior" }),
   ).toBeVisible();
@@ -736,7 +736,7 @@ it("renders Spanish and keeps both sets of budget translations", async () => {
 });
 
 it("removes amounts, progress values and ring geometry in private mode", async () => {
-  show({ budget: sample() });
+  await show({ budget: sample() });
   await screen.findByRole("progressbar", { name: "Monthly spending" });
   await screen.findByRole("progressbar", { name: "Groceries" });
   expect(document.querySelector("[stroke-dasharray]")).toBeInTheDocument();
@@ -760,7 +760,7 @@ it("removes amounts, progress values and ring geometry in private mode", async (
 });
 
 it("returns directly to the profile month with keyboard focus on its heading", async () => {
-  show({ budget: sample() });
+  await show({ budget: sample() });
   await screen.findByRole("heading", { name: "Groceries" });
   fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
   expect(await screen.findByText("A plan for this month")).toBeVisible();
@@ -795,7 +795,7 @@ it("prioritizes over, at and near the limit, keeping the API order for ties", as
       overspent: false,
     },
   );
-  show({
+  await show({
     budget,
     read: (call) =>
       call.path === base + "/categories"
@@ -837,7 +837,7 @@ it("shows unbudgeted net refunds even without a monthly limit or allocations", a
   };
   budget.unbudgeted.spent = "-4.12";
   budget.allocations = [];
-  show({ budget });
+  await show({ budget });
   expect(
     await screen.findByText("There are no allocations for this month yet."),
   ).toBeVisible();
@@ -869,7 +869,7 @@ it.each([
     };
     budget.allocations = [];
     budget.unbudgeted.spent = spent;
-    show({ budget });
+    await show({ budget });
     const progress = await screen.findByRole("progressbar", {
       name: "Monthly spending",
     });
@@ -891,7 +891,7 @@ it("keeps negative net spending and availability above the cap in the accessible
   };
   budget.allocations = [];
   budget.unbudgeted.spent = "-3.50";
-  show({ budget, locale: "es" });
+  await show({ budget, locale: "es" });
   const progress = await screen.findByRole("progressbar", {
     name: "Gasto del mes",
   });
@@ -906,7 +906,7 @@ it("keeps negative net spending and availability above the cap in the accessible
 
 it("recovers the month without leaking a read error or rendering an empty budget", async () => {
   let failed = false;
-  show({
+  await show({
     budget: sample(),
     read: (call) => {
       if (call.path === budgets && !failed) {

@@ -1,11 +1,11 @@
 import { setTestFetch } from "../features/movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../render-route.test-support";
 import { focusManager } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -32,7 +32,7 @@ const household = (role: "ADMIN" | "MEMBER"): ApiSchemas["Space"] => ({
   name: "Casa Luna",
 });
 
-function show({
+async function show({
   path = "/app",
   locale = "en",
   home,
@@ -95,7 +95,7 @@ function show({
     locale,
     createMemoryHistory({ initialEntries: [path] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return {
     router,
     leaveHousehold() {
@@ -125,7 +125,7 @@ describe("spaceContextForPath", () => {
 
 describe("space selector", () => {
   it("reflects a personal route and shows the personal menu", async () => {
-    show({ path: "/app/accounts", home: household("ADMIN") });
+    await show({ path: "/app/accounts", home: household("ADMIN") });
     const spaces = within(await selector());
     expect(spaces.getByRole("link", { name: "My space" })).toHaveAttribute(
       "aria-current",
@@ -156,7 +156,7 @@ describe("space selector", () => {
   });
 
   it("gives the household its own icon, distinct from both My space links", async () => {
-    show({ path: "/app", home: household("ADMIN") });
+    await show({ path: "/app", home: household("ADMIN") });
     const spaces = within(await selector());
     const iconPath = (link: HTMLElement) =>
       link.querySelector("svg path")?.getAttribute("d");
@@ -173,7 +173,7 @@ describe("space selector", () => {
   });
 
   it("reflects the household route and hides personal links", async () => {
-    show({ path: "/app/household", home: household("MEMBER") });
+    await show({ path: "/app/household", home: household("MEMBER") });
     const spaces = within(await selector());
     expect(spaces.getByRole("link", { name: "Household" })).toHaveAttribute(
       "aria-current",
@@ -208,7 +208,7 @@ describe("space selector", () => {
   });
 
   it("navigates between spaces from the selector", async () => {
-    const { router } = show({
+    const { router } = await show({
       path: "/app/accounts",
       home: household("ADMIN"),
     });
@@ -234,7 +234,7 @@ describe("space selector", () => {
   });
 
   it("sends people without a household to the household page", async () => {
-    show({ path: "/app" });
+    await show({ path: "/app" });
     const link = within(await selector()).getByRole("link", {
       name: "Household",
     });
@@ -251,7 +251,7 @@ describe("space selector", () => {
   });
 
   it("flags pending invitations without leaving the personal space", async () => {
-    show({ path: "/app", pending: 2 });
+    await show({ path: "/app", pending: 2 });
     expect(
       await within(await selector()).findByRole("link", {
         name: /Household.*2 pending invitations/,
@@ -263,7 +263,7 @@ describe("space selector", () => {
   });
 
   it("links the received-invitations counter to the received list", async () => {
-    show({ path: "/app/household", pending: 1 });
+    await show({ path: "/app/household", pending: 1 });
     expect(
       await within(await selector()).findByRole("link", {
         name: /Household.*1 pending invitation$/,
@@ -278,7 +278,7 @@ describe("space selector", () => {
   });
 
   it("gives admins a separate entry for sent invitations without the received counter", async () => {
-    show({ path: "/app/household", home: household("ADMIN") });
+    await show({ path: "/app/household", home: household("ADMIN") });
     const invite = await within(await menu()).findByRole("link", {
       name: "Invite members",
     });
@@ -294,7 +294,11 @@ describe("space selector", () => {
   });
 
   it("keeps the counter on the received entry when an admin also has pending invitations", async () => {
-    show({ path: "/app/household", home: household("ADMIN"), pending: 2 });
+    await show({
+      path: "/app/household",
+      home: household("ADMIN"),
+      pending: 2,
+    });
     const items = within(await menu());
     expect(
       await items.findByRole("link", {
@@ -315,7 +319,7 @@ describe("space selector", () => {
   });
 
   it("localizes the selector and the context header", async () => {
-    show({ path: "/app", locale: "es", home: household("ADMIN") });
+    await show({ path: "/app", locale: "es", home: household("ADMIN") });
     const spaces = within(
       await screen.findByRole("navigation", { name: "Espacio" }),
     );
@@ -330,7 +334,7 @@ describe("space selector", () => {
 
 describe("movement entry context", () => {
   it("states that the movement goes to the private personal space", async () => {
-    show({ path: "/app/movements/new" });
+    await show({ path: "/app/movements/new" });
     expect(await screen.findByText("My space · Private")).toBeVisible();
     expect(screen.getByText("Only you can see this movement.")).toBeVisible();
     expect(
@@ -339,7 +343,7 @@ describe("movement entry context", () => {
   });
 
   it("keeps the same statement when opened from the household space", async () => {
-    show({ path: "/app/household", home: household("ADMIN") });
+    await show({ path: "/app/household", home: household("ADMIN") });
     fireEvent.click(
       await screen.findByRole("link", { name: "New transaction" }),
     );
@@ -351,7 +355,7 @@ describe("movement entry context", () => {
   });
 
   it("is available in Spanish", async () => {
-    show({ path: "/app/movements/new", locale: "es" });
+    await show({ path: "/app/movements/new", locale: "es" });
     expect(await screen.findByText("Mi espacio · Privado")).toBeVisible();
     expect(screen.getByText("Solo tú ves este movimiento.")).toBeVisible();
   });
@@ -376,7 +380,11 @@ describe("anchor focus", () => {
   });
 
   it("moves focus to the received-invitations heading", async () => {
-    show({ path: "/app/household", home: household("ADMIN"), pending: 1 });
+    await show({
+      path: "/app/household",
+      home: household("ADMIN"),
+      pending: 1,
+    });
     fireEvent.click(
       await within(await menu()).findByRole("link", {
         name: /Pending invitations/,
@@ -390,7 +398,7 @@ describe("anchor focus", () => {
   });
 
   it("moves focus to the sent-invitations heading", async () => {
-    show({ path: "/app/household", home: household("ADMIN") });
+    await show({ path: "/app/household", home: household("ADMIN") });
     fireEvent.click(
       await within(await menu()).findByRole("link", {
         name: "Invite members",
@@ -404,7 +412,7 @@ describe("anchor focus", () => {
   });
 
   it("focuses the heading when the page opens with the hash and the section loads later", async () => {
-    show({
+    await show({
       path: "/app/household#my-invitations",
       home: household("ADMIN"),
       pending: 1,
@@ -426,7 +434,7 @@ describe("anchor focus", () => {
         removeEventListener: vi.fn(),
       })),
     );
-    show({ path: "/app/household", home: household("ADMIN") });
+    await show({ path: "/app/household", home: household("ADMIN") });
     const trigger = await screen.findByRole("button", {
       name: "Open navigation",
     });
@@ -447,7 +455,7 @@ describe("anchor focus", () => {
 
 describe("household membership refresh", () => {
   it("revalidates spaces only in the household context", async () => {
-    const { router } = show({ path: "/app", home: household("ADMIN") });
+    const { router } = await show({ path: "/app", home: household("ADMIN") });
     const spaces = () =>
       router.options.context.queryClient
         .getQueryCache()
@@ -465,7 +473,7 @@ describe("household membership refresh", () => {
   });
 
   it("returns to the personal space when the next response drops the household", async () => {
-    const { leaveHousehold, router } = show({
+    const { leaveHousehold, router } = await show({
       path: "/app/household",
       home: household("ADMIN"),
     });

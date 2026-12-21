@@ -1,14 +1,14 @@
 import { ApiError as ClientError } from "@amuniva/api-client";
 import { saveInvitationToken } from "./lib/queries/household-invitations";
-import {
-  lazyPage,
-  PageLoadError,
-  RoutePending,
-  ChunkError,
-} from "./lib/lazy-page";
+import { lazyPage, PageLoadError, RoutePending } from "./lib/lazy-page";
 import { validateEffectiveDate } from "./lib/effective-date";
 import { isCivilDate, validOccurrenceRange } from "./lib/obligation-dates";
-import { PageHeader } from "./layout/page-header";
+import {
+  NotFound,
+  ProfilePending,
+  ProfileError,
+  InvitationError,
+} from "./layout/public-states";
 import type {
   PaymentsFilters,
   PaymentsTab,
@@ -17,10 +17,8 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  Link,
   Outlet,
   redirect,
-  useRouter,
   useRouterState,
 } from "@tanstack/react-router";
 import type { RouterHistory } from "@tanstack/react-router";
@@ -31,15 +29,14 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
-import { LoadingState } from "@amuniva/ui";
 import { useEffect } from "react";
-import { AuthPage, PublicLayout } from "./auth";
+import { AuthPage } from "./auth";
+import { PublicLayout } from "./layout/public-layout";
 import type { Profile } from "./lib/api";
-import { RequestError } from "./lib/request-error";
 import { I18n, useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
 import { isUnauthenticated, profileQuery, ProfileChanged } from "./lib/profile";
-import { clearSessionCache } from "./lib/session-cache";
+import { clearSessionCache, sessionGeneration } from "./lib/session-cache";
 
 type Context = {
   queryClient: QueryClient;
@@ -132,11 +129,7 @@ const householdInvitation = createRoute({
       throw error;
     }
   },
-  errorComponent: function InvitationError({ error }) {
-    const router = useRouter();
-    if (error instanceof ChunkError) return <PageLoadError error={error} />;
-    return <RequestError error={error} onRetry={() => router.invalidate()} />;
-  },
+  errorComponent: InvitationError,
   component: lazyPage(
     () => import("./features/household/invitation-page"),
     function HouseholdInvitationRoute({ HouseholdInvitationPage }) {
@@ -204,9 +197,11 @@ export const app = createRoute({
   // navigations, including transitions that retain the parent match.
   preload: false,
   shouldReload: true,
-  loader: async ({ context: { queryClient } }): Promise<Profile> => {
+  loader: async ({ context: { queryClient } }) => {
+    const generation = sessionGeneration(queryClient);
     try {
-      return await queryClient.fetchQuery(profileQuery);
+      const profile = await queryClient.fetchQuery(profileQuery);
+      return { profile, generation };
     } catch (error) {
       if (!(error instanceof ProfileChanged) && !isUnauthenticated(error))
         throw error;
@@ -569,49 +564,18 @@ export function RouteTitle() {
   return null;
 }
 
-function NotFound() {
-  const { t } = useI18n();
-  return (
-    <PublicLayout>
-      <PageHeader>{t.notFound}</PageHeader>
-      <p className="page-description">{t.notFoundIntro}</p>
-      <Link to="/">{t.home}</Link>
-    </PublicLayout>
-  );
-}
-
-function ProfilePending() {
-  const { t } = useI18n();
-  return (
-    <PublicLayout>
-      <h1>{t.personal}</h1>
-      <LoadingState layout="form" label={t.loading} />
-    </PublicLayout>
-  );
-}
-
-function ProfileError({ error }: { error: unknown }) {
-  const router = useRouter();
-  const { t } = useI18n();
-  if (error instanceof ChunkError) return <PageLoadError error={error} />;
-  return (
-    <PublicLayout>
-      <PageHeader>{t.personal}</PageHeader>
-      <RequestError error={error} onRetry={() => router.invalidate()} />
-      <div className="auth-links">
-        <Link to="/login">{t.login}</Link>
-      </div>
-    </PublicLayout>
-  );
-}
-
 export function useCurrentProfile() {
-  const loaderProfile = app.useLoaderData();
-  return useQuery({
+  const { profile, generation } = app.useLoaderData();
+  const { queryClient } = app.useRouteContext();
+  const current = generation === sessionGeneration(queryClient);
+  // Never seed or refetch a cleared profile from a route being unmounted.
+  const query = useQuery({
     ...profileQuery,
-    initialData: loaderProfile,
+    enabled: current,
+    initialData: current ? profile : undefined,
     staleTime: Infinity,
-  }).data;
+  });
+  return query.data ?? profile;
 }
 
 const profileSettings = createRoute({

@@ -12,14 +12,11 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-.household-banner,
-.household-preview {
+.household-banner {
   background: var(--color-green);
   color: var(--color-surface);
   padding: var(--space-panel);
   border-radius: var(--radius-card);
-}
-.household-banner {
   display: grid;
   align-items: center;
   padding-block-end: 0;
@@ -154,8 +151,7 @@
 }
 @media (forced-colors: active) {
   .household-banner,
-  .household-warning,
-  .household-preview {
+  .household-warning {
     border: 1px solid CanvasText;
   }
   .household-banner {
