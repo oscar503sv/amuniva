@@ -206,7 +206,9 @@ function MovementPageFrame({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="movement-page">
-      <PageHeader actions={null}>{t.movementTitle}</PageHeader>
+      <PageHeader actions={null} back="home">
+        {t.movementTitle}
+      </PageHeader>
       <PrivateMovementNotice />
       <p className="page-description">{t.movementIntro}</p>
       {children}

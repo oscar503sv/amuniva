@@ -78,24 +78,22 @@ export function HouseholdInvitationPage({
   if (result) {
     return (
       <>
-        <PageHeader>{t.invitationPreviewTitle}</PageHeader>
+        <PageHeader back="home">{t.invitationPreviewTitle}</PageHeader>
         <Alert tone="success">
           {result === "accepted" ? t.invitationAccepted : t.invitationDeclined}
         </Alert>
-        <div className="auth-links">
-          {result === "accepted" ? (
+        {result === "accepted" && (
+          <div className="auth-links">
             <Link to="/app/household">{t.invitationGoHousehold}</Link>
-          ) : (
-            <Link to="/app">{t.invitationBackHome}</Link>
-          )}
-        </div>
+          </div>
+        )}
       </>
     );
   }
   if (!profile.emailVerified) {
     return (
       <>
-        <PageHeader>{t.invitationPreviewTitle}</PageHeader>
+        <PageHeader back="home">{t.invitationPreviewTitle}</PageHeader>
         <Alert>{t.invitationEmailNotVerified}</Alert>
         <div className="auth-links">
           <Link to="/app/settings/profile">{t.profileSettings}</Link>
@@ -106,18 +104,15 @@ export function HouseholdInvitationPage({
   if (!token) {
     return (
       <>
-        <PageHeader>{t.invitationPreviewTitle}</PageHeader>
+        <PageHeader back="home">{t.invitationPreviewTitle}</PageHeader>
         <Alert>{t.invitationInvalid}</Alert>
-        <div className="auth-links">
-          <Link to="/app">{t.invitationBackHome}</Link>
-        </div>
       </>
     );
   }
   if (preview.isPending) {
     return (
       <>
-        <PageHeader>{t.invitationPreviewTitle}</PageHeader>
+        <PageHeader back="home">{t.invitationPreviewTitle}</PageHeader>
         <LoadingState label={t.loading} layout="card" />
       </>
     );
@@ -130,17 +125,14 @@ export function HouseholdInvitationPage({
     if (status === 404) {
       return (
         <>
-          <PageHeader>{t.invitationPreviewTitle}</PageHeader>
+          <PageHeader back="home">{t.invitationPreviewTitle}</PageHeader>
           <Alert>{t.invitationInvalid}</Alert>
-          <div className="auth-links">
-            <Link to="/app">{t.invitationBackHome}</Link>
-          </div>
         </>
       );
     }
     return (
       <>
-        <PageHeader>{t.invitationPreviewTitle}</PageHeader>
+        <PageHeader back="home">{t.invitationPreviewTitle}</PageHeader>
         <RequestError error={preview.error} onRetry={preview.refetch} />
       </>
     );
@@ -148,7 +140,7 @@ export function HouseholdInvitationPage({
   const inviter = preview.data.inviterName ?? t.invitationUnnamedInviter;
   return (
     <>
-      <PageHeader>{t.invitationPreviewTitle}</PageHeader>
+      <PageHeader back="home">{t.invitationPreviewTitle}</PageHeader>
       <Card>
         <h2>{preview.data.householdName}</h2>
         <p>

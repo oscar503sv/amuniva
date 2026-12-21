@@ -58,7 +58,9 @@ export function GoalsPage({
         </>
       )}
       <PersonalSpace
-        fallback={goalId ? <PageHeader>{t.goals}</PageHeader> : undefined}
+        fallback={
+          goalId ? <PageHeader back="goals">{t.goals}</PageHeader> : undefined
+        }
       >
         {(spaceId) => (
           <GoalWorkspace
@@ -433,27 +435,11 @@ function GoalDetail({
   const { t } = useI18n();
   const query = useGoal(spaceId, goalId);
   const goal = query.data;
-  if (missingResource(query.error))
-    return (
-      <ResourceNotFound
-        back={
-          <Link
-            className="ui-button ui-button--secondary"
-            to="/app/goals"
-            search={{ create: undefined }}
-          >
-            {t.goalBack}
-          </Link>
-        }
-      />
-    );
+  if (missingResource(query.error)) return <ResourceNotFound back="goals" />;
   return (
     <>
-      <PageHeader>{t.goals}</PageHeader>
+      <PageHeader back="goals">{t.goals}</PageHeader>
       <p>{t.goalDeclared}</p>
-      <Link to="/app/goals" search={{ create: undefined }}>
-        {t.goalBack}
-      </Link>
       <QueryState query={query} layout="list" />
       {goal && (
         <>

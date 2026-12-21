@@ -168,6 +168,27 @@ a {
 .public-card .ui-notice:not(:empty) {
   margin-block: var(--space-lg);
 }
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  min-block-size: max(44px, 2.75rem);
+  min-inline-size: max(44px, 2.75rem);
+  gap: var(--space-xs);
+  padding-inline: var(--space-sm);
+  border-radius: var(--radius-control);
+  font-size: var(--font-caption);
+  text-decoration: none;
+}
+.back-link:is(:hover, :focus-visible) {
+  background: var(--color-sage);
+  color: var(--color-ink);
+}
+.back-link:focus-visible {
+  outline: 2px solid var(--color-green);
+  outline-offset: 2px;
+}
+
 .auth-links {
   display: grid;
   justify-items: center;

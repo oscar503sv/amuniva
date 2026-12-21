@@ -235,7 +235,9 @@ export function AccountPage({
 }) {
   const { t } = useI18n();
   return (
-    <PersonalSpace fallback={<PageHeader>{t.accounts}</PageHeader>}>
+    <PersonalSpace
+      fallback={<PageHeader back="accounts">{t.accounts}</PageHeader>}
+    >
       {(spaceId) => (
         <AccountDetail
           key={accountId}
@@ -292,23 +294,11 @@ function AccountDetail({
     },
   });
   if (missingResource(result.error))
-    return (
-      <ResourceNotFound
-        back={
-          <Link
-            className="ui-button ui-button--secondary"
-            to="/app/accounts"
-            search={{ status: undefined }}
-          >
-            {t.accounts}
-          </Link>
-        }
-      />
-    );
+    return <ResourceNotFound back="accounts" />;
   if (!account)
     return (
       <>
-        <PageHeader>{t.accounts}</PageHeader>
+        <PageHeader back="accounts">{t.accounts}</PageHeader>
         <QueryState query={result} layout="cards" />
       </>
     );
@@ -371,11 +361,7 @@ function AccountDetail({
             </Link>
           ) : null
         }
-        breadcrumb={
-          <Link to="/app/accounts" search={{ status: undefined }}>
-            {t.accounts}
-          </Link>
-        }
+        back={archive ? "accounts" : "archivedAccounts"}
       >
         {account.name}
       </PageHeader>

@@ -1,5 +1,6 @@
 import { Alert, Dialog, DialogCancel, LoadingState } from "@amuniva/ui";
 import type { LoadingLayout } from "@amuniva/ui";
+import type { BackDestination } from "../layout/back-link";
 import { PageHeader } from "../layout/page-header";
 import { PrivateMovementNotice } from "../layout/private-movement-notice";
 import type { ComponentProps, ReactNode } from "react";
@@ -67,13 +68,14 @@ export function QueryState({
   );
 }
 
-export function ResourceNotFound({ back }: { back: ReactNode }) {
+export function ResourceNotFound({ back }: { back: BackDestination }) {
   const { t } = useI18n();
   return (
     <>
-      <PageHeader actions={null}>{t.notFound}</PageHeader>
+      <PageHeader back={back} actions={null}>
+        {t.notFound}
+      </PageHeader>
       <p>{t.resourceMissing}</p>
-      {back}
     </>
   );
 }

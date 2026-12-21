@@ -316,7 +316,9 @@ export function HouseholdBalancesPage({ timeZone }: { timeZone: string }) {
   const { t } = useI18n();
   return (
     <div className="shared-page">
-      <PageHeader actions={null}>{t.balances}</PageHeader>
+      <PageHeader actions={null} back="household">
+        {t.balances}
+      </PageHeader>
       <HouseholdScope>
         {(context) => (
           <HouseholdBalances

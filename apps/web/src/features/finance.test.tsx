@@ -577,7 +577,9 @@ it("does not request history for an account denied by the server", async () => {
   });
   expect(heading).toHaveFocus();
   expect(
-    within(screen.getByRole("main")).getByRole("link", { name: "Accounts" }),
+    within(screen.getByRole("main")).getByRole("link", {
+      name: "Back to accounts",
+    }),
   ).toHaveAttribute("href", "/app/accounts");
   expect(
     get.mock.calls
@@ -2196,4 +2198,25 @@ it("shows account placeholders only on initial load, keeping cached rows on refe
   expect(
     await screen.findByText("You have no active accounts yet."),
   ).toBeVisible();
+});
+
+it.each([
+  ["/app/accounts/primary", "Back to accounts", "/app/accounts"],
+  ["/app/household/expenses", "Back to household", "/app/household"],
+  [
+    "/app/household/expenses/invalid",
+    "Back to shared expenses",
+    "/app/household/expenses",
+  ],
+  ["/app/household/balances", "Back to household", "/app/household"],
+  ["/app/household/inbox", "Back to household", "/app/household"],
+  ["/app/inbox", "Back to home", "/app"],
+  ["/app/movements/new", "Back to home", "/app"],
+  ["/app/settings/profile", "Back to home", "/app"],
+])("links %s to its parent even on direct entry", async (path, name, href) => {
+  show(path);
+  const link = await screen.findByRole("link", { name });
+  expect(link).toHaveAttribute("href", href);
+  expect(link).not.toHaveAttribute("aria-current");
+  expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });

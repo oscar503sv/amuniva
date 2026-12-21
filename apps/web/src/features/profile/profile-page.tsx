@@ -248,7 +248,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
 
   return (
     <form className="profile-settings" onSubmit={submit}>
-      <PageHeader>{t.profileSettings}</PageHeader>
+      <PageHeader back="home">{t.profileSettings}</PageHeader>
       <Card className="profile-section">
         <fieldset
           disabled={save.isPending}

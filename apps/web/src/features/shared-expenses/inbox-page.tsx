@@ -97,7 +97,7 @@ export function SharedExpenseInboxPage({
 
   return (
     <div className="shared-page" ref={page}>
-      <PageHeader actions={null}>
+      <PageHeader actions={null} back={timeZone ? "home" : "household"}>
         {timeZone ? t.settlementInbox : t.sharedInbox}
       </PageHeader>
       {timeZone && <ReceivedPayments timeZone={timeZone} />}
