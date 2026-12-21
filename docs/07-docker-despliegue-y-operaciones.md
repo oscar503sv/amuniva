@@ -432,6 +432,23 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
 
 Seguir el [runbook de Owlee en Coolify](07-owlee.md) para las variables de API, worker y web, las sondas, el monitor externo y las copias. Sin DSN la CSP mantiene solo el origen propio en `connect-src`.
 
+### DNS en Namecheap
+
+La zona de `amuniva.com` está delegada en `dns1.registrar-servers.com` y
+`dns2.registrar-servers.com`. Conservar esos servidores. Preparar únicamente los
+hosts del recurso que se vaya a publicar.
+
+1. En Namecheap abrir **Domain List → Manage** junto a `amuniva.com` y entrar en **Advanced DNS → Host Records**. Anotar tipo, host, valor y TTL anteriores para poder revertir.
+2. Editar el registro existente o elegir **Add New Record → A Record**. En **Host** escribir solo la etiqueta de la tabla. En **Value** introducir la IPv4 pública del VPS de Coolify, sin protocolo, puerto ni ruta. Dejar **TTL** en **Automatic** y guardar con la marca verde. [Guía de registros A de Namecheap](https://www.namecheap.com/support/knowledgebase/article.aspx/319/2237/how-can-i-set-up-an-a-address-record-for-my-domain/).
+3. Revisar si hay registros de aparcamiento, redirecciones, CNAME u otras direcciones A o AAAA que envíen ese mismo host a otro destino. Resolver solo los conflictos del host elegido. Conservar los registros de correo, verificación y monitoreo.
+4. Consultar los registros A y AAAA de cada nombre completo. Comprobar que la IPv4 sea la prevista y que cualquier IPv6 publicada llegue al mismo servicio. Esperar la propagación antes de solicitar el certificado. Traefik recibe el tráfico en 80 y 443 y gestiona TLS mediante HTTP-01.
+
+| Recurso | Host en Namecheap | Nombre completo |
+|---|---|---|
+| Landing | `@` | `amuniva.com` |
+| Web y API | `app` | `app.amuniva.com` |
+| Consola | `console` | `console.amuniva.com` |
+
 ### Publicar solo la landing en Coolify (ADR-072, pendiente de ejecución)
 
 | Host | Destino |
@@ -455,13 +472,14 @@ los recursos de la app para este paso.
    ```
 
    Abrir `http://127.0.0.1:8450/`. Exportar `LANDING_HOST_PORT` antes de Compose y Playwright para cambiar el puerto. El perfil usa una red propia, sin API, y omite HSTS en HTTP local.
-2. En DNS crear el registro A del dominio raíz (`@`) hacia la IPv4 del VPS, en modo **DNS only**. Verificar que no haya AAAA apuntando a otro servidor. Dejar 80 y 443 accesibles para Traefik y HTTP-01. No publicar 8080. Se usa únicamente el dominio raíz. Si se incorpora `www`, añadir el CNAME hacia `amuniva.com`, configurar su certificado y redirección permanente al dominio raíz conservando ruta y consulta en Traefik, y probarlos antes de anunciarlo.
+2. Seguir los [pasos de Namecheap](#dns-en-namecheap) solo para `@`. No publicar el puerto 8080. Si se incorpora `www`, usar **CNAME Record** con Host `www` y destino `amuniva.com`. Configurar en Traefik el certificado de `www.amuniva.com` y la redirección permanente al dominio raíz conservando ruta y consulta. El CNAME por sí solo no redirige.
 3. Crear una aplicación **nueva** en Coolify desde el repositorio Git y la revisión aprobada. Seleccionar Docker Compose, Base Directory `/`, Docker Compose Location `/compose.landing.yaml`. Desactivar despliegues automáticos, **Connect to predefined network** y **Preserve repository during deployment**. No asignar secretos, archivos ni variables de la app. Verificar que el único servicio sea `landing` en su red de recurso independiente. El [Dockerfile](../apps/landing/Dockerfile) usa la raíz como contexto.
 4. En Domains de `landing` indicar `https://amuniva.com:8080`. El puerto es interno. Traefik termina TLS y redirige HTTP a HTTPS. Caddy sirve archivos por HTTP, con HSTS de un año sin `includeSubDomains`. Ejecutar **Deploy**, comprobar el SHA, el estado healthy y el certificado del dominio raíz. No activar autenticación ni `noindex` en este recurso público.
 5. Desde fuera del VPS, comprobar el registro, la redirección, seis respuestas 200 y dos respuestas 404. Revisar CSP con `default-src 'none'`, HSTS, compresión, ausencia de `Set-Cookie` y caché con revalidación para HTML. Abrir las páginas sin JavaScript, cambiar idioma y comprobar el correo. Verificar que la red no contenga servicios de la app.
 
    ```bash
    dig +short A amuniva.com
+   dig +short AAAA amuniva.com
    curl -sSI http://amuniva.com/
    curl -sS --compressed -D - -o /dev/null https://amuniva.com/
    for route in / /en/ /terms /privacy /en/terms /en/privacy /missing /api/v1/ping; do
@@ -470,7 +488,7 @@ los recursos de la app para este paso.
    testssl.sh --full https://amuniva.com
    ```
 
-6. Para volver atrás, redesplegar el último SHA verificado del recurso y repetir las sondas. Si fue la primera publicación, restaurar el registro A anterior o retirar el nuevo, esperar su TTL y retirar el dominio y el recurso. Mantener HTTPS si existe un destino anterior por la persistencia de HSTS. Conservar siempre la versión legal vigente según ADR-069. Si difiere, publicar una corrección hacia delante. El resto de servicios y la base quedan intactos.
+6. Para volver atrás, redesplegar el último SHA verificado del recurso y repetir las sondas. Si fue la primera publicación, restaurar en Namecheap los registros anteriores del host afectado o retirar el nuevo si antes no existía, esperar su TTL y retirar el dominio y el recurso. Mantener HTTPS si existe un destino anterior por la persistencia de HSTS. Conservar siempre la versión legal vigente según ADR-069. Si difiere, publicar una corrección hacia delante. El resto de servicios y la base quedan intactos.
 
 Cuando la app esté pública, cambiar solo el enlace de `PrimaryLink` en
 [page.tsx](../apps/landing/src/page.tsx) y su etiqueta localizada. Actualizar entonces las
@@ -484,16 +502,17 @@ Coolify consultadas en ADR-033: Docker Compose, Networking in Coolify,
 Destinations, Services networking, Traefik overview, Caddy overview, Domains,
 Environment Variables y Applications see the Docker gateway IP.
 
-1. **DNS en Cloudflare.** Crear el registro `A` de `app.amuniva.com` apuntando a la
-   IP del VPS donde corre Coolify. Repetir para `console.amuniva.com`. Para el
-   arranque se recomienda **DNS only** (nube gris): Traefik/Coolify obtiene el
-   certificado de Let's Encrypt por HTTP-01 y la IP real llega al origen. Si se
-   activa **proxied** (nube naranja), Cloudflare termina TLS en el borde: usar
-   SSL/TLS **Full (strict)**, revisar que HTTP-01/renovación siga funcionando (o
-   usar la alternativa de certificado/ACME que se decida) y no usar Flexible.
-   Cloudflare proxied oculta la IP del cliente y añade otro salto: hoy no se
-   implementa `CF-Connecting-IP`; si se activa, revisar la cadena de proxies y
-   decidir cómo obtener la IP real antes de confiar en XFF.
+1. **DNS en Namecheap.** Seguir el [procedimiento de la zona](#dns-en-namecheap)
+   para `app` y, cuando se publique la consola, para `console`. Mantener intacto
+   el registro `@` de la landing. Comprobar cada nombre antes de asignarlo en Coolify.
+
+   ```bash
+   for host in app.amuniva.com console.amuniva.com; do
+     dig +short A "$host"
+     dig +short AAAA "$host"
+   done
+   ```
+
 2. **Crear el recurso en Coolify.** Desde Git, elegir **Compose**, Base
    Directory raíz y Docker Compose Location `compose.coolify.yaml`. Mantener
    desactivados **Connect to predefined network** y **Preserve repository during
@@ -506,7 +525,7 @@ Environment Variables y Applications see the Docker gateway IP.
 3. **Revisar Show Deployable Compose.** Confirmar que se preservan los secretos
    `file:` y permisos, las dependencias, el volumen de PostgreSQL y las redes.
    Confirmar que ningún servicio de Amuniva tiene `ports:`; Traefik publica
-   80/443 y apunta al puerto 8080 interno. Validar la configuración con
+   80/443 y apunta a 8080 para la web y a 8081 para la consola. Validar la configuración con
    `task coolify:validate` en el checkout de pruebas. Ese comando valida el
    modelo de Compose sin abrir puertos, leer secretos ni iniciar contenedores.
 4. **Redes, CIDR reales y confianza de XFF (M1/L2).** Para la cadena
@@ -591,9 +610,8 @@ Environment Variables y Applications see the Docker gateway IP.
 API) y la subred de `proxy_api` están pendientes de validar en un Coolify real;
 `PROXY_TRUSTED_PROXY_CIDRS` y `API_TRUSTED_PROXY_CIDRS` deben obtenerse de la
 red del recurso real (nunca de la red compartida `coolify` si el stack está
-conectado a ella) y no hay subred universal de Coolify. Si se añade Cloudflare
-proxied u otro proxy, revisar la lista y decidir sobre `CF-Connecting-IP` (no
-implementado). El aprovisionamiento en Coolify, el despliegue VPS, DNS, ACME/TLS real,
+conectado a ella) y no hay subred universal de Coolify. Si se añade otro proxy delante de Traefik,
+revisar los pares de confianza y la obtención de la IP del cliente. El aprovisionamiento en Coolify, el despliegue VPS, DNS, ACME/TLS real,
 `testssl.sh` y la ejecución de staging quedan pendientes.
 
 #### Variables y archivos de secretos
@@ -933,7 +951,7 @@ La política documentada de copias cifradas mantiene 14 diarias y ocho semanales
 
 1. Aplicar goose hasta 00073 y desplegar API, worker y proxy de la misma versión antes de habilitar la consola. Evitar instancias antiguas que consulten códigos sin distinguir propósito. Conservar la clave TOTP externa y respaldarla de forma cifrada.
 2. En local abrir `http://console.localhost:8449`. Compose publica el segundo listener Caddy en loopback y deriva el origen del puerto `CONSOLE_HOST_PORT`. Se probó en Chromium. Si el navegador rechaza Secure en HTTP local, usar HTTPS local sin relajar las cookies.
-3. En Coolify crear DNS y TLS para `console.amuniva.com`. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.amuniva.com` en la API sin ruta ni barra final. Usar hosts separados también en staging. El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
+3. En [Namecheap](#dns-en-namecheap) crear o comprobar el registro A con Host `console`. Verificar que `console.amuniva.com` resuelve a la IPv4 pública del VPS. En Coolify asignar `https://console.amuniva.com:8081` al servicio `proxy` y comprobar el certificado de Traefik. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.amuniva.com` en la API sin ruta ni barra final. Usar hosts separados también en staging. El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
 4. Verificar que el host administrativo entrega la CSP con `default-src 'none'`, solo sirve recursos propios y rechaza `/api/v1/ping`. Comprobar 401 sin sesión en `/console/api/v1/me` y que el host web no reenvía rutas administrativas. Revisar TLS y la cadena de proxies en staging antes de producción.
 5. Con una cuenta existente, activa y de correo verificado, ejecutar desde el servidor el job de migración con un único correo por stdin. En una terminal del proyecto Compose seleccionado, usar el nombre explícito de ese entorno.
 
