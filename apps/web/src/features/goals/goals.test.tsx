@@ -242,6 +242,9 @@ it("renders an accessible progress bar and filters archived goals", async () => 
   expect(screen.getByText("$125.50")).toBeTruthy();
   expect(screen.getByText("of $249.75")).toBeTruthy();
   expect(screen.getByText("50.25%")).toBeTruthy();
+  expect(
+    document.querySelector(".goal-hero circle[stroke-dasharray]"),
+  ).toHaveAttribute("stroke-dasharray", "50.25 100");
   expect(screen.getByRole("link", { name: "Trip" }).getAttribute("href")).toBe(
     `/app/goals/${goalId}`,
   );
@@ -377,6 +380,23 @@ const later = {
   createdAt: "2026-12-10T00:00:00Z",
   targetDate: "2027-07-01",
 };
+
+it("leads with the pinned goal and retains its status without progress clues in private mode", async () => {
+  show({
+    list: true,
+    hidden: true,
+    rows: [
+      goal,
+      { ...later, featured: true, achieved: true, percentage: "100.00" },
+    ],
+  });
+  const lead = await screen.findByRole("link", { name: later.name });
+  expect(document.querySelector(".goal-grid a")).toBe(lead);
+  expect(lead.closest(".goal-hero")).toHaveTextContent("Achieved");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(document.querySelector("[stroke-dasharray]")).toBeNull();
+  expect(document.body.innerHTML).not.toMatch(/125\.50|249\.75|50\.25|100%/);
+});
 
 it.each([
   {

@@ -1,0 +1,36 @@
+.ui-dialog:has(.planning-form) {
+  inline-size: min(36rem, calc(100% - 2rem));
+}
+
+.ui-dialog:has(.planning-form) .ui-dialog__header {
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-control);
+  background: var(--color-green);
+  color: var(--color-surface);
+}
+
+.ui-dialog:has(.planning-form) .ui-dialog__header h2 {
+  font-size: var(--font-subtitle);
+}
+
+.ui-dialog:has(.planning-form) .ui-dialog__close {
+  background: var(--color-surface);
+}
+
+.planning-form .finance-dialog-actions {
+  border-block-start: 1px solid var(--color-divider);
+  padding-block-start: var(--space-lg);
+}
+
+.planning-form input[inputmode="decimal"] {
+  font-weight: 750;
+  font-size: var(--font-subtitle);
+  font-variant-numeric: tabular-nums;
+  background: var(--color-ivory);
+}
+
+@media (forced-colors: active) {
+  .ui-dialog:has(.planning-form) .ui-dialog__header {
+    border: 1px solid CanvasText;
+  }
+}

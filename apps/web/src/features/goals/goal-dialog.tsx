@@ -1,5 +1,13 @@
+import "../../layout/planning-dialog.css";
 import type { Ref, FormEvent, ReactNode } from "react";
-import { type DialogHandle, Alert, Button, Field, Select } from "@amuniva/ui";
+import {
+  type DialogHandle,
+  Alert,
+  Button,
+  Field,
+  Icon,
+  Select,
+} from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { PrivateMovementNotice } from "../../layout/private-movement-notice";
@@ -184,8 +192,14 @@ export function GoalDialog({
       closeDisabled={pending}
     >
       {contribution && <PrivateMovementNotice badgeOnly />}
+      {goal && (
+        <div className="goal-dialog-name">
+          <Icon name="star" />
+          {goal.name}
+        </div>
+      )}
       <form
-        className="finance-form"
+        className="finance-form planning-form"
         noValidate
         onSubmit={submit}
         onChange={() => setLocalError(undefined)}

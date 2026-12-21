@@ -2,7 +2,8 @@
 .goal-card,
 .goal-progress {
   display: grid;
-  gap: 0.875rem;
+  gap: var(--space-lg);
+  min-inline-size: 0;
 }
 
 .goal-card > :is(h2, h3, h4, p),
@@ -14,7 +15,7 @@
 
 .goal-card__header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
   min-inline-size: 0;
@@ -73,7 +74,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.625rem;
+  gap: var(--space-sm);
 }
 
 .goal-toolbar {
@@ -95,7 +96,6 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   gap: var(--space-lg);
-  align-items: start;
 }
 
 .goal-grid > li {
@@ -105,7 +105,7 @@
 .goal-history li {
   justify-content: space-between;
   padding-block: 0.625rem;
-  border-block-start: 1px solid var(--color-border);
+  border-block-start: 1px solid var(--color-divider);
   overflow-wrap: anywhere;
 }
 
@@ -113,8 +113,11 @@
   margin-block: 0.25rem 0;
 }
 
-.goal-progress {
+.goal-progress,
+.goal-progress__body {
+  display: grid;
   gap: var(--space-sm);
+  min-inline-size: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -207,28 +210,6 @@
   block-size: 1rem;
 }
 
-.goal-target-date--overdue {
-  color: var(--color-warning);
-}
-
-.goal-overdue {
-  font-weight: 700;
-}
-
-.goal-achieved {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--space-xs) var(--space-sm);
-  border: 1px solid var(--color-green);
-  border-radius: var(--radius-pill);
-  background: var(--color-sage);
-  color: var(--color-ink);
-  font-size: var(--font-caption);
-  font-weight: 700;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-
 @media (forced-colors: active) {
   .goal-progress__bar {
     appearance: auto;
@@ -240,7 +221,340 @@
   .goal-feature-indicator .ui-icon {
     fill: Highlight;
   }
-  .goal-achieved {
+  .goal-progress__states .summary-status {
+    border: 1px solid;
     border-color: CanvasText;
+  }
+}
+
+.goals-page {
+  container: goals / inline-size;
+}
+
+.goals-page > .page-header {
+  margin-block-end: 0;
+}
+
+.goals-page > p {
+  color: var(--color-muted);
+}
+
+.goal-toolbar {
+  justify-content: space-between;
+  flex-direction: row-reverse;
+}
+
+.goal-toolbar label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: 700;
+  font-size: var(--font-caption);
+}
+
+.goal-toolbar .ui-picker {
+  width: auto;
+}
+
+.goal-grid > [data-lead] {
+  grid-column: 1 / -1;
+}
+
+.goal-card {
+  align-content: start;
+}
+
+.goal-grid .goal-card {
+  height: 100%;
+}
+
+.goal-card__header a,
+.goal-history a,
+.goal-card h3,
+.goal-dialog-name,
+.goal-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.goal-card__header a,
+.goal-history a {
+  min-block-size: 2.75rem;
+  line-height: 1.3;
+}
+
+.goal-card__header a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--color-sage);
+}
+
+.goal-card__header h2 {
+  font-size: var(--font-subtitle);
+}
+
+.goal-progress__states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.goal-progress__states .summary-status {
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--skin-sage-fg);
+  background: var(--skin-sage-bg);
+  border-radius: var(--radius-pill);
+}
+
+.goal-progress__states[data-overdue] .summary-status {
+  color: var(--color-danger);
+  background: var(--color-peach);
+}
+
+.goal-progress__states[data-achieved] .summary-status {
+  color: var(--color-ink);
+  background: var(--color-sage);
+}
+
+.goal-hero {
+  isolation: isolate;
+  position: relative;
+  overflow: clip;
+  gap: var(--space-sm);
+}
+
+.goal-hero::before {
+  position: absolute;
+  content: "";
+  inset-inline-end: -8rem;
+  inset-block-start: -10rem;
+  inline-size: 25rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--color-sage);
+  outline: 1px solid var(--color-sage);
+  outline-offset: 1.5rem;
+  opacity: 0.2;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.goal-hero .goal-progress__current,
+.goal-hero .goal-progress__target,
+.goal-hero .goal-target-date {
+  color: inherit;
+}
+
+.goal-hero .goal-progress__current {
+  font-size: clamp(1.625rem, 5cqi, 2.5rem);
+}
+
+.goal-hero .goal-progress__body {
+  gap: var(--space-md);
+}
+
+.goal-hero .goal-card__header h2 {
+  font-size: clamp(1.25rem, 3cqi, 1.625rem);
+}
+
+.goal-hero .goal-feature-button {
+  background: var(--color-surface);
+}
+
+.goal-hero .goal-feature-button[aria-pressed="true"] {
+  color: var(--color-ink);
+  background: var(--color-peach);
+}
+
+.goal-hero :focus-visible {
+  outline-color: var(--color-surface);
+}
+
+.goal-hero .goal-actions {
+  padding-block-start: var(--space-lg);
+  margin-block-start: var(--space-sm);
+  border-block-start: 1px solid var(--color-sage);
+  grid-column: 1/-1;
+}
+
+.goal-hero .ui-button--primary:enabled {
+  background: var(--color-sage);
+  color: var(--color-ink);
+}
+
+.goal-hero .ui-button--secondary {
+  background: transparent;
+  color: var(--color-surface);
+  border-color: var(--color-sage);
+}
+
+.goal-hero .summary-dial {
+  inline-size: min(8rem, 48cqi);
+  justify-self: center;
+  align-self: center;
+}
+
+.goal-card .summary-dial strong {
+  font-size: 16cqi;
+}
+
+.goal-overview .goal-progress {
+  grid-template-columns: minmax(4rem, 28%) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-lg);
+}
+
+.goal-overview .summary-dial {
+  --dial-fill: var(--color-green);
+  max-inline-size: 8rem;
+}
+
+.goal-overview .summary-dial__track {
+  stroke: var(--skin-sage-bg);
+}
+
+.goal-overview > p {
+  font-size: var(--font-caption);
+  color: var(--color-muted);
+}
+
+.goal-ledger {
+  display: grid;
+  gap: var(--space-lg);
+  min-inline-size: 0;
+  align-items: start;
+}
+
+.goal-history li > div {
+  flex: 1 1 11rem;
+  min-inline-size: 0;
+}
+
+.goal-history li > span {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-history .summary-status {
+  color: var(--color-danger);
+}
+
+.goal-history li[data-voided] .goal-kind {
+  text-decoration: line-through;
+}
+
+.goal-history time,
+.goal-history p {
+  font-size: var(--font-caption);
+  color: var(--color-muted);
+}
+
+.goal-kind {
+  vertical-align: middle;
+}
+
+.goal-kind .ui-icon,
+.goal-card h3 > .ui-icon {
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: var(--space-xs);
+  border-radius: var(--radius-control);
+  color: var(--skin-sage-fg);
+  background: var(--skin-sage-bg);
+}
+
+.goal-kind:not([data-kind="CONTRIBUTION"]) .ui-icon {
+  color: var(--skin-clay-fg);
+  background: var(--skin-clay-bg);
+}
+
+.goal-empty {
+  text-align: center;
+}
+
+.goal-empty .ui-empty > .ui-icon {
+  inline-size: 5rem;
+  block-size: 5rem;
+  padding: var(--space-lg);
+  border-radius: 50%;
+  background: var(--skin-sage-bg);
+  color: var(--color-green);
+  fill: var(--color-sage);
+}
+
+.goal-dialog-name,
+.goals-page > [role="status"]:not(:empty) {
+  display: flex;
+  padding: var(--space-md);
+  border-radius: var(--radius-control);
+  background: var(--skin-sage-bg);
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+@container goals (min-width: 32rem) {
+  .goal-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(8rem, 23%);
+    column-gap: var(--space-xl);
+  }
+  .goal-hero .goal-progress {
+    display: contents;
+  }
+  .goal-hero .summary-dial {
+    grid-area: 1 / 2 / 3;
+    inline-size: min(100%, 10rem);
+  }
+  .goal-hero > p {
+    grid-column: 1/-1;
+  }
+}
+
+@container goals (min-width: 48rem) {
+  .goal-ledger[data-split] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+@container goals (width < 32rem) {
+  .goal-actions > .ui-button {
+    flex: 1 1 auto;
+  }
+  .goal-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .goal-toolbar label {
+    justify-content: space-between;
+  }
+}
+
+@media (hover: hover) {
+  .goal-hero .goal-actions .ui-button:enabled:hover {
+    background: var(--color-ivory);
+    color: var(--color-ink);
+  }
+  .goal-card__header a:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .goal-card .summary-dial {
+    animation: goal-appear var(--motion-normal) var(--motion-enter);
+  }
+}
+@keyframes goal-appear {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance));
+  }
+}
+@media (forced-colors: active) {
+  .goal-hero::before {
+    display: none;
+  }
+  .goal-hero :focus-visible {
+    outline-color: Highlight;
   }
 }
