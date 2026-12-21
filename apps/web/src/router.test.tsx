@@ -28,7 +28,9 @@ const profile = {
 };
 
 function openAccountMenu() {
-  const trigger = screen.getByLabelText(/Account menu|Menú de cuenta/);
+  const trigger = screen.getByRole("button", {
+    name: /Account menu|Menú de cuenta/,
+  });
   fireEvent.click(trigger);
   return trigger;
 }
@@ -370,7 +372,7 @@ it("logs in with the documented request, then loads and clears the profile on lo
     }),
   );
   openAccountMenu();
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
   ).toBeVisible();
@@ -926,13 +928,13 @@ it.each([
     choice.avatarColor ?? "green",
   );
   if (choice.avatarIcon) {
-    const sidebarAvatar = screen
+    const headerAvatar = screen
       .getByLabelText(/Account menu/)
       .querySelector(".ui-avatar path");
-    expect(sidebarAvatar).toBeInTheDocument();
+    expect(headerAvatar).toBeInTheDocument();
     expect(avatar?.querySelector("path")).toHaveAttribute(
       "d",
-      sidebarAvatar?.getAttribute("d"),
+      headerAvatar?.getAttribute("d"),
     );
   } else {
     expect(avatar).toHaveTextContent("A");
@@ -947,36 +949,56 @@ it("opens the avatar menu, closes it with Escape and links to profile settings",
   await screen.findByRole("heading", { name: "Hello, Ada" });
   const trigger = openAccountMenu();
   expect(trigger).toHaveAccessibleName("Account menu Ada user@example.test");
-  expect(trigger).toHaveTextContent("Ada");
+  const menu = screen.getByRole("menu", { name: "Account menu" });
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(trigger).toHaveAttribute("aria-controls", menu.id);
+  expect(trigger.closest("header")).toContainElement(menu);
+  expect(document.querySelector("aside")).not.toContainElement(trigger);
   expect(
-    document.querySelectorAll('aside a[href="/app/settings/profile"]'),
+    document.querySelectorAll('a[href="/app/settings/profile"]'),
   ).toHaveLength(1);
+  const identity = document.querySelector(".account-menu__identity");
+  expect(identity).toHaveTextContent("Ada");
+  expect(identity).toHaveTextContent(profile.email);
+  expect(identity).toBeVisible();
+  expect(within(menu).queryByRole("radiogroup")).not.toBeInTheDocument();
   expect(
-    screen.getByText(profile.email, { selector: ".account-menu-contact span" }),
+    within(screen.getByRole("contentinfo")).getByRole("radiogroup", {
+      name: "Language",
+    }),
   ).toBeVisible();
-  fireEvent.pointerDown(document.body);
-  expect(trigger.closest("details")).not.toHaveAttribute("open");
-  openAccountMenu();
-  expect(trigger).toHaveTextContent(profile.email);
-  expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
-  expect(
-    screen.getByRole("link", { name: "Profile and preferences" }),
-  ).toBeVisible();
-  expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
-  fireEvent.keyDown(
-    screen.getByRole("link", { name: "Profile and preferences" }),
-    {
-      key: "Escape",
-    },
-  );
+  const profileItem = () =>
+    screen.getByRole("menuitem", { name: "Profile and preferences" });
+  const signOut = () => screen.getByRole("menuitem", { name: "Sign out" });
+  expect(profileItem()).toHaveFocus();
+  expect(signOut()).toBeVisible();
+  fireEvent.click(document.body);
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
   expect(trigger).toHaveFocus();
-  expect(trigger.closest("details")).not.toHaveAttribute("open");
   openAccountMenu();
-  fireEvent.click(
-    screen.getByRole("link", { name: "Profile and preferences" }),
-  );
+  const outside = screen.getByRole("radio", { name: "English" });
+  act(() => outside.focus());
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(outside).toHaveFocus();
+  fireEvent.keyDown(trigger, { key: "ArrowUp" });
+  expect(signOut()).toHaveFocus();
+  fireEvent.keyDown(signOut(), { key: "ArrowDown" });
+  expect(profileItem()).toHaveFocus();
+  fireEvent.keyDown(profileItem(), { key: "End" });
+  expect(signOut()).toHaveFocus();
+  fireEvent.keyDown(signOut(), { key: "Home" });
+  expect(profileItem()).toHaveFocus();
+  fireEvent.keyDown(profileItem(), { key: "Escape" });
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  expect(profileItem()).toHaveFocus();
+  fireEvent.keyDown(profileItem(), { key: "Tab" });
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  openAccountMenu();
+  fireEvent.click(profileItem());
   expect(await screen.findByRole("heading", { name: "Profile" })).toBeVisible();
-  expect(trigger.closest("details")).not.toHaveAttribute("open");
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Resend verification email" }),
   ).not.toBeInTheDocument();
@@ -1095,7 +1117,10 @@ it("uses an email initial and resends verification from the signed-in profile", 
   ).toHaveTextContent("U");
   const menu = screen.getByLabelText(/Account menu/);
   expect(menu).toHaveAccessibleName("Account menu user@example.test");
-  expect(within(menu).getAllByText(profile.email)).toHaveLength(1);
+  fireEvent.click(menu);
+  expect(screen.getAllByText(profile.email)).toHaveLength(1);
+  expect(screen.getByText(profile.email)).toBeVisible();
+  fireEvent.keyDown(menu, { key: "Escape" });
   const resend = screen.getByRole("button", {
     name: "Resend verification email",
   });

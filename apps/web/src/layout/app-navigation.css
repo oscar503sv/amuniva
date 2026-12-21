@@ -92,6 +92,24 @@ html:has(.app-frame) {
   padding-inline: var(--page-gutter);
 }
 
+@media (width < 25rem) {
+  .mobile-chrome {
+    gap: var(--space-xs);
+  }
+
+  .mobile-chrome .brand {
+    gap: var(--space-xs);
+    font-size: 1rem;
+  }
+}
+
+@media (width < 22rem) {
+  .mobile-chrome .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
 .mobile-chrome .privacy-toggle {
   margin-inline-start: auto;
 }
@@ -145,8 +163,7 @@ html:has(.app-frame) {
 }
 
 .sidebar-item,
-.sidebar-group-toggle,
-.account-menu-link {
+.sidebar-group-toggle {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -191,8 +208,7 @@ html:has(.app-frame) {
 }
 
 .sidebar-group:has([aria-current="page"])
-  > .sidebar-group-toggle[aria-expanded="false"],
-.account-menu[data-active] .account-menu-identity > span:first-child {
+  > .sidebar-group-toggle[aria-expanded="false"] {
   text-decoration: underline;
   text-underline-offset: 0.25em;
 }
@@ -242,99 +258,6 @@ html:has(.app-frame) {
   inline-size: 0.25rem;
   border-radius: var(--radius-pill);
   background: var(--color-peach);
-}
-
-.sidebar-user {
-  flex: none;
-}
-
-.account-menu {
-  position: relative;
-}
-
-.account-menu > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-block-size: 3.5rem;
-  padding: var(--space-sm);
-  background: var(--color-ivory);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-  list-style: none;
-}
-
-.account-menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.account-menu-identity {
-  flex: 1;
-  min-inline-size: 0;
-  line-height: 1.4;
-}
-
-.account-menu-identity > strong {
-  display: block;
-  overflow-wrap: anywhere;
-  font-size: var(--font-caption);
-}
-
-.account-menu-identity:has(strong) > span:first-child {
-  color: var(--color-muted);
-  font-size: 0.75rem;
-}
-
-/* A very short viewport still needs space for the open menu and navigation. */
-@media (height < 32rem) {
-  .account-menu-identity > strong {
-    position: absolute;
-    clip-path: inset(50%);
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-  }
-}
-
-.account-menu[data-active] > summary,
-.account-menu[open] > summary {
-  border-color: var(--color-green);
-  background: var(--skin-sage-bg);
-}
-
-.account-menu:not([open]) > summary > .ui-icon {
-  transform: rotate(180deg);
-}
-
-.account-menu-contact {
-  display: grid;
-  padding: var(--space-sm);
-  gap: var(--space-xs);
-  border-block-end: 1px solid var(--color-divider);
-  overflow-wrap: anywhere;
-  font-size: var(--font-caption);
-}
-
-.account-menu-contact span {
-  color: var(--color-muted);
-}
-
-.account-menu-items {
-  position: absolute;
-  z-index: 5;
-  inset-inline-start: 0;
-  inset-block-end: calc(100% + var(--space-xs));
-  display: grid;
-  gap: var(--space-xs);
-  inline-size: max(100%, 14rem);
-  max-block-size: calc(100dvh - 6rem);
-  overflow: auto;
-  padding: var(--space-sm);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  box-shadow: var(--elevation-raised);
 }
 
 .sidebar-drawer {
@@ -402,13 +325,8 @@ html:has(.sidebar-drawer[open]) {
     overflow: visible;
   }
 
-  .sidebar[data-rail] .sidebar-item,
-  .sidebar[data-rail] .account-menu > summary {
-    justify-content: center;
-  }
-
-  .sidebar[data-rail] .account-menu > summary,
   .sidebar[data-rail] .sidebar-item {
+    justify-content: center;
     padding-inline: 0;
   }
 
@@ -418,22 +336,13 @@ html:has(.sidebar-drawer[open]) {
     border: 0;
   }
 
-  .sidebar[data-rail] :is(.sidebar-label, .account-menu-identity) {
+  .sidebar[data-rail] .sidebar-label {
     position: absolute;
     clip-path: inset(50%);
     inline-size: 1px;
     block-size: 1px;
     overflow: hidden;
     white-space: nowrap;
-  }
-
-  .sidebar[data-rail] .account-menu > summary > .ui-icon {
-    display: none;
-  }
-
-  .sidebar[data-rail] .account-menu-items {
-    inset-inline-start: calc(100% + var(--space-sm));
-    inset-block-end: 0;
   }
 
   .sidebar[data-rail] .sidebar-count {
@@ -473,11 +382,7 @@ html:has(.sidebar-drawer[open]) {
     background: var(--skin-sage-bg);
   }
 
-  :is(
-    .sidebar-group-toggle,
-    .account-menu-link,
-    .account-menu > summary
-  ):hover {
+  .sidebar-group-toggle:hover {
     background: var(--skin-sage-bg);
   }
 }
@@ -495,12 +400,10 @@ html:has(.sidebar-drawer[open]) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .account-menu > summary > .ui-icon,
   .sidebar-group-toggle .ui-icon {
     transition: transform var(--motion-fast);
   }
 
-  .account-menu[open] .account-menu-items,
   .sidebar-group-items:not([hidden]),
   .sidebar-drawer[open] {
     animation: sidebar-enter var(--motion-normal) var(--motion-enter);

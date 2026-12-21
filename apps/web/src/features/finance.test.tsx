@@ -213,7 +213,7 @@ it("reads only from the personal space, sums precisely, switches status and clea
     }),
   );
   fireEvent.click(screen.getByLabelText(/Account menu/));
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
   await waitFor(() =>
     expect(
       router.options.context.queryClient.getQueryCache().getAll(),

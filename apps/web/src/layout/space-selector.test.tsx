@@ -188,7 +188,7 @@ describe("space selector", () => {
     ).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByLabelText(/Account menu/));
     expect(
-      screen.getByRole("link", { name: "Profile and preferences" }),
+      screen.getByRole("menuitem", { name: "Profile and preferences" }),
     ).toHaveAttribute("href", "/app/settings/profile");
     for (const name of [
       "My space",

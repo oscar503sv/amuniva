@@ -399,9 +399,19 @@ it("uses the native mobile drawer, restores focus on Escape and closes when navi
   expect(trigger).toHaveFocus();
 
   fireEvent.click(trigger);
-  fireEvent.click(within(drawer).getByLabelText(/Account menu/));
+  expect(
+    within(drawer).queryByLabelText(/Account menu/),
+  ).not.toBeInTheDocument();
+  fireEvent.click(within(drawer).getByRole("link", { name: "Activity" }));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/app/activity"),
+  );
+  expect(drawer).not.toHaveAttribute("open");
+  const avatar = screen.getByRole("button", { name: /Account menu/ });
+  expect(trigger.closest("header")).toContainElement(avatar);
+  fireEvent.click(avatar);
   fireEvent.click(
-    within(drawer).getByRole("link", { name: "Profile and preferences" }),
+    screen.getByRole("menuitem", { name: "Profile and preferences" }),
   );
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/app/settings/profile"),

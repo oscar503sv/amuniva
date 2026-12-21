@@ -402,7 +402,6 @@ export function AppNavigation({
           </ul>
         )}
       </nav>
-      <div className="sidebar-user">{userMenu}</div>
     </div>
   );
   const sidebar = (
@@ -416,7 +415,7 @@ export function AppNavigation({
   );
 
   return (
-    <PageChrome value={{ bell, mobile, space: spaceChrome }}>
+    <PageChrome value={{ bell, userMenu, mobile, space: spaceChrome }}>
       <div className="app-frame" data-rail={rail || undefined}>
         <SkipLink label={t.skip} />
         {mobile ? (
@@ -443,6 +442,7 @@ export function AppNavigation({
               <Brand />
               <PrivacyToggle />
               {bell}
+              {userMenu}
             </header>
             <dialog
               className="sidebar-drawer"

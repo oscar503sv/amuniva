@@ -133,17 +133,31 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
     await expect(language(name)).toBeEnabled();
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
   }
-  const menu = page.getByLabel(/Menú de cuenta/);
+  const menu = page.getByRole("button", { name: /Menú de cuenta/ });
+  const profile = page.getByRole("menuitem", { name: "Perfil y preferencias" });
+  const logout = page.getByRole("menuitem", { name: "Cerrar sesión" });
   await menu.press("Enter");
   await expect(
     page.locator('aside a[href="/app/settings/profile"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('header a[href="/app/settings/profile"]'),
   ).toHaveCount(1);
-  await expect(link("Perfil y preferencias")).toBeVisible();
+  await expect(profile).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(logout).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(profile).toBeFocused();
   await audit("Menú de cuenta");
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await menu.press("Enter");
-  await link("Perfil y preferencias").click();
+  await expect(profile).toBeFocused();
+  await page.locator(".page-header").click({ position: { x: 2, y: 2 } });
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toBeFocused();
+  await menu.press("Enter");
+  await profile.click();
   await expect(
     page.getByRole("heading", { name: "Perfil", exact: true }),
   ).toBeVisible();
@@ -152,12 +166,20 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await button("Colapsar barra lateral").click();
   await expect(button("Expandir barra lateral")).toBeVisible();
   await checkSidebarScroll(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await menu.click();
+  await expect(profile).toBeFocused();
+  await audit("Menú móvil");
+  await expect(logout).toBeInViewport({ ratio: 1 });
+  await logout.click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(button("Iniciar sesión")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 async function checkSidebarScroll(page) {
   const sidebar = page.locator("aside.sidebar");
-  const menu = sidebar.locator("summary");
+  const menu = sidebar.locator(".sidebar-brand");
   await page.evaluate(() => window.scrollTo(0, 0));
   const height = await page.evaluate(
     () => document.documentElement.scrollHeight,
