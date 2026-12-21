@@ -1,9 +1,9 @@
+import { labels } from "../lib/catalogs/plans";
 import { useI18n } from "../lib/i18n";
 import { useSpacePlan } from "../lib/queries/plan";
 import { QueryState } from "./finance";
 import "./space-plan.css";
 
-import { labels } from "../lib/catalogs/plans";
 export function SpacePlan({ spaceId }: { spaceId: string }) {
   const { locale } = useI18n();
   const t = labels[locale];

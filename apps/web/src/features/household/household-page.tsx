@@ -16,6 +16,7 @@ import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
+import { spacePlanKey } from "../../lib/queries/plan";
 import { spacesKey, useHouseholdSpace } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import { DefaultSplitCard } from "../shared-expenses";
@@ -266,6 +267,11 @@ function HouseholdEditor({
           client.invalidateQueries({
             queryKey: membersKey(command.spaceId),
           }),
+        );
+      }
+      if (command.kind === "remove") {
+        invalidations.push(
+          client.invalidateQueries({ queryKey: spacePlanKey(command.spaceId) }),
         );
       }
       await Promise.all(invalidations);
