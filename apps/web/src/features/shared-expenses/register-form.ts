@@ -4,8 +4,8 @@ import type {
   DefaultSplitRule,
   SharedExpenseRegistration,
 } from "../../lib/queries/shared-expenses";
-import { parseAmountToMinor } from "../movement-form/amount";
-import { validateEffectiveDate } from "../movement-form/date";
+import { parseAmountToMinor } from "../../lib/money";
+import { validateEffectiveDate } from "../../lib/effective-date";
 import {
   allocateShares,
   basisPointsToPercent,

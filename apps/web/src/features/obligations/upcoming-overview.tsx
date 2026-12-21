@@ -5,9 +5,9 @@ import { useI18n } from "../../lib/i18n";
 import { useOccurrences, useObligations } from "../../lib/queries/obligations";
 import { useReminders } from "../../lib/queries/reminders";
 import { QueryState } from "../finance";
-import { moneyStringToMinor } from "../movement-form/amount";
-import { todayInTimeZone } from "../movement-form/date";
-import { addDays, formatCivilDate } from "./dates";
+import { moneyStringToMinor } from "../../lib/money";
+import { todayInTimeZone } from "../../lib/effective-date";
+import { addDays, formatCivilDate } from "../../lib/obligation-dates";
 import { STATUS_MESSAGES } from "./status";
 import "./obligations.css";
 

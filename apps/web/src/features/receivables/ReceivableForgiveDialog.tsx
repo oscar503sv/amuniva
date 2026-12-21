@@ -22,9 +22,9 @@ import {
   FORBIDDEN_DESCRIPTION_RE,
   moneyStringToMinor,
   parseAmountToMinor,
-} from "../movement-form/amount";
+} from "../../lib/money";
 import { createMovement } from "../movement-form/api";
-import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
+import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
 import { FieldFrame } from "../obligations/field-frame";
 import { invalidateReceivableFinance } from "./commands";
 import { receivableActionError } from "./errors";

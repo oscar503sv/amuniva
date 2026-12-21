@@ -15,7 +15,7 @@ import type { Message } from "../../lib/messages";
 import type { Receivable } from "../../lib/queries/receivables";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { parseAmountToMinor } from "../movement-form/amount";
+import { parseAmountToMinor } from "../../lib/money";
 import { FieldFrame } from "../obligations/field-frame";
 import { invalidateReceivableFinance, updateReceivable } from "./commands";
 import { receivableActionError } from "./errors";

@@ -1,8 +1,8 @@
-import type { Locale, Message } from "../../lib/messages";
+import type { Locale, Message } from "./messages";
 import type {
   ObligationOccurrence,
   ObligationRecurrence,
-} from "../../lib/queries/obligations";
+} from "./queries/obligations";
 
 export const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 export const MAX_RANGE_DAYS = 365;

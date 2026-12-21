@@ -11,15 +11,15 @@ import type { Category } from "../../lib/queries/categories";
 import type { Obligation } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { moneyStringToMinor } from "../movement-form/amount";
-import { todayInTimeZone } from "../movement-form/date";
+import { moneyStringToMinor } from "../../lib/money";
+import { todayInTimeZone } from "../../lib/effective-date";
 import {
   archiveObligation,
   invalidateObligationFinance,
   obligationError,
   updateObligation,
 } from "./commands";
-import { formatCivilDate, nextOccurrenceDates, recurrenceLabel } from "./dates";
+import { formatCivilDate, nextOccurrenceDates, recurrenceLabel } from "../../lib/obligation-dates";
 import { ObligationFormDialog } from "./obligation-form";
 import { ObligationQueryError } from "./query-error";
 

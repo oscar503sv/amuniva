@@ -15,7 +15,7 @@ import type { Message } from "../../lib/messages";
 import type { Loan } from "../../lib/queries/loans";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { parseAmountToMinor } from "../movement-form/amount";
+import { parseAmountToMinor } from "../../lib/money";
 import { FieldFrame } from "../obligations/field-frame";
 import { invalidateLoanFinance, updateLoan } from "./commands";
 import { loanActionError } from "./errors";

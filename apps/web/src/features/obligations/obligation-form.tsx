@@ -20,8 +20,8 @@ import type {
 } from "../../lib/queries/obligations";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { parseAmountToMinor } from "../movement-form/amount";
-import { todayInTimeZone } from "../movement-form/date";
+import { parseAmountToMinor } from "../../lib/money";
+import { todayInTimeZone } from "../../lib/effective-date";
 import {
   createObligation,
   invalidateObligationFinance,
@@ -42,7 +42,7 @@ import {
   nextOccurrenceDates,
   parseCivilDate,
   validRecurrence,
-} from "./dates";
+} from "../../lib/obligation-dates";
 import { FieldFrame } from "./field-frame";
 import { isLoanAccountType } from "../loans/form";
 import { isReceivableAccountType } from "../receivables/form";

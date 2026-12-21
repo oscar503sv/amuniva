@@ -8,7 +8,7 @@ import { useHouseholdMembers } from "../../lib/queries/household-members";
 import { useHouseholdSpace } from "../../lib/queries/spaces";
 import { QueryState } from "../finance";
 import { useAnchorHeading } from "../household/anchor-heading";
-import { formatCivilDate } from "../obligations/dates";
+import { formatCivilDate } from "../../lib/obligation-dates";
 import { Contributions } from "../shared-expenses/contributions";
 import { HouseholdScope } from "../shared-expenses/household-scope";
 import type { HouseholdContext } from "../shared-expenses/household-scope";

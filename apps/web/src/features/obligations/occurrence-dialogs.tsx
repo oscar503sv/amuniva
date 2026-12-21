@@ -34,8 +34,8 @@ import { LoanPaymentDialog } from "../loans/LoanPaymentDialog";
 import {
   moneyStringToMinor,
   parseAmountToMinor,
-} from "../movement-form/amount";
-import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
+} from "../../lib/money";
+import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
 import {
   adjustOccurrence,
   invalidateObligationFinance,
@@ -46,7 +46,7 @@ import {
   unlinkOccurrence,
 } from "./commands";
 import { CardInstallmentsDueNote } from "./card-installments-due";
-import { formatCivilDate } from "./dates";
+import { formatCivilDate } from "../../lib/obligation-dates";
 import { FieldFrame } from "./field-frame";
 
 type Account = ApiSchemas["Account"];

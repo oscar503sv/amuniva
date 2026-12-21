@@ -17,7 +17,7 @@ import type { HouseholdMember } from "../../lib/queries/household-members";
 import type { DefaultSplitRule } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialogActions, FinanceDialog } from "../finance";
-import { todayInTimeZone } from "../movement-form/date";
+import { todayInTimeZone } from "../../lib/effective-date";
 import {
   invalidateSharedExpenses,
   registerSharedExpense,

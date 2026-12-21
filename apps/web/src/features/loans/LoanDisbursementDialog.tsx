@@ -20,8 +20,8 @@ import { FinanceDialogActions, FinanceDialog } from "../finance";
 import {
   FORBIDDEN_DESCRIPTION_RE,
   parseAmountToMinor,
-} from "../movement-form/amount";
-import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
+} from "../../lib/money";
+import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
 import { FieldFrame } from "../obligations/field-frame";
 import { invalidateLoanFinance, recordLoanDisbursement } from "./commands";
 import { loanActionError } from "./errors";

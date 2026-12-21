@@ -1,3 +1,4 @@
+import type { MinorUnits } from "./money";
 import type { Locale } from "./messages";
 
 const regionalLocale = { es: "es-SV", en: "en-US" };
@@ -105,7 +106,7 @@ export function formatDate(
   return formatter.format(instant);
 }
 
-export function usdMinor(decimal: string): bigint {
+export function usdMinor(decimal: string): MinorUnits {
   const [whole = "0", fraction = ""] = decimal.replace(/^-/, "").split(".");
   const minor = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
   return decimal.startsWith("-") ? -minor : minor;

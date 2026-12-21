@@ -12,7 +12,7 @@ import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
 import { useSharedExpense } from "../../lib/queries/shared-expenses";
 import { QueryState, ResourceNotFound } from "../finance";
-import { formatCivilDate } from "../obligations/dates";
+import { formatCivilDate } from "../../lib/obligation-dates";
 import { ExpenseActionDialog } from "./action-dialog";
 import {
   actionLabel,

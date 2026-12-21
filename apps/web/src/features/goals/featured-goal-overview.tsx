@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useI18n } from "../../lib/i18n";
 import { useGoals, type Goal } from "../../lib/queries/goals";
 import { QueryState } from "../finance";
-import { todayInTimeZone } from "../movement-form/date";
+import { todayInTimeZone } from "../../lib/effective-date";
 import { GoalProgress } from "./goal-progress";
 
 function featuredGoal(goals: Goal[], today: string): Goal | undefined {

@@ -23,7 +23,7 @@ import {
 } from "../../lib/queries/shared-expenses";
 import { settlementKey } from "../settlements/queries";
 import { makeRouter } from "../../router";
-import { todayInTimeZone } from "../movement-form/date";
+import { todayInTimeZone } from "../../lib/effective-date";
 import { availableActions } from "./expense-actions";
 import { sharedExpenseError } from "./commands";
 

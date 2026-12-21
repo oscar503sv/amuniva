@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Category } from "../../lib/queries/categories";
-import { moneyStringToMinor } from "../movement-form/amount";
+import { moneyStringToMinor } from "../../lib/money";
 import type { BudgetEdit } from "./budget-dialog";
 import { periodDates } from "./period";
 

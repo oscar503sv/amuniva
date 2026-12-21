@@ -13,9 +13,9 @@ import { FinanceDialogCancel, FinanceDialog, QueryState } from "../finance";
 import {
   moneyStringToMinor,
   parseAmountToMinor,
-} from "../movement-form/amount";
-import { todayInTimeZone } from "../movement-form/date";
-import { isCivilDate } from "../obligations/dates";
+} from "../../lib/money";
+import { todayInTimeZone } from "../../lib/effective-date";
+import { isCivilDate } from "../../lib/obligation-dates";
 import type { GoalCommand } from "./commands";
 
 export type GoalDialogAction =

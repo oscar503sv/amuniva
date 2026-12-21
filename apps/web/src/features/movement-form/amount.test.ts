@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_MINOR_UNITS,
+  formatMinorToDecimal,
   moneyStringToMinor,
   parseAmountToMinor,
-} from "./amount";
-import { todayInTimeZone, validateEffectiveDate } from "./date";
+} from "../../lib/money";
+import {
+  todayInTimeZone,
+  validateEffectiveDate,
+} from "../../lib/effective-date";
 import { buildMovementPayload } from "./payload";
 
 describe("parseAmountToMinor", () => {
@@ -134,7 +138,7 @@ describe("buildMovementPayload", () => {
     expect(
       buildMovementPayload(
         { ...base, categoryId: "", description: "   " },
-        "45.50",
+        formatMinorToDecimal(4550n),
       ),
     ).toEqual({
       type: "EXPENSE",
@@ -153,7 +157,7 @@ describe("buildMovementPayload", () => {
           counterAccountId: "acc-2",
           description: "",
         },
-        "10.00",
+        formatMinorToDecimal(1000n),
       ),
     ).toEqual({
       type: "TRANSFER",
@@ -174,7 +178,7 @@ describe("buildMovementPayload", () => {
           categoryId: "ignored",
           description: "Pago",
         },
-        "80.00",
+        formatMinorToDecimal(8000n),
       ),
     ).toEqual({
       type: "CARD_PAYMENT",
@@ -190,7 +194,7 @@ describe("buildMovementPayload", () => {
     expect(
       buildMovementPayload(
         { ...base, type: "INCOME", counterAccountId: "ignored" },
-        "1200.00",
+        formatMinorToDecimal(120000n),
       ),
     ).toEqual({
       type: "INCOME",

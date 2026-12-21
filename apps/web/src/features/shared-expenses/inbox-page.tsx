@@ -13,7 +13,7 @@ import { useMoneyFormat } from "../../lib/privacy";
 import { useSharedExpenseInbox } from "../../lib/queries/shared-expenses";
 import type { SharedExpenseInboxItem } from "../../lib/queries/shared-expenses";
 import { QueryState } from "../finance";
-import { formatCivilDate } from "../obligations/dates";
+import { formatCivilDate } from "../../lib/obligation-dates";
 import { ExpenseActionDialog } from "./action-dialog";
 import {
   invalidateSharedExpenses,

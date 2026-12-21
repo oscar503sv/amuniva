@@ -13,8 +13,8 @@ import type {
   SharedExpenseAllocation,
 } from "../../lib/queries/shared-expenses";
 import { FinanceDialog, FinanceDialogActions } from "../finance";
-import { parseAmountToMinor } from "../movement-form/amount";
-import { todayInTimeZone, validateEffectiveDate } from "../movement-form/date";
+import { parseAmountToMinor } from "../../lib/money";
+import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
 import {
   commandSharedExpense,
   invalidateSharedExpenses,

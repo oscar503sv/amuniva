@@ -1,3 +1,4 @@
+import type { MoneyString } from "../../lib/money";
 import type { ApiSchemas } from "@amuniva/api-client";
 
 export type MovementType = ApiSchemas["CreateMovementRequest"]["type"];
@@ -31,7 +32,7 @@ export type MovementValues = {
 
 export function buildMovementPayload(
   values: MovementValues,
-  canonicalAmount: string,
+  canonicalAmount: MoneyString,
 ): CreateMovementRequest {
   const payload: CreateMovementRequest = {
     type: values.type,

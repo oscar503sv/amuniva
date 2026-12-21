@@ -6,11 +6,11 @@ import {
   RoutePending,
   ChunkError,
 } from "./lib/lazy-page";
-import { validateEffectiveDate } from "./features/movement-form/date";
+import { validateEffectiveDate } from "./lib/effective-date";
 import {
   isCivilDate,
   validOccurrenceRange,
-} from "./features/obligations/dates";
+} from "./lib/obligation-dates";
 import { PageHeader } from "./layout/page-header";
 import type {
   PaymentsFilters,

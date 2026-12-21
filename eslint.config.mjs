@@ -15,7 +15,7 @@ export default tseslint.config(
       "**/*.test.*",
       "apps/web/src/lib/format.ts",
       "apps/web/src/lib/privacy.tsx",
-      "apps/web/src/features/movement-form/amount.ts",
+      "apps/web/src/lib/money.ts",
     ],
     rules: {
       "no-restricted-syntax": [

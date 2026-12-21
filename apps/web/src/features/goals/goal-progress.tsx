@@ -3,8 +3,8 @@ import { formatPercentage } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
 import type { Goal } from "../../lib/queries/goals";
-import { moneyStringToMinor } from "../movement-form/amount";
-import { formatCivilDate } from "../obligations/dates";
+import { moneyStringToMinor } from "../../lib/money";
+import { formatCivilDate } from "../../lib/obligation-dates";
 
 export function GoalProgress({ goal, today }: { goal: Goal; today: string }) {
   const { t, locale } = useI18n();

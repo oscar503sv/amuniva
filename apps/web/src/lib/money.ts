@@ -1,3 +1,8 @@
+declare const canonicalMoney: unique symbol;
+// Produced only after parsing or formatting a USD amount.
+export type MoneyString = string & { readonly [canonicalMoney]: true };
+export type MinorUnits = bigint;
+
 export const MAX_MINOR_UNITS = 100000000000000n;
 
 export const FORBIDDEN_DESCRIPTION_RE =
@@ -6,7 +11,7 @@ export const FORBIDDEN_DESCRIPTION_RE =
 export type AmountParseError = "empty" | "format" | "zero" | "tooLarge";
 
 export type AmountParseResult =
-  | { ok: true; minor: bigint; canonical: string }
+  | { ok: true; minor: MinorUnits; canonical: MoneyString }
   | { ok: false; reason: AmountParseError };
 
 const WHOLE_RE = /^[0-9]+$/;
@@ -59,12 +64,12 @@ export function parseNonNegativeAmountToMinor(
   return parseAmount(input, true);
 }
 
-export function formatMinorToDecimal(minor: bigint): string {
+export function formatMinorToDecimal(minor: MinorUnits): MoneyString {
   const negative = minor < 0n;
   const absolute = negative ? -minor : minor;
   return `${negative ? "-" : ""}${absolute / 100n}.${(absolute % 100n)
     .toString()
-    .padStart(2, "0")}`;
+    .padStart(2, "0")}` as MoneyString;
 }
 
 function currencyExponent(currency: string): number {

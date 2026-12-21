@@ -17,7 +17,7 @@ import {
   MIN_EFFECTIVE_DATE,
   todayInTimeZone,
   validateEffectiveDate,
-} from "../movement-form/date";
+} from "../../lib/effective-date";
 
 export function BalanceAdjustmentForm({
   account,

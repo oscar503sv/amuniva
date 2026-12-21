@@ -2,9 +2,9 @@ import { Button, EmptyState, Icon } from "@amuniva/ui";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
-import { moneyStringToMinor } from "../movement-form/amount";
+import { moneyStringToMinor } from "../../lib/money";
 import { useInstallmentPurchases } from "../../lib/queries/installments";
-import { formatCivilDate } from "../obligations/dates";
+import { formatCivilDate } from "../../lib/obligation-dates";
 import { QueryState } from "../finance";
 import "./card-installments.css";
 

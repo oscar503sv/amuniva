@@ -21,7 +21,7 @@ import {
 import type { Reminder } from "../../lib/queries/reminders";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { FinanceDialog } from "../finance";
-import { moneyStringToMinor } from "../movement-form/amount";
+import { moneyStringToMinor } from "../../lib/money";
 import {
   dismissReminder,
   invalidateObligationFinance,

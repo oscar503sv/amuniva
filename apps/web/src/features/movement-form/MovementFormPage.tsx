@@ -34,9 +34,9 @@ import {
   formatMinorToDecimal,
   moneyStringToMinor,
   parseAmountToMinor,
-} from "./amount";
+} from "../../lib/money";
 import { createInstallmentPurchase, createMovement } from "./api";
-import { todayInTimeZone, validateEffectiveDate } from "./date";
+import { todayInTimeZone, validateEffectiveDate } from "../../lib/effective-date";
 import {
   buildInstallmentPreview,
   nextCardInstallmentDate,
@@ -55,7 +55,7 @@ import type {
   MovementType,
   MovementValues,
 } from "./payload";
-import { formatCivilDate, isCivilDate } from "../obligations/dates";
+import { formatCivilDate, isCivilDate } from "../../lib/obligation-dates";
 import "./movement-form.css";
 
 type Account = ApiSchemas["Account"];

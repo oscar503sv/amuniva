@@ -1,7 +1,7 @@
 import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { ObligationOccurrence } from "../../lib/queries/obligations";
-import { moneyStringToMinor } from "../movement-form/amount";
+import { moneyStringToMinor } from "../../lib/money";
 
 type MoneyOccurrence = Pick<
   ObligationOccurrence,

@@ -1,5 +1,5 @@
 import type { ApiSchemas } from "@amuniva/api-client";
-import { isCivilDate } from "../obligations/dates";
+import { isCivilDate } from "../../lib/obligation-dates";
 
 export type LoanAccountType = "LOAN" | "INFORMAL_DEBT";
 
