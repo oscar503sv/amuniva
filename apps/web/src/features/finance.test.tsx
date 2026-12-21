@@ -340,6 +340,57 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
   });
 });
 
+it("keeps the card reversal direction when the original arrives on a later page", async () => {
+  const original = {
+    ...movement,
+    type: "CARD_PAYMENT",
+    counterAccountId: "card",
+    reversedBy: "reversed",
+  };
+  const reversal = {
+    ...original,
+    id: "reversed",
+    type: "REVERSAL",
+    reversalOf: original.id,
+    reversedBy: null,
+  };
+  const fallback = get.getMockImplementation();
+  get.mockImplementation(async (path, options) => {
+    if (path.endsWith("/accounts"))
+      return success({
+        accounts: [
+          account,
+          {
+            ...account,
+            id: "card",
+            name: "Visa",
+            type: "CREDIT_CARD",
+            class: "LIABILITY",
+          },
+        ],
+      });
+    if (path.endsWith("/transactions"))
+      return success(
+        options?.params?.query?.cursor
+          ? { transactions: [original], nextCursor: null }
+          : { transactions: [reversal], nextCursor: "older" },
+      );
+    if (path.endsWith("/{transactionId}")) return success(reversal);
+    return fallback?.(path, options);
+  });
+  show("/app/activity");
+  const row = await screen.findByRole("button", {
+    name: /Reversal.*Visa → Wallet/,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await screen.findByText("Wallet → Visa");
+  expect(row).toHaveTextContent("Visa → Wallet");
+  fireEvent.click(row);
+  expect(
+    await within(screen.getByRole("dialog")).findByText("Visa → Wallet"),
+  ).toBeVisible();
+});
+
 it("filters activity with the contract parameters and loads the next cursor", async () => {
   show("/app/activity");
   await screen.findByRole("button", { name: /Income/ });
@@ -587,8 +638,8 @@ it("redirects a component query's expired session to login and clears the cache"
 });
 
 it.each([
-  ["EXPENSE", "+$10.00", "finance-income"],
-  ["INCOME", "-$10.00", "finance-expense"],
+  ["EXPENSE", "$10.00", "finance-reversal"],
+  ["INCOME", "$10.00", "finance-reversal"],
   ["TRANSFER", "$10.00", "finance-reversal"],
   ["CARD_PAYMENT", "$10.00", "finance-reversal"],
 ])(
