@@ -54,12 +54,15 @@ export const householdMessages = {
     invitationSignIn:
       "Inicia sesión con el correo que recibió la invitación al hogar.",
     invitationPreviewTitle: "Invitación a un hogar",
-    invitationIntro: "{inviter} te invita a unirte a {household}.",
+    invitationIntro: "{inviter} te invita a unirte al hogar",
     invitationAccept: "Aceptar invitación",
     invitationDecline: "Rechazar invitación",
     invitationAccepted: "Te uniste al hogar.",
     invitationDeclined: "Rechazaste la invitación.",
-    invitationInvalid: "Esta invitación no es válida o ya venció.",
+    invitationInvalid:
+      "Esta invitación no está disponible. Puede que haya vencido o que ya se haya usado.",
+    invitationRequestNew:
+      "Si aún necesitas acceso, pide a quien te invitó que te envíe un nuevo enlace.",
     invitationEmailNotVerified:
       "Verifica tu correo electrónico para responder a la invitación.",
     invitationGoHousehold: "Ir a nuestro hogar",
@@ -118,12 +121,15 @@ export const householdMessages = {
     invitationSignIn:
       "Use the email address that received the household invitation.",
     invitationPreviewTitle: "Household invitation",
-    invitationIntro: "{inviter} invited you to join {household}.",
+    invitationIntro: "{inviter} invited you to join",
     invitationAccept: "Accept invitation",
     invitationDecline: "Decline invitation",
     invitationAccepted: "You joined the household.",
     invitationDeclined: "You declined the invitation.",
-    invitationInvalid: "This invitation is invalid or has expired.",
+    invitationInvalid:
+      "This invitation is unavailable. It may have expired or already been used.",
+    invitationRequestNew:
+      "If you still need access, ask the person who invited you for a new link.",
     invitationEmailNotVerified:
       "Verify your email address to respond to the invitation.",
     invitationGoHousehold: "Go to our household",

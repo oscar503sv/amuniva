@@ -337,6 +337,12 @@ it("redirects an anonymous invitation link to login and returns with the token",
   );
   render(<RouterProvider router={router} />);
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(
+    screen.getByText(
+      "Use the email address that received the household invitation.",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(token, { exact: false })).toBeNull();
   expect(router.state.location.pathname).toBe("/login");
   expect(router.state.location.search).toEqual({
     redirect: "/household-invitations",
@@ -429,3 +435,72 @@ it("previews and accepts an invitation from the email link", async () => {
     },
   ]);
 });
+
+it.each([true, false])(
+  "keeps unavailable invitation details private (verified %s)",
+  async (emailVerified) => {
+    const token = "c".repeat(43);
+    let previews = 0;
+    setTestFetch(async (input, init) => {
+      const request =
+        typeof input === "string"
+          ? new Request(input, init)
+          : (input as Request);
+      const { pathname } = new URL(request.url);
+      if (request.method === "GET" && pathname === "/api/v1/me/profile")
+        return Response.json(profile({ emailVerified }));
+      if (
+        request.method === "POST" &&
+        pathname === "/api/v1/household-invitations/preview"
+      ) {
+        previews++;
+        return Response.json(
+          {
+            error: {
+              code: "NOT_FOUND",
+              message: "PRIVATE RAW ERROR",
+              requestId: "test",
+              details: {},
+            },
+          },
+          { status: 404 },
+        );
+      }
+      throw new Error("Unexpected invitation request");
+    });
+    const path = "/household-invitations";
+    const router = makeRouter(
+      "en",
+      createMemoryHistory({ initialEntries: [path] }),
+      { path, token },
+    );
+    render(<RouterProvider router={router} />);
+    if (emailVerified) {
+      expect(
+        await screen.findByText(/expired or already been used/),
+      ).toBeVisible();
+      expect(screen.getByText(/ask the person who invited you/)).toBeVisible();
+      expect(previews).toBe(1);
+    } else {
+      expect(
+        await screen.findByText(
+          "Verify your email address to respond to the invitation.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByRole("link", { name: "Profile" })).toHaveAttribute(
+        "href",
+        "/app/settings/profile",
+      );
+      expect(previews).toBe(0);
+    }
+    expect(
+      screen.queryByRole("button", { name: "Accept invitation" }),
+    ).toBeNull();
+    expect(screen.queryByText(/PRIVATE RAW ERROR/)).toBeNull();
+    expect(screen.queryByText(token, { exact: false })).toBeNull();
+    expect(screen.getByRole("link", { name: "Back to home" })).toHaveAttribute(
+      "href",
+      "/app",
+    );
+  },
+);
