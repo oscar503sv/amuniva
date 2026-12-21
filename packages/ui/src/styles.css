@@ -513,7 +513,7 @@
   overflow-wrap: anywhere;
 }
 .ui-alert--error {
-  color: var(--color-danger);
+  color: color-mix(in srgb, var(--color-danger) 75%, var(--color-ink));
   background: var(--color-peach);
 }
 .ui-alert--warning {
@@ -731,7 +731,8 @@
     transform: scale(0.98);
   }
   .ui-alert {
-    animation: ui-enter var(--motion-normal) var(--motion-enter);
+    /* Keep alert text at full contrast throughout its entrance. */
+    animation: ui-alert-enter var(--motion-normal) var(--motion-enter);
   }
   .ui-spinner {
     animation: ui-spin var(--motion-slow) linear 2;
@@ -763,6 +764,11 @@
       opacity: 0;
       transform: translateY(var(--motion-distance));
     }
+  }
+}
+@keyframes ui-alert-enter {
+  from {
+    transform: translateY(var(--motion-distance));
   }
 }
 @keyframes ui-enter {
