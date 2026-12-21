@@ -13,7 +13,7 @@ function showSecurity() {
   return render(
     <QueryClientProvider client={client}>
       <I18n initial="en">
-        <SecuritySection timeZone="UTC" />
+        <SecuritySection email="owner@example.test" timeZone="UTC" />
       </I18n>
     </QueryClientProvider>,
   );
@@ -150,4 +150,46 @@ it("confirms only on an explicit click and drops an invalid link", async () => {
   expect(
     screen.queryByRole("button", { name: "Confirm email change" }),
   ).toBeNull();
+});
+
+it("keeps setup secrets and one-time codes out of persistent browser storage", async () => {
+  const secret = "A".repeat(32);
+  const codes = Array.from({ length: 10 }, (_, index) =>
+    String.fromCharCode(65 + index).repeat(26),
+  );
+  const posted: string[] = [];
+  setTestFetch(async (input) => {
+    const req = input as Request;
+    if (req.url.endsWith("/auth/session"))
+      return Response.json({ userId: "owner" });
+    if (req.method === "GET")
+      return Response.json({
+        enabled: posted.length === 2,
+        remaining: posted.length === 2 ? 10 : 0,
+      });
+    expect(req.headers.get("Idempotency-Key")).toBeTruthy();
+    posted.push(await req.text());
+    return Response.json(req.url.endsWith("/setup") ? { secret } : { codes });
+  });
+  showSecurity();
+  fireEvent.click(button("Two-step verification"));
+  fireEvent.change(await screen.findByLabelText("Current password"), {
+    target: { value: "password-fixture" },
+  });
+  fireEvent.click(button("Set up authenticator"));
+  await screen.findByText(secret);
+  const input = await screen.findByLabelText("Verification code");
+  fireEvent.change(input, { target: { value: "012345" } });
+  fireEvent.click(button("Enable verification"));
+  expect(await screen.findByText(codes[0]!)).toBeVisible();
+  expect(screen.queryByText(secret)).toBeNull();
+  expect(posted.map((value) => JSON.parse(value))).toEqual([
+    { currentPassword: "password-fixture" },
+    { code: "012345" },
+  ]);
+  fireEvent.click(button("I’ve saved my codes"));
+  expect(await screen.findByText(/remaining: 10/)).toBeVisible();
+  expect(screen.queryByText(codes[0]!)).toBeNull();
+  expect(sessionStorage.length).toBe(0);
+  expect(JSON.stringify(localStorage)).not.toContain(secret);
 });

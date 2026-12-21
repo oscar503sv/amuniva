@@ -104,7 +104,7 @@ if [ -e "$worker_secret" ]; then
 else
   write_secret app_worker_password APP_WORKER_PASSWORD "${worker:-}"
 fi
-for key_name in email_token_key email_unsubscribe_key; do
+for key_name in email_token_key email_unsubscribe_key totp_key; do
   key_file="$secret_dir/$key_name"
   if [ -L "$key_file" ]; then
     echo "ERROR: $key_name debe ser un archivo local privado." >&2

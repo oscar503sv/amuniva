@@ -11,15 +11,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { changeSecurity, revokeSession } from "../../lib/commands/security";
 import { useI18n } from "../../lib/i18n";
-import { activeSessionsQuery } from "../../lib/queries/security";
+import { FactorPanel, FactorCode } from "./factor-panel";
+import { activeSessionsQuery, factorQuery } from "../../lib/queries/security";
 import { RequestError } from "../../lib/request-error";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { securityCopy } from "./security-copy";
 
-type Panel = "password" | "email" | "sessions";
+type Panel = "factor" | "password" | "email" | "sessions";
 
-export function SecuritySection({ timeZone }: { timeZone: string }) {
+export function SecuritySection({
+  timeZone,
+  email,
+}: {
+  timeZone: string;
+  email: string;
+}) {
   const { locale } = useI18n();
   const labels = securityCopy[locale];
   const [panel, setPanel] = useState<Panel>();
@@ -35,6 +42,7 @@ export function SecuritySection({ timeZone }: { timeZone: string }) {
           [
             ["password", "lock"],
             ["email", "mail"],
+            ["factor", "lock"],
             ["sessions", "clock"],
           ] as const
         ).map(([key, icon]) => (
@@ -58,7 +66,9 @@ export function SecuritySection({ timeZone }: { timeZone: string }) {
         </li>
       </ul>
       <div id={id} hidden={!panel}>
-        {panel === "sessions" ? (
+        {panel === "factor" ? (
+          <FactorPanel email={email} />
+        ) : panel === "sessions" ? (
           <Sessions timeZone={timeZone} />
         ) : (
           panel && <SecurityForm key={panel} mode={panel} />
@@ -72,6 +82,7 @@ function SecurityForm({ mode }: { mode: "password" | "email" }) {
   const { locale, t } = useI18n();
   const labels = securityCopy[locale];
   const password = mode === "password";
+  const factor = useQuery(factorQuery);
   const client = useQueryClient();
   const form = useRef<HTMLFormElement>(null);
   const retry = useRetryWait();
@@ -84,11 +95,22 @@ function SecurityForm({ mode }: { mode: "password" | "email" }) {
       if (!form.current) return;
       const data = new FormData(form.current);
       const currentPassword = String(data.get("currentPassword"));
+      const proof = data.has("code")
+        ? { code: String(data.get("code")).trim() }
+        : {};
       await changeSecurity(
         client,
         password
-          ? { currentPassword, newPassword: String(data.get("newPassword")) }
-          : { currentPassword, newEmail: String(data.get("newEmail")).trim() },
+          ? {
+              currentPassword,
+              ...proof,
+              newPassword: String(data.get("newPassword")),
+            }
+          : {
+              currentPassword,
+              ...proof,
+              newEmail: String(data.get("newEmail")).trim(),
+            },
       );
     },
     onError: retry.block,
@@ -162,7 +184,11 @@ function SecurityForm({ mode }: { mode: "password" | "email" }) {
             readOnly={mutation.isPending}
           />
         )}
+        {factor.data?.enabled && <FactorCode busy={mutation.isPending} />}
       </div>
+      {factor.isError && (
+        <RequestError error={factor.error} onRetry={factor.refetch} />
+      )}
       <Button type="submit" disabled={retry.blocked} busy={mutation.isPending}>
         {password ? labels.updatePassword : t.sendLink}
       </Button>

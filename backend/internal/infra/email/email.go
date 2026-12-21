@@ -19,6 +19,10 @@ type Kind string
 type Locale string
 
 const (
+	KindTOTPEnabled         Kind = "totp_enabled"
+	KindTOTPDisabled        Kind = "totp_disabled"
+	KindCodesRegenerated    Kind = "codes_regenerated"
+	KindRecoveryUsed        Kind = "recovery_used"
 	KindChangeEmail         Kind = "change_email"
 	KindEmailChanged        Kind = "email_changed"
 	KindWelcome             Kind = "welcome"
@@ -213,6 +217,13 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 			return Message{}, errors.New("invalid welcome data")
 		}
 		action, copyText = value.Action, welcome(locale)
+	case FactorNoticeData:
+		var err error
+		copyText, err = factorNotice(kind, locale, value.Remaining)
+		if err != nil {
+			return Message{}, err
+		}
+		action = Action{To: value.To, Footer: value.Footer}
 	case PasswordChangedData:
 		if kind != KindPasswordChanged {
 			return Message{}, errors.New("invalid security notice")

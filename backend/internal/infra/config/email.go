@@ -120,6 +120,14 @@ func LoadUnsubscribeKey(lookup func(string) (string, bool)) ([32]byte, error) {
 	return key, err
 }
 
+func LoadTOTPKey(lookup func(string) (string, bool), unsubscribe [32]byte) ([32]byte, error) {
+	key, err := loadSigningKey(lookup, "TOTP_KEY_FILE")
+	if err == nil && (key == [32]byte{} || key == unsubscribe) {
+		return [32]byte{}, errors.New("TOTP_KEY_FILE must use a separate nonzero key")
+	}
+	return key, err
+}
+
 func loadSigningKey(lookup func(string) (string, bool), name string) ([32]byte, error) {
 	path, _ := lookup(name)
 	if path == "" {

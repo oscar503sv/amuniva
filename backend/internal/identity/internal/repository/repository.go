@@ -86,8 +86,9 @@ func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash, l
 }
 
 type Account struct {
-	ID     pgtype.UUID
-	Active bool
+	ID          pgtype.UUID
+	Active      bool
+	MFAVerified bool
 }
 
 func (tx Tx) LockAccount(ctx context.Context, email string) (Account, error) {
@@ -139,7 +140,7 @@ func (tx Tx) Event(ctx context.Context, id pgtype.UUID, kind string) error {
 
 func (tx Tx) CreateUserSession(ctx context.Context, account Account, hash []byte, browser string, idle, absolute time.Time) error {
 	_, err := tx.queries.CreateSession(ctx, dbgen.CreateSessionParams{
-		UserID: account.ID, TokenHash: hash, Kind: "USER", Browser: browser,
+		UserID: account.ID, TokenHash: hash, Kind: "USER", Browser: browser, MfaVerified: account.MFAVerified,
 		IdleExpiresAt:     pgtype.Timestamptz{Time: idle, Valid: true},
 		AbsoluteExpiresAt: pgtype.Timestamptz{Time: absolute, Valid: true},
 	})

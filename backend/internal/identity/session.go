@@ -15,6 +15,7 @@ import (
 )
 
 type Session struct {
+	Challenge string
 	Token     string
 	ExpiresAt time.Time
 }

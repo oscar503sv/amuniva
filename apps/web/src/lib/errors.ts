@@ -120,6 +120,8 @@ export function errorMessage(
   }
   if (error instanceof ApiError) {
     const code = error.envelope?.code;
+    if (code === "INVALID_CREDENTIALS" && fallback === "invalidCode")
+      return fallback;
     if (code && Object.hasOwn(errorMessages, code))
       return errorMessages[code] ?? "genericError";
   }

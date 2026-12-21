@@ -56,7 +56,12 @@ func (s *OutboxStore) Stats(ctx context.Context) (outbox.Stats, error) {
 }
 
 func (s *OutboxStore) PurgeSessions(ctx context.Context, limit int32) (int64, error) {
-	return s.queries.PurgeExpiredSessions(ctx, limit)
+	n, err := s.queries.PurgeExpiredMFA(ctx, limit)
+	if err != nil {
+		return 0, err
+	}
+	sessions, err := s.queries.PurgeExpiredSessions(ctx, limit)
+	return n + sessions, err
 }
 
 func (s *OutboxStore) PurgeIdempotency(ctx context.Context, limit int32) (int64, error) {
@@ -116,4 +121,12 @@ func (s *OutboxStore) EmailChangeNotice(ctx context.Context, event, user pgtype.
 		return "", "", "", nil
 	}
 	return row.Recipient, row.Locale, row.MaskedEmail, err
+}
+
+func (s *OutboxStore) FactorNotice(ctx context.Context, id, user pgtype.UUID, kind string) (string, string, int, error) {
+	row, err := s.queries.FactorNotice(ctx, dbgen.FactorNoticeParams{EventID: id, UserID: user, EventType: kind})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", 0, nil
+	}
+	return row.Recipient, row.Locale, int(row.Remaining), err
 }

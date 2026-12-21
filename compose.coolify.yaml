@@ -68,10 +68,12 @@ services:
       API_SHUTDOWN_TIMEOUT: 10s
       DB_RUNTIME_URL: "postgres://app_runtime@postgres:5432/amuniva?sslmode=disable"
       EMAIL_UNSUBSCRIBE_KEY_FILE: /run/secrets/email_unsubscribe_key
+      TOTP_KEY_FILE: /run/secrets/totp_key
       DB_RUNTIME_PASSWORD_FILE: /run/secrets/app_runtime_password
     secrets:
       - app_runtime_password
       - email_unsubscribe_key
+      - totp_key
     networks:
       amuniva: {}
       proxy_api:
@@ -226,6 +228,8 @@ secrets:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/resend_api_key"
   email_unsubscribe_key:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/email_unsubscribe_key"
+  totp_key:
+    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/totp_key"
   email_token_key:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/email_token_key"
 

@@ -145,6 +145,7 @@ para monitoreo. La API se mantiene en redes internas y envía los eventos por
 
 | Variable | Predeterminado en Compose | Comportamiento |
 | --- | --- | --- |
+| `TOTP_KEY_FILE` | `/run/secrets/totp_key` | Solo API. Clave AES independiente de 32 bytes hexadecimales para 2FA web. |
 | `EMAIL_UNSUBSCRIBE_KEY_FILE` | `/run/secrets/email_unsubscribe_key` | API y worker. Clave independiente de 32 bytes en hexadecimal para la baja de avisos y marketing. |
 | `EMAIL_TOKEN_KEY_FILE` | `/run/secrets/email_token_key` | Obligatorio con cualquier driver. Debe contener 32 bytes codificados en hexadecimal. |
 | `WORKER_UID`, `WORKER_GID` | `65532`, `65532` | Identidad sin privilegios del worker. Los secretos montados tienen modo `0444` y son legibles por esa identidad. |
@@ -174,6 +175,12 @@ ventana sin escrituras si ya hay datos. En desarrollo aislado, detener la API
 y el worker antes del Down. Este elimina el trigger y su función, conserva los
 vencimientos ya reducidos y no restaura huellas purgadas. En entornos compartidos
 corregir hacia adelante.
+
+**Despliegue de 00066 y ADR-063.** En desarrollo volver a ejecutar `infrastructure/scripts/init-env.sh`. En Coolify crear `totp_key` dentro de `AMUNIVA_SECRETS_DIR` con el procedimiento de abajo. Usar 32 bytes aleatorios codificados como 64 dígitos hexadecimales, distintos de ambas claves de correo y exclusivos del entorno. Solo la API recibe el archivo por `TOTP_KEY_FILE=/run/secrets/totp_key`. No imprimir la clave ni ponerla en variables de texto. Respaldarla cifrada por separado de PostgreSQL y comprobar la restauración conjunta. La API rechaza una clave ausente, mal formada, de ceros o igual a la de baja.
+
+Detener escrituras y retirar todas las API antiguas antes de habilitar altas. Aplicar 00066 con goose, desplegar worker, API y SPA y validar alta, acceso y avisos con una cuenta sintética. No mezclar réplicas antiguas que puedan emitir sesiones solo con contraseña. Comprobar sincronización de reloj y excluir cookies, cuerpos de autenticación y capturas de sesión de registros y telemetría.
+
+La versión actual lee una única clave `web-totp-v1`. No sobrescribirla. Para rotarla con factores activos preparar primero una versión con lectura de ambas claves y un procedimiento revisado de recifrado transaccional por usuario, conservando la sesión de alta, el estado y el último paso, y manteniendo las claves históricas con sus respaldos. No hay rotador automático. En producción corregir hacia adelante. Solo en desarrollo aislado, detener accesos, drenar los avisos y detener el worker antes de `down`. Se descartan desafíos y altas pendientes. Se rechaza la reversión si quedan factores web confirmados o avisos sin procesar.
 
 Para desplegar 00064, prever el bloqueo y la reescritura de `user_sessions` al
 asignar los UUIDv7. Aplicar la migración y actualizar primero el worker, luego
@@ -327,6 +334,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   `WEB_BASE_URL=http://localhost:8448` y
   `API_ALLOWED_ORIGIN=http://localhost:8448` en `.env`; el navegador en el mismo
   origen pasa la comprobación CSRF por `Sec-Fetch-Site: same-origin`.
+- **2FA en desarrollo local.** En `http://localhost`, Chromium y Firefox aceptan la cookie `__Host-amuniva_challenge`. [Safari puede descartarla por el atributo Secure](https://bugs.webkit.org/show_bug.cgi?id=232088). Para probar en Safari usa HTTPS local y conserva `Secure`. Esta limitación de HTTP local no afecta al despliegue con TLS.
 - **Red local y reserva de IP (L-B):** la red `amuniva` usa
   `172.30.110.0/24` con `ip_range` `172.30.110.32/27` y `proxy` tiene la IP
   estática `172.30.110.10` fuera de ese rango dinámico. Así Docker no puede
@@ -585,6 +593,7 @@ requieren configuración.
 | `app_runtime_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres, api |
 | `app_readonly_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres |
 | `app_worker_password` | Sí | Sí | — | `openssl rand -hex 32` | postgres, worker |
+| `totp_key` | Sí | Sí | — | `openssl rand -hex 32` | api |
 | `email_unsubscribe_key` | Sí | Sí | — | `openssl rand -hex 32` | api, worker |
 | `email_token_key` | Sí | Sí | — | `openssl rand -hex 32` | worker |
 | `resend_api_key` | Sí | Sí | — | Token Resend con permiso de envío para ese dominio | worker |
@@ -605,7 +614,7 @@ umask 077
 secret_dir=/data/amuniva/secrets
 install -d -o root -g root -m 0700 "$secret_dir"
 for name in postgres_admin_password app_migrator_password app_runtime_password \
-            app_readonly_password app_worker_password email_unsubscribe_key email_token_key; do
+            app_readonly_password app_worker_password totp_key email_unsubscribe_key email_token_key; do
   if [[ ! -e "$secret_dir/$name" ]]; then
     openssl rand -hex 32 | install -o root -g root -m 0444 /dev/stdin "$secret_dir/$name"
   fi
@@ -618,13 +627,13 @@ if [[ ! -e "$secret_dir/resend_api_key" ]]; then
   unset resend_key
 fi
 for name in postgres_admin_password app_migrator_password app_runtime_password \
-            app_readonly_password app_worker_password email_unsubscribe_key email_token_key resend_api_key; do
+            app_readonly_password app_worker_password totp_key email_unsubscribe_key email_token_key resend_api_key; do
   [[ -f "$secret_dir/$name" && ! -L "$secret_dir/$name" && -s "$secret_dir/$name" ]]
 done
 ```
 
 **Alternativa con Persistent Storage de Coolify.** Validar en Coolify real si
-la versión instalada permite aprovisionar allí los siete archivos con una ruta
+la versión instalada permite aprovisionar allí los nueve archivos con una ruta
 persistente absoluta del host compatible con `AMUNIVA_SECRETS_DIR` y preservar
 los modos anteriores. Revisar los mounts generados por servicio y la
 visibilidad de los valores en la UI. Mantener la provisión por directorio
