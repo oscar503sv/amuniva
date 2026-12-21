@@ -9,7 +9,7 @@ import {
 } from "@amuniva/design-tokens";
 import tokenCss from "@amuniva/design-tokens/styles.css?raw";
 import { ApiError, postAuth } from "./api";
-import { formatDate, formatMoney } from "./format";
+import { formatDate, formatMoney, formatPercentage } from "./format";
 import { takeLinkToken } from "./link-token";
 
 describe("design tokens", () => {
@@ -178,6 +178,35 @@ it("reuses money and fraction formatters by locale, currency and sign, never by 
     formatMoney("3", "en", "CAD", { showPlus: true });
     formatMoney("4", "en", "AUD");
     expect(constructors).toHaveBeenCalledTimes(8);
+  } finally {
+    constructors.mockRestore();
+  }
+});
+
+it("reuses percentage formatters by locale across values", () => {
+  const constructors = vi.spyOn(Intl, "NumberFormat");
+  try {
+    expect(formatPercentage(12.345, "en")).toBe("12.35%");
+    expect(formatPercentage(50, "en")).toBe("50%");
+    expect(constructors).toHaveBeenCalledOnce();
+    formatPercentage(50, "es");
+    expect(constructors).toHaveBeenCalledTimes(2);
+  } finally {
+    constructors.mockRestore();
+  }
+});
+
+it("reuses date formatters by locale and time zone across instants", () => {
+  const constructors = vi.spyOn(Intl, "DateTimeFormat");
+  try {
+    const first = new Date("2026-12-17T01:00:00Z");
+    const second = new Date("2026-12-18T01:00:00Z");
+    expect(formatDate(first, "en", "UTC")).toBe("Dec 17, 2026");
+    expect(formatDate(second, "en", "UTC")).toBe("Dec 18, 2026");
+    expect(constructors).toHaveBeenCalledOnce();
+    formatDate(first, "es", "UTC");
+    expect(formatDate(first, "en", "America/New_York")).toBe("Dec 16, 2026");
+    expect(constructors).toHaveBeenCalledTimes(3);
   } finally {
     constructors.mockRestore();
   }

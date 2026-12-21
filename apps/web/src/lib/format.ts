@@ -26,14 +26,14 @@ function createMoneyFormat(
   };
 }
 
-const formats = new Map<string, ReturnType<typeof createMoneyFormat>>();
+const moneyFormats = new Map<string, ReturnType<typeof createMoneyFormat>>();
 
 function moneyFormat(locale: Locale, currency: string, showPlus: boolean) {
   const key = `${locale}/${currency}/${showPlus}`;
-  let format = formats.get(key);
+  let format = moneyFormats.get(key);
   if (!format) {
     format = createMoneyFormat(locale, currency, showPlus);
-    formats.set(key, format);
+    moneyFormats.set(key, format);
   }
   return format;
 }
@@ -73,11 +73,19 @@ export function formatMoney(
     .join("");
 }
 
+const percentageFormats = new Map<Locale, Intl.NumberFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
 export function formatPercentage(value: number, locale: Locale): string {
-  return new Intl.NumberFormat(regionalLocale[locale], {
-    style: "percent",
-    maximumFractionDigits: 2,
-  }).format(value / 100);
+  let formatter = percentageFormats.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(regionalLocale[locale], {
+      style: "percent",
+      maximumFractionDigits: 2,
+    });
+    percentageFormats.set(locale, formatter);
+  }
+  return formatter.format(value / 100);
 }
 
 export function formatDate(
@@ -85,10 +93,16 @@ export function formatDate(
   locale: Locale,
   timeZone: string,
 ): string {
-  return new Intl.DateTimeFormat(regionalLocale[locale], {
-    dateStyle: "medium",
-    timeZone,
-  }).format(instant);
+  const key = `${locale}/${timeZone}`;
+  let formatter = dateFormats.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(regionalLocale[locale], {
+      dateStyle: "medium",
+      timeZone,
+    });
+    dateFormats.set(key, formatter);
+  }
+  return formatter.format(instant);
 }
 
 export function usdMinor(decimal: string): bigint {
