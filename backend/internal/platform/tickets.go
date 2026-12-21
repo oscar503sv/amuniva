@@ -170,7 +170,7 @@ func (s *Service) CreateTicket(ctx context.Context, a Actor, input NewTicket) (s
 			return err
 		}
 		id = key.String()
-		return recordTicket(ctx, tx, repository.TicketEntry{ActorID: a.user, TicketID: key, Action: "TICKET_CREATE"})
+		return recordTicket(ctx, tx, repository.TicketEntry{ActorID: a.user, TicketID: key, Action: string(Create)})
 	})
 	if err != nil {
 		return "", err
@@ -181,6 +181,7 @@ func (s *Service) CreateTicket(ctx context.Context, a Actor, input NewTicket) (s
 type TicketAction string
 
 const (
+	Create       TicketAction = "TICKET_CREATE"
 	Note         TicketAction = "TICKET_NOTE"
 	AssignTicket TicketAction = "TICKET_ASSIGN"
 	SetStatus    TicketAction = "TICKET_STATUS"
@@ -190,11 +191,17 @@ func (op TicketAction) Permission() Permission {
 	switch op {
 	case Note:
 		return Tickets
-	case AssignTicket, SetStatus:
+	case Create, AssignTicket, SetStatus:
 		return ManageTickets
 	default:
 		return ""
 	}
+}
+
+// CheckTicketWrite runs before decoding the request. Create has no ticket
+// target yet, and no linked user or household belongs in a denial event.
+func (s *Service) CheckTicketWrite(ctx context.Context, a Actor, id string, op TicketAction) error {
+	return s.checkWrite(ctx, a, id, string(op), op.Permission())
 }
 
 func (s *Service) UpdateTicket(ctx context.Context, a Actor, id string, op TicketAction, value string) error {
@@ -223,12 +230,15 @@ func (s *Service) UpdateTicket(ctx context.Context, a Actor, id string, op Ticke
 			if value != "" && !e.Staff.Valid {
 				return invalid("assignee")
 			}
-			n, err := tx.AssignTicket(ctx, repository.Assign{TicketID: e.TicketID, Staff: e.Staff})
+			assignment, err := tx.AssignTicket(ctx, repository.Assign{TicketID: e.TicketID, Staff: e.Staff})
 			if err != nil {
 				return err
 			}
-			if n != 1 {
+			if !assignment.Eligible {
 				return ErrMissing
+			}
+			if !assignment.Updated {
+				return nil
 			}
 		case SetStatus:
 			if transitions[value] == nil {

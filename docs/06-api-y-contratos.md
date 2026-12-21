@@ -637,12 +637,12 @@ Rutas de consola bajo `/console/api/v1`. Los tipos completos, límites y respues
 
 | Método y ruta | Permiso | Contrato |
 |---|---|---|
-| GET /operations | operations.read | Contadores, última entrega agotada opcional y ocho semanas UTC según ADR-070. |
+| GET /operations | operations.read | Contadores, última entrega agotada opcional y ocho semanas UTC según ADR-070. Los agregados pueden tener hasta 30 segundos de antigüedad. |
 | GET /tickets | tickets.read | Filtros opcionales status y assignee (UUID o unassigned). Hasta 50 tickets, más recientes primero. |
 | GET /tickets/{ticketId} | tickets.read | Cabecera, enlaces opcionales e historial de hasta 50 entradas por página. |
 | POST /tickets | tickets.manage | subject obligatorio. priority, userId y householdId opcionales. Devuelve 200 con id. |
 | POST /tickets/{ticketId}/note | tickets.read | note de uso interno. |
 | POST /tickets/{ticketId}/status | tickets.manage | status según las transiciones de ADR-070. |
-| POST /tickets/{ticketId}/assignee | tickets.manage | assignee con UUID de personal o cadena vacía para desasignar. |
+| POST /tickets/{ticketId}/assignee | tickets.manage | assignee con UUID de personal o cadena vacía para desasignar. Repetir el estado de asignación vigente devuelve 204 sin duplicar historial ni auditoría. |
 
-Listados e historial devuelven `next` cuando hay otra página. Enviar su valor como `cursor` conservando filtros. Las actualizaciones devuelven 204. Sin sesión administrativa se devuelve 401, sin permiso 403, por formato 400, por ticket o referencia no disponible 404 y por estado incompatible 409 `TICKET_STATE_CONFLICT`. Ante 429 esperar `Retry-After`. No enviar asunto, notas o correo en una URL. No hay reintento automático de escrituras.
+Listados e historial devuelven `next` cuando hay otra página. Enviar su valor como `cursor` conservando filtros. Las actualizaciones devuelven 204. En asignaciones se comprueba primero la existencia del ticket (404) y que permanezca sin cerrar (409). Si se propone un responsable, debe conservar un rol habilitado (404) incluso al repetir su UUID. Sin sesión administrativa se devuelve 401, sin permiso 403, por formato 400, por ticket o referencia no disponible 404 y por estado incompatible 409 `TICKET_STATE_CONFLICT`. Ante 429 esperar `Retry-After`. No enviar asunto, notas o correo en una URL. No hay reintento automático de escrituras.

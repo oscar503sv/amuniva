@@ -11,12 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const assignTicket = `-- name: AssignTicket :execrows
-UPDATE amuniva.console_tickets SET assignee_id=$1::uuid
-WHERE id=$2 AND assignee_id IS DISTINCT FROM $1
-    AND ($1::uuid IS NULL OR EXISTS (
+const assignTicket = `-- name: AssignTicket :one
+WITH eligibility AS (
+    SELECT ($1::uuid IS NULL OR EXISTS (
         SELECT FROM amuniva.console_roles r WHERE r.user_id=$1 AND r.role IN ('Owner','Admin','Support','Billing')
-    ))
+    ))::boolean AS eligible
+), changed AS (
+    UPDATE amuniva.console_tickets SET assignee_id=$1::uuid
+    WHERE id=$2 AND assignee_id IS DISTINCT FROM $1
+      AND (SELECT eligible FROM eligibility)
+    RETURNING id
+)
+SELECT eligible, EXISTS(SELECT FROM changed) AS updated FROM eligibility
 `
 
 type AssignTicketParams struct {
@@ -24,12 +30,18 @@ type AssignTicketParams struct {
 	TicketID pgtype.UUID
 }
 
-func (q *Queries) AssignTicket(ctx context.Context, arg AssignTicketParams) (int64, error) {
-	result, err := q.db.Exec(ctx, assignTicket, arg.Staff, arg.TicketID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+type AssignTicketRow struct {
+	Eligible bool
+	Updated  bool
+}
+
+// The caller holds both the staff account and the ticket. An identical
+// assignment is a successful no-op only if the member is still eligible.
+func (q *Queries) AssignTicket(ctx context.Context, arg AssignTicketParams) (AssignTicketRow, error) {
+	row := q.db.QueryRow(ctx, assignTicket, arg.Staff, arg.TicketID)
+	var i AssignTicketRow
+	err := row.Scan(&i.Eligible, &i.Updated)
+	return i, err
 }
 
 const changeTicketStatus = `-- name: ChangeTicketStatus :exec

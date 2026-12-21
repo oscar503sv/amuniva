@@ -58,14 +58,14 @@ func TestConsoleTicketPermissions(t *testing.T) {
 				}
 			}
 			for _, tc := range []struct {
-				route, body string
-				allowed     bool
-				status      int
+				route, body, action string
+				allowed             bool
+				status              int
 			}{
-				{"tickets", createBody, manage, 200},
-				{path + "/assignee", fmt.Sprintf(`{"assignee":%q}`, actor.user), manage, 204},
-				{path + "/status", `{"status":"PENDING"}`, manage, 204},
-				{path + "/note", noteBody, read, 204},
+				{"tickets", createBody, "TICKET_CREATE", manage, 200},
+				{path + "/assignee", fmt.Sprintf(`{"assignee":%q}`, actor.user), "TICKET_ASSIGN", manage, 204},
+				{path + "/status", `{"status":"PENDING"}`, "TICKET_STATUS", manage, 204},
+				{path + "/note", noteBody, "TICKET_NOTE", read, 204},
 			} {
 				f.post(actor.token, tc.route, tc.body, 401)
 				if f.request(token, tc.route, tc.body, budgetOrigin).Code != 403 {
@@ -75,6 +75,12 @@ func TestConsoleTicketPermissions(t *testing.T) {
 					tc.status = 403
 				}
 				f.post(token, tc.route, tc.body, tc.status)
+				if !tc.allowed {
+					deletionAssert(t, f.budgetFixture, `SELECT count(*)=1 AND bool_and(NOT success AND reason IS NULL
+                    AND to_jsonb(e)::text NOT LIKE '%sentinel%' AND
+                    CASE WHEN action='TICKET_CREATE' THEN target_id IS NULL ELSE target_id=$3 END)
+                    FROM amuniva.console_events e WHERE actor_id=$1 AND action=$2`, actor.user, tc.action, key)
+				}
 			}
 			if manage {
 				list := decodeBudgetFixture[platform.TicketPage](t, f.get(token, "tickets?status=PENDING&assignee="+actor.user, 200))
@@ -154,10 +160,17 @@ func TestConsoleOperations(t *testing.T) {
 	f := newSupport(t)
 	actor, _, token := f.staff("Viewer")
 	_, _, staff := f.staff("Support")
-	read := func() platform.Operations {
-		return decodeBudgetFixture[platform.Operations](t, f.get(token, "operations", 200))
+	// Independent API instances give cold reads after each fixture change,
+	// without relaxing the TTL or waiting in real time.
+	coldPanel := func() *httptest.ResponseRecorder {
+		fresh := f
+		fresh.handler = newServer(contractConfig(), slog.New(slog.DiscardHandler), f.runtime).Handler
+		return fresh.get(token, "operations", 200)
 	}
-	before := read()
+	read := func() platform.Operations {
+		return decodeBudgetFixture[platform.Operations](t, coldPanel())
+	}
+	before := decodeBudgetFixture[platform.Operations](t, f.get(token, "operations", 200))
 	u := f.register()
 	createHouseholdFixture(t, f.budgetFixture, u, "create", `{"name":"Private sentinel"}`)
 	f.createTicket(staff, createBody)
@@ -165,7 +178,11 @@ func TestConsoleOperations(t *testing.T) {
         VALUES ('identity.welcome','user',$1,'{}',now()-interval '2 hours',10,now()),
         ('identity.welcome','user',$1,'{}',now()-interval '1 hour',0,NULL)`, actor.user)
 	f.exec(`INSERT INTO amuniva.audit_events(action,resource_type,resource_id,actor_user_id) VALUES ('DATA_EXPORTED','USER',$1,$1)`, u.user)
-	w := f.get(token, "operations", 200)
+	if hit := decodeBudgetFixture[platform.Operations](t, f.get(staff, "operations", 200)); hit.Open != before.Open {
+		t.Fatal("panel cache not shared between actors")
+	}
+	f.get(actor.token, "operations", 401)
+	w := coldPanel()
 	if strings.Contains(w.Body.String(), u.user) || strings.Contains(w.Body.String(), "@") || strings.Contains(w.Body.String(), "sentinel") {
 		t.Fatal("private panel data")
 	}
@@ -220,6 +237,9 @@ func TestConsoleTicketSerialization(t *testing.T) {
 	service := platform.New(f.runtime)
 	cached, err := service.Authorize(t.Context(), staff, platform.ManageTickets)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Operations(t.Context(), cached); err != nil {
 		t.Fatal(err)
 	}
 	f.exec("UPDATE amuniva.console_roles SET role='Viewer' WHERE user_id=$1", actor.user)
@@ -293,4 +313,32 @@ func TestConsoleTicketAuditRollback(t *testing.T) {
 	if detail.Status != "OPEN" || len(detail.History) != 1 || detail.History[0].Action != "TICKET_CREATE" {
 		t.Fatal("unaudited change survived rollback")
 	}
+}
+
+func TestConsoleTicketAssignmentRetry(t *testing.T) {
+	f := newSupport(t)
+	_, _, token := f.staff("Support")
+	member, _, _ := f.staff("Billing")
+	key := f.createTicket(token, createBody)
+	path := "tickets/" + key + "/assignee"
+	body := fmt.Sprintf(`{"assignee":%q}`, member.user)
+	const clearAssignment = `{"assignee":""}`
+	f.post(token, "tickets/00000000-0000-0000-0000-000000000000/assignee", body, 404)
+	f.post(token, path, clearAssignment, 204)
+	for range 2 {
+		f.post(token, path, body, 204)
+	}
+	detail := decodeBudgetFixture[platform.Detail](t, f.get(token, "tickets/"+key, 200))
+	if detail.Assignee != member.user || len(detail.History) != 2 {
+		t.Fatal("assignment repeated or missing")
+	}
+	f.exec("UPDATE amuniva.console_roles SET role='Viewer' WHERE user_id=$1", member.user)
+	f.post(token, path, body, 404)
+	for range 2 {
+		f.post(token, path, clearAssignment, 204)
+	}
+	deletionAssert(t, f.budgetFixture, `SELECT
+        (SELECT count(*) FROM amuniva.console_events WHERE target_id=$1 AND action='TICKET_ASSIGN' AND success)=2 AND
+        (SELECT count(*) FROM amuniva.console_ticket_history WHERE ticket_id=$1 AND action='TICKET_ASSIGN')=2 AND
+        (SELECT assignee_id IS NULL FROM amuniva.console_tickets WHERE id=$1)`, key)
 }

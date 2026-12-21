@@ -2,6 +2,8 @@ package platform
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -29,29 +31,62 @@ type Operations struct {
 	Weeks            []Week    `json:"weeks"`
 }
 
+// One entry per API process. Only the actor-independent projection belongs here.
+type operationsCache struct {
+	mu      sync.Mutex
+	expires time.Time
+	value   Operations
+}
+
+func (c *operationsCache) get(ctx context.Context, load func() (Operations, error)) (Operations, error) {
+	// Collapse simultaneous refreshes. The loader runs within the panel deadline.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Operations{}, err
+	}
+	if !time.Now().Before(c.expires) {
+		value, err := load()
+		if err != nil {
+			return Operations{}, err
+		}
+		c.value = value
+		c.expires = time.Now().Add(30 * time.Second)
+	}
+	result := c.value
+	result.Weeks = slices.Clone(result.Weeks)
+	return result, nil
+}
+
 func (s *Service) Operations(ctx context.Context, a Actor) (Operations, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var result Operations
 	err := s.consoleTx(ctx, a, Panel, pgtype.UUID{}, func(tx repository.Tx) error {
-		r, err := tx.ConsoleOperations(ctx)
-		if err != nil {
-			return err
-		}
-		rows, err := tx.ConsoleWeeks(ctx)
-		if err != nil {
-			return err
-		}
-		result = Operations{ActiveUsers: r.ActiveUsers, ActiveHouseholds: r.ActiveHomes, Exports: r.Exports,
-			Open: r.Opened, Pending: r.Waiting, Resolved: r.Resolved, MailPending: r.Pending, OldestSeconds: r.AgeSeconds,
-			MailFailed: r.Failed, LastFailure: r.LastFailure.Time.UTC(), PurgesPending: r.Scheduled, PurgesFailed: r.Retrying}
-		for _, w := range rows {
-			result.Weeks = append(result.Weeks, Week{w.Week, w.Signups, w.Closures})
-		}
-		return nil
+		var err error
+		result, err = s.panel.get(ctx, func() (Operations, error) { return readOperations(ctx, tx) })
+		return err
 	})
 	if err != nil {
 		return Operations{}, err
+	}
+	return result, nil
+}
+
+func readOperations(ctx context.Context, tx repository.Tx) (Operations, error) {
+	r, err := tx.ConsoleOperations(ctx)
+	if err != nil {
+		return Operations{}, err
+	}
+	rows, err := tx.ConsoleWeeks(ctx)
+	if err != nil {
+		return Operations{}, err
+	}
+	result := Operations{ActiveUsers: r.ActiveUsers, ActiveHouseholds: r.ActiveHomes, Exports: r.Exports,
+		Open: r.Opened, Pending: r.Waiting, Resolved: r.Resolved, MailPending: r.Pending, OldestSeconds: r.AgeSeconds,
+		MailFailed: r.Failed, LastFailure: r.LastFailure.Time.UTC(), PurgesPending: r.Scheduled, PurgesFailed: r.Retrying}
+	for _, w := range rows {
+		result.Weeks = append(result.Weeks, Week{w.Week, w.Signups, w.Closures})
 	}
 	return result, nil
 }

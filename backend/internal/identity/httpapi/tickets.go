@@ -17,7 +17,10 @@ func registerTickets(bind func(string, platform.Permission, consoleAction), admi
 	bind("GET /console/api/v1/tickets/{ticketId}", platform.Tickets, func(_ http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
 		return admin.Ticket(r.Context(), a, r.PathValue("ticketId"), r.URL.Query().Get("cursor"))
 	})
-	bind("POST /console/api/v1/tickets", platform.ManageTickets, func(w http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
+	bind("POST /console/api/v1/tickets", platform.Self, func(w http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
+		if err := admin.CheckTicketWrite(r.Context(), a, "", platform.Create); err != nil {
+			return nil, err
+		}
 		var input platform.NewTicket
 		decoder := readJSONBody(w, r)
 		if decoder == nil {
@@ -32,12 +35,16 @@ func registerTickets(bind func(string, platform.Permission, consoleAction), admi
 		return map[string]string{"id": id}, err
 	})
 	for field, op := range map[string]platform.TicketAction{"note": platform.Note, "assignee": platform.AssignTicket, "status": platform.SetStatus} {
-		bind("POST /console/api/v1/tickets/{ticketId}/"+field, op.Permission(), func(w http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
+		bind("POST /console/api/v1/tickets/{ticketId}/"+field, platform.Self, func(w http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
+			id := r.PathValue("ticketId")
+			if err := admin.CheckTicketWrite(r.Context(), a, id, op); err != nil {
+				return nil, err
+			}
 			var value string
 			if !consoleFields(w, r, map[string]*string{field: &value}) {
 				return nil, errResponseWritten
 			}
-			return nil, admin.UpdateTicket(r.Context(), a, r.PathValue("ticketId"), op, value)
+			return nil, admin.UpdateTicket(r.Context(), a, id, op, value)
 		})
 	}
 }

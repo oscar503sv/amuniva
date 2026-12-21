@@ -35,9 +35,12 @@ var grants = map[string][]Permission{
 	"Viewer":  {Self, Panel},
 }
 
-type Service struct{ store repository.Store }
+type Service struct {
+	store repository.Store
+	panel operationsCache
+}
 
-func New(db repository.DB) *Service { return &Service{repository.New(db)} }
+func New(db repository.DB) *Service { return &Service{store: repository.New(db)} }
 
 var ErrMissing = repository.ErrMissing
 

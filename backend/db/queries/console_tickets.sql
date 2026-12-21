@@ -34,12 +34,20 @@ SELECT status FROM amuniva.console_tickets WHERE id=$1 FOR NO KEY UPDATE;
 UPDATE amuniva.console_tickets SET status=sqlc.arg(state)::text,
     closed_at=CASE WHEN sqlc.arg(state)::text='CLOSED' THEN clock_timestamp() END WHERE id=$1;
 
--- name: AssignTicket :execrows
-UPDATE amuniva.console_tickets SET assignee_id=sqlc.narg(staff)::uuid
-WHERE id=sqlc.arg(ticket_id) AND assignee_id IS DISTINCT FROM sqlc.narg(staff)
-    AND (sqlc.narg(staff)::uuid IS NULL OR EXISTS (
+-- The caller holds both the staff account and the ticket. An identical
+-- assignment is a successful no-op only if the member is still eligible.
+-- name: AssignTicket :one
+WITH eligibility AS (
+    SELECT (sqlc.narg(staff)::uuid IS NULL OR EXISTS (
         SELECT FROM amuniva.console_roles r WHERE r.user_id=sqlc.narg(staff) AND r.role IN ('Owner','Admin','Support','Billing')
-    ));
+    ))::boolean AS eligible
+), changed AS (
+    UPDATE amuniva.console_tickets SET assignee_id=sqlc.narg(staff)::uuid
+    WHERE id=sqlc.arg(ticket_id) AND assignee_id IS DISTINCT FROM sqlc.narg(staff)
+      AND (SELECT eligible FROM eligibility)
+    RETURNING id
+)
+SELECT eligible, EXISTS(SELECT FROM changed) AS updated FROM eligibility;
 
 -- name: RecordTicket :exec
 INSERT INTO amuniva.console_ticket_history(ticket_id,actor_id,action,status,assignee_id,note)
