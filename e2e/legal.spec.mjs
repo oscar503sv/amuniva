@@ -11,7 +11,12 @@ test.use({
 async function pauseEntry(page) {
   await page.addInitScript(() => {
     document.addEventListener("animationstart", (event) => {
-      if (!event.target.matches(".public-content, .legal-body")) return;
+      if (
+        !event.target.matches(
+          ".public-content, .legal-body, .ui-dialog[open]:not([data-closing]):has(.legal-reader)",
+        )
+      )
+        return;
       for (const animation of event.target.getAnimations()) {
         animation.pause();
         animation.currentTime = animation.effect.getTiming().duration / 2;
@@ -39,15 +44,26 @@ test("registration requires a separate acceptance and preserves input when readi
   await create.click();
   await expect(accept).toBeFocused();
   await audit(page, "registro sin aceptación");
+  await accept.check();
+  const terms = page.locator("form").getByRole("link", { name: "Términos" });
+  await terms.click();
+  const dialog = page.getByRole("dialog", { name: "Términos" });
+  await expect(
+    dialog.getByRole("heading", { name: "Qué ofrece Amuniva" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(origin + "/register");
+  await audit(page, "términos en movimiento", true);
   const opened = page.waitForEvent("popup");
-  await page.locator("form").getByRole("link", { name: "Términos" }).click();
+  await dialog.getByRole("link", { name: "Abrir en página completa" }).click();
   const other = await opened;
   await expect(
     other.getByRole("heading", { name: "Términos", exact: true }),
   ).toBeVisible();
   await other.close();
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+  await expect(terms).toBeFocused();
+  await expect(accept).toBeChecked();
   await expect(page.locator('[name="email"]')).toHaveValue(email);
-  await accept.check();
   const response = page.waitForResponse((r) =>
     r.url().endsWith("/auth/register"),
   );
@@ -93,7 +109,26 @@ test("a prior version blocks access until renewed", async ({ page }) => {
     .getByRole("button", { name: "Eliminar mi cuenta", exact: true })
     .click();
   await audit(page, "aceptación");
-  await page.getByRole("checkbox").check();
+  const accept = page.getByRole("checkbox");
+  await accept.check();
+  const privacy = page
+    .locator("form")
+    .getByRole("link", { name: "Política de privacidad" });
+  await privacy.click();
+  const dialog = page.getByRole("dialog", { name: "Política de privacidad" });
+  await expect(
+    dialog.getByRole("heading", { name: "Quién trata tus datos" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(origin + "/legal-acceptance");
+  await audit(page, "política de privacidad en el formulario");
+  const last = dialog.getByRole("heading").last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect(dialog.getByRole("button", { name: "Cerrar" })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(privacy).toBeFocused();
+  await expect(accept).toBeChecked();
+  await expect(page).toHaveURL(origin + "/legal-acceptance");
   await page.getByRole("button", { name: "Aceptar y continuar" }).click();
   await expect(page).toHaveURL(origin + "/app");
   expect((await get(page, "auth/session")).legalAcceptanceRequired).toBe(false);
