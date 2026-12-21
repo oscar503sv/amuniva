@@ -212,6 +212,16 @@ a {
 .auth-links > .auth-form {
   inline-size: 100%;
 }
+.email-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: 650;
+  color: var(--color-green);
+}
+.email-status[data-verified="false"] {
+  color: var(--color-warning);
+}
 .resend-verification {
   display: grid;
   gap: var(--space-sm);

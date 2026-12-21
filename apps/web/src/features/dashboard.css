@@ -63,8 +63,7 @@
 }
 .overview-heading,
 .profile-card,
-.profile-card h2,
-.email-status {
+.profile-card h2 {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -95,15 +94,8 @@
 .profile-card dt {
   color: var(--color-muted);
 }
-.profile-card dd,
-.email-status {
+.profile-card dd {
   font-weight: 650;
-}
-.email-status {
-  color: var(--color-green);
-}
-.email-status[data-verified="false"] {
-  color: var(--color-warning);
 }
 @container (max-width: 27rem) {
   .overview-totals .summary-hero {
