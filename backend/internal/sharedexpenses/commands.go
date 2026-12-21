@@ -144,12 +144,8 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 
 	q := repository.New(tx)
 	switch command.Action {
-	case Adjust:
-		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, false, ErrUnavailable); err != nil {
-			return pgtype.UUID{}, err
-		}
-	case ConfirmPayer, RejectPayer, Void:
-		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, command.Action == Void, ErrState); err != nil {
+	case Adjust, ConfirmPayer, RejectPayer, Void:
+		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, command.Action == Void); err != nil {
 			return pgtype.UUID{}, err
 		}
 	case Accept, Reject, ConfirmVoid:
@@ -201,6 +197,20 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	}
 	if replay.Valid {
 		return replay, tx.Commit(ctx)
+	}
+
+	// A registrar can replay a successful void after the state changes. For
+	// a new command, check the exception under the household lock.
+	if command.Action == Void {
+		allowed, err := q.CanVoidSharedExpense(ctx, repository.CanVoidSharedExpenseParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
+		})
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+		if !allowed {
+			return pgtype.UUID{}, ErrUnavailable
+		}
 	}
 
 	params := repository.CommandSharedExpenseParams{

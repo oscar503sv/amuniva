@@ -808,7 +808,7 @@ export interface paths {
         put?: never;
         /**
          * Responder a un gasto compartido
-         * @description El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED. Una acción que el estado actual del gasto o de la parte no admite devuelve 409 SHARED_EXPENSE_STATE_CONFLICT. Un gasto o una parte ajenos devuelven 404 NOT_FOUND.
+         * @description El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED. Solo el pagador puede confirmar o rechazar el pago. El registrador también puede anular en PENDING_PAYER. La falta de autorización para la acción devuelve 404 NOT_FOUND. Un estado incompatible para un actor autorizado devuelve 409 SHARED_EXPENSE_STATE_CONFLICT.
          */
         post: operations["commandSharedExpense"];
         delete?: never;
