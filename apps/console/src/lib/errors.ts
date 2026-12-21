@@ -5,6 +5,8 @@ export function message(error: unknown) {
     if (error.status === 401) return "expired";
     if (error.status === 403) return "denied";
     if (error.status === 400) return "bad";
+    if (error.code === "HOUSEHOLD_STATE_CONFLICT") return "householdConflict";
+    if (error.status === 429) return "limited";
     if (error.status === 404) return "missing";
   }
   return "error";

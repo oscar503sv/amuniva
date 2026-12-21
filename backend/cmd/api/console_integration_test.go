@@ -227,6 +227,15 @@ func TestConsoleFoundation(t *testing.T) {
 			expected = append(expected, platform.Audit)
 			auditStatus = 200
 		}
+		if role != "Viewer" {
+			expected = append(expected, platform.Directory)
+		}
+		if role == "Support" || role == "Admin" {
+			expected = append(expected, platform.Support)
+		}
+		if role == "Admin" {
+			expected = append(expected, platform.Moderate)
+		}
 		if me.Role != role || me.UserID != u.user || !slices.Equal(me.Permissions, expected) {
 			t.Fatal("incorrect permissions", role)
 		}

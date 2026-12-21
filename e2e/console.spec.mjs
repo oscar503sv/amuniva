@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { send } from "./household-helpers.mjs";
 import { authenticator } from "./authenticator.mjs";
 
 const origin = process.env.CONSOLE_ORIGIN;
@@ -62,7 +63,44 @@ test("console enrollment, access management, audit and logout", async ({
   await page.getByRole("button", { name: "Revoke " + target }).click();
   await page.getByRole("button", { name: "Confirm revocation" }).click();
   await expect(page.getByText(target)).toHaveCount(0);
+  await send(
+    page,
+    "auth/login",
+    { email: target, password: process.env.AMUNIVA_E2E_CONSOLE_PASSWORD },
+    204,
+  );
+  const home = await send(page, "households", { name: "Support household" });
+  await page.getByRole("link", { name: "Users" }).click();
+  await page.getByLabel("Exact email or user UUID").waitFor();
+  await page.reload();
+  await page.getByLabel("Exact email or user UUID").fill(target);
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  await check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: home.name }).click();
+  await expect(page.getByText(home.id)).toBeVisible();
+  await check();
+  await page.getByRole("button", { name: /Back to user details/ }).click();
+  await page.getByRole("button", { name: "Close personal sessions" }).click();
+  await page.getByRole("button", { name: "Confirm action" }).click();
+  await expect(
+    page.getByRole("button", { name: "Close personal sessions" }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Action completed.")).toBeVisible();
+  for (const [action, status] of [
+    ["Suspend account", "Suspended"],
+    ["Reactivate account", "Active"],
+  ]) {
+    await page.getByRole("button", { name: action }).click();
+    await page.getByLabel("Reason").fill("Security review");
+    await check();
+    await page.getByRole("button", { name: "Confirm action" }).click();
+    await expect(page.getByText(status, { exact: true })).toBeVisible();
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("link", { name: "Audit log" }).click();
+  await expect(page.getByText("Security review")).toHaveCount(2);
   await expect(page.getByText("First Owner")).toBeVisible();
   await expect(page.getByText(/Revocation/)).toBeVisible();
   await check();

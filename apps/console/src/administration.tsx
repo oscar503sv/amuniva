@@ -10,7 +10,7 @@ import { RequestError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
 import { useCommand } from "./lib/use-command";
 
-function BackLink({ destination }: { destination: "/" }) {
+export function BackLink({ destination }: { destination: "/" }) {
   const { t } = useI18n();
   return <Link to={destination}>← {t.back}</Link>;
 }
@@ -159,6 +159,7 @@ export function Audit() {
                 </td>
                 <td data-label={t.action}>
                   {t.actions[event.action]} {event.role}
+                  {event.reason && <div>{event.reason}</div>}
                 </td>
                 <td data-label={t.actor}>
                   {event.actor === "UNKNOWN" ? t.unknown : event.actor}

@@ -255,7 +255,7 @@ func (q *Queries) LastConsoleOwner(ctx context.Context, userID pgtype.UUID) (pgt
 }
 
 const listConsoleEvents = `-- name: ListConsoleEvents :many
-SELECT occurred_at,actor_id,target_id,action,coalesce(role,'')::text AS role,success
+SELECT occurred_at,actor_id,target_id,action,coalesce(role,'')::text AS role,success,coalesce(reason,'')::text AS reason
 FROM amuniva.console_events ORDER BY occurred_at DESC,id DESC LIMIT 100
 `
 
@@ -266,6 +266,7 @@ type ListConsoleEventsRow struct {
 	Action     string
 	Role       string
 	Success    bool
+	Reason     string
 }
 
 func (q *Queries) ListConsoleEvents(ctx context.Context) ([]ListConsoleEventsRow, error) {
@@ -284,6 +285,7 @@ func (q *Queries) ListConsoleEvents(ctx context.Context) ([]ListConsoleEventsRow
 			&i.Action,
 			&i.Role,
 			&i.Success,
+			&i.Reason,
 		); err != nil {
 			return nil, err
 		}

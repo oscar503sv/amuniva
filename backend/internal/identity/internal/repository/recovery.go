@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -32,18 +33,23 @@ func (tx Tx) enqueueEmail(ctx context.Context, id pgtype.UUID, event string) err
 	})
 }
 
-func (tx Tx) enqueueVerification(ctx context.Context, id pgtype.UUID) error {
-	state, err := tx.queries.EmailVerificationRequestState(ctx, id)
-	if err != nil {
-		return err
-	}
-	if state.CoolingDown || state.RecentCount >= emailRequestHourlyMax {
-		return nil
+// EnqueueVerification runs under the caller's lock on the active, unverified account.
+func EnqueueVerification(ctx context.Context, raw pgx.Tx, id pgtype.UUID) (time.Duration, error) {
+	tx := Tx{queries: dbgen.New(raw), raw: raw}
+	seconds, err := tx.queries.EmailVerificationWait(ctx, dbgen.EmailVerificationWaitParams{UserID: id, HourlyMax: emailRequestHourlyMax})
+	if err != nil || seconds > 0 {
+		return time.Duration(seconds) * time.Second, err
 	}
 	if err := tx.enqueueEmail(ctx, id, verifyRequested); err != nil {
-		return err
+		return 0, err
 	}
-	return tx.Event(ctx, id, "EMAIL_VERIFICATION_REQUESTED")
+	return 0, tx.Event(ctx, id, "EMAIL_VERIFICATION_REQUESTED")
+}
+
+// Public requests never reveal whether a message was queued.
+func (tx Tx) enqueueVerification(ctx context.Context, id pgtype.UUID) error {
+	_, err := EnqueueVerification(ctx, tx.raw, id)
+	return err
 }
 
 func lockUnavailable(err error) bool {

@@ -107,6 +107,7 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
     case "NOT_READY":
     case "AUTH_UNAVAILABLE":
     case "FUNDING_ACCOUNT_ARCHIVED":
+    case "HOUSEHOLD_STATE_CONFLICT":
     case "SHARED_EXPENSE_STATE_CONFLICT":
     case "SHARED_EXPENSE_REVERSAL_REQUIRED":
       return undefined;

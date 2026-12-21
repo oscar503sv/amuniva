@@ -83,5 +83,5 @@ SELECT r.user_id,r.role,u.email FROM amuniva.console_roles r JOIN amuniva.users 
 ORDER BY r.role,r.user_id;
 
 -- name: ListConsoleEvents :many
-SELECT occurred_at,actor_id,target_id,action,coalesce(role,'')::text AS role,success
+SELECT occurred_at,actor_id,target_id,action,coalesce(role,'')::text AS role,success,coalesce(reason,'')::text AS reason
 FROM amuniva.console_events ORDER BY occurred_at DESC,id DESC LIMIT 100;

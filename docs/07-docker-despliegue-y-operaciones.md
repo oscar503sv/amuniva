@@ -920,3 +920,13 @@ unset previous successor
 5. El sucesor inicia sesión con su contraseña y su TOTP de consola, enrolándolo primero si procede. Verificar en Auditoría los eventos `OWNER_GRANTED` del sucesor y `OWNER_REMOVED` del titular anterior, ambos con actor `CLI`, rol Owner y fecha de la intervención. Conciliarlos con el folio y notificar el cambio a ambos por los canales registrados. Asignar otro Owner de respaldo y cerrar el incidente.
 
 **Reversión de 00073.** Solo en desarrollo o CI sin asignaciones, eventos, factores ni códigos de consola puede ejecutarse un down de goose. La migración rechaza descartar esos datos bajo bloqueo y restaura los triggers e índice anteriores. Los factores y códigos USER preexistentes mantienen su propósito por defecto. En un entorno compartido retirar el enrutamiento de consola, mantener el backend consciente de ambos propósitos y corregir hacia adelante con una nueva migración. Ensayar cualquier restauración de respaldo en una base aislada.
+
+### Operar Usuarios en consola (AMU-087 y AMU-088)
+
+Aplicar 00074 con goose antes de desplegar juntos API, consola y proxy. Comprobar la recarga de `/users` en el host administrativo. Localizar por correo exacto o UUID, comprobar el UUID objetivo y confirmar solo la acción autorizada. Si la respuesta es incierta, volver a consultar la ficha y pedir a Admin u Owner que compruebe Auditoría antes de repetir.
+
+- Para suspender, usar una justificación breve sin datos personales. Un Owner debe perder primero su rol mediante el procedimiento ordinario con otro Owner. Tras una reactivación, cualquier nuevo acceso administrativo requiere asignación expresa.
+- Ante `HOUSEHOLD_STATE_CONFLICT`, verificar si hace falta otro ADMIN activo o liberar un cupo. Si el hogar está archivado, escalar el caso sin modificar membresías ni tablas directamente. El cierre de sesiones USER sigue disponible independientemente del cambio de estado.
+- Respetar `Retry-After`. La confirmación de reenvío acredita el encolado. Para investigar entregas, seguir la operación del worker sin copiar direcciones, enlaces ni payloads al incidente.
+
+**Reversión de 00074.** En desarrollo y CI, el Down restaura primero el catálogo anterior de acciones. Si hay cualquier evento de soporte, la validación aborta la transacción y conserva motivos, índices y permisos. En un entorno compartido retirar la función del proxy y de la API, preservar el historial y corregir hacia adelante. Revertir la interfaz no reactiva cuentas ni restaura sesiones.

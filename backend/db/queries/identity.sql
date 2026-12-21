@@ -190,13 +190,18 @@ SELECT id FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE' AND email_verified_at IS NULL
 FOR NO KEY UPDATE SKIP LOCKED;
 
--- name: EmailVerificationRequestState :one
-SELECT count(*) FILTER (WHERE created_at > statement_timestamp() - interval '1 hour')::integer AS recent_count,
-       coalesce(bool_or(created_at > statement_timestamp() - interval '60 seconds'), false)::boolean AS cooling_down
-FROM amuniva.outbox_events
-WHERE event_type = 'identity.email_verification.requested'
-  AND aggregate_type = 'user'
-  AND aggregate_public_id = $1;
+-- name: EmailVerificationWait :one
+SELECT greatest(0,ceil(extract(epoch FROM greatest(
+    max(created_at) + interval '60 seconds',
+    CASE WHEN count(*) >= sqlc.arg(hourly_max)::integer THEN min(created_at) + interval '1 hour' END
+) - statement_timestamp())))::integer AS seconds
+FROM (
+    SELECT created_at FROM amuniva.outbox_events
+    WHERE event_type = 'identity.email_verification.requested'
+      AND aggregate_type = 'user' AND aggregate_public_id = sqlc.arg(user_id)::uuid
+      AND created_at > statement_timestamp() - interval '1 hour'
+    ORDER BY created_at DESC LIMIT sqlc.arg(hourly_max)::integer
+) recent;
 
 -- name: PasswordResetRequestState :one
 SELECT count(*)::integer AS recent_count,

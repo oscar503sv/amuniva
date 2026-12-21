@@ -16,16 +16,19 @@ import (
 type Permission string
 
 const (
-	Self  Permission = "self"
-	Roles Permission = "roles.manage"
-	Audit Permission = "audit.read"
+	Self      Permission = "self"
+	Roles     Permission = "roles.manage"
+	Audit     Permission = "audit.read"
+	Directory Permission = "directory.read"
+	Support   Permission = "users.support"
+	Moderate  Permission = "users.moderate"
 )
 
 var grants = map[string][]Permission{
-	"Owner":   {Self, Roles, Audit},
-	"Admin":   {Self, Audit},
-	"Support": {Self},
-	"Billing": {Self},
+	"Owner":   {Self, Roles, Audit, Directory, Support, Moderate},
+	"Admin":   {Self, Audit, Directory, Support, Moderate},
+	"Support": {Self, Directory, Support},
+	"Billing": {Self, Directory},
 	"Viewer":  {Self},
 }
 
@@ -157,6 +160,7 @@ type Event struct {
 	Action  string    `json:"action"`
 	Role    string    `json:"role,omitempty"`
 	Success bool      `json:"success"`
+	Reason  string    `json:"reason,omitempty"`
 }
 
 func (s *Service) Events(ctx context.Context, a Actor) ([]Event, error) {
@@ -175,7 +179,7 @@ func (s *Service) Events(ctx context.Context, a Actor) ([]Event, error) {
 		} else if !r.ActorID.Valid {
 			actor = "UNKNOWN"
 		}
-		result = append(result, Event{r.OccurredAt.Time.UTC(), actor, r.TargetID.String(), r.Action, r.Role, r.Success})
+		result = append(result, Event{r.OccurredAt.Time.UTC(), actor, r.TargetID.String(), r.Action, r.Role, r.Success, r.Reason})
 	}
 	return result, nil
 }
