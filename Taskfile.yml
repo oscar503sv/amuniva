@@ -124,8 +124,8 @@ tasks:
   proxy:validate:
     desc: Valida los Caddyfile local y de producción con la imagen fijada
     cmds:
-      - docker run --rm -v "$PWD/infrastructure/docker/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" {{.CADDY_IMAGE}} caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      - docker run --rm -e PROXY_TRUSTED_PROXY_CIDRS=172.18.0.0/16 -v "$PWD/infrastructure/docker/proxy/Caddyfile.prod:/etc/caddy/Caddyfile:ro" {{.CADDY_IMAGE}} caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - docker run --rm -v "$PWD/infrastructure/docker/proxy:/etc/caddy:ro" {{.CADDY_IMAGE}} caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - docker run --rm -e PROXY_TRUSTED_PROXY_CIDRS=172.18.0.0/16 -v "$PWD/infrastructure/docker/proxy:/etc/caddy:ro" {{.CADDY_IMAGE}} caddy validate --config /etc/caddy/Caddyfile.prod --adapter caddyfile
 
   app:migrate:
     desc: Aplica las migraciones con app_migrator en un contenedor desechable

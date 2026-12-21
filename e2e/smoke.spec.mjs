@@ -2,11 +2,20 @@ import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-const origin = "http://localhost:18502";
+const origin = `http://localhost:${Number(process.env.PROXY_HOST_PORT ?? 18502)}`;
 test.use({
   baseURL: origin,
   locale: "es-SV",
   launchOptions: { executablePath: process.env.CHROMIUM_PATH },
+});
+
+test("public uptime probes reach the API, not the SPA", async ({ request }) => {
+  for (const path of ["/healthz", "/readyz"]) {
+    const response = await request.get(path);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toContain("no-store");
+    expect(await response.json()).toEqual({ status: "ok" });
+  }
 });
 
 test("Caddy preserves the script-free unsubscribe confirmation", async ({
@@ -69,6 +78,8 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   expect(registration.status()).toBe(202);
   const response = await page.goto("/login");
   const policy = response.headers()["content-security-policy"];
+  expect(policy).toContain("connect-src 'self';");
+  expect(await page.locator('meta[name="amuniva-monitoring"]').count()).toBe(0);
   expect(policy).toContain("script-src 'self'");
   expect(policy).toContain("style-src 'self'");
   expect(policy).not.toMatch(/unsafe-inline|unsafe-eval/);

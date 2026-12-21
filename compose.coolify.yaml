@@ -44,6 +44,8 @@ services:
     build:
       context: .
       target: api
+      args:
+        SENTRY_RELEASE: "${SENTRY_RELEASE:-local}"
     restart: unless-stopped
     stop_grace_period: 15s
     depends_on:
@@ -52,6 +54,8 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
+      SENTRY_DSN: "${SENTRY_DSN:-}"
+      SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-production}"
       API_LISTEN_ADDR: "0.0.0.0:8080"
       API_ALLOWED_ORIGIN: "${API_ALLOWED_ORIGIN:?indica el origen público HTTPS}"
       API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
@@ -69,6 +73,7 @@ services:
       - email_unsubscribe_key
     networks:
       amuniva: {}
+      egress: {}
       proxy_api:
         aliases:
           - api-coolify
@@ -84,6 +89,8 @@ services:
     build:
       context: .
       target: proxy
+      args:
+        SENTRY_RELEASE: "${SENTRY_RELEASE:-local}"
     restart: unless-stopped
     user: "1000:1000"
     read_only: true
@@ -96,6 +103,8 @@ services:
       api:
         condition: service_healthy
     environment:
+      SENTRY_DSN: "${SENTRY_DSN:-}"
+      SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-production}"
       PROXY_MAX_BODY_BYTES: "${API_MAX_BODY_BYTES:-1048576}"
       # Solo lo usa Caddyfile.prod: CIDR(s) de la red del recurso (Traefik), separados por espacio.
       PROXY_TRUSTED_PROXY_CIDRS: "${PROXY_TRUSTED_PROXY_CIDRS:?indica los CIDR de la red del recurso}"
@@ -107,6 +116,7 @@ services:
       - /config:mode=1777
     networks:
       proxy_api: {}
+      egress: {}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 5s
@@ -120,6 +130,8 @@ services:
     build:
       context: .
       target: worker
+      args:
+        SENTRY_RELEASE: "${SENTRY_RELEASE:-local}"
     restart: unless-stopped
     stop_grace_period: "${WORKER_STOP_GRACE_PERIOD:-40s}"
     networks:
@@ -133,6 +145,8 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
+      SENTRY_DSN: "${SENTRY_DSN:-}"
+      SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-production}"
       APP_ENV: "${APP_ENV:-production}"
       WEB_BASE_URL: "${WEB_BASE_URL:?indica la URL pública HTTPS}"
       EMAIL_UNSUBSCRIBE_KEY_FILE: /run/secrets/email_unsubscribe_key

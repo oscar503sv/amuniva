@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 snapshot=$(mktemp -d)
+unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE
 export COMPOSE_PROJECT_NAME="amuniva-lote7-$(openssl rand -hex 6)"
 export API_ALLOWED_ORIGIN=http://localhost:18502 PROXY_HOST_PORT=18502 API_HOST_PORT=18503
 export PG_HOST_PORT=18500 PG_TEST_HOST_PORT=18501 MAILPIT_UI_HOST_PORT=18504
@@ -26,3 +27,9 @@ compose build api migrate proxy
 compose run --rm migrate
 compose up -d --wait --wait-timeout 90 proxy
 pnpm test:e2e --output="$snapshot/test-results"
+
+# Use a synthetic, non-routable destination. Playwright intercepts the envelope.
+export SENTRY_DSN=https://public@collector.invalid/42
+compose --profile '*' config --quiet
+compose up --no-deps -d --wait --wait-timeout 90 proxy
+pnpm exec playwright test e2e/monitoring.spec.mjs --reporter=line --output="$snapshot/monitoring-results"

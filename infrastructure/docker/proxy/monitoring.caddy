@@ -1,0 +1,33 @@
+# Same-origin Sentry tunnel. The public DSN authenticates the envelope.
+# Do not pass client IPs, browser headers, query strings or upstream content.
+@envelope {
+	path /monitoring/envelope
+	method POST
+	header Content-Type application/x-sentry-envelope
+	header Sec-Fetch-Site same-origin
+	expression `{env.SENTRY_PROJECT} != ""`
+}
+handle @envelope {
+	request_body {
+		max_size 32KiB
+	}
+	rewrite * /api/{$SENTRY_PROJECT:0}/envelope/?
+	reverse_proxy {$SENTRY_ORIGIN:https://disabled.invalid} {
+		header_up -*
+		header_up Host {$SENTRY_HOST:disabled.invalid}
+		header_up Content-Type application/x-sentry-envelope
+		transport http {
+			dial_timeout 3s
+			response_header_timeout 5s
+		}
+		handle_response {
+			copy_response_headers {
+				include Retry-After X-Sentry-Rate-Limits
+			}
+			respond "" {rp.status_code}
+		}
+	}
+}
+handle /monitoring/envelope {
+	respond 404
+}

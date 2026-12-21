@@ -10,11 +10,12 @@ cd -- "$scratch"
 export API_ALLOWED_ORIGIN=https://amuniva.example WEB_BASE_URL=https://amuniva.example
 export API_TRUSTED_PROXY_CIDRS=172.31.154.0/24,172.31.155.0/24
 export PROXY_TRUSTED_PROXY_CIDRS=172.31.155.0/24 PROXY_API_SUBNET=172.31.154.0/24
+unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE
 export EMAIL_FROM=ops@amuniva.example
 # La ruta de ejemplo queda fuera del contexto de build. config no lee sus archivos.
 export AMUNIVA_SECRETS_DIR=/data/amuniva/validation-secrets
 
-compose=(docker compose --env-file /dev/null)
+compose=(docker compose -p "${COMPOSE_PROJECT_NAME:-coolify-validation-$$}" --env-file /dev/null)
 validate() {
   local model
   # Coolify también interpreta el YAML fuente y espera la cadena "no".
@@ -27,13 +28,17 @@ validate() {
   (.networks.amuniva.internal == true and
    .networks.proxy_api.internal == true and
    (.networks.egress.internal // false) == false) and
-  (.services.api.networks | keys == ["amuniva", "proxy_api"]) and
+  (.services.api.networks | keys == ["amuniva", "egress", "proxy_api"]) and
   (.services.worker.networks | keys == ["amuniva", "egress"]) and
-  (.services.proxy.networks | keys == ["proxy_api"]) and
+  (.services.proxy.networks | keys == ["egress", "proxy_api"]) and
   all(.services.postgres, .services.migrate; .networks | keys == ["amuniva"]) and
   all(.services.api, .services.worker, .services.migrate, .services.proxy;
     .read_only == true and .cap_drop == ["ALL"] and
     (.user // "" | test("^[1-9][0-9]*(:[0-9]+)?$"))
+  ) and
+  all(.services.api, .services.worker, .services.proxy;
+    .environment.SENTRY_DSN == "" and .environment.SENTRY_ENVIRONMENT == "production" and
+    .build.args.SENTRY_RELEASE == "local"
   ) and
   (.services.proxy | has("mem_limit") and has("pids_limit")) and
   ((.configs // {}) | length == 0) and
@@ -70,6 +75,17 @@ if ! validate compose.coolify.yaml; then
   echo "El Compose de producción no cumple el contrato de servicios, redes, montajes o arranque." >&2
   exit 1
 fi
+
+SENTRY_DSN=https://public@collector.invalid/42 SENTRY_ENVIRONMENT=staging SENTRY_RELEASE=abc123 \
+  "${compose[@]}" -f compose.coolify.yaml config --format json |
+  jq -e '
+    all(.services.api, .services.worker, .services.proxy;
+      .environment.SENTRY_DSN == "https://public@collector.invalid/42" and
+      .environment.SENTRY_ENVIRONMENT == "staging" and .build.args.SENTRY_RELEASE == "abc123" and
+      (.build.args | has("SENTRY_DSN") | not)
+    ) and
+    all(.services.postgres, .services.migrate; .environment | has("SENTRY_DSN") | not)
+  ' >/dev/null
 
 for key in API_ALLOWED_ORIGIN API_TRUSTED_PROXY_CIDRS PROXY_TRUSTED_PROXY_CIDRS WEB_BASE_URL EMAIL_FROM AMUNIVA_SECRETS_DIR; do
   if env -u "$key" "${compose[@]}" -f compose.coolify.yaml config --quiet 2>/dev/null; then
