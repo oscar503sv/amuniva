@@ -1111,7 +1111,7 @@ function ResolvedLinkDialog({
             </Button>
           </div>
         ) : transactions.isPending ? (
-          <LoadingState label={t.paymentsLinkLoading} />
+          <LoadingState layout="list" label={t.paymentsLinkLoading} />
         ) : candidates.length === 0 ? (
           <EmptyState icon="link" title={t.paymentsLinkEmpty} />
         ) : (

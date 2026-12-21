@@ -97,7 +97,7 @@ export function SharedExpenseInboxPage({
 
   return (
     <div className="shared-page" ref={page}>
-      <PageHeader actions={null}>
+      <PageHeader actions={null} back={timeZone ? "home" : "household"}>
         {timeZone ? t.settlementInbox : t.sharedInbox}
       </PageHeader>
       {timeZone && <ReceivedPayments timeZone={timeZone} />}
@@ -107,7 +107,7 @@ export function SharedExpenseInboxPage({
           ? t.settlementInboxRefreshed
           : ""}
       </div>
-      <QueryState query={query} />
+      <QueryState query={query} layout="cards" />
       {query.isSuccess &&
         (items.length === 0 ? (
           <EmptyState
@@ -286,7 +286,7 @@ function InboxConfirmation({
       ),
     onSuccess: async () => {
       onResolved();
-      await invalidateSharedExpenses(client, item.householdId);
+      await invalidateSharedExpenses(client, item.householdId, "ledger");
     },
   });
   return (

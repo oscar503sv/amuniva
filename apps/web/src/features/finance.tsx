@@ -1,4 +1,6 @@
 import { Alert, Dialog, DialogCancel, LoadingState } from "@amuniva/ui";
+import type { LoadingLayout } from "@amuniva/ui";
+import type { BackDestination } from "../layout/back-link";
 import { PageHeader } from "../layout/page-header";
 import { PrivateMovementNotice } from "../layout/private-movement-notice";
 import type { ComponentProps, ReactNode } from "react";
@@ -20,7 +22,7 @@ export function PersonalSpace({
     return (
       <>
         {fallback}
-        <QueryState query={space} />
+        <QueryState query={space} layout="page" />
       </>
     );
   if (!space.data)
@@ -36,6 +38,7 @@ export function PersonalSpace({
 export function QueryState({
   query,
   loadingLabel,
+  layout,
   fallback,
   refetch = query.refetch,
 }: {
@@ -47,12 +50,13 @@ export function QueryState({
     refetch: () => unknown;
   };
   loadingLabel?: string;
+  layout?: LoadingLayout;
   fallback?: Message;
   refetch?: () => unknown;
 }) {
   const { t } = useI18n();
   if (query.isPending)
-    return <LoadingState label={loadingLabel ?? t.loading} />;
+    return <LoadingState layout={layout} label={loadingLabel ?? t.loading} />;
   if (!query.isError) return null;
   return (
     <RequestError
@@ -64,13 +68,14 @@ export function QueryState({
   );
 }
 
-export function ResourceNotFound({ back }: { back: ReactNode }) {
+export function ResourceNotFound({ back }: { back: BackDestination }) {
   const { t } = useI18n();
   return (
     <>
-      <PageHeader actions={null}>{t.notFound}</PageHeader>
+      <PageHeader back={back} actions={null}>
+        {t.notFound}
+      </PageHeader>
       <p>{t.resourceMissing}</p>
-      {back}
     </>
   );
 }

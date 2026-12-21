@@ -24,7 +24,7 @@ export function Contributions({
       <p className="shared-hint">
         {summary ? t.balanceSummaryHint : t.sharedContributionsHint}
       </p>
-      <QueryState query={query} />
+      <QueryState query={query} layout="list" />
       {query.isSuccess &&
         (query.data.length === 0 ? (
           <EmptyState icon="household" title={t.sharedContributionsEmpty} />

@@ -63,7 +63,7 @@ export function LoanPanel({
           <Icon name="card" />
           {t[account.type]}
         </p>
-        <QueryState query={loanQuery} />
+        <QueryState query={loanQuery} layout="card" />
       </div>
     );
   }
@@ -230,6 +230,7 @@ export function LoanPanel({
           {schedule.isPending || schedule.isError ? (
             <QueryState
               query={schedule}
+              layout="list"
               loadingLabel={t.loanScheduleLoading}
               fallback="loanScheduleError"
             />

@@ -1,3 +1,7 @@
+import {
+  adminInvitationsAnchor,
+  myInvitationsAnchor,
+} from "./invitation-anchors";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { type DialogHandle, Alert, Button, Card } from "@amuniva/ui";
@@ -22,9 +26,6 @@ type PendingInvitation = ApiSchemas["PendingHouseholdInvitation"];
 export { householdMembersKey };
 export const householdInvitationsKey = ["household-invitations"] as const;
 export { myHouseholdInvitationsKey };
-export const adminInvitationsAnchor = "household-invitations";
-export const myInvitationsAnchor = "my-invitations";
-
 export function expiryText(
   locale: string,
   expiresAt: string,
@@ -87,7 +88,7 @@ export function AdminInvitations({ spaceId }: { spaceId: string }) {
             {t.invitationInvite}
           </Button>
         </div>
-        <QueryState query={invitations} />
+        <QueryState query={invitations} layout="list" />
         {invitations.isSuccess && invitations.data.length === 0 && (
           <p>{t.invitationPendingEmpty}</p>
         )}
@@ -350,7 +351,8 @@ export function MyInvitationsSection({
     ]);
   }
   if (!emailVerified) return null;
-  if (invitations.isError) return <QueryState query={invitations} />;
+  if (invitations.isPending || invitations.isError)
+    return <QueryState query={invitations} layout="list" />;
   if (!invitations.data?.length) {
     return result ? (
       <Alert tone="success">

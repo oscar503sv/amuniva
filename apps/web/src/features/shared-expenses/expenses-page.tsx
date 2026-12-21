@@ -22,7 +22,9 @@ import "./shared-expenses.css";
 export function SharedExpensesPage({ timeZone }: { timeZone: string }) {
   const { t } = useI18n();
   return (
-    <HouseholdScope fallback={<PageHeader>{t.sharedExpenses}</PageHeader>}>
+    <HouseholdScope
+      fallback={<PageHeader back="household">{t.sharedExpenses}</PageHeader>}
+    >
       {(context) => (
         <ExpensesWorkspace
           key={context.spaceId}
@@ -50,6 +52,7 @@ function ExpensesWorkspace({
   return (
     <div className="shared-page">
       <PageHeader
+        back="household"
         actions={
           <Button
             icon="plus"
@@ -86,7 +89,7 @@ function ExpenseList({ context }: { context: HouseholdContext }) {
   return (
     <section className="shared-section" aria-labelledby="shared-list-title">
       <h2 id="shared-list-title">{t.sharedExpenses}</h2>
-      <QueryState query={query} />
+      <QueryState query={query} layout="cards" />
       {query.isSuccess &&
         (expenses.length === 0 ? (
           <EmptyState

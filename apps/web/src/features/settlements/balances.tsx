@@ -316,7 +316,9 @@ export function HouseholdBalancesPage({ timeZone }: { timeZone: string }) {
   const { t } = useI18n();
   return (
     <div className="shared-page">
-      <PageHeader actions={null}>{t.balances}</PageHeader>
+      <PageHeader actions={null} back="household">
+        {t.balances}
+      </PageHeader>
       <HouseholdScope>
         {(context) => (
           <HouseholdBalances
@@ -370,8 +372,8 @@ function HouseholdBalances({
     : [];
   return (
     <>
-      <QueryState query={balances} />
-      <QueryState query={payments} />
+      <QueryState query={balances} layout="list" />
+      <QueryState query={payments} layout="list" />
       {selfId && balances.isSuccess && payments.isSuccess && (
         <PairList
           pairs={pairs}
@@ -451,7 +453,7 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
     <>
       {(!balances.isSuccess || !ready || (hasRows && !selfId)) && (
         <div className="shared-section former-balances">
-          <QueryState query={balances} />
+          <QueryState query={balances} layout="list" />
           <QueryState query={household} />
           {needsMembers && <QueryState query={members} />}
           {hasRows && <QueryState query={identity} />}
@@ -503,7 +505,7 @@ export function ReceivedPayments({ timeZone }: { timeZone: string }) {
       <h2 ref={heading} tabIndex={-1}>
         {t.reimbursementInbox}
       </h2>
-      <QueryState query={balances} />
+      <QueryState query={balances} layout="list" />
       <QueryState query={identity} />
       {selfId && incoming?.length === 0 && <p>{t.reimbursementInboxEmpty}</p>}
       {selfId && (

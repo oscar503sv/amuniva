@@ -46,7 +46,7 @@ export function DefaultSplitCard({
         )}
       </div>
       <p className="shared-hint">{t.sharedDefaultSplitHint}</p>
-      <QueryState query={query} />
+      <QueryState query={query} layout="summary" />
       {query.isSuccess && !editing && (
         <>
           {query.data.splitMethod === "EQUAL" ? (

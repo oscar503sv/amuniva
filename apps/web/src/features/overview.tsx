@@ -4,12 +4,12 @@ import { usdMinor } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { useMoneyFormat } from "../lib/privacy";
 import { useAccounts } from "../lib/queries/accounts";
-import { accountTotal } from "./accounts/accounts";
-import { BudgetOverview } from "./budgets/budgets";
+import { accountTotal } from "./accounts/account-total";
+import { BudgetOverview } from "./budgets/budget-overview";
 import { History } from "./activity/activity";
 import { FeaturedGoalOverview } from "./goals/featured-goal-overview";
 import { PersonalSpace, QueryState } from "./finance";
-import { UpcomingPaymentsOverview } from "./obligations/payments-page";
+import { UpcomingPaymentsOverview } from "./obligations/upcoming-overview";
 
 export function Overview({
   timeZone,
@@ -45,9 +45,9 @@ function OverviewContent({
 }) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
-  const result = useAccounts(spaceId);
+  const result = useAccounts(spaceId, "ALL");
   const accounts = result.data?.filter(
-    ({ includeInOverview }) => includeInOverview,
+    ({ status, includeInOverview }) => status === "ACTIVE" && includeInOverview,
   );
   const totals = (accounts ?? []).reduce(
     (total, account) =>
@@ -61,7 +61,7 @@ function OverviewContent({
   );
   return (
     <>
-      <QueryState query={result} />
+      <QueryState query={result} layout="summary" />
       {result.isSuccess && accounts?.length === 0 && (
         <EmptyState
           icon="wallet"
@@ -133,6 +133,7 @@ function OverviewContent({
           spaceId={spaceId}
           timeZone={timeZone}
           limit={5}
+          showAccountError={false}
           dateHeading="h4"
         />
       </section>

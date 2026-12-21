@@ -11,6 +11,7 @@ import {
   Field,
   Icon,
   LoadingState,
+  LoadingGroup,
   keepDialogFocus,
   PasswordField,
   SegmentedControl,
@@ -526,4 +527,32 @@ it("renders decorative shared icons including the star path", () => {
   expect(icon).toHaveAttribute("aria-hidden", "true");
   expect(icon).toHaveAttribute("fill", "none");
   expect(icon?.querySelector("path")?.getAttribute("d")).toBeTruthy();
+});
+
+it("reserves the list and card layout, delaying the shapes and announcing the group only once", () => {
+  vi.useFakeTimers();
+  try {
+    const { container, unmount } = render(
+      <LoadingGroup>
+        <LoadingState label="Cargando…" layout="list" />
+        <LoadingState label="Cargando…" layout="card" />
+      </LoadingGroup>,
+    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Cargando…");
+    expect(status.closest("[inert], [aria-busy=true]")).toBeNull();
+    const row = container.querySelector(".ui-skeleton--row");
+    expect(row).toHaveAttribute("aria-hidden", "true");
+    expect(row?.parentElement).toHaveAttribute("aria-busy", "true");
+    act(() => vi.advanceTimersByTime(174));
+    expect(row?.parentElement).toHaveAttribute("data-visible", "false");
+    act(() => vi.advanceTimersByTime(1));
+    expect(row?.parentElement).toHaveAttribute("data-visible", "true");
+    expect(container.querySelector(".ui-skeleton--card")).toHaveAttribute(
+      "inert",
+    );
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

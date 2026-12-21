@@ -206,7 +206,9 @@ function MovementPageFrame({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="movement-page">
-      <PageHeader actions={null}>{t.movementTitle}</PageHeader>
+      <PageHeader actions={null} back="home">
+        {t.movementTitle}
+      </PageHeader>
       <PrivateMovementNotice />
       <p className="page-description">{t.movementIntro}</p>
       {children}
@@ -229,7 +231,7 @@ export function MovementFormPage({
   if (!spaceQuery.data) {
     return (
       <MovementPageFrame>
-        <QueryState query={spaceQuery} />
+        <QueryState query={spaceQuery} layout="form" />
         {spaceQuery.isSuccess && <Alert>{t.movementNoPersonalSpace}</Alert>}
       </MovementPageFrame>
     );
@@ -238,7 +240,11 @@ export function MovementFormPage({
   return (
     <MovementPageFrame>
       {spaceQuery.isRefetchError && (
-        <QueryState query={spaceQuery} fallback="movementRefreshFailed" />
+        <QueryState
+          query={spaceQuery}
+          layout="form"
+          fallback="movementRefreshFailed"
+        />
       )}
       <MovementFormLoader
         key={spaceQuery.data.id}
@@ -267,14 +273,22 @@ function MovementFormLoader({
 
   if (!accountsQuery.data) {
     return (
-      <QueryState query={accountsQuery} loadingLabel={t.loadingMovementData} />
+      <QueryState
+        query={accountsQuery}
+        layout="form"
+        loadingLabel={t.loadingMovementData}
+      />
     );
   }
 
   return (
     <>
       {accountsQuery.isRefetchError && (
-        <QueryState query={accountsQuery} fallback="movementRefreshFailed" />
+        <QueryState
+          query={accountsQuery}
+          layout="form"
+          fallback="movementRefreshFailed"
+        />
       )}
       <MovementFormContent
         space={space}
@@ -474,7 +488,11 @@ function MovementFormContent({
           sourceAccount?.creditCard?.paymentDueDay ?? null,
         );
   const suggestedMinor =
-    parsedAmount.ok && installmentRate.ok && installmentCountValue !== undefined
+    installmentsEnabled &&
+    installmentEligible &&
+    parsedAmount.ok &&
+    installmentRate.ok &&
+    installmentCountValue !== undefined
       ? buildInstallmentPreview({
           totalMinor: parsedAmount.minor,
           count: installmentCountValue,

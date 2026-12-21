@@ -126,11 +126,15 @@ export function PaymentDialog({
       if (!(error instanceof ApiError)) return;
       const missing = error.status === 403 || error.status === 404;
       if (missing || error.status === 409 || error.status === 422)
-        void invalidateSharedExpenses(client, householdId);
+        void invalidateSharedExpenses(client, householdId, "ledger");
     },
     onSuccess: async () => {
       onDone();
-      await invalidateSharedExpenses(client, householdId);
+      await invalidateSharedExpenses(
+        client,
+        householdId,
+        action.kind === "DISPUTE" ? "balances" : "ledger",
+      );
       dialog.current?.close();
     },
   });

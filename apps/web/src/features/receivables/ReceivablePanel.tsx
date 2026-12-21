@@ -59,7 +59,7 @@ export function ReceivablePanel({
           <Icon name="wallet" />
           {t[account.type]}
         </p>
-        <QueryState query={receivableQuery} />
+        <QueryState query={receivableQuery} layout="card" />
       </div>
     );
   }

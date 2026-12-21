@@ -111,7 +111,7 @@ export function HouseholdPage({
   return (
     <>
       <PageHeader>{t.household}</PageHeader>
-      <QueryState query={household} />
+      <QueryState query={household} layout="page" />
       <MyInvitationsSection emailVerified={emailVerified} />
       {household.isSuccess && !space && (
         <EmptyState
@@ -144,7 +144,7 @@ export function HouseholdPage({
             )}
           </div>
           <h3>{t.householdMembers}</h3>
-          <QueryState query={members} />
+          <QueryState query={members} layout="list" />
           {members.isSuccess && (
             <p>
               {t.householdSlots.replace("{used}", String(members.data.length))}

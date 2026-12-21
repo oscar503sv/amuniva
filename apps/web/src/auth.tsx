@@ -23,6 +23,7 @@ import { Landscape } from "./landscape";
 import { hasSession, postAuth } from "./lib/api";
 import { RequestError } from "./lib/request-error";
 import { errorMessage } from "./lib/errors";
+import { BackLink } from "./layout/back-link";
 import { useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
 import { RetryWait, useRetryWait } from "./lib/retry-wait";
@@ -270,10 +271,7 @@ export function AuthPage({
         <p className="page-description">{t.verificationRequestIntro}</p>
         <VerificationRequestForm />
         <div className="auth-links">
-          <Link to="/login">
-            <Icon name="previous" />
-            {t.backLogin}
-          </Link>
+          <BackLink destination="login" />
         </div>
       </>
     );
@@ -380,10 +378,7 @@ export function AuthPage({
             </Link>
           </>
         ) : (
-          <Link to="/login">
-            <Icon name="previous" />
-            {t.backLogin}
-          </Link>
+          <BackLink destination="login" />
         )}
         {mode === "reset" && missingLink && (
           <Link to="/forgot-password">{t.sendLink}</Link>

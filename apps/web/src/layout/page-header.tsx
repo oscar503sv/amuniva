@@ -1,3 +1,4 @@
+import { BackLink, type BackDestination } from "./back-link";
 import { PrivacyToggle } from "./privacy-toggle";
 import { Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
@@ -14,11 +15,11 @@ export const PageChrome = createContext<{
 
 export function PageHeader({
   children,
-  breadcrumb,
+  back,
   actions,
 }: {
   children: ReactNode;
-  breadcrumb?: ReactNode;
+  back?: BackDestination;
   actions?: ReactNode;
 }) {
   const chrome = use(PageChrome);
@@ -40,7 +41,7 @@ export function PageHeader({
             {chrome.space.name}
           </p>
         )}
-        {breadcrumb && <nav aria-label={t.breadcrumb}>{breadcrumb}</nav>}
+        {back && <BackLink destination={back} />}
         <h1 tabIndex={-1} ref={heading}>
           {children}
         </h1>

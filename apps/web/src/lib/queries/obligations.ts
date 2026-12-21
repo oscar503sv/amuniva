@@ -123,10 +123,11 @@ async function fetchOccurrencePages(
   spaceId: string,
   filters: OccurrenceFilters,
   signal: AbortSignal,
+  consume: (items: ObligationOccurrence[]) => void,
 ) {
-  const occurrences: ObligationOccurrence[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 50; page++) {
+    signal.throwIfAborted();
     const result = await unwrap(
       await apiClient.GET(occurrencesPath, {
         signal,
@@ -136,11 +137,11 @@ async function fetchOccurrencePages(
         },
       }),
     );
-    occurrences.push(...result.occurrences);
-    if (!result.nextCursor) return { occurrences, partial: false };
+    consume(result.occurrences);
+    if (!result.nextCursor) return false;
     cursor = result.nextCursor;
   }
-  return { occurrences, partial: true };
+  return true;
 }
 
 export function useOccurrenceSummary(
@@ -160,8 +161,13 @@ export function useOccurrenceSummary(
       bounds.overdueFrom,
       bounds.overdueTo,
     ),
+    // Short tab round trips share the same completed aggregate. Local writes
+    // still invalidate the occurrences prefix immediately.
+    staleTime: 30_000,
     queryFn: async ({ signal }) => {
-      const [month, overdue] = await Promise.all([
+      let monthPendingMinor = 0n;
+      let overdueCount = 0;
+      const [monthPartial, overduePartial] = await Promise.all([
         fetchOccurrencePages(
           spaceId,
           {
@@ -170,6 +176,13 @@ export function useOccurrenceSummary(
             status: "PENDING",
           },
           signal,
+          (items) => {
+            for (const item of items) {
+              monthPendingMinor += BigInt(
+                moneyStringToMinor(item.expectedAmount, item.currency),
+              );
+            }
+          },
         ),
         fetchOccurrencePages(
           spaceId,
@@ -179,19 +192,16 @@ export function useOccurrenceSummary(
             status: "PENDING",
           },
           signal,
+          (items) => {
+            overdueCount += items.length;
+          },
         ),
       ]);
-      let monthPendingMinor = 0n;
-      for (const occurrence of month.occurrences) {
-        monthPendingMinor += BigInt(
-          moneyStringToMinor(occurrence.expectedAmount, occurrence.currency),
-        );
-      }
       return {
         monthPendingMinor: monthPendingMinor.toString(),
-        overdueCount: overdue.occurrences.length,
-        monthPartial: month.partial,
-        overduePartial: overdue.partial,
+        overdueCount,
+        monthPartial,
+        overduePartial,
       };
     },
     retry: false,
@@ -208,14 +218,17 @@ export function usePaidOccurrenceTransactionIds(
     queryKey: obligationKeys.paidIds(spaceId, from, to),
     enabled,
     queryFn: async ({ signal }) => {
-      const { occurrences } = await fetchOccurrencePages(
+      const ids: string[] = [];
+      await fetchOccurrencePages(
         spaceId,
         { from, to, status: "PAID" },
         signal,
+        (items) => {
+          for (const item of items)
+            if (item.transactionId) ids.push(item.transactionId);
+        },
       );
-      return occurrences
-        .map((occurrence) => occurrence.transactionId)
-        .filter((id): id is string => Boolean(id));
+      return ids;
     },
     retry: false,
   });

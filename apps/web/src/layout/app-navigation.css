@@ -46,8 +46,14 @@ html:has(.app-frame) {
   overflow-wrap: anywhere;
 }
 
-.page-header__title nav {
-  font-size: var(--font-caption);
+.page-header__title {
+  min-inline-size: 0;
+}
+
+.page-header__title:has(.back-link) .page-header__space {
+  display: inline-flex;
+  margin-inline-end: var(--space-sm);
+  vertical-align: middle;
 }
 
 .page-header__actions,

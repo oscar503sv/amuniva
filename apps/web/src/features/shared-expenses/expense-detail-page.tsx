@@ -26,14 +26,9 @@ import type { HouseholdContext } from "./household-scope";
 import { AllocationStatusChip, ExpenseStatusChip } from "./status-chip";
 import "./shared-expenses.css";
 
-function BackLink() {
-  const { t } = useI18n();
-  return <Link to="/app/household/expenses">{t.sharedExpenseBack}</Link>;
-}
-
 // A malformed id never reaches the API: it is not found by definition.
 export function InvalidSharedExpense() {
-  return <ResourceNotFound back={<BackLink />} />;
+  return <ResourceNotFound back="expenses" />;
 }
 
 export function SharedExpenseDetailPage({
@@ -45,7 +40,11 @@ export function SharedExpenseDetailPage({
 }) {
   const { t } = useI18n();
   return (
-    <HouseholdScope fallback={<PageHeader>{t.sharedExpenseDetail}</PageHeader>}>
+    <HouseholdScope
+      fallback={
+        <PageHeader back="expenses">{t.sharedExpenseDetail}</PageHeader>
+      }
+    >
       {(context) => (
         <ExpenseDetail
           key={`${context.spaceId}/${expenseId}`}
@@ -86,14 +85,14 @@ function ExpenseDetail({
   }, [settled, query.dataUpdatedAt]);
 
   if (query.isError && missingResource(query.error))
-    return <ResourceNotFound back={<BackLink />} />;
+    return <ResourceNotFound back="expenses" />;
   if (!query.isSuccess)
     return (
       <>
-        <PageHeader actions={null} breadcrumb={<BackLink />}>
+        <PageHeader actions={null} back="expenses">
           {t.sharedExpenseDetail}
         </PageHeader>
-        <QueryState query={query} />
+        <QueryState query={query} layout="page" />
       </>
     );
 
@@ -103,7 +102,7 @@ function ExpenseDetail({
   const close = canCloseExpense(expense, context);
   return (
     <div className="shared-page" ref={page}>
-      <PageHeader actions={null} breadcrumb={<BackLink />}>
+      <PageHeader actions={null} back="expenses">
         {expense.description}
       </PageHeader>
       <Card className="shared-summary">

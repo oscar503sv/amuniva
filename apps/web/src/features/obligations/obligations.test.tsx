@@ -1521,3 +1521,42 @@ it.each(["CARD_PAYMENT", "LOAN_PAYMENT"] as const)(
     ).toBeVisible();
   },
 );
+
+it("skips hidden summaries, reuses fresh totals on return and refetches after invalidation", async () => {
+  const { calls, router } = show({ path: "/app/payments?tab=obligations" });
+  const summaries = () =>
+    calls.filter(
+      (call) =>
+        call.path === base + "/obligation-occurrences" &&
+        call.query.to !== defaultTo,
+    );
+  await screen.findByRole("button", { name: "New obligation" });
+  expect(summaries()).toHaveLength(0);
+  const switchTab = (tab?: "obligations") =>
+    act(() =>
+      router.navigate({
+        to: "/app/payments",
+        search: {
+          tab,
+          status: undefined,
+          showClosed: undefined,
+          from: undefined,
+          to: undefined,
+        },
+      }),
+    );
+  await switchTab();
+  await screen.findByText("$975.50");
+  expect(summaries()).toHaveLength(2);
+  await switchTab("obligations");
+  await screen.findByRole("button", { name: "New obligation" });
+  await switchTab();
+  await screen.findByText("$975.50");
+  expect(summaries()).toHaveLength(2);
+  await act(() =>
+    router.options.context.queryClient.invalidateQueries({
+      queryKey: ["finance", spaceId, "occurrences"],
+    }),
+  );
+  expect(summaries()).toHaveLength(4);
+});

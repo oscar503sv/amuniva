@@ -577,7 +577,9 @@ it("does not request history for an account denied by the server", async () => {
   });
   expect(heading).toHaveFocus();
   expect(
-    within(screen.getByRole("main")).getByRole("link", { name: "Accounts" }),
+    within(screen.getByRole("main")).getByRole("link", {
+      name: "Back to accounts",
+    }),
   ).toHaveAttribute("href", "/app/accounts");
   expect(
     get.mock.calls
@@ -2033,10 +2035,7 @@ it.each([429, 503])(
 it("keeps the other dashboard sections usable when accounts fail", async () => {
   const defaultGet = get.getMockImplementation();
   get.mockImplementation(async (path, options) => {
-    if (
-      path.endsWith("/accounts") &&
-      options?.params?.query?.status === "ACTIVE"
-    )
+    if (path.endsWith("/accounts") && options?.params?.query?.status === "ALL")
       return failure(500, "UNEXPECTED_ERROR");
     if (path.endsWith("/budgets")) return success({ budgets: [] });
     if (path.endsWith("/goals")) return success({ goals: [] });
@@ -2142,4 +2141,82 @@ it("counts receivables as assets without adding them to available or earmarked f
   expect(
     screen.getByText("Available", { selector: "dt" }).nextElementSibling,
   ).toHaveTextContent("$70.00");
+});
+
+it("shares one ALL read with recent activity but excludes archived and hidden accounts from totals", async () => {
+  const fallback = get.getMockImplementation();
+  const path = "/api/v1/spaces/{spaceId}/accounts";
+  get.mockImplementation(async (resource, options) => {
+    if (resource === path)
+      return success({
+        accounts: [
+          { ...account, balance: "42.60" },
+          { ...account, id: "hidden", includeInOverview: false },
+          { ...account, id: "archived", status: "ARCHIVED" },
+        ],
+      });
+    return fallback?.(resource, options);
+  });
+  show("/app");
+  expect(await screen.findByText("$42.60")).toBeVisible();
+  expect(
+    get.mock.calls
+      .filter(([resource]) => resource === path)
+      .map(([, options]) => options?.params?.query?.status),
+  ).toEqual(["ALL"]);
+});
+
+it("shows account placeholders only on initial load, keeping cached rows on refetch", async () => {
+  const fallback = get.getMockImplementation();
+  let finish!: (value: unknown) => void;
+  get.mockImplementation(async (path, options) => {
+    if (path.endsWith("/accounts"))
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    return fallback?.(path, options);
+  });
+  const router = show("/app/accounts");
+  await waitFor(() =>
+    expect(
+      document.querySelector('.ui-loading--cards[data-visible="true"]'),
+    ).toBeInTheDocument(),
+  );
+  const first = finish;
+  first(success({ accounts: [account] }));
+  const wallet = await screen.findByRole("link", { name: /Wallet/ });
+  const refresh = router.options.context.queryClient.invalidateQueries({
+    queryKey: ["finance", spaceId, "accounts"],
+  });
+  await waitFor(() => expect(finish).not.toBe(first));
+  expect(wallet).toBeVisible();
+  expect(document.querySelector(".ui-skeleton")).toBeNull();
+  await act(async () => {
+    finish(success({ accounts: [] }));
+    await refresh;
+  });
+  expect(
+    await screen.findByText("You have no active accounts yet."),
+  ).toBeVisible();
+});
+
+it.each([
+  ["/app/accounts/primary", "Back to accounts", "/app/accounts"],
+  ["/app/household/expenses", "Back to household", "/app/household"],
+  [
+    "/app/household/expenses/invalid",
+    "Back to shared expenses",
+    "/app/household/expenses",
+  ],
+  ["/app/household/balances", "Back to household", "/app/household"],
+  ["/app/household/inbox", "Back to household", "/app/household"],
+  ["/app/inbox", "Back to home", "/app"],
+  ["/app/movements/new", "Back to home", "/app"],
+  ["/app/settings/profile", "Back to home", "/app"],
+])("links %s to its parent even on direct entry", async (path, name, href) => {
+  show(path);
+  const link = await screen.findByRole("link", { name });
+  expect(link).toHaveAttribute("href", href);
+  expect(link).not.toHaveAttribute("aria-current");
+  expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });

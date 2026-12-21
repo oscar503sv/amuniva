@@ -53,7 +53,6 @@ export const householdMessages = {
     invitationEmailNotVerified:
       "Verifica tu correo electrónico para responder a la invitación.",
     invitationGoHousehold: "Ir a nuestro hogar",
-    invitationBackHome: "Ir al inicio",
   },
   en: {
     household: "Our household",
@@ -108,6 +107,5 @@ export const householdMessages = {
     invitationEmailNotVerified:
       "Verify your email address to respond to the invitation.",
     invitationGoHousehold: "Go to our household",
-    invitationBackHome: "Go to home",
   },
 } as const;

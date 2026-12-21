@@ -1,3 +1,5 @@
+import type { ApiSchemas } from "@amuniva/api-client";
+import type { ExpenseAction } from "./expense-actions";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -62,19 +64,68 @@ export async function saveDefaultSplit(
   );
 }
 
-// Everything a command can change: the household projection, the actor's
-// inbox and the actor's personal ledger (balances, activity, dashboard).
-export function invalidateSharedExpenses(client: QueryClient, spaceId: string) {
-  return Promise.all([
-    client.invalidateQueries({
-      queryKey: sharedExpenseKeys.household(spaceId),
-    }),
-    client.invalidateQueries({ queryKey: sharedExpenseKeys.inbox }),
-    client.invalidateQueries({ queryKey: ["finance"] }),
-    client.invalidateQueries({ queryKey: settlementKey(spaceId) }),
-    client.invalidateQueries({ queryKey: personalBalancesKey }),
-  ]);
+type Impact = "expense" | "balances" | "ledger";
+
+export function commandImpact(action: ExpenseAction): Impact {
+  switch (action) {
+    case "REJECT_PAYER":
+      return "expense";
+    case "REJECT":
+      return "balances"; // A dispute changes the shared projection.
+    default:
+      return "ledger";
+  }
 }
+
+// A reimbursement can affect several expenses. Refresh household lists and
+// details, but leave unrelated households and the default split rule alone.
+export function invalidateSharedExpenses(
+  client: QueryClient,
+  spaceId: string,
+  impact: Impact,
+) {
+  const keys: (readonly string[])[] = [
+    sharedExpenseKeys.list(spaceId),
+    [...sharedExpenseKeys.household(spaceId), "detail"],
+    sharedExpenseKeys.inbox,
+  ];
+  if (impact !== "expense")
+    keys.push(
+      sharedExpenseKeys.contributions(spaceId),
+      settlementKey(spaceId),
+      personalBalancesKey,
+    );
+  const invalidations = keys.map((queryKey) =>
+    client.invalidateQueries({ queryKey }),
+  );
+  if (impact === "ledger") {
+    const personalId = client
+      .getQueryData<ApiSchemas["Space"][]>(spacesKey)
+      ?.find(
+        (space) => space.kind === "PERSONAL" && space.role === "OWNER",
+      )?.id;
+    // The personal inbox also works after leaving a household. If the
+    // spaces query is unavailable, expire only the affected projections
+    // in this session, without refetching an unidentified space.
+    invalidations.push(
+      client.invalidateQueries({
+        queryKey: personalId ? ["finance", personalId] : ["finance"],
+        predicate: ({ queryKey }) => ledgerProjections.has(queryKey[2]),
+        refetchType: personalId ? "active" : "none",
+      }),
+    );
+  }
+  return Promise.all(invalidations);
+}
+
+// Goal earmarks expose an overdrawn flag derived from account balances.
+const ledgerProjections = new Set<unknown>([
+  "accounts",
+  "transactions",
+  "transaction",
+  "budgets",
+  "goals",
+]);
 
 const fieldMessages: Record<string, Message | undefined> = {
   expenseDate: "sharedErrDateFuture",

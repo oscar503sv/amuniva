@@ -2,10 +2,11 @@ import { ApiError } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { updateRemindersEnabled } from "../../lib/api";
 import type { Profile } from "../../lib/api";
 import { useMoneyFormat } from "../../lib/privacy";
+import { chunkFailure } from "../../lib/lazy-page";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { profileKey } from "../../lib/profile";
@@ -28,7 +29,6 @@ import {
   snoozeReminder,
 } from "./commands";
 import { CardInstallmentsDueNote } from "./card-installments-due";
-import { PayOccurrenceDialog } from "./occurrence-dialogs";
 import { ObligationQueryError } from "./query-error";
 import "./reminders.css";
 
@@ -273,7 +273,7 @@ function RemindersBellContent({
             {!remindersEnabled ? (
               <p className="reminders-disabled">{t.remindersDisabledHint}</p>
             ) : remindersQuery.isPending ? (
-              <LoadingState label={t.remindersLoading} />
+              <LoadingState layout="list" label={t.remindersLoading} />
             ) : remindersQuery.isError && reminders.length === 0 ? (
               <ObligationQueryError
                 error={remindersQuery.error}
@@ -416,6 +416,11 @@ function RemindersBellContent({
   );
 }
 
+const PayOccurrenceDialog = lazy(async () => ({
+  default: (await import("./occurrence-dialogs").catch(chunkFailure))
+    .PayOccurrenceDialog,
+}));
+
 function ReminderPayDialog({
   spaceId,
   reminder,
@@ -483,14 +488,16 @@ function ReminderPayDialog({
     cardInstallmentsDue: reminder.cardInstallmentsDue,
   };
   return (
-    <PayOccurrenceDialog
-      spaceId={spaceId}
-      occurrence={occurrence}
-      accounts={accounts}
-      categories={categories}
-      timeZone={timeZone}
-      onClose={onClose}
-      onDone={onDone}
-    />
+    <Suspense fallback={<LoadingState label={t.loading} />}>
+      <PayOccurrenceDialog
+        spaceId={spaceId}
+        occurrence={occurrence}
+        accounts={accounts}
+        categories={categories}
+        timeZone={timeZone}
+        onClose={onClose}
+        onDone={onDone}
+      />
+    </Suspense>
   );
 }

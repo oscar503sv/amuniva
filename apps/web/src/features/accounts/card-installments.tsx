@@ -45,7 +45,7 @@ export function CardInstallmentsPanel({
           <strong>{summary ? money(summary.monthlyDue) : money("0.00")}</strong>
         </p>
       </header>
-      <QueryState query={query} />
+      <QueryState query={query} layout="list" />
       {query.isSuccess && items.length === 0 && (
         <EmptyState icon="card" title={t.cardInstallmentsEmpty} />
       )}

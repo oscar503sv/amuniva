@@ -575,21 +575,51 @@
   border-inline-end-color: transparent;
   border-radius: 50%;
 }
+/* Reserve the final footprint even during the short anti-flicker delay. */
 .ui-loading {
-  display: grid;
-  gap: var(--space-lg);
-  padding-block: var(--space-xl);
-  color: var(--color-muted);
+  min-inline-size: 0;
+  padding-block: var(--space-sm);
 }
-.ui-loading__skeletons > :last-child {
+.ui-loading__status {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  white-space: nowrap;
+}
+.ui-loading__skeletons[data-visible="false"] {
+  visibility: hidden;
+}
+.ui-loading--summary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+.ui-loading--text > :last-child,
+.ui-loading--page > :first-child {
   inline-size: 65%;
+}
+.ui-loading--form > .ui-skeleton--line {
+  inline-size: 35%;
 }
 .ui-skeleton[aria-busy="true"] {
   position: relative;
   overflow: hidden;
-  block-size: 1rem;
-  border-radius: var(--radius-pill);
+  block-size: var(--skeleton-size, 1em);
+  border-radius: var(--skeleton-radius, var(--radius-pill));
   background: var(--color-divider);
+}
+.ui-skeleton--block {
+  --skeleton-size: 3rem;
+  --skeleton-radius: var(--radius-control);
+}
+.ui-skeleton--row {
+  --skeleton-size: 4rem;
+  --skeleton-radius: var(--radius-control);
+}
+.ui-skeleton--card {
+  --skeleton-size: 9rem;
+  --skeleton-radius: var(--radius-card);
 }
 @media (forced-colors: active) {
   .ui-skeleton[aria-busy="true"] {
@@ -704,7 +734,7 @@
       transparent
     );
     transform: translateX(-100%);
-    animation: ui-shimmer var(--motion-slow) var(--motion-state) 2;
+    animation: ui-shimmer 1.8s linear 2;
   }
   /* Entry only. Closing releases focus and the top layer immediately. */
   .ui-dialog[open] {

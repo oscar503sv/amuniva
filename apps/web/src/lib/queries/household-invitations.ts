@@ -1,6 +1,7 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import { skipToken, useQuery } from "@tanstack/react-query";
 
+export const invitationTokenStorageKey = "amuniva.household-invitation-token";
 export const myHouseholdInvitationsKey = ["my-household-invitations"] as const;
 
 // Invitations are addressed to a verified email, so the request is skipped

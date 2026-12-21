@@ -144,7 +144,11 @@ export function ExpenseSettlementDialog({
         },
       ),
     onSuccess: async (adjustmentId) => {
-      await invalidateSharedExpenses(client, spaceId);
+      await invalidateSharedExpenses(
+        client,
+        spaceId,
+        action.kind === "close" ? "balances" : "ledger",
+      );
       dialog.current?.close(() => {
         onClose();
         onDone(adjustmentId);

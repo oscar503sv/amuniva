@@ -3,14 +3,22 @@ import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
 import { apiClient, unwrap } from "@amuniva/api-client";
-import type { ApiSchemas } from "@amuniva/api-client";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Alert, Button, Card, EmptyState, Icon, Select } from "@amuniva/ui";
+import {
+  Alert,
+  Button,
+  Card,
+  EmptyState,
+  Icon,
+  Select,
+  LoadingState,
+} from "@amuniva/ui";
 import type { DialogHandle } from "@amuniva/ui";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { usdMinor } from "../../lib/format";
+import { chunkFailure } from "../../lib/lazy-page";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
 import { errorMessage, missingResource } from "../../lib/errors";
@@ -30,25 +38,17 @@ import type { AccountManagementAction } from "./account-actions";
 import { CreditCardVisual } from "./credit-card-visual";
 import { CardInstallmentsPanel } from "./card-installments";
 import { CreateCardObligationDialog } from "../obligations/create-card-obligation-dialog";
-import { LoanPanel } from "../loans/LoanPanel";
+import { accountTotal } from "./account-total";
 import { isLoanAccountType } from "../loans/form";
-import { ReceivablePanel } from "../receivables/ReceivablePanel";
 import { isReceivableAccountType } from "../receivables/form";
 
-type Account = ApiSchemas["Account"];
-
-export function accountTotal(
-  accounts: Account[],
-  classification: Account["class"],
-) {
-  return accounts.reduce(
-    (total, account) =>
-      account.class === classification
-        ? total + usdMinor(account.balance)
-        : total,
-    0n,
-  );
-}
+const LoanPanel = lazy(async () => ({
+  default: (await import("../loans/LoanPanel").catch(chunkFailure)).LoanPanel,
+}));
+const ReceivablePanel = lazy(async () => ({
+  default: (await import("../receivables/ReceivablePanel").catch(chunkFailure))
+    .ReceivablePanel,
+}));
 
 export function AccountsPage({
   create,
@@ -133,7 +133,7 @@ function AccountsList({
         </label>
       </div>
       <Alert tone="success">{saved ? t.accountSaved : undefined}</Alert>
-      <QueryState query={result} />
+      <QueryState query={result} layout="cards" />
       {result.isSuccess && result.data.length === 0 && (
         <Card>
           <EmptyState
@@ -236,7 +236,9 @@ export function AccountPage({
 }) {
   const { t } = useI18n();
   return (
-    <PersonalSpace fallback={<PageHeader>{t.accounts}</PageHeader>}>
+    <PersonalSpace
+      fallback={<PageHeader back="accounts">{t.accounts}</PageHeader>}
+    >
       {(spaceId) => (
         <AccountDetail
           key={accountId}
@@ -293,24 +295,12 @@ function AccountDetail({
     },
   });
   if (missingResource(result.error))
-    return (
-      <ResourceNotFound
-        back={
-          <Link
-            className="ui-button ui-button--secondary"
-            to="/app/accounts"
-            search={{ status: undefined }}
-          >
-            {t.accounts}
-          </Link>
-        }
-      />
-    );
+    return <ResourceNotFound back="accounts" />;
   if (!account)
     return (
       <>
-        <PageHeader>{t.accounts}</PageHeader>
-        <QueryState query={result} />
+        <PageHeader back="accounts">{t.accounts}</PageHeader>
+        <QueryState query={result} layout="cards" />
       </>
     );
   const card = account.creditCard;
@@ -372,15 +362,11 @@ function AccountDetail({
             </Link>
           ) : null
         }
-        breadcrumb={
-          <Link to="/app/accounts" search={{ status: undefined }}>
-            {t.accounts}
-          </Link>
-        }
+        back={archive ? "accounts" : "archivedAccounts"}
       >
         {account.name}
       </PageHeader>
-      <QueryState query={result} />
+      <QueryState query={result} layout="cards" />
       <Alert tone="success">
         {saved === "adjustment"
           ? t.adjustmentSaved
@@ -402,19 +388,27 @@ function AccountDetail({
           }
         >
           {isReceivableAccountType(account.type) ? (
-            <ReceivablePanel
-              account={account}
-              spaceId={spaceId}
-              timeZone={timeZone}
-              managementActions={managementActions}
-            />
+            <Suspense
+              fallback={<LoadingState layout="card" label={t.loading} />}
+            >
+              <ReceivablePanel
+                account={account}
+                spaceId={spaceId}
+                timeZone={timeZone}
+                managementActions={managementActions}
+              />
+            </Suspense>
           ) : isLoanAccountType(account.type) ? (
-            <LoanPanel
-              account={account}
-              spaceId={spaceId}
-              timeZone={timeZone}
-              managementActions={managementActions}
-            />
+            <Suspense
+              fallback={<LoadingState layout="card" label={t.loading} />}
+            >
+              <LoanPanel
+                account={account}
+                spaceId={spaceId}
+                timeZone={timeZone}
+                managementActions={managementActions}
+              />
+            </Suspense>
           ) : (
             <>
               {card ? (
