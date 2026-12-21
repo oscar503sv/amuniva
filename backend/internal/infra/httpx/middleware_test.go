@@ -37,6 +37,7 @@ func TestErrors(t *testing.T) {
 		{"GET", "/api/v1/ping", "too large", "PAYLOAD_TOO_LARGE", 413, true, false},
 		{"GET", "/api/v1/panic", "", "INTERNAL_ERROR", 500, false, false},
 		{"GET", "/api/v1/ping", "", "INVALID_REQUEST", 400, false, true},
+		{"POST", "/email/unsubscribe", "", "INVALID_REQUEST", 400, false, true},
 	} {
 		t.Run(tc.code+tc.path, func(t *testing.T) {
 			var logs bytes.Buffer
@@ -54,6 +55,9 @@ func TestErrors(t *testing.T) {
 			handler.ServeHTTP(res, req)
 			if res.Code != tc.status {
 				t.Fatalf("status = %d, want %d", res.Code, tc.status)
+			}
+			if got := res.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
 			}
 			if tc.status == 405 && res.Header().Get("Allow") != "GET, HEAD" {
 				t.Fatalf("Allow = %q", res.Header().Get("Allow"))
@@ -252,5 +256,51 @@ func TestEarlyHintsPreservesFinalStatus(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), `"status":204`) || strings.Contains(logs.String(), `"status":103`) {
 		t.Fatalf("access log did not capture final status: %s", &logs)
+	}
+}
+
+func TestAPICachePolicy(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=60")
+		switch r.URL.Path {
+		case "/api/v1/implicit":
+			return
+		case "/api/v1/error", "/other/error":
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Error")
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	handler := Handler(mux, slog.New(slog.DiscardHandler), 4)
+	for path, want := range map[string]struct {
+		status int
+		cache  string
+	}{
+		"/api/v1":          {204, "no-store"},
+		"/api/v1/implicit": {200, "no-store"},
+		"/api/v1/new":      {204, "no-store"},
+		"/api/v1/error":    {400, "no-store"},
+		"//api/v1/ping":    {307, "no-store"},
+		"/api/v1//ping":    {307, "no-store"},
+		"/api/v1/./ping":   {307, "no-store"},
+		"///api/v1":        {307, "no-store"},
+		"/api/v1/../other": {307, "no-store"},
+		"/other/error":     {400, "public, max-age=60"},
+		"/api/v10/new":     {204, "public, max-age=60"},
+		"/other":           {204, "public, max-age=60"},
+	} {
+		t.Run(path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			res := w.Result()
+			_ = res.Body.Close()
+			if res.StatusCode != want.status {
+				t.Errorf("status = %d, want %d", res.StatusCode, want.status)
+			}
+			if got := res.Header.Values("Cache-Control"); !slices.Equal(got, []string{want.cache}) {
+				t.Errorf("Cache-Control = %q, want %q", got, want.cache)
+			}
+		})
 	}
 }
