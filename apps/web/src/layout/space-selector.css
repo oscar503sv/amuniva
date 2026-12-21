@@ -77,8 +77,8 @@
 }
 
 .page-header__space[data-space="household"] {
-  color: var(--skin-sage-fg);
-  background: var(--skin-sage-bg);
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-peach) 55%, var(--color-surface));
   inline-size: fit-content;
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-pill);
