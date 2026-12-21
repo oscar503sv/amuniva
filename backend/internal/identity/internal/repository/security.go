@@ -31,7 +31,8 @@ func (tx Tx) SecurityReplay(ctx context.Context, a SecurityAttempt) (bool, error
 	if err != nil {
 		return false, err
 	}
-	if !hmac.Equal(r.RequestHash, a.Fingerprint) || r.ResourcePublicID != a.User || r.ResourceType.String != "user" || r.ResponseCode.Int16 != a.Status {
+	// Reject stale keys even when the worker has not yet deleted the row.
+	if r.Expired || !hmac.Equal(r.RequestHash, a.Fingerprint) || r.ResourcePublicID != a.User || r.ResourceType.String != "user" || r.ResponseCode.Int16 != a.Status {
 		return false, idempotency.ErrConflict
 	}
 	return true, nil

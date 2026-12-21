@@ -79,8 +79,13 @@ func (d *Dispatcher) Run(ctx context.Context) {
 	defer lag.Stop()
 	purge := time.NewTicker(d.opts.PurgeInterval)
 	defer purge.Stop()
+	// Credential fingerprints expire after an hour. Bound the delay before
+	// deletion independently of the less frequent session maintenance.
+	retries := time.NewTicker(min(d.opts.PurgeInterval, 5*time.Minute))
+	defer retries.Stop()
 
 	d.reportLag(ctx)
+	d.purgeIdempotency(ctx)
 	d.purge(ctx)
 	for ctx.Err() == nil {
 		for range maxBatchesPerPoll {
@@ -98,6 +103,8 @@ func (d *Dispatcher) Run(ctx context.Context) {
 			return
 		case <-lag.C:
 			d.reportLag(ctx)
+		case <-retries.C:
+			d.purgeIdempotency(ctx)
 		case <-purge.C:
 			d.purge(ctx)
 		case <-poll.C:
@@ -238,27 +245,27 @@ func (d *Dispatcher) reportLag(ctx context.Context) {
 }
 
 func (d *Dispatcher) purge(ctx context.Context) {
-	for _, job := range []struct {
-		name  string
-		purge func(context.Context, int32) (int64, error)
-	}{
-		{"expired sessions", d.store.PurgeSessions},
-		{"expired user tokens", d.store.PurgeUserTokens},
-		{"expired idempotency records", d.store.PurgeIdempotency},
-		{"processed outbox events", d.store.PurgeProcessed},
-	} {
-		for ctx.Err() == nil {
-			queryCtx, cancel := context.WithTimeout(ctx, dbTimeout)
-			count, err := job.purge(queryCtx, purgeBatch)
-			cancel()
-			d.heartbeat()
-			if err != nil {
-				d.logError(ctx, job.name+" purge failed", err)
-				break
-			}
-			if count < purgeBatch {
-				break
-			}
+	d.purgeBatches(ctx, "expired sessions", d.store.PurgeSessions)
+	d.purgeBatches(ctx, "expired user tokens", d.store.PurgeUserTokens)
+	d.purgeBatches(ctx, "processed outbox events", d.store.PurgeProcessed)
+}
+
+func (d *Dispatcher) purgeIdempotency(ctx context.Context) {
+	d.purgeBatches(ctx, "expired idempotency records", d.store.PurgeIdempotency)
+}
+
+func (d *Dispatcher) purgeBatches(ctx context.Context, name string, purge func(context.Context, int32) (int64, error)) {
+	for ctx.Err() == nil {
+		queryCtx, cancel := context.WithTimeout(ctx, dbTimeout)
+		count, err := purge(queryCtx, purgeBatch)
+		cancel()
+		d.heartbeat()
+		if err != nil {
+			d.logError(ctx, name+" purge failed", err)
+			return
+		}
+		if count < purgeBatch {
+			return
 		}
 	}
 }

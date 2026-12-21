@@ -267,3 +267,59 @@ func TestAccountSecurityPasswordInvalidatesPendingLinks(t *testing.T) {
 		t.Fatal("pending reset survived password change", err)
 	}
 }
+
+func TestAccountSecurityRetryRetention(t *testing.T) {
+	ctx := t.Context()
+	owner := connect(t, "DB_TEST_MIGRATE_URL")
+	worker := connect(t, "DB_TEST_WORKER_URL")
+	s := identity.New(authPool(t), 0)
+	u := newSecurityUser(t, s)
+	user := u.actor.UserID()
+	if err := s.RequestEmailChange(ctx, u.actor, "email", authFixture, authEmail()); err != nil {
+		t.Fatal(err)
+	}
+	const next = "second-long-passphrase"
+	if err := s.ChangePassword(ctx, u.actor, "password", authFixture, next); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar[int](t, owner, `SELECT count(*) FROM amuniva.idempotency_records
+		WHERE actor_user_id=$1 AND operation IN ('identity.change_email', 'identity.change_password')
+		AND expires_at = created_at + interval '1 hour'`, user); got != 2 {
+		t.Fatalf("security records with a one-hour lifetime = %d, want 2", got)
+	}
+	// The old password no longer authenticates. An exact replay returns the stored success.
+	if err := s.ChangePassword(ctx, u.actor, "password", authFixture, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ChangePassword(ctx, u.actor, "password", next, next); !errors.Is(err, identity.ErrKeyConflict) {
+		t.Fatal("replay with a different current password", err)
+	}
+	// Recreate both attempts with their original keys and hashes just beyond
+	// the deadline. This also exercises the gap before the worker runs.
+	mustExec(t, owner, `WITH prior AS (
+		DELETE FROM amuniva.idempotency_records WHERE actor_user_id=$1 RETURNING *
+	)
+	INSERT INTO amuniva.idempotency_records
+		(actor_user_id, operation, idempotency_key, request_hash, resource_type, resource_public_id, response_code, created_at)
+		SELECT actor_user_id, operation, idempotency_key, request_hash, resource_type, resource_public_id, response_code, now()-interval '61 minutes'
+		FROM prior`, user)
+	if err := s.ChangePassword(ctx, u.actor, "password", authFixture, next); !errors.Is(err, identity.ErrKeyConflict) {
+		t.Fatal("expired replay accepted before purge", err)
+	}
+	if err := s.RequestEmailChange(ctx, u.actor, "fresh", next, authEmail()); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, owner, `INSERT INTO amuniva.idempotency_records (actor_user_id, operation, idempotency_key, request_hash)
+		VALUES ($1, 'goal.use', 'control', sha256(uuidv7()::text::bytea))`, user)
+	if _, err := dbgen.New(worker).PurgeIdempotencyRecords(ctx, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if !scalar[bool](t, owner, `SELECT count(*)=2 AND count(*) FILTER (WHERE idempotency_key='fresh')=1
+		AND count(*) FILTER (WHERE operation='goal.use' AND expires_at=created_at+interval '7 days')=1
+		FROM amuniva.idempotency_records WHERE actor_user_id=$1`, user) {
+		t.Fatal("worker failed to purge only expired security records")
+	}
+	if err := s.ChangePassword(ctx, u.actor, "password", authFixture, next); !errors.Is(err, identity.ErrInvalidCredentials) {
+		t.Fatal("purged attempt did not require reauthentication", err)
+	}
+}

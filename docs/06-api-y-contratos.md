@@ -109,7 +109,7 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 
 ## Seguridad en Perfil (AMUNI-153)
 
-Las seis rutas de seguridad de `/me` exigen sesión y devuelven `Cache-Control: no-store`. Las mutaciones requieren mismo origen. `POST /me/password` y `POST /me/email-change` reciben `currentPassword` y respectivamente `newPassword` o `newEmail`. Exigen una única `Idempotency-Key`. Repetir el intento en la misma sesión devuelve el éxito previo. Cambiar el contenido con la misma clave devuelve 409. El 400 `INVALID_CREDENTIALS` mantiene la sesión. La contraseña nueva sigue la política de registro.
+Las seis rutas de seguridad de `/me` exigen sesión y devuelven `Cache-Control: no-store`. Las mutaciones requieren mismo origen. `POST /me/password` y `POST /me/email-change` reciben `currentPassword` y respectivamente `newPassword` o `newEmail`. Exigen una única `Idempotency-Key`. Repetir el intento en la misma sesión durante 60 minutos devuelve el éxito previo. Cambiar el contenido con la misma clave o reutilizar una reserva vencida aún pendiente de purga devuelve 409. Después de la purga se procesa como un intento nuevo. El 400 `INVALID_CREDENTIALS` mantiene la sesión. La contraseña nueva sigue la política de registro.
 
 La solicitud de correo devuelve 202 aunque la dirección esté ocupada. Confirmar requiere `token` y devuelve 400 `INVALID_TOKEN` para enlaces inválidos, ajenos, vencidos, consumidos o en conflicto. Las demás escrituras correctas devuelven 204. Revocar un UUID ajeno, inválido o inactivo devuelve 404. La lista contiene únicamente `id`, `browser`, `createdAt`, `lastSeenAt` y `current`.
 

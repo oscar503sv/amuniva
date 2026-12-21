@@ -691,6 +691,17 @@ Para reconocer y cerrar sesiones, el titular necesita distinguirlas sin converti
 
 El perfil lista y cierra sesiones USER propias. Los cambios de contraseña y correo conservan la sesión que ejecuta el cambio, con su vencimiento original, y revocan todas las demás, incluidas las de consola. Confirmar el correo exige una sesión de la cuenta solicitante y una acción explícita sobre el enlace. Se puede iniciar sesión en la propia página con la dirección anterior. Un lector automático de correo no puede consumir el enlace al abrirlo.
 
-La huella idempotente de una operación con contraseña usa HMAC-SHA256 y una clave derivada de la cookie con un prefijo exclusivo. Así una copia de PostgreSQL no proporciona un verificador rápido de contraseñas. El reintento requiere la misma sesión. La web conserva la clave y la huella del intento solo en memoria hasta resolverlo o cerrar la sesión. Una recarga de página pierde esa continuidad.
+La huella idempotente usa HMAC-SHA256 y una clave derivada de la cookie con un prefijo exclusivo. Incluye operación, clave de idempotencia, contraseña actual y nuevo valor. La web conserva la clave y la huella del intento solo en memoria hasta resolverlo o cerrar la sesión. Una recarga de página pierde esa continuidad.
+
+Durante 60 minutos desde la reserva, un reintento exacto en la misma sesión válida devuelve el resultado guardado (204 para contraseña y 202 para correo). El servidor vuelve a validar la sesión, pero omite Argon2id porque no ejecuta el cambio, no revoca sesiones y no encola correo. Una contraseña distinta cambia la huella y produce un conflicto. Tras vencer, la clave devuelve 409 hasta la purga. Una vez borrada la reserva, la petición vuelve a requerir autenticación con la contraseña vigente.
+
+La ventana de una hora cubre reintentos transitorios y conserva íntegra la cuota de tres solicitudes de cambio de correo por hora, calculada con esas mismas reservas. Acortarla permitiría recuperar cuota antes de tiempo. El worker purga las reservas vencidas al arrancar y en ciclos de hasta cinco minutos. Una parada o un retraso del worker puede prolongar la presencia de la huella en la tabla, sin ampliar la ventana de reintento. Las demás operaciones mantienen sus plazos.
+
+**Riesgos residuales aceptados**
+
+- Un volcado de la base de datos por sí solo carece de la clave HMAC. Si se obtiene además la cookie correspondiente y se conocen los demás campos, la huella permite comprobar contraseñas fuera de línea sin el coste de Argon2id. La retención corta reduce la exposición. La purga no elimina copias ya extraídas ni respaldos. Una derivación lenta aplicada solo a la cookie tendría un coste único por sesión para quien ya posee ambos datos y añadiría trabajo a cada petición.
+- Quien controla la dirección de destino puede inferir su disponibilidad por la llegada del mensaje, igual que en el registro. El estado HTTP y la cuota son iguales para destinos libres y ocupados.
+- El perfil web omite las sesiones de consola y no permite cerrarlas individualmente ni con el cierre masivo de sesiones web. Los cambios de contraseña y de correo sí las revocan.
+- La máscara del aviso enviado al correo anterior conserva la inicial y revela el dominio completo del nuevo correo para facilitar su reconocimiento.
 
 La solicitud y el aviso guardan los datos de entrega fuera del payload del outbox. La solicitud se elimina al sustituirla, consumirla o cambiar la contraseña. La purga del evento procesado a los 30 días elimina por cascada cualquier dato de entrega restante. Un evento agotado requiere revisión operativa y conserva sus datos hasta su resolución.
