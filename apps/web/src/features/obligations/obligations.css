@@ -129,9 +129,6 @@
   align-items: center;
   gap: var(--space-sm);
   margin: var(--space-sm) 0 var(--space-md);
-}
-.payments-group-heading h3 {
-  margin: 0;
   font-size: var(--font-subtitle);
 }
 .payments-group-heading span {

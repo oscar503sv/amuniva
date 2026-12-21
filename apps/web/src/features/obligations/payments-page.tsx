@@ -659,17 +659,28 @@ function UpcomingPaymentsView({
               )}
             </EmptyState>
           ) : (
-            groups.map((group) => (
-              <section key={group.key} className="payments-group">
-                <header className="payments-group-heading">
-                  <h3>{t[GROUP_MESSAGES[group.key]]}</h3>
-                  <span aria-hidden="true">{group.occurrences.length}</span>
-                </header>
-                <ul className="ui-list payments-list">
-                  {group.occurrences.map(renderRow)}
-                </ul>
-              </section>
-            ))
+            groups.map(({ key, occurrences: rows }) => {
+              const title = t[GROUP_MESSAGES[key]];
+              const count = rows.length.toLocaleString(locale);
+              const label = (
+                rows.length === 1
+                  ? t.paymentsGroupSingle
+                  : t.paymentsGroupMultiple
+              )
+                .replace("{group}", title)
+                .replace("{count}", count);
+              return (
+                <section key={key} className="payments-group">
+                  <h3 className="payments-group-heading" aria-label={label}>
+                    {title}
+                    <span>{count}</span>
+                  </h3>
+                  <ul className="ui-list payments-list">
+                    {rows.map(renderRow)}
+                  </ul>
+                </section>
+              );
+            })
           )}
           {occurrencesQuery.hasNextPage && (
             <div className="payments-load-more">

@@ -349,25 +349,25 @@ afterEach(() => vi.useRealTimers());
 it("groups occurrences with the profile timezone, marks overdue, and shows real summary totals", async () => {
   const { calls } = show();
 
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
-  const headings = screen
-    .getAllByRole("heading", { level: 3 })
-    .map((heading) => heading.textContent);
-  expect(headings).toEqual([
-    "Overdue",
-    "Today",
-    "Next 7 days",
-    "Next 30 days",
-    "Later",
-  ]);
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
+  const headings = screen.getAllByRole("heading", { level: 3 });
+  const groups = ["Overdue", "Today", "Next 7 days", "Next 30 days", "Later"];
+  expect(headings).toHaveLength(groups.length);
+  groups.forEach((title, index) => {
+    expect(headings[index]).toHaveAccessibleName(title + ", 1 payment");
+    expect(headings[index]).toHaveTextContent(title);
+    expect(headings[index]?.querySelector("span")).toHaveTextContent(/^1$/);
+  });
   const todaySection = screen
-    .getByRole("heading", { name: "Today" })
+    .getByRole("heading", { name: "Today, 1 payment" })
     .closest("section")!;
   expect(within(todaySection).getByText("Internet")).toBeVisible();
   expect(within(todaySection).getByText("Dec 17, 2026")).toBeVisible();
   expect(within(todaySection).queryByText("Overdue")).not.toBeInTheDocument();
   const overdueSection = screen
-    .getByRole("heading", { name: "Overdue" })
+    .getByRole("heading", { name: "Overdue, 1 payment" })
     .closest("section")!;
   expect(within(overdueSection).getByText("Rent")).toBeVisible();
   expect(within(overdueSection).getAllByText("Overdue")).toHaveLength(2);
@@ -460,7 +460,9 @@ it("keeps the list usable while the summary loads, fails and retries with an emp
       return Response.json({ month: [], overdueCount: 0 });
     },
   });
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   const loading = screen.getByRole("region", { name: "Payment summary" });
   expect(loading.querySelector(".ui-loading--summary")).toHaveAttribute(
     "aria-busy",
@@ -470,7 +472,9 @@ it("keeps the list usable while the summary loads, fails and retries with an emp
   expect(
     await screen.findByText("We couldn't load the summary."),
   ).toBeVisible();
-  expect(screen.getByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("$0.00")).toBeVisible();
   expect(calls.filter((call) => call.path === summaryPath)).toHaveLength(2);
@@ -488,7 +492,9 @@ it("drops hostile and oversized search parameters from the route", async () => {
     showClosed: "maybe",
   });
   const first = show({ path: "/app/payments?" + hostile.toString() });
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   expect(first.router.state.location.search).toEqual({
     tab: undefined,
     status: undefined,
@@ -505,7 +511,9 @@ it("drops hostile and oversized search parameters from the route", async () => {
   const oversized = show({
     path: "/app/payments?from=2026-01-01&to=2027-12-31",
   });
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   expect(oversized.router.state.location.search).not.toHaveProperty("from");
   expect(oversized.router.state.location.search).not.toHaveProperty("to");
   expect(
@@ -517,13 +525,30 @@ it("drops hostile and oversized search parameters from the route", async () => {
   ).toBe(false);
 });
 
+it("announces plural group counts in Spanish even when amounts are hidden", async () => {
+  show({
+    locale: "es",
+    occurrences: [
+      occurrence(occToday, internetId, today, "45.50"),
+      occurrence(occWeek, internetId, today, "53.21"),
+    ],
+  });
+  const group = await screen.findByRole("heading", { name: "Hoy, 2 pagos" });
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar cifras" }));
+  expect(group).toHaveAccessibleName("Hoy, 2 pagos");
+  expect(group.querySelector("span")).toHaveTextContent(/^2$/);
+  expect(document.body.innerHTML).not.toContain("53.21");
+});
+
 it("loads more occurrences through the cursor", async () => {
   const { calls } = show({ paginate: true, path: "/app/payments" });
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   const loadMore = screen.getByRole("button", { name: "Load more" });
   fireEvent.click(loadMore);
   expect(
-    await screen.findByRole("heading", { name: "Next 30 days" }),
+    await screen.findByRole("heading", { name: "Next 30 days, 1 payment" }),
   ).toBeVisible();
   expect(
     calls.some(
@@ -985,7 +1010,9 @@ it("shows a retryable error state and recovers", async () => {
     await screen.findByText("We couldn't load payments. Try again."),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   expect(
     calls.filter(
       (call) =>
