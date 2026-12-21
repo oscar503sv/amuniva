@@ -11,6 +11,7 @@ const es = {
   paymentsSupportingError:
     "No pudimos cargar cuentas o categorías. Algunas acciones pueden no estar disponibles.",
   paymentsSummaryLabel: "Resumen de pagos",
+  paymentsMonthCount: "Por pagar este mes",
   paymentsSummaryMonth: "Pendiente del mes",
   paymentsSummaryOverdue: "Atrasados",
   paymentsSummaryError: "No pudimos cargar el resumen.",
@@ -28,6 +29,8 @@ const es = {
   paymentsClearFilters: "Limpiar filtros",
   paymentsInvalidRange:
     "El rango de fechas no es válido. Usa un máximo de 366 días y una fecha inicial anterior o igual a la final.",
+  paymentsGroupSingle: "{group}, {count} pago",
+  paymentsGroupMultiple: "{group}, {count} pagos",
   paymentsGroupOverdue: "Atrasados",
   paymentsGroupToday: "Hoy",
   paymentsGroupWeek: "Próximos 7 días",
@@ -274,6 +277,7 @@ const en: Record<keyof typeof es, string> = {
   paymentsSupportingError:
     "We couldn't load accounts or categories. Some actions may be unavailable.",
   paymentsSummaryLabel: "Payment summary",
+  paymentsMonthCount: "Due this month",
   paymentsSummaryMonth: "Pending this month",
   paymentsSummaryOverdue: "Overdue",
   paymentsSummaryError: "We couldn't load the summary.",
@@ -291,6 +295,8 @@ const en: Record<keyof typeof es, string> = {
   paymentsClearFilters: "Clear filters",
   paymentsInvalidRange:
     "The date range isn't valid. Use at most 366 days and a start date on or before the end date.",
+  paymentsGroupSingle: "{group}, {count} payment",
+  paymentsGroupMultiple: "{group}, {count} payments",
   paymentsGroupOverdue: "Overdue",
   paymentsGroupToday: "Today",
   paymentsGroupWeek: "Next 7 days",

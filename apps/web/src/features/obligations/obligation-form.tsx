@@ -1,3 +1,7 @@
+import { ObligationPreview } from "./obligation-preview";
+import { paymentDestination, PaymentIdentity } from "./payment-identity";
+import { PrivateAmountField } from "../../layout/private-amount-field";
+import "../../layout/planning-dialog.css";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -35,7 +39,6 @@ import type {
 import {
   DATE_ONLY_RE,
   MIN_OBLIGATION_DATE,
-  formatCivilDate,
   formatMonthName,
   formatWeekdayName,
   isCivilDate,
@@ -601,7 +604,7 @@ export function ObligationFormDialog({
       closeDisabled={busy}
     >
       <form
-        className="finance-form obligations-form"
+        className="finance-form planning-form obligations-form"
         noValidate
         onSubmit={(event) => void submit(event)}
       >
@@ -628,7 +631,7 @@ export function ObligationFormDialog({
             error={errors.name ? t[errors.name] : undefined}
             onChange={(event) => update("name", event.target.value)}
           />
-          <Field
+          <PrivateAmountField
             id={id("expectedAmount")}
             label={`${t.obligationsExpectedAmount} (${currency})`}
             inputMode="decimal"
@@ -904,6 +907,7 @@ export function ObligationFormDialog({
               </Select>
             )}
           </FieldFrame>
+          <PaymentIdentity account={paymentDestination(accounts, values)} />
           <fieldset className="payments-reminder">
             <legend>{t.obligationsReminder}</legend>
             <p className="payments-dialog-hint">{t.obligationsReminderHint}</p>
@@ -930,24 +934,7 @@ export function ObligationFormDialog({
               onChange={(event) => update("reminderDays", event.target.value)}
             />
           </fieldset>
-          <section
-            className="payments-preview"
-            aria-labelledby={id("preview-title")}
-          >
-            <h3 id={id("preview-title")}>{t.obligationsPreview}</h3>
-            {preview.length > 0 ? (
-              <ul className="payments-preview-list">
-                {preview.map((date) => (
-                  <li key={date}>
-                    <time dateTime={date}>{formatCivilDate(date, locale)}</time>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>{t.obligationsPreviewEmpty}</p>
-            )}
-            <p className="payments-dialog-hint">{t.obligationsPreviewNote}</p>
-          </section>
+          <ObligationPreview titleId={id("preview-title")} preview={preview} />
         </fieldset>
         <FinanceDialogActions>
           <Button type="submit" busy={busy} disabled={retryWait.blocked}>

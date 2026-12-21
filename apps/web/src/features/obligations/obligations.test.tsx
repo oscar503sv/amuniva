@@ -1,3 +1,32 @@
+import { addDays } from "../../lib/obligation-dates";
+import {
+  spaceId,
+  wallet,
+  card,
+  food,
+  internetId,
+  occToday,
+  occWeek,
+  linkedMovementId,
+  occPaid,
+  coCard,
+  coCard2,
+  occCardDue,
+  occCardPlans,
+  base,
+  summaryPath,
+  today,
+  defaultFrom,
+  defaultTo,
+  account,
+  cardAccount,
+  categories,
+  obligation,
+  occurrence,
+  baseObligations,
+  baseOccurrences,
+  movement,
+} from "./payment-fixtures.test-support";
 import { setTestFetch } from "../movement-form/test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
@@ -13,178 +42,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { messages } from "../../lib/messages";
 import { makeRouter } from "../../router";
-import { addDays } from "../../lib/obligation-dates";
 import { obligationMessages } from "../../lib/catalogs/obligations";
-
-const spaceId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
-const wallet = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
-const card = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2";
-const food = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a3";
-const rentId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6b1";
-const internetId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6b2";
-const mobileId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6b4";
-const gymId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6b3";
-const occOverdue = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c1";
-const occToday = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c2";
-const occWeek = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c3";
-const occMonth = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c4";
-const occLater = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c5";
-const linkedMovementId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6e7";
-const occPaid = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c6";
-const occSkipped = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c7";
-const coCard = "0193d88a-9e4b-7ade-9856-a9c7ba23e6d8";
-const coCard2 = "0193d88a-9e4b-7ade-9856-a9c7ba23e6d9";
-const occCardDue = "0193d88a-9e4b-7ade-9856-a9c7ba23e6ca";
-const occCardPlans = "0193d88a-9e4b-7ade-9856-a9c7ba23e6cb";
-const base = `/api/v1/spaces/${spaceId}`;
-const summaryPath = base + "/obligation-occurrences/summary";
-const today = "2026-12-17";
-const defaultFrom = addDays(today, -275);
-const defaultTo = addDays(today, 90);
-
-const account: ApiSchemas["Account"] = {
-  id: wallet,
-  name: "Wallet",
-  type: "CASH",
-  class: "ASSET",
-  status: "ACTIVE",
-  balance: "500.00",
-  available: "500.00",
-  earmarked: "0.00",
-  earmarksOverdrawn: false,
-  openingBalanceEditable: false,
-  currency: "USD",
-  includeInOverview: true,
-  creditCard: null,
-  installments: null,
-  paymentObligationId: null,
-  createdAt: "2026-01-01T00:00:00Z",
-};
-const cardAccount: ApiSchemas["Account"] = {
-  ...account,
-  id: card,
-  name: "Card",
-  type: "CREDIT_CARD",
-  class: "LIABILITY",
-  balance: "0.00",
-  creditCard: {
-    color: "green",
-    limit: "1000.00",
-    statementDay: 5,
-    paymentDueDay: 20,
-  },
-};
-const categories: ApiSchemas["Category"][] = [
-  { id: food, name: "Food", kind: "EXPENSE", active: true },
-];
-
-function obligation(
-  id: string,
-  name: string,
-  expectedAmount: string,
-  overrides: Partial<ApiSchemas["Obligation"]> = {},
-): ApiSchemas["Obligation"] {
-  return {
-    id,
-    name,
-    currency: "USD",
-    expectedAmount,
-    categoryId: food,
-    suggestedAccountId: wallet,
-    loanAccountId: null,
-    cardAccountId: null,
-    recurrence: { frequency: "MONTHLY", interval: 1, dayOfMonth: 17 },
-    startDate: "2026-01-01",
-    endDate: null,
-    status: "ACTIVE",
-    reminderEnabled: false,
-    reminderDays: null,
-    createdAt: "2026-01-01T00:00:00Z",
-    updatedAt: "2026-01-01T00:00:00Z",
-    ...overrides,
-  };
-}
-
-function occurrence(
-  id: string,
-  obligationId: string,
-  dueDate: string,
-  expectedAmount: string,
-  overrides: Partial<ApiSchemas["ObligationOccurrence"]> = {},
-): ApiSchemas["ObligationOccurrence"] {
-  return {
-    id,
-    obligationId,
-    dueDate,
-    expectedAmount,
-    currency: "USD",
-    status: "PENDING",
-    transactionId: null,
-    paidAmount: null,
-    paidAt: null,
-    cardInstallmentsDue: null,
-    ...overrides,
-  };
-}
-
-function baseObligations(): ApiSchemas["Obligation"][] {
-  return [
-    obligation(rentId, "Rent", "900.00"),
-    obligation(internetId, "Internet", "45.50"),
-    obligation(mobileId, "Mobile", "45.50"),
-    obligation(gymId, "Gym", "30.00", {
-      recurrence: { frequency: "WEEKLY", interval: 1, dayOfWeek: 7 },
-    }),
-  ];
-}
-
-function baseOccurrences(): ApiSchemas["ObligationOccurrence"][] {
-  return [
-    occurrence(occOverdue, rentId, "2026-12-16", "900.00"),
-    occurrence(occToday, internetId, "2026-12-17", "45.50"),
-    occurrence(occWeek, gymId, "2026-12-20", "30.00"),
-    occurrence(occMonth, mobileId, "2027-01-10", "45.50"),
-    occurrence(occLater, rentId, "2027-03-15", "900.00"),
-    occurrence(occPaid, internetId, "2026-12-10", "45.50", {
-      status: "PAID",
-      transactionId: linkedMovementId,
-      paidAmount: "45.50",
-      paidAt: "2026-12-10T12:00:00Z",
-    }),
-    occurrence(occSkipped, internetId, "2026-12-11", "30.00", {
-      status: "SKIPPED",
-    }),
-  ];
-}
-
-function movement(
-  id: string,
-  type: ApiSchemas["Movement"]["type"],
-  amount: string,
-  description: string | null,
-  overrides: Partial<ApiSchemas["Movement"]> = {},
-): ApiSchemas["Movement"] {
-  return {
-    id,
-    type,
-    accountId: wallet,
-    counterAccountId: type === "CARD_PAYMENT" ? card : null,
-    categoryId: type === "EXPENSE" ? food : null,
-    amount,
-    currency: "USD",
-    effectiveDate: "2026-12-15",
-    description,
-    reversalOf: null,
-    reversedBy: null,
-    obligationPayment: null,
-    adjustment: null,
-    loanPayment: null,
-    receivableCollection: null,
-    installmentPlan: null,
-    createdAt: "2026-12-15T12:00:00Z",
-    ...overrides,
-  };
-}
 
 function failure(
   status: number,
@@ -491,25 +349,25 @@ afterEach(() => vi.useRealTimers());
 it("groups occurrences with the profile timezone, marks overdue, and shows real summary totals", async () => {
   const { calls } = show();
 
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
-  const headings = screen
-    .getAllByRole("heading", { level: 3 })
-    .map((heading) => heading.textContent);
-  expect(headings).toEqual([
-    "Overdue",
-    "Today",
-    "Next 7 days",
-    "Next 30 days",
-    "Later",
-  ]);
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
+  const headings = screen.getAllByRole("heading", { level: 3 });
+  const groups = ["Overdue", "Today", "Next 7 days", "Next 30 days", "Later"];
+  expect(headings).toHaveLength(groups.length);
+  groups.forEach((title, index) => {
+    expect(headings[index]).toHaveAccessibleName(title + ", 1 payment");
+    expect(headings[index]).toHaveTextContent(title);
+    expect(headings[index]?.querySelector("span")).toHaveTextContent(/^1$/);
+  });
   const todaySection = screen
-    .getByRole("heading", { name: "Today" })
+    .getByRole("heading", { name: "Today, 1 payment" })
     .closest("section")!;
   expect(within(todaySection).getByText("Internet")).toBeVisible();
   expect(within(todaySection).getByText("Dec 17, 2026")).toBeVisible();
   expect(within(todaySection).queryByText("Overdue")).not.toBeInTheDocument();
   const overdueSection = screen
-    .getByRole("heading", { name: "Overdue" })
+    .getByRole("heading", { name: "Overdue, 1 payment" })
     .closest("section")!;
   expect(within(overdueSection).getByText("Rent")).toBeVisible();
   expect(within(overdueSection).getAllByText("Overdue")).toHaveLength(2);
@@ -564,6 +422,7 @@ it("renders complete totals by currency independently of list pages and status",
     await screen.findByRole("region", { name: "Payment summary" }),
   );
   expect(await summary.findByText("5012")).toBeVisible();
+  expect(summary.getByText("5003")).toBeVisible();
   expect(summary.getByText("MX$123.45")).toBeVisible();
   expect(summary.getByText("$90,071,992,547,409.93")).toBeVisible();
   expect(summary.getByText("Pending this month")).toBeVisible();
@@ -601,7 +460,9 @@ it("keeps the list usable while the summary loads, fails and retries with an emp
       return Response.json({ month: [], overdueCount: 0 });
     },
   });
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   const loading = screen.getByRole("region", { name: "Payment summary" });
   expect(loading.querySelector(".ui-loading--summary")).toHaveAttribute(
     "aria-busy",
@@ -611,7 +472,9 @@ it("keeps the list usable while the summary loads, fails and retries with an emp
   expect(
     await screen.findByText("We couldn't load the summary."),
   ).toBeVisible();
-  expect(screen.getByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("$0.00")).toBeVisible();
   expect(calls.filter((call) => call.path === summaryPath)).toHaveLength(2);
@@ -629,7 +492,9 @@ it("drops hostile and oversized search parameters from the route", async () => {
     showClosed: "maybe",
   });
   const first = show({ path: "/app/payments?" + hostile.toString() });
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   expect(first.router.state.location.search).toEqual({
     tab: undefined,
     status: undefined,
@@ -646,7 +511,9 @@ it("drops hostile and oversized search parameters from the route", async () => {
   const oversized = show({
     path: "/app/payments?from=2026-01-01&to=2027-12-31",
   });
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   expect(oversized.router.state.location.search).not.toHaveProperty("from");
   expect(oversized.router.state.location.search).not.toHaveProperty("to");
   expect(
@@ -658,13 +525,30 @@ it("drops hostile and oversized search parameters from the route", async () => {
   ).toBe(false);
 });
 
+it("announces plural group counts in Spanish even when amounts are hidden", async () => {
+  show({
+    locale: "es",
+    occurrences: [
+      occurrence(occToday, internetId, today, "45.50"),
+      occurrence(occWeek, internetId, today, "53.21"),
+    ],
+  });
+  const group = await screen.findByRole("heading", { name: "Hoy, 2 pagos" });
+  fireEvent.click(screen.getByRole("button", { name: "Ocultar cifras" }));
+  expect(group).toHaveAccessibleName("Hoy, 2 pagos");
+  expect(group.querySelector("span")).toHaveTextContent(/^2$/);
+  expect(document.body.innerHTML).not.toContain("53.21");
+});
+
 it("loads more occurrences through the cursor", async () => {
   const { calls } = show({ paginate: true, path: "/app/payments" });
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   const loadMore = screen.getByRole("button", { name: "Load more" });
   fireEvent.click(loadMore);
   expect(
-    await screen.findByRole("heading", { name: "Next 30 days" }),
+    await screen.findByRole("heading", { name: "Next 30 days, 1 payment" }),
   ).toBeVisible();
   expect(
     calls.some(
@@ -1126,7 +1010,9 @@ it("shows a retryable error state and recovers", async () => {
     await screen.findByText("We couldn't load payments. Try again."),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByRole("heading", { name: "Overdue" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Overdue, 1 payment" }),
+  ).toBeVisible();
   expect(
     calls.filter(
       (call) =>
@@ -1168,6 +1054,39 @@ it("shows a compact upcoming payments card on the overview", async () => {
     ),
   ).toBe(true);
 });
+
+it("shows the destination card in upcoming payments using only accounts included in the overview", async () => {
+  const { calls } = show({
+    path: "/app",
+    obligations: [
+      obligation(coCard, "Card bill", "59.95", { cardAccountId: card }),
+    ],
+    occurrences: [occurrence(occCardDue, coCard, today, "59.95")],
+  });
+  const row = (await screen.findByText("Card bill")).closest("li");
+  await waitFor(() =>
+    expect(row?.querySelector("[data-card-color=plum]")).toBeVisible(),
+  );
+  expect(calls.filter((call) => call.path === base + "/accounts")).toHaveLength(
+    1,
+  );
+});
+
+it.each(["Pay", "Adjust amount"])(
+  "keeps the original expense out of the %s dialog in private mode",
+  async (action) => {
+    show();
+    const button = await screen.findByRole("button", {
+      name: action + " · Internet",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+    fireEvent.click(button);
+    const input = await screen.findByLabelText("Amount (USD)");
+    expect(input).toHaveAttribute("type", "text");
+    expect(input).toHaveValue("");
+    expect(screen.getByRole("dialog").innerHTML).not.toContain("45.50");
+  },
+);
 
 it("adjusts an expected amount and unlinks a paid occurrence", async () => {
   const { calls } = show();
@@ -1289,6 +1208,69 @@ it("shows card installments due, a soft warning, and respects amount privacy", a
       "Your installments this month exceed the expected amount.",
     ),
   ).not.toBeInTheDocument();
+});
+
+it("retains card color and submits the untouched suggestion without exposing it in private mode", async () => {
+  const { calls } = show({
+    obligations: [
+      obligation(coCard, "Card bill", "51.37", { cardAccountId: card }),
+    ],
+    occurrences: [occurrence(occCardDue, coCard, today, "51.37")],
+  });
+  const pay = await screen.findByRole("button", { name: "Pay · Card bill" });
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(
+    pay.closest("li")?.querySelector("[data-card-color=plum]"),
+  ).toBeVisible();
+  fireEvent.click(pay);
+  const dialog = await screen.findByRole("dialog", { name: "Pay · Card bill" });
+  const amount = within(dialog).getByLabelText("Amount (USD)");
+  expect(dialog.querySelector("[data-card-color=plum]")).toBeVisible();
+  expect(amount).toHaveAttribute("type", "text");
+  expect(amount).toHaveAttribute("placeholder", "Amount hidden");
+  expect(amount).toHaveAttribute("inputmode", "decimal");
+  amount.focus();
+  expect(amount).toHaveValue("");
+  expect(document.body.innerHTML).not.toContain("51.37");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Pay" }));
+  await screen.findByText("Payment recorded.");
+  expect(
+    calls.find((c) => c.path.endsWith("/card-payment"))?.body,
+  ).toMatchObject({ amount: "51.37", accountId: wallet });
+});
+
+it("shows the loan identity on a recurring obligation and masks its expected amount on edit", async () => {
+  const loan = {
+    ...account,
+    id: card,
+    name: "Study loan",
+    type: "LOAN",
+    class: "LIABILITY",
+  };
+  show({
+    path: "/app/payments?tab=obligations",
+    read: (call) =>
+      call.path === base + "/accounts"
+        ? Response.json({ accounts: [account, loan] })
+        : undefined,
+    obligations: [
+      obligation(coCard, "Tuition", "211.39", { loanAccountId: card }),
+    ],
+  });
+  const edit = await screen.findByRole("button", { name: "Edit · Tuition" });
+  expect(edit.closest("li")?.querySelector("[data-skin=clay]")).toBeVisible();
+  expect(screen.getByText("Study loan")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  fireEvent.click(edit);
+  const dialog = await screen.findByRole("dialog");
+  const amount = dialog.querySelector("input[inputmode=decimal]")!;
+  expect(amount).toHaveValue("");
+  expect(amount).toHaveAttribute("type", "text");
+  expect(document.body.innerHTML).not.toContain("211.39");
+  fireEvent.change(amount, { target: { value: "11.53" } });
+  expect(amount).toHaveValue("11.53");
+  expect(amount).not.toHaveAttribute("placeholder");
+  expect(dialog.innerHTML).not.toContain("211.39");
 });
 
 it("pays a card-linked occurrence with a prefilled card payment dialog", async () => {

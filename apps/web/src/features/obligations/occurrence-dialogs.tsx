@@ -1,3 +1,7 @@
+import { amountErrorMessage, useMutationError } from "./payment-errors";
+import { paymentDestination, PaymentIdentity } from "./payment-identity";
+import { PrivateAmountField } from "../../layout/private-amount-field";
+import "../../layout/planning-dialog.css";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
@@ -12,6 +16,7 @@ import {
   EmptyState,
   Field,
   LoadingState,
+  Icon,
   Select,
 } from "@amuniva/ui";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -37,13 +42,11 @@ import {
   validateEffectiveDate,
 } from "../../lib/effective-date";
 import {
-  adjustOccurrence,
   invalidateObligationFinance,
   linkOccurrence,
   obligationError,
   payOccurrence,
   payOccurrenceCard,
-  unlinkOccurrence,
 } from "../../lib/commands/obligations";
 import { CardInstallmentsDueNote } from "./card-installments-due";
 import { formatCivilDate } from "../../lib/obligation-dates";
@@ -58,29 +61,10 @@ type PayField =
 const FORBIDDEN_DESCRIPTION_RE =
   /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
 
-function amountErrorMessage(
-  parsed: ReturnType<typeof parseAmountToMinor>,
-): Message | undefined {
-  if (parsed.ok) return undefined;
-  if (parsed.reason === "empty") return "paymentsAmountRequired";
-  if (parsed.reason === "zero") return "paymentsAmountZero";
-  if (parsed.reason === "tooLarge") return "paymentsAmountTooLarge";
-  return "paymentsAmountInvalid";
-}
-
-function useMutationError() {
-  const retryWait = useRetryWait();
-  const [error, setError] = useState<{
-    message: Message;
-    retryable: boolean;
-  }>();
-  return { retryWait, error, setError };
-}
-
 export function CardPaymentDialog({
   spaceId,
   occurrence,
-  cardName,
+  card,
   currency,
   timeZone,
   accounts,
@@ -92,7 +76,7 @@ export function CardPaymentDialog({
 }: {
   spaceId: string;
   occurrence: ObligationOccurrence;
-  cardName?: string;
+  card?: Account;
   currency: string;
   timeZone: string;
   accounts: Account[];
@@ -299,14 +283,18 @@ export function CardPaymentDialog({
       closeDisabled={busy}
     >
       <form
-        className="finance-form"
+        className="finance-form planning-form"
         noValidate
         onSubmit={(event) => void submit(event)}
       >
-        <p className="payments-dialog-target">
-          <span>{t.paymentsCardDestination}: </span>
-          <strong>{cardName ?? t.paymentsUnknownAccount}</strong>
-        </p>
+        <div className="payments-dialog-target">
+          <span>{t.paymentsCardDestination}</span>
+          {card ? (
+            <PaymentIdentity account={card} />
+          ) : (
+            <strong>{t.paymentsUnknownAccount}</strong>
+          )}
+        </div>
         <Alert>{error && !retryWait.wait ? t[error.message] : undefined}</Alert>
         <RetryWait wait={retryWait.wait} />
         {error?.retryable && (
@@ -343,7 +331,7 @@ export function CardPaymentDialog({
               </Select>
             )}
           </FieldFrame>
-          <Field
+          <PrivateAmountField
             id={`${baseId}-amount`}
             label={`${t.paymentsPayAmount} (${currency})`}
             inputMode="decimal"
@@ -404,6 +392,7 @@ type PaymentDialogProps = {
   spaceId: string;
   occurrence: ObligationOccurrence;
   accounts: Account[];
+  identityAccounts?: Account[];
   categories: Category[];
   timeZone: string;
   onClose: () => void;
@@ -447,6 +436,7 @@ function ResolvedPaymentDialog({
   occurrence,
   obligation,
   accounts,
+  identityAccounts = accounts,
   categories,
   timeZone,
   onClose,
@@ -656,14 +646,11 @@ function ResolvedPaymentDialog({
   const title = t.paymentsPayTitle.replace("{name}", obligation.name);
 
   if (obligation.cardAccountId) {
-    const cardName = ordinaryAccounts.find(
-      (account) => account.id === obligation.cardAccountId,
-    )?.name;
     return (
       <CardPaymentDialog
         spaceId={spaceId}
         occurrence={occurrence}
-        cardName={cardName}
+        card={paymentDestination(identityAccounts, obligation)}
         currency={occurrence.currency}
         timeZone={timeZone}
         accounts={accounts}
@@ -681,6 +668,11 @@ function ResolvedPaymentDialog({
       <LoanPaymentDialog
         spaceId={spaceId}
         loanAccountId={obligation.loanAccountId}
+        destination={
+          <PaymentIdentity
+            account={paymentDestination(identityAccounts, obligation)}
+          />
+        }
         occurrenceId={occurrence.id}
         currency={occurrence.currency}
         timeZone={timeZone}
@@ -705,7 +697,7 @@ function ResolvedPaymentDialog({
       closeDisabled={busy}
     >
       <form
-        className="finance-form"
+        className="finance-form planning-form"
         noValidate
         onSubmit={(event) => void submit(event)}
       >
@@ -767,7 +759,7 @@ function ResolvedPaymentDialog({
               </Select>
             )}
           </FieldFrame>
-          <Field
+          <PrivateAmountField
             id={`${baseId}-amount`}
             label={`${t.paymentsPayAmount} (${occurrence.currency})`}
             inputMode="decimal"
@@ -1049,10 +1041,11 @@ function ResolvedLinkDialog({
       closeDisabled={busy}
     >
       <form
-        className="finance-form payments-link-form"
+        className="finance-form planning-form payments-link-form"
         noValidate
         onSubmit={(event) => void submit(event)}
       >
+        <PaymentIdentity account={paymentDestination(accounts, obligation)} />
         <Field
           id={`${baseId}-search`}
           label={t.paymentsLinkSearch}
@@ -1146,6 +1139,7 @@ function ResolvedLinkDialog({
                             .join(" · ")}
                         </small>
                       </span>
+                      {selectedId === movement.id && <Icon name="check" />}
                       <strong className="finance-money">{amount}</strong>
                     </button>
                   </li>
@@ -1185,224 +1179,6 @@ function ResolvedLinkDialog({
           </Button>
         </FinanceDialogActions>
       </form>
-    </FinanceDialog>
-  );
-}
-
-export function AdjustOccurrenceDialog({
-  spaceId,
-  occurrence,
-  onClose,
-  onDone,
-}: {
-  spaceId: string;
-  occurrence: ObligationOccurrence;
-  onClose: () => void;
-  onDone: (message: Message) => void;
-}) {
-  const dialogRef = useRef<DialogHandle>(null);
-  const { t } = useI18n();
-  const queryClient = useQueryClient();
-  const baseId = useId();
-  const { retryWait, error, setError } = useMutationError();
-  const [amount, setAmount] = useState(occurrence.expectedAmount);
-  const [fieldError, setFieldError] = useState<Message>();
-  const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const mutation = useWriteMutation({
-    mutationFn: (value: string) =>
-      adjustOccurrence(spaceId, occurrence.id, value),
-    retry: false,
-  });
-
-  async function submit(event?: FormEvent) {
-    event?.preventDefault();
-    if (busy || retryWait.blocked) return;
-    retryWait.clear();
-    const parsed = parseAmountToMinor(amount.trim());
-    const validation = amountErrorMessage(parsed);
-    if (validation || !parsed.ok) {
-      setFieldError(validation);
-      inputRef.current?.focus();
-      return;
-    }
-    setFieldError(undefined);
-    setError(undefined);
-    setBusy(true);
-    try {
-      await mutation.mutateAsync(parsed.canonical);
-      await invalidateObligationFinance(queryClient, spaceId);
-      dialogRef.current?.close(() => onDone("paymentsAdjustedSuccess"));
-    } catch (failure) {
-      if (failure instanceof ApiError) {
-        if (failure.status === 400) {
-          setFieldError("paymentsAmountInvalid");
-          inputRef.current?.focus();
-          setError(undefined);
-        } else if (failure.status === 409) {
-          setError({ message: "paymentsStateConflict", retryable: false });
-          void invalidateObligationFinance(queryClient, spaceId);
-        } else if (failure.status === 429) {
-          retryWait.block(failure);
-          setError({ message: "rateLimited", retryable: true });
-        } else if (failure.status === 401) {
-          setError(undefined);
-        } else if (failure.status >= 500) {
-          setError({ message: "paymentsActionError", retryable: true });
-        } else {
-          setError({ message: obligationError(failure), retryable: false });
-        }
-      } else {
-        setError({ message: "obligationsNetworkError", retryable: true });
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <FinanceDialog
-      ref={dialogRef}
-      title={t.paymentsAdjustTitle}
-      focusKey={t.paymentsAdjustTitle}
-      onClose={onClose}
-      closeDisabled={busy}
-    >
-      <form
-        className="finance-form"
-        noValidate
-        onSubmit={(event) => void submit(event)}
-      >
-        <p>{t.paymentsAdjustHint}</p>
-        <Alert>{error && !retryWait.wait ? t[error.message] : undefined}</Alert>
-        <RetryWait wait={retryWait.wait} />
-        {error?.retryable && (
-          <Button
-            variant="secondary"
-            busy={busy}
-            disabled={retryWait.blocked}
-            onClick={() => void submit()}
-          >
-            {t.retry}
-          </Button>
-        )}
-        <FieldFrame
-          id={`${baseId}-amount`}
-          label={`${t.paymentsPayAmount} (${occurrence.currency})`}
-          hint={t.paymentsAmountHint}
-          error={fieldError ? t[fieldError] : undefined}
-        >
-          {({ describedBy, invalid }) => (
-            <input
-              id={`${baseId}-amount`}
-              ref={inputRef}
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              value={amount}
-              disabled={busy}
-              aria-invalid={invalid || undefined}
-              aria-describedby={describedBy}
-              onChange={(event) => {
-                setAmount(event.target.value);
-                if (fieldError) setFieldError(undefined);
-                setError(undefined);
-              }}
-            />
-          )}
-        </FieldFrame>
-        <FinanceDialogActions>
-          <Button type="submit" busy={busy} disabled={retryWait.blocked}>
-            {t.save}
-          </Button>
-        </FinanceDialogActions>
-      </form>
-    </FinanceDialog>
-  );
-}
-
-export function UnlinkOccurrenceDialog({
-  spaceId,
-  occurrence,
-  obligationName,
-  onClose,
-  onDone,
-}: {
-  spaceId: string;
-  occurrence: ObligationOccurrence;
-  obligationName: string;
-  onClose: () => void;
-  onDone: (message: Message) => void;
-}) {
-  const dialogRef = useRef<DialogHandle>(null);
-  const { t, locale } = useI18n();
-  const queryClient = useQueryClient();
-  const { retryWait, error, setError } = useMutationError();
-  const [busy, setBusy] = useState(false);
-
-  const mutation = useWriteMutation({
-    mutationFn: () => unlinkOccurrence(spaceId, occurrence.id),
-    retry: false,
-  });
-
-  async function confirm() {
-    if (busy || retryWait.blocked) return;
-    retryWait.clear();
-    setError(undefined);
-    setBusy(true);
-    try {
-      await mutation.mutateAsync();
-      await invalidateObligationFinance(queryClient, spaceId);
-      dialogRef.current?.close(() => onDone("paymentsUnlinkedSuccess"));
-    } catch (failure) {
-      if (failure instanceof ApiError) {
-        if (failure.status === 409) {
-          setError({ message: "paymentsStateConflict", retryable: false });
-          void invalidateObligationFinance(queryClient, spaceId);
-        } else if (failure.status === 429) {
-          retryWait.block(failure);
-          setError({ message: "rateLimited", retryable: true });
-        } else if (failure.status === 401) {
-          setError(undefined);
-        } else if (failure.status >= 500) {
-          setError({ message: "paymentsActionError", retryable: true });
-        } else {
-          setError({ message: obligationError(failure), retryable: false });
-        }
-      } else {
-        setError({ message: "obligationsNetworkError", retryable: true });
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <FinanceDialog
-      ref={dialogRef}
-      title={t.paymentsUnlinkTitle}
-      focusKey={t.paymentsUnlinkTitle}
-      onClose={onClose}
-      closeDisabled={busy}
-    >
-      <p>{t.paymentsUnlinkHint}</p>
-      <p className="payments-dialog-target">
-        <strong>{obligationName}</strong> ·{" "}
-        {formatCivilDate(occurrence.dueDate, locale)}
-      </p>
-      <Alert>{error && !retryWait.wait ? t[error.message] : undefined}</Alert>
-      <RetryWait wait={retryWait.wait} />
-      <FinanceDialogActions>
-        <Button
-          variant="danger"
-          busy={busy}
-          disabled={retryWait.blocked}
-          onClick={() => void confirm()}
-        >
-          {t.paymentsUnlinkConfirm}
-        </Button>
-      </FinanceDialogActions>
     </FinanceDialog>
   );
 }

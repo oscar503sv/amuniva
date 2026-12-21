@@ -500,6 +500,7 @@ function ReminderPayDialog({
         spaceId={spaceId}
         occurrence={occurrence}
         accounts={accounts}
+        identityAccounts={accountsQuery.data}
         categories={categories}
         timeZone={timeZone}
         onClose={onClose}

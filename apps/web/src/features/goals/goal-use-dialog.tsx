@@ -1,3 +1,5 @@
+import { Icon } from "@amuniva/ui";
+import "../../layout/planning-dialog.css";
 import { ApiError } from "@amuniva/api-client";
 import { Alert, Button, type DialogHandle, Field, Select } from "@amuniva/ui";
 import {
@@ -165,8 +167,14 @@ export function GoalUseDialog({
       closeDisabled={pending}
     >
       <PrivateMovementNotice badgeOnly />
+      {goal && (
+        <div className="goal-dialog-name">
+          <Icon name="star" />
+          {goal.name}
+        </div>
+      )}
       <form
-        className="finance-form"
+        className="finance-form planning-form"
         noValidate
         onSubmit={submit}
         onChange={() => {

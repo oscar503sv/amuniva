@@ -1,3 +1,4 @@
+import { GoalLandscape } from "./goal-landscape";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError } from "@amuniva/api-client";
 import {
@@ -5,7 +6,6 @@ import {
   Alert,
   Button,
   Card,
-  EmptyState,
   Icon,
   Select,
 } from "@amuniva/ui";
@@ -14,24 +14,18 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
+import { featuredGoal } from "./featured-goal";
 import { GoalProgress } from "./goal-progress";
 import { useI18n } from "../../lib/i18n";
-import { useMoneyFormat } from "../../lib/privacy";
-import {
-  useGoal,
-  useGoalContributions,
-  useGoals,
-} from "../../lib/queries/goals";
+import { useGoal, useGoals } from "../../lib/queries/goals";
 import type { Goal, GoalStatus } from "../../lib/queries/goals";
-import { useAccounts } from "../../lib/queries/accounts";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { missingResource } from "../../lib/errors";
 import { PersonalSpace, QueryState, ResourceNotFound } from "../finance";
-import { moneyStringToMinor } from "../../lib/money";
 import { todayInTimeZone } from "../../lib/effective-date";
-import { formatCivilDate } from "../../lib/obligation-dates";
 import { goalError, writeGoal } from "../../lib/commands/goals";
 import type { GoalCommand } from "../../lib/commands/goals";
+import { GoalLedger } from "./goal-ledger";
 import { GoalDialog } from "./goal-dialog";
 import type { GoalDialogAction } from "./goal-dialog";
 import { GoalUseDialog } from "./goal-use-dialog";
@@ -239,10 +233,19 @@ function GoalList({
   const { t } = useI18n();
   const [status, setStatus] = useState<GoalStatus>("ACTIVE");
   const list = useGoals(spaceId, status);
+  const goals = list.data ?? [];
+  const lead = featuredGoal(goals, today);
+  const rows = lead
+    ? [lead, ...goals.filter((goal) => goal.id !== lead.id)]
+    : goals;
   return (
     <>
       <div className="goal-actions goal-toolbar">
-        <Button onClick={create}>{t.goalNew}</Button>
+        {(status === "ARCHIVED" || !list.isSuccess || rows.length > 0) && (
+          <Button icon="plus" onClick={create}>
+            {t.goalNew}
+          </Button>
+        )}
         <label>
           {t.goalStatus}{" "}
           <Select
@@ -260,11 +263,17 @@ function GoalList({
       </div>
       <QueryState query={list} layout="cards" />
       {list.isSuccess &&
-        (list.data.length ? (
+        (rows.length ? (
           <ul className="goal-grid">
-            {list.data.map((goal) => (
-              <li key={goal.id}>
-                <Card className="goal-card">
+            {rows.map((goal) => (
+              <li key={goal.id} data-lead={lead === goal || undefined}>
+                <Card
+                  className={
+                    lead === goal
+                      ? "goal-card goal-hero summary-hero"
+                      : "goal-card"
+                  }
+                >
                   <header className="goal-card__header">
                     <h2>
                       <Link
@@ -282,28 +291,32 @@ function GoalList({
                       />
                     )}
                   </header>
-                  <GoalProgress goal={goal} today={today} />
+                  <GoalProgress
+                    goal={goal}
+                    today={today}
+                    ring={lead === goal}
+                  />
                 </Card>
               </li>
             ))}
           </ul>
         ) : (
-          <EmptyState
-            icon="check"
-            title={t.goalEmpty}
-            description={
-              status === "ARCHIVED" ? t.archivedEmptyHint : t.goalEmptyHint
-            }
-            action={
-              status === "ARCHIVED" ? (
-                <Button variant="secondary" onClick={() => setStatus("ACTIVE")}>
-                  {t.goalActive}
-                </Button>
-              ) : (
-                <Button onClick={create}>{t.goalNew}</Button>
-              )
-            }
-          />
+          <Card className="goal-empty">
+            <GoalLandscape />
+            <h2>{t.goalEmpty}</h2>
+            <p>
+              {status === "ARCHIVED" ? t.archivedEmptyHint : t.goalEmptyHint}
+            </p>
+            {status === "ARCHIVED" ? (
+              <Button variant="secondary" onClick={() => setStatus("ACTIVE")}>
+                {t.goalActive}
+              </Button>
+            ) : (
+              <Button icon="plus" onClick={create}>
+                {t.goalNew}
+              </Button>
+            )}
+          </Card>
         ))}
     </>
   );
@@ -361,7 +374,7 @@ function GoalDetail({
       <QueryState query={query} layout="list" />
       {goal && (
         <>
-          <Card className="goal-card">
+          <Card className="goal-card goal-hero summary-hero">
             <header className="goal-card__header">
               <h2>{goal.name}</h2>
               {goal.status === "ACTIVE" && (
@@ -372,10 +385,11 @@ function GoalDetail({
                 />
               )}
             </header>
-            <GoalProgress goal={goal} today={today} />
+            <GoalProgress goal={goal} today={today} ring />
             {goal.note && <p>{goal.note}</p>}
             <div className="goal-actions">
               <Button
+                icon="edit"
                 variant="secondary"
                 disabled={busy}
                 onClick={() => open({ kind: "edit", goal })}
@@ -385,6 +399,7 @@ function GoalDetail({
               {goal.status === "ACTIVE" ? (
                 <>
                   <Button
+                    icon="plus"
                     onClick={() => open({ kind: "add", goal })}
                     disabled={busy}
                   >
@@ -393,6 +408,7 @@ function GoalDetail({
                   {goal.earmarks.length > 0 && (
                     <Button
                       variant="secondary"
+                      icon="expense"
                       onClick={() => open({ kind: "use", goal })}
                       disabled={busy}
                     >
@@ -401,6 +417,7 @@ function GoalDetail({
                   )}
                   <Button
                     variant="secondary"
+                    icon="archive"
                     onClick={() => open({ kind: "archive", goal })}
                     disabled={busy}
                   >
@@ -414,8 +431,7 @@ function GoalDetail({
               )}
             </div>
           </Card>
-          {goal.earmarks.length > 0 && <GoalEarmarks goal={goal} />}
-          <GoalHistory
+          <GoalLedger
             spaceId={spaceId}
             goal={goal}
             onVoid={(contributionId) =>
@@ -426,130 +442,5 @@ function GoalDetail({
         </>
       )}
     </>
-  );
-}
-
-function GoalEarmarks({ goal }: { goal: Goal }) {
-  const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
-  return (
-    <Card className="goal-card">
-      <h3>{t.goalEarmarkAccounts}</h3>
-      <ul className="goal-history">
-        {goal.earmarks.map((earmark) => (
-          <li key={earmark.accountId}>
-            <Link
-              to="/app/accounts/$accountId"
-              params={{ accountId: earmark.accountId }}
-            >
-              {earmark.accountName}
-            </Link>
-            <span>
-              {renderMoney(
-                moneyStringToMinor(earmark.amount, goal.currency),
-                locale,
-                goal.currency,
-              )}
-            </span>
-            {earmark.overdrawn && <span>{t.goalOverdrawn}</span>}
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
-
-function GoalHistory({
-  spaceId,
-  goal,
-  onVoid,
-  busy,
-}: {
-  spaceId: string;
-  goal: Goal;
-  onVoid: (contributionId: string) => void;
-  busy: boolean;
-}) {
-  const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
-  const query = useGoalContributions(spaceId, goal.id);
-  const accounts = useAccounts(spaceId, "ALL");
-  const contributions =
-    query.data?.pages.flatMap((page) => page.contributions) ?? [];
-  return (
-    <Card className="goal-card">
-      <h3>{t.goalHistory}</h3>
-      <QueryState query={query} layout="list" />
-      {query.data &&
-        (contributions.length ? (
-          <ul className="goal-history">
-            {contributions.map((row) => (
-              <li key={row.id}>
-                <div>
-                  <strong>
-                    {row.kind === "CONTRIBUTION"
-                      ? t.goalContribution
-                      : row.kind === "USE"
-                        ? t.goalUsed
-                        : t.goalWithdrawal}
-                  </strong>
-                  {" · "}
-                  <time dateTime={row.contributionDate}>
-                    {formatCivilDate(row.contributionDate, locale)}
-                  </time>
-                  <p>
-                    {row.accountId
-                      ? (accounts.data?.find(
-                          (account) => account.id === row.accountId,
-                        )?.name ?? t.account)
-                      : t.goalLegacy}
-                  </p>
-                  {row.note && <p>{row.note}</p>}
-                  {row.movementId && (
-                    <Link
-                      to="/app/activity"
-                      search={{ movementId: row.movementId }}
-                    >
-                      {t.goalUseViewMovement}
-                    </Link>
-                  )}
-                </div>
-                <span>
-                  {renderMoney(
-                    moneyStringToMinor(row.amount, goal.currency),
-                    locale,
-                    goal.currency,
-                  )}
-                </span>
-                {row.voidedAt ? (
-                  <span>{t.goalVoided}</span>
-                ) : (
-                  row.kind !== "USE" &&
-                  (goal.status === "ACTIVE" || row.accountId === null) && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => onVoid(row.id)}
-                      disabled={busy}
-                    >
-                      {t.goalVoid}
-                    </Button>
-                  )
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>{t.goalHistoryEmpty}</p>
-        ))}
-      {query.hasNextPage && (
-        <Button
-          variant="secondary"
-          onClick={() => void query.fetchNextPage()}
-          busy={query.isFetchingNextPage}
-        >
-          {t.goalLoadMore}
-        </Button>
-      )}
-    </Card>
   );
 }
