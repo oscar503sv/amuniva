@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"maps"
 	"time"
+
+	"github.com/oscar503sv/amuniva/backend/internal/infra/monitoring"
 )
 
 // Event carries public identifiers only. Payload is an immutable JSON object of IDs.
@@ -206,6 +208,7 @@ func (d *Dispatcher) process(ctx context.Context, claim Claim) string {
 func (d *Dispatcher) handle(ctx context.Context, event Event) (failure string) {
 	defer func() {
 		if value := recover(); value != nil {
+			monitoring.WorkerPanic(ctx)
 			failure = fmt.Sprintf("panic:%T", value)
 		}
 	}()

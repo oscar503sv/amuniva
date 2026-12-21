@@ -23,6 +23,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/monitoring"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger"
 	ledgerhttp "github.com/oscar503sv/amuniva/backend/internal/ledger/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
@@ -73,6 +74,12 @@ func start() error {
 	warnIfUntrustedProxyCIDRsMissing(cfg, logger)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
+
+	ctx, closeMonitoring, err := monitoring.Start(ctx)
+	if err != nil {
+		return err
+	}
+	defer closeMonitoring()
 
 	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil || poolConfig.ConnConfig.User != "app_runtime" {
@@ -132,7 +139,7 @@ func run(ctx context.Context, cfg config.API, logger *slog.Logger, openPool func
 
 	logger.Info("api listening", "addr", listener.Addr().String())
 
-	requestCtx, cancelRequests := context.WithCancel(context.Background())
+	requestCtx, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRequests()
 	server := newServer(cfg, logger, pool)
 	server.BaseContext = func(net.Listener) context.Context { return requestCtx }

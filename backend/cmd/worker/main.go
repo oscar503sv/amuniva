@@ -14,6 +14,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email/resend"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/monitoring"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
 )
 
@@ -55,6 +56,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		}
 	}
 	logger.Info("email driver configured", "driver", cfg.email.Driver)
+
+	ctx, closeMonitoring, err := monitoring.Start(ctx)
+	if err != nil {
+		return err
+	}
+	defer closeMonitoring()
 
 	poolConfig, err := pgxpool.ParseConfig(cfg.databaseURL)
 	if err != nil || poolConfig.ConnConfig.User != "app_worker" {

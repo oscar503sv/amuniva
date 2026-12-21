@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oscar503sv/amuniva/backend/internal/infra/monitoring"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/requestid"
 )
 
@@ -32,6 +33,7 @@ func Handler(mux *http.ServeMux, logger *slog.Logger, maxBodyBytes int64) http.H
 		r = r.WithContext(requestid.With(r.Context(), id))
 		w.Header().Set("X-Request-ID", id)
 		response := &responseWriter{ResponseWriter: w, request: r}
+		var panicked bool
 		defer func() {
 			status := response.status
 			if status == 0 {
@@ -40,6 +42,9 @@ func Handler(mux *http.ServeMux, logger *slog.Logger, maxBodyBytes int64) http.H
 			route := r.Pattern
 			if status >= 300 && status < 400 || r.Method == http.MethodConnect {
 				route = ""
+			}
+			if !panicked && !response.expectedFailure && status >= 500 && status <= 599 {
+				monitoring.HTTP(r.Context(), route, status)
 			}
 			// Successful health probes are constant traffic. Failures stay
 			// visible so an unhealthy instance is observable.
@@ -54,6 +59,8 @@ func Handler(mux *http.ServeMux, logger *slog.Logger, maxBodyBytes int64) http.H
 				if err, ok := recovered.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					panic(http.ErrAbortHandler)
 				}
+				panicked = true
+				monitoring.HTTP(r.Context(), r.Pattern, 0)
 				// A panic value may contain credentials or application data.
 				logger.Error("http panic", "request_id", id, "panic_type", fmt.Sprintf("%T", recovered),
 					"stack", string(debug.Stack()))
@@ -110,9 +117,10 @@ func limitBody(w *responseWriter, r *http.Request, maxBytes int64) bool {
 
 type responseWriter struct {
 	http.ResponseWriter
-	request       *http.Request
-	status, bytes int
-	replaced      bool
+	request         *http.Request
+	status, bytes   int
+	replaced        bool
+	expectedFailure bool
 }
 
 func (w *responseWriter) Unwrap() http.ResponseWriter {
