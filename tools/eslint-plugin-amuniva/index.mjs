@@ -7,6 +7,7 @@ const rule = (messages, create) => ({
 const prop = (node) =>
   node.computed ? node.property.value : node.property.name;
 const fileName = (context) => context.filename.replaceAll("\\", "/");
+const writeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const globalObjects = new Set(["window", "globalThis", "self"]);
 const browserIO = new Set([
   "localStorage",
@@ -42,7 +43,11 @@ const boundaries = rule(
     const report = (node, messageId) => context.report({ node, messageId });
     const clients = new Set(["apiClient"]);
     function dependency(node) {
-      const spec = node.source?.value;
+      const source = node.source;
+      const spec =
+        source?.type === "TemplateLiteral" && !source.expressions.length
+          ? source.quasis[0].value.cooked
+          : source?.value;
       if (typeof spec !== "string") return;
       const target = spec.startsWith(".")
         ? path.posix.resolve(path.posix.dirname(file), spec)
@@ -77,6 +82,10 @@ const boundaries = rule(
       if (spec === "@amuniva/api-client") {
         if (!lib && (wildcard || imports.includes("apiClient")))
           report(node, "network");
+        // A namespace or dynamic import exposes all write methods under
+        // arbitrary aliases. Require a named client import in read modules.
+        if (lib && !commands && wildcard && node.importKind !== "type")
+          report(node, "write");
         for (const s of node.specifiers ?? [])
           if (s.imported?.name === "apiClient") clients.add(s.local.name);
       }
@@ -104,6 +113,18 @@ const boundaries = rule(
           return;
         report(node, "network");
       },
+      ObjectPattern(node) {
+        if (commands) return;
+        const source = node.parent.init ?? node.parent.right;
+        if (!clients.has(source?.name)) return;
+        for (const entry of node.properties) {
+          if (entry.type !== "Property") continue;
+          const name = entry.computed
+            ? entry.key.value
+            : (entry.key.name ?? entry.key.value);
+          if (writeMethods.has(name)) report(entry, "write");
+        }
+      },
       MemberExpression(node) {
         const name = prop(node);
         if (
@@ -116,7 +137,7 @@ const boundaries = rule(
         if (
           !commands &&
           clients.has(node.object.name) &&
-          ["POST", "PUT", "PATCH", "DELETE"].includes(name)
+          writeMethods.has(name)
         )
           report(node, "write");
         if (!lib && name === "useMutation") report(node, "mutation");
@@ -150,13 +171,29 @@ const money = rule(
       /amount|balance|minor|money|price|cost|principal|debt|fee|spent|creditLimit|total|earmark|available|paymentAmount/i.test(
         context.sourceCode.getText(node),
       );
+    const moneyReference = (node) =>
+      node.type === "Identifier"
+        ? monetary(node)
+        : node.type === "MemberExpression" && monetary(node.property);
+    const numberLiteral = (node) =>
+      node.type === "Literal" && typeof node.value === "number";
     return {
+      BinaryExpression(node) {
+        if (!["-", "*", "/", "%", "**"].includes(node.operator)) return;
+        if (
+          (moneyReference(node.left) && numberLiteral(node.right)) ||
+          (moneyReference(node.right) && numberLiteral(node.left))
+        )
+          report(node);
+      },
       CallExpression(node) {
         const call = node.callee;
         const name = call.type === "MemberExpression" ? prop(call) : call.name;
         if (
           name === "toFixed" ||
           name === "parseFloat" ||
+          (call.object?.name === "Math" &&
+            node.arguments.some(moneyReference)) ||
           (name === "Number" && monetary(node.arguments[0]))
         )
           report(node);

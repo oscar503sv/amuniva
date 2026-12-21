@@ -45,6 +45,14 @@ tester.run("boundaries", plugin.rules.boundaries, {
       code: 'sessionStorage.removeItem("key");',
     },
     { filename, code: "useQuery({queryKey:goalsKey(id)});" },
+    {
+      filename: root + "lib/queries/items.ts",
+      code: 'import {apiClient as client} from "@amuniva/api-client"; const {GET} = client;',
+    },
+    {
+      filename: root + "lib/commands/items.ts",
+      code: 'const {apiClient: client} = await import("@amuniva/api-client"); const {POST: send} = client;',
+    },
   ],
   invalid: [
     bad(
@@ -54,6 +62,27 @@ tester.run("boundaries", plugin.rules.boundaries, {
     bad('import * as query from "@tanstack/react-query";', "mutation"),
     bad('import {apiClient as client} from "@amuniva/api-client";', "network"),
     bad('apiClient["POST"](path);', "write"),
+    bad("const { POST } = apiClient;", "write"),
+    bad("({ DELETE: remove } = apiClient);", "write"),
+    bad(
+      'import {apiClient as client} from "@amuniva/api-client"; const {PATCH: edit} = client;',
+      "write",
+      root + "lib/queries/items.ts",
+    ),
+    bad(
+      'const {apiClient: client} = await import("@amuniva/api-client"); client.POST(path);',
+      "network",
+    ),
+    bad(
+      "const {apiClient: client} = await import(`@amuniva/api-client`); client.PUT(path);",
+      "write",
+      root + "lib/queries/items.ts",
+    ),
+    bad(
+      'import * as api from "@amuniva/api-client"; api.apiClient.DELETE(path);',
+      "write",
+      root + "lib/queries/items.ts",
+    ),
     bad("apiClient.DELETE(path);", "write", root + "lib/queries/items.ts"),
     bad('window["sessionStorage"].clear();', "network"),
     bad("localStorage.getItem(key);", "network"),
@@ -81,10 +110,19 @@ tester.run("money", plugin.rules.money, {
     "Number(goal.percentage)",
     "BigInt(row.amountMinor)",
     "formatMinorToDecimal(42n)",
+    "amount * 100n",
+    "balance - paidMinor",
+    "Math.round(goal.percentage)",
+    "Math.floor(amounts.length / 2)",
   ],
   invalid: [
     ...[
       "Number(invoice.amount)",
+      "amount * 1",
+      "1 * row.balance",
+      "amount - 0",
+      "Math.round(amount)",
+      "Math.floor(invoice.price)",
       "Number(openingBalance)",
       "+row.totalMinor",
       "parseFloat(price)",
