@@ -40,7 +40,6 @@ export function GoalDialog({
   error,
   retryNotice,
   onSubmit,
-  idempotencyKey,
   ref,
   onClose,
 }: {
@@ -52,7 +51,6 @@ export function GoalDialog({
   error?: Message;
   retryNotice: ReactNode;
   onSubmit: (command: GoalCommand) => void;
-  idempotencyKey: (kind: "create" | "contribute", body: object) => string;
   ref?: Ref<DialogHandle>;
   onClose: () => void;
 }) {
@@ -155,7 +153,6 @@ export function GoalDialog({
         kind: "contribute",
         goalId: action.goal.id,
         body,
-        key: idempotencyKey("contribute", body),
       });
       return;
     }
@@ -179,7 +176,7 @@ export function GoalDialog({
         targetDate: date || undefined,
         note: note || undefined,
       };
-      onSubmit({ kind: "create", body, key: idempotencyKey("create", body) });
+      onSubmit({ kind: "create", body });
     }
   }
 

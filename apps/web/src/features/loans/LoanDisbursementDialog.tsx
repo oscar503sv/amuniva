@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -82,9 +83,6 @@ export function LoanDisbursementDialog({
   }>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
-    undefined,
-  );
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -96,7 +94,6 @@ export function LoanDisbursementDialog({
 
   function update(field: keyof typeof values, value: string) {
     if (inFlight.current || values[field] === value) return;
-    attempt.current = undefined;
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => {
       const next = { ...previous };
@@ -183,20 +180,19 @@ export function LoanDisbursementDialog({
     setErrors({});
     setFormError(undefined);
     const body = result.body;
-    const fingerprint = JSON.stringify([spaceId, loanAccountId, body]);
-    if (attempt.current?.fingerprint !== fingerprint) {
-      attempt.current = { fingerprint, key: crypto.randomUUID() };
-    }
-    const key = attempt.current.key;
     try {
-      await recordLoanDisbursement(spaceId, loanAccountId, body, key);
-      attempt.current = undefined;
+      await personalWrite(
+        queryClient,
+        spaceId,
+        `loan-disbursement:${loanAccountId}`,
+        body,
+        (key) => recordLoanDisbursement(spaceId, loanAccountId, body, key),
+      );
       await invalidateLoanFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone(successMessage));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
-          attempt.current = undefined;
           const mapped: FieldErrors = {};
           const fields = failure.details.fields;
           if (Array.isArray(fields)) {
@@ -217,12 +213,10 @@ export function LoanDisbursementDialog({
           failure.status === 422 ||
           failure.code === "INSUFFICIENT_CASH"
         ) {
-          attempt.current = undefined;
           setErrors({ accountId: "loanInsufficientCash" });
           setFormError(undefined);
           pendingFocus.current = "accountId";
         } else if (failure.status === 409) {
-          attempt.current = undefined;
           setFormError({
             message:
               failure.code === "IDEMPOTENCY_KEY_REUSED"
@@ -241,7 +235,6 @@ export function LoanDisbursementDialog({
         } else if (failure.status >= 500) {
           setFormError({ message: "loanServerError", retryable: true });
         } else {
-          attempt.current = undefined;
           setFormError({ message: loanActionError(failure), retryable: false });
         }
       } else {

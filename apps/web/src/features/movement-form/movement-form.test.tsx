@@ -1,7 +1,9 @@
+import { webcrypto } from "node:crypto";
 import { setTestFetch } from "./test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
+  cleanup,
   act,
   fireEvent,
   render,
@@ -134,6 +136,9 @@ function setupFetch(
         body,
       });
 
+      if (method === "GET" && url.pathname === "/api/v1/auth/session") {
+        return Response.json({ userId: "owner" });
+      }
       if (method === "GET" && url.pathname === "/api/v1/me/profile") {
         return Response.json(profile);
       }
@@ -1329,3 +1334,50 @@ describe("installment purchases", () => {
     });
   });
 });
+
+it.each([
+  { type: "EXPENSE", reload: false },
+  { type: "EXPENSE", reload: true },
+  { type: "TRANSFER", reload: true },
+  { type: "CARD_PAYMENT", reload: true },
+])(
+  "reuses the key across equivalent amounts after a lost $type response (reload $reload)",
+  async ({ type, reload }) => {
+    vi.stubGlobal("crypto", webcrypto);
+    const path = `/app/movements/new?type=${type}&accountId=${ACC_BANK}`;
+    async function fill(amount: string) {
+      await waitForForm(type === "EXPENSE" ? "Account" : "From account");
+      if (type === "TRANSFER")
+        fireEvent.change(screen.getByLabelText("To account"), {
+          target: { value: ACC_WALLET },
+        });
+      if (type === "CARD_PAYMENT")
+        fireEvent.change(screen.getByLabelText("Card"), {
+          target: { value: ACC_CARD },
+        });
+      await fillAmountAndSubmit(amount);
+    }
+    let attempt = 0;
+    const first = renderAt(path, {
+      post: (body) =>
+        ++attempt === 1
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : createdResponse(body),
+    });
+    await fill("12.3");
+    await screen.findByText(
+      "We couldn't connect to the service. Check your connection and try again.",
+    );
+    const original = postCalls(first.calls)[0]!;
+    if (reload) cleanup();
+    const retry = reload ? renderAt(path) : first;
+    await fill("12.30");
+    await screen.findByText("Movement saved.");
+    const sent = postCalls(retry.calls).at(-1)!;
+    expect(sent.body).toBe(original.body);
+    expect(original.headers.get("Idempotency-Key")).toBeTruthy();
+    expect(sent.headers.get("Idempotency-Key")).toBe(
+      original.headers.get("Idempotency-Key"),
+    );
+  },
+);

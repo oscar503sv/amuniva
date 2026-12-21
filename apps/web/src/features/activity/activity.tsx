@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { Link } from "@tanstack/react-router";
@@ -16,7 +17,7 @@ import {
   Select,
 } from "@amuniva/ui";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 import { formatDate, usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useAccounts } from "../../lib/queries/accounts";
@@ -112,7 +113,6 @@ export function History({
   const [success, setSuccess] = useState(false);
   const reversalWait = useRetryWait();
   const editWait = useRetryWait();
-  const reversalKeys = useRef(new Map<string, string>());
   const rangeErrorId = useId();
   const DateHeading = dateHeading;
   const invalidRange = !!(
@@ -443,7 +443,6 @@ export function History({
               onSelect={setSelected}
               retryWait={reversalWait}
               editWait={editWait}
-              reversalKeys={reversalKeys}
               onReversed={() => setSuccess(true)}
             />
           </div>
@@ -469,7 +468,6 @@ function MovementDetail({
   onReversed,
   retryWait,
   editWait,
-  reversalKeys,
 }: {
   spaceId: string;
   id: string;
@@ -486,7 +484,6 @@ function MovementDetail({
   onReversed: () => void;
   retryWait: ReturnType<typeof useRetryWait>;
   editWait: ReturnType<typeof useRetryWait>;
-  reversalKeys: RefObject<Map<string, string>>;
 }) {
   const { t, locale } = useI18n();
   const transactionId = id;
@@ -511,26 +508,29 @@ function MovementDetail({
     retry: false,
   });
   const reversal = useMutation({
-    mutationFn: async () => {
-      const key = reversalKeys.current.get(id) ?? crypto.randomUUID();
-      reversalKeys.current.set(id, key);
-      return unwrap(
-        await apiClient.POST(
-          "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal",
-          {
-            params: {
-              path: { spaceId, transactionId },
-              header: {
-                "Idempotency-Key": key,
+    mutationFn: () =>
+      personalWrite(
+        client,
+        spaceId,
+        `reversal:${id}`,
+        { transactionId },
+        async (key) =>
+          unwrap(
+            await apiClient.POST(
+              "/api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal",
+              {
+                params: {
+                  path: { spaceId, transactionId },
+                  header: {
+                    "Idempotency-Key": key,
+                  },
+                },
               },
-            },
-          },
-        ),
-      );
-    },
+            ),
+          ),
+      ),
     onError: retryWait.block,
     onSuccess: async () => {
-      reversalKeys.current.delete(id);
       await invalidateSpaceFinance(client, spaceId);
       setConfirming(false);
       setReversed(true);

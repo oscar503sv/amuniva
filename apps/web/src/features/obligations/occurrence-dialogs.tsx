@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -134,7 +135,6 @@ export function CardPaymentDialog({
   >({});
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const idempotencyKey = useRef<string | null>(null);
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -145,10 +145,14 @@ export function CardPaymentDialog({
   }, [errors, busy]);
 
   const mutation = useMutation({
-    mutationFn: (input: {
-      body: ApiSchemas["CardPaymentRequest"];
-      key: string;
-    }) => payOccurrenceCard(spaceId, occurrence.id, input.body, input.key),
+    mutationFn: (body: ApiSchemas["CardPaymentRequest"]) =>
+      personalWrite(
+        queryClient,
+        spaceId,
+        `occurrence:${occurrence.id}:card-payment`,
+        body,
+        (key) => payOccurrenceCard(spaceId, occurrence.id, body, key),
+      ),
     retry: false,
   });
 
@@ -157,7 +161,6 @@ export function CardPaymentDialog({
     value: string,
   ) {
     if (inFlight.current || values[field] === value) return;
-    idempotencyKey.current = null;
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => {
       const next = { ...previous };
@@ -234,17 +237,13 @@ export function CardPaymentDialog({
     setBusy(true);
     setErrors({});
     setError(undefined);
-    const key = idempotencyKey.current ?? crypto.randomUUID();
-    idempotencyKey.current = key;
     try {
-      await mutation.mutateAsync({ body: result.body, key });
-      idempotencyKey.current = null;
+      await mutation.mutateAsync(result.body);
       await invalidateObligationFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone(successMessage));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
-          idempotencyKey.current = null;
           const mapped: typeof errors = {};
           const fields = failure.details.fields;
           let cardUnavailable = false;
@@ -275,12 +274,10 @@ export function CardPaymentDialog({
           failure.status === 422 ||
           failure.code === "INSUFFICIENT_CASH"
         ) {
-          idempotencyKey.current = null;
           setErrors({ accountId: "paymentsInsufficientCash" });
           setError(undefined);
           pendingFocus.current = `${baseId}-accountId`;
         } else if (failure.status === 409) {
-          idempotencyKey.current = null;
           const message: Message =
             failure.code === "IDEMPOTENCY_KEY_REUSED"
               ? "paymentsKeyConflict"
@@ -299,7 +296,6 @@ export function CardPaymentDialog({
         } else if (failure.status >= 500) {
           setError({ message: "paymentsActionError", retryable: true });
         } else {
-          idempotencyKey.current = null;
           setError({ message: obligationError(failure), retryable: false });
         }
       } else {
@@ -507,7 +503,6 @@ function ResolvedPaymentDialog({
   });
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const idempotencyKey = useRef<string | null>(null);
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -518,16 +513,19 @@ function ResolvedPaymentDialog({
   }, [errors, busy]);
 
   const mutation = useMutation({
-    mutationFn: (input: {
-      body: ApiSchemas["PayOccurrenceRequest"];
-      key: string;
-    }) => payOccurrence(spaceId, occurrence.id, input.body, input.key),
+    mutationFn: (body: ApiSchemas["PayOccurrenceRequest"]) =>
+      personalWrite(
+        queryClient,
+        spaceId,
+        `occurrence:${occurrence.id}:pay`,
+        body,
+        (key) => payOccurrence(spaceId, occurrence.id, body, key),
+      ),
     retry: false,
   });
 
   function update(field: PayField, value: string) {
     if (inFlight.current || values[field] === value) return;
-    idempotencyKey.current = null;
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => {
       const next = { ...previous };
@@ -615,17 +613,13 @@ function ResolvedPaymentDialog({
     setBusy(true);
     setErrors({});
     setError(undefined);
-    const key = idempotencyKey.current ?? crypto.randomUUID();
-    idempotencyKey.current = key;
     try {
-      await mutation.mutateAsync({ body: result.body, key });
-      idempotencyKey.current = null;
+      await mutation.mutateAsync(result.body);
       await invalidateObligationFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone("paymentsPaidSuccess"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
-          idempotencyKey.current = null;
           const mapped: typeof errors = {};
           const fields = failure.details.fields;
           if (Array.isArray(fields)) {
@@ -654,19 +648,16 @@ function ResolvedPaymentDialog({
           ).find((field) => mapped[field]);
           if (first) pendingFocus.current = `${baseId}-${first}`;
         } else if (failure.code === "OBLIGATION_PAYMENT_TYPE_MISMATCH") {
-          idempotencyKey.current = null;
           setError({ message: "paymentsTypeChanged", retryable: false });
           void invalidateObligationFinance(queryClient, spaceId);
         } else if (
           failure.status === 422 ||
           failure.code === "INSUFFICIENT_CASH"
         ) {
-          idempotencyKey.current = null;
           setErrors({ accountId: "paymentsInsufficientCash" });
           setError(undefined);
           pendingFocus.current = `${baseId}-accountId`;
         } else if (failure.status === 409) {
-          idempotencyKey.current = null;
           const message: Message =
             failure.code === "IDEMPOTENCY_KEY_REUSED"
               ? "paymentsKeyConflict"
@@ -685,7 +676,6 @@ function ResolvedPaymentDialog({
         } else if (failure.status >= 500) {
           setError({ message: "paymentsActionError", retryable: true });
         } else {
-          idempotencyKey.current = null;
           setError({ message: obligationError(failure), retryable: false });
         }
       } else {
@@ -901,7 +891,6 @@ export function LinkOccurrenceDialog({
   const [selectedId, setSelectedId] = useState<string>();
   const [selectionError, setSelectionError] = useState(false);
   const [busy, setBusy] = useState(false);
-  const idempotencyKey = useRef<string | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   const windowFrom = addDays(today, -275);
@@ -979,14 +968,19 @@ export function LinkOccurrenceDialog({
     );
 
   const mutation = useMutation({
-    mutationFn: (input: { transactionId: string; key: string }) =>
-      linkOccurrence(spaceId, occurrence.id, input.transactionId, input.key),
+    mutationFn: (transactionId: string) =>
+      personalWrite(
+        queryClient,
+        spaceId,
+        `occurrence:${occurrence.id}:link`,
+        { transactionId },
+        (key) => linkOccurrence(spaceId, occurrence.id, transactionId, key),
+      ),
     retry: false,
   });
 
   function selectMovement(id: string) {
     if (busy) return;
-    idempotencyKey.current = null;
     setSelectedId(id);
     setSelectionError(false);
     setError(undefined);
@@ -1004,17 +998,13 @@ export function LinkOccurrenceDialog({
     setBusy(true);
     setError(undefined);
     setSelectionError(false);
-    const key = idempotencyKey.current ?? crypto.randomUUID();
-    idempotencyKey.current = key;
     try {
-      await mutation.mutateAsync({ transactionId: selectedId, key });
-      idempotencyKey.current = null;
+      await mutation.mutateAsync(selectedId);
       await invalidateObligationFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone("paymentsLinkedSuccess"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 409) {
-          idempotencyKey.current = null;
           const message: Message =
             failure.code === "IDEMPOTENCY_KEY_REUSED"
               ? "paymentsKeyConflict"
@@ -1032,7 +1022,6 @@ export function LinkOccurrenceDialog({
         } else if (failure.status >= 500) {
           setError({ message: "paymentsActionError", retryable: true });
         } else {
-          idempotencyKey.current = null;
           setError({ message: obligationError(failure), retryable: false });
         }
       } else {
@@ -1066,7 +1055,6 @@ export function LinkOccurrenceDialog({
           disabled={busy}
           onChange={(event) => {
             setSearch(event.target.value);
-            idempotencyKey.current = null;
             setSelectionError(false);
           }}
         />

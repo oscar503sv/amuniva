@@ -103,6 +103,8 @@ function show({
     }
     reads.push(url.pathname);
     switch (url.pathname) {
+      case "/api/v1/auth/session":
+        return Response.json({ userId: "owner" });
       case "/api/v1/me/profile":
         return Response.json({
           email: "goal@example.test",
@@ -256,7 +258,7 @@ it("renders an accessible progress bar and filters archived goals", async () => 
   ).toBeTruthy();
 });
 
-it("records a withdrawal, shows domain errors and retries unchanged input with the same key", async () => {
+it("records a withdrawal, shows domain errors and starts a new attempt after a definitive rejection", async () => {
   const writes: { path: string; key: string | null; body: unknown }[] = [];
   const { router } = show({
     detail: {
@@ -337,7 +339,7 @@ it("records a withdrawal, shows domain errors and retries unchanged input with t
       "This goal is archived. Reactivate it to change its progress.",
     ),
   ).toBeTruthy();
-  expect(writes[1]?.key).toBe(writes[0]?.key);
+  expect(writes[1]?.key).not.toBe(writes[0]?.key);
   expect(screen.queryByText("PRIVATE RAW ERROR")).toBeNull();
   const expectInvalidation = watchDashboardInvalidation(
     router.options.context.queryClient,

@@ -175,6 +175,8 @@ El asiento, el movimiento visible, la auditoría y la referencia idempotente con
 - Se guarda la referencia al recurso creado (`public_id`, código HTTP), no el cuerpo completo de la respuesta: en el replay se vuelve a leer el recurso con la autorización vigente. Así la tabla no acumula datos financieros.
 - `request_hash` = SHA-256 del payload canónico (campos ordenados, importes como string). Retención: `expires_at` de 7 días y purga diaria por lotes desde el worker. Una clave vencida sigue ocupada hasta la purga. Si una purga elimina la fila entre la colisión y la lectura, el servicio debe repetir el protocolo en una transacción nueva.
 
+En la web, cada intento monetario pendiente se identifica por usuario, espacio, operación, recurso y solicitud canónica. La pestaña conserva hasta 24 horas la clave, la huella HMAC y la fecha del intento en `sessionStorage`. Sin almacenamiento o Web Crypto solo hay continuidad en memoria. Se reutiliza la clave ante una respuesta perdida, un timeout, 408, 429 o 5xx. El éxito y los rechazos definitivos cierran el intento. Enviar una solicitud distinta para la misma operación y recurso reemplaza el intento. El cierre de sesión limpia las claves.
+
 ### Outbox
 
 - El servicio Go inserta el evento con sqlc en el mismo `pgx.Tx` que el movimiento y la reserva (invariante 4). El tipo queda en su columna. El payload es un objeto plano de IDs con claves terminadas en `_id` y valores UUID. El consumidor lee el estado con su propia autorización. Importes, descripciones y emails quedan fuera del evento.

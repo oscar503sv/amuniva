@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { errorMessage } from "../../lib/errors";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
@@ -15,18 +16,25 @@ export type UpdateObligationRequest = ApiSchemas["UpdateObligationRequest"];
 export type ObligationResponse = ApiSchemas["Obligation"];
 
 export async function createObligation(
+  client: QueryClient,
   spaceId: string,
   body: CreateObligationRequest,
-  key: string,
 ): Promise<ObligationResponse> {
-  return unwrap(
-    await apiClient.POST(obligationsPath, {
-      params: {
-        path: { spaceId },
-        header: { "Idempotency-Key": key },
-      },
-      body,
-    }),
+  return personalWrite(
+    client,
+    spaceId,
+    "create-obligation",
+    body,
+    async (key) =>
+      unwrap(
+        await apiClient.POST(obligationsPath, {
+          params: {
+            path: { spaceId },
+            header: { "Idempotency-Key": key },
+          },
+          body,
+        }),
+      ),
   );
 }
 

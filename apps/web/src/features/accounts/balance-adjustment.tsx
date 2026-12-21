@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
@@ -17,14 +18,11 @@ import {
   validateEffectiveDate,
 } from "../movement-form/date";
 
-type Attempt = { fingerprint: string; key: string };
-
 export function BalanceAdjustmentForm({
   account,
   spaceId,
   timeZone,
   submittingRef,
-  attemptRef,
   wait,
   onSaved,
 }: {
@@ -32,7 +30,6 @@ export function BalanceAdjustmentForm({
   spaceId: string;
   timeZone: string;
   submittingRef: RefObject<boolean>;
-  attemptRef: RefObject<Attempt | undefined>;
   wait: ReturnType<typeof useRetryWait>;
   onSaved: () => void;
 }) {
@@ -70,39 +67,33 @@ export function BalanceAdjustmentForm({
 
   const mutation = useMutation({
     mutationFn: async (body: ApiSchemas["BalanceAdjustmentRequest"]) => {
-      const fingerprint = JSON.stringify([
+      return personalWrite(
+        client,
         spaceId,
-        account.id,
-        usdMinor(body.actualBalance).toString(),
-        body.effectiveDate,
-        body.note,
-      ]);
-      if (attemptRef.current?.fingerprint !== fingerprint) {
-        attemptRef.current = { fingerprint, key: crypto.randomUUID() };
-      }
-      return unwrap(
-        await apiClient.POST(
-          "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",
-          {
-            body,
-            params: {
-              path: { spaceId, accountId: account.id },
-              header: { "Idempotency-Key": attemptRef.current.key },
-            },
-          },
-        ),
+        `balance-adjustment:${account.id}`,
+        { ...body, actualBalance: usdMinor(body.actualBalance).toString() },
+        async (key) =>
+          unwrap(
+            await apiClient.POST(
+              "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",
+              {
+                body,
+                params: {
+                  path: { spaceId, accountId: account.id },
+                  header: { "Idempotency-Key": key },
+                },
+              },
+            ),
+          ),
       );
     },
     onError: (error) => {
       wait.block(error);
       if (error instanceof ApiError && error.status === 409) {
-        if (error.code === "IDEMPOTENCY_KEY_REUSED")
-          attemptRef.current = undefined;
         void invalidateSpaceFinance(client, spaceId);
       }
     },
     onSuccess: async () => {
-      attemptRef.current = undefined;
       await invalidateSpaceFinance(client, spaceId);
       onSaved();
     },

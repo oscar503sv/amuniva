@@ -102,9 +102,6 @@ function AccountsList({
   const saving = useRef(false);
   const dialogRef = useRef<DialogHandle>(null);
   const retryWait = useRetryWait();
-  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
-    undefined,
-  );
   return (
     <>
       <PageHeader
@@ -212,7 +209,6 @@ function AccountsList({
           <AccountForm
             submittingRef={saving}
             retryWait={retryWait}
-            attempt={attempt}
             spaceId={spaceId}
             timeZone={timeZone}
             currency={currency}
@@ -276,12 +272,6 @@ function AccountDetail({
   const retryWait = useRetryWait();
   const editWait = useRetryWait();
   const adjustmentWait = useRetryWait();
-  const correctionAttempt = useRef<
-    { fingerprint: string; key: string } | undefined
-  >(undefined);
-  const adjustmentAttempt = useRef<
-    { fingerprint: string; key: string } | undefined
-  >(undefined);
   const mutation = useMutation({
     mutationFn: async (archive: boolean) =>
       unwrap(
@@ -535,7 +525,6 @@ function AccountDetail({
             <AccountForm
               submittingRef={saving}
               retryWait={editWait}
-              attempt={correctionAttempt}
               account={account}
               spaceId={spaceId}
               timeZone={timeZone}
@@ -552,7 +541,6 @@ function AccountDetail({
               spaceId={spaceId}
               timeZone={timeZone}
               submittingRef={saving}
-              attemptRef={adjustmentAttempt}
               wait={adjustmentWait}
               onSaved={() => {
                 dialogRef.current?.close(() => {

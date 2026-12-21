@@ -126,6 +126,8 @@ beforeEach(() => {
   patch.mockReset();
   get.mockReset().mockImplementation(async (path, options) => {
     switch (path) {
+      case "/api/v1/auth/session":
+        return success({ userId: "owner" });
       case "/api/v1/spaces":
         return success([
           { id: "household", kind: "HOUSEHOLD", role: "OWNER" },
@@ -218,7 +220,7 @@ it("reads only from the personal space, sums precisely, switches status and clea
   );
 });
 
-it("maps field errors, keeps the creation key for retry and refreshes account lists", async () => {
+it("maps field errors, renews the creation key after validation and refreshes account lists", async () => {
   post
     .mockResolvedValueOnce(
       failure(422, "VALIDATION_FAILED", ["openingBalance"]),
@@ -248,7 +250,18 @@ it("maps field errors, keeps the creation key for retry and refreshes account li
   fireEvent.click(submit);
   expect(await screen.findByText("Account saved.")).toBeVisible();
   expect(post).toHaveBeenCalledTimes(2);
-  expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+  const [first, retry] = post.mock.calls.map(
+    (call) =>
+      call[1] as {
+        body: unknown;
+        params: { header: { "Idempotency-Key": string } };
+      },
+  );
+  expect(retry!.body).toEqual(first!.body);
+  expect(first!.params.header["Idempotency-Key"]).toBeTruthy();
+  expect(retry!.params.header["Idempotency-Key"]).not.toBe(
+    first!.params.header["Idempotency-Key"],
+  );
   expect(trigger).toHaveFocus();
   expect(
     get.mock.calls.filter(([path]) => path.endsWith("/accounts")).length,

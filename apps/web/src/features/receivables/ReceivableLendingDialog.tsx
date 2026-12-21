@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -83,9 +84,6 @@ export function ReceivableLendingDialog({
   }>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
-    undefined,
-  );
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -97,7 +95,6 @@ export function ReceivableLendingDialog({
 
   function update(field: keyof typeof values, value: string) {
     if (inFlight.current || values[field] === value) return;
-    attempt.current = undefined;
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => {
       const next = { ...previous };
@@ -184,20 +181,20 @@ export function ReceivableLendingDialog({
     setErrors({});
     setFormError(undefined);
     const body = result.body;
-    const fingerprint = JSON.stringify([spaceId, receivableAccountId, body]);
-    if (attempt.current?.fingerprint !== fingerprint) {
-      attempt.current = { fingerprint, key: crypto.randomUUID() };
-    }
-    const key = attempt.current.key;
     try {
-      await recordReceivableLending(spaceId, receivableAccountId, body, key);
-      attempt.current = undefined;
+      await personalWrite(
+        queryClient,
+        spaceId,
+        `receivable-lending:${receivableAccountId}`,
+        body,
+        (key) =>
+          recordReceivableLending(spaceId, receivableAccountId, body, key),
+      );
       await invalidateReceivableFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone("receivableLendingSaved"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
-          attempt.current = undefined;
           const mapped: FieldErrors = {};
           const fields = failure.details.fields;
           if (Array.isArray(fields)) {
@@ -218,12 +215,10 @@ export function ReceivableLendingDialog({
           failure.status === 422 &&
           failure.code === "INSUFFICIENT_CASH"
         ) {
-          attempt.current = undefined;
           setErrors({ accountId: "receivableInsufficientCash" });
           setFormError(undefined);
           pendingFocus.current = "accountId";
         } else if (failure.status === 409) {
-          attempt.current = undefined;
           setFormError({
             message:
               failure.code === "IDEMPOTENCY_KEY_REUSED"
@@ -245,7 +240,6 @@ export function ReceivableLendingDialog({
         } else if (failure.status >= 500) {
           setFormError({ message: "receivableServerError", retryable: true });
         } else {
-          attempt.current = undefined;
           setFormError({
             message: receivableActionError(failure),
             retryable: false,

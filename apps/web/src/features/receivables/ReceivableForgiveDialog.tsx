@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -81,9 +82,6 @@ export function ReceivableForgiveDialog({
   }>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
-    undefined,
-  );
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -95,7 +93,6 @@ export function ReceivableForgiveDialog({
 
   function update(field: keyof typeof values, value: string) {
     if (inFlight.current || values[field] === value) return;
-    attempt.current = undefined;
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => {
       const next = { ...previous };
@@ -186,20 +183,19 @@ export function ReceivableForgiveDialog({
     setErrors({});
     setFormError(undefined);
     const body = result.body;
-    const fingerprint = JSON.stringify([spaceId, receivableAccountId, body]);
-    if (attempt.current?.fingerprint !== fingerprint) {
-      attempt.current = { fingerprint, key: crypto.randomUUID() };
-    }
-    const key = attempt.current.key;
     try {
-      await createMovement(spaceId, body, key);
-      attempt.current = undefined;
+      await personalWrite(
+        queryClient,
+        spaceId,
+        `receivable-forgive:${receivableAccountId}`,
+        body,
+        (key) => createMovement(spaceId, body, key),
+      );
       await invalidateReceivableFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone("receivableForgiveSaved"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
-          attempt.current = undefined;
           const mapped: FieldErrors = {};
           const fields = failure.details.fields;
           if (Array.isArray(fields)) {
@@ -221,12 +217,10 @@ export function ReceivableForgiveDialog({
           (failure.code === "INSUFFICIENT_CASH" ||
             failure.code === "RECEIVABLE_OVERPAYMENT")
         ) {
-          attempt.current = undefined;
           setErrors({ amount: "receivableForgiveOverpayment" });
           setFormError(undefined);
           pendingFocus.current = "amount";
         } else if (failure.status === 409) {
-          attempt.current = undefined;
           setFormError({
             message:
               failure.code === "IDEMPOTENCY_KEY_REUSED"
@@ -248,7 +242,6 @@ export function ReceivableForgiveDialog({
         } else if (failure.status >= 500) {
           setFormError({ message: "receivableServerError", retryable: true });
         } else {
-          attempt.current = undefined;
           setFormError({
             message: receivableActionError(failure),
             retryable: false,

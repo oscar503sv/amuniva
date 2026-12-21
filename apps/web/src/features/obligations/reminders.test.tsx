@@ -166,6 +166,8 @@ function show(
     calls.push(call);
     if (call.method === "GET") {
       switch (call.path) {
+        case "/api/v1/auth/session":
+          return Response.json({ userId: "owner" });
         case "/api/v1/me/profile":
           return Response.json({
             email: "test@example.test",

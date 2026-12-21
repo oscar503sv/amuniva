@@ -271,6 +271,8 @@ function show(
     if (override) return override;
     if (call.method === "GET") {
       switch (call.path) {
+        case "/api/v1/auth/session":
+          return Response.json({ userId: "owner" });
         case "/api/v1/me/profile":
           return Response.json({
             email: "test@example.test",
@@ -1273,4 +1275,83 @@ it("blocks payment until the off-page obligation is resolved and retries a faile
   expect(
     calls.filter(({ method }) => method === "POST").map(({ path }) => path),
   ).toEqual([base + "/obligation-occurrences/" + occCardDue + "/card-payment"]);
+});
+
+it.each([false, true])(
+  "reuses a payment key after reopening and reformatting the amount (card %s)",
+  async (isCard) => {
+    const action = isCard ? "/card-payment" : "/pay";
+    let tries = 0;
+    const { calls } = show({
+      obligations: [
+        obligation(internetId, "Internet", "45.50", {
+          cardAccountId: isCard ? card : null,
+        }),
+      ],
+      occurrences: [occurrence(occToday, internetId, today, "45.50")],
+      write: ({ path }) => {
+        if (path.endsWith(action) && ++tries === 1)
+          return failure(503, "TRANSIENT_CONFLICT");
+      },
+    });
+    async function open() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Pay · Internet" }),
+      );
+      return within(
+        await screen.findByRole("dialog", { name: "Pay · Internet" }),
+      );
+    }
+    const first = await open();
+    fireEvent.change(first.getByLabelText("Amount (USD)"), {
+      target: { value: "45.5" },
+    });
+    fireEvent.click(first.getByRole("button", { name: "Pay" }));
+    await first.findByRole("button", { name: "Try again" });
+    fireEvent.click(first.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const retry = await open();
+    fireEvent.click(retry.getByRole("button", { name: "Pay" }));
+    await screen.findByText("Payment recorded.");
+    const sent = calls.filter(({ path }) => path.endsWith(action));
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.key).toBeTruthy();
+    expect(sent[1]).toEqual(sent[0]);
+  },
+);
+
+it("rejects an incomplete obligation detail without enabling an expense", async () => {
+  const { calls } = show({
+    read: ({ path }) =>
+      path === base + "/obligations/" + internetId
+        ? Response.json({ id: internetId, name: "Internet" })
+        : undefined,
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Pay · Internet" }),
+  );
+  await screen.findByText("We couldn't verify the payment type. Try again.");
+  expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
+  expect(calls.some(({ method }) => method === "POST")).toBe(false);
+});
+
+it("explains a payment type change after opening the form", async () => {
+  show({
+    write: ({ path }) =>
+      path.endsWith("/pay")
+        ? failure(422, "OBLIGATION_PAYMENT_TYPE_MISMATCH")
+        : undefined,
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Pay · Internet" }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Pay · Internet" }),
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Pay" }));
+  expect(
+    await dialog.findByText(
+      "The payment type changed. Close this dialog and reopen the payment.",
+    ),
+  ).toBeVisible();
 });
