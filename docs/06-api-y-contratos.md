@@ -9,7 +9,13 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | Método | Ruta | Operación |
 |---|---|---|
 | POST | `/auth/register` | Registro |
-| POST | `/auth/login` | Inicio de sesión |
+| POST | `/auth/login` | Inicio de sesión o emisión de desafío |
+| POST | `/auth/login/verify` | Completar el segundo paso |
+| GET | `/me/totp` | Estado y cantidad de códigos disponibles |
+| POST | `/me/totp/setup` | Alta pendiente |
+| POST | `/me/totp/confirm` | Activar y recibir códigos |
+| POST | `/me/totp/regenerate` | Sustituir los códigos |
+| POST | `/me/totp/disable` | Retirar el factor |
 | GET | `/auth/session` | Consultar sesión actual |
 | POST | `/auth/logout` | Cerrar sesión actual |
 | POST | `/auth/logout-all` | Cerrar todas las sesiones del usuario |
@@ -95,7 +101,7 @@ Ambas rutas reciben un único objeto JSON de hasta 8 KiB y exigen `Content-Type:
 El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC. Admite hasta 254 caracteres, una sola arroba, ambas partes presentes y ningún espacio en el valor normalizado. La parte local excluye caracteres Unicode de control (`Cc`), de formato (`Cf`, incluidos los controles bidireccionales), sin asignar (`Cn`), de uso privado (`Co`) y sustitutos (`Cs`). En ambas partes se rechazan puntos iniciales, finales o consecutivos. El dominio debe contener al menos un punto. Sus etiquetas ASCII tienen de 1 a 63 caracteres entre `a-z`, `0-9` y guiones, con letras o dígitos en ambos extremos. Por ahora se admiten dominios ASCII sin conversión de nombres internacionalizados. El registro exige de 12 a 128 caracteres de contraseña. El inicio de sesión acepta entre 1 y 128 caracteres para contrastar credenciales existentes. Ambos limitan la contraseña a 512 bytes.
 
 - `POST /api/v1/auth/register` devuelve 202 sin cuerpo ni cookie tanto para un registro nuevo como para un email duplicado. El alta provisiona usuario, credencial, espacio personal en USD, membresía OWNER, cuentas de sistema del libro mayor y evento de verificación en una transacción.
-- `POST /api/v1/auth/login` devuelve 204 sin cuerpo y emite la cookie `__Host-amuniva_session`. Una contraseña incorrecta, un email desconocido o una cuenta bloqueada, suspendida o cerrada reciben el mismo 401.
+- `POST /api/v1/auth/login` sin 2FA devuelve 204 y emite la cookie `__Host-amuniva_session`. Con 2FA devuelve 202 sin sesión y emite `__Host-amuniva_challenge` por cinco minutos. Enviar el mismo `email` y `code` a `POST /api/v1/auth/login/verify` con esa cookie para recibir la sesión (204). Una contraseña incorrecta, un email desconocido o una cuenta bloqueada, suspendida o cerrada reciben el mismo 401.
 - Un 400 de validación incluye `error.details.fields` con los nombres de los campos inválidos, o `body` o `contentType` para el formato. El 429 incluye `Retry-After` en segundos. Las respuestas de las rutas de autenticación se sirven con `Cache-Control: no-store` incluso cuando se rechaza el origen.
 
 ## Sesión y cierre de sesión
@@ -109,9 +115,13 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 
 ## Seguridad en Perfil (AMUNI-153)
 
-Las seis rutas de seguridad de `/me` exigen sesión y devuelven `Cache-Control: no-store`. Las mutaciones requieren mismo origen. `POST /me/password` y `POST /me/email-change` reciben `currentPassword` y respectivamente `newPassword` o `newEmail`. Exigen una única `Idempotency-Key`. Repetir el intento en la misma sesión durante 60 minutos devuelve el éxito previo. Cambiar el contenido con la misma clave o reutilizar una reserva vencida aún pendiente de purga devuelve 409. Después de la purga se procesa como un intento nuevo. El 400 `INVALID_CREDENTIALS` mantiene la sesión. La contraseña nueva sigue la política de registro.
+Las rutas de seguridad de `/me` exigen sesión y devuelven `Cache-Control: no-store`. Las mutaciones requieren mismo origen. `POST /me/password` y `POST /me/email-change` reciben `currentPassword` y respectivamente `newPassword` o `newEmail`. Con 2FA activo también requieren `code`. Exigen una única `Idempotency-Key`. Repetir el intento en la misma sesión durante 60 minutos devuelve el éxito previo. Cambiar el contenido con la misma clave o reutilizar una reserva vencida aún pendiente de purga devuelve 409. Después de la purga se procesa como un intento nuevo. El 400 `INVALID_CREDENTIALS` mantiene la sesión. La contraseña nueva sigue la política de registro.
 
 La solicitud de correo devuelve 202 aunque la dirección esté ocupada. Confirmar requiere `token` y devuelve 400 `INVALID_TOKEN` para enlaces inválidos, ajenos, vencidos, consumidos o en conflicto. Las demás escrituras correctas devuelven 204. Revocar un UUID ajeno, inválido o inactivo devuelve 404. La lista contiene únicamente `id`, `browser`, `createdAt`, `lastSeenAt` y `current`.
+
+### Segundo factor web (ADR-063)
+
+`GET /me/totp` devuelve `enabled` y `remaining`. Todos los POST de `/me/totp` requieren `Idempotency-Key`. El alta recibe `currentPassword` y devuelve `secret` en Base32. Confirmar en la misma sesión con `code` antes de diez minutos devuelve `codes` una sola vez. Regenerar exige `currentPassword` y `code` y entrega diez códigos nuevos. Las tres entregas devuelven 200 y sus repeticiones 409. La baja exige las mismas credenciales que la regeneración y devuelve 204. Los códigos de recuperación tienen 26 caracteres y solo se aceptan tras la activación.
 
 ## Verificación y recuperación (AMU-011)
 
