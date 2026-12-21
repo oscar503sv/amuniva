@@ -5,6 +5,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { takeLinkToken } from "./lib/link-token";
 import { browserLocale } from "./lib/messages";
+import { monitoringConfig } from "./lib/monitoring-config";
 import { makeRouter } from "./router";
 
 function start() {
@@ -20,12 +21,8 @@ function start() {
   const meta = document.querySelector<HTMLMetaElement>(
     'meta[name="amuniva-monitoring"]',
   );
-  if (meta?.content) {
-    const config = {
-      dsn: meta.content,
-      environment: meta.dataset.environment!,
-      release: meta.dataset.release!,
-    };
+  const config = monitoringConfig(meta);
+  if (config) {
     let capture: ((error: unknown) => void) | undefined;
     router.update({
       context: router.options.context,

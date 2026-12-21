@@ -18,6 +18,9 @@ if [ -n "${SENTRY_DSN:-}" ]; then
     printf '%s\n' "$SENTRY_DSN" | grep -Eq '^https://[a-zA-Z0-9_]+@[a-zA-Z0-9.-]+(:[0-9]{1,5})?/[0-9]+$' || invalid
     endpoint=${SENTRY_DSN#*@}
     export SENTRY_HOST=${endpoint%/*} SENTRY_PROJECT=${endpoint##*/}
+    case "$SENTRY_HOST" in
+        *:*) port=${SENTRY_HOST##*:}; [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || invalid ;;
+    esac
     export SENTRY_ORIGIN="https://$SENTRY_HOST"
     export SENTRY_CSP=" $SENTRY_ORIGIN"
     sed "s|</head>|<meta name=\"amuniva-monitoring\" content=\"$SENTRY_DSN\" data-environment=\"$environment\" data-release=\"$release\"></head>|" /srv/index.html > /tmp/spa/index.html

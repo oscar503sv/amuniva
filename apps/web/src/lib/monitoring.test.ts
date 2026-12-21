@@ -1,5 +1,6 @@
 import type { ErrorEvent, EventHint } from "@sentry/browser";
 import { describe, expect, it } from "vitest";
+import { monitoringConfig } from "./monitoring-config";
 import { ApiError } from "./api";
 import { beforeBreadcrumb, beforeSend } from "./monitoring";
 
@@ -112,5 +113,50 @@ describe("monitoring", () => {
       type: "TypeError",
       value: "TypeError",
     });
+  });
+});
+
+describe("runtime monitoring config", () => {
+  function meta(dsn: string, environment = "staging", release = "abc123") {
+    const item = document.createElement("meta");
+    item.content = dsn;
+    item.dataset.environment = environment;
+    item.dataset.release = release;
+    return item;
+  }
+  it("accepts the public DSN and port boundaries", () => {
+    for (const suffix of ["", ":1", ":65535"]) {
+      const dsn = "https://public@collector.invalid" + suffix + "/42";
+      expect(monitoringConfig(meta(dsn))).toEqual({
+        dsn,
+        environment: "staging",
+        release: "abc123",
+      });
+    }
+  });
+  it("rejects invalid DSNs and labels before import", () => {
+    expect(monitoringConfig(null)).toBeUndefined();
+    for (const dsn of [
+      "",
+      "https://public:secret@test.invalid/42",
+      "http://public@test.invalid/42",
+      "https://public@test.invalid:0/42",
+      "https://public@test.invalid:65536/42",
+      config.dsn + "?token=secret",
+      config.dsn + "#fragment",
+    ]) {
+      expect(monitoringConfig(meta(dsn))).toBeUndefined();
+    }
+    for (const label of [
+      "",
+      "a".repeat(65),
+      "line\nbreak",
+      "private@example.test",
+    ]) {
+      expect(monitoringConfig(meta(config.dsn, label))).toBeUndefined();
+      expect(
+        monitoringConfig(meta(config.dsn, "production", label)),
+      ).toBeUndefined();
+    }
   });
 });
