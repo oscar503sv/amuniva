@@ -3,9 +3,9 @@ package db
 import (
 	"context"
 	"errors"
-	"github.com/jackc/pgx/v5"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
@@ -91,4 +91,14 @@ func (s *OutboxStore) AccountEmail(ctx context.Context, eventID, userID pgtype.U
 		return "", "", nil
 	}
 	return row.Recipient, row.Locale, err
+}
+
+type HouseholdEmail = dbgen.HouseholdEmailRow
+
+func (s *OutboxStore) HouseholdEmail(ctx context.Context, eventID, spaceID pgtype.UUID) (HouseholdEmail, error) {
+	row, err := s.queries.HouseholdEmail(ctx, dbgen.HouseholdEmailParams{EventID: eventID, SpaceID: spaceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return HouseholdEmail{}, nil
+	}
+	return row, err
 }

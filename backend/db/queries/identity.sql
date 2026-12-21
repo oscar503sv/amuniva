@@ -140,13 +140,13 @@ SET failed_attempts = EXCLUDED.failed_attempts, lock_level = EXCLUDED.lock_level
     locked_until = EXCLUDED.locked_until, updated_at = clock_timestamp();
 
 -- name: GetUserProfile :one
-SELECT email, display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
+SELECT email, display_name, preferred_locale, time_zone, reminders_enabled, household_emails, marketing_emails, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
        (email_verified_at IS NOT NULL)::boolean AS email_verified
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE';
 
 -- name: LockUserProfile :one
-SELECT display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default
+SELECT display_name, preferred_locale, time_zone, reminders_enabled, household_emails, marketing_emails, avatar_icon, avatar_color, week_start, hide_amounts_by_default
 FROM amuniva.users
 WHERE id = $1 AND status = 'ACTIVE'
 FOR NO KEY UPDATE;
@@ -156,6 +156,8 @@ UPDATE amuniva.users
 SET display_name = CASE WHEN sqlc.arg(set_display_name)::boolean THEN sqlc.narg(display_name)::text ELSE display_name END,
     preferred_locale = coalesce(sqlc.narg(preferred_locale)::text, preferred_locale),
     time_zone = coalesce(sqlc.narg(time_zone)::text, time_zone),
+    household_emails = coalesce(sqlc.narg(household_emails)::boolean, household_emails),
+    marketing_emails = coalesce(sqlc.narg(marketing_emails)::boolean, marketing_emails),
     reminders_enabled = coalesce(sqlc.narg(reminders_enabled)::boolean, reminders_enabled),
     avatar_icon = CASE WHEN sqlc.arg(set_avatar_icon)::boolean THEN sqlc.narg(avatar_icon)::text ELSE avatar_icon END,
     avatar_color = CASE WHEN sqlc.arg(set_avatar_color)::boolean THEN sqlc.narg(avatar_color)::text ELSE avatar_color END,
@@ -163,7 +165,7 @@ SET display_name = CASE WHEN sqlc.arg(set_display_name)::boolean THEN sqlc.narg(
     hide_amounts_by_default = coalesce(sqlc.narg(hide_amounts_by_default)::boolean, hide_amounts_by_default),
     updated_at = statement_timestamp()
 WHERE id = sqlc.arg(user_id) AND status = 'ACTIVE'
-RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
+RETURNING email, display_name, preferred_locale, time_zone, reminders_enabled, household_emails, marketing_emails, avatar_icon, avatar_color, week_start, hide_amounts_by_default,
           (email_verified_at IS NOT NULL)::boolean AS email_verified;
 
 -- name: GetRemindersEnabled :one
@@ -225,3 +227,21 @@ WHERE user_id = $1;
 
 -- name: GetUserTimeZone :one
 SELECT time_zone FROM amuniva.users WHERE id = $1;
+
+-- name: RecordMarketingConsent :exec
+INSERT INTO amuniva.marketing_consent_events (user_id, granted, source, text_version)
+VALUES ($1, $2, 'profile', 'profile-v1');
+
+-- name: UnsubscribeEmail :exec
+WITH changed AS (
+    UPDATE amuniva.users AS u
+    SET household_emails = CASE WHEN sqlc.arg(category)::text = 'notification' THEN false ELSE household_emails END,
+        marketing_emails = CASE WHEN sqlc.arg(category)::text = 'marketing' THEN false ELSE marketing_emails END,
+        updated_at = statement_timestamp()
+    WHERE u.id = sqlc.arg(user_id) AND status = 'ACTIVE'
+      AND ((sqlc.arg(category)::text = 'notification' AND household_emails)
+        OR (sqlc.arg(category)::text = 'marketing' AND marketing_emails))
+    RETURNING u.id
+)
+INSERT INTO amuniva.marketing_consent_events (user_id, granted, source, text_version)
+SELECT changed.id, false, 'unsubscribe', 'profile-v1' FROM changed WHERE sqlc.arg(category)::text = 'marketing';

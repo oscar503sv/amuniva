@@ -40,7 +40,10 @@ function errorEnvelope(value: unknown): ErrorEnvelope | undefined {
   };
 }
 
-async function request(path: string, options: RequestInit): Promise<Response> {
+export async function request(
+  path: string,
+  options: RequestInit,
+): Promise<Response> {
   const response = await fetch(`/api/v1${path}`, {
     ...options,
     credentials: "same-origin",
@@ -87,25 +90,6 @@ export type ProfilePatch = ApiSchemas["ProfilePatch"];
 
 export async function getProfile(signal: AbortSignal): Promise<Profile> {
   const response = await request("/me/profile", { method: "GET", signal });
-  return response.json();
-}
-
-export function updatePreferredLocale(
-  preferredLocale: Profile["preferredLocale"],
-) {
-  return updateProfile({ preferredLocale });
-}
-
-export function updateRemindersEnabled(remindersEnabled: boolean) {
-  return updateProfile({ remindersEnabled });
-}
-
-export async function updateProfile(patch: ProfilePatch): Promise<Profile> {
-  const response = await request("/me/profile", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(patch),
-  });
   return response.json();
 }
 

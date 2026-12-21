@@ -53,7 +53,7 @@ validate() {
   all(.volumes[]; (has("driver_opts") or has("external") | not)) and
   (.secrets | keys == [
     "app_migrator_password", "app_readonly_password", "app_runtime_password",
-    "app_worker_password", "email_token_key", "postgres_admin_password", "resend_api_key"
+    "app_worker_password", "email_token_key", "email_unsubscribe_key", "postgres_admin_password", "resend_api_key"
   ]) and
   all(.secrets | to_entries[];
     .value.file == ($secrets_dir + "/" + .key) and

@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, Button, EmptyState, Icon, LoadingState } from "@amuniva/ui";
 import { type Ref, lazy, Suspense, useEffect, useRef, useState } from "react";
-import { updateRemindersEnabled } from "../../lib/api";
+import { updateRemindersEnabled } from "../../lib/commands/profile";
 import type { Profile } from "../../lib/api";
 import { useMoneyFormat } from "../../lib/privacy";
 import { chunkFailure } from "../../lib/lazy-page";

@@ -314,6 +314,15 @@ type AmunivaLoanPaymentDetail struct {
 	CategoryKind   string
 }
 
+type AmunivaMarketingConsentEvent struct {
+	ID          int64
+	UserID      pgtype.UUID
+	Granted     bool
+	RecordedAt  pgtype.Timestamptz
+	Source      string
+	TextVersion string
+}
+
 type AmunivaMfaRecoveryCode struct {
 	ID        int64
 	UserID    pgtype.UUID
@@ -558,6 +567,7 @@ type AmunivaSpaceMembershipEvent struct {
 	ActorUserID  pgtype.UUID
 	EventType    string
 	OccurredAt   pgtype.Timestamptz
+	NoticeID     pgtype.UUID
 }
 
 type AmunivaTransactionCategory struct {
@@ -586,6 +596,8 @@ type AmunivaUser struct {
 	AvatarColor          pgtype.Text
 	WeekStart            string
 	HideAmountsByDefault bool
+	HouseholdEmails      bool
+	MarketingEmails      bool
 }
 
 type AmunivaUserCredential struct {

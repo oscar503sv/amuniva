@@ -16,3 +16,5 @@ Amuniva
 {{end}}{{with .Footer.TermsURL}}{{if $.English}}Terms{{else}}Términos{{end}} · {{.}}
 {{end}}{{with .Footer.PostalAddress}}{{.}}
 {{end}}
+{{with .UnsubscribeURL}}{{$.UnsubscribeLabel}} · {{.}}
+{{end}}

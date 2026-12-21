@@ -28,8 +28,11 @@ http://:8080 {
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
+
+	# La confirmación de baja conserva la CSP sin scripts de la API.
+	@webCSP not path /email/unsubscribe
+	header @webCSP >Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 	handle_errors {
 		header {
@@ -42,7 +45,8 @@ http://:8080 {
 		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 
-	handle /api/* {
+	@backend path /api/* /email/unsubscribe
+	handle @backend {
 		reverse_proxy api-internal:8080 {
 			header_down -Server
 			header_down -Via

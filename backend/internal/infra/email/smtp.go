@@ -226,7 +226,14 @@ func (sender *SMTPSender) buildMessage(message Message, now time.Time) ([]byte, 
 	messageID := "<" + hex.EncodeToString(idBytes[:]) + "@" + sender.fromDomain + ">"
 	contentType := mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": multipartWriter.Boundary()})
 
+	headers, err := message.DeliveryHeaders()
+	if err != nil {
+		return nil, "", err
+	}
 	var raw bytes.Buffer
+	for name, value := range headers {
+		raw.WriteString(name + ": " + value + "\r\n")
+	}
 	raw.WriteString("From: " + sender.envelopeHeader + "\r\n")
 	raw.WriteString("To: " + recipient.String() + "\r\n")
 	raw.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", message.Subject) + "\r\n")

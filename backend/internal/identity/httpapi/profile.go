@@ -55,6 +55,7 @@ func decodeProfilePatch(decoder *json.Decoder) (identity.ProfilePatch, string) {
 		return patch, "body"
 	}
 	remaining := map[string]bool{
+		"householdEmails": true, "marketingEmails": true,
 		"displayName": true, "preferredLocale": true, "timeZone": true, "remindersEnabled": true,
 		"avatarIcon": true, "avatarColor": true, "weekStart": true, "hideAmountsByDefault": true,
 	}
@@ -98,6 +99,14 @@ func decodeProfilePatch(decoder *json.Decoder) (identity.ProfilePatch, string) {
 			if err := decoder.Decode(&patch.TimeZone); err != nil || patch.TimeZone == nil {
 				return patch, key
 			}
+		case "householdEmails":
+			if err := decoder.Decode(&patch.HouseholdEmails); err != nil || patch.HouseholdEmails == nil {
+				return patch, key
+			}
+		case "marketingEmails":
+			if err := decoder.Decode(&patch.MarketingEmails); err != nil || patch.MarketingEmails == nil {
+				return patch, key
+			}
 		case "remindersEnabled":
 			if err := decoder.Decode(&patch.RemindersEnabled); err != nil || patch.RemindersEnabled == nil {
 				return patch, key
@@ -123,6 +132,8 @@ func writeProfile(ctx context.Context, logger *slog.Logger, w http.ResponseWrite
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_ = json.NewEncoder(w).Encode(struct {
+			HouseholdEmails      bool    `json:"householdEmails"`
+			MarketingEmails      bool    `json:"marketingEmails"`
 			Email                string  `json:"email"`
 			DisplayName          *string `json:"displayName"`
 			PreferredLocale      string  `json:"preferredLocale"`

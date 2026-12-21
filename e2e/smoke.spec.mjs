@@ -9,6 +9,19 @@ test.use({
   launchOptions: { executablePath: process.env.CHROMIUM_PATH },
 });
 
+test("Caddy preserves the script-free unsubscribe confirmation", async ({
+  page,
+}) => {
+  const response = await page.goto("/email/unsubscribe");
+  expect(response.status()).toBe(200);
+  const csp = response.headers()["content-security-policy"];
+  expect(csp).toContain("default-src 'none'");
+  expect(csp).toContain("form-action 'self'");
+  expect(csp).not.toContain("script-src");
+  await page.getByRole("button", { name: /Confirmar baja/ }).click();
+  await expect(page.getByText(/Solicitud recibida/)).toBeVisible();
+});
+
 test("login, accounts, back and a personal transaction under Caddy CSP", async ({
   page,
   request,
@@ -179,6 +192,16 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
     page.getByRole("heading", { name: "Perfil", exact: true }),
   ).toBeVisible();
   await audit("Perfil");
+  const householdEmails = page.getByRole("checkbox", {
+    name: /Avisarme cuando/,
+  });
+  const marketingEmails = page.getByRole("checkbox", {
+    name: /Quiero recibir/,
+  });
+  await expect(householdEmails).toBeChecked();
+  await expect(marketingEmails).not.toBeChecked();
+  await householdEmails.uncheck();
+  await marketingEmails.check();
   await page.getByRole("radio", { name: "Búho" }).check();
   await page.getByRole("radio", { name: "Ciruela" }).check();
   await expect(
@@ -195,6 +218,8 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   const patch = await savedProfile;
   expect(patch.ok()).toBe(true);
   expect(patch.request().postDataJSON()).toEqual({
+    householdEmails: false,
+    marketingEmails: true,
     avatarIcon: "owl",
     avatarColor: "plum",
   });

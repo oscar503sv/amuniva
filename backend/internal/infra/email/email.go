@@ -1,4 +1,4 @@
-// Package email renders and delivers transactional email.
+// Package email renders and delivers account and optional emails.
 package email
 
 import (
@@ -83,6 +83,8 @@ func (f Footer) Validate() error {
 }
 
 type Message struct {
+	preferences             Preferences
+	unsubscribeURL          string
 	To, Subject, HTML, Text string
 	kind                    Kind
 	locale                  Locale
@@ -128,6 +130,9 @@ type LogSender struct {
 }
 
 func (sender LogSender) Send(ctx context.Context, message Message, idempotencyKey string) error {
+	if _, err := message.DeliveryHeaders(); err != nil {
+		return err
+	}
 	sender.Logger.InfoContext(ctx, "email delivery simulated", "email_kind", message.kind, "locale", message.locale, "idempotency_key", idempotencyKey)
 	return nil
 }
@@ -150,6 +155,8 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		return Message{}, errors.New("unsupported email locale")
 	}
 
+	var prefs Preferences
+	var unsubscribe string
 	var action Action
 	var copyText content
 	switch value := data.(type) {
@@ -172,6 +179,14 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		}
 		action = value.Action
 		copyText = invitation(locale, value)
+	case HouseholdNoticeData:
+		if kind.Category() != Notification || strings.TrimSpace(value.HouseholdName) == "" ||
+			!validActionURL(Action{ActionURL: value.UnsubscribeURL, AllowLocalHTTP: value.AllowLocalHTTP}) ||
+			strings.ContainsAny(value.UnsubscribeURL, "<>") {
+			return Message{}, errors.New("invalid household notice")
+		}
+		prefs, unsubscribe = value.Preferences, value.UnsubscribeURL
+		action, copyText = value.Action, householdNotice(kind, locale, value)
 	case WelcomeData:
 		if kind != KindWelcome {
 			return Message{}, errors.New("invalid welcome data")
@@ -200,9 +215,13 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 	view := struct {
 		content
 		Action
-		English bool
-		Locale  Locale
-	}{copyText, action, locale == LocaleEN, locale}
+		UnsubscribeURL, UnsubscribeLabel string
+		English                          bool
+		Locale                           Locale
+	}{
+		content: copyText, Action: action, Locale: locale, English: locale == LocaleEN,
+		UnsubscribeURL: unsubscribe, UnsubscribeLabel: unsubscribeLabel(kind.Category(), locale),
+	}
 	var subject, markup, body bytes.Buffer
 	if subjects.ExecuteTemplate(&subject, name+".subject", data) != nil ||
 		html.ExecuteTemplate(&markup, "base.html", view) != nil ||
@@ -214,7 +233,7 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		return Message{}, err
 	}
 	return Message{
-		To: recipient.Address, Subject: renderedSubject,
+		preferences: prefs, unsubscribeURL: unsubscribe, To: recipient.Address, Subject: renderedSubject,
 		HTML: markup.String(), Text: body.String(), kind: kind, locale: locale,
 	}, nil
 }

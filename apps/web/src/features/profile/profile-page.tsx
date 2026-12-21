@@ -17,9 +17,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { use, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ProfileHero } from "./profile-hero";
-import { updateProfile } from "../../lib/api";
+import { updateProfile } from "../../lib/commands/profile";
 import type { Profile, ProfilePatch } from "../../lib/api";
-import { errorMessage } from "../../lib/errors";
+import { RequestError } from "../../lib/request-error";
 import { useI18n } from "../../lib/i18n";
 import { profileEditKey, profileKey } from "../../lib/profile";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
@@ -71,6 +71,13 @@ const settings = {
     monday: "Lunes",
     sunday: "Domingo",
     hide: "Ocultar importes al abrir",
+    notifications: "Notificaciones por correo",
+    householdEmails:
+      "Avisarme cuando alguien se una a mi hogar o salga de él, incluidos mis propios cambios.",
+    marketingEmails:
+      "Quiero recibir por correo novedades y ofertas de Amuniva. Puedo darme de baja cuando quiera.",
+    requiredEmails:
+      "Los correos de cuenta, seguridad e invitaciones se envían siempre.",
     security: "Cuenta y seguridad",
     password: "Cambiar contraseña",
     sessions: "Sesiones activas",
@@ -106,6 +113,12 @@ const settings = {
     monday: "Monday",
     sunday: "Sunday",
     hide: "Hide amounts on open",
+    notifications: "Email notifications",
+    householdEmails:
+      "Tell me when someone joins or leaves my household, including my own membership changes.",
+    marketingEmails:
+      "I want to receive news and offers from Amuniva by email. I can unsubscribe at any time.",
+    requiredEmails: "Account, security and invitation emails are always sent.",
     security: "Account and security",
     password: "Change password",
     sessions: "Active sessions",
@@ -197,6 +210,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
   const queryClient = useQueryClient();
   const retry = useRetryWait();
   const sending = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<ProfilePatch>({});
   const nameId = useId();
   const [nameInvalid, setNameInvalid] = useState(false);
@@ -271,7 +285,7 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
 
   const dirty = Object.keys(draft).length > 0;
   return (
-    <form className="profile-settings" onSubmit={submit}>
+    <form ref={form} className="profile-settings" onSubmit={submit}>
       <PageHeader back="home">{t.profileSettings}</PageHeader>
       <ProfileHero current={current} label={labels.avatar} />
       <div className="profile-editor">
@@ -444,6 +458,39 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
             </div>
           </Card>
         </div>
+        <Card className="profile-section">
+          <h2>
+            <Icon name="bell" />
+            {labels.notifications}
+          </h2>
+          <fieldset
+            className="profile-fields"
+            disabled={save.isPending}
+            aria-label={labels.notifications}
+          >
+            <label className="profile-checkbox">
+              <span>{labels.householdEmails}</span>
+              <input
+                type="checkbox"
+                checked={current.householdEmails ?? true}
+                onChange={(event) =>
+                  edit({ householdEmails: event.target.checked })
+                }
+              />
+            </label>
+            <label className="profile-checkbox">
+              <span>{labels.marketingEmails}</span>
+              <input
+                type="checkbox"
+                checked={current.marketingEmails ?? false}
+                onChange={(event) =>
+                  edit({ marketingEmails: event.target.checked })
+                }
+              />
+            </label>
+            <p className="page-description">{labels.requiredEmails}</p>
+          </fieldset>
+        </Card>
         <div className="profile-save" data-active={dirty || saved || undefined}>
           <div className="profile-feedback">
             <div role="status">
@@ -458,11 +505,12 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
                 </span>
               )}
             </div>
-            <Alert>
-              {save.isError && !retry.wait
-                ? t[errorMessage(save.error)]
-                : undefined}
-            </Alert>
+            {save.isError && !retry.wait && (
+              <RequestError
+                error={save.error}
+                onRetry={() => form.current?.requestSubmit()}
+              />
+            )}
             <RetryWait wait={retry.wait} />
             <Alert tone="success">{saved ? labels.saved : undefined}</Alert>
           </div>

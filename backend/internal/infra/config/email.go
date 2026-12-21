@@ -109,7 +109,18 @@ func hasHeaderControl(value string) bool {
 // LoadEmailTokenKey reads the worker-only HMAC key without including file
 // contents in errors.
 func LoadEmailTokenKey(lookup func(string) (string, bool)) ([32]byte, error) {
-	const name = "EMAIL_TOKEN_KEY_FILE"
+	return loadSigningKey(lookup, "EMAIL_TOKEN_KEY_FILE")
+}
+
+func LoadUnsubscribeKey(lookup func(string) (string, bool)) ([32]byte, error) {
+	key, err := loadSigningKey(lookup, "EMAIL_UNSUBSCRIBE_KEY_FILE")
+	if err == nil && key == [32]byte{} {
+		return key, errors.New("EMAIL_UNSUBSCRIBE_KEY_FILE cannot be all zeroes")
+	}
+	return key, err
+}
+
+func loadSigningKey(lookup func(string) (string, bool), name string) ([32]byte, error) {
 	path, _ := lookup(name)
 	if path == "" {
 		return [32]byte{}, errors.New(name + " is required")

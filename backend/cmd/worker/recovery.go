@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
 )
 
 type userTokenStore interface {
+	HouseholdEmail(context.Context, pgtype.UUID, pgtype.UUID) (db.HouseholdEmail, error)
 	AccountEmail(context.Context, pgtype.UUID, pgtype.UUID, string) (string, string, error)
 	IssueUserToken(context.Context, pgtype.UUID, pgtype.UUID, string, []byte) (string, string, time.Time, bool, error)
 	IssueHouseholdInvitation(context.Context, pgtype.UUID, pgtype.UUID, []byte) (string, string, time.Time, string, string, bool, error)
@@ -48,6 +50,7 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 	}
 	account := accountHandler{store: store, sender: sender, cfg: cfg, logger: logger}
 	return outbox.Registry{
+		"household.membership.notice":                    membershipHandler{store, sender, cfg},
 		"identity.welcome":                               account,
 		"identity.password_changed":                      account,
 		"identity.email_verification.requested":          verify,

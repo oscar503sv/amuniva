@@ -125,6 +125,8 @@ var unscopedRoutes = map[string]privacyScope{
 	"POST /api/v1/auth/email-verification/confirm": publicRoute,
 	"POST /api/v1/auth/password-reset/request":     publicRoute,
 	"POST /api/v1/auth/password-reset/confirm":     publicRoute,
+	"GET /email/unsubscribe":                       publicRoute,
+	"POST /email/unsubscribe":                      publicRoute,
 	"GET /api/v1/me/profile":                       sessionRoute,
 	"PATCH /api/v1/me/profile":                     sessionRoute,
 	"POST /api/v1/households":                      sessionRoute,

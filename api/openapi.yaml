@@ -4,14 +4,14 @@ info:
   version: 1.0.0
   description: |
     Contrato HTTP fuente de verdad de la API Go de Amuniva (ADR-019).
-    Todas las rutas de negocio viven bajo `/api/v1`; `/health/*` y
+    Las rutas de negocio salvo la baja RFC 8058 viven bajo `/api/v1`; `/health/*` y
     `GET /api/v1/ping` son endpoints operativos. Los importes son strings
     decimales en unidades menores formateadas (nunca números JSON) y las
     fechas civiles usan `YYYY-MM-DD`.
 
     Todos los cuerpos JSON exigen exactamente `Content-Type: application/json`
     y un único objeto de hasta 8 KiB con claves desconocidas rechazadas
-    (`additionalProperties: false` en cada esquema). Las escrituras exigen
+    (`additionalProperties: false` en cada esquema). Las escrituras JSON exigen
     control de origen: cabecera `Origin` igual a `API_ALLOWED_ORIGIN` o
     `Sec-Fetch-Site: same-origin|none`.
 
@@ -517,6 +517,59 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /email/unsubscribe:
+    parameters:
+      - in: query
+        name: token
+        required: true
+        description: Firma HMAC con usuario y categoría. No registrar la URL.
+        schema:
+          type: string
+          maxLength: 100
+    get:
+      tags: [Perfil]
+      operationId: confirmEmailUnsubscribe
+      summary: Mostrar la confirmación sin cambiar preferencias
+      security: []
+      responses:
+        '200':
+          description: Formulario público de confirmación.
+          content:
+            text/html:
+              schema:
+                type: string
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      tags: [Perfil]
+      operationId: unsubscribeEmail
+      summary: Dar de baja una categoría opcional con un clic
+      description: RFC 8058. No requiere cookies ni Origin. Devuelve la misma respuesta ante una firma inválida o una cuenta inexistente.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OneClick'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OneClick'
+      responses:
+        '200':
+          description: Solicitud recibida.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/me/profile:
     get:
       tags: [Perfil]
@@ -6371,10 +6424,18 @@ components:
           type: string
           format: date-time
           description: Vencimiento absoluto en UTC (RFC 3339).
+    OneClick:
+      type: object
+      additionalProperties: false
+      required: [List-Unsubscribe]
+      properties:
+        List-Unsubscribe:
+          type: string
+          enum: [One-Click]
     Profile:
       type: object
       additionalProperties: false
-      required: [email, displayName, preferredLocale, timeZone, remindersEnabled, emailVerified, avatarIcon, avatarColor, weekStart, hideAmountsByDefault]
+      required: [email, displayName, preferredLocale, timeZone, remindersEnabled, householdEmails, marketingEmails, emailVerified, avatarIcon, avatarColor, weekStart, hideAmountsByDefault]
       properties:
         email:
           type: string
@@ -6395,6 +6456,12 @@ components:
           type: string
           maxLength: 64
           description: Nombre IANA ASCII resuelto por `time.LoadLocation`; excluye `Local`.
+        householdEmails:
+          type: boolean
+          description: Avisos opcionales de entrada y salida del hogar, activos inicialmente.
+        marketingEmails:
+          type: boolean
+          description: Consentimiento explícito de marketing, falso inicialmente. Omitir conserva la decisión.
         remindersEnabled:
           type: boolean
           description: Preferencia global de recordatorios dentro de la app; por defecto `true`.
@@ -6440,6 +6507,12 @@ components:
           type: string
           maxLength: 64
           description: Nombre IANA ASCII válido, distinto de `Local`.
+        householdEmails:
+          type: boolean
+          description: Avisos opcionales de entrada y salida del hogar, activos inicialmente.
+        marketingEmails:
+          type: boolean
+          description: Consentimiento explícito de marketing, falso inicialmente. Omitir conserva la decisión.
         remindersEnabled:
           type: boolean
           description: Activa o desactiva los recordatorios dentro de la app para el usuario.

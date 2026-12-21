@@ -92,8 +92,18 @@ WHERE u.id = $2
 RETURNING i.id;
 
 -- name: InsertHouseholdMembershipEvent :exec
-INSERT INTO amuniva.space_membership_events (membership_id, space_id, user_id, actor_user_id, event_type)
-VALUES ($1, $2, $3, $4, $5);
+WITH change AS (
+    INSERT INTO amuniva.space_membership_events (membership_id, space_id, user_id, actor_user_id, event_type, notice_id)
+    VALUES ($1, $2, $3, $4, $5, uuidv7())
+    RETURNING space_id, user_id, event_type, notice_id
+)
+INSERT INTO amuniva.outbox_events (event_type, aggregate_type, aggregate_public_id, payload)
+SELECT 'household.membership.notice', 'household', c.space_id,
+       jsonb_build_object('notice_id', c.notice_id::text, 'subject_id', c.user_id::text, 'recipient_id', m.user_id::text)
+FROM change c JOIN amuniva.space_memberships m ON m.space_id = c.space_id AND m.space_kind = 'HOUSEHOLD'
+JOIN amuniva.users u ON u.id = m.user_id AND u.status = 'ACTIVE' AND u.household_emails
+WHERE c.event_type IN ('JOINED', 'REJOINED', 'LEFT', 'REMOVED')
+  AND (m.status = 'ACTIVE' OR m.user_id = c.user_id);
 
 -- name: InsertHouseholdInvitation :one
 INSERT INTO amuniva.household_invitations (household_space_id, email, invited_by_user_id, expires_at)

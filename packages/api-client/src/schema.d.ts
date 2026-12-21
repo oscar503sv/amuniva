@@ -294,6 +294,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/email/unsubscribe": {
+        parameters: {
+            query: {
+                /** @description Firma HMAC con usuario y categoría. No registrar la URL. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mostrar la confirmación sin cambiar preferencias */
+        get: operations["confirmEmailUnsubscribe"];
+        put?: never;
+        /**
+         * Dar de baja una categoría opcional con un clic
+         * @description RFC 8058. No requiere cookies ni Origin. Devuelve la misma respuesta ante una firma inválida o una cuenta inexistente.
+         */
+        post: operations["unsubscribeEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/profile": {
         parameters: {
             query?: never;
@@ -2554,6 +2578,10 @@ export interface components {
              */
             expiresAt: string;
         };
+        OneClick: {
+            /** @enum {string} */
+            "List-Unsubscribe": "One-Click";
+        };
         Profile: {
             readonly email: string;
             readonly emailVerified: boolean;
@@ -2563,6 +2591,10 @@ export interface components {
             preferredLocale: "es" | "en";
             /** @description Nombre IANA ASCII resuelto por `time.LoadLocation`; excluye `Local`. */
             timeZone: string;
+            /** @description Avisos opcionales de entrada y salida del hogar, activos inicialmente. */
+            householdEmails: boolean;
+            /** @description Consentimiento explícito de marketing, falso inicialmente. Omitir conserva la decisión. */
+            marketingEmails: boolean;
             /** @description Preferencia global de recordatorios dentro de la app; por defecto `true`. */
             remindersEnabled: boolean;
             avatarIcon: components["schemas"]["AvatarIcon"];
@@ -2598,6 +2630,10 @@ export interface components {
             preferredLocale?: "es" | "en";
             /** @description Nombre IANA ASCII válido, distinto de `Local`. */
             timeZone?: string;
+            /** @description Avisos opcionales de entrada y salida del hogar, activos inicialmente. */
+            householdEmails?: boolean;
+            /** @description Consentimiento explícito de marketing, falso inicialmente. Omitir conserva la decisión. */
+            marketingEmails?: boolean;
             /** @description Activa o desactiva los recordatorios dentro de la app para el usuario. */
             remindersEnabled?: boolean;
             avatarIcon?: components["schemas"]["AvatarIcon"];
@@ -4204,6 +4240,62 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    confirmEmailUnsubscribe: {
+        parameters: {
+            query: {
+                /** @description Firma HMAC con usuario y categoría. No registrar la URL. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Formulario público de confirmación. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    unsubscribeEmail: {
+        parameters: {
+            query: {
+                /** @description Firma HMAC con usuario y categoría. No registrar la URL. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["OneClick"];
+                "multipart/form-data": components["schemas"]["OneClick"];
+            };
+        };
+        responses: {
+            /** @description Solicitud recibida. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];

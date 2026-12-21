@@ -14,6 +14,7 @@ import (
 type lookupEnv func(string) (string, bool)
 
 type workerConfig struct {
+	unsubscribeKey                 [32]byte
 	footer                         email.Footer
 	options                        outbox.Options
 	email                          config.Email
@@ -93,9 +94,19 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 	if err != nil {
 		return cfg, err
 	}
+	cfg.unsubscribeKey, err = config.LoadUnsubscribeKey(lookup)
+	if err != nil {
+		return cfg, err
+	}
+	if cfg.unsubscribeKey == cfg.emailTokenKey {
+		return cfg, errors.New("EMAIL_UNSUBSCRIBE_KEY_FILE must use a separate key")
+	}
 	cfg.webBaseURL, cfg.allowLocalHTTP, err = config.LoadWebBaseURL(lookup)
 	if err != nil {
 		return cfg, err
+	}
+	if cfg.email.Driver == "resend" && cfg.allowLocalHTTP {
+		return cfg, errors.New("WEB_BASE_URL must use HTTPS with Resend")
 	}
 	cfg.databaseURL, err = config.DatabaseURL(lookup, "DB_WORKER_URL", "DB_WORKER_PASSWORD_FILE", "app_worker")
 	return cfg, err
