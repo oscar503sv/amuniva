@@ -97,8 +97,12 @@ export function RegisterExpenseDialog({
         registerSharedExpense(spaceId, key, body),
       ),
     retry: false,
-    onSuccess: async (id) => {
-      await invalidateSharedExpenses(client, spaceId);
+    onSuccess: async (id, body) => {
+      await invalidateSharedExpenses(
+        client,
+        spaceId,
+        body.payerId === selfId ? "ledger" : "expense",
+      );
       onRegistered?.(id);
       dialogRef.current?.close();
     },

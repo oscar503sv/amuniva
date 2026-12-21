@@ -23,6 +23,7 @@ import {
   commandSharedExpense,
   commandTarget,
   serverFieldErrors,
+  commandImpact,
   invalidateSharedExpenses,
   sharedExpenseError,
   useIdempotentExpenseWrite,
@@ -100,7 +101,7 @@ export function ExpenseActionDialog({
       ),
     retry: false,
     onSuccess: async () => {
-      await invalidateSharedExpenses(client, spaceId);
+      await invalidateSharedExpenses(client, spaceId, commandImpact(action));
       onDone?.();
       dialogRef.current?.close();
     },
@@ -108,7 +109,7 @@ export function ExpenseActionDialog({
       retry.block(error);
       // A stale view (state changed, resource gone, no longer allowed)
       // refreshes so the actions shown match reality.
-      void invalidateSharedExpenses(client, spaceId);
+      void invalidateSharedExpenses(client, spaceId, "ledger");
     },
   });
 

@@ -82,6 +82,7 @@ export function History({
   timeZone,
   accountId,
   filterable = false,
+  showAccountError = true,
   initialFilters = {},
   initialMovementId,
   limit,
@@ -91,6 +92,7 @@ export function History({
   timeZone: string;
   accountId?: string;
   filterable?: boolean;
+  showAccountError?: boolean;
   initialFilters?: TransactionFilters;
   initialMovementId?: string;
   limit?: number;
@@ -299,7 +301,7 @@ export function History({
           </label>
         </search>
       )}
-      {accounts.isError && <QueryState query={accounts} />}
+      {showAccountError && accounts.isError && <QueryState query={accounts} />}
       {categories.isError && <QueryState query={categories} />}
       <Alert tone="success">{success ? t.reversedSuccess : undefined}</Alert>
       {invalidRange ? (

@@ -474,7 +474,11 @@ function MovementFormContent({
           sourceAccount?.creditCard?.paymentDueDay ?? null,
         );
   const suggestedMinor =
-    parsedAmount.ok && installmentRate.ok && installmentCountValue !== undefined
+    installmentsEnabled &&
+    installmentEligible &&
+    parsedAmount.ok &&
+    installmentRate.ok &&
+    installmentCountValue !== undefined
       ? buildInstallmentPreview({
           totalMinor: parsedAmount.minor,
           count: installmentCountValue,

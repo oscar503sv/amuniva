@@ -2035,7 +2035,7 @@ it("keeps the other dashboard sections usable when accounts fail", async () => {
   get.mockImplementation(async (path, options) => {
     if (
       path.endsWith("/accounts") &&
-      options?.params?.query?.status === "ACTIVE"
+      options?.params?.query?.status === "ALL"
     )
       return failure(500, "UNEXPECTED_ERROR");
     if (path.endsWith("/budgets")) return success({ budgets: [] });
@@ -2142,4 +2142,27 @@ it("counts receivables as assets without adding them to available or earmarked f
   expect(
     screen.getByText("Available", { selector: "dt" }).nextElementSibling,
   ).toHaveTextContent("$70.00");
+});
+
+it("shares one ALL read with recent activity but excludes archived and hidden accounts from totals", async () => {
+  const fallback = get.getMockImplementation();
+  const path = "/api/v1/spaces/{spaceId}/accounts";
+  get.mockImplementation(async (resource, options) => {
+    if (resource === path)
+      return success({
+        accounts: [
+          { ...account, balance: "42.60" },
+          { ...account, id: "hidden", includeInOverview: false },
+          { ...account, id: "archived", status: "ARCHIVED" },
+        ],
+      });
+    return fallback?.(resource, options);
+  });
+  show("/app");
+  expect(await screen.findByText("$42.60")).toBeVisible();
+  expect(
+    get.mock.calls
+      .filter(([resource]) => resource === path)
+      .map(([, options]) => options?.params?.query?.status),
+  ).toEqual(["ALL"]);
 });

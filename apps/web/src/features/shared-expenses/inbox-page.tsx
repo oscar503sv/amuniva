@@ -286,7 +286,7 @@ function InboxConfirmation({
       ),
     onSuccess: async () => {
       onResolved();
-      await invalidateSharedExpenses(client, item.householdId);
+      await invalidateSharedExpenses(client, item.householdId, "ledger");
     },
   });
   return (

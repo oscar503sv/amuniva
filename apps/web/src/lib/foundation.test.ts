@@ -165,3 +165,20 @@ it("masks money with a constant-length placeholder and preserves its sign", () =
     "+¥••••",
   );
 });
+
+it("reuses money and fraction formatters by locale, currency and sign, never by amount", () => {
+  const constructors = vi.spyOn(Intl, "NumberFormat");
+  try {
+    formatMoney("123", "en", "CAD");
+    expect(constructors).toHaveBeenCalledTimes(2);
+    formatMoney("-99", "en", "CAD", { hidden: true });
+    expect(formatMoney("-1", "en", "CAD")).toMatch(/-CA\$0\.01/);
+    expect(constructors).toHaveBeenCalledTimes(2);
+    formatMoney("2", "es", "CAD");
+    formatMoney("3", "en", "CAD", { showPlus: true });
+    formatMoney("4", "en", "AUD");
+    expect(constructors).toHaveBeenCalledTimes(8);
+  } finally {
+    constructors.mockRestore();
+  }
+});

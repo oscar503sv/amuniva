@@ -2,18 +2,53 @@ import type { Locale } from "./messages";
 
 const regionalLocale = { es: "es-SV", en: "en-US" };
 
-export function formatMoney(
-  minorUnits: string,
+function createMoneyFormat(
   locale: Locale,
-  currency = "USD",
-  { hidden = false, showPlus = false } = {},
-): string {
+  currency: string,
+  showPlus: boolean,
+) {
   const formatter = new Intl.NumberFormat(regionalLocale[locale], {
     style: "currency",
     currency,
     signDisplay: showPlus ? "always" : "auto",
   });
   const exponent = formatter.resolvedOptions().maximumFractionDigits ?? 0;
+  return {
+    formatter,
+    divisor: 10n ** BigInt(exponent),
+    fractionFormat:
+      exponent === 0
+        ? undefined
+        : new Intl.NumberFormat(regionalLocale[locale], {
+            useGrouping: false,
+            minimumIntegerDigits: exponent,
+          }),
+  };
+}
+
+const formats = new Map<string, ReturnType<typeof createMoneyFormat>>();
+
+function moneyFormat(locale: Locale, currency: string, showPlus: boolean) {
+  const key = `${locale}/${currency}/${showPlus}`;
+  let format = formats.get(key);
+  if (!format) {
+    format = createMoneyFormat(locale, currency, showPlus);
+    formats.set(key, format);
+  }
+  return format;
+}
+
+export function formatMoney(
+  minorUnits: string,
+  locale: Locale,
+  currency = "USD",
+  { hidden = false, showPlus = false } = {},
+): string {
+  const { formatter, divisor, fractionFormat } = moneyFormat(
+    locale,
+    currency,
+    showPlus,
+  );
   const units = BigInt(minorUnits);
   if (hidden) {
     return formatter
@@ -25,15 +60,11 @@ export function formatMoney(
       })
       .join("");
   }
-  if (exponent === 0) return formatter.format(units);
+  if (!fractionFormat) return formatter.format(units);
 
-  const divisor = 10n ** BigInt(exponent);
   const whole = units / divisor;
   const fraction = units < 0n ? -(units % divisor) : units % divisor;
-  const localizedFraction = new Intl.NumberFormat(regionalLocale[locale], {
-    useGrouping: false,
-    minimumIntegerDigits: exponent,
-  }).format(fraction);
+  const localizedFraction = fractionFormat.format(fraction);
 
   // Negative zero preserves the sign when the amount is between -1 and 0.
   return formatter

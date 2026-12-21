@@ -45,9 +45,9 @@ function OverviewContent({
 }) {
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
-  const result = useAccounts(spaceId);
+  const result = useAccounts(spaceId, "ALL");
   const accounts = result.data?.filter(
-    ({ includeInOverview }) => includeInOverview,
+    ({ status, includeInOverview }) => status === "ACTIVE" && includeInOverview,
   );
   const totals = (accounts ?? []).reduce(
     (total, account) =>
@@ -133,6 +133,7 @@ function OverviewContent({
           spaceId={spaceId}
           timeZone={timeZone}
           limit={5}
+          showAccountError={false}
           dateHeading="h4"
         />
       </section>
