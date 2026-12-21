@@ -43,6 +43,8 @@ Las rutas de la tabla son relativas a `/api/v1/spaces/{spaceId}`. El inventario 
 | PERSONAL | `GET/POST /transactions` |
 | PERSONAL | `GET/PATCH /transactions/{transactionId}` |
 | PERSONAL | `POST /transactions/{transactionId}/reversal` |
+| HOUSEHOLD | `GET/POST /household-budgets`, `GET/PATCH/DELETE /household-budgets/{budgetId}` |
+| HOUSEHOLD | `PUT/DELETE /household-budgets/{budgetId}/allocations/{categoryId}`, `PUT /household-budgets/{budgetId}/expenses/{expenseId}` |
 | PERSONAL | `GET/POST /budgets` |
 | PERSONAL | `GET/PATCH/DELETE /budgets/{budgetId}` |
 | PERSONAL | `PUT/DELETE /budgets/{budgetId}/allocations/{categoryId}` |
@@ -72,6 +74,8 @@ Las operaciones personales requieren al titular activo. En el hogar, los integra
 
 El caso de integración coteja la matriz con OpenAPI y comprueba en PostgreSQL 19 los 404 uniformes, los roles del hogar, el retiro, el IDOR de recursos hijos sin escrituras y la independencia de los datos personales usados por el resumen.
 El retiro en esta matriz se comprueba de forma secuencial antes y después del commit. Las carreras reales se prueban en `households_integration_test.go`.
+
+`TestHouseholdBudget*` comprueba en PG19 el acceso de ADMIN y MEMBER, el rechazo cruzado de hogares y espacios personales, el retiro, la copia idempotente, la auditoría y dos escrituras con la misma versión. Comprueba además la atribución del pago completo, el aislamiento del consumo personal, anulaciones, reembolsos, devoluciones y la suma de los aportes por categoría y mes. Vitest verifica privacidad de importes y recarga sin sobrescritura. Chromium prueba la creación, la asignación y un conflicto real bajo la CSP.
 
 Las seis rutas de seguridad de `/api/v1/me` son de sesión. Las pruebas
 `TestAccountSecurity*` cubren el rechazo de una revocación ajena, el efecto

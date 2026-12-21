@@ -14,8 +14,8 @@ export function watchDashboardInvalidation(
   const day = "2026-12-01";
   const keys = [
     [...accountsKey(spaceId), "list", "ACTIVE"],
-    budgetKeys.month(spaceId, "2026-12"),
-    budgetKeys.detail(spaceId, "budget"),
+    budgetKeys.month(spaceId, "personal", "2026-12"),
+    budgetKeys.detail(spaceId, "personal", "budget"),
     obligationKeys.list(spaceId),
     obligationKeys.occurrenceList(spaceId, {
       from: day,

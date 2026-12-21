@@ -1,4 +1,4 @@
-// Package planning manages monthly budgets for personal spaces.
+// Package planning manages personal and household monthly budgets.
 package planning
 
 import (
@@ -133,7 +133,18 @@ func (s *Budgets) List(ctx context.Context, space spaces.AuthorizedSpace, rawFro
 		return nil, ValidationError("to")
 	}
 	var result []Budget
-	err = withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+	err = withBudgetSpace(ctx, s.db, space, false, func(tx pgx.Tx, _ string) error {
+		if space.Kind() == spaces.KindHousehold {
+			rows, err := repository.New(tx).ListHouseholdBudgets(ctx, repository.ListHouseholdBudgetsParams{SpaceID: space.SpaceID(), FromPeriod: from, ToPeriod: to})
+			if err != nil {
+				return err
+			}
+			result = make([]Budget, len(rows))
+			for i, row := range rows {
+				result[i] = budget(repository.Budget(row))
+			}
+			return nil
+		}
 		rows, err := repository.New(tx).ListBudgets(ctx, repository.ListBudgets{SpaceID: space.SpaceID(), FromPeriod: from, ToPeriod: to})
 		if err != nil {
 			return err

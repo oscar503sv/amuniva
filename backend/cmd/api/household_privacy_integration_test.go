@@ -82,7 +82,7 @@ func privacySuffix(path string, ids map[string]string) string {
 		path = strings.ReplaceAll(path, "{"+key+"}", id)
 	}
 	switch {
-	case path == "/budgets":
+	case path == "/budgets" || path == "/household-budgets":
 		return path + "?from=2026-11&to=2026-12"
 	case path == summaryPath:
 		return summaryRange
@@ -264,6 +264,14 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					denied(a.user, a.user.space)
 				}
 				switch route {
+				case "GET /household-budgets":
+					w := send(b.user, home.ID, privacySuffix(path, a.ids))
+					f.check(w, 200, "")
+					checkPrivacySentinels(t, w, private)
+				case "POST /household-budgets", "PATCH /household-budgets/{budgetId}", "PUT /household-budgets/{budgetId}/allocations/{categoryId}", "PUT /household-budgets/{budgetId}/expenses/{expenseId}":
+					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
+				case "GET /household-budgets/{budgetId}", "DELETE /household-budgets/{budgetId}", "DELETE /household-budgets/{budgetId}/allocations/{categoryId}":
+					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
 				case "GET ", "GET /members":
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")

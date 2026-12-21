@@ -1,5 +1,25 @@
 const es = {
   budgets: "Presupuestos",
+  householdBudget: "Presupuesto del hogar",
+  budgetConflict:
+    "Otra persona actualizó el presupuesto. Revisa los cambios antes de volver a editar.",
+  budgetPaidBy: "Pagado por integrante",
+  budgetPaidHint:
+    "Se cuenta el pago completo de quien pagó, con sus devoluciones. El reparto y los reembolsos entre integrantes no cambian este total.",
+  budgetFormer: "Antiguo integrante",
+  budgetClassify: "Clasificar gastos compartidos",
+  budgetClassifyHint:
+    "La categoría es visible para todo el hogar. No cambia tu categoría personal.",
+  budgetNoCategory: "Sin categoría",
+  budgetNoPayments: "Aún no hay pagos compartidos este mes.",
+  budgetExpense: "Gasto compartido",
+  budgetFOOD: "Alimentación",
+  budgetHOUSING: "Vivienda",
+  budgetUTILITIES: "Servicios",
+  budgetTRANSPORT: "Transporte",
+  budgetHEALTH: "Salud",
+  budgetLEISURE: "Ocio",
+  budgetOTHER: "Otros",
   budgetPrevious: "Mes anterior",
   budgetNext: "Mes siguiente",
   budgetCurrent: "Mes actual",
@@ -61,6 +81,26 @@ const es = {
 
 const en: Record<keyof typeof es, string> = {
   budgets: "Budgets",
+  householdBudget: "Household budget",
+  budgetConflict:
+    "Someone updated the budget. Review the changes before editing again.",
+  budgetPaidBy: "Paid by member",
+  budgetPaidHint:
+    "Each payment and refund counts in full for the person who paid. Splits and reimbursements between members do not change this total.",
+  budgetFormer: "Former member",
+  budgetClassify: "Categorize shared expenses",
+  budgetClassifyHint:
+    "Everyone in the household can see this category. Your personal category stays private.",
+  budgetNoCategory: "Uncategorized",
+  budgetNoPayments: "No shared payments this month yet.",
+  budgetExpense: "Shared expense",
+  budgetFOOD: "Food",
+  budgetHOUSING: "Housing",
+  budgetUTILITIES: "Utilities",
+  budgetTRANSPORT: "Transport",
+  budgetHEALTH: "Health",
+  budgetLEISURE: "Leisure",
+  budgetOTHER: "Other",
   budgetPrevious: "Previous month",
   budgetNext: "Next month",
   budgetCurrent: "Current month",

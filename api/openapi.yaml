@@ -4174,6 +4174,353 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-budgets:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Presupuestos]
+      operationId: listHouseholdBudgets
+      summary: Listar presupuestos del hogar
+      description: >-
+        Meses inclusivos en orden ascendente. Se requieren ambos extremos y se admiten hasta 24 meses.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/BudgetFrom'
+        - $ref: '#/components/parameters/BudgetTo'
+      responses:
+        '200':
+          description: Presupuesto mensual.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Presupuestos]
+      operationId: createHouseholdBudget
+      summary: Crear presupuesto del hogar
+      description: >-
+        Cualquier integrante activo puede crear o copiar un mes en su hogar. La ventana es de 60 meses pasados y 12 futuros respecto al mes del perfil, inclusive. Repetir una clave con la misma solicitud devuelve 201 con la cabecera del recurso existente o 404 si fue eliminado. Otro presupuesto para ese mes devuelve 409 BUDGET_PERIOD_EXISTS.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBudgetRequest'
+      responses:
+        '201':
+          description: Presupuesto mensual.
+          headers:
+            Location:
+              description: Ruta del presupuesto creado.
+              schema:
+                type: string
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Budget'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-budgets/{budgetId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/BudgetId'
+    get:
+      tags: [Presupuestos]
+      operationId: getHouseholdBudget
+      summary: Consultar presupuesto y gasto del hogar
+      description: >-
+        ADMIN y MEMBER activos ven los pagos compartidos confirmados o en disputa, con ajustes firmados, en un solo snapshot. Se excluyen anulaciones, liquidaciones y movimientos privados. Sin membresía activa se devuelve 404.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Presupuesto mensual.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdBudgetDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      tags: [Presupuestos]
+      operationId: updateHouseholdBudget
+      summary: Editar tope total del hogar
+      description: >-
+        Envía null para quitar el tope. El tope puede ser inferior a las asignaciones.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/BudgetVersion'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBudgetRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Presupuestos]
+      operationId: deleteHouseholdBudget
+      summary: Eliminar presupuesto del hogar
+      description: >-
+        Elimina el presupuesto y sus asignaciones. Los movimientos y saldos se conservan.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/BudgetVersion'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-budgets/{budgetId}/allocations/{categoryId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/BudgetId'
+      - $ref: '#/components/parameters/BudgetCategoryId'
+    put:
+      tags: [Presupuestos]
+      operationId: putHouseholdBudgetAllocation
+      summary: Guardar asignación del hogar
+      description: >-
+        Crea o reemplaza una asignación. Solo admite categorías del mismo hogar. Una categoría ajena o inexistente devuelve 404.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/BudgetVersion'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutBudgetAllocationRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Presupuestos]
+      operationId: deleteHouseholdBudgetAllocation
+      summary: Eliminar asignación del hogar
+      description: >-
+        Devuelve 404 si la asignación no existe.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/BudgetVersion'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-budgets/{budgetId}/expenses/{expenseId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/BudgetId'
+      - name: expenseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    put:
+      tags: [Presupuestos]
+      operationId: classifyHouseholdBudgetExpense
+      summary: Clasificar gasto compartido del mes
+      description: >-
+        Clasifica un pago vigente del hogar en el mes de este presupuesto. Envía null para quitar la categoría. La clasificación sobrevive al borrado del presupuesto.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/BudgetVersion'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [categoryId]
+              properties:
+                categoryId:
+                  oneOf:
+                    - $ref: '#/components/schemas/Uuid'
+                    - type: 'null'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/obligations:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -5932,6 +6279,13 @@ components:
       required: false
       schema:
         $ref: '#/components/schemas/OccurrenceCursor'
+    BudgetVersion:
+      name: Budget-Version
+      in: header
+      required: true
+      description: Versión del detalle al iniciar la edición. Si falta o cambió, 409 BUDGET_VERSION_CONFLICT. Volver a leer antes de editar.
+      schema:
+        $ref: '#/components/schemas/Uuid'
     BudgetId:
       name: budgetId
       in: path
@@ -6223,7 +6577,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
+      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -6843,6 +7197,100 @@ components:
               description: Gastos sin categoría o en categorías sin asignación.
         totals:
           $ref: '#/components/schemas/BudgetTotals'
+    HouseholdBudgetDetail:
+      type: object
+      additionalProperties: false
+      required: [id, period, currency, totalLimit, createdAt, updatedAt, allocations, unbudgeted, totals, version, categories, contributions, uncategorized, expenses]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        period:
+          $ref: '#/components/schemas/BudgetPeriod'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: Moneda de todos los importes del presupuesto.
+        totalLimit:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        allocations:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetAllocation'
+        unbudgeted:
+          type: object
+          additionalProperties: false
+          required: [spent]
+          properties:
+            spent:
+              $ref: '#/components/schemas/Money'
+              description: Gastos sin categoría o en categorías sin asignación.
+        totals:
+          $ref: '#/components/schemas/BudgetTotals'
+        version:
+          $ref: '#/components/schemas/Uuid'
+        categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, code, spent, contributions]
+            properties:
+              id:
+                $ref: '#/components/schemas/Uuid'
+              code:
+                type: string
+                enum: [FOOD, HOUSING, UTILITIES, TRANSPORT, HEALTH, LEISURE, OTHER]
+              spent:
+                $ref: '#/components/schemas/Money'
+              contributions:
+                $ref: '#/components/schemas/BudgetContributions'
+        contributions:
+          $ref: '#/components/schemas/BudgetContributions'
+        uncategorized:
+          $ref: '#/components/schemas/BudgetContributions'
+        expenses:
+          type: array
+          description: Pagos del mes para clasificar, sin datos del libro personal ni identidad del pagador.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, date, amount]
+            properties:
+              id:
+                $ref: '#/components/schemas/Uuid'
+              date:
+                type: string
+                format: date
+              amount:
+                $ref: '#/components/schemas/Money'
+              categoryId:
+                $ref: '#/components/schemas/Uuid'
+    BudgetContributions:
+      type: array
+      description: Pagado por integrante con actividad, incluidos ajustes firmados. Quienes salieron se agrupan sin nombre.
+      items:
+        type: object
+        additionalProperties: false
+        required: [former, paid]
+        properties:
+          memberKey:
+            description: Clave estable del integrante activo dentro del hogar. Se omite en el grupo de exintegrantes.
+            type: string
+            pattern: '^[0-9a-f]{64}$'
+          displayName:
+            type: string
+          former:
+            type: boolean
+          paid:
+            $ref: '#/components/schemas/Money'
     MoneyInputNonNegative:
       type: string
       pattern: '^[0-9]+(\.[0-9]{1,2})?$'
@@ -9001,6 +9449,7 @@ components:
         - BALANCE_UNCHANGED
         - BALANCE_ADJUSTMENT_UNAVAILABLE
         - BUDGET_PERIOD_EXISTS
+        - BUDGET_VERSION_CONFLICT
         - OBLIGATION_STATE_CONFLICT
         - OBLIGATION_PAYMENT_TYPE_MISMATCH
         - INSUFFICIENT_AVAILABLE
@@ -9032,7 +9481,7 @@ components:
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
         `OBLIGATION_PAYMENT_TYPE_MISMATCH`, `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:

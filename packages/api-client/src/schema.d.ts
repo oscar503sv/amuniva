@@ -1862,6 +1862,119 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/household-budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Listar presupuestos del hogar
+         * @description Meses inclusivos en orden ascendente. Se requieren ambos extremos y se admiten hasta 24 meses.
+         */
+        get: operations["listHouseholdBudgets"];
+        put?: never;
+        /**
+         * Crear presupuesto del hogar
+         * @description Cualquier integrante activo puede crear o copiar un mes en su hogar. La ventana es de 60 meses pasados y 12 futuros respecto al mes del perfil, inclusive. Repetir una clave con la misma solicitud devuelve 201 con la cabecera del recurso existente o 404 si fue eliminado. Otro presupuesto para ese mes devuelve 409 BUDGET_PERIOD_EXISTS.
+         */
+        post: operations["createHouseholdBudget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/household-budgets/{budgetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Consultar presupuesto y gasto del hogar
+         * @description ADMIN y MEMBER activos ven los pagos compartidos confirmados o en disputa, con ajustes firmados, en un solo snapshot. Se excluyen anulaciones, liquidaciones y movimientos privados. Sin membresía activa se devuelve 404.
+         */
+        get: operations["getHouseholdBudget"];
+        put?: never;
+        post?: never;
+        /**
+         * Eliminar presupuesto del hogar
+         * @description Elimina el presupuesto y sus asignaciones. Los movimientos y saldos se conservan.
+         */
+        delete: operations["deleteHouseholdBudget"];
+        options?: never;
+        head?: never;
+        /**
+         * Editar tope total del hogar
+         * @description Envía null para quitar el tope. El tope puede ser inferior a las asignaciones.
+         */
+        patch: operations["updateHouseholdBudget"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/household-budgets/{budgetId}/allocations/{categoryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+                categoryId: components["parameters"]["BudgetCategoryId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Guardar asignación del hogar
+         * @description Crea o reemplaza una asignación. Solo admite categorías del mismo hogar. Una categoría ajena o inexistente devuelve 404.
+         */
+        put: operations["putHouseholdBudgetAllocation"];
+        post?: never;
+        /**
+         * Eliminar asignación del hogar
+         * @description Devuelve 404 si la asignación no existe.
+         */
+        delete: operations["deleteHouseholdBudgetAllocation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/household-budgets/{budgetId}/expenses/{expenseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Clasificar gasto compartido del mes
+         * @description Clasifica un pago vigente del hogar en el mes de este presupuesto. Envía null para quitar la categoría. La clasificación sobrevive al borrado del presupuesto.
+         */
+        put: operations["classifyHouseholdBudgetExpense"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/obligations": {
         parameters: {
             query?: never;
@@ -2777,6 +2890,49 @@ export interface components {
             };
             totals: components["schemas"]["BudgetTotals"];
         };
+        HouseholdBudgetDetail: {
+            id: components["schemas"]["Uuid"];
+            period: components["schemas"]["BudgetPeriod"];
+            /** @description Moneda de todos los importes del presupuesto. */
+            currency: string;
+            totalLimit: components["schemas"]["Money"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            allocations: components["schemas"]["BudgetAllocation"][];
+            unbudgeted: {
+                /** @description Gastos sin categoría o en categorías sin asignación. */
+                spent: components["schemas"]["Money"];
+            };
+            totals: components["schemas"]["BudgetTotals"];
+            version: components["schemas"]["Uuid"];
+            categories: {
+                id: components["schemas"]["Uuid"];
+                /** @enum {string} */
+                code: "FOOD" | "HOUSING" | "UTILITIES" | "TRANSPORT" | "HEALTH" | "LEISURE" | "OTHER";
+                spent: components["schemas"]["Money"];
+                contributions: components["schemas"]["BudgetContributions"];
+            }[];
+            contributions: components["schemas"]["BudgetContributions"];
+            uncategorized: components["schemas"]["BudgetContributions"];
+            /** @description Pagos del mes para clasificar, sin datos del libro personal ni identidad del pagador. */
+            expenses: {
+                id: components["schemas"]["Uuid"];
+                /** Format: date */
+                date: string;
+                amount: components["schemas"]["Money"];
+                categoryId?: components["schemas"]["Uuid"];
+            }[];
+        };
+        /** @description Pagado por integrante con actividad, incluidos ajustes firmados. Quienes salieron se agrupan sin nombre. */
+        BudgetContributions: {
+            /** @description Clave estable del integrante activo dentro del hogar. Se omite en el grupo de exintegrantes. */
+            memberKey?: string;
+            displayName?: string;
+            former: boolean;
+            paid: components["schemas"]["Money"];
+        }[];
         /**
          * @description Importe decimal ASCII no negativo, sin signo, exponente ni espacios.
          *     La fracción no excede la escala de la moneda (USD: 2) y el máximo es
@@ -3762,12 +3918,12 @@ export interface components {
          *     `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
          *     `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
          *     `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+         *     `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
          *     `OBLIGATION_PAYMENT_TYPE_MISMATCH`, `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "HOUSEHOLD_FULL" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @description Nombres de campos inválidos; presente en `VALIDATION_FAILED`. */
@@ -3847,7 +4003,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación. */
+        /** @description `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación. */
         Conflict: {
             headers: {
                 "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
@@ -3951,6 +4107,8 @@ export interface components {
         OccurrenceTo: components["schemas"]["DateOnly"];
         OccurrenceStatus: components["schemas"]["OccurrenceStatus"];
         OccurrenceCursor: components["schemas"]["OccurrenceCursor"];
+        /** @description Versión del detalle al iniciar la edición. Si falta o cambió, 409 BUDGET_VERSION_CONFLICT. Volver a leer antes de editar. */
+        BudgetVersion: components["schemas"]["Uuid"];
         BudgetId: components["schemas"]["Uuid"];
         BudgetCategoryId: components["schemas"]["Uuid"];
         BudgetFrom: components["schemas"]["BudgetPeriod"];
@@ -8408,6 +8566,361 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listHouseholdBudgets: {
+        parameters: {
+            query: {
+                from: components["parameters"]["BudgetFrom"];
+                to: components["parameters"]["BudgetTo"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Presupuesto mensual. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createHouseholdBudget: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+                /**
+                 * @description Clave de idempotencia vinculada al actor y a la operación. Debe
+                 *     aparecer exactamente una vez; 1 a 180 caracteres, empieza con letra o
+                 *     dígito y continúa con letras, dígitos, puntos, guiones, guiones bajos o
+                 *     virgulillas.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBudgetRequest"];
+            };
+        };
+        responses: {
+            /** @description Presupuesto mensual. */
+            201: {
+                headers: {
+                    /** @description Ruta del presupuesto creado. */
+                    Location?: string;
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Budget"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getHouseholdBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Presupuesto mensual. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdBudgetDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteHouseholdBudget: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versión del detalle al iniciar la edición. Si falta o cambió, 409 BUDGET_VERSION_CONFLICT. Volver a leer antes de editar. */
+                "Budget-Version": components["parameters"]["BudgetVersion"];
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateHouseholdBudget: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versión del detalle al iniciar la edición. Si falta o cambió, 409 BUDGET_VERSION_CONFLICT. Volver a leer antes de editar. */
+                "Budget-Version": components["parameters"]["BudgetVersion"];
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBudgetRequest"];
+            };
+        };
+        responses: {
+            /** @description Operación completada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    putHouseholdBudgetAllocation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versión del detalle al iniciar la edición. Si falta o cambió, 409 BUDGET_VERSION_CONFLICT. Volver a leer antes de editar. */
+                "Budget-Version": components["parameters"]["BudgetVersion"];
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+                categoryId: components["parameters"]["BudgetCategoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutBudgetAllocationRequest"];
+            };
+        };
+        responses: {
+            /** @description Operación completada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteHouseholdBudgetAllocation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versión del detalle al iniciar la edición. Si falta o cambió, 409 BUDGET_VERSION_CONFLICT. Volver a leer antes de editar. */
+                "Budget-Version": components["parameters"]["BudgetVersion"];
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+                categoryId: components["parameters"]["BudgetCategoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    classifyHouseholdBudgetExpense: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Versión del detalle al iniciar la edición. Si falta o cambió, 409 BUDGET_VERSION_CONFLICT. Volver a leer antes de editar. */
+                "Budget-Version": components["parameters"]["BudgetVersion"];
+                /**
+                 * @description Origen exacto permitido (`API_ALLOWED_ORIGIN`). Alternativamente se
+                 *     acepta `Sec-Fetch-Site: same-origin` o `none`. Si falta o no coincide,
+                 *     la escritura devuelve 403 `FORBIDDEN_ORIGIN`.
+                 */
+                Origin?: components["parameters"]["OriginHeader"];
+                /** @description Cabecera de fetch metadata; se acepta `same-origin` o `none`. */
+                "Sec-Fetch-Site"?: components["parameters"]["SecFetchSiteHeader"];
+            };
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                budgetId: components["parameters"]["BudgetId"];
+                expenseId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    categoryId: components["schemas"]["Uuid"] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Operación completada. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];

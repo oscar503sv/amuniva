@@ -708,6 +708,8 @@ expiración de enlaces y la cola de correo pendiente.
   posteriores al respaldo y conservar el volumen fallido para diagnóstico.
   Nunca ejecutar `goose down` en producción sin un plan de reversión probado.
 
+- Para AMUNI-155 aplicar 00067 antes del código nuevo en una ventana de poco tráfico. El cambio del `CHECK` de acciones revalida toda la tabla `audit_events` bajo bloqueo `ACCESS EXCLUSIVE`. Los cinco segundos de `lock_timeout` limitan la espera para adquirir el bloqueo. La validación puede mantenerlo durante más tiempo y bloquear lecturas y escrituras hasta el fin de la transacción. El Down rechaza presupuestos, categorías o auditoría de hogar existentes. Revertir el código conservando el esquema y corregir hacia delante (ADR-064).
+
 #### Respaldos y ensayo de restauración
 
 Crear un login dedicado `backup_reader` sin privilegios de administración.

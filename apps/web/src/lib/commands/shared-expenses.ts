@@ -1,3 +1,4 @@
+import { budgetKeys } from "../queries/budgets";
 import type {
   SharedExpenseInboxItem,
   ExpenseAction,
@@ -93,6 +94,7 @@ export function invalidateSharedExpenses(
   ];
   if (impact !== "expense")
     keys.push(
+      budgetKeys.all(spaceId, "household"),
       sharedExpenseKeys.contributions(spaceId),
       settlementKey(spaceId),
       personalBalancesKey,

@@ -93,6 +93,7 @@ type Call = {
   query: Record<string, string>;
   body: unknown;
   key: string | null;
+  version: string | null;
 };
 
 async function show(
@@ -118,6 +119,7 @@ async function show(
       query: Object.fromEntries(url.searchParams),
       body: request.body ? await request.json() : undefined,
       key: request.headers.get("Idempotency-Key"),
+      version: request.headers.get("Budget-Version"),
     };
     calls.push(call);
     if (call.method === "GET") {
@@ -140,7 +142,13 @@ async function show(
           });
         case "/api/v1/spaces":
           return Response.json([
-            { id: "household", kind: "HOUSEHOLD", role: "OWNER" },
+            {
+              id: "household",
+              kind: "HOUSEHOLD",
+              role: "MEMBER",
+              currencyCode: "USD",
+              name: "Home",
+            },
             {
               id: spaceId,
               kind: "PERSONAL",
@@ -300,7 +308,7 @@ it.each([false, true])(
     ).toHaveLength(2);
     expect(
       router.options.context.queryClient.getQueryData(
-        budgetKeys.detail(spaceId, id),
+        budgetKeys.detail(spaceId, "personal", id),
       ),
     ).toBeDefined();
     const month = screen.getByRole("heading", { name: "February 2028" });
@@ -324,7 +332,7 @@ it("shows totals but keeps category actions loading until categories arrive", as
   await waitFor(() =>
     expect(
       router.options.context.queryClient.getQueryData(
-        budgetKeys.detail(spaceId, id),
+        budgetKeys.detail(spaceId, "personal", id),
       ),
     ).toBeDefined(),
   );
@@ -653,7 +661,7 @@ it("uses the existing session handler when a budget read returns 401", async () 
     expect(
       router.options.context.queryClient
         .getQueryCache()
-        .findAll({ queryKey: budgetKeys.all(spaceId) }),
+        .findAll({ queryKey: budgetKeys.all(spaceId, "personal") }),
     ).toHaveLength(0),
   );
 });
@@ -922,4 +930,188 @@ it("recovers the month without leaking a read error or rendering an empty budget
   ).not.toBeInTheDocument();
   fireEvent.click(retry);
   expect(await screen.findByText("$68.25")).toBeVisible();
+});
+
+const homePath = "/api/v1/spaces/household/household-budgets";
+const homeRoute = "/app/household/budgets";
+function householdSample(): ApiSchemas["HouseholdBudgetDetail"] {
+  const contributions = [
+    {
+      former: false,
+      memberKey: "a".repeat(64),
+      displayName: "Taylor",
+      paid: "32.27",
+    },
+    { former: true, paid: "12.73" },
+  ];
+  const budget = sample();
+  return {
+    ...budget,
+    version: "revision-one",
+    contributions,
+    uncategorized: [],
+    categories: [{ id: food, code: "FOOD", spent: "45.00", contributions }],
+    expenses: [
+      { id: travel, date: "2028-02-24", amount: "32.27", categoryId: food },
+      { id: spaceId, date: "2028-02-25", amount: "12.73", categoryId: food },
+    ],
+    allocations: budget.allocations.slice(0, 1),
+    unbudgeted: { spent: "0.00" },
+    totals: {
+      spent: "45.00",
+      available: "15.00",
+      allocated: "45.00",
+      allocationsExceedTotal: false,
+    },
+  };
+}
+function homeRead(budget: ApiSchemas["HouseholdBudgetDetail"], call: Call) {
+  if (call.path === homePath) return Response.json({ budgets: [budget] });
+  if (call.path === homePath + "/" + id) return Response.json(budget);
+}
+
+it("uses household payments, masks all amounts and classifies without personal categories", async () => {
+  const budget = householdSample();
+  const { calls } = await show({
+    path: homeRoute,
+    read: (call) => homeRead(budget, call),
+    write: (call) => {
+      if (call.method === "PUT") return new Response(null, { status: 204 });
+    },
+  });
+  expect(
+    await screen.findByRole("heading", { name: "Paid by member" }),
+  ).toBeVisible();
+  expect(screen.getAllByText("Taylor")).toHaveLength(2);
+  expect(screen.getAllByText("Former member")).toHaveLength(2);
+  expect(screen.getByRole("heading", { name: "Food" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /View activity/ })).toBeNull();
+  expect(
+    calls.some(
+      (call) => call.path.endsWith("/categories") || call.path === budgets,
+    ),
+  ).toBe(false);
+  fireEvent.click(screen.getByText("Categorize shared expenses"));
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(document.body.innerHTML).not.toMatch(/32\.27|12\.73|45\.00|60\.00/);
+  fireEvent.change(
+    screen.getByRole("combobox", {
+      name: /Choose a category.*Shared expense 1/,
+    }),
+    { target: { value: "" } },
+  );
+  expect(await screen.findByText("Budget updated.")).toBeVisible();
+  expect(calls.find((call) => call.method === "PUT")).toMatchObject({
+    path: homePath + "/" + id + "/expenses/" + travel,
+    body: { categoryId: null },
+    version: "revision-one",
+  });
+});
+
+it("keeps each payer row when names match, payments change and the order changes", async () => {
+  const budget = householdSample();
+  const first = {
+    former: false,
+    memberKey: "a".repeat(64),
+    displayName: "Taylor",
+    paid: "32.27",
+  };
+  const second = {
+    former: false,
+    memberKey: "b".repeat(64),
+    displayName: "Taylor",
+    paid: "12.73",
+  };
+  budget.contributions = [first, second];
+  const { router } = await show({
+    path: homeRoute,
+    read: (call) => homeRead(budget, call),
+  });
+  await screen.findByRole("heading", { name: "Paid by member" });
+  const totalList = screen.getAllByLabelText("Paid by member")[0]!;
+  const firstRow = within(totalList).getByText("$32.27").parentElement;
+  budget.contributions = [
+    { ...second, paid: "14.73" },
+    { ...first, paid: "30.27" },
+  ];
+  await act(async () => {
+    await router.options.context.queryClient.invalidateQueries({
+      queryKey: budgetKeys.detail("household", "household", id),
+    });
+  });
+  expect((await within(totalList).findByText("$30.27")).parentElement).toBe(
+    firstRow,
+  );
+});
+
+it("keeps the revision from dialog open and reloads a conflict without overwriting", async () => {
+  const budget = householdSample();
+  const { calls, router } = await show({
+    path: homeRoute,
+    read: (call) => homeRead(budget, call),
+    write: (call) => {
+      if (call.method === "PATCH") {
+        budget.version = "revision-three";
+        budget.totalLimit = "171.00";
+        return failure(409, "BUDGET_VERSION_CONFLICT");
+      }
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Edit limit" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Amount (USD)"), {
+    target: { value: "75" },
+  });
+  budget.version = "revision-two";
+  budget.totalLimit = "158.00";
+  await act(async () => {
+    await router.options.context.queryClient.invalidateQueries({
+      queryKey: budgetKeys.all("household", "household"),
+    });
+  });
+  await screen.findByText("$158.00");
+  fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(messages.en.budgetConflict)).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await screen.findByText("$171.00")).toBeVisible();
+  expect(
+    calls.filter((call) => call.method === "PATCH").map((call) => call.version),
+  ).toEqual(["revision-one"]);
+});
+
+it("copies an empty household month in Spanish and preserves the key on retry", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  let created = false;
+  const budget = householdSample();
+  const { calls } = await show({
+    path: homeRoute,
+    locale: "es",
+    read: (call) =>
+      !created && call.path === homePath
+        ? Response.json({ budgets: [] })
+        : homeRead(budget, call),
+    write: (call) => {
+      if (call.method !== "POST") return;
+      if (!created) {
+        created = true;
+        return failure(503, "INTERNAL_ERROR");
+      }
+      return Response.json(budget, { status: 201 });
+    },
+  });
+  const copy = await screen.findByRole("button", {
+    name: messages.es.budgetCopy,
+  });
+  fireEvent.click(copy);
+  await screen.findByText(messages.es.requestServerError);
+  fireEvent.click(copy);
+  expect(await screen.findByText(messages.es.budgetPaidBy)).toBeVisible();
+  const posts = calls.filter((call) => call.method === "POST");
+  expect(posts).toHaveLength(2);
+  expect(posts[0]).toMatchObject({
+    path: homePath,
+    body: { period, copyFromPrevious: true },
+  });
+  expect(posts[0]?.key).toBeTruthy();
+  expect(posts[1]?.key).toBe(posts[0]?.key);
 });

@@ -30,7 +30,14 @@ func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp
 	h := handlers{service: service, logger: logger}
 	rateLimits := identityhttp.ResolveUserRateLimiters(limits, nil)
 	generalGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupGeneral, identityhttp.UserMutationLimit, logger)
-	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard)
+	h.register(mux, path, ownerHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard))
+	const householdPath = "/api/v1/spaces/{spaceId}/household-budgets"
+	wrap := spaceHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard, spaces.KindHousehold)
+	h.register(mux, householdPath, wrap)
+	mux.Handle("PUT "+householdPath+"/{budgetId}/expenses/{expenseId}", wrap(h.classify, true))
+}
+
+func (h handlers) register(mux httpx.Router, path string, wrap func(ownerHandler, bool) http.Handler) {
 	item := path + "/{budgetId}"
 	allocation := item + "/allocations/{categoryId}"
 	mux.Handle("GET "+path, wrap(h.list, false))
@@ -44,10 +51,15 @@ func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp
 
 func ownerHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string,
 	writeError func(http.ResponseWriter, *http.Request, error), guard func(http.Handler) http.Handler) func(ownerHandler, bool) http.Handler {
+	return spaceHandlers(authorizer, sessions, logger, origin, writeError, guard, spaces.KindPersonal)
+}
+
+func spaceHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string,
+	writeError func(http.ResponseWriter, *http.Request, error), guard func(http.Handler) http.Handler, kind spaces.Kind) func(ownerHandler, bool) http.Handler {
 	return func(fn ownerHandler, write bool) http.Handler {
 		var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
-			if !ok || !space.IsPersonalOwner() {
+			if !ok || space.Kind() != kind || (kind == spaces.KindPersonal && !space.IsPersonalOwner()) {
 				writeError(w, r, spaces.ErrSpaceNotFound)
 				return
 			}
@@ -86,6 +98,14 @@ func (h handlers) list(w http.ResponseWriter, r *http.Request, space spaces.Auth
 }
 
 func (h handlers) get(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	if space.Kind() == spaces.KindHousehold {
+		detail, err := h.service.GetHousehold(r.Context(), space, planning.ParseID(r.PathValue("budgetId")))
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, detail)
+		return nil
+	}
 	detail, err := h.service.Get(r.Context(), space, planning.ParseID(r.PathValue("budgetId")))
 	if err != nil {
 		return err
@@ -107,7 +127,7 @@ func (h handlers) create(w http.ResponseWriter, r *http.Request, space spaces.Au
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Location", "/api/v1/spaces/"+space.SpaceID().String()+"/budgets/"+budget.ID)
+	w.Header().Set("Location", r.URL.Path+"/"+budget.ID)
 	writeJSON(w, http.StatusCreated, budget)
 	return nil
 }
@@ -123,11 +143,17 @@ func (h handlers) patch(w http.ResponseWriter, r *http.Request, space spaces.Aut
 	if len(fields.TotalLimit) == 0 || json.Unmarshal(fields.TotalLimit, &limit) != nil {
 		return planning.ValidationError("totalLimit")
 	}
+	if space.Kind() == spaces.KindHousehold {
+		return noContent(w, h.service.UpdateHouseholdLimit(r.Context(), space, householdEdit(r), limit))
+	}
 	err := h.service.UpdateLimit(r.Context(), space, planning.ParseID(r.PathValue("budgetId")), limit)
 	return noContent(w, err)
 }
 
 func (h handlers) delete(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	if space.Kind() == spaces.KindHousehold {
+		return noContent(w, h.service.DeleteHouseholdBudget(r.Context(), space, householdEdit(r)))
+	}
 	err := h.service.Delete(r.Context(), space, planning.ParseID(r.PathValue("budgetId")))
 	return noContent(w, err)
 }
@@ -139,13 +165,41 @@ func (h handlers) putAllocation(w http.ResponseWriter, r *http.Request, space sp
 	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
 		return err
 	}
+	if space.Kind() == spaces.KindHousehold {
+		return noContent(w, h.service.PutHouseholdAllocation(r.Context(), space, householdEdit(r), planning.ParseID(r.PathValue("categoryId")), input.Amount))
+	}
 	err := h.service.PutAllocation(r.Context(), space, planning.ParseID(r.PathValue("budgetId")), planning.ParseID(r.PathValue("categoryId")), input.Amount)
 	return noContent(w, err)
 }
 
 func (h handlers) deleteAllocation(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	if space.Kind() == spaces.KindHousehold {
+		return noContent(w, h.service.DeleteHouseholdAllocation(r.Context(), space, householdEdit(r), planning.ParseID(r.PathValue("categoryId"))))
+	}
 	err := h.service.DeleteAllocation(r.Context(), space, planning.ParseID(r.PathValue("budgetId")), planning.ParseID(r.PathValue("categoryId")))
 	return noContent(w, err)
+}
+
+func householdEdit(r *http.Request) planning.HouseholdEdit {
+	edit := planning.HouseholdEdit{ID: planning.ParseID(r.PathValue("budgetId"))}
+	if versions := r.Header.Values("Budget-Version"); len(versions) == 1 {
+		edit.Version = planning.ParseID(versions[0])
+	}
+	return edit
+}
+
+func (h handlers) classify(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
+	var input struct {
+		CategoryID jsontext.Value `json:"categoryId"`
+	}
+	if err := httpx.DecodeStrictNullableJSON(w, r, &input); err != nil {
+		return err
+	}
+	var category *string
+	if len(input.CategoryID) == 0 || json.Unmarshal(input.CategoryID, &category) != nil {
+		return planning.ValidationError("categoryId")
+	}
+	return noContent(w, h.service.ClassifyExpense(r.Context(), space, householdEdit(r), planning.ParseID(r.PathValue("expenseId")), category))
 }
 
 func noContent(w http.ResponseWriter, err error) error {
@@ -173,6 +227,8 @@ func (h handlers) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, posting.ErrTransientConflict):
 		w.Header().Set("Retry-After", "1")
 		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
+	case errors.Is(err, planning.ErrBudgetVersion):
+		httpx.WriteError(w, http.StatusConflict, "BUDGET_VERSION_CONFLICT", "Actualiza el presupuesto antes de editarlo.", nil)
 	case errors.Is(err, planning.ErrPeriodExists):
 		httpx.WriteError(w, http.StatusConflict, "BUDGET_PERIOD_EXISTS", "Ya existe un presupuesto para ese mes.", nil)
 	case errors.As(err, &tooLarge):

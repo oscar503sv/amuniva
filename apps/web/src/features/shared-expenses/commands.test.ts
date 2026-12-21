@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it } from "vitest";
+import { budgetKeys } from "../../lib/queries/budgets";
 import { sharedExpenseKeys } from "../../lib/queries/shared-expenses";
 import { spacesKey } from "../../lib/queries/spaces";
 import {
@@ -39,7 +40,12 @@ it.each([
       [["finance", "mine", "transaction", "detail"], ledger],
       [["finance", "mine", "accounts", "list", "ALL"], ledger],
       [["finance", "mine", "accounts", "detail", "account"], ledger],
-      [["finance", "mine", "budgets", "detail", "budget"], ledger],
+      [budgetKeys.detail("mine", "personal", "budget"), ledger],
+      [budgetKeys.month("home", "household", "2026-12"), balances],
+      [budgetKeys.detail("home", "household", "budget"), balances],
+      [budgetKeys.month("home", "personal", "2026-12"), false],
+      [budgetKeys.detail("home", "personal", "budget"), false],
+      [budgetKeys.detail("other", "household", "budget"), false],
       [["finance", "mine", "goals", "ACTIVE"], ledger],
       [["finance", "mine", "occurrences", "summary"], false],
       [["finance", "mine", "reminders"], false],

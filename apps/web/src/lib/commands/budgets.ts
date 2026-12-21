@@ -3,19 +3,34 @@ import { personalWrite } from "../idempotent-write";
 import { errorMessage } from "../errors";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { Message } from "../messages";
-import { allocationPath, budgetPath, budgetsPath } from "../queries/budgets";
+import {
+  householdBudgetsPath,
+  householdBudgetPath,
+  householdAllocationPath,
+  householdExpensePath,
+  allocationPath,
+  budgetPath,
+  budgetsPath,
+} from "../queries/budgets";
 
 export type BudgetCommand =
   | { kind: "create"; period: string; copy: boolean }
   | { kind: "limit"; budgetId: string; amount: string | null }
   | { kind: "assign"; budgetId: string; categoryId: string; amount: string }
   | { kind: "remove"; budgetId: string; categoryId: string }
-  | { kind: "delete"; budgetId: string };
+  | { kind: "delete"; budgetId: string }
+  | {
+      kind: "classify";
+      budgetId: string;
+      expenseId: string;
+      categoryId: string | null;
+    };
 
 export async function writeBudget(
   client: QueryClient,
   spaceId: string,
   command: BudgetCommand,
+  household?: { version?: string },
 ) {
   if (command.kind === "create") {
     const body = { period: command.period, copyFromPrevious: command.copy };
@@ -26,7 +41,7 @@ export async function writeBudget(
       body,
       async (key) =>
         unwrap(
-          await apiClient.POST(budgetsPath, {
+          await apiClient.POST(household ? householdBudgetsPath : budgetsPath, {
             params: { path: { spaceId }, header: { "Idempotency-Key": key } },
             body,
           }),
@@ -36,7 +51,59 @@ export async function writeBudget(
   }
 
   const path = { spaceId, budgetId: command.budgetId };
+  if (household) {
+    if (!household.version) throw new Error("Missing household budget version");
+    const header = { "Budget-Version": household.version };
+    switch (command.kind) {
+      case "limit":
+        await unwrap(
+          await apiClient.PATCH(householdBudgetPath, {
+            params: { path, header },
+            body: { totalLimit: command.amount },
+          }),
+        );
+        return;
+      case "delete":
+        await unwrap(
+          await apiClient.DELETE(householdBudgetPath, {
+            params: { path, header },
+          }),
+        );
+        return;
+      case "assign":
+        await unwrap(
+          await apiClient.PUT(householdAllocationPath, {
+            params: {
+              path: { ...path, categoryId: command.categoryId },
+              header,
+            },
+            body: { amount: command.amount },
+          }),
+        );
+        return;
+      case "remove":
+        await unwrap(
+          await apiClient.DELETE(householdAllocationPath, {
+            params: {
+              path: { ...path, categoryId: command.categoryId },
+              header,
+            },
+          }),
+        );
+        return;
+      case "classify":
+        await unwrap(
+          await apiClient.PUT(householdExpensePath, {
+            params: { path: { ...path, expenseId: command.expenseId }, header },
+            body: { categoryId: command.categoryId },
+          }),
+        );
+        return;
+    }
+  }
   switch (command.kind) {
+    case "classify":
+      throw new Error("Household budget required");
     case "limit":
       await unwrap(
         await apiClient.PATCH(budgetPath, {

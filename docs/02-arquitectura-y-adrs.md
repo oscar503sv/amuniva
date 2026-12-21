@@ -238,7 +238,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 | Grupo | Límite | Rutas autenticadas |
 |---|---|---|
 | `ledger` | 60/min | `POST /api/v1/spaces/{spaceId}/transactions`; `POST /api/v1/spaces/{spaceId}/transactions/{transactionId}/reversal`; `POST /api/v1/spaces/{spaceId}/accounts`; `PATCH /api/v1/spaces/{spaceId}/accounts/{accountId}/loan`; `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/payments`; `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/loan/disbursements`; `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/opening-balance-correction`; `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment`; `PATCH /api/v1/spaces/{spaceId}/accounts/{accountId}/receivable`; `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/collections`; `POST /api/v1/spaces/{spaceId}/accounts/{accountId}/receivable/lendings`; `POST /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/loan-payment`; `POST /api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}/card-payment` |
-| `general` | 60/min | `POST /api/v1/auth/logout-all`; `PATCH /api/v1/me/profile`; `PATCH /api/v1/spaces/{spaceId}/accounts/{accountId}`; `POST .../accounts/{accountId}/archive`; `POST .../accounts/{accountId}/reactivate`; `PATCH /api/v1/spaces/{spaceId}/transactions/{transactionId}`; `POST/PATCH/DELETE /api/v1/spaces/{spaceId}/budgets...` y `PUT/DELETE .../budgets/{budgetId}/allocations/{categoryId}` |
+| `general` | 60/min | `POST /api/v1/auth/logout-all`; `PATCH /api/v1/me/profile`; `PATCH /api/v1/spaces/{spaceId}/accounts/{accountId}`; `POST .../accounts/{accountId}/archive`; `POST .../accounts/{accountId}/reactivate`; `PATCH /api/v1/spaces/{spaceId}/transactions/{transactionId}`; `POST/PATCH/DELETE /api/v1/spaces/{spaceId}/budgets...` y `PUT/DELETE .../budgets/{budgetId}/allocations/{categoryId}`, además de las escrituras de `.../household-budgets` (ADR-064) |
 | `obligations` | 60/min | `POST/PATCH/DELETE /api/v1/spaces/{spaceId}/obligations...`; `PATCH .../obligation-occurrences/{occurrenceId}`; `POST/DELETE .../link`; `POST .../pay`; `POST/DELETE .../skip` |
 | `reminders` | 30/min | `POST .../reminders/{occurrenceId}/dismiss`; `POST .../reminders/{occurrenceId}/snooze` |
 
@@ -516,6 +516,7 @@ La tarea compara los cuerpos SQL bajo un plan personalizado y falla si el plan n
 | 058 | Emisión de eventos de movimientos personales cuando exista un consumidor | Aprobado 2026-12-20 |
 | 060 | Categorías de correo, consentimiento y baja con un clic | Propuesto |
 | 061 | Privacidad de las sesiones y cambios de credenciales | Propuesto |
+| 064 | Presupuesto mensual del hogar y aportes de quienes pagan (AMUNI-155) | Propuesto 2026-12-21 |
 
 ## Herramientas Go (fijadas en DB-01)
 
@@ -755,3 +756,35 @@ Cambiar contraseña o solicitar cambio de correo exige además el factor activo 
 - El phishing en tiempo real, el control del navegador y el robo simultáneo de la BD y la clave quedan fuera de la protección de TOTP. El desfase de reloj puede obligar a esperar al siguiente paso. Sincronizar el host y vigilar los errores sin registrar secretos.
 - Una respuesta de códigos perdida exige otro factor válido. Perder el dispositivo y todos los códigos puede impedir recuperar la cuenta. Soporte debe abrir un expediente restringido, avisar a la dirección ya registrada, comprobar titularidad mediante evidencia independiente previamente disponible y escalar para revisión humana de seguridad. No pedir contraseñas, secretos, códigos ni saldos. El correo por sí solo no autoriza retirar el factor. Si la evidencia es insuficiente, mantener el bloqueo. Una intervención excepcional requiere autorización explícita, procedimiento auditado, revocación de sesiones y aviso al titular. Este cambio no habilita ninguna operación administrativa de retirada.
 - Las cuotas en memoria son por proceso. Un atacante con la contraseña puede interrumpir desafíos y agotar la cuota. La purga lógica no borra respaldos. La rotación de la clave con factores activos requiere un procedimiento de recifrado revisado antes de reemplazarla (doc 07).
+
+## ADR-064 — Presupuestos mensuales del hogar (AMUNI-155)
+
+**Estado** Propuesto el 2026-12-21.
+
+### Acceso y modelo
+
+Toda membresía activa ADMIN o MEMBER puede consultar, crear, copiar, modificar y eliminar el presupuesto del hogar, sus asignaciones y la clasificación de los gastos. Esto incluye meses previos al ingreso, como en ADR-049. La API exige sesión, comprueba el tipo de espacio y revalida la membresía en la transacción. Toda búsqueda de recursos incluye el hogar. Un tercero, una persona retirada o un recurso de otro espacio reciben el mismo 404. Las escrituras requieren mismo origen y aplican la cuota general de ADR-038.
+
+La migración 00039 reserva `budgets` a PERSONAL y 00004 hace lo mismo con `transaction_categories`. La 00067 conserva ambas restricciones. `household_budgets` referencia al hogar y admite un único presupuesto por hogar y mes. Su moneda procede del espacio. Las claves compuestas de `household_budget_allocations` y `household_expense_categories` impiden cruzar espacios. La creación inicial aprovisiona siete categorías con UUIDv7 propios del hogar y nombres traducibles. Clasificar un gasto compartido cambia únicamente su vínculo con una categoría del hogar. Se permite reclasificar gastos vigentes del mes, incluidos los históricos, y quitar la categoría. El borrado del presupuesto conserva la clasificación, el gasto y la auditoría.
+
+Se aplican la ventana civil, el tope opcional, el cálculo de disponible y la copia desde el último mes anterior de ADR-034. Se copian el tope y las asignaciones del mismo hogar. Cada mes calcula su propio consumo. La creación reserva la clave idempotente por actor y operación, con el hogar en la huella canónica. Una repetición tras el borrado devuelve 404 mientras siga vigente la reserva.
+
+### Consumo, aporte y privacidad
+
+El hogar mide cuánto se pagó por las compras comunes. El aporte se atribuye a quien financió el pago completo, incluso si otra persona lo registró o el pagador quedó fuera del reparto. El reparto determina obligaciones individuales y su aceptación podría ocurrir en otro mes. Sumar partes aceptadas dejaría temporalmente incompleto el consumo o lo duplicaría al combinarlo con el pago.
+
+Se suma una vez cada pago de EP-08 en el mes civil de `expense_date` mientras el gasto esté en `CONFIRMED` o `DISPUTED`. Una disputa de reparto conserva el pago. Se excluyen pendientes, rechazados y anulaciones desde `VOIDING`, incluidas las cerradas administrativamente. Un ajuste contabilizado entra en su propia fecha y categoría, con signo negativo en una devolución. El reembolso entre integrantes, el perdón de una parte, el pago de tarjeta y las transferencias no añaden consumo. La clasificación ausente o sin asignación contribuye al total y a `unbudgeted`. Gastos netos y disponibles pueden ser negativos.
+
+El detalle lee un único snapshot y deriva los totales y el desglose de los mismos pagos con aritmética comprobada. Las sumas por pagador cuadran con cada categoría y con el total del mes. Para distinguir integrantes activos con nombres repetidos o ausentes se deriva una clave estable con SHA-256 sobre los UUID binarios del hogar y del usuario. Se proyectan esa clave y el nombre visible cuando existe. La clave sirve solo para identificar la fila dentro del hogar y no concede acceso. Quienes salieron se agregan juntos como «Antiguo integrante» o “Former member”, sin identificadores. Una reincorporación vuelve a usar el nombre vigente. Para clasificar se entregan UUID público del gasto compartido, fecha, importe y categoría del hogar. La lectura excluye correos, datos de financiación, asientos, movimientos, saldos y categorías personales. El presupuesto personal mantiene su propia atribución según ADR-050.
+
+### Edición concurrente y auditoría
+
+Las escrituras bloquean primero el hogar como en EP-08 y después revalidan la membresía. Se compara la versión UUIDv7 del detalle con la cabecera `Budget-Version` dentro del bloqueo. Cada cambio efectivo de tope, asignación o clasificación genera una versión nueva. Un valor ausente, ambiguo o desactualizado devuelve 409 `BUDGET_VERSION_CONFLICT`. La web conserva la versión de apertura del formulario, recarga al detectar el conflicto y requiere revisar los cambios antes de volver a enviar. El borrado concurrente devuelve 404. Una creación simultánea para el mismo mes con otra clave devuelve 409 `BUDGET_PERIOD_EXISTS`.
+
+La versión protege la edición del plan. Los pagos, anulaciones y cambios de membresía se reflejan al releer y no modifican el plan. Cada cambio efectivo registra acción, actor, hogar, presupuesto y solicitud en la misma transacción. Se conservan las acciones de ADR-034 y se añade `BUDGET_EXPENSE_CLASSIFIED` para cambiar o quitar la categoría compartida.
+
+### Riesgos y reversión
+
+El bloqueo del hogar puede producir contención con EP-08. El tamaño del detalle crece con los pagos del mes. Conviene medir ese coste antes de separar o paginar la clasificación. Los nombres repetidos o ausentes pueden ser ambiguos. La agrupación de antiguos integrantes evita identificarlos directamente en el desglose, pero los hechos ya compartidos pueden permitir inferencias.
+
+La migración amplía el catálogo de auditoría bajo un límite de espera de bloqueo de cinco segundos. Aplicar con goose antes de desplegar. El Down se limita a desarrollo y CI vacíos y falla atómicamente si hay presupuestos, categorías o historial del hogar. En un despliegue, volver al código anterior conservando el esquema y corregir con una migración hacia delante. Si hace falta recuperar datos, restaurar un respaldo verificado en una instancia aislada.

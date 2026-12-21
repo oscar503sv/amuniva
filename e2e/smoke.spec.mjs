@@ -305,3 +305,67 @@ async function checkSidebarScroll(page) {
     0.5,
   );
 }
+
+test("household budget allocation and stale edit under Caddy CSP", async ({
+  page,
+}) => {
+  const headers = { Origin: origin, "Sec-Fetch-Site": "same-origin" };
+  const credentials = {
+    headers,
+    data: { email: randomUUID() + "@example.test", password: randomUUID() },
+  };
+  expect(
+    (await page.request.post("/api/v1/auth/register", credentials)).status(),
+  ).toBe(202);
+  expect(
+    (await page.request.post("/api/v1/auth/login", credentials)).status(),
+  ).toBe(204);
+  const home = await page.request.post("/api/v1/households", {
+    headers: { ...headers, "Idempotency-Key": randomUUID() },
+    data: { name: "Casa" },
+  });
+  expect(home.status()).toBe(201);
+  await page.goto("/app/household");
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: "Presupuesto del hogar" })
+    .click();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const creation = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && r.url().endsWith("/household-budgets"),
+  );
+  await button("Crear presupuesto").click();
+  const location = (await creation).headers().location;
+  expect(location).toMatch(
+    /^\/api\/v1\/spaces\/[0-9a-f-]+\/household-budgets\/[0-9a-f-]+$/,
+  );
+  await button("Asignar categoría").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").selectOption({ label: "Alimentación" });
+  await dialog.getByLabel("Importe (USD)").fill("50.25");
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Alimentación" }),
+  ).toBeVisible();
+  await button("Definir tope").click();
+  await dialog.getByLabel("Importe (USD)").fill("120");
+  const { version } = await (await page.request.get(location)).json();
+  const concurrent = await page.request.patch(location, {
+    headers: { ...headers, "Budget-Version": version },
+    data: { totalLimit: "135.50" },
+  });
+  expect(concurrent.status()).toBe(204);
+  await dialog.getByRole("button", { name: "Guardar" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByText(/Otra persona actualizó el presupuesto/),
+  ).toBeVisible();
+  await expect(page.getByText(/135[.,]50/)).toHaveCount(2);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(
+    violations
+      .filter((v) => ["serious", "critical"].includes(v.impact))
+      .map((v) => v.id),
+  ).toEqual([]);
+});

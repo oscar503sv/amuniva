@@ -183,6 +183,35 @@ type AmunivaHousehold struct {
 	ArchivedAt      pgtype.Timestamptz
 }
 
+type AmunivaHouseholdBudget struct {
+	ID         pgtype.UUID
+	SpaceID    pgtype.UUID
+	Period     pgtype.Date
+	TotalLimit pgtype.Int8
+	Version    pgtype.UUID
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
+}
+
+type AmunivaHouseholdBudgetAllocation struct {
+	BudgetID   pgtype.UUID
+	SpaceID    pgtype.UUID
+	CategoryID pgtype.UUID
+	Amount     int64
+}
+
+type AmunivaHouseholdCategory struct {
+	ID      pgtype.UUID
+	SpaceID pgtype.UUID
+	Code    string
+}
+
+type AmunivaHouseholdExpenseCategory struct {
+	ExpenseID  int64
+	SpaceID    pgtype.UUID
+	CategoryID pgtype.UUID
+}
+
 type AmunivaHouseholdInvitation struct {
 	ID               pgtype.UUID
 	HouseholdSpaceID pgtype.UUID

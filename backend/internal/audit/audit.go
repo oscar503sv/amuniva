@@ -54,6 +54,7 @@ const (
 	ActionOccurrenceUnlinkedByReversal                      Action = "OCCURRENCE_UNLINKED_BY_REVERSAL"
 	ActionOccurrenceReminderDismissed                       Action = "OCCURRENCE_REMINDER_DISMISSED"
 	ActionOccurrenceReminderSnoozed                         Action = "OCCURRENCE_REMINDER_SNOOZED"
+	ActionBudgetExpenseClassified                           Action = "BUDGET_EXPENSE_CLASSIFIED"
 	ActionBudgetCreated                                     Action = "BUDGET_CREATED"
 	ActionBudgetLimitUpdated                                Action = "BUDGET_LIMIT_UPDATED"
 	ActionBudgetDeleted                                     Action = "BUDGET_DELETED"
@@ -138,7 +139,7 @@ func (e Event) validate() error {
 		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed, ActionFinancialTransactionBalanceAdjusted,
 		ActionFinancialTransactionCategoryUpdated, ActionFinancialTransactionDescriptionUpdated,
 		ActionFinancialTransactionCategoryAndDescriptionUpdated,
-		ActionBudgetCreated, ActionBudgetLimitUpdated, ActionBudgetDeleted, ActionBudgetAllocationUpserted, ActionBudgetAllocationDeleted:
+		ActionBudgetExpenseClassified, ActionBudgetCreated, ActionBudgetLimitUpdated, ActionBudgetDeleted, ActionBudgetAllocationUpserted, ActionBudgetAllocationDeleted:
 	default:
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}

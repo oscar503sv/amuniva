@@ -132,7 +132,7 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 
 ## Presupuestos mensuales (ADR-034)
 
-- La API y el contrato de AMU-034/035/036 cubren el espacio personal. La interfaz de usuario y las reglas de acceso y atribución para presupuestos de hogar quedan pendientes.
+- AMUNI-155 incorpora el presupuesto del hogar (ADR-064 propuesto). Las categorías compartidas requieren clasificación explícita. Evaluar el coste de listar todos los pagos del mes para clasificar y la contención del bloqueo con EP-08 en hogares con actividad alta.
 - En PostgreSQL 19.0, el caso sintético de `db-explain.sql` con 51 000 movimientos leyó 239 gastos candidatos en el mes consultado. El plan usó `financial_transactions_history_kind_idx` (00017) y `financial_transactions_reversal_key`, con 250 bloques compartidos en caché y 0,282 ms de ejecución en esa corrida. El conjunto carecía de reversiones.
 - El resumen consulta los movimientos del mes en cada lectura. Si los espacios con mucho historial elevan el coste, evaluar el plan con datos representativos antes de materializar resultados. Recategorizar o revertir cambia el resumen de forma inmediata, incluso para meses anteriores.
 - Una suma que supera el rango de `int64` devuelve un error interno en lugar de truncar el importe. El gasto neto puede ser negativo por devoluciones de otro mes o categoría. El disponible puede quedar bajo cero o superar el tope.
