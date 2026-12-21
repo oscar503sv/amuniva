@@ -58,3 +58,17 @@ WITH notice AS (
 )
 INSERT INTO amuniva.email_change_notices (event_id, recipient, masked_email, locale)
 SELECT event_id, sqlc.arg(recipient)::text, sqlc.arg(masked_email)::text, sqlc.arg(locale)::text FROM notice;
+
+-- name: ExportRetrySeconds :one
+-- The user row is locked. A failed challenge rolls back without consuming quota.
+WITH recent AS (
+    SELECT occurred_at, row_number() OVER (ORDER BY occurred_at DESC) AS position
+    FROM amuniva.audit_events
+    WHERE actor_user_id = $1 AND action = 'DATA_EXPORTED'
+      AND occurred_at > statement_timestamp() - interval '24 hours'
+    ORDER BY occurred_at DESC LIMIT 10
+)
+SELECT greatest(0, ceil(extract(epoch FROM (max(
+    CASE position WHEN 3 THEN occurred_at + interval '1 hour'
+                  WHEN 10 THEN occurred_at + interval '24 hours' END
+) - statement_timestamp()))))::integer AS seconds FROM recent;

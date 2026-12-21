@@ -64,6 +64,7 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 		"identity.codes_regenerated":                     account,
 		"identity.recovery_used":                         account,
 		"identity.password_changed":                      account,
+		"identity.data_exported":                         account,
 		"identity.email_verification.requested":          verify,
 		"identity.password_reset.requested":              reset,
 		"household.invitation.requested":                 invitation,
@@ -167,7 +168,7 @@ func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
 	kind, factor := factorNotices[event.Type]
 	var remaining int
 	id, user, valid := tokenEventIDs(event)
-	if !valid || (!factor && event.Type != "identity.welcome" && event.Type != "identity.password_changed" && event.Type != "identity.email_changed") {
+	if !valid || (!factor && event.Type != "identity.data_exported" && event.Type != "identity.welcome" && event.Type != "identity.password_changed" && event.Type != "identity.email_changed") {
 		return errors.New("invalid account notice")
 	}
 	var to, locale, masked string
@@ -192,6 +193,8 @@ func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
 		msg, err = email.Render(email.KindWelcome, email.Locale(locale), email.WelcomeData{Action: email.Action{To: to, ActionURL: h.cfg.webBaseURL + "/app", AllowLocalHTTP: h.cfg.allowLocalHTTP, Footer: h.cfg.footer}})
 	case "identity.email_changed":
 		msg, err = email.Render(email.KindEmailChanged, email.Locale(locale), email.EmailChangedData{To: to, MaskedEmail: masked, Footer: h.cfg.footer})
+	case "identity.data_exported":
+		msg, err = email.Render(email.KindDataExported, email.Locale(locale), email.DataExportedData{To: to, Footer: h.cfg.footer})
 	case "identity.password_changed":
 		msg, err = email.Render(email.KindPasswordChanged, email.Locale(locale), email.PasswordChangedData{To: to, Footer: h.cfg.footer})
 	default:

@@ -27,6 +27,7 @@ const (
 	KindChangeEmail         Kind = "change_email"
 	KindEmailChanged        Kind = "email_changed"
 	KindWelcome             Kind = "welcome"
+	KindDataExported        Kind = "data_exported"
 	KindPasswordChanged     Kind = "password_changed"
 	KindVerifyEmail         Kind = "verify_email"
 	KindResetPassword       Kind = "reset_password"
@@ -73,6 +74,10 @@ type HouseholdInvitationData struct {
 }
 
 type WelcomeData struct{ Action }
+type DataExportedData struct {
+	To     string
+	Footer Footer
+}
 type PasswordChangedData struct {
 	To     string
 	Footer Footer
@@ -225,6 +230,14 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 			return Message{}, err
 		}
 		action = Action{To: value.To, Footer: value.Footer}
+	case DataExportedData:
+		if kind != KindDataExported {
+			return Message{}, errors.New("invalid export notice")
+		}
+		action = Action{To: value.To, Footer: value.Footer}
+		copyText = localized(locale,
+			content{"Se descargaron tus datos", "Se inició una descarga de tus datos personales y financieros de Amuniva.", "", "Si no fuiste tú, cambia tu contraseña y contacta con soporte de inmediato.", "Este aviso de seguridad protege tu cuenta de Amuniva."},
+			content{"Your data was downloaded", "A download of your personal and financial data from Amuniva started.", "", "If this wasn’t you, change your password and contact support immediately.", "This security notice helps protect your Amuniva account."})
 	case PasswordChangedData:
 		if kind != KindPasswordChanged {
 			return Message{}, errors.New("invalid security notice")

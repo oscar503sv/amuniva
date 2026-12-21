@@ -70,15 +70,19 @@ func TestPrivilegedRetention(t *testing.T) {
 	mustExec(t, owner, `INSERT INTO amuniva.auth_events(user_id,event_type,occurred_at)
  VALUES ($1,'LOGIN_FAILED',now()-interval '91 days'),($1,'LOGIN_FAILED',now()-interval '89 days')`, user.ID)
 	mustExec(t, owner, `INSERT INTO amuniva.audit_events(actor_user_id,action,resource_type,resource_id,occurred_at)
+ VALUES($1,'DATA_EXPORTED','USER',$1,now()-interval '366 days'),
+ ($1,'DATA_EXPORTED','USER',$1,now()-interval '364 days')`, user.ID)
+	mustExec(t, owner, `INSERT INTO amuniva.audit_events(actor_user_id,action,resource_type,resource_id,occurred_at)
  VALUES($1,'PROFILE_LOCALE_CHANGED','USER',$1,now()-interval '366 days'),
  ($1,'PROFILE_LOCALE_CHANGED','USER',$1,now()-interval '364 days')`, user.ID)
 	mustExec(t, owner, `INSERT INTO amuniva.auth_login_throttles(user_id,failed_attempts,lock_level,updated_at)
  VALUES($1,1,0,now()-interval '31 days')`, user.ID)
-	if n := scalar[int64](t, worker, "SELECT amuniva.purge_retention()"); n < 3 {
+	if n := scalar[int64](t, worker, "SELECT amuniva.purge_retention()"); n < 4 {
 		t.Fatal("expired events retained")
 	}
 	if !scalar[bool](t, owner, `SELECT (SELECT count(*) FROM amuniva.auth_events WHERE user_id=$1)=1
- AND (SELECT count(*) FROM amuniva.audit_events WHERE actor_user_id=$1)=1
+ AND (SELECT count(*) FROM amuniva.audit_events WHERE actor_user_id=$1)=2
+ AND (SELECT count(*) FROM amuniva.audit_events WHERE actor_user_id=$1 AND action='DATA_EXPORTED' AND occurred_at>now()-interval '365 days')=1
  AND NOT EXISTS(SELECT FROM amuniva.auth_login_throttles WHERE user_id=$1)`, user.ID) {
 		t.Fatal("retention cutoffs")
 	}

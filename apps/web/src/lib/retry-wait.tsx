@@ -14,11 +14,12 @@ type Wait = {
 
 export function getRetryDelay(
   error: unknown,
+  maxSeconds = MAX_RETRY_SECONDS,
 ): { seconds: number; kind: Wait["kind"] } | undefined {
   if (!(error instanceof ApiError || error instanceof ClientError)) return;
   if (error.status !== 429 && error.status !== 503) return;
   if (error.retryAfterSeconds === null) return;
-  const seconds = Math.min(error.retryAfterSeconds, MAX_RETRY_SECONDS);
+  const seconds = Math.min(error.retryAfterSeconds, maxSeconds);
   if (!Number.isSafeInteger(seconds) || seconds <= 0) return;
   if (error.status === 429) return { seconds, kind: "retryWait" };
   return {
@@ -30,7 +31,7 @@ export function getRetryDelay(
   };
 }
 
-export function useRetryWait() {
+export function useRetryWait(maxSeconds = MAX_RETRY_SECONDS) {
   const [wait, setWait] = useState<Wait>();
   const deadline = wait?.deadline;
   const blocked = Boolean(wait && wait.remaining > 0);
@@ -61,7 +62,7 @@ export function useRetryWait() {
     blocked,
     clear: () => setWait(undefined),
     block(error: unknown) {
-      const delay = getRetryDelay(error);
+      const delay = getRetryDelay(error, maxSeconds);
       if (!delay) return;
       const { seconds, kind } = delay;
       setWait({

@@ -186,3 +186,16 @@ func TestEmailChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestExportNotices(t *testing.T) {
+	for locale, subject := range map[Locale]string{LocaleES: "Se descargaron tus datos", LocaleEN: "Your data was downloaded"} {
+		msg, err := Render(KindDataExported, locale, DataExportedData{To: "synthetic@example.test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		headers, err := msg.DeliveryHeaders()
+		if err != nil || len(headers) != 0 || KindDataExported.Category() != Security || msg.Subject != subject || !strings.Contains(msg.Text, subject) || strings.Contains(msg.HTML, "href=") {
+			t.Fatal("invalid mandatory export notice", locale)
+		}
+	}
+}

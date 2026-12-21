@@ -22,9 +22,9 @@ export async function get(actor, path) {
   expect(response.status(), path).toBe(200);
   return response.json();
 }
-export async function member(actor) {
+export async function member(actor, password = randomUUID()) {
   const email = randomUUID() + "@example.test";
-  const credentials = { email, password: randomUUID() };
+  const credentials = { email, password };
   await send(actor, "auth/register", credentials, 202);
   const token = await mailToken(email, /verify-email#token=([A-Za-z0-9_-]+)/);
   await send(actor, "auth/email-verification/confirm", { token }, 204);
@@ -91,9 +91,9 @@ export async function mailToken(email, pattern) {
 export async function pauseHouseholdAnimations(actor) {
   await actor.addInitScript(() => {
     document.addEventListener("animationstart", (event) => {
-      // The dialog starts animating while the expense and members load.
-      // Its form may mount after animationstart, before the midpoint audit.
-      if (!event.target.matches(".shared-list > li, .ui-dialog")) return;
+      // The dialog can start animating while the form still awaits its queries.
+      // Freeze the container now and let the test wait for the actual fields.
+      if (!event.target.matches(".shared-list > li, .ui-dialog[open]")) return;
       for (const animation of event.target.getAnimations()) {
         if (
           !["shared-enter", "ui-dialog-enter"].includes(animation.animationName)

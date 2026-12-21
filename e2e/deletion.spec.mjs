@@ -24,8 +24,15 @@ test("account deletion signs out every device and prevents login", async ({
   await page.goto("/app/settings/profile");
   await page.getByRole("button", { name: "Eliminar mi cuenta" }).click();
   const form = page.locator(".deletion-panel");
-  await expect(form.getByText(/Exportar mis datos/)).toBeVisible();
   await audit(page, "deletion confirmation");
+  await form.getByRole("button", { name: "Exportar mis datos" }).click();
+  const dialog = page.getByRole("dialog", { name: "Exportar mis datos" });
+  await dialog.locator('[name="currentPassword"]').fill(password);
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Descargar ZIP" }).click();
+  expect(await (await download).failure()).toBeNull();
+  await expect(dialog).toBeHidden();
+  await expect(form.getByRole("checkbox")).not.toBeChecked();
   await form.locator('[name="currentPassword"]').fill(password);
   await form.getByRole("checkbox").check();
   await form.getByRole("button", { name: "Programar eliminación" }).click();
@@ -37,6 +44,7 @@ test("account deletion signs out every device and prevents login", async ({
     (await context.cookies()).some((c) => c.name === "__Host-amuniva_session"),
   ).toBe(false);
   await audit(page, "scheduled deletion");
+  await send(page, "me/export", { currentPassword: password }, 401);
   expect((await page.request.get("/api/v1/me/profile")).status()).toBe(401);
   await send(page, "auth/login", credentials, 401);
   await mailToken(email, /(30 días)/);

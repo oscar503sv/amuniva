@@ -193,3 +193,91 @@ it("keeps setup secrets and one-time codes out of persistent browser storage", a
   expect(sessionStorage.length).toBe(0);
   expect(JSON.stringify(localStorage)).not.toContain(secret);
 });
+
+function mockExportDialog() {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+}
+
+it.each(["", "   "])(
+  "omits a blank export code (%j) with 2FA enabled",
+  async (code) => {
+    mockExportDialog();
+    const bodies: unknown[] = [];
+    setTestFetch(async (input) => {
+      const req = input as Request;
+      if (req.method === "GET")
+        return Response.json({ enabled: true, remaining: 8 });
+      bodies.push(await req.json());
+      return failure("INVALID_CREDENTIALS", 400);
+    });
+    showSecurity();
+    fireEvent.click(button("Export my data"));
+    const current = await screen.findByLabelText("Current password");
+    fireEvent.change(current, { target: { value: "current-pass" } });
+    fireEvent.change(screen.getByLabelText("Authenticator or recovery code"), {
+      target: { value: code },
+    });
+    fireEvent.submit(current.closest("form")!);
+    expect(await screen.findByText(/verify your credentials/)).toBeVisible();
+    expect(bodies).toEqual([{ currentPassword: "current-pass" }]);
+  },
+);
+
+it("requires a second factor for export and keeps the full export cooldown across reopen", async () => {
+  mockExportDialog();
+  let attempts = 0;
+  setTestFetch(async (input) => {
+    const req = input as Request;
+    if (req.method === "GET")
+      return Response.json({ enabled: true, remaining: 8 });
+    attempts++;
+    expect(new URL(req.url).pathname).toBe("/api/v1/me/export");
+    expect(await req.json()).toEqual({
+      currentPassword: "current-pass",
+      code: "123456",
+    });
+    return Response.json(
+      {
+        error: {
+          code: "RATE_LIMITED",
+          requestId: "test",
+          message: "private failure",
+          details: {},
+        },
+      },
+      { status: 429, headers: { "Retry-After": "3600" } },
+    );
+  });
+  showSecurity();
+  fireEvent.click(button("Export my data"));
+  const current = await screen.findByLabelText("Current password");
+  fireEvent.change(current, { target: { value: "current-pass" } });
+  fireEvent.change(screen.getByLabelText("Authenticator or recovery code"), {
+    target: { value: "123456" },
+  });
+  const form = current.closest("form")!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  expect(await screen.findByRole("group", { name: /3600/ })).toBeVisible();
+  expect(button("Download ZIP")).toBeDisabled();
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(button("Export my data"));
+  expect(
+    await screen.findByRole("button", { name: "Download ZIP" }),
+  ).toBeDisabled();
+  expect(screen.getByLabelText("Current password")).toHaveValue("");
+  expect(attempts).toBe(1);
+});

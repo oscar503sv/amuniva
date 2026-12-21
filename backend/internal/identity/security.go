@@ -76,30 +76,10 @@ func (s *Service) reauthenticate(ctx context.Context, actor Principal, key, curr
 		if err != nil || replay {
 			return err
 		}
-		account := repository.Account{ID: actor.userID, Active: true}
-		throttle, err := tx.Throttle(ctx, account)
-		if err != nil {
-			return err
-		}
-		if throttle.Until.After(s.now()) {
+		ok, err := s.verifyLocked(ctx, tx, actor, operation, current, code)
+		if err != nil || !ok {
 			rejected = true
-			return s.reject(ctx, tx, account, current)
-		}
-		match, err := s.checkSecurityCredentials(ctx, tx, actor, account, operation, current, code)
-		if err != nil {
 			return err
-		}
-		if !match {
-			rejected = true
-			if err := tx.SaveThrottle(ctx, account, afterFailure(throttle, s.now())); err != nil {
-				return err
-			}
-			return tx.Event(ctx, actor.userID, "LOGIN_FAILED")
-		}
-		if throttle != (repository.Throttle{}) {
-			if err := tx.SaveThrottle(ctx, account, repository.Throttle{}); err != nil {
-				return err
-			}
 		}
 		if err := change(tx); err != nil {
 			return err
@@ -153,7 +133,7 @@ func (s *Service) checkSecurityCredentials(ctx context.Context, tx repository.Tx
 			if !f.Fresh || f.EnrollmentSessionID.Int64 != actor.sessionID {
 				return false, nil
 			}
-		case "identity.totp_setup", "identity.change_password", "identity.change_email", "identity.delete_account":
+		case "identity.totp_setup", "identity.change_password", "identity.change_email", "identity.delete_account", "identity.export":
 			return true, nil
 		default:
 			return false, nil
@@ -162,6 +142,34 @@ func (s *Service) checkSecurityCredentials(ctx context.Context, tx repository.Tx
 		return false, nil
 	}
 	return s.verifyCode(ctx, tx, actor.userID, f, code)
+}
+
+// Call under the session lock. A rejection commits the failure counter.
+func (s *Service) verifyLocked(ctx context.Context, tx repository.Tx, actor Principal, operation, current, code string) (bool, error) {
+	account := repository.Account{ID: actor.userID, Active: true}
+	throttle, err := tx.Throttle(ctx, account)
+	if err != nil {
+		return false, err
+	}
+	if throttle.Until.After(s.now()) {
+		return false, s.reject(ctx, tx, account, current)
+	}
+	match, err := s.checkSecurityCredentials(ctx, tx, actor, account, operation, current, code)
+	if err != nil {
+		return false, err
+	}
+	if !match {
+		if err := tx.SaveThrottle(ctx, account, afterFailure(throttle, s.now())); err != nil {
+			return false, err
+		}
+		return false, tx.Event(ctx, actor.userID, "LOGIN_FAILED")
+	}
+	if throttle != (repository.Throttle{}) {
+		if err := tx.SaveThrottle(ctx, account, repository.Throttle{}); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 type DeletionBlocked struct {

@@ -113,7 +113,17 @@ func TestAccountDeletionSettledHistoryAndPurge(t *testing.T) {
 		t.Fatal("missing pending payment")
 	}
 	f.check(f.send("POST", base+"/reimbursements/"+pid+"/commands", payer.token, "confirm", fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, user.user, pa)), 200, "")
+	if download := f.send("POST", exportPath, user.token, "", proof); download.Code != 200 {
+		t.Fatal("export before closure", download.Code)
+	}
 	f.check(f.send("POST", deletePath, user.token, "delete", deleteBody), 202, "")
+	deniedExport := f.send("POST", exportPath, user.token, "", proof)
+	if deniedExport.Code != 401 || deniedExport.Header().Get("Content-Disposition") != "" {
+		t.Fatal("closed account could export", deniedExport.Code)
+	}
+	deletionAssert(t, f, `SELECT
+ (SELECT count(*) FROM amuniva.audit_events WHERE actor_user_id=$1 AND action='DATA_EXPORTED')=1
+ AND (SELECT count(*) FROM amuniva.outbox_events WHERE aggregate_public_id=$1 AND event_type='identity.data_exported')=1`, user.user)
 	pool := spaceTestPool(t, "DB_TEST_WORKER_URL")
 	worker := db.NewOutboxStore(pool)
 	ctx := t.Context()
@@ -157,6 +167,9 @@ func TestAccountDeletionSettledHistoryAndPurge(t *testing.T) {
 	deletionAssert(t, f, `SELECT count(*)>0 AND bool_and(balanced) FROM
  (SELECT sum(debit_minor)=sum(credit_minor) balanced FROM amuniva.journal_postings WHERE space_id=$1 GROUP BY journal_entry_id) q`, payer.space)
 	scanPurgedData(t, f, user, append(privateIDs, address, name, ua, uc)...)
+	if download := f.send("POST", exportPath, payer.token, "", proof); download.Code != 200 {
+		t.Fatal("surviving member export", download.Code)
+	}
 }
 
 func seedDeletionHistory(t *testing.T, f budgetFixture, user budgetUser, bank, category string) []string {

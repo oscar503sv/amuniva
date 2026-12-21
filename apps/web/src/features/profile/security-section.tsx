@@ -8,7 +8,7 @@ import {
   PasswordField,
 } from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { lazy, Suspense, useId, useRef, useState } from "react";
 import { changeSecurity, revokeSession } from "../../lib/commands/security";
 import { useI18n } from "../../lib/i18n";
 import { FactorPanel, FactorCode } from "./factor-panel";
@@ -17,9 +17,10 @@ import { RequestError } from "../../lib/request-error";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { securityCopy } from "./security-copy";
-
 import { DeletionPanel } from "./deletion-panel";
 import { deletionCopy } from "./deletion-copy";
+
+const ExportDialog = lazy(() => import("./export-dialog"));
 
 type Panel = "delete" | "factor" | "password" | "email" | "sessions";
 
@@ -30,7 +31,9 @@ export function SecuritySection({
   timeZone: string;
   email: string;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
+  const [exportOpen, setExportOpen] = useState(false);
+  const retry = useRetryWait(86400);
   const labels = securityCopy[locale];
   const [panel, setPanel] = useState<Panel>();
   const id = useId();
@@ -61,11 +64,19 @@ export function SecuritySection({
             </Button>
           </li>
         ))}
-        <li className="profile-security-item">
-          <Button variant="quiet" icon="archive" disabled>
+        <li>
+          <Button
+            className="export-trigger"
+            variant="secondary"
+            icon="archive"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setPanel(undefined);
+              setExportOpen(true);
+            }}
+          >
             {labels.data}
           </Button>
-          <span>{labels.soon}</span>
         </li>
         <li>
           <Button
@@ -78,9 +89,17 @@ export function SecuritySection({
           </Button>
         </li>
       </ul>
+      {exportOpen && (
+        <Suspense fallback={<LoadingState label={t.loading} layout="list" />}>
+          <ExportDialog retry={retry} onClose={() => setExportOpen(false)} />
+        </Suspense>
+      )}
       <div id={id} hidden={!panel}>
         {panel === "delete" ? (
-          <DeletionPanel cancel={() => setPanel(undefined)} />
+          <DeletionPanel
+            cancel={() => setPanel(undefined)}
+            openExport={() => setExportOpen(true)}
+          />
         ) : panel === "factor" ? (
           <FactorPanel email={email} />
         ) : panel === "sessions" ? (

@@ -15,7 +15,13 @@ import { FactorCode } from "./factor-panel";
 import { securityCopy } from "./security-copy";
 import { deletionCopy } from "./deletion-copy";
 
-export function DeletionPanel({ cancel }: { cancel: () => void }) {
+export function DeletionPanel({
+  cancel,
+  openExport,
+}: {
+  cancel: () => void;
+  openExport: () => void;
+}) {
   const { locale, t } = useI18n();
   const copy = deletionCopy[locale];
   const client = useQueryClient();
@@ -96,6 +102,19 @@ export function DeletionPanel({ cancel }: { cancel: () => void }) {
       <p>{copy.shared}</p>
       <p>{copy.cancel}</p>
       <p>{copy.export}</p>
+      <Button
+        type="button"
+        variant="secondary"
+        icon="archive"
+        aria-haspopup="dialog"
+        disabled={mutation.isPending}
+        onClick={() => {
+          form.current?.reset();
+          openExport();
+        }}
+      >
+        {securityCopy[locale].data}
+      </Button>
       <PasswordField
         label={securityCopy[locale].current}
         required

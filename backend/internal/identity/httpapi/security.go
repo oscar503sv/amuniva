@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -16,6 +17,7 @@ type securityService interface {
 	SessionValidator
 	DeletionStatus(context.Context, identity.Principal) ([]string, error)
 	RequestDeletion(context.Context, identity.Principal, string, string, string, string) error
+	ExportData(context.Context, identity.Principal, string, string, io.Writer) error
 	FactorStatus(context.Context, identity.Principal) (identity.FactorStatus, error)
 	ManageFactor(context.Context, identity.Principal, string, string, string, string) (identity.FactorResult, error)
 	ActiveSessions(context.Context, identity.Principal) ([]identity.ActiveSession, error)
@@ -34,6 +36,39 @@ func RegisterSecurity(mux httpx.Router, service securityService, logger *slog.Lo
 	ips := newClientIPResolver(opts.TrustedProxies)
 	securityIPs := newIPLimiter()
 	credentialGuard := limits.Guard("account-security", 10, logger)
+	download := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if retry := securityIPs.attempt(ips.resolve(r), time.Now()); retry > 0 {
+			httpx.WriteRateLimit(w, retry)
+			return
+		}
+		decoder := readJSONBody(w, r)
+		if decoder == nil {
+			return
+		}
+		var current, code string
+		fields := map[string]*string{"currentPassword": &current, "code": &code}
+		if !decodeStringFields(decoder, fields) || fields["currentPassword"] != nil ||
+			(fields["code"] == nil && (len(code) < 6 || len(code) > 26)) {
+			writeValidation(w, []string{"body"})
+			return
+		}
+		actor, _ := PrincipalFromContext(r.Context())
+		dst := &downloadWriter{ResponseWriter: w}
+		err := service.ExportData(r.Context(), actor, current, code, dst)
+		if err == nil {
+			return
+		}
+		if dst.started {
+			panic(http.ErrAbortHandler)
+		}
+		var limited *identity.ExportLimit
+		if errors.As(err, &limited) {
+			httpx.WriteRateLimit(w, limited.Retry)
+			return
+		}
+		writeSecurityError(r.Context(), logger, w, err)
+	})
+	mux.Handle("POST /api/v1/me/export", RequireSession(service, logger, httpx.RequireSameOrigin(opts.AllowedOrigin, credentialGuard(download))))
 	sessionGuard := limits.Guard(UserRateLimitGroupGeneral, UserMutationLimit, logger)
 	mux.Handle("GET /api/v1/me/sessions", RequireSession(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -202,4 +237,21 @@ func writeSecurityError(ctx context.Context, logger *slog.Logger, w http.Respons
 	default:
 		writeServiceError(ctx, logger, w, err)
 	}
+}
+
+// Set attachment headers only after authorization and snapshot validation.
+type downloadWriter struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *downloadWriter) Write(p []byte) (int, error) {
+	if !w.started {
+		w.started = true
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="amuniva-`+time.Now().UTC().Format(time.DateOnly)+`.zip"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	}
+	return w.ResponseWriter.Write(p)
 }

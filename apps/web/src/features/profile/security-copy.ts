@@ -33,7 +33,10 @@ export const securityCopy = {
     email: "Cambiar correo",
     sessions: "Sesiones activas",
     data: "Exportar mis datos",
-    soon: "Próximamente",
+    exportNote:
+      "Descarga un ZIP con tu perfil, tus finanzas y tu participación en hogares en CSV y JSON. El archivo contiene datos sensibles. Guárdalo en un lugar seguro.",
+    download: "Descargar ZIP",
+    exporting: "Preparando descarga…",
     current: "Contraseña actual",
     newEmail: "Nuevo correo electrónico",
     passwordNote: "Al cambiar tu contraseña se cerrarán las demás sesiones.",
@@ -90,7 +93,10 @@ export const securityCopy = {
     email: "Change email",
     sessions: "Active sessions",
     data: "Export my data",
-    soon: "Coming soon",
+    exportNote:
+      "Download a ZIP with your profile, finances and household activity in CSV and JSON. The file contains sensitive data. Store it somewhere safe.",
+    download: "Download ZIP",
+    exporting: "Preparing download…",
     current: "Current password",
     newEmail: "New email address",
     passwordNote: "Changing your password signs you out of all other sessions.",

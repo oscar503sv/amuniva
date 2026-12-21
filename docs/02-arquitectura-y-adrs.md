@@ -893,3 +893,36 @@ La [Ley para la Protección de Datos Personales, Decreto 144](https://www.asambl
 - ¿Cómo tramitar cancelación u oposición si hay deudas, disputas, terceros o solicitudes durante la gracia? ¿Requiere algún caso anticipar la supresión?
 - ¿Qué evidencia y representación son suficientes para validar al titular y qué notificaciones requieren proveedores, receptores y transferencias internacionales?
 - ¿Cómo reducir el riesgo de reidentificación en UUID, textos compartidos, hogares archivados y copias restauradas? ¿Cuándo debe terminar su conservación?
+
+## ADR-068 — Exportación personal en ZIP (AMU-092)
+
+**Estado** Propuesto el 2026-12-21.
+
+El titular solicita en Perfil, desde «Cuenta y seguridad» o desde la confirmación de eliminación, un ZIP v1 con CSV por entidad, un JSON completo y una guía bilingüe. La sesión USER es la única fuente de identidad. Cada intento exige la contraseña actual y, si hay factor activo, TOTP o un código de recuperación. Se reutilizan el bloqueo del usuario, la revalidación de sesión, los contadores de fallos y el consumo de códigos de ADR-061/063. Una descarga exige una prueba nueva incluso después de una desconexión. No hay clave de idempotencia ni respuesta secreta almacenada.
+
+Bajo el bloqueo de usuario se cuentan autorizaciones en ventanas móviles de una y 24 horas (3 y 10). Antes de entregar bytes se confirman juntos la prueba, la auditoría `DATA_EXPORTED` y el aviso obligatorio `security` de ADR-060. El hecho auditado es el inicio autorizado. El servidor no puede comprobar que el navegador guardó el archivo. La API del MVP reserva una sola descarga simultánea por usuario en el proceso. La cuota persistente funciona entre procesos.
+
+### Generación y límites
+
+Elegimos generación síncrona. Evita custodiar copias descargables y enlaces temporales y simplifica la revocación. Un trabajo asíncrono exigiría almacenamiento privado, cifrado, caducidad, purga y autorización al retirar el resultado. Se reconsiderará para historiales que superen los límites.
+
+Después de liberar los bloqueos de autenticación, una transacción PostgreSQL `REPEATABLE READ READ ONLY` vuelve a comprobar cuenta, sesión y propiedad PERSONAL activa. Las consultas pgx parametrizadas recorren las filas incrementalmente con `Rows.Next`. Se realizan dos recorridos del mismo snapshot porque cada entrada ZIP debe cerrarse antes de iniciar la siguiente. El coste son dos lecturas, una conexión durante la entrega y el historial MVCC retenido mientras dure. Go solo conserva la fila, el directorio ZIP, la guía y buffers de codificación. La web recibe el blob en memoria y revoca su URL tras iniciar la descarga.
+
+Presupuesto de 25 segundos para autorizar y generar, con los límites de sentencia del runtime y de escritura HTTP vigentes. Tope conjunto de 64 MiB sin comprimir, incluidos CSV, JSON y guía. Un fallo antes de la primera escritura admite error HTTP. Tras iniciarla se aborta el transporte, sin cerrar un ZIP incompleto como válido ni intercalar JSON de error.
+
+### Alcance y representación
+
+- Perfil y preferencias, evidencia de altas y bajas comerciales y todo el espacio personal, incluido historial archivado, recurrencias, vencimientos y apartados. Incluimos asientos y partidas para reconstruir el libro y comprobar reversiones. Usamos UUID públicos y referencias locales `L1`, `L2` para cuentas del mayor sin UUID. El consumo compartido enlaza su asiento y categoría personal. La financiación y los reembolsos no son consumo adicional.
+- En hogares actuales y anteriores se incluyen nombre, rol y fechas propios, cambios de membresía, gastos donde el titular paga o participa, su parte, pagos, ajustes, perdones, reembolsos, aplicaciones y netos propios. Solo el pagador recibe el total. Se excluyen descripciones libres compartidas, asignaciones ajenas, planes colectivos e invitaciones. La regla vigente solo incluye el peso del titular activo. Las contrapartes se designan con un alias derivado por HMAC con clave aleatoria efímera por archivo. Es estable entre CSV y JSON y no expone perfiles, correos ni UUID de terceros. Los textos del espacio personal y el nombre del hogar se conservan tal como se registraron.
+- Quedan fuera secretos, sesiones, entregas, cachés idempotentes, auditoría interna y registros operativos. `TestExportInventory` exige una decisión por cada tabla real del esquema, incluso si el runtime carece de acceso.
+- USD en texto decimal fijo con dos posiciones, convertido desde enteros. Solo el valor generado por el formateador monetario conserva el signo negativo como número en CSV. Todo texto iniciado por `=`, `+`, `-`, `@`, tabulador, CR o LF recibe apóstrofo. JSON conserva el original. Fechas civiles ISO en la zona del perfil, instantes RFC 3339 en UTC. La guía documenta archivos, columnas, unidades y vínculos.
+
+### Interacción con el cierre (ADR-067)
+
+Solo ACTIVE con sesión vigente puede iniciar la descarga. Una cuenta CLOSED no puede hacerlo durante la gracia ni tras la purga. La restauración exige iniciar una sesión nueva. El cierre no retira copias ya entregadas ni interrumpe un flujo que ya obtuvo una instantánea autorizada.
+
+La auditoría `DATA_EXPORTED` vence a los 365 días o antes al purgar al titular. La purga también retira el aviso `identity.data_exported` de la cola. No existe un ZIP persistente en el servidor que haya que borrar. Se excluyen del ZIP las referencias de operador y expediente de `account_deletion_events` y la autorización transaccional privada de `retention_scope`. Las marcas `deletion_scheduled_at`, `purged_at`, `purge_attempts` y `purge_next_attempt_at` describen el proceso interno de purga. Tampoco se exporta `household_reimbursements.debtor_purged_at`, que revelaría la fecha de eliminación de un tercero. El hecho económico compartido se conserva con el alias de la contraparte.
+
+### Despliegue y reversión
+
+Aplicar `00070_data_export.sql` con goose después de 00069 y antes de actualizar el worker y la API. Amplía el CHECK de auditoría instalado conservando las acciones precedentes. Las fachadas de lectura con `search_path` fijo acotan las proyecciones del runtime y el destinatario de un evento reclamado por el worker. No se otorgan permisos directos sobre las tablas privadas. El Down solo se usa en desarrollo vacío. La validación del CHECK impide retirarlo si hay exportaciones auditadas. En despliegues con datos, deshabilitar la ruta, mantener el consumidor de avisos y corregir hacia delante.

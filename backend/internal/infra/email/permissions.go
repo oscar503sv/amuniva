@@ -28,7 +28,7 @@ func (k Kind) Category() Category {
 	switch k {
 	case KindChangeEmail, KindVerifyEmail, KindResetPassword, KindHouseholdInvitation, KindWelcome:
 		return Transactional
-	case KindDeletionRequested, KindPasswordChanged, KindEmailChanged, KindTOTPEnabled, KindTOTPDisabled, KindCodesRegenerated, KindRecoveryUsed:
+	case KindDeletionRequested, KindDataExported, KindPasswordChanged, KindEmailChanged, KindTOTPEnabled, KindTOTPDisabled, KindCodesRegenerated, KindRecoveryUsed:
 		return Security
 	case KindJoined, KindLeft, KindRemoved, KindMemberJoined, KindMemberLeft:
 		return Notification

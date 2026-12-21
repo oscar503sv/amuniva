@@ -3,8 +3,7 @@ export const deletionCopy = {
     title: "Eliminar mi cuenta",
     intro:
       "Cerraremos todas tus sesiones y saldrás del hogar. En 30 días borraremos tu espacio personal, tus cuentas, tus movimientos y tus credenciales.",
-    export:
-      "Antes de continuar, guarda una copia de lo que necesites. «Exportar mis datos» estará disponible próximamente.",
+    export: "Antes de continuar, puedes descargar una copia de tus datos.",
     shared:
       "Los gastos y pagos compartidos se conservarán bajo «Cuenta eliminada».",
     cancel:
@@ -18,8 +17,7 @@ export const deletionCopy = {
     title: "Delete my account",
     intro:
       "We’ll sign you out everywhere and you’ll leave your household. In 30 days we’ll delete your personal space, accounts, transactions and sign-in credentials.",
-    export:
-      "Save a copy of anything you need first. “Export my data” is coming soon.",
+    export: "You can download a copy of your data before continuing.",
     shared: "Shared expenses and payments will remain under “Deleted account”.",
     cancel:
       "To cancel, email support within 30 days of your request. Restoration does not bring back sessions or household memberships.",
