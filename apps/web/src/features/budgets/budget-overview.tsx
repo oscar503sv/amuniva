@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useI18n } from "../../lib/i18n";
 import { useBudgetMonth } from "../../lib/queries/budgets";
 import { QueryState } from "../finance";
-import { BudgetProgress } from "./budget-summary";
+import { BudgetProgress, budgetUsage } from "./budget-progress";
 import { currentPeriod } from "./period";
 import "./budgets.css";
 
@@ -61,8 +61,11 @@ export function BudgetOverview({
         ) : (
           <BudgetProgress
             label={t.budgetSpent}
-            spent={budget.totals.spent}
-            limit={budget.totalLimit}
+            usage={budgetUsage(
+              budget.totals.spent,
+              budget.totalLimit,
+              budget.currency,
+            )}
             currency={budget.currency}
           />
         ))}
