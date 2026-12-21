@@ -75,6 +75,10 @@ func Handler(mux *http.ServeMux, logger *slog.Logger, maxBodyBytes int64) http.H
 
 		if limitBody(response, r, maxBodyBytes) {
 			mux.ServeHTTP(response, r)
+			// Commit through the same writer even when the handler returns silently.
+			if response.status == 0 {
+				response.WriteHeader(http.StatusOK)
+			}
 		}
 	})
 }
@@ -141,6 +145,11 @@ func (w *responseWriter) FlushError() error {
 func (w *responseWriter) WriteHeader(status int) {
 	if w.status != 0 {
 		return
+	}
+	// Enforce the policy at commit time, including early errors, mux-generated
+	// responses and panic recovery (which clears the original headers).
+	if path := w.request.URL.Path; path == "/api/v1" || strings.HasPrefix(path, "/api/v1/") {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	if status >= 100 && status < 200 && status != http.StatusSwitchingProtocols {
 		w.ResponseWriter.WriteHeader(status)

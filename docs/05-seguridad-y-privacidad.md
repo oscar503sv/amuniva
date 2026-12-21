@@ -20,6 +20,10 @@
 - Contraseñas con Argon2id (`golang.org/x/crypto/argon2`), parámetros documentados y re-hash al iniciar sesión si cambian; nunca contraseñas en claro ni en logs.
 - Cookies Secure, HttpOnly, SameSite; CSRF si aplica; revocación de sesiones; rate limiting y defensa contra enumeración.
 
+### Caché de respuestas HTTP (AMUNI-159)
+
+El middleware de la API Go fija `Cache-Control: no-store` al enviar las cabeceras de todas las respuestas de `/api/v1`, incluidos los 204, los errores previos a la autenticación y los fallos internos. Así la política cubre también las rutas nuevas y datos privados como la cuenta y la categoría del pagador en el prellenado de gastos compartidos. El sobre de error común aplica la misma política por defecto. Las sondas de salud, la admisión de monitoreo y la baja de correo mantienen su propia política fuera de ese prefijo.
+
 ## Autenticación propia (ADR-008)
 
 Al no usar un proveedor externo, estos controles son responsabilidad del código y requieren revisión de seguridad independiente antes de la beta:

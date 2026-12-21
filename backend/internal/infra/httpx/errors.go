@@ -19,6 +19,11 @@ func WriteError(w http.ResponseWriter, status int, code, message string, details
 		details = struct{}{}
 	}
 	h := w.Header()
+	// Shared error responses also cover failures outside /api/v1, before a
+	// route can set its own policy or after panic recovery cleared headers.
+	if h.Get("Cache-Control") == "" {
+		h.Set("Cache-Control", "no-store")
+	}
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Del("Content-Length")
