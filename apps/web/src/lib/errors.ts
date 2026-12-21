@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from "@amuniva/api-client";
 import { ApiError as ClientError } from "@amuniva/api-client";
 import { ApiError } from "./api";
 import type { Message } from "./messages";
@@ -10,23 +11,80 @@ const errorMessages: Record<string, Message | undefined> = {
   AUTH_UNAVAILABLE: "unavailable",
 };
 
-const clientErrors: Record<string, Message | undefined> = {
-  ACCOUNT_ARCHIVED: "adjustmentArchived",
-  RECEIVABLE_OVERPAYMENT: "sharedOverpayment",
-  INSUFFICIENT_AVAILABLE: "settlementAvailable",
-  INSUFFICIENT_EARMARK: "settlementEarmark",
-  IDEMPOTENCY_KEY_REUSED: "idempotencyReused",
-  TRANSIENT_CONFLICT: "transientConflict",
-  ACCOUNT_HAS_EARMARKS: "accountHasEarmarks",
-  HOUSEHOLD_LIMIT_REACHED: "householdLimit",
-  HOUSEHOLD_FULL: "householdFull",
-  HOUSEHOLD_MEMBER_EXISTS: "householdMemberExists",
-  INVITATION_ALREADY_PENDING: "invitationAlreadyPending",
-  INVITATION_STATE_CONFLICT: "invitationStateConflict",
-  EMAIL_NOT_VERIFIED: "invitationEmailNotVerified",
-  LAST_ADMIN: "householdLastAdmin",
-  HOUSEHOLD_SELF_REMOVAL: "householdSelfRemoval",
-};
+// Domain-specific forms handle the remaining codes. Preserve the HTTP fallback
+// for unknown wire values while requiring a decision for every generated code.
+function clientMessage(code: ApiErrorCode): Message | undefined {
+  switch (code) {
+    case "ACCOUNT_ARCHIVED":
+      return "adjustmentArchived";
+    case "RECEIVABLE_OVERPAYMENT":
+      return "sharedOverpayment";
+    case "INSUFFICIENT_AVAILABLE":
+      return "settlementAvailable";
+    case "INSUFFICIENT_EARMARK":
+      return "settlementEarmark";
+    case "IDEMPOTENCY_KEY_REUSED":
+      return "idempotencyReused";
+    case "TRANSIENT_CONFLICT":
+      return "transientConflict";
+    case "ACCOUNT_HAS_EARMARKS":
+      return "accountHasEarmarks";
+    case "HOUSEHOLD_LIMIT_REACHED":
+      return "householdLimit";
+    case "HOUSEHOLD_FULL":
+      return "householdFull";
+    case "HOUSEHOLD_MEMBER_EXISTS":
+      return "householdMemberExists";
+    case "INVITATION_ALREADY_PENDING":
+      return "invitationAlreadyPending";
+    case "INVITATION_STATE_CONFLICT":
+      return "invitationStateConflict";
+    case "EMAIL_NOT_VERIFIED":
+      return "invitationEmailNotVerified";
+    case "LAST_ADMIN":
+      return "householdLastAdmin";
+    case "HOUSEHOLD_SELF_REMOVAL":
+      return "householdSelfRemoval";
+    case "INVALID_REQUEST":
+    case "VALIDATION_FAILED":
+    case "INVALID_TOKEN":
+    case "INVALID_CREDENTIALS":
+    case "UNAUTHENTICATED":
+    case "FORBIDDEN_ORIGIN":
+    case "FORBIDDEN":
+    case "NOT_FOUND":
+    case "METHOD_NOT_ALLOWED":
+    case "ALREADY_REVERSED":
+    case "NOT_REVERSIBLE":
+    case "MOVEMENT_NOT_EDITABLE":
+    case "OPENING_BALANCE_NOT_EDITABLE":
+    case "BALANCE_UNCHANGED":
+    case "BALANCE_ADJUSTMENT_UNAVAILABLE":
+    case "BUDGET_PERIOD_EXISTS":
+    case "OBLIGATION_STATE_CONFLICT":
+    case "OBLIGATION_PAYMENT_TYPE_MISMATCH":
+    case "NO_EARMARK":
+    case "GOAL_HAS_EARMARKS":
+    case "GOAL_USE_REVERSAL_REQUIRED":
+    case "GOAL_STATE_CONFLICT":
+    case "GOAL_FEATURE_CONFLICT":
+    case "GOAL_PROGRESS_NEGATIVE":
+    case "GOAL_PROGRESS_OVERFLOW":
+    case "PAYLOAD_TOO_LARGE":
+    case "INSUFFICIENT_CASH":
+    case "RATE_LIMITED":
+    case "INTERNAL_ERROR":
+    case "NOT_READY":
+    case "AUTH_UNAVAILABLE":
+    case "FUNDING_ACCOUNT_ARCHIVED":
+    case "SHARED_EXPENSE_STATE_CONFLICT":
+    case "SHARED_EXPENSE_REVERSAL_REQUIRED":
+      return undefined;
+    default:
+      code satisfies never;
+      return undefined;
+  }
+}
 
 // A timed-out, throttled or transient write can be retried with the same key.
 // A domain rejection (e.g. a state conflict or overspend) ends the attempt.
@@ -54,9 +112,8 @@ export function errorMessage(
   fallback: Message = "genericError",
 ): Message {
   if (error instanceof ClientError) {
-    const message = Object.hasOwn(clientErrors, error.code)
-      ? clientErrors[error.code]
-      : undefined;
+    const message =
+      error.code === "UNEXPECTED_ERROR" ? undefined : clientMessage(error.code);
     if (message) return message;
   }
   if (error instanceof ApiError) {
