@@ -41,7 +41,7 @@ import type { Profile } from "./lib/api";
 import { RequestError } from "./lib/request-error";
 import { I18n, useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
-import { isUnauthenticated, profileQuery } from "./lib/profile";
+import { isUnauthenticated, profileQuery, ProfileChanged } from "./lib/profile";
 import { clearSessionCache } from "./lib/session-cache";
 
 type Context = {
@@ -117,6 +117,10 @@ const householdInvitation = createRoute({
     try {
       return await queryClient.fetchQuery(profileQuery);
     } catch (error) {
+      if (error instanceof ProfileChanged) {
+        await clearSessionCache(queryClient);
+        throw redirect({ to: "/login", replace: true });
+      }
       if (isUnauthenticated(error)) {
         const token = getToken();
         if (token) {
@@ -211,7 +215,8 @@ export const app = createRoute({
     try {
       return await queryClient.fetchQuery(profileQuery);
     } catch (error) {
-      if (!isUnauthenticated(error)) throw error;
+      if (!(error instanceof ProfileChanged) && !isUnauthenticated(error))
+        throw error;
       await clearSessionCache(queryClient);
       throw redirect({ to: "/login", replace: true });
     }

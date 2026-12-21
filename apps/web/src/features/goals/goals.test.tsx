@@ -232,7 +232,8 @@ beforeEach(() => {
 });
 
 it("renders an accessible progress bar and filters archived goals", async () => {
-  show({ list: true });
+  const { reads } = show({ list: true });
+  await waitFor(() => expect(reads).toContain(goalPath));
   const bar = await screen.findByRole("progressbar", { name: "Goal progress" });
   expect(bar.getAttribute("aria-valuemin")).toBe("0");
   expect(bar.getAttribute("aria-valuemax")).toBe("100");

@@ -1,12 +1,20 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import { queryOptions } from "@tanstack/react-query";
-import { ApiError, getProfile } from "./api";
+import { ApiError, getProfile, type Profile } from "./api";
 
 export const profileEditKey = ["profile", "edit"] as const;
 export const profileKey = ["session", "profile"] as const;
+export class ProfileChanged extends Error {}
+
 export const profileQuery = queryOptions({
   queryKey: profileKey,
-  queryFn: ({ signal }) => getProfile(signal),
+  queryFn: async ({ client, signal }) => {
+    // Profile has no user ID. Check before publishing the new data to observers.
+    const previous = client.getQueryData<Profile>(profileKey);
+    const fresh = await getProfile(signal);
+    if (previous && previous.email !== fresh.email) throw new ProfileChanged();
+    return fresh;
+  },
   retry: false,
   gcTime: 0,
 });

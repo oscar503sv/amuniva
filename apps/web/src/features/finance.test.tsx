@@ -263,9 +263,11 @@ it("maps field errors, renews the creation key after validation and refreshes ac
     first!.params.header["Idempotency-Key"],
   );
   expect(trigger).toHaveFocus();
-  expect(
-    get.mock.calls.filter(([path]) => path.endsWith("/accounts")).length,
-  ).toBeGreaterThan(1);
+  await waitFor(() =>
+    expect(
+      get.mock.calls.filter(([path]) => path.endsWith("/accounts")).length,
+    ).toBeGreaterThan(1),
+  );
 });
 
 it("retains the reversal wait and idempotency key when reopening a movement", async () => {
