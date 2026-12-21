@@ -77,6 +77,7 @@ backend/                 módulo Go con API, worker, infraestructura DB, migraci
 api/                     contrato HTTP; api/openapi.yaml aún no existe (ADR-019 propuesto)
 infrastructure/          Docker de PostgreSQL y scripts de entorno y migraciones
 docs/                    especificación, ADRs, backlog y operación
+apps/landing/            sitio estático bilingüe y textos legales generados en build
 apps/web/                SPA React + Vite + TanStack (AMU-002)
 apps/console/            consola administrativa pendiente
 packages/api-client/     pendiente (AMU-107): cliente TypeScript generado desde api/openapi.yaml
@@ -86,6 +87,7 @@ pnpm-workspace.yaml      workspace pnpm para apps/* y packages/*
 Taskfile.yml             comandos del proyecto (task --list)
 Dockerfile               imágenes de API y migraciones
 compose.yaml             API, PostgreSQL 19 y perfiles de migración y pruebas
+compose.landing.yaml     recurso independiente de la landing en Coolify
 compose.dev.yaml         publicación opcional de PostgreSQL en loopback
 .github/workflows/ci.yml CI: backend, base de datos y frontend
 ```

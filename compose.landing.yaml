@@ -1,0 +1,20 @@
+# Independent Coolify resource. Traefik terminates TLS on the resource network.
+name: amuniva-landing
+
+services:
+  landing:
+    build:
+      context: .
+      dockerfile: apps/landing/Dockerfile
+    expose: ["8080"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 128
+    tmpfs:
+      - /tmp:mode=1777
+      - /config:uid=1000,gid=1000
+      - /data:uid=1000,gid=1000

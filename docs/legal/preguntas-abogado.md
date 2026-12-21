@@ -2,7 +2,7 @@
 
 AMU-101 · 2026-12-21 · ADR-060, ADR-062 y ADR-067 a ADR-069
 
-Oscar Aragón opera Amuniva como persona natural. El contacto es hello@ozkkar.dev. La edad mínima es 18 años. Revisar en paralelo los textos [ES](../../apps/web/src/legal/es.ts) y [EN](../../apps/web/src/legal/en.ts). Registrar el dictamen y las correcciones en una revisión fechada antes del lanzamiento.
+Oscar Aragón opera Amuniva como persona natural. El contacto es support@amuniva.com. La edad mínima es 18 años. Revisar en paralelo los textos [ES](../../apps/web/src/legal/es.ts) y [EN](../../apps/web/src/legal/en.ts). Registrar el dictamen y las correcciones en una revisión fechada antes del lanzamiento.
 
 ## Tratamiento, evidencia y derechos
 

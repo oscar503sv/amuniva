@@ -20,6 +20,10 @@
 - Contraseñas con Argon2id (`golang.org/x/crypto/argon2`), parámetros documentados y re-hash al iniciar sesión si cambian; nunca contraseñas en claro ni en logs.
 - Cookies Secure, HttpOnly, SameSite; CSRF si aplica; revocación de sesiones; rate limiting y defensa contra enumeración.
 
+### Orígenes de la landing y la aplicación (ADR-072, propuesta)
+
+La landing en `amuniva.com` no usa cookies ni almacenamiento. Su CSP parte de `default-src 'none'`, permite solo estilos, imágenes y fuentes del mismo origen y bloquea formularios, bases y marcos antecesores. La web y la API comparten `https://app.amuniva.com`. La consola usa `https://console.amuniva.com`. Conservar las cookies de sesión y desafío sin atributo `Domain` y las comprobaciones de origen exacto. No añadir la landing a los orígenes permitidos. Los enlaces de acción del correo usan el origen de la app configurado en `WEB_BASE_URL`.
+
 ### Caché de respuestas HTTP (AMUNI-159)
 
 El middleware de la API Go fija `Cache-Control: no-store` al enviar las cabeceras de todas las respuestas de `/api/v1`, incluidos los 204, los errores previos a la autenticación y los fallos internos. Así la política cubre también las rutas nuevas y datos privados como la cuenta y la categoría del pagador en el prellenado de gastos compartidos. El sobre de error común aplica la misma política por defecto. Las sondas de salud, la admisión de monitoreo y la baja de correo mantienen su propia política fuera de ese prefijo.
@@ -246,7 +250,7 @@ No se crea un enlace público ni se persiste el ZIP en servidor. El archivo desc
 
 ## Aceptación y privacidad de la beta (AMU-101, ADR-069)
 
-Oscar Aragón, persona natural bajo la marca Amuniva, atiende solicitudes en hello@ozkkar.dev. Configurar `EMAIL_SUPPORT` con ese correo. La edad mínima de uso es 18 años. El alojamiento es de Hetzner Online GmbH, Alemania (UE). El correo implica transferencia a Resend en Estados Unidos. Revisar [las cuestiones legales abiertas](legal/preguntas-abogado.md) antes del lanzamiento.
+Oscar Aragón, persona natural bajo la marca Amuniva, atiende solicitudes en support@amuniva.com. Configurar `EMAIL_SUPPORT` con ese correo. La edad mínima de uso es 18 años. El alojamiento es de Hetzner Online GmbH, Alemania (UE). El correo implica transferencia a Resend en Estados Unidos. Revisar [las cuestiones legales abiertas](legal/preguntas-abogado.md) antes del lanzamiento.
 
 Solo se emiten las cookies propias de sesión y desafío. La SPA utiliza almacenamiento web para navegación, privacidad, coordinación de sesiones, invitaciones y reintentos. No hay analítica de navegación ni cookies de terceros. No se presenta un selector de cookies porque no hay opciones no esenciales. Revalidar al cambiar la instrumentación, los scripts o la política de terceros.
 
