@@ -133,6 +133,8 @@ function RemindersBellContent({
   async function runAction(kind: "dismiss" | "snooze", reminder: Reminder) {
     if (action.isPending || retryWait.blocked) return;
     retryWait.clear();
+    setAnnouncement(undefined);
+    setLoadedMore(0);
     setActionError(undefined);
     try {
       await action.mutateAsync({ kind, occurrenceId: reminder.occurrenceId });
@@ -158,6 +160,8 @@ function RemindersBellContent({
   async function toggleReminders(next: boolean) {
     if (toggle.isPending || retryWait.blocked) return;
     retryWait.clear();
+    setAnnouncement(undefined);
+    setLoadedMore(0);
     setActionError(undefined);
     try {
       const profile = await toggle.mutateAsync(next);
@@ -192,6 +196,8 @@ function RemindersBellContent({
   async function loadMore() {
     if (remindersQuery.isFetchingNextPage || retryWait.blocked) return;
     retryWait.clear();
+    setAnnouncement(undefined);
+    setLoadedMore(0);
     setActionError(undefined);
     const previousCount = reminders.length;
     try {
@@ -227,6 +233,7 @@ function RemindersBellContent({
         aria-expanded={open}
         onClick={() => {
           setActionError(undefined);
+          setAnnouncement(undefined);
           setOpen(true);
         }}
       >
@@ -242,11 +249,7 @@ function RemindersBellContent({
         )}
       </button>
       <span className="visually-hidden" role="status">
-        {announcement
-          ? t[announcement]
-          : loadedMore > 0
-            ? t.remindersLoadedMore.replace("{n}", String(loadedMore))
-            : ""}
+        {!open && announcement && t[announcement]}
       </span>
       {open && (
         <FinanceDialog
@@ -255,6 +258,13 @@ function RemindersBellContent({
           closeDisabled={toggle.isPending}
           onClose={closeDialog}
         >
+          <span className="visually-hidden" role="status">
+            {announcement
+              ? t[announcement]
+              : loadedMore > 0
+                ? t.remindersLoadedMore.replace("{n}", String(loadedMore))
+                : ""}
+          </span>
           <div className="reminders-dialog">
             <Alert>
               {actionError && !retryWait.wait ? t[actionError] : undefined}

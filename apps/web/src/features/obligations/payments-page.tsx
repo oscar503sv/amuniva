@@ -283,7 +283,7 @@ function UpcomingPaymentsView({
   const summaryQuery = useOccurrenceSummary(spaceId, {
     monthFrom: month.from,
     monthTo: month.to,
-    overdueFrom: addDays(today, -365),
+    overdueFrom: defaultFrom,
     overdueTo: addDays(today, -1),
   });
   const skipMutation = useMutation({
@@ -364,20 +364,12 @@ function UpcomingPaymentsView({
     onFiltersChange({
       ...filters,
       status,
-      showClosed:
-        status === "PAID" || status === "SKIPPED" ? true : filters.showClosed,
+      showClosed: status !== "PENDING",
     });
   }
 
   function setShowClosed(checked: boolean) {
-    if (
-      !checked &&
-      (filters.status === "PAID" || filters.status === "SKIPPED")
-    ) {
-      onFiltersChange({ ...filters, showClosed: false, status: undefined });
-    } else {
-      onFiltersChange({ ...filters, showClosed: checked });
-    }
+    onFiltersChange({ ...filters, showClosed: checked, status: undefined });
   }
 
   function clearFilters() {
@@ -515,11 +507,7 @@ function UpcomingPaymentsView({
                 <Link
                   className="ui-button ui-button--secondary"
                   to="/app/activity"
-                  search={{
-                    categoryId: undefined,
-                    from: undefined,
-                    to: undefined,
-                  }}
+                  search={{ movementId: occurrence.transactionId }}
                   aria-label={actionLabel(t.paymentsViewMovement)}
                 >
                   <span className="ui-button__label">
@@ -566,7 +554,7 @@ function UpcomingPaymentsView({
         <label>
           {t.paymentsStatusFilter}
           <Select
-            value={filters.status ?? ""}
+            value={effectiveStatus ?? ""}
             onChange={(event) => setStatus(event.target.value)}
           >
             <option value="">{t.paymentsStatusAll}</option>
@@ -766,13 +754,19 @@ function PaymentsSummary({
     <section className="payments-summary" aria-label={t.paymentsSummaryLabel}>
       <dl>
         <div>
-          <dt>{t.paymentsSummaryMonth}</dt>
+          <dt>
+            {t.paymentsSummaryMonth}
+            {query.data.monthPartial && ` · ${t.paymentsPartial}`}
+          </dt>
           <dd className="finance-money">
             {renderMoney(query.data.monthPendingMinor, locale, currency)}
           </dd>
         </div>
         <div>
-          <dt>{t.paymentsSummaryOverdue}</dt>
+          <dt>
+            {t.paymentsSummaryOverdue}
+            {query.data.overduePartial && ` · ${t.paymentsPartial}`}
+          </dt>
           <dd className="finance-money">{query.data.overdueCount}</dd>
         </div>
       </dl>

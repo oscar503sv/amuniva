@@ -119,11 +119,11 @@ export function useOccurrences(
   });
 }
 
-async function fetchAllOccurrences(
+async function fetchOccurrencePages(
   spaceId: string,
   filters: OccurrenceFilters,
   signal: AbortSignal,
-): Promise<ObligationOccurrence[]> {
+) {
   const occurrences: ObligationOccurrence[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 50; page++) {
@@ -137,10 +137,10 @@ async function fetchAllOccurrences(
       }),
     );
     occurrences.push(...result.occurrences);
-    if (!result.nextCursor) return occurrences;
+    if (!result.nextCursor) return { occurrences, partial: false };
     cursor = result.nextCursor;
   }
-  return occurrences;
+  return { occurrences, partial: true };
 }
 
 export function useOccurrenceSummary(
@@ -162,7 +162,7 @@ export function useOccurrenceSummary(
     ),
     queryFn: async ({ signal }) => {
       const [month, overdue] = await Promise.all([
-        fetchAllOccurrences(
+        fetchOccurrencePages(
           spaceId,
           {
             from: bounds.monthFrom,
@@ -171,7 +171,7 @@ export function useOccurrenceSummary(
           },
           signal,
         ),
-        fetchAllOccurrences(
+        fetchOccurrencePages(
           spaceId,
           {
             from: bounds.overdueFrom,
@@ -182,14 +182,16 @@ export function useOccurrenceSummary(
         ),
       ]);
       let monthPendingMinor = 0n;
-      for (const occurrence of month) {
+      for (const occurrence of month.occurrences) {
         monthPendingMinor += BigInt(
           moneyStringToMinor(occurrence.expectedAmount, occurrence.currency),
         );
       }
       return {
         monthPendingMinor: monthPendingMinor.toString(),
-        overdueCount: overdue.length,
+        overdueCount: overdue.occurrences.length,
+        monthPartial: month.partial,
+        overduePartial: overdue.partial,
       };
     },
     retry: false,
@@ -206,7 +208,7 @@ export function usePaidOccurrenceTransactionIds(
     queryKey: obligationKeys.paidIds(spaceId, from, to),
     enabled,
     queryFn: async ({ signal }) => {
-      const occurrences = await fetchAllOccurrences(
+      const { occurrences } = await fetchOccurrencePages(
         spaceId,
         { from, to, status: "PAID" },
         signal,

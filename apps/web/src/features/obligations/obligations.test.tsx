@@ -29,6 +29,7 @@ const occToday = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c2";
 const occWeek = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c3";
 const occMonth = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c4";
 const occLater = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c5";
+const linkedMovementId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6e7";
 const occPaid = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c6";
 const occSkipped = "0193d88a-9e4b-7ade-9856-a9c7ba23e6c7";
 const coCard = "0193d88a-9e4b-7ade-9856-a9c7ba23e6d8";
@@ -145,7 +146,7 @@ function baseOccurrences(): ApiSchemas["ObligationOccurrence"][] {
     occurrence(occLater, rentId, "2027-03-15", "900.00"),
     occurrence(occPaid, internetId, "2026-12-10", "45.50", {
       status: "PAID",
-      transactionId: "tx-already",
+      transactionId: linkedMovementId,
       paidAmount: "45.50",
       paidAt: "2026-12-10T12:00:00Z",
     }),
@@ -240,7 +241,7 @@ function show(
         movement("tx-reversed", "EXPENSE", "12.00", "Reversed", {
           reversedBy: "tx-reversal",
         }),
-        movement("tx-already", "EXPENSE", "45.50", "Already linked", {
+        movement(linkedMovementId, "EXPENSE", "45.50", "Already linked", {
           effectiveDate: "2026-12-10",
         }),
       ]
@@ -483,7 +484,7 @@ it("groups occurrences with the profile timezone, marks overdue, and shows real 
   expect(headings).toEqual([
     "Overdue",
     "Today",
-    "This week",
+    "Next 7 days",
     "Next 30 days",
     "Later",
   ]);
@@ -505,6 +506,15 @@ it("groups occurrences with the profile timezone, marks overdue, and shows real 
   expect(within(summary).getByText("Pending this month")).toBeVisible();
   expect(within(summary).getByText("Overdue")).toBeVisible();
   expect(within(summary).getByText("1")).toBeVisible();
+  expect(screen.getByLabelText("Status")).toHaveValue("PENDING");
+  expect(
+    calls.some(
+      (call) =>
+        call.path === base + "/obligation-occurrences" &&
+        call.query.to === addDays(today, -1) &&
+        call.query.from === defaultFrom,
+    ),
+  ).toBe(true);
 
   expect(
     calls.some(
@@ -515,6 +525,45 @@ it("groups occurrences with the profile timezone, marks overdue, and shows real 
         call.query.status === "PENDING",
     ),
   ).toBe(true);
+});
+
+it("labels only truncated totals and lets the status selector include closed occurrences", async () => {
+  const { calls } = show({
+    read: (call) => {
+      if (
+        call.path !== base + "/obligation-occurrences" ||
+        call.query.to !== addDays(today, -1)
+      )
+        return;
+      const page = Number(call.query.cursor ?? 0);
+      return Response.json({
+        occurrences: [baseOccurrences()[0]],
+        nextCursor: String(page + 1),
+      });
+    },
+  });
+  expect(await screen.findByText("Overdue · Partial total")).toBeVisible();
+  const summary = within(
+    screen.getByRole("region", { name: "Payment summary" }),
+  );
+  expect(summary.getByText("50")).toBeVisible();
+  expect(summary.getByText("Pending this month")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Status"), { target: { value: "" } });
+  await waitFor(() =>
+    expect(screen.getByLabelText("Show paid and skipped")).toBeChecked(),
+  );
+  expect(screen.getByLabelText("Status")).toHaveValue("");
+  await waitFor(() =>
+    expect(
+      calls.some(
+        (call) =>
+          call.path === base + "/obligation-occurrences" &&
+          call.query.from === defaultFrom &&
+          call.query.to === defaultTo &&
+          !call.query.status,
+      ),
+    ).toBe(true),
+  );
 });
 
 it("drops hostile and oversized search parameters from the route", async () => {
@@ -1067,7 +1116,10 @@ it("adjusts an expected amount and unlinks a paid occurrence", async () => {
   const viewMovement = await screen.findByRole("link", {
     name: "View movement · Internet",
   });
-  expect(viewMovement).toHaveAttribute("href", "/app/activity");
+  expect(viewMovement).toHaveAttribute(
+    "href",
+    `/app/activity?movementId=${linkedMovementId}`,
+  );
   fireEvent.click(
     await screen.findByRole("button", { name: "Unlink · Internet" }),
   );
