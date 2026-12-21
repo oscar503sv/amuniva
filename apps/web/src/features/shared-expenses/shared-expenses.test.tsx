@@ -4,13 +4,11 @@ import { settlementError } from "../settlements/payment-dialog";
 import { toApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
   fireEvent,
   cleanup,
   act,
   renderHook,
-  render,
   screen,
   waitFor,
   within,
@@ -22,327 +20,25 @@ import {
   useSharedExpenseInbox,
 } from "../../lib/queries/shared-expenses";
 import { settlementKey } from "../../lib/queries/settlements";
-import { makeRouter } from "../../router";
 import { todayInTimeZone } from "../../lib/effective-date";
 import { availableActions } from "./expense-actions";
 import { sharedExpenseError } from "../../lib/commands/shared-expenses";
-
-const householdId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
-const personalId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
-const alex = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2";
-const sam = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a3";
-const expenseId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a4";
-const accountId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a5";
-const groceries = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a6";
-const root = `/api/v1/spaces/${householdId}`;
-const timeZone = "America/El_Salvador";
-
-type Expense = ApiSchemas["HouseholdSharedExpense"];
-type Write = {
-  method: string;
-  path: string;
-  key: string | null;
-  body: unknown;
-};
-
-function expense(overrides: Partial<Expense> = {}): Expense {
-  return {
-    allowedSettlementActions: ["VOID"],
-    id: expenseId,
-    description: "Weekly groceries",
-    expenseDate: "2026-12-10",
-    totalMinor: "10001",
-    payerId: sam,
-    payerName: "Sam",
-    registeredById: sam,
-    registeredByName: "Sam",
-    splitMethod: "EQUAL",
-    status: "CONFIRMED",
-    allocations: [
-      {
-        userId: alex,
-        displayName: "Alex",
-        amountMinor: "5001",
-        allowedSettlementActions: [],
-        status: "PENDING",
-      },
-      {
-        userId: sam,
-        displayName: "Sam",
-        amountMinor: "5000",
-        allowedSettlementActions: [],
-        status: "PAYER",
-      },
-    ],
-    ...overrides,
-  };
-}
-
-function failure(
-  status: number,
-  code: string,
-  headers?: HeadersInit,
-  fields: string[] = [],
-) {
-  return Response.json(
-    {
-      error: {
-        code,
-        details: fields.length ? { fields } : {},
-        requestId: "test",
-        message: "PRIVATE RAW ERROR",
-      },
-    },
-    { status, headers },
-  );
-}
-
-type Options = {
-  path: string;
-  onClient?: (client: QueryClient) => void;
-  role?: "ADMIN" | "MEMBER";
-  former?: boolean;
-  isDeparted?: () => boolean;
-  isSignedOut?: () => boolean;
-  sessionUserId?: () => string;
-  sessionFailure?: () => number | undefined;
-  profileEmail?: () => string;
-  profileFailure?: () => number | undefined;
-  spacesFailure?: () => number | undefined;
-  departedCounterparty?: boolean;
-  secondAdmin?: boolean;
-  balances?: ApiSchemas["HouseholdPairBalance"][];
-  payments?: ApiSchemas["HouseholdReimbursement"][];
-  expenses?: Expense[];
-  inbox?: ApiSchemas["SharedExpenseInbox"]["items"];
-  inboxPage?: (before: string | null) => Response;
-  rule?: ApiSchemas["HouseholdDefaultSplitRule"];
-  // Active accounts of the personal space; defaults to one bank account and
-  // one receivable (not eligible to pay).
-  accounts?: Record<string, string>[];
-  respond?: (write: Write, attempt: number) => Response | undefined;
-};
-
-const reads: string[] = [];
-
-function show(options: Options) {
-  reads.length = 0;
-  const role = options.role ?? "ADMIN";
-  const expenses = options.expenses ?? [expense()];
-  const writes: Write[] = [];
-  let departed = options.former ?? false;
-  const members: ApiSchemas["HouseholdMember"][] = [
-    {
-      id: alex,
-      displayName: "Alex",
-      role,
-      joinedAt: "2026-12-01T00:00:00Z",
-      isSelf: true,
-    },
-    {
-      id: sam,
-      displayName: "Sam",
-      role: role === "ADMIN" && !options.secondAdmin ? "MEMBER" : "ADMIN",
-      joinedAt: "2026-12-02T00:00:00Z",
-      isSelf: false,
-    },
-  ];
-  setTestFetch(async (input, init) => {
-    const request =
-      typeof input === "string" ? new Request(input, init) : (input as Request);
-    const { pathname } = new URL(request.url);
-    if (request.method === "GET") {
-      reads.push(pathname);
-      switch (pathname) {
-        case "/api/v1/auth/session": {
-          const status = options.sessionFailure?.();
-          if (status) return failure(status, "NOT_READY");
-          if (options.isSignedOut?.()) return failure(401, "UNAUTHENTICATED");
-          return Response.json({
-            userId: options.sessionUserId?.() ?? alex,
-            expiresAt: "2027-01-01T00:00:00Z",
-          });
-        }
-        case "/api/v1/me/household-balances":
-          return Response.json({
-            balances: (options.balances ?? []).map((row) => ({
-              ...row,
-              displayName: "Sam from personal API",
-              householdId,
-            })),
-            reimbursements: (options.payments ?? []).map((row) => ({
-              ...row,
-              displayName: "Sam from personal API",
-              householdId,
-            })),
-          });
-        case root + "/shared-expenses/balances":
-          return Response.json(options.balances ?? []);
-        case root + "/reimbursements":
-          return Response.json(options.payments ?? []);
-        case "/api/v1/me/profile": {
-          const status = options.profileFailure?.();
-          if (status)
-            return failure(
-              status,
-              status === 401 ? "UNAUTHENTICATED" : "NOT_READY",
-            );
-          return Response.json({
-            email: options.profileEmail?.() ?? "fixture@example.test",
-            displayName: null,
-            preferredLocale: "en",
-            timeZone,
-            remindersEnabled: true,
-            emailVerified: true,
-          });
-        }
-        case "/api/v1/spaces": {
-          const status = options.spacesFailure?.();
-          if (status) return failure(status, "NOT_READY");
-          return Response.json([
-            {
-              id: personalId,
-              kind: "PERSONAL",
-              role: "OWNER",
-              currencyCode: "USD",
-              name: "Personal",
-            },
-            ...(!(departed || options.isDeparted?.())
-              ? [
-                  {
-                    id: householdId,
-                    kind: "HOUSEHOLD",
-                    role,
-                    currencyCode: "USD",
-                    name: "My home",
-                  },
-                ]
-              : []),
-          ]);
-        }
-        case `/api/v1/spaces/${personalId}/reminders`:
-          return Response.json({ reminders: [], count: 0, nextCursor: null });
-        case `/api/v1/spaces/${personalId}/accounts`:
-          return Response.json({
-            accounts: options.accounts ?? [
-              {
-                id: accountId,
-                name: "Checking",
-                type: "BANK",
-                status: "ACTIVE",
-              },
-              {
-                id: "recv",
-                name: "Owed to me",
-                type: "RECEIVABLE",
-                status: "ACTIVE",
-              },
-            ],
-          });
-        case `/api/v1/spaces/${personalId}/categories`:
-          return Response.json({
-            categories: [
-              {
-                id: groceries,
-                kind: "EXPENSE",
-                name: "Groceries",
-                active: true,
-              },
-              { id: "old", kind: "EXPENSE", name: "Old", active: false },
-            ],
-          });
-        case "/api/v1/household-invitations":
-          return Response.json([]);
-        case root + "/members":
-          return Response.json(
-            options.departedCounterparty ? members.slice(0, 1) : members,
-          );
-        case root + "/invitations":
-          return Response.json([]);
-        case root + "/shared-expenses":
-          return Response.json({
-            items: expenses.map((item) => ({
-              ...item,
-              allocations: item.allocations.map((part) => ({
-                ...part,
-                allowedSettlementActions: [],
-              })),
-            })),
-            nextCursor: null,
-          });
-        case root + "/shared-expenses/contributions":
-          return Response.json([
-            {
-              userId: alex,
-              displayName: "Alex",
-              paidMinor: "20000",
-              allocatedMinor: "12550",
-              netMinor: "7450",
-            },
-            {
-              userId: sam,
-              displayName: "Sam",
-              paidMinor: "0",
-              allocatedMinor: "7450",
-              netMinor: "-7450",
-            },
-          ]);
-        case root + "/shared-expenses/default-split":
-          return Response.json(
-            options.rule ?? { splitMethod: "EQUAL", weights: [] },
-          );
-        case "/api/v1/me/shared-expense-inbox":
-          if (options.inboxPage)
-            return options.inboxPage(
-              new URL(request.url).searchParams.get("before"),
-            );
-          return Response.json({
-            items: options.inbox ?? [],
-            nextCursor: null,
-          });
-      }
-      const detail = expenses.find(
-        ({ id }) => pathname === `${root}/shared-expenses/${id}`,
-      );
-      if (detail) return Response.json(detail);
-      return failure(404, "NOT_FOUND");
-    }
-    const text = await request.text();
-    const write: Write = {
-      method: request.method,
-      path: pathname,
-      key: request.headers.get("Idempotency-Key"),
-      body: text ? JSON.parse(text) : undefined,
-    };
-    writes.push(write);
-    const override = options.respond?.(write, writes.length);
-    if (override) return override;
-    if (request.method === "DELETE" && pathname === root + "/membership") {
-      departed = true;
-      return new Response(null, { status: 204 });
-    }
-    if (
-      pathname.endsWith("/gift") ||
-      pathname.endsWith("/confirm-gift") ||
-      pathname.endsWith("/confirm-void")
-    )
-      return new Response(null, { status: 204 });
-    if (request.method === "PUT") return new Response(null, { status: 204 });
-    if (request.method === "POST")
-      return Response.json(
-        { id: expenseId },
-        { status: pathname.endsWith("/commands") ? 200 : 201 },
-      );
-    throw new Error(`Unexpected request ${request.method} ${pathname}`);
-  });
-  const router = makeRouter(
-    "en",
-    createMemoryHistory({ initialEntries: [options.path] }),
-  );
-  options.onClient?.(router.options.context.queryClient);
-  render(<RouterProvider router={router} />);
-  return writes;
-}
+import {
+  type Expense,
+  householdId,
+  personalId,
+  alex,
+  sam,
+  expenseId,
+  accountId,
+  groceries,
+  root,
+  timeZone,
+  expense,
+  failure,
+  reads,
+  show,
+} from "./shared-expenses.test-support";
 
 beforeEach(() => {
   Object.defineProperties(HTMLDialogElement.prototype, {
@@ -408,6 +104,79 @@ function fill(
       target: { value: values.date },
     });
 }
+
+describe("private household data", () => {
+  const rule = {
+    splitMethod: "PERCENT" as const,
+    weights: [
+      { userId: alex, basisPoints: 6235 },
+      { userId: sam, basisPoints: 3765 },
+    ],
+  };
+  it("keeps weights out of the summary and the editor, preserving untouched values", async () => {
+    const writes = show({ path: "/app/household", rule, hidden: true });
+    const edit = await screen.findByRole("button", { name: "Edit rule" });
+    expect(screen.getByText("Alex: Hidden percentage")).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/62[.]35|37[.]65|%/);
+    fireEvent.click(edit);
+    for (const name of ["Alex", "Sam"])
+      expect(screen.getByLabelText(name + "’s percentage")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(writes[0]?.body).toEqual(rule));
+  });
+
+  it("removes the personal card when the payer changes and submits the concealed split", async () => {
+    const writes = show({
+      path: "/app/household/expenses",
+      hidden: true,
+      rule,
+      accounts: [
+        {
+          id: accountId,
+          name: "Travel",
+          type: "CREDIT_CARD",
+          creditCard: { color: "plum" },
+        },
+      ],
+    });
+    const form = await openRegisterDialog();
+    fill(form, { description: "Dinner", amount: "10.00" });
+    await chooseFunding(form);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector(".account-mark")).toHaveAttribute(
+      "data-card-color",
+      "plum",
+    );
+    expect(form.getByLabelText("Alex’s percentage")).toHaveValue("");
+    expect(form.getByLabelText("Sam’s percentage")).toHaveValue("");
+    expect(dialog).not.toHaveTextContent(/62[.]35|37[.]65|%|[$]\d/);
+    fireEvent.change(form.getByRole("combobox", { name: "Who paid?" }), {
+      target: { value: sam },
+    });
+    expect(form.queryByText("Travel")).toBeNull();
+    expect(dialog.querySelector(".account-mark")).toBeNull();
+    fireEvent.click(form.getByRole("button", { name: "Add expense" }));
+    await waitFor(() =>
+      expect(writes[0]?.body).toMatchObject({
+        payerId: sam,
+        members: rule.weights,
+      }),
+    );
+    expect(writes[0]?.body).not.toHaveProperty("accountId");
+  });
+
+  it("conceals automatic recalculations even after an explicit edit", async () => {
+    show({ path: "/app/household/expenses", rule, hidden: true });
+    const form = await openRegisterDialog();
+    fireEvent.change(form.getByLabelText("Alex’s percentage"), {
+      target: { value: "20" },
+    });
+    expect(form.getByLabelText("Alex’s percentage")).toHaveValue("20");
+    fireEvent.click(form.getByRole("checkbox", { name: "Sam" }));
+    expect(form.getByLabelText("Alex’s percentage")).toHaveValue("");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/100|%/);
+  });
+});
 
 describe("registering a shared expense", () => {
   it("validates the future date and the split before sending anything", async () => {
@@ -1744,6 +1513,104 @@ describe("household settlement", () => {
     },
   );
 
+  it("separates active debts and credits, excluding former members from both totals", async () => {
+    const pat = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a7";
+    show({
+      path: "/app/household/balances",
+      additionalMember: {
+        id: pat,
+        displayName: "Pat",
+        joinedAt: "2026-12-04T00:00:00Z",
+        role: "MEMBER",
+        isSelf: false,
+      },
+      balances: [
+        ...owed,
+        {
+          ...owed[0]!,
+          counterpartyId: pat,
+          netMinor: "550",
+          maxPayableMinor: "0",
+          canRegisterReimbursement: false,
+        },
+        { ...owed[0]!, counterpartyId: personalId, netMinor: "-2450" },
+      ],
+    });
+    expect(
+      (await screen.findByText("You owe")).parentElement,
+    ).toHaveTextContent("$10.00");
+    expect(screen.getByText("Owed to you").parentElement).toHaveTextContent(
+      "$5.50",
+    );
+    expect(screen.queryByText(/24[.]50/)).toBeNull();
+  });
+
+  it("masks both totals and a reserved payment maximum without discarding the suggestion", async () => {
+    const writes = show({
+      path: "/app/household/balances",
+      hidden: true,
+      balances: [
+        { ...owed[0]!, maxPayableMinor: "750", openReimbursementCount: 1 },
+      ],
+      payments: [payment],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record payment" }),
+    );
+    const form = within(await screen.findByRole("dialog"));
+    expect(form.getByLabelText("Amount")).toHaveValue("");
+    expect(document.body).not.toHaveTextContent(/[$]\d|7[.]50|10[.]00/);
+    await form.findByRole("option", { name: "Checking" });
+    fireEvent.change(form.getByRole("combobox", { name: "Your account" }), {
+      target: { value: accountId },
+    });
+    fireEvent.click(form.getByRole("button", { name: "Record payment" }));
+    await waitFor(() =>
+      expect(writes[0]?.body).toMatchObject({
+        amountMinor: "750",
+        counterpartyId: sam,
+        accountId,
+      }),
+    );
+  });
+
+  it("shows only the actor's disputed outgoing payments in the personal inbox", async () => {
+    const writes = show({
+      path: "/app/inbox",
+      payments: [
+        { ...payment, status: "DISPUTED" },
+        {
+          ...payment,
+          id: groceries,
+          debtorId: sam,
+          creditorId: alex,
+          status: "DISPUTED",
+          amountMinor: "333",
+        },
+      ],
+    });
+    expect(await screen.findByText("Disputed payment of $2.50")).toBeVisible();
+    expect(screen.queryByText(/3[.]33/)).toBeNull();
+    expect(screen.queryByText("All caught up")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel payment" }));
+    const form = within(
+      await screen.findByRole("dialog", { name: "Cancel payment" }),
+    );
+    fireEvent.click(form.getByRole("button", { name: "Cancel payment" }));
+    await waitFor(() =>
+      expect(writes[0]).toMatchObject({
+        key: expect.any(String),
+        body: { action: "CANCEL", counterpartyId: sam },
+      }),
+    );
+  });
+
+  it("only announces an empty personal inbox after both lists resolve", async () => {
+    show({ path: "/app/inbox" });
+    expect(await screen.findByText("All caught up")).toBeVisible();
+    expect(screen.getByText("You have no payments to confirm.")).toBeVisible();
+  });
+
   it("allows a payer to cancel a disputed payment", async () => {
     const writes = show({
       path: "/app/household/balances",
@@ -1852,6 +1719,78 @@ describe("household settlement", () => {
     }
     expect(writes).toHaveLength(0);
   });
+
+  it.each([
+    {
+      method: "PERCENT",
+      label: "percentage",
+      a: "65.5",
+      b: "34.5",
+      expected: [
+        { userId: alex, basisPoints: 6550 },
+        { userId: sam, basisPoints: 3450 },
+      ],
+    },
+    {
+      method: "AMOUNTS",
+      label: "amount",
+      a: "6.55",
+      b: "3.45",
+      expected: [
+        { userId: alex, amountMinor: "655" },
+        { userId: sam, amountMinor: "345" },
+      ],
+    },
+  ])(
+    "validates $method for signed adjustments and sends positive parameters only",
+    async ({ method, label, a, b, expected }) => {
+      const writes = show({
+        path: `/app/household/expenses/${expenseId}`,
+        expenses: [settledExpense],
+        hidden: true,
+      });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Record adjustment" }),
+      );
+      const form = within(
+        await screen.findByRole("dialog", { name: "Record adjustment" }),
+      );
+      fireEvent.change(form.getByLabelText("Adjustment amount"), {
+        target: { value: "-10.00" },
+      });
+      fireEvent.change(form.getByRole("combobox", { name: "Split" }), {
+        target: { value: method },
+      });
+      const first = form.getByLabelText("Alex’s " + label);
+      const second = form.getByLabelText("Sam’s " + label);
+      expect(first).toHaveValue("");
+      expect(second).toHaveValue("");
+      fireEvent.change(first, { target: { value: a } });
+      fireEvent.change(second, { target: { value: "2" } });
+      fireEvent.click(form.getByRole("button", { name: "Record adjustment" }));
+      expect(
+        await form.findByText("Check the split between participants."),
+      ).toBeVisible();
+      expect(writes).toHaveLength(0);
+      fireEvent.change(second, { target: { value: b } });
+      await chooseFunding(form);
+      expect(screen.getByRole("dialog")).not.toHaveTextContent(/[$]\d|%/);
+      fireEvent.click(form.getByRole("button", { name: "Record adjustment" }));
+      await waitFor(() =>
+        expect(writes[0]).toMatchObject({
+          key: expect.any(String),
+          path: `${root}/shared-expenses/${expenseId}/adjustments`,
+          body: {
+            deltaMinor: "-1000",
+            splitMethod: method,
+            accountId,
+            categoryId: groceries,
+            members: expected,
+          },
+        }),
+      );
+    },
+  );
 
   it("registers a signed adjustment against the original expense", async () => {
     const writes = show({
