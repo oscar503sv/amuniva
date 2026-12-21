@@ -27,7 +27,37 @@ func (h workerHandler) Handle(ctx context.Context, event outbox.Event) error {
 	return h(ctx, event)
 }
 
-func startDispatcher(t *testing.T, handlers outbox.Registry, logger *slog.Logger, drain time.Duration) (context.CancelFunc, <-chan struct{}) {
+// Restrict dispatch to one fixture. The real worker still settles the leases.
+// TestOutboxClaimsRetriesAndRetention exercises the production claim function
+// with two simultaneously open transactions.
+type fixtureStore struct {
+	*db.OutboxStore
+	owner     *pgx.Conn
+	aggregate pgtype.UUID
+}
+
+func (s fixtureStore) Claim(ctx context.Context, limit int32) ([]outbox.Claim, error) {
+	rows, err := s.owner.Query(ctx, `WITH pending AS (
+		SELECT id FROM amuniva.outbox_events
+		WHERE aggregate_public_id=$1 AND processed_at IS NULL AND dead_at IS NULL
+		AND available_at<=now() AND (claimed_until IS NULL OR claimed_until<now())
+		ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED
+	)
+	UPDATE amuniva.outbox_events e SET claim_token=uuidv7(),claimed_until=now()+interval '5 minutes'
+	FROM pending WHERE e.id=pending.id
+	RETURNING e.id,e.claim_token,e.event_id::text,e.event_type,e.aggregate_type,
+	e.aggregate_public_id::text,e.payload::text,e.attempts`, s.aggregate, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (outbox.Claim, error) {
+		var c outbox.Claim
+		err := row.Scan(&c.ID, &c.Token, &c.EventID, &c.Type, &c.AggregateType, &c.AggregateID, &c.Payload, &c.Attempts)
+		return c, err
+	})
+}
+
+func startDispatcher(t *testing.T, aggregate pgtype.UUID, handlers outbox.Registry, logger *slog.Logger, drain time.Duration) (context.CancelFunc, <-chan struct{}) {
 	t.Helper()
 	cfg, err := pgxpool.ParseConfig(os.Getenv("DB_TEST_WORKER_URL"))
 	if err != nil {
@@ -38,12 +68,13 @@ func startDispatcher(t *testing.T, handlers outbox.Registry, logger *slog.Logger
 	if err != nil {
 		t.Fatalf("cannot open worker pool: %T", err)
 	}
+	store := fixtureStore{db.NewOutboxStore(pool), connect(t, "DB_TEST_MIGRATE_URL"), aggregate}
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer pool.Close()
-		outbox.New(db.NewOutboxStore(pool), handlers, logger, outbox.Options{
+		outbox.New(store, handlers, logger, outbox.Options{
 			PollInterval: 10 * time.Millisecond, HandlerTimeout: time.Second,
 			ShutdownTimeout: drain, LagLogInterval: time.Hour, PurgeInterval: time.Hour,
 			BatchSize: 10, Concurrency: 1,
@@ -112,8 +143,8 @@ func TestDispatchersClaimDistinctEvents(t *testing.T) {
 		}
 	})
 	logger := slog.New(slog.DiscardHandler)
-	stopA, doneA := startDispatcher(t, outbox.Registry{"fixture": handler}, logger, time.Second)
-	stopB, doneB := startDispatcher(t, outbox.Registry{"fixture": handler}, logger, time.Second)
+	stopA, doneA := startDispatcher(t, aggregate, outbox.Registry{"fixture": handler}, logger, time.Second)
+	stopB, doneB := startDispatcher(t, aggregate, outbox.Registry{"fixture": handler}, logger, time.Second)
 	first, second := receive(t, started), receive(t, started)
 	if first == second {
 		t.Fatal("both dispatchers handled the same claim concurrently")
@@ -151,6 +182,9 @@ func receive[T any](t *testing.T, channel <-chan T) T {
 }
 
 func TestDispatcherFailureLogsAndRetry(t *testing.T) {
+	foreignOwner, foreign := workerEvents(t)
+	mustExec(t, foreignOwner, `INSERT INTO amuniva.outbox_events (event_type,aggregate_type,aggregate_public_id,payload)
+	SELECT 'foreign','fixture',$1,'{}' FROM generate_series(1,888)`, foreign)
 	owner, aggregate := workerEvents(t)
 	for _, kind := range []string{"error", "panic", "unknown"} {
 		insertWorkerEvent(t, owner, aggregate, kind)
@@ -163,7 +197,7 @@ func TestDispatcherFailureLogsAndRetry(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	stop, done := startDispatcher(t, outbox.Registry{
+	stop, done := startDispatcher(t, aggregate, outbox.Registry{
 		"error": workerHandler(func(_ context.Context, event outbox.Event) error {
 			return errors.New(event.Payload + dsn)
 		}),
@@ -179,6 +213,10 @@ func TestDispatcherFailureLogsAndRetry(t *testing.T) {
 	})
 	stop()
 	<-done
+	if scalar[int64](t, foreignOwner, `SELECT count(*) FROM amuniva.outbox_events WHERE aggregate_public_id=$1
+	AND claim_token IS NULL AND attempts=0 AND last_error IS NULL AND processed_at IS NULL`, foreign) != 888 {
+		t.Fatal("dispatcher touched unrelated events")
+	}
 	output := logs.String()
 	for _, forbidden := range []string{marker, dsn, connCfg.Password} {
 		if forbidden != "" && strings.Contains(output, forbidden) {
@@ -218,7 +256,7 @@ func TestDispatcherShutdown(t *testing.T) {
 			if drain {
 				timeout = time.Second
 			}
-			stop, done := startDispatcher(t, outbox.Registry{"fixture": handler}, slog.New(slog.DiscardHandler), timeout)
+			stop, done := startDispatcher(t, aggregate, outbox.Registry{"fixture": handler}, slog.New(slog.DiscardHandler), timeout)
 			eventID := receive(t, started)
 			stop()
 			if drain {
@@ -236,7 +274,7 @@ func TestDispatcherShutdown(t *testing.T) {
 			if !drain {
 				mustExec(t, owner, "UPDATE amuniva.outbox_events SET claimed_until = now() - interval '1 second' WHERE id = $1", first)
 				delivered := make(chan string, 2)
-				restarted, finished := startDispatcher(t, outbox.Registry{"fixture": workerHandler(func(_ context.Context, event outbox.Event) error {
+				restarted, finished := startDispatcher(t, aggregate, outbox.Registry{"fixture": workerHandler(func(_ context.Context, event outbox.Event) error {
 					delivered <- event.EventID
 					return nil
 				})}, slog.New(slog.DiscardHandler), time.Second)
@@ -292,4 +330,35 @@ func TestWorkerSessionPurge(t *testing.T) {
 	}
 	_, err := dbgen.New(runtime).PurgeExpiredSessions(t.Context(), 2)
 	requireJournalState(t, err, "42501")
+}
+
+func TestDispatcherPurgesExpiredResponses(t *testing.T) {
+	owner, aggregate := workerEvents(t)
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	p := journalFixture(t, runtime)
+	if _, err := dbgen.New(owner).PostJournalEntry(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(key string, days int) int64 {
+		id := scalar[int64](t, owner, `INSERT INTO amuniva.idempotency_records
+			(actor_user_id, operation, idempotency_key, request_hash, resource_type, resource_public_id, response_code, expires_at)
+			VALUES ($1, 'goal.use', $2, sha256(uuidv7()::text::bytea), 'GOAL', uuidv7(), 201, now()+$3::int*interval '1 day') RETURNING id`, p.ActorUserID, key, days)
+		mustExec(t, owner, "INSERT INTO amuniva.goal_use_responses(reservation_id,response) VALUES ($1,'{}')", id)
+		return id
+	}
+	expired, active := insert("expired", -1), insert("active", 1)
+	insertWorkerEvent(t, owner, aggregate, "ready")
+	ready := make(chan struct{}, 1)
+	stop, done := startDispatcher(t, aggregate, outbox.Registry{"ready": workerHandler(func(context.Context, outbox.Event) error { ready <- struct{}{}; return nil })}, slog.New(slog.DiscardHandler), time.Second)
+	receive(t, ready)
+	stop()
+	receive(t, done)
+	for id, want := range map[int64]int64{expired: 0, active: 2} {
+		if got := scalar[int64](t, owner, `SELECT (SELECT count(*) FROM amuniva.idempotency_records WHERE id=$1)
+			+ (SELECT count(*) FROM amuniva.goal_use_responses WHERE reservation_id=$1)`, id); got != want {
+			t.Errorf("reservation and private response count = %d, want %d", got, want)
+		}
+	}
+	assertJournalCounts(t, runtime, p.SpaceID, 1, 2)
+	assertJournalConsistency(t, dbgen.New(runtime), p.SpaceID)
 }

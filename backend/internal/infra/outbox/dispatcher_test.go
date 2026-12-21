@@ -1,0 +1,56 @@
+package outbox
+
+import (
+	"context"
+	"log/slog"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+type busyStore struct {
+	claims atomic.Int32
+	purges int
+}
+
+func (s *busyStore) Claim(context.Context, int32) ([]Claim, error) {
+	if s.claims.Add(1) > 16 {
+		return nil, nil // Terminate even if the dispatcher forgets the cap.
+	}
+	return []Claim{{}}, nil
+}
+func (s *busyStore) Ack(context.Context, Claim) (bool, error)              { return true, nil }
+func (s *busyStore) Retry(context.Context, Claim, string) (bool, error)    { return true, nil }
+func (s *busyStore) Stats(context.Context) (Stats, error)                  { return Stats{}, nil }
+func (s *busyStore) PurgeSessions(context.Context, int32) (int64, error)   { return 0, nil }
+func (s *busyStore) PurgeUserTokens(context.Context, int32) (int64, error) { return 0, nil }
+func (s *busyStore) PurgeProcessed(context.Context, int32) (int64, error)  { return 0, nil }
+func (s *busyStore) PurgeIdempotency(context.Context, int32) (int64, error) {
+	s.purges++
+	if s.purges == 1 {
+		return purgeBatch, nil
+	}
+	return 0, nil
+}
+
+func TestDispatcherBoundsFullBatchesAndPurges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		s := &busyStore{}
+		go New(s, nil, slog.New(slog.DiscardHandler), Options{
+			PollInterval: time.Minute, LagLogInterval: time.Hour, PurgeInterval: time.Hour,
+			HandlerTimeout: time.Second, ShutdownTimeout: time.Second, BatchSize: 10, Concurrency: 1,
+		}).Run(ctx)
+		synctest.Wait()
+		if s.claims.Load() != 8 || s.purges != 2 {
+			t.Errorf("claims=%d purges=%d", s.claims.Load(), s.purges)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if s.claims.Load() != 16 {
+			t.Errorf("claims after second poll = %d", s.claims.Load())
+		}
+	})
+}
