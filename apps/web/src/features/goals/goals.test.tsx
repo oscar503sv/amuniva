@@ -1,11 +1,11 @@
 import { setTestFetch } from "../movement-form/test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -69,7 +69,7 @@ function failure(status: number, code: string, details: unknown = {}) {
   );
 }
 
-function show({
+async function show({
   list = false,
   dashboard = false,
   path,
@@ -205,7 +205,7 @@ function show({
       ],
     }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return { router, reads };
 }
 
@@ -232,7 +232,7 @@ beforeEach(() => {
 });
 
 it("renders an accessible progress bar and filters archived goals", async () => {
-  const { reads } = show({ list: true });
+  const { reads } = await show({ list: true });
   await waitFor(() => expect(reads).toContain(goalPath));
   const bar = await screen.findByRole("progressbar", { name: "Goal progress" });
   expect(bar.getAttribute("aria-valuemin")).toBe("0");
@@ -264,7 +264,7 @@ it("renders an accessible progress bar and filters archived goals", async () => 
 
 it("records a withdrawal, shows domain errors and starts a new attempt after a definitive rejection", async () => {
   const writes: { path: string; key: string | null; body: unknown }[] = [];
-  const { router } = show({
+  const { router } = await show({
     detail: {
       ...goal,
       earmarks: [
@@ -359,7 +359,7 @@ it("records a withdrawal, shows domain errors and starts a new attempt after a d
 });
 
 it("offers a single create action when there are no active goals", async () => {
-  show({ list: true, rows: [] });
+  await show({ list: true, rows: [] });
   await screen.findByText("There are no goals with this status.");
   fireEvent.click(screen.getByRole("button", { name: "Create goal" }));
   expect(
@@ -368,7 +368,7 @@ it("offers a single create action when there are no active goals", async () => {
 });
 
 it("hides goal and history amounts and keeps the target out of the edit form in privacy mode", async () => {
-  show({ hidden: true });
+  await show({ hidden: true });
   expect(await screen.findByRole("heading", { name: "Trip" })).toBeTruthy();
   expect(await screen.findByText("Contribution")).toBeTruthy();
   expect(screen.getAllByText("Amount hidden")).toHaveLength(3);
@@ -391,7 +391,7 @@ const later = {
 };
 
 it("floors the ring and card percentages and reserves 100% for achieved goals", async () => {
-  show({
+  await show({
     list: true,
     rows: [
       { ...goal, featured: true, percentage: "100.00" },
@@ -426,7 +426,7 @@ it("floors the ring and card percentages and reserves 100% for achieved goals", 
 });
 
 it("leads with the pinned goal and retains its status without progress clues in private mode", async () => {
-  show({
+  await show({
     list: true,
     hidden: true,
     rows: [
@@ -494,7 +494,7 @@ it.each([
   "shows the expected goal in the personal dashboard",
   async ({ rows, expected, percentage }) => {
     vi.setSystemTime(new Date("2026-12-19T18:00:00Z"));
-    const { reads } = show({ dashboard: true, rows });
+    const { reads } = await show({ dashboard: true, rows });
     const selected = await screen.findByRole("link", { name: expected.name });
     expect(selected.getAttribute("href")).toBe(`/app/goals/${expected.id}`);
     expect(screen.getByText("Goal progress")).toBeTruthy();
@@ -527,7 +527,7 @@ it.each([
 );
 
 it("offers to create a goal when the dashboard has none", async () => {
-  show({ dashboard: true, rows: [] });
+  await show({ dashboard: true, rows: [] });
   fireEvent.click(await screen.findByRole("link", { name: "Create a goal" }));
   expect(
     await screen.findByRole("dialog", { name: "Create goal" }),
@@ -537,7 +537,7 @@ it("offers to create a goal when the dashboard has none", async () => {
 it.each(["true", "%22true%22"])(
   "opens the create dialog from a shared URL with create=%s",
   async (value) => {
-    show({ path: `/app/goals?create=${value}` });
+    await show({ path: `/app/goals?create=${value}` });
     expect(
       await screen.findByRole("dialog", { name: "Create goal" }),
     ).toBeTruthy();
@@ -545,7 +545,7 @@ it.each(["true", "%22true%22"])(
 );
 
 it("hides goal amounts and percentage in dashboard privacy mode", async () => {
-  show({ dashboard: true, hidden: true });
+  await show({ dashboard: true, hidden: true });
   expect(await screen.findByRole("link", { name: "Trip" })).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/125\.50|249\.75|50\.25/);
   expect(screen.queryByRole("progressbar")).toBeNull();
@@ -553,7 +553,7 @@ it("hides goal amounts and percentage in dashboard privacy mode", async () => {
 
 it("pins and unpins a goal with an accessible toggle and refreshes dashboard data", async () => {
   const rows = [{ ...goal }];
-  const { router } = show({
+  const { router } = await show({
     list: true,
     rows,
     write: async (request) => {
@@ -586,7 +586,7 @@ it("pins and unpins a goal with an accessible toggle and refreshes dashboard dat
 });
 
 it("refreshes dashboard data after voiding a progress record", async () => {
-  const { router } = show({
+  const { router } = await show({
     write: (request) => {
       expect(request.method).toBe("POST");
       expect(new URL(request.url).pathname).toBe(
@@ -611,7 +611,7 @@ it("refreshes dashboard data after voiding a progress record", async () => {
 it("rejects a past target date when creating a goal", async () => {
   vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
   const writes: unknown[] = [];
-  show({
+  await show({
     list: true,
     write: (request) => {
       writes.push(request);
@@ -640,7 +640,7 @@ it("edits an expired goal without changing its target date", async () => {
   vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
   const expired = { ...goal, targetDate: "2026-12-18" };
   const writes: unknown[] = [];
-  show({
+  await show({
     detail: expired,
     write: async (request) => {
       writes.push({ method: request.method, body: await request.json() });
@@ -672,7 +672,7 @@ it("edits an expired goal without changing its target date", async () => {
 
 it("maps a server target date validation error to the past-date message", async () => {
   vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
-  show({
+  await show({
     write: () => failure(400, "VALIDATION_FAILED", { fields: ["targetDate"] }),
   });
   fireEvent.click(await screen.findByRole("button", { name: "Edit goal" }));
@@ -689,7 +689,7 @@ it("maps a server target date validation error to the past-date message", async 
 it("accepts the profile's current date when the browser local date differs", async () => {
   vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
   const writes: unknown[] = [];
-  show({
+  await show({
     list: true,
     write: async (request) => {
       writes.push(await request.json());
@@ -717,7 +717,7 @@ it("accepts the profile's current date when the browser local date differs", asy
 it("rejects a future contribution date and bounds the field to the profile's today", async () => {
   vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
   const writes: unknown[] = [];
-  show({
+  await show({
     write: (request) => {
       writes.push(request);
       return Response.json(contribution, { status: 201 });
@@ -750,7 +750,7 @@ it("rejects a future contribution date and bounds the field to the profile's tod
 
 it("maps a server contribution date validation error to the future-date message", async () => {
   vi.setSystemTime(new Date("2026-12-20T03:00:00Z"));
-  show({
+  await show({
     write: () =>
       failure(400, "VALIDATION_FAILED", { fields: ["contributionDate"] }),
   });
@@ -779,7 +779,7 @@ it("maps a server contribution date validation error to the future-date message"
 
 it("highlights overdue goals and shows the achieved chip without marking achieved goals overdue", async () => {
   vi.setSystemTime(new Date("2026-12-19T18:00:00Z"));
-  show({
+  await show({
     list: true,
     rows: [
       {
@@ -807,7 +807,7 @@ it("highlights overdue goals and shows the achieved chip without marking achieve
 });
 
 it("uses the shared progress bar and feature star on the dashboard overview", async () => {
-  show({ dashboard: true, rows: [{ ...goal, featured: true }] });
+  await show({ dashboard: true, rows: [{ ...goal, featured: true }] });
   const link = await screen.findByRole("link", { name: "Trip" });
   const card = link.closest(".goal-card");
   expect(
@@ -819,7 +819,7 @@ it("uses the shared progress bar and feature star on the dashboard overview", as
 });
 
 it("links to account creation when no eligible account exists", async () => {
-  show({ eligible: false });
+  await show({ eligible: false });
   fireEvent.click(
     await screen.findByRole("button", {
       name: "Record a contribution or withdrawal",
@@ -835,7 +835,7 @@ it("links to account creation when no eligible account exists", async () => {
 });
 
 it("shows per-account earmarks, a deficit, and legacy history", async () => {
-  show({
+  await show({
     detail: {
       ...goal,
       earmarks: [
@@ -862,7 +862,7 @@ it.each([
 ] as const)(
   "shows one footer cancellation action and the X for %s",
   async (title, list) => {
-    show({ list });
+    await show({ list });
     fireEvent.click(await screen.findByRole("button", { name: title }));
     const dialog = within(screen.getByRole("dialog", { name: title }));
     expect(dialog.getAllByRole("button", { name: "Cancel" })).toHaveLength(1);
@@ -877,7 +877,7 @@ it.each([
 );
 
 it("offers no withdrawal when the goal has no earmarks", async () => {
-  show();
+  await show();
   fireEvent.click(
     await screen.findByRole("button", {
       name: "Record a contribution or withdrawal",
@@ -943,7 +943,7 @@ it("records a goal expense with its own earmark, refreshes finance and restores 
   let header: string | null = null;
   let uses = 0;
   const updated = { ...goalWithEarmark, used: "13.00", earmarks: [] };
-  const { reads, router } = show({
+  const { reads, router } = await show({
     detail: () => (uses ? updated : goalWithEarmark),
     write: async (request) => {
       expect(new URL(request.url).pathname).toBe(usePath);
@@ -1009,7 +1009,7 @@ it("keeps the same use key across a reload after a transient response", async ()
             { status: 201 },
           );
     };
-    show({ detail: goalWithEarmark, write });
+    await show({ detail: goalWithEarmark, write });
     let form = await fillGoalUse();
     fireEvent.click(form.getByRole("button", { name: "Use money" }));
     await form.findByText(
@@ -1017,7 +1017,7 @@ it("keeps the same use key across a reload after a transient response", async ()
     );
     await waitFor(() => expect(keys).toHaveLength(1));
     cleanup();
-    show({ detail: goalWithEarmark, write });
+    await show({ detail: goalWithEarmark, write });
     form = await fillGoalUse();
     fireEvent.click(form.getByRole("button", { name: "Use money" }));
     await screen.findByText("Expense recorded using goal money.");
@@ -1029,7 +1029,10 @@ it("keeps the same use key across a reload after a transient response", async ()
 });
 
 it("shows a stale earmark error on its account control", async () => {
-  show({ detail: goalWithEarmark, write: () => failure(422, "NO_EARMARK") });
+  await show({
+    detail: goalWithEarmark,
+    write: () => failure(422, "NO_EARMARK"),
+  });
   const form = await fillGoalUse();
   fireEvent.click(form.getByRole("button", { name: "Use money" }));
   await form.findByText(
@@ -1046,7 +1049,7 @@ it("shows a stale earmark error on its account control", async () => {
 });
 
 it("shows used money separately and links to the expense detail", async () => {
-  show({
+  await show({
     detail: { ...goal, used: "13.00" },
     history: [
       { ...contribution, accountId, kind: "USE", amount: "13.00", movementId },
@@ -1066,7 +1069,7 @@ it("shows used money separately and links to the expense detail", async () => {
 });
 
 it("explains the restored earmark and identifies archived resources before confirming", async () => {
-  show({
+  await show({
     path: `/app/activity?movementId=${movementId.toUpperCase()}`,
     movement: {
       ...goalExpense,

@@ -105,6 +105,12 @@ function fill(
     });
 }
 
+async function expectSplitSummary(summary: string) {
+  // The rule query mounts only after both the household and its members load.
+  await screen.findByText("Split rule");
+  expect(await screen.findByText(summary)).toBeVisible();
+}
+
 describe("private household data", () => {
   const rule = {
     splitMethod: "PERCENT" as const,
@@ -114,11 +120,10 @@ describe("private household data", () => {
     ],
   };
   it("keeps weights out of the summary and the editor, preserving untouched values", async () => {
-    const writes = show({ path: "/app/household", rule, hidden: true });
-    const edit = await screen.findByRole("button", { name: "Edit rule" });
-    expect(screen.getByText("Alex: Hidden percentage")).toBeVisible();
+    const writes = await show({ path: "/app/household", rule, hidden: true });
+    await expectSplitSummary("Alex: Hidden percentage");
     expect(document.body).not.toHaveTextContent(/62[.]35|37[.]65|%/);
-    fireEvent.click(edit);
+    fireEvent.click(screen.getByRole("button", { name: "Edit rule" }));
     for (const name of ["Alex", "Sam"])
       expect(screen.getByLabelText(name + "’s percentage")).toHaveValue("");
     fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
@@ -126,7 +131,7 @@ describe("private household data", () => {
   });
 
   it("removes the personal card when the payer changes and submits the concealed split", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/expenses",
       hidden: true,
       rule,
@@ -166,7 +171,7 @@ describe("private household data", () => {
   });
 
   it("conceals automatic recalculations even after an explicit edit", async () => {
-    show({ path: "/app/household/expenses", rule, hidden: true });
+    await show({ path: "/app/household/expenses", rule, hidden: true });
     const form = await openRegisterDialog();
     fireEvent.change(form.getByLabelText("Alex’s percentage"), {
       target: { value: "20" },
@@ -180,7 +185,7 @@ describe("private household data", () => {
 
 describe("registering a shared expense", () => {
   it("validates the future date and the split before sending anything", async () => {
-    const writes = show({ path: "/app/household/expenses" });
+    const writes = await show({ path: "/app/household/expenses" });
     const dialog = await openRegisterDialog();
     const today = todayInTimeZone(timeZone);
     fill(dialog, {
@@ -231,7 +236,7 @@ describe("registering a shared expense", () => {
   });
 
   it("requires amounts to add up to the total and previews each share", async () => {
-    const writes = show({ path: "/app/household/expenses" });
+    const writes = await show({ path: "/app/household/expenses" });
     const dialog = await openRegisterDialog();
     fill(dialog, { description: "Rent", amount: "10.00" });
     await chooseFunding(dialog);
@@ -261,7 +266,7 @@ describe("registering a shared expense", () => {
   });
 
   it("preloads the household percent rule", async () => {
-    show({
+    await show({
       path: "/app/household/expenses",
       rule: {
         splitMethod: "PERCENT",
@@ -277,7 +282,7 @@ describe("registering a shared expense", () => {
   });
 
   it("asks for a private account and category, then reuses the key on retry", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/expenses",
       respond: (_write, attempt) =>
         attempt === 1
@@ -334,7 +339,7 @@ describe("registering a shared expense", () => {
   });
 
   it("hides the funding choices when someone else paid", async () => {
-    show({ path: "/app/household/expenses" });
+    await show({ path: "/app/household/expenses" });
     const dialog = await openRegisterDialog();
     expect(
       dialog.getByText("Payment account", { selector: "legend" }),
@@ -346,7 +351,7 @@ describe("registering a shared expense", () => {
   });
 
   it("offers no external payment: an own account is the only way to pay", async () => {
-    show({ path: "/app/household/expenses" });
+    await show({ path: "/app/household/expenses" });
     const dialog = await openRegisterDialog();
     expect(
       await dialog.findByRole("combobox", { name: "Account or card" }),
@@ -356,7 +361,7 @@ describe("registering a shared expense", () => {
   });
 
   it("shows an accessible way to create an account and blocks sending when there is none", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/expenses",
       accounts: [
         {
@@ -382,7 +387,7 @@ describe("registering a shared expense", () => {
   });
 
   it("lets someone else's payment be registered without an own account", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/expenses",
       accounts: [],
     });
@@ -491,7 +496,7 @@ describe("available actions", () => {
 
 describe("expense list and detail", () => {
   it("shows page not found when the shared expense detail returns 404", async () => {
-    show({ path: `/app/household/expenses/${expenseId}`, expenses: [] });
+    await show({ path: `/app/household/expenses/${expenseId}`, expenses: [] });
     expect(
       await screen.findByRole("heading", { name: "Page not found" }),
     ).toBeVisible();
@@ -499,7 +504,7 @@ describe("expense list and detail", () => {
   });
 
   it("lists expenses with status chips and contributions as separate amounts", async () => {
-    show({
+    await show({
       path: "/app/household/expenses",
       expenses: [
         expense(),
@@ -529,7 +534,7 @@ describe("expense list and detail", () => {
   });
 
   it("shows each part and offers accept/reject only for my pending share", async () => {
-    show({ path: `/app/household/expenses/${expenseId}` });
+    await show({ path: `/app/household/expenses/${expenseId}` });
     expect(
       await screen.findByRole("heading", {
         name: "Weekly groceries",
@@ -550,7 +555,7 @@ describe("expense list and detail", () => {
   });
 
   it("explains when there is nothing to do and handles a missing expense", async () => {
-    show({
+    await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [expense({ status: "REJECTED" })],
     });
@@ -560,7 +565,7 @@ describe("expense list and detail", () => {
   });
 
   it("shows not found for an expense outside the household", async () => {
-    show({
+    await show({
       path: "/app/household/expenses/0193d88a-9e4b-7ade-9856-a9c7ba23e6ff",
     });
     expect(
@@ -569,7 +574,7 @@ describe("expense list and detail", () => {
   });
 
   it("accepts my share with a private category and a stable key", async () => {
-    const writes = show({ path: `/app/household/expenses/${expenseId}` });
+    const writes = await show({ path: `/app/household/expenses/${expenseId}` });
     fireEvent.click(
       await screen.findByRole("button", { name: "Accept my share" }),
     );
@@ -596,7 +601,7 @@ describe("expense list and detail", () => {
   });
 
   it("offers no external payment when confirming as payer", async () => {
-    show({
+    await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
     });
@@ -615,7 +620,7 @@ describe("expense list and detail", () => {
   });
 
   it("requires an account to confirm as payer", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
     });
@@ -634,7 +639,7 @@ describe("expense list and detail", () => {
   });
 
   it("blocks confirming as payer and links to account creation when there is no eligible account", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
       accounts: [],
@@ -655,7 +660,7 @@ describe("expense list and detail", () => {
   });
 
   it("confirms as payer from an account, requiring a category for the own share", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [expense({ status: "PENDING_PAYER", payerId: alex })],
     });
@@ -704,7 +709,7 @@ describe("expense list and detail", () => {
       "This action is no longer available because the expense changed. Check its status.",
     ],
   ])("shows a clear message for %s", async (code, status, message) => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [expense({ payerId: alex })],
       respond: () => failure(status, code),
@@ -733,7 +738,7 @@ describe("a registrant who is not the payer", () => {
     });
 
   it("can void the expense while the payer has not answered, and sees who registered it", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [pending()],
     });
@@ -800,7 +805,7 @@ describe("personal inbox", () => {
   ];
 
   it("lists pending shares, payments and voids, with a counter in the navigation", async () => {
-    show({ path: "/app/household/inbox", inbox: items });
+    await show({ path: "/app/household/inbox", inbox: items });
     expect(await screen.findByText("Weekly groceries")).toBeVisible();
     expect(
       screen.getByText("Accept or reject your share: $50.01"),
@@ -833,7 +838,7 @@ describe("personal inbox", () => {
 
   it("answers from the inbox and refreshes the list", async () => {
     let remaining = items;
-    const writes = show({
+    const writes = await show({
       path: "/app/household/inbox",
       inbox: remaining,
       respond: (write) => {
@@ -858,7 +863,7 @@ describe("personal inbox", () => {
   });
 
   it("shows an empty state", async () => {
-    show({ path: "/app/household/inbox", inbox: [] });
+    await show({ path: "/app/household/inbox", inbox: [] });
     expect(
       await screen.findByText(
         "No shared expenses are waiting for your response.",
@@ -869,7 +874,7 @@ describe("personal inbox", () => {
 
 describe("default split rule", () => {
   it("is visible to members but only admins can edit it", async () => {
-    show({
+    await show({
       path: "/app/household",
       role: "MEMBER",
       rule: {
@@ -880,15 +885,16 @@ describe("default split rule", () => {
         ],
       },
     });
-    expect(await screen.findByText("Alex: 60 %")).toBeVisible();
+    await expectSplitSummary("Alex: 60 %");
     expect(screen.getByText("Sam: 40 %")).toBeVisible();
     expect(screen.getByText("Only an admin can change it.")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Edit rule" })).toBeNull();
   });
 
   it("lets an admin change it and rejects weights that do not add up", async () => {
-    const writes = show({ path: "/app/household" });
-    fireEvent.click(await screen.findByRole("button", { name: "Edit rule" }));
+    const writes = await show({ path: "/app/household" });
+    await expectSplitSummary("Equal shares among those who take part.");
+    fireEvent.click(screen.getByRole("button", { name: "Edit rule" }));
     fireEvent.click(screen.getByRole("radio", { name: "Percentages" }));
     fireEvent.change(screen.getByLabelText("Alex’s percentage"), {
       target: { value: "70" },
@@ -959,7 +965,7 @@ describe("pending attempts survive the dialog", () => {
   }
 
   it("reuses the key when a lost response is followed by close, reopen and resend", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/expenses",
       respond: (_write, attempt) => {
         if (attempt === 1) throw new TypeError("connection lost");
@@ -983,7 +989,7 @@ describe("pending attempts survive the dialog", () => {
   });
 
   it("starts a new attempt when the payload changed", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/expenses",
       respond: (_write, attempt) => {
         if (attempt === 1) throw new TypeError("connection lost");
@@ -1006,7 +1012,7 @@ describe("pending attempts survive the dialog", () => {
   });
 
   it("forgets the key after a success so the next expense is a new one", async () => {
-    const writes = show({ path: "/app/household/expenses" });
+    const writes = await show({ path: "/app/household/expenses" });
     let dialog = await openRegisterDialog();
     await submitDinner(dialog);
     await waitFor(() => expect(writes).toHaveLength(1));
@@ -1018,7 +1024,7 @@ describe("pending attempts survive the dialog", () => {
   });
 
   it("forgets the key after the server reports an idempotency conflict", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/expenses",
       respond: (_write, attempt) => {
         if (attempt === 1) return failure(409, "IDEMPOTENCY_KEY_REUSED");
@@ -1038,7 +1044,7 @@ describe("pending attempts survive the dialog", () => {
   });
 
   it("reuses the key of a command whose response was lost", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [expense({ payerId: alex })],
       respond: (_write, attempt) => {
@@ -1107,7 +1113,7 @@ describe("after resolving from the inbox", () => {
 
   it("moves focus to the card that took its place", async () => {
     const inbox = [...inboxItems];
-    show({
+    await show({
       path: "/app/household/inbox",
       inbox,
       respond: () => {
@@ -1127,7 +1133,7 @@ describe("after resolving from the inbox", () => {
 
   it("moves focus to the heading when nothing is left", async () => {
     const inbox = [inboxItems[0]!];
-    show({
+    await show({
       path: "/app/household/inbox",
       inbox,
       respond: () => {
@@ -1150,7 +1156,7 @@ describe("after resolving from the inbox", () => {
 
   it("returns focus to the heading on the detail page", async () => {
     const list = [expense()];
-    show({
+    await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: list,
       respond: () => {
@@ -1189,7 +1195,7 @@ describe("after resolving from the inbox", () => {
 describe("an action that stopped being valid", () => {
   it("disables the submit and announces it after a state conflict", async () => {
     const list = [expense()];
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: list,
       respond: () => {
@@ -1221,7 +1227,7 @@ describe("an action that stopped being valid", () => {
   });
 
   it("does not offer a submit when fresh data no longer allows the action", async () => {
-    show({
+    await show({
       path: "/app/household/inbox",
       inbox: [
         {
@@ -1257,7 +1263,7 @@ describe("an action that stopped being valid", () => {
 
 describe("server field errors", () => {
   it("shows an archived category on the category control", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/expenses",
       respond: () =>
         failure(400, "VALIDATION_FAILED", undefined, ["categoryId"]),
@@ -1293,7 +1299,7 @@ describe("server field errors", () => {
   });
 
   it("shows a future date reported by the server on the date control", async () => {
-    show({
+    await show({
       path: "/app/household/expenses",
       respond: () =>
         failure(400, "VALIDATION_FAILED", undefined, ["expenseDate"]),
@@ -1310,7 +1316,7 @@ describe("server field errors", () => {
 
 describe("malformed expense id", () => {
   it("shows not found without calling the API", async () => {
-    show({ path: "/app/household/expenses/not-a-uuid" });
+    await show({ path: "/app/household/expenses/not-a-uuid" });
     expect(
       await screen.findByRole("heading", { name: "Page not found" }),
     ).toBeVisible();
@@ -1366,7 +1372,7 @@ describe("household settlement", () => {
   ])(
     "presents signed balances from the actor's perspective (%s)",
     async (netMinor, label) => {
-      show({
+      await show({
         path: "/app/household/balances",
         balances: [
           {
@@ -1386,7 +1392,7 @@ describe("household settlement", () => {
   );
 
   it("validates the reserved maximum, a private asset account and the profile date", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/balances",
       balances: [
         { ...owed[0]!, maxPayableMinor: "750", openReimbursementCount: 1 },
@@ -1450,7 +1456,7 @@ describe("household settlement", () => {
   });
 
   it("shows the empty asset-account state", async () => {
-    show({
+    await show({
       path: "/app/household/balances",
       balances: owed,
       accounts: [{ id: "card", type: "CREDIT_CARD", name: "Card" }],
@@ -1468,7 +1474,7 @@ describe("household settlement", () => {
   it.each(["Confirm payment", "Dispute payment"] as const)(
     "handles an incoming payment in the personal inbox: %s",
     async (label) => {
-      const writes = show({
+      const writes = await show({
         path: "/app/inbox",
         payments: [{ ...payment, debtorId: sam, creditorId: alex }],
       });
@@ -1515,7 +1521,7 @@ describe("household settlement", () => {
 
   it("separates active debts and credits, excluding former members from both totals", async () => {
     const pat = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a7";
-    show({
+    await show({
       path: "/app/household/balances",
       additionalMember: {
         id: pat,
@@ -1546,7 +1552,7 @@ describe("household settlement", () => {
   });
 
   it("masks both totals and a reserved payment maximum without discarding the suggestion", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/balances",
       hidden: true,
       balances: [
@@ -1575,7 +1581,7 @@ describe("household settlement", () => {
   });
 
   it("shows only the actor's disputed outgoing payments in the personal inbox", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/inbox",
       payments: [
         { ...payment, status: "DISPUTED" },
@@ -1610,7 +1616,7 @@ describe("household settlement", () => {
     const pending = new Promise<void>((resolve) => {
       release = resolve;
     });
-    show({
+    await show({
       path: "/app/inbox",
       inboxPage: async () => {
         await pending;
@@ -1631,7 +1637,7 @@ describe("household settlement", () => {
   });
 
   it("does not claim the inbox is clear when the open payment limit is reached", async () => {
-    show({
+    await show({
       path: "/app/inbox",
       payments: Array.from({ length: 100 }, (_, index) => ({
         ...payment,
@@ -1649,7 +1655,7 @@ describe("household settlement", () => {
   });
 
   it("allows a payer to cancel a disputed payment", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household/balances",
       payments: [{ ...payment, status: "DISPUTED" }],
     });
@@ -1668,7 +1674,7 @@ describe("household settlement", () => {
   });
 
   it("forgives an allocation using the payer's category", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [settledExpense],
     });
@@ -1698,7 +1704,7 @@ describe("household settlement", () => {
   });
 
   it("confirms a forgiven share from the personal inbox after leaving", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/inbox",
       former: true,
       inbox: [
@@ -1734,7 +1740,7 @@ describe("household settlement", () => {
   });
 
   it("distinguishes required, invalid and future adjustment dates", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [settledExpense],
     });
@@ -1781,7 +1787,7 @@ describe("household settlement", () => {
   ])(
     "validates $method for signed adjustments and sends positive parameters only",
     async ({ method, label, a, b, expected }) => {
-      const writes = show({
+      const writes = await show({
         path: `/app/household/expenses/${expenseId}`,
         expenses: [settledExpense],
         hidden: true,
@@ -1830,7 +1836,7 @@ describe("household settlement", () => {
   );
 
   it("registers a signed adjustment against the original expense", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [settledExpense],
     });
@@ -1863,7 +1869,7 @@ describe("household settlement", () => {
   });
 
   it("redirects to the personal space and keeps former household balances payable", async () => {
-    const writes = show({
+    const writes = await show({
       path: "/app/household",
       role: "MEMBER",
       balances: owed,
@@ -1908,7 +1914,10 @@ describe("household settlement", () => {
   });
 
   it("warns the final member about archival and pending invitations before leaving", async () => {
-    const writes = show({ path: "/app/household", departedCounterparty: true });
+    const writes = await show({
+      path: "/app/household",
+      departedCounterparty: true,
+    });
     fireEvent.click(
       await screen.findByRole("button", { name: "Leave household" }),
     );
@@ -1929,7 +1938,7 @@ describe("household settlement", () => {
   });
 
   it("shows the last-admin instruction on a stale membership conflict", async () => {
-    show({
+    await show({
       path: "/app/household",
       secondAdmin: true,
       respond: () => failure(409, "LAST_ADMIN"),
@@ -1951,7 +1960,7 @@ describe("household settlement", () => {
   });
 
   it("offers administrative close when a pending payer has left", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       departedCounterparty: true,
       expenses: [expense({ status: "PENDING_PAYER" })],
@@ -1972,7 +1981,7 @@ describe("household settlement", () => {
   });
 
   it("places validation errors on the corresponding control", async () => {
-    show({
+    await show({
       path: "/app/household/balances",
       balances: owed,
       respond: () =>
@@ -2028,7 +2037,7 @@ describe("household settlement", () => {
       const parties = debtor
         ? { debtorId: alex, creditorId: sam }
         : { debtorId: sam, creditorId: alex };
-      show({
+      await show({
         path: "/app/household/balances",
         payments: [
           {
@@ -2051,7 +2060,7 @@ describe("household settlement", () => {
   it.each(["VOID", "ADJUST", undefined] as const)(
     "gates settlement actions on server eligibility (%s)",
     async (action) => {
-      show({
+      await show({
         path: `/app/household/expenses/${expenseId}`,
         expenses: [
           {
@@ -2071,7 +2080,7 @@ describe("household settlement", () => {
   );
 
   it("explains the bounded payment history when a read reaches its limit", async () => {
-    show({
+    await show({
       path: "/app/household/balances",
       payments: Array.from({ length: 50 }, (_, index) => ({
         ...payment,
@@ -2090,7 +2099,7 @@ describe("household settlement", () => {
     vi.stubGlobal("crypto", webcrypto);
     try {
       async function attempt() {
-        const writes = show({
+        const writes = await show({
           path: "/app/inbox",
           former: true,
           respond: () => failure(503, "NOT_READY"),
@@ -2149,7 +2158,7 @@ describe("household settlement", () => {
       const row = outgoing
         ? { ...payment }
         : { ...payment, debtorId: sam, creditorId: alex };
-      show({
+      await show({
         path: outgoing ? "/app/household/balances" : "/app/inbox",
         payments: [row],
         respond: () => {
@@ -2198,7 +2207,7 @@ describe("household settlement", () => {
   );
 
   it("keeps a former member's balance on the dashboard only", async () => {
-    show({
+    await show({
       path: "/app/household/balances",
       balances: owed,
       departedCounterparty: true,
@@ -2224,7 +2233,7 @@ describe("household settlement", () => {
   });
 
   it("hides the former-member section when there are only current-member balances", async () => {
-    show({ path: "/app", balances: owed });
+    await show({ path: "/app", balances: owed });
     await waitFor(() => expect(reads).toContain(root + "/members"));
     expect(
       screen.queryByRole("heading", {
@@ -2234,7 +2243,7 @@ describe("household settlement", () => {
   });
 
   it("disables recording when the pair has ten open payments in both directions", async () => {
-    show({
+    await show({
       path: "/app/household/balances",
       balances: [
         {
@@ -2269,7 +2278,7 @@ describe("household settlement", () => {
   it.each([false, true])(
     "uses the server maximum with a VOIDING adjustment (former member: %s)",
     async (former) => {
-      show({
+      await show({
         path: former ? "/app" : "/app/household/balances",
         former,
         expenses: [
@@ -2292,7 +2301,7 @@ describe("household settlement", () => {
   );
 
   it("hides registration and the limit notice when the server blocks a pair below ten open payments", async () => {
-    show({
+    await show({
       path: "/app/household/balances",
       balances: [
         {
@@ -2318,7 +2327,7 @@ describe("household settlement", () => {
     sessionStorage.setItem(other, "keep");
     let client: QueryClient | undefined;
     try {
-      show({
+      await show({
         path: "/app/household",
         role: "MEMBER",
         balances: owed,
@@ -2360,7 +2369,7 @@ describe("household settlement", () => {
   });
 
   it("labels adjustments and uses the signed total and share in the list and detail", async () => {
-    show({
+    await show({
       path: "/app/household/expenses",
       expenses: [
         expense({
@@ -2392,7 +2401,7 @@ describe("household settlement", () => {
   });
 
   it("shows signed totals and shares on an inbox adjustment", async () => {
-    show({
+    await show({
       path: "/app/inbox",
       inbox: [
         {
@@ -2421,7 +2430,7 @@ describe("household settlement", () => {
   });
 
   it("hides forgiveness when the server withholds it on an accepted allocation", async () => {
-    show({
+    await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [
         {
@@ -2486,7 +2495,7 @@ describe("household settlement", () => {
       let signedOut = false;
       let client: QueryClient | undefined;
       try {
-        show({
+        await show({
           path: "/app/inbox",
           inbox,
           isDeparted: () => expelled,
@@ -2575,7 +2584,7 @@ describe("household settlement", () => {
     async (event) => {
       let actor = alex;
       let client: QueryClient | undefined;
-      show({
+      await show({
         path: "/app/inbox",
         sessionUserId: () => actor,
         onClient: (value) => {
@@ -2607,7 +2616,7 @@ describe("household settlement", () => {
       let outage = true;
       let client: QueryClient | undefined;
       const actor = scenario === "different user" ? sam : alex;
-      show({
+      await show({
         path: "/app/inbox",
         sessionFailure: () => (outage ? 503 : undefined),
         sessionUserId: () => actor,
@@ -2671,7 +2680,7 @@ describe("household settlement", () => {
   it("reuses the mounted membership notice and clears it on dismiss, return and navigation", async () => {
     let departed = false;
     let client: QueryClient | undefined;
-    show({
+    await show({
       path: "/app/inbox",
       isDeparted: () => departed,
       onClient: (value) => {
@@ -2721,7 +2730,7 @@ describe("household settlement", () => {
     const slot = `amuniva:shared-expense-attempt:${alex}/${householdId}:register`;
     sessionStorage.setItem(slot, "preserve");
     try {
-      show({ path: "/app/household/balances", balances: owed });
+      await show({ path: "/app/household/balances", balances: owed });
       await screen.findByText("You owe Sam $10.00");
       const spacesReads = reads.filter(
         (path) => path === "/api/v1/spaces",
@@ -2755,7 +2764,7 @@ describe("household settlement", () => {
       let client: QueryClient | undefined;
       const inbox = [sharedTask({ action: "PAYER_RESPONSE", payerId: alex })];
       try {
-        show({
+        await show({
           path: "/app/inbox",
           inbox,
           isDeparted: () => expelled,
@@ -2817,7 +2826,7 @@ describe("household settlement", () => {
     async (path) => {
       let outage = false;
       let client: QueryClient | undefined;
-      show({
+      await show({
         path,
         onClient: (value) => {
           client = value;
@@ -2861,7 +2870,7 @@ describe("household settlement", () => {
   it.each([403, 404])(
     "rechecks spaces when a household payment command returns %s",
     async (status) => {
-      show({
+      await show({
         path: "/app/household/balances",
         payments: [payment],
         respond: () =>
@@ -2888,7 +2897,7 @@ describe("household settlement", () => {
 
   it("uses the new server maximum after a payment conflict without replacing the entered fields", async () => {
     const row = { ...owed[0]!, maxPayableMinor: "4500" };
-    const writes = show({
+    const writes = await show({
       path: "/app/household/balances",
       balances: [row],
       respond: () => {
@@ -2915,7 +2924,7 @@ describe("household settlement", () => {
 
   it("preserves the form when a former balance disappears during a conflict", async () => {
     const balances = [...owed];
-    show({
+    await show({
       path: "/app",
       former: true,
       balances,
@@ -2949,7 +2958,7 @@ describe("household settlement", () => {
 
   it("blocks a dispute when a refreshed payment has been cancelled", async () => {
     const row: typeof payment = { ...payment, debtorId: sam, creditorId: alex };
-    const writes = show({
+    const writes = await show({
       path: "/app/inbox",
       payments: [row],
       respond: () => {
@@ -3028,7 +3037,7 @@ describe("household settlement", () => {
         ],
         nextCursor,
       });
-    show({
+    await show({
       path: "/app/inbox",
       inboxPage: (before) => {
         requests.push(before);
@@ -3066,7 +3075,7 @@ describe("household settlement", () => {
   it.each([false, true])(
     "shows open payments at zero net and follows eligibility (%s)",
     async (canRegisterReimbursement) => {
-      show({
+      await show({
         path: "/app/household/balances",
         balances: [
           {
@@ -3093,7 +3102,7 @@ describe("household settlement", () => {
   );
 
   it("revalidates the membership and inbox when the window receives focus", async () => {
-    show({ path: "/app/inbox", inbox: [sharedTask()] });
+    await show({ path: "/app/inbox", inbox: [sharedTask()] });
     await screen.findByRole("heading", { name: "Private household groceries" });
     const membershipReads = reads.filter(
       (path) => path === "/api/v1/spaces",
@@ -3119,7 +3128,7 @@ describe("household settlement", () => {
       description: "Remaining expense",
     });
     const tasks = [sharedTask(), remaining];
-    show({
+    await show({
       path: "/app/inbox",
       inbox: tasks,
       payments: [{ ...payment, debtorId: sam, creditorId: alex }],
@@ -3147,7 +3156,7 @@ describe("household settlement", () => {
   });
 
   it("forgives a zero share without choosing or sending a category", async () => {
-    const writes = show({
+    const writes = await show({
       path: `/app/household/expenses/${expenseId}`,
       expenses: [
         {
@@ -3179,7 +3188,7 @@ describe("household settlement", () => {
   it.each([409, 422])(
     "refreshes balances while preserving a payment conflict (%s)",
     async (status) => {
-      show({
+      await show({
         path: "/app/household/balances",
         balances: owed,
         respond: () =>
@@ -3216,7 +3225,7 @@ describe("household settlement", () => {
   ] as const)(
     "waits before retrying a reimbursement after %i with the same key",
     async (status, code, label) => {
-      const writes = show({
+      const writes = await show({
         path: "/app/household/balances",
         balances: owed,
         respond: (_, attempt) =>
@@ -3252,7 +3261,7 @@ describe("household settlement", () => {
     vi.stubGlobal("crypto", webcrypto);
     try {
       async function attempt() {
-        const writes = show({
+        const writes = await show({
           path: "/app/household/balances",
           balances: owed,
           respond: () => failure(503, "NOT_READY"),

@@ -1,13 +1,8 @@
 import { setTestFetch } from "../movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { makeRouter } from "../../router";
 
@@ -47,7 +42,7 @@ type Write = {
   body?: unknown;
 };
 
-function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
+async function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
   let current = start;
   let members = initialMembers.map((member) => ({
     ...member,
@@ -141,7 +136,7 @@ function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
     "en",
     createMemoryHistory({ initialEntries: ["/app/household"] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return writes;
 }
 
@@ -163,7 +158,7 @@ beforeEach(() => {
 });
 
 it("creates from the empty state and retries the same normalized name with the original key", async () => {
-  const writes = show(undefined, true);
+  const writes = await show(undefined, true);
   expect(
     await screen.findByRole("link", { name: "Household" }),
   ).toHaveAttribute("href", "/app/household");
@@ -199,7 +194,7 @@ it("creates from the empty state and retries the same normalized name with the o
 });
 
 it("explains what leaving means before the only admin opens the dialog", async () => {
-  const writes = show(household);
+  const writes = await show(household);
   expect(
     await screen.findByRole("heading", { name: "Your membership" }),
   ).toBeVisible();
@@ -223,7 +218,7 @@ it("explains what leaving means before the only admin opens the dialog", async (
 });
 
 it("lets admins rename, change a role and confirm removal", async () => {
-  const writes = show(household);
+  const writes = await show(household);
   fireEvent.click(
     await screen.findByRole("button", { name: "Rename household" }),
   );
@@ -273,7 +268,7 @@ it("lets admins rename, change a role and confirm removal", async () => {
 });
 
 it("shows the member list without administrative controls to members", async () => {
-  const writes = show({ ...household, role: "MEMBER" });
+  const writes = await show({ ...household, role: "MEMBER" });
   expect(await screen.findByText("Sam")).toBeVisible();
   expect(screen.getByText("Admin")).toBeVisible();
   expect(screen.getByText("Member")).toBeVisible();
@@ -286,7 +281,7 @@ it("shows the member list without administrative controls to members", async () 
 });
 
 it("links to both household areas and identifies the private transaction destination", async () => {
-  show({ ...household, role: "MEMBER" });
+  await show({ ...household, role: "MEMBER" });
   expect(
     await screen.findByRole("link", { name: "View expenses" }),
   ).toHaveAttribute("href", "/app/household/expenses");

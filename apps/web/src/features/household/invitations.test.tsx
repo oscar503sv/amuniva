@@ -1,10 +1,10 @@
 import { setTestFetch } from "../movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -155,7 +155,7 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
     "en",
     createMemoryHistory({ initialEntries: ["/app/household"] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
 
   await screen.findByRole(
     "heading",
@@ -269,7 +269,7 @@ it("shows pending invitations to an invitee without a household and accepts one"
     "en",
     createMemoryHistory({ initialEntries: ["/app/household"] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   expect(
     await screen.findByText(
       "You have pending invitations to join a household.",
@@ -335,7 +335,7 @@ it("redirects an anonymous invitation link to login and returns with the token",
     createMemoryHistory({ initialEntries: ["/household-invitations"] }),
     { path: "/household-invitations", token },
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
   expect(
     screen.getByText(
@@ -409,7 +409,7 @@ it("previews and accepts an invitation from the email link", async () => {
     createMemoryHistory({ initialEntries: ["/household-invitations"] }),
     { path: "/household-invitations", token },
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   expect(await screen.findByText("Shared Home")).toBeVisible();
   expect(screen.getByText(/Household admin invited you/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
@@ -474,7 +474,7 @@ it.each([true, false])(
       createMemoryHistory({ initialEntries: [path] }),
       { path, token },
     );
-    render(<RouterProvider router={router} />);
+    await renderRoute(router);
     if (emailVerified) {
       expect(
         await screen.findByText(/expired or already been used/),

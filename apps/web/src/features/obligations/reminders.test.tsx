@@ -1,12 +1,12 @@
 import { setTestFetch } from "../movement-form/test-request";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { focusManager } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -127,7 +127,7 @@ function failure(status: number, code: string, fields: string[] = []) {
   );
 }
 
-function show(
+async function show(
   options: {
     reminders?: ApiSchemas["Reminder"][];
     remindersEnabled?: boolean;
@@ -303,7 +303,7 @@ function show(
     "en",
     createMemoryHistory({ initialEntries: ["/app/accounts"] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return { calls, state, router };
 }
 
@@ -329,7 +329,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 it("persists navigation groups and the desktop rail across mounts", async () => {
-  show();
+  await show();
   const nav = await screen.findByRole("navigation", {
     name: "Main navigation",
   });
@@ -355,7 +355,7 @@ it("persists navigation groups and the desktop rail across mounts", async () => 
   expect(within(nav).getByRole("link", { name: "Accounts" })).toBeVisible();
 
   cleanup();
-  show();
+  await show();
   fireEvent.click(
     await screen.findByRole("button", { name: "Expand sidebar" }),
   );
@@ -381,7 +381,7 @@ it("uses the native mobile drawer, restores focus on Escape and closes when navi
       removeEventListener: vi.fn(),
     })),
   );
-  const { router } = show();
+  const { router } = await show();
   const trigger = await screen.findByRole("button", {
     name: "Open navigation",
   });
@@ -422,7 +422,7 @@ it("uses the native mobile drawer, restores focus on Escape and closes when navi
 });
 
 it("shares the count with the bell and only signals overdue payments when present", async () => {
-  const { calls } = show({ pageSize: 1 });
+  const { calls } = await show({ pageSize: 1 });
   const link = await screen.findByRole("link", {
     name: "Payments 2 pending payments Some payments are overdue",
   });
@@ -441,7 +441,7 @@ it("shares the count with the bell and only signals overdue payments when presen
 });
 
 it("hides a cached badge when the user disables reminders", async () => {
-  show();
+  await show();
   await screen.findByRole("link", { name: /Payments 2 pending/ });
   fireEvent.click(screen.getByRole("button", { name: "Reminders, 2 pending" }));
   const dialog = screen.getByRole("dialog", { name: "Reminders" });
@@ -454,7 +454,7 @@ it("hides a cached badge when the user disables reminders", async () => {
 });
 
 it("places one bell in the contextual header across authenticated routes", async () => {
-  const { router, calls } = show();
+  const { router, calls } = await show();
   await screen.findByRole("button", { name: "Reminders, 2 pending" });
   for (const to of [
     "/app",
@@ -480,7 +480,7 @@ it("places one bell in the contextual header across authenticated routes", async
 });
 
 it("shows an accessible bell badge, reminders with relative dates, and dismisses and snoozes", async () => {
-  const { calls } = show();
+  const { calls } = await show();
   const bell = await screen.findByRole("button", {
     name: "Reminders, 2 pending",
   });
@@ -538,7 +538,7 @@ it("shows an accessible bell badge, reminders with relative dates, and dismisses
 });
 
 it("returns focus to the bell when closing with Escape", async () => {
-  show();
+  await show();
   const bell = await screen.findByRole("button", {
     name: "Reminders, 2 pending",
   });
@@ -558,7 +558,7 @@ it("returns focus to the bell when closing with Escape", async () => {
 });
 
 it("shows the empty state when there are no reminders", async () => {
-  const empty = show({ reminders: [] });
+  const empty = await show({ reminders: [] });
   const bell = await screen.findByRole("button", {
     name: "Reminders, none pending",
   });
@@ -573,7 +573,7 @@ it("shows the empty state when there are no reminders", async () => {
 });
 
 it("recovers from a load error and pays from a reminder", async () => {
-  const failing = show({ failReminders: true });
+  const failing = await show({ failReminders: true });
   const failedBell = await screen.findByRole("button", {
     name: "Reminders, none pending",
   });
@@ -609,7 +609,7 @@ it("recovers from a load error and pays from a reminder", async () => {
 });
 
 it("manages reminders from profile through the same dialog without submitting the draft", async () => {
-  const { calls, router } = show();
+  const { calls, router } = await show();
   await screen.findByRole("button", { name: "Reminders, 2 pending" });
   await act(() => router.navigate({ to: "/app/settings/profile" }));
   const name = await screen.findByRole("textbox", { name: "Display name" });
@@ -634,7 +634,7 @@ it("manages reminders from profile through the same dialog without submitting th
 });
 
 it("toggles the global preference from the popover", async () => {
-  const { calls } = show();
+  const { calls } = await show();
   const bell = await screen.findByRole("button", {
     name: "Reminders, 2 pending",
   });
@@ -666,7 +666,7 @@ it("toggles the global preference from the popover", async () => {
 });
 
 it("loads more reminders with an accessible announcement and focus", async () => {
-  const { calls } = show({ reminders: manyReminders(), pageSize: 2 });
+  const { calls } = await show({ reminders: manyReminders(), pageSize: 2 });
   const bell = await screen.findByRole("button", {
     name: "Reminders, 3 pending",
   });
@@ -699,7 +699,7 @@ it("loads more reminders with an accessible announcement and focus", async () =>
 });
 
 it("resets the infinite query when a manual load-more cursor is rejected", async () => {
-  const view = show({ reminders: manyReminders(), pageSize: 2 });
+  const view = await show({ reminders: manyReminders(), pageSize: 2 });
   const bell = await screen.findByRole("button", {
     name: "Reminders, 3 pending",
   });
@@ -725,7 +725,7 @@ it("resets the infinite query when an automatic refetch cursor is rejected", asy
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     vi.setSystemTime(new Date("2026-12-18T02:00:00Z"));
-    const view = show({ reminders: manyReminders(), pageSize: 2 });
+    const view = await show({ reminders: manyReminders(), pageSize: 2 });
     const bell = await screen.findByRole("button", {
       name: "Reminders, 3 pending",
     });
@@ -758,7 +758,7 @@ it("resets the infinite query when an automatic refetch cursor is rejected", asy
 });
 
 it("masks reminder amounts in the bell without exposing the original in the DOM", async () => {
-  show();
+  await show();
   fireEvent.click(await screen.findByRole("button", { name: "Hide amounts" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "Reminders, 2 pending" }),
@@ -775,7 +775,7 @@ it("masks reminder amounts in the bell without exposing the original in the DOM"
 });
 
 it("uses the loan detail instead of the ordinary obligation in the reminder list", async () => {
-  const { calls } = show({ loanAccountId: "loan" });
+  const { calls } = await show({ loanAccountId: "loan" });
   fireEvent.click(
     await screen.findByRole("button", { name: "Reminders, 2 pending" }),
   );

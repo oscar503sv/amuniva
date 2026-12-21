@@ -1,6 +1,7 @@
 import { setTestFetch } from "../movement-form/test-request";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { makeRouter } from "../../router";
 
@@ -69,8 +70,7 @@ async function show(accounts: (typeof wallet)[], locale: "es" | "en" = "en") {
     locale,
     createMemoryHistory({ initialEntries: ["/app"] }),
   );
-  await router.load();
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return reads;
 }
 

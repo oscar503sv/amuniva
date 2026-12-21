@@ -36,7 +36,7 @@ import type { Profile } from "./lib/api";
 import { I18n, useI18n } from "./lib/i18n";
 import type { Locale, Message } from "./lib/messages";
 import { isUnauthenticated, profileQuery, ProfileChanged } from "./lib/profile";
-import { clearSessionCache } from "./lib/session-cache";
+import { clearSessionCache, sessionGeneration } from "./lib/session-cache";
 
 type Context = {
   queryClient: QueryClient;
@@ -197,9 +197,11 @@ export const app = createRoute({
   // navigations, including transitions that retain the parent match.
   preload: false,
   shouldReload: true,
-  loader: async ({ context: { queryClient } }): Promise<Profile> => {
+  loader: async ({ context: { queryClient } }) => {
+    const generation = sessionGeneration(queryClient);
     try {
-      return await queryClient.fetchQuery(profileQuery);
+      const profile = await queryClient.fetchQuery(profileQuery);
+      return { profile, generation };
     } catch (error) {
       if (!(error instanceof ProfileChanged) && !isUnauthenticated(error))
         throw error;
@@ -563,12 +565,17 @@ export function RouteTitle() {
 }
 
 export function useCurrentProfile() {
-  const loaderProfile = app.useLoaderData();
-  return useQuery({
+  const { profile, generation } = app.useLoaderData();
+  const { queryClient } = app.useRouteContext();
+  const current = generation === sessionGeneration(queryClient);
+  // Never seed or refetch a cleared profile from a route being unmounted.
+  const query = useQuery({
     ...profileQuery,
-    initialData: loaderProfile,
+    enabled: current,
+    initialData: current ? profile : undefined,
     staleTime: Infinity,
-  }).data;
+  });
+  return query.data ?? profile;
 }
 
 const profileSettings = createRoute({

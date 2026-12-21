@@ -1,12 +1,12 @@
 import { webcrypto } from "node:crypto";
 import { setTestFetch } from "./test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
 import {
   cleanup,
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -290,7 +290,7 @@ function createdResponse(body: string, responseHeaders?: HeadersInit) {
 const postCalls = (calls: RecordedCall[]) =>
   calls.filter((call) => call.method === "POST");
 
-function renderAt(
+async function renderAt(
   path: string,
   options: { profile?: Partial<Profile>; post?: PostHandler } = {},
 ) {
@@ -299,7 +299,7 @@ function renderAt(
     "en",
     createMemoryHistory({ initialEntries: [path] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return { router, calls, fetchMock };
 }
 
@@ -331,7 +331,7 @@ it.each(["accounts", "spaces"])(
   "keeps the draft and pending key on a failed %s refresh",
   async (resource) => {
     let sent = false;
-    const { router, fetchMock, calls } = renderAt(
+    const { router, fetchMock, calls } = await renderAt(
       `/app/movements/new?accountId=${ACC_BANK}`,
       {
         post: () => {
@@ -373,7 +373,7 @@ it.each(["accounts", "spaces"])(
 
 describe("movement payload construction", () => {
   it("builds an EXPENSE payload with category, comma amount, and description", async () => {
-    const { calls, router } = renderAt(
+    const { calls, router } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
     );
     const accountSelect = await waitForForm();
@@ -423,7 +423,7 @@ describe("movement payload construction", () => {
   });
 
   it("builds an INCOME payload and filters source accounts to assets", async () => {
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=INCOME&accountId=${ACC_BANK}`,
     );
     const accountSelect = await waitForForm("Account");
@@ -459,7 +459,7 @@ describe("movement payload construction", () => {
   });
 
   it("builds a TRANSFER payload and excludes the source from destinations", async () => {
-    const { calls, router } = renderAt(
+    const { calls, router } = await renderAt(
       `/app/movements/new?type=TRANSFER&accountId=${ACC_WALLET}`,
     );
     const source = await waitForForm("From account");
@@ -499,7 +499,7 @@ describe("movement payload construction", () => {
   });
 
   it("builds a CARD_PAYMENT payload and only offers credit cards", async () => {
-    const { calls, router } = renderAt(
+    const { calls, router } = await renderAt(
       `/app/movements/new?type=CARD_PAYMENT&accountId=${ACC_BANK}`,
     );
     const source = await waitForForm("From account");
@@ -542,7 +542,7 @@ describe("movement payload construction", () => {
   });
 
   it("offers active assets and liabilities for EXPENSE", async () => {
-    renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`);
+    await renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`);
     const accountSelect = await waitForForm();
     expect(
       within(accountSelect).getByRole("option", { name: /Visa/ }),
@@ -563,7 +563,7 @@ describe("idempotency and submission protection", () => {
     const pending = new Promise<Response>((resolve) => {
       resolvePost = resolve;
     });
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       { post: () => pending },
     );
@@ -592,7 +592,7 @@ describe("idempotency and submission protection", () => {
     const pending = new Promise<Response>((resolve) => {
       respond = resolve;
     });
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
         post: vi
@@ -689,7 +689,7 @@ describe("idempotency and submission protection", () => {
     "reuses the same Idempotency-Key on retry after %s",
     async (_label, firstResponse, errorText) => {
       let attempt = 0;
-      const { calls } = renderAt(
+      const { calls } = await renderAt(
         `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
         {
           post: () => {
@@ -714,7 +714,7 @@ describe("idempotency and submission protection", () => {
 
   it("keeps the same Idempotency-Key when a change event resends the same value after a network error", async () => {
     let attempt = 0;
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
         post: () => {
@@ -752,7 +752,7 @@ describe("idempotency and submission protection", () => {
 
   it("uses a new Idempotency-Key after a 400 validation error and data change", async () => {
     let attempt = 0;
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
         post: () => {
@@ -799,7 +799,7 @@ describe("idempotency and submission protection", () => {
 
 describe("error mapping", () => {
   it("does not mislabel an available balance rejection as cash", async () => {
-    renderAt(`/app/movements/new?accountId=${ACC_BANK}`, {
+    await renderAt(`/app/movements/new?accountId=${ACC_BANK}`, {
       post: () =>
         Response.json(
           {
@@ -822,7 +822,7 @@ describe("error mapping", () => {
   });
 
   it("maps INSUFFICIENT_CASH (422) to the form and the account field", async () => {
-    renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_WALLET}`, {
+    await renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_WALLET}`, {
       post: () =>
         Response.json(
           {
@@ -851,7 +851,7 @@ describe("error mapping", () => {
   });
 
   it("maps IDEMPOTENCY_KEY_REUSED (409) to a clear message", async () => {
-    renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`, {
+    await renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`, {
       post: () =>
         Response.json(
           {
@@ -875,7 +875,7 @@ describe("error mapping", () => {
   });
 
   it("maps VALIDATION_FAILED fields and focuses the first invalid field", async () => {
-    renderAt(`/app/movements/new?type=TRANSFER&accountId=${ACC_WALLET}`, {
+    await renderAt(`/app/movements/new?type=TRANSFER&accountId=${ACC_WALLET}`, {
       post: () =>
         Response.json(
           {
@@ -909,7 +909,7 @@ describe("error mapping", () => {
 
 describe("client validation and accessibility", () => {
   it("exposes labelled fields, a radiogroup, and focuses the first error", async () => {
-    const { calls } = renderAt("/app/movements/new");
+    const { calls } = await renderAt("/app/movements/new");
     const group = await screen.findByRole("radiogroup", {
       name: "Movement type",
     });
@@ -939,7 +939,7 @@ describe("client validation and accessibility", () => {
 
   it("rejects future dates and malformed amounts on the client", async () => {
     let posted = false;
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
         post: () => {
@@ -964,7 +964,7 @@ describe("client validation and accessibility", () => {
   });
 
   it("switches types accessibly and resets incompatible selections", async () => {
-    renderAt(`/app/movements/new?type=TRANSFER&accountId=${ACC_BANK}`);
+    await renderAt(`/app/movements/new?type=TRANSFER&accountId=${ACC_BANK}`);
     const source = await waitForForm("From account");
     expect(screen.getByRole("radio", { name: "Transfer" })).toBeChecked();
     expect(source).toHaveValue(ACC_BANK);
@@ -977,7 +977,7 @@ describe("client validation and accessibility", () => {
   });
 
   it("lets the shared 401 handler redirect to login and clear the cache", async () => {
-    const { router } = renderAt(
+    const { router } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
         post: () =>
@@ -1005,7 +1005,7 @@ describe("client validation and accessibility", () => {
   });
 
   it("localizes the form in Spanish", async () => {
-    renderAt("/app/movements/new", {
+    await renderAt("/app/movements/new", {
       profile: { preferredLocale: "es" },
     });
     await screen.findByRole("radiogroup", { name: "Tipo de movimiento" });
@@ -1025,7 +1025,7 @@ describe("client validation and accessibility", () => {
 
 describe("success flow", () => {
   it("invalidates AMU-033 finance queries and uses a new key for another movement", async () => {
-    const { router, calls } = renderAt(
+    const { router, calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
     );
     await waitForForm();
@@ -1078,14 +1078,14 @@ describe("success flow", () => {
 
 describe("contextual entry points", () => {
   it("exposes one new movement link in the Activity page header", async () => {
-    renderAt("/app/activity");
+    await renderAt("/app/activity");
     const link = await screen.findByRole("link", { name: "New transaction" });
     expect(link).toHaveAttribute("href", "/app/movements/new");
     expect(link.closest(".page-header")).toBeInTheDocument();
   });
 
   it("opens the form pre-selected from an account detail", async () => {
-    renderAt(`/app/accounts/${ACC_BANK}`);
+    await renderAt(`/app/accounts/${ACC_BANK}`);
     await screen.findByRole("heading", { name: "Checking" });
     const link = await within(screen.getByRole("main")).findByRole("link", {
       name: "New transaction",
@@ -1100,7 +1100,7 @@ describe("contextual entry points", () => {
   });
 
   it("opens a card payment with the card as destination from a card detail", async () => {
-    renderAt(`/app/accounts/${ACC_CARD}`);
+    await renderAt(`/app/accounts/${ACC_CARD}`);
     const link = await screen.findByRole("link", { name: "Pay card" });
     expect(link).toHaveAttribute(
       "href",
@@ -1137,7 +1137,7 @@ describe("contextual entry points", () => {
 
 describe("security review regressions", () => {
   it("ignores an unknown accountId preset and shows the placeholder", async () => {
-    renderAt("/app/movements/new?accountId=foreign-account");
+    await renderAt("/app/movements/new?accountId=foreign-account");
     const accountSelect = await waitForForm();
     expect(accountSelect).toHaveValue("");
     expect(
@@ -1146,14 +1146,14 @@ describe("security review regressions", () => {
   });
 
   it("falls back to EXPENSE for an invalid type query parameter", async () => {
-    renderAt(`/app/movements/new?type=OPENING&accountId=${ACC_BANK}`);
+    await renderAt(`/app/movements/new?type=OPENING&accountId=${ACC_BANK}`);
     const accountSelect = await waitForForm();
     expect(accountSelect).toHaveValue(ACC_BANK);
     expect(screen.getByRole("radio", { name: "Expense" })).toBeChecked();
   });
 
   it("shows a generic message for unhandled statuses such as 403", async () => {
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
         post: () =>
@@ -1185,7 +1185,7 @@ describe("security review regressions", () => {
 
   it("counts descriptions in code points and rejects 501 code points", async () => {
     let posted = false;
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
         post: () => {
@@ -1206,7 +1206,7 @@ describe("security review regressions", () => {
     expect([...sent.description]).toHaveLength(500);
     expect(posted).toBe(true);
 
-    const second = renderAt(
+    const second = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
     );
     await waitForForm();
@@ -1221,7 +1221,7 @@ describe("security review regressions", () => {
   });
 
   it("rejects format characters such as ZWJ in descriptions", async () => {
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
     );
     await waitForForm();
@@ -1239,7 +1239,7 @@ describe("security review regressions", () => {
 });
 
 it("starts with the profile preference and masks account options but leaves the amount editable", async () => {
-  renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`, {
+  await renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`, {
     profile: { hideAmountsByDefault: true },
   });
   const accounts = await waitForForm();
@@ -1264,7 +1264,7 @@ it("starts with the profile preference and masks account options but leaves the 
 
 describe("installment purchases", () => {
   it("offers pay in installments only for expense purchases on credit cards", async () => {
-    renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`);
+    await renderAt(`/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`);
     await waitForForm();
     expect(
       screen.queryByLabelText("Pay in installments"),
@@ -1272,7 +1272,7 @@ describe("installment purchases", () => {
   });
 
   it("submits an editable zero-rate installment plan with preview", async () => {
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_CARD}`,
     );
     const accountSelect = await waitForForm();
@@ -1335,7 +1335,7 @@ describe("installment purchases", () => {
   });
 
   it("suggests the informational French installment for a positive rate", async () => {
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_CARD}`,
     );
     await waitForForm();
@@ -1367,7 +1367,7 @@ describe("installment purchases", () => {
   });
 
   it("validates the installment count and invalid zero-rate overrides", async () => {
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_CARD}`,
     );
     await waitForForm();
@@ -1406,7 +1406,7 @@ describe("installment purchases", () => {
   });
 
   it("returns to a regular expense when installments are disabled", async () => {
-    const { calls } = renderAt(
+    const { calls } = await renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_CARD}`,
     );
     await waitForForm();
@@ -1453,7 +1453,7 @@ it.each([
       await fillAmountAndSubmit(amount);
     }
     let attempt = 0;
-    const first = renderAt(path, {
+    const first = await renderAt(path, {
       post: (body) =>
         ++attempt === 1
           ? Promise.reject(new TypeError("Failed to fetch"))
@@ -1465,7 +1465,7 @@ it.each([
     );
     const original = postCalls(first.calls)[0]!;
     if (reload) cleanup();
-    const retry = reload ? renderAt(path) : first;
+    const retry = reload ? await renderAt(path) : first;
     await fill("12.30");
     await screen.findByText("Movement saved.");
     const sent = postCalls(retry.calls).at(-1)!;
