@@ -209,7 +209,18 @@ pnpm exec playwright install --only-shell chromium
 bash infrastructure/scripts/test-web-stack.sh
 ```
 
-Para reproducir un fallo de orden sustituye el ejemplo de semilla por el valor del job. El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzable por imports estáticos desde la entrada y los componentes de la ruta. Los topes son 165 000 bytes para `/login` y 198 000 para `/app`. Actualiza las entradas en `tools/check-bundle.mjs` si cambia la división de rutas. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario.
+Para reproducir un fallo de orden sustituye la semilla por el valor del job. Vitest baraja tanto archivos como casos dentro de cada archivo. Las pruebas que miden la primera importación de un módulo necesitan un archivo aislado, como `lazy-profile.test.tsx`. Limpiar las llamadas a un mock conserva la caché del módulo.
+
+### Presupuesto de JavaScript inicial
+
+El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzable por imports estáticos desde la entrada y los componentes de la ruta. La referencia de este lote con el lockfile actual es la siguiente.
+
+| Ruta | Referencia (bytes gzip) | Tope | Margen |
+| --- | ---: | ---: | ---: |
+| `/login` | 158 153 | 165 000 | 6 847 (4,1 %) |
+| `/app` | 188 787 | 198 000 | 9 213 (4,7 %) |
+
+Si cambia la división de rutas, actualiza las entradas de [check-bundle.mjs](../tools/check-bundle.mjs). Ante un exceso, ejecuta `pnpm build && pnpm size` en la base y en el cambio con la misma versión de Node y dependencias instaladas con `--frozen-lockfile`. Revisa los imports estáticos y difiere los módulos ajenos a la pantalla. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario. Si el aumento es necesario, documenta el coste y el motivo en el PR y ajusta el tope de la ruta afectada y esta tabla en el mismo cambio.
 
 El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia temporal con secretos generados por `init-env.sh`. Reserva los puertos de loopback 18500–18504 y las subredes 172.31.204.0/24 y 172.31.205.0/24. Ejecuta una sola instancia por host. Puedes indicar un Chromium local con `CHROMIUM_PATH`. El script elimina el stack y los volúmenes al salir.
 
@@ -217,7 +228,9 @@ El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia 
 
 [ESLint](../eslint.config.mjs) aplica el [plugin local](../tools/eslint-plugin-amuniva/index.mjs) al código de producto web y UI. El máximo es de 600 líneas efectivas y 1500 en pruebas. `legacyCaps` fija topes individuales para ocho módulos de producción y tres suites existentes hasta dividirlos. Las pruebas y utilidades de fixtures pueden simular red, almacenamiento y texto literal. El cliente generado mantiene su propia comprobación de contrato.
 
-Las escrituras tipadas de `apiClient` se definen en `apps/web/src/lib/commands`. El contrato generado exige la cabecera para las operaciones que la declaran. Usa el mismo intento para reintentos de una escritura incierta. Las operaciones que carecen de esa cabecera en el contrato, como actualizar metadatos, conservan su firma. `lib/api.ts` encapsula la sesión y el perfil. Las consultas y sus claves se definen en `lib/queries`. El detector de conversiones con `Number` y `+` reconoce nombres monetarios, por lo que el revisor debe comprobar también los alias y la aritmética.
+Las escrituras tipadas de `apiClient` se definen en `apps/web/src/lib/commands`. El contrato generado exige la cabecera para las operaciones que la declaran. Usa el mismo intento para reintentos de una escritura incierta. Las operaciones que carecen de esa cabecera en el contrato, como actualizar metadatos, conservan su firma. `lib/api.ts` encapsula la sesión y el perfil. Las consultas y sus claves se definen en `lib/queries`. En las consultas usa una importación nombrada de `apiClient`. El plugin bloquea la desestructuración de métodos de escritura y las importaciones dinámicas o de espacio de nombres del cliente fuera de comandos.
+
+El análisis es sintáctico. Reconoce alias de imports nombrados y rutas literales, incluidas plantillas sin interpolación. Revisa manualmente rutas o nombres de métodos calculados, reasignaciones y alias indirectos. Para dinero detecta nombres monetarios en conversiones con `Number`, `+` unario, llamadas a `Math` y operaciones de resta, multiplicación, división, resto y potencia con literales `number`. No deduce el origen de variables con nombres genéricos ni los tipos de ambos operandos en expresiones arbitrarias. Conserva los cálculos en `MinorUnits` y usa literales `bigint` como `100n`.
 
 [Claude Code](../.claude/settings.json) ejecuta `.claude/lint-edited.mjs` después de Edit o Write. Solo revisa el archivo TS o TSX editado dentro del proyecto y entrega los diagnósticos por stderr con código 2. Se omite cuando falta ESLint local. La comprobación completa sigue siendo `pnpm lint`.
 
