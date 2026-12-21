@@ -85,7 +85,7 @@ for (const [lang, source] of Object.entries({ es, en })) {
         else if (href.startsWith("/")) links.add(href);
         else
           expect(href).toMatch(
-            /^(mailto:hello@ozkkar\.dev|https:\/\/www\.jurisprudencia\.gob\.sv\/.*)$/,
+            /^(mailto:support@amuniva\.com|https:\/\/www\.jurisprudencia\.gob\.sv\/.*)$/,
           );
       }
       for (const width of [320, 1440]) {
