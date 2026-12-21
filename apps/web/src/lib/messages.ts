@@ -1,15 +1,15 @@
-import { settlementMessages } from "../features/settlements/messages";
-import { householdMessages } from "../features/household/messages";
-import { sharedExpenseMessages } from "../features/shared-expenses/messages";
-import { spaceMessages } from "../layout/space-messages";
-import { goalMessages } from "../features/goals/messages";
-import { budgetMessages } from "../features/budgets/messages";
-import { accountMessages } from "../features/accounts/messages";
-import { activityMessages } from "../features/activity/messages";
-import { movementFormMessages } from "../features/movement-form/messages";
-import { loanMessages } from "../features/loans/messages";
-import { obligationMessages } from "../features/obligations/messages";
-import { receivableMessages } from "../features/receivables/messages";
+import { settlementMessages } from "./catalogs/settlements";
+import { householdMessages } from "./catalogs/household";
+import { sharedExpenseMessages } from "./catalogs/shared-expenses";
+import { spaceMessages } from "./catalogs/spaces";
+import { goalMessages } from "./catalogs/goals";
+import { budgetMessages } from "./catalogs/budgets";
+import { accountMessages } from "./catalogs/accounts";
+import { activityMessages } from "./catalogs/activity";
+import { movementFormMessages } from "./catalogs/movement-form";
+import { loanMessages } from "./catalogs/loans";
+import { obligationMessages } from "./catalogs/obligations";
+import { receivableMessages } from "./catalogs/receivables";
 
 const es = {
   hideAmounts: "Ocultar cifras",
@@ -27,6 +27,7 @@ const es = {
   ...receivableMessages.es,
   ...obligationMessages.es,
   brand: "Amuniva",
+  usdCurrency: "USD",
   language: "Idioma",
   accountMenu: "Menú de cuenta",
   profileGreeting: "Hola, {name}",
@@ -168,6 +169,7 @@ const en: Record<keyof typeof es, string> = {
   ...receivableMessages.en,
   ...obligationMessages.en,
   brand: "Amuniva",
+  usdCurrency: "USD",
   language: "Language",
   accountMenu: "Account menu",
   profileGreeting: "Hello, {name}",

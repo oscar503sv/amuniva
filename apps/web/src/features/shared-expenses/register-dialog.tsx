@@ -319,7 +319,7 @@ export function RegisterExpenseDialog({
                         }
                       />
                       <span aria-hidden="true">
-                        {state.method === "PERCENT" ? "%" : "USD"}
+                        {state.method === "PERCENT" ? "%" : t.usdCurrency}
                       </span>
                     </div>
                   )}

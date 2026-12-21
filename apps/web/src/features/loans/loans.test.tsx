@@ -12,7 +12,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { messages } from "../../lib/messages";
 import { makeRouter } from "../../router";
-import { loanMessages } from "./messages";
+import { loanMessages } from "../../lib/catalogs/loans";
 
 const spaceId = "personal";
 const bankId = "bank";

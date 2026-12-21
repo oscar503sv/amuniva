@@ -16,7 +16,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { messages } from "../../lib/messages";
 import { budgetKeys } from "../../lib/queries/budgets";
 import { makeRouter } from "../../router";
-import { budgetMessages } from "./messages";
+import { budgetMessages } from "../../lib/catalogs/budgets";
 import { periodDates } from "./period";
 
 const spaceId = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
