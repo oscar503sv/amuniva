@@ -388,7 +388,8 @@ func (s *Accounts) GetLoan(ctx context.Context, space spaces.AuthorizedSpace, id
 	return getLoan(ctx, s.db, space, id, today)
 }
 
-func (s *Accounts) UpdateLoan(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch LoanPatch) (Loan, error) {
+func (s *Accounts) UpdateLoan(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, patch LoanPatch) (_ Loan, err error) {
+	defer func() { err = posting.MapTransientConflict(err) }()
 	if !CanAccessAccounts(space) || !id.Valid {
 		return Loan{}, ErrAccountNotFound
 	}
@@ -572,8 +573,6 @@ func mapLoanMovementError(err error, accountField, amountField, categoryField st
 			return ValidationError(categoryField)
 		case "AM115":
 			return ValidationError("description")
-		case "40P01", "40001", "55P03":
-			return posting.ErrTransientConflict
 		}
 	}
 	return posting.MapError(err)

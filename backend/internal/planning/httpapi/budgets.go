@@ -12,6 +12,7 @@ import (
 
 	identityhttp "github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
@@ -169,6 +170,9 @@ func (h handlers) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		httpx.WriteError(w, http.StatusNotFound, "NOT_FOUND", "Recurso no encontrado.", nil)
 	case errors.Is(err, idempotency.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "IDEMPOTENCY_KEY_REUSED", "La clave ya se usó con otra solicitud.", nil)
+	case errors.Is(err, posting.ErrTransientConflict):
+		w.Header().Set("Retry-After", "1")
+		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
 	case errors.Is(err, planning.ErrPeriodExists):
 		httpx.WriteError(w, http.StatusConflict, "BUDGET_PERIOD_EXISTS", "Ya existe un presupuesto para ese mes.", nil)
 	case errors.As(err, &tooLarge):

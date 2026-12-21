@@ -244,7 +244,7 @@ SET category_id = CASE WHEN sqlc.arg(set_category)::boolean THEN sqlc.narg(categ
 WHERE space_id = sqlc.arg(space_id)::uuid AND public_id = sqlc.arg(public_id)::uuid;
 
 -- name: LockMovementForObligation :one
-SELECT id, kind FROM amuniva.financial_transactions
+SELECT id, kind, other_account_id FROM amuniva.financial_transactions
 WHERE space_id = $1 AND public_id = $2
 FOR NO KEY UPDATE;
 

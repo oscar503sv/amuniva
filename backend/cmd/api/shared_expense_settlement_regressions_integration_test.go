@@ -445,6 +445,9 @@ func TestUnauthorizedSettlementCommandsDoNotWaitForHousehold(t *testing.T) {
 	}{
 		{"accept", expense, fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, f.payerCategory), nonparticipant},
 		{"reject", expense, `{"action":"REJECT"}`, nonparticipant},
+		{"confirm-payer", expense, fmt.Sprintf(`{"action":"CONFIRM_PAYER","accountId":%q}`, unrelatedAccount), nonparticipant},
+		{"reject-payer", expense, `{"action":"REJECT_PAYER"}`, nonparticipant},
+		{"void", expense, `{"action":"VOID"}`, nonparticipant},
 		{"confirm-void", expense, `{"action":"CONFIRM_VOID"}`, nonparticipant},
 		{"confirm-admin-void", expense, `{"action":"CONFIRM_ADMIN_VOID"}`, nonparticipant},
 		{"confirm", payment, fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, f.payer.user, memberAccount), f.member},

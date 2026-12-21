@@ -12,6 +12,19 @@ var (
 	ErrTransientConflict     = errors.New("transient database conflict")
 )
 
+// MapTransientConflict applies to the entire transaction, including locks,
+// idempotency reservations and commit, independently of the posting routine.
+func MapTransientConflict(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "40P01", "40001", "55P03":
+			return ErrTransientConflict
+		}
+	}
+	return err
+}
+
 func MapError(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -22,5 +35,5 @@ func MapError(err error) error {
 			return ErrReceivableOverpayment
 		}
 	}
-	return err
+	return MapTransientConflict(err)
 }

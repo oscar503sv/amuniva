@@ -369,7 +369,7 @@ func TestObligationsLinkAndAuthorization(t *testing.T) {
 		return f.request("POST", path+"/link", key, linkBody(id))
 	}
 	f.check(link(first, "foreign", foreign.ID), 404, "NOT_FOUND")
-	f.check(link(first, "income", income.ID), 400, "VALIDATION_FAILED")
+	f.check(link(first, "income", income.ID), 422, "OBLIGATION_PAYMENT_TYPE_MISMATCH")
 	f.check(link(first, "reversed", reversed.ID), 409, "ALREADY_REVERSED")
 
 	before := f.ledgerSnapshot()
@@ -395,10 +395,13 @@ func TestObligationsLinkAndAuthorization(t *testing.T) {
 	cardPayment := f.movement(f.user, "card-pay", "CARD_PAYMENT", bank, card, "", "20", day)
 	f.check(link(winner, "credit-card-purchase", purchase.ID), 204, "")
 	f.check(f.request("DELETE", winner+"/link", "", ""), 204, "")
-	f.check(link(winner, "card-payment", cardPayment.ID), 204, "")
+	f.check(link(winner, "wrong-card-payment", cardPayment.ID), 422, "OBLIGATION_PAYMENT_TYPE_MISMATCH")
+	f.cardObligation(f.user, "bill", fmt.Sprintf(`{"name":"Tarjeta","expectedAmount":"20","cardAccountId":%q,"recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":1},"startDate":"2026-12-01","endDate":"2026-12-01"}`, card))
+	bill := occurrenceRoute(occurrenceOnDate(t, f.occurrences(), "2026-12-01").ID)
+	f.check(link(bill, "card-payment", cardPayment.ID), 204, "")
 	f.check(f.request("POST", "/transactions/"+cardPayment.ID+"/reversal", "reverse-card", ""), 201, "")
 	if !slices.ContainsFunc(f.occurrences(), func(item planning.Occurrence) bool {
-		return occurrenceRoute(item.ID) == winner && item.Status == "PENDING" && item.TransactionID == nil
+		return occurrenceRoute(item.ID) == bill && item.Status == "PENDING" && item.TransactionID == nil
 	}) {
 		t.Fatal("card payment reversal did not reopen occurrence")
 	}
@@ -697,6 +700,74 @@ func TestOccurrenceExpenseRequiresOrdinaryObligation(t *testing.T) {
 			}
 			if f.ledgerSnapshot() != before || occurrenceOnDate(t, f.occurrences(), item.DueDate).Status != "PENDING" {
 				t.Fatal("rejected expense changed the ledger or occurrence")
+			}
+		})
+	}
+}
+
+func TestLinkRequiresMatchingPaymentAndDestination(t *testing.T) {
+	base := newBudgetFixture(t)
+	f := obligationFixture{base, base.register()}
+	other := f.register()
+	bank := f.account(f.user, "BANK", "500")
+	card := f.installmentCard(f.user, "card", "20").ID
+	otherCard := f.installmentCard(f.user, "other-card", "21").ID
+	loan := f.createLoanAccount(f.user, "loan", loanAccountBody("LOAN", "100", "Banco", "100", `"annualRate":"0","termMonths":6,"paymentDay":1,"startDate":"2026-11-01"`)).ID
+	debt := f.createLoanAccount(f.user, "debt", loanAccountBody("INFORMAL_DEBT", "100", "Luis", "100", "")).ID
+	const day = "2026-11-30"
+	payLoan := func(id, key string) string {
+		w := f.loanPayment(f.user, id, key, loanPaymentBody(bank, "5", "0", "0", "", day, ""))
+		f.check(w, 201, "")
+		return decodeBudgetFixture[transactions.Movement](t, w).ID
+	}
+	foreign := f.movement(other, "expense", "EXPENSE", f.account(other, "BANK", "30"), "", "", "5", day)
+	movements := []struct{ name, id string }{
+		{"expense", f.movement(f.user, "expense", "EXPENSE", bank, "", "", "5", day).ID},
+		{"purchase", f.movement(f.user, "purchase", "EXPENSE", card, "", "", "5", day).ID},
+		{"card", f.movement(f.user, "card-payment", "CARD_PAYMENT", bank, card, "", "5", day).ID},
+		{"other-card", f.movement(f.user, "other-payment", "CARD_PAYMENT", bank, otherCard, "", "5", day).ID},
+		{"loan", payLoan(loan, "loan-payment")},
+		{"debt", payLoan(debt, "debt-payment")},
+	}
+	for i, tc := range []struct{ name, field, target string }{
+		{"ordinary", "", ""}, {"card", "cardAccountId", card}, {"loan", "loanAccountId", loan}, {"debt", "loanAccountId", debt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := f
+			f.t = t
+			extra := ""
+			if tc.target != "" {
+				extra = fmt.Sprintf(`,%q:%q`, tc.field, tc.target)
+			}
+			date := fmt.Sprintf("2026-12-%02d", i+1)
+			f.cardObligation(f.user, tc.name, fmt.Sprintf(`{"name":"Cuota","expectedAmount":"10"%s,"recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":%d},"startDate":%q,"endDate":%q}`, extra, i+1, date, date))
+			item := occurrenceOnDate(t, f.occurrences(), date)
+			path := occurrenceRoute(item.ID) + "/link"
+			before := f.ledgerSnapshot()
+			link := func(id, key string) *httptest.ResponseRecorder {
+				return f.request("POST", path, key, fmt.Sprintf(`{"transactionId":%q}`, id))
+			}
+			f.check(link(foreign.ID, "foreign"), 404, "NOT_FOUND")
+			f.check(f.send("POST", other.path()+path, other.token, "cross", fmt.Sprintf(`{"transactionId":%q}`, foreign.ID)), 404, "NOT_FOUND")
+			for _, m := range movements {
+				t.Run(m.name, func(t *testing.T) {
+					f := f
+					f.t = t
+					w := link(m.id, tc.name+"-"+m.name)
+					if m.name == tc.name || tc.name == "ordinary" && (m.name == "expense" || m.name == "purchase") {
+						f.check(w, 204, "")
+						paid := occurrenceOnDate(t, f.occurrences(), date)
+						if paid.TransactionID == nil || *paid.TransactionID != m.id || paid.Status != "PAID" {
+							t.Fatal("payment missing")
+						}
+						f.check(f.request("DELETE", path, "", ""), 204, "")
+					} else {
+						f.check(w, 422, "OBLIGATION_PAYMENT_TYPE_MISMATCH")
+					}
+					if pending := occurrenceOnDate(t, f.occurrences(), date); pending.Status != "PENDING" || pending.TransactionID != nil || f.ledgerSnapshot() != before {
+						t.Fatal("unexpected ledger or occurrence changes")
+					}
+				})
 			}
 		})
 	}

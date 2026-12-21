@@ -11,6 +11,28 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const canVoidSharedExpense = `-- name: CanVoidSharedExpense :one
+SELECT EXISTS (
+    SELECT 1 FROM amuniva.shared_expenses
+    WHERE space_id = $1::uuid AND public_id = $2::uuid
+      AND (payer_user_id = $3::uuid
+           OR (status = 'PENDING_PAYER' AND registered_by_user_id = $3::uuid))
+)
+`
+
+type CanVoidSharedExpenseParams struct {
+	HouseholdID pgtype.UUID
+	ExpenseID   pgtype.UUID
+	ActorID     pgtype.UUID
+}
+
+func (q *Queries) CanVoidSharedExpense(ctx context.Context, arg CanVoidSharedExpenseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canVoidSharedExpense, arg.HouseholdID, arg.ExpenseID, arg.ActorID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const checkHouseholdMembershipHistory = `-- name: CheckHouseholdMembershipHistory :one
 SELECT EXISTS (
     SELECT 1 FROM amuniva.space_memberships

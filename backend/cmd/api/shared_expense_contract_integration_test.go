@@ -88,6 +88,21 @@ func TestSharedExpenseContractExposesRegistrarAndInboxContext(t *testing.T) {
 	}
 
 	command := path + "/" + id + "/commands"
+	member := f.register()
+	addHouseholdFixtureMember(f, home.ID, member.user, "MEMBER")
+	account := f.account(member, "BANK", "10")
+	for _, action := range []string{"CONFIRM_PAYER", "REJECT_PAYER", "VOID"} {
+		t.Run(action, func(t *testing.T) {
+			f := f
+			f.t = t
+			body := fmt.Sprintf(`{"action":%q}`, action)
+			if action == "CONFIRM_PAYER" {
+				body = fmt.Sprintf(`{"action":%q,"accountId":%q}`, action, account)
+			}
+			checkPrivacy404(t, f, f.send("POST", command, member.token, "denied", body),
+				f.send("POST", path+"/"+privacyMissingID+"/commands", member.token, "missing", body))
+		})
+	}
 	// Confirming as payer always needs an own funding account; external payment is gone.
 	payerCategory := f.category(payer, "EXPENSE", 0)
 	noAccount := f.send("POST", command, payer.token, "contract-confirm-unfunded", `{"action":"CONFIRM_PAYER"}`)
@@ -100,6 +115,7 @@ func TestSharedExpenseContractExposesRegistrarAndInboxContext(t *testing.T) {
 		400, "VALIDATION_FAILED")
 	confirm := fmt.Sprintf(`{"action":"CONFIRM_PAYER","accountId":%q,"categoryId":%q}`, f.account(payer, "BANK", "0"), payerCategory)
 	f.check(f.send("POST", command, payer.token, "contract-confirm", confirm), 200, "")
+	f.check(f.send("POST", command, registrar.token, "late-registrar-void", `{"action":"VOID"}`), 404, "NOT_FOUND")
 	item = contractInbox(t, f, registrar, "")[0]
 	if item.Action != "ALLOCATION_RESPONSE" || item.PayerID != payer.user || item.AllocationMinor == nil {
 		t.Fatalf("participant inbox lacks context: %+v", item)

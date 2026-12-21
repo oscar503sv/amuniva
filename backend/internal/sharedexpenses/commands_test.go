@@ -6,11 +6,15 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
 func TestMapDatabaseErrorTransient(t *testing.T) {
+	if err := mapDatabaseError(idempotency.ErrPurged); !errors.Is(err, ErrTransient) {
+		t.Fatalf("purge during replay: got %v, want ErrTransient", err)
+	}
 	for _, code := range []string{"40P01", "40001", "55P03"} {
 		t.Run(code, func(t *testing.T) {
 			if err := mapDatabaseError(&pgconn.PgError{Code: code}); !errors.Is(err, ErrTransient) {

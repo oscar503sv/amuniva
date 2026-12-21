@@ -28,7 +28,7 @@ func (s *Accounts) CorrectOpeningBalance(ctx context.Context, space spaces.Autho
 	for {
 		account, err := s.correctOpeningBalance(ctx, space, id, key, input)
 		if !errors.Is(err, idempotency.ErrPurged) {
-			return account, err
+			return account, posting.MapTransientConflict(err)
 		}
 		if err := ctx.Err(); err != nil {
 			return Account{}, err

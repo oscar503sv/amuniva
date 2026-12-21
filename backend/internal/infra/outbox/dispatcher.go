@@ -44,6 +44,7 @@ type Store interface {
 	Stats(context.Context) (Stats, error)
 	PurgeSessions(context.Context, int32) (int64, error)
 	PurgeUserTokens(context.Context, int32) (int64, error)
+	PurgeIdempotency(context.Context, int32) (int64, error)
 	PurgeProcessed(context.Context, int32) (int64, error)
 }
 
@@ -65,9 +66,10 @@ func New(store Store, registry Registry, logger *slog.Logger, opts Options) *Dis
 }
 
 const (
-	dbTimeout   = 5 * time.Second
-	leaseBudget = 4*time.Minute + 30*time.Second
-	purgeBatch  = 1000
+	dbTimeout         = 5 * time.Second
+	leaseBudget       = 4*time.Minute + 30*time.Second
+	purgeBatch        = 1000
+	maxBatchesPerPoll = 8
 )
 
 func (d *Dispatcher) Run(ctx context.Context) {
@@ -81,10 +83,16 @@ func (d *Dispatcher) Run(ctx context.Context) {
 	d.reportLag(ctx)
 	d.purge(ctx)
 	for ctx.Err() == nil {
-		if !d.batch(ctx, poll.C, lag.C) {
-			return
+		for range maxBatchesPerPoll {
+			full, keepRunning := d.batch(ctx, poll.C, lag.C)
+			if !keepRunning || ctx.Err() != nil {
+				return
+			}
+			d.heartbeat()
+			if !full {
+				break
+			}
 		}
-		d.heartbeat()
 		select {
 		case <-ctx.Done():
 			return
@@ -97,18 +105,19 @@ func (d *Dispatcher) Run(ctx context.Context) {
 	}
 }
 
-func (d *Dispatcher) batch(ctx context.Context, heartbeat, lag <-chan time.Time) bool {
+func (d *Dispatcher) batch(ctx context.Context, heartbeat, lag <-chan time.Time) (full, keepRunning bool) {
 	// Reserve a handler slot for every claim. The lease starts inside Claim.
 	leaseDeadline := time.Now().Add(leaseBudget)
 	queryCtx, cancelQuery := context.WithTimeout(ctx, dbTimeout)
-	claims, err := d.store.Claim(queryCtx, min(d.opts.BatchSize, d.opts.Concurrency))
+	limit := min(d.opts.BatchSize, d.opts.Concurrency)
+	claims, err := d.store.Claim(queryCtx, limit)
 	cancelQuery()
 	if err != nil {
 		d.logError(ctx, "outbox claim failed", err)
-		return true
+		return false, true
 	}
 	if len(claims) == 0 || ctx.Err() != nil {
-		return true
+		return false, true
 	}
 
 	started := time.Now()
@@ -147,15 +156,15 @@ func (d *Dispatcher) batch(ctx context.Context, heartbeat, lag <-chan time.Time)
 			shutdown = timer.C
 		case <-work.Done():
 			d.log.Error("outbox lease deadline reached", "unfinished", len(claims)-processed-retried-failed)
-			return false
+			return false, false
 		case <-shutdown:
 			cancelWork()
 			d.log.Warn("outbox shutdown deadline reached", "unfinished", len(claims)-processed-retried-failed)
-			return false
+			return false, false
 		}
 	}
 	d.log.Info("outbox batch", "processed", processed, "retried", retried, "failed", failed, "duration", time.Since(started))
-	return true
+	return len(claims) == int(limit), true
 }
 
 func (d *Dispatcher) process(ctx context.Context, claim Claim) string {
@@ -235,6 +244,7 @@ func (d *Dispatcher) purge(ctx context.Context) {
 	}{
 		{"expired sessions", d.store.PurgeSessions},
 		{"expired user tokens", d.store.PurgeUserTokens},
+		{"expired idempotency records", d.store.PurgeIdempotency},
 		{"processed outbox events", d.store.PurgeProcessed},
 	} {
 		for ctx.Err() == nil {

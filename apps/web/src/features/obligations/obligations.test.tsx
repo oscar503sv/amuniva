@@ -740,9 +740,11 @@ it("links an eligible movement, skips an occurrence, and undoes the skip", async
   fireEvent.click(
     await screen.findByRole("button", { name: "Link movement · Internet" }),
   );
-  const dialog = within(screen.getByRole("dialog", { name: /Link movement/ }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Link movement · Internet" }),
+  );
   expect(await dialog.findByText("Supermarket")).toBeVisible();
-  expect(dialog.getByText("Card payment")).toBeVisible();
+  expect(dialog.queryByText("Card payment")).not.toBeInTheDocument();
   expect(dialog.queryByText("Reversed")).not.toBeInTheDocument();
   expect(dialog.queryByText("Already linked")).not.toBeInTheDocument();
 
@@ -750,7 +752,7 @@ it("links an eligible movement, skips an occurrence, and undoes the skip", async
     target: { value: "card" },
   });
   expect(dialog.queryByText("Supermarket")).not.toBeInTheDocument();
-  expect(dialog.getByText("Card payment")).toBeVisible();
+  expect(dialog.queryByText("Card payment")).not.toBeInTheDocument();
   fireEvent.change(dialog.getByLabelText("Search movements"), {
     target: { value: "super" },
   });
@@ -1355,3 +1357,108 @@ it("explains a payment type change after opening the form", async () => {
     ),
   ).toBeVisible();
 });
+
+it("clears a selection hidden by the search and refuses to submit it", async () => {
+  const { calls } = show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Link movement · Internet" }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Link movement · Internet" }),
+  );
+  fireEvent.click(await dialog.findByRole("button", { name: /Supermarket/ }));
+  const search = dialog.getByLabelText("Search movements");
+  fireEvent.change(search, { target: { value: "unmatched" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Link movement" }));
+  expect(await dialog.findByText("Select a movement.")).toBeVisible();
+  expect(calls.some(({ path }) => path.endsWith("/link"))).toBe(false);
+  fireEvent.change(search, { target: { value: "" } });
+  expect(dialog.getByRole("button", { name: /Supermarket/ })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
+it("keeps pagination when the loaded movements do not match the search", async () => {
+  show({
+    read: ({ path, query }) => {
+      if (path === base + "/transactions")
+        return Response.json(
+          query.cursor
+            ? {
+                transactions: [movement("second", "EXPENSE", "1.00", "Bakery")],
+                nextCursor: null,
+              }
+            : {
+                transactions: [movement("first", "EXPENSE", "2.00", "Store")],
+                nextCursor: "more",
+              },
+        );
+    },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Link movement · Internet" }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Link movement · Internet" }),
+  );
+  await dialog.findByText("Store");
+  fireEvent.change(dialog.getByLabelText("Search movements"), {
+    target: { value: "bakery" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Load more" }));
+  expect(await dialog.findByText("Bakery")).toBeVisible();
+});
+
+it.each(["CARD_PAYMENT", "LOAN_PAYMENT"] as const)(
+  "resolves the obligation by ID and limits %s to its destination",
+  async (type) => {
+    const { calls } = show({
+      read: ({ path }) =>
+        path === base + "/obligations/" + internetId
+          ? Response.json(
+              obligation(
+                internetId,
+                "Internet",
+                "45.50",
+                type === "CARD_PAYMENT"
+                  ? { cardAccountId: card }
+                  : { loanAccountId: card },
+              ),
+            )
+          : undefined,
+      transactions: [
+        movement("wrong", "EXPENSE", "1.00", "Purchase"),
+        movement("other", type, "2.00", "Other", { counterAccountId: wallet }),
+        movement("right", type, "3.00", "Correct", { counterAccountId: card }),
+      ],
+      write: ({ path }) =>
+        path.endsWith("/link")
+          ? failure(422, "OBLIGATION_PAYMENT_TYPE_MISMATCH")
+          : undefined,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Link movement · Internet" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Link movement · Internet" }),
+    );
+    fireEvent.click(await dialog.findByRole("button", { name: /Correct/ }));
+    expect(dialog.queryByText("Purchase")).not.toBeInTheDocument();
+    expect(dialog.queryByText("Other")).not.toBeInTheDocument();
+    expect(
+      calls.some(
+        ({ path, query }) =>
+          path === base + "/transactions" &&
+          query.type === type &&
+          query.accountId === card,
+      ),
+    ).toBe(true);
+    fireEvent.click(dialog.getByRole("button", { name: "Link movement" }));
+    expect(
+      await dialog.findByText(
+        "This movement does not match the payment type or destination account.",
+      ),
+    ).toBeVisible();
+  },
+);

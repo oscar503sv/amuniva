@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/db/posting"
 )
 
 func TestParseActualBalance(t *testing.T) {
@@ -65,13 +66,13 @@ func TestValidateBalanceAdjustment(t *testing.T) {
 
 func TestMapAdjustmentRetryError(t *testing.T) {
 	for _, code := range []string{"40P01", "40001", "55P03"} {
-		err := mapAdjustmentRetryError(&pgconn.PgError{Code: code})
+		err := posting.MapTransientConflict(&pgconn.PgError{Code: code})
 		if !errors.Is(err, ErrTransientAdjustmentConflict) {
 			t.Errorf("SQLSTATE %s: got %v", code, err)
 		}
 	}
 	unexpected := &pgconn.PgError{Code: "22000"}
-	if err := mapAdjustmentRetryError(unexpected); !errors.Is(err, unexpected) {
+	if err := posting.MapTransientConflict(unexpected); !errors.Is(err, unexpected) {
 		t.Errorf("unexpected SQLSTATE changed: %v", err)
 	}
 }

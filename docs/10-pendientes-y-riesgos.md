@@ -173,6 +173,12 @@ La revisión de AMUNI-150 observó un 500 en el GET de cuenta de `TestCardInstal
 
 Si vuelve a ocurrir, la prueba registra el cuerpo HTTP y, ante fallos de PostgreSQL o del pool, la operación, el SQLSTATE disponible y el estado del contexto. El diagnóstico omite parámetros de consultas y credenciales.
 
+El GET de cuenta usa una transacción `REPEATABLE READ` de solo lectura para que el saldo, las cuotas y la obligación activa correspondan al mismo instante. En integración se observó un interbloqueo de un GET de cuenta concurrente con la prueba de `TRUNCATE ... CASCADE`. Esa prueba ahora cede los bloqueos al agotar 50 ms y vuelve a intentar la comprobación de inmutabilidad. Sigue sin confirmarse la causa del 500 histórico.
+
+## Despliegue de purga y vínculos por tipo
+
+Se reutilizan la purga de 00004 y la cascada de 00059, sin migraciones nuevas. El primer ciclo puede encontrar muchas reservas vencidas. Vigilar los errores de purga y el retraso del outbox. Las respuestas privadas purgadas son irrecuperables por reversión de código. Si se revierte el worker, se interrumpe la purga hasta restablecerlo. En un rollback de la web se debe conservar la validación del servidor de ADR-036 para impedir vínculos incompatibles nuevos. Los vínculos históricos quedan intactos.
+
 ## Reversión de despliegue de AMUNI-150
 
 La migración 00059 bloquea su Down en cuanto existe historial de usos. Mantén el esquema y aplica una corrección hacia adelante. Si hay que retroceder el backend, conserva el cálculo de progreso de ADR-057 en las lecturas de metas. La fachada SQL sigue reapartando en la reversión ordinaria, pero un backend anterior puede devolver códigos genéricos en los casos de rechazo.

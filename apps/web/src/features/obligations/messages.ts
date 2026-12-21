@@ -95,9 +95,11 @@ const es = {
   paymentsAmountHint: "Usa punto o coma para los centavos.",
   paymentsLinkTitle: "Vincular movimiento",
   paymentsLinkSearch: "Buscar movimiento",
-  paymentsLinkSearchHint: "Busca por descripción, cuenta, categoría o importe.",
-  paymentsLinkEmpty:
-    "No hay gastos, pagos de tarjeta ni pagos de préstamo recientes disponibles.",
+  paymentsLinkSearchHint:
+    "Busca por descripción, cuenta, categoría o importe entre los movimientos cargados.",
+  paymentsLinkMismatch:
+    "El tipo de movimiento o la cuenta de destino no coincide con la obligación.",
+  paymentsLinkEmpty: "No hay coincidencias entre los movimientos cargados.",
   paymentsLinkSelectFirst: "Selecciona un movimiento.",
   paymentsLinkLoading: "Cargando movimientos…",
   paymentsLinkError: "No pudimos cargar los movimientos.",
@@ -356,9 +358,10 @@ const en: Record<keyof typeof es, string> = {
   paymentsLinkTitle: "Link movement",
   paymentsLinkSearch: "Search movements",
   paymentsLinkSearchHint:
-    "Search by description, account, category, or amount.",
-  paymentsLinkEmpty:
-    "There are no recent expenses, card payments, or loan payments available.",
+    "Search loaded movements by description, account, category, or amount.",
+  paymentsLinkMismatch:
+    "This movement does not match the payment type or destination account.",
+  paymentsLinkEmpty: "No matches among the loaded movements.",
   paymentsLinkSelectFirst: "Select a movement.",
   paymentsLinkLoading: "Loading movements…",
   paymentsLinkError: "We couldn't load movements.",
