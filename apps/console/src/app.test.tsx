@@ -135,7 +135,11 @@ const account = {
   totp: false,
   households: [{ householdId: "home", name: "Casa" }],
 };
-async function showDirectory(permissions: string[], requests: Request[]) {
+async function showDirectory(
+  permissions: string[],
+  requests: Request[],
+  result: typeof account & { consoleOwner?: boolean } = account,
+) {
   return show("/users", (req) => {
     const path = new URL(req.url).pathname;
     if (path.endsWith("/me"))
@@ -144,7 +148,7 @@ async function showDirectory(permissions: string[], requests: Request[]) {
         permissions: ["self", ...permissions],
       });
     requests.push(req);
-    if (path.endsWith("/users/search")) return Response.json(account);
+    if (path.endsWith("/users/search")) return Response.json(result);
     if (path.endsWith("/households/search"))
       return Response.json({
         householdId: "home",
@@ -215,6 +219,19 @@ it("offers support commands, confirms before sending and respects account cooldo
     screen.getByRole("button", { name: "Close personal sessions" }),
   ).toBeEnabled();
 });
+it("hides suspension of another console Owner while keeping support actions", async () => {
+  await showDirectory(
+    ["directory.read", "users.support", "users.moderate"],
+    [],
+    { ...account, verified: true, consoleOwner: true },
+  );
+  await searchUser();
+  expect(screen.queryByRole("button", { name: "Suspend account" })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Close personal sessions" }),
+  ).toBeEnabled();
+});
+
 it("requires a reason, sends one command and reflects the suspended state", async () => {
   const requests: Request[] = [];
   await showDirectory(

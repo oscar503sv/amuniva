@@ -17,7 +17,10 @@ import (
 
 var ErrHouseholdConflict = errors.New("incompatible household membership")
 
+const maxSearchLength = 254
+
 type User struct {
+	ConsoleOwner        bool           `json:"consoleOwner,omitempty"`
 	ID                  string         `json:"userId"`
 	Email               string         `json:"email"`
 	Status              string         `json:"status"`
@@ -77,8 +80,9 @@ func (s *Service) run(ctx context.Context, a Actor, op operation, fn func(reposi
 	}
 	var rejection error
 	err := s.store.WithActor(ctx, a.user, op.target, a.session, func(tx repository.Tx, role string) error {
-		a.role = role
-		if !a.allows(op.permission) {
+		// The response can depend on privileges beyond the route permission
+		// (e.g. Owner protection). Never project it using a stale role.
+		if a.role != role {
 			return identity.ErrConsoleDenied
 		}
 		if op.permission == Directory {
@@ -114,6 +118,9 @@ func (s *Service) run(ctx context.Context, a Actor, op operation, fn func(reposi
 func (s *Service) SearchUser(ctx context.Context, a Actor, input string) (User, error) {
 	var user User
 	err := s.run(ctx, a, operation{permission: Directory, action: "USER_SEARCH"}, func(tx repository.Tx, op *operation) error {
+		if utf8.RuneCountInString(input) > maxSearchLength {
+			return &identity.ValidationError{Fields: []string{"query"}}
+		}
 		id := parseID(strings.TrimSpace(input))
 		email, ok := identity.NormalizeEmail(input)
 		if !id.Valid && !ok {
@@ -131,7 +138,9 @@ func (s *Service) SearchUser(ctx context.Context, a Actor, input string) (User, 
 		if err != nil {
 			return err
 		}
-		user = User{ID: r.ID.String(), Email: r.Email, Status: r.Status, CreatedAt: r.CreatedAt.Time.UTC(),
+		user = User{
+			ConsoleOwner: a.allows(Moderate) && r.IsOwner,
+			ID:           r.ID.String(), Email: r.Email, Status: r.Status, CreatedAt: r.CreatedAt.Time.UTC(),
 			DeletionScheduledAt: r.DeletionScheduledAt.Time.UTC(), Verified: r.Verified, TOTP: r.Totp, LastLogin: r.LastLogin.Time.UTC(),
 			Sessions: r.Sessions, LegalVersion: r.LegalVersion, AcceptedAt: r.RecordedAt.Time.UTC(), Households: make([]HouseholdRef, 0, len(homes))}
 		for _, h := range homes {
@@ -148,6 +157,9 @@ func (s *Service) SearchUser(ctx context.Context, a Actor, input string) (User, 
 func (s *Service) SearchHousehold(ctx context.Context, a Actor, input string) (Household, error) {
 	var home Household
 	err := s.run(ctx, a, operation{permission: Directory, action: "HOUSEHOLD_SEARCH"}, func(tx repository.Tx, op *operation) error {
+		if utf8.RuneCountInString(input) > maxSearchLength {
+			return &identity.ValidationError{Fields: []string{"query"}}
+		}
 		id := parseID(strings.TrimSpace(input))
 		if !id.Valid {
 			return &identity.ValidationError{Fields: []string{"query"}}
@@ -232,7 +244,7 @@ func (s *Service) Act(ctx context.Context, a Actor, target string, action Action
 		if err != nil {
 			return err
 		}
-		if r.Status == "CLOSED" {
+		if r.Status == "CLOSED" || r.DeletionScheduledAt.Valid {
 			return ErrMissing
 		}
 		switch action {
@@ -246,13 +258,15 @@ func (s *Service) Act(ctx context.Context, a Actor, target string, action Action
 			if err := checkMembership(ctx, tx, id, action); err != nil {
 				return err
 			}
+			// An unmatched update commits a rejection event. Do not revoke
+			// anything until the guarded status transition has succeeded.
+			if err := tx.SetStatus(ctx, id, "ACTIVE", "SUSPENDED"); err != nil {
+				return err
+			}
 			if err := tx.RevokeAllSessionsForUser(ctx, id); err != nil {
 				return err
 			}
-			if err := tx.DeleteLoginChallenge(ctx, id); err != nil {
-				return err
-			}
-			return tx.SetStatus(ctx, id, "ACTIVE", "SUSPENDED")
+			return tx.DeleteLoginChallenge(ctx, id)
 		case Reactivate:
 			if r.Status != "SUSPENDED" {
 				return ErrMissing

@@ -3006,6 +3006,8 @@ export interface components {
             userId: string;
             /** Format: email */
             email: string;
+            /** @description Solo se incluye para un Owner si el actor tiene users.moderate. */
+            consoleOwner?: boolean;
             /** @enum {string} */
             status: "ACTIVE" | "SUSPENDED" | "CLOSED";
             /** Format: date-time */

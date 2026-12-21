@@ -120,7 +120,8 @@ export function Users() {
     }
     if (
       profile?.permissions.includes("users.moderate") &&
-      profile.userId !== user.userId
+      profile.userId !== user.userId &&
+      !user.consoleOwner
     )
       actions.push(user.status === "ACTIVE" ? "SUSPEND" : "REACTIVATE");
   }

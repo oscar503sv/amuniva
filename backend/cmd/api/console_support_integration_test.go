@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
@@ -12,8 +13,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
+	"github.com/oscar503sv/amuniva/backend/internal/platform"
 )
 
 type supportFixture struct {
@@ -223,6 +227,14 @@ func TestConsoleSupportSuspension(t *testing.T) {
 	target, email, session := f.staff("Support")
 	path := "users/" + target.user + "/"
 	f.post(token, "users/"+actor.user+"/suspend", supportReason, 403)
+	profile := decodeBudgetFixture[map[string]any](t, f.post(token, "users/search", searchBody(owner.user), 200))
+	if profile["consoleOwner"] != true {
+		t.Fatal("missing Owner protection")
+	}
+	limited := decodeBudgetFixture[map[string]any](t, f.post(session, "users/search", searchBody(owner.user), 200))
+	if _, exists := limited["consoleOwner"]; exists {
+		t.Fatal("exposed Owner role to support")
+	}
 	f.post(token, "users/"+owner.user+"/suspend", supportReason, 403)
 	for _, body := range []string{`{}`, `{"reason":" "}`, `{"reason":"a@example.test"}`, fmt.Sprintf(`{"reason":%q}`, strings.Repeat("a", 121))} {
 		f.post(token, path+"suspend", body, 400)
@@ -252,6 +264,8 @@ func TestConsoleSupportSuspension(t *testing.T) {
 	for _, action := range []string{"suspend", "reactivate"} {
 		f.post(token, "users/"+closed.user+"/"+action, supportReason, 404)
 	}
+	deletionAssert(t, f.budgetFixture, `SELECT count(DISTINCT action)=2 FROM amuniva.console_events
+ WHERE actor_id=$1 AND target_id=$2 AND action IN ('SUSPEND','REACTIVATE') AND NOT success AND reason IS NULL`, actor.user, closed.user)
 	racer := f.register()
 	result := make(chan int, 1)
 	go func() { result <- f.send("POST", deletePath, racer.token, "race", deleteBody).Code }()
@@ -295,4 +309,72 @@ func TestConsoleSupportHourlyLimit(t *testing.T) {
 		t.Fatal("incorrect hourly delay")
 	}
 	deletionAssert(t, f.budgetFixture, `SELECT count(*)=3 FROM amuniva.outbox_events WHERE aggregate_public_id=$1 AND event_type='identity.email_verification.requested'`, u.user)
+}
+
+// The production user lock and deletion constraint normally prevent a stale
+// status. Force a mismatched predicate without weakening either protection.
+type staleStatusPool struct{ databasePool }
+type staleStatusTx struct{ pgx.Tx }
+
+func (p staleStatusPool) BeginTx(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error) {
+	tx, err := p.databasePool.BeginTx(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return staleStatusTx{tx}, nil
+}
+
+func (tx staleStatusTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if strings.HasPrefix(sql, "-- name: ConsoleChangeStatus ") {
+		args[2] = "CLOSED" // previous_status
+	}
+	return tx.Tx.Exec(ctx, sql, args...)
+}
+
+func TestConsoleSupportStaleStatus(t *testing.T) {
+	f := newSupport(t)
+	actor, _, token := f.staff("Admin")
+	target := f.register()
+	f.handler = newServer(contractConfig(), slog.New(slog.DiscardHandler), staleStatusPool{f.runtime}).Handler
+	f.post(token, "users/"+target.user+"/suspend", supportReason, 404)
+	deletionAssert(t, f.budgetFixture, `SELECT (SELECT count(*) FROM amuniva.console_events
+ WHERE actor_id=$1 AND target_id=$2 AND action='SUSPEND' AND NOT success AND reason IS NULL)=1
+ AND EXISTS(SELECT FROM amuniva.user_sessions WHERE user_id=$2 AND kind='USER' AND revoked_at IS NULL)
+ AND EXISTS(SELECT FROM amuniva.users WHERE id=$2 AND status='ACTIVE')`, actor.user, target.user)
+	f.post(token, "users/search", searchBody(target.user), 200)
+}
+
+func TestConsoleSupportQueryLength(t *testing.T) {
+	f := newSupport(t)
+	actor, _, token := f.staff("Billing")
+	u := f.register()
+	home := createHouseholdFixture(t, f.budgetFixture, u, "create", `{"name":"Casa"}`)
+	for path, id := range map[string]string{"users/search": u.user, "households/search": home.ID} {
+		padded := strings.Repeat(" ", 254-len(id)) + id
+		f.post(token, path, searchBody(padded), 200)
+		f.post(token, path, searchBody(padded+" "), 400)
+	}
+	deletionAssert(t, f.budgetFixture, `SELECT count(*)=2 FROM amuniva.console_events WHERE actor_id=$1
+ AND action IN ('USER_SEARCH','HOUSEHOLD_SEARCH') AND NOT success AND target_id IS NULL`, actor.user)
+}
+
+func TestConsoleSupportOwnerVisibilityAfterRoleChange(t *testing.T) {
+	f := newSupport(t)
+	owner, _, _ := f.staff("Owner")
+	admin, _, token := f.staff("Admin")
+	service := platform.New(f.runtime)
+	actor, err := service.Authorize(t.Context(), token, platform.Directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both roles can search. Simulate a downgrade between the initial check
+	// and the locked read, independent of the normal session revocation.
+	f.exec("UPDATE amuniva.console_roles SET role='Billing' WHERE user_id=$1", admin.user)
+	if _, err := service.SearchUser(t.Context(), actor, owner.user); !errors.Is(err, identity.ErrConsoleDenied) {
+		t.Fatal("stale role used for user details", err)
+	}
+	row := decodeBudgetFixture[map[string]any](t, f.post(token, "users/search", searchBody(owner.user), 200))
+	if _, ok := row["consoleOwner"]; ok {
+		t.Fatal("exposed Owner role to billing")
+	}
 }

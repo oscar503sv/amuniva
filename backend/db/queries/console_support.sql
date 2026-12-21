@@ -22,6 +22,7 @@ VALUES ($1,$2,$3,$4,nullif(sqlc.arg(reason)::text,''));
 
 -- name: ConsoleUser :one
 SELECT u.id,u.email,u.status,u.created_at,u.deletion_scheduled_at,
+    EXISTS (SELECT FROM amuniva.console_roles r WHERE r.user_id=u.id AND r.role='Owner') AS is_owner,
     (u.email_verified_at IS NOT NULL)::boolean AS verified,
     EXISTS (SELECT FROM amuniva.mfa_totp_factors f WHERE f.user_id=u.id AND f.purpose='USER'
         AND f.disabled_at IS NULL AND f.confirmed_at IS NOT NULL) AS totp,
@@ -50,7 +51,7 @@ FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id
 WHERE m.space_id=$1 AND m.space_kind='HOUSEHOLD' ORDER BY m.joined_at,m.id;
 
 -- name: ConsoleTarget :one
-SELECT u.status,(u.email_verified_at IS NOT NULL)::boolean AS verified,
+SELECT u.status,u.deletion_scheduled_at,(u.email_verified_at IS NOT NULL)::boolean AS verified,
     EXISTS (SELECT FROM amuniva.console_roles r WHERE r.user_id=u.id AND r.role='Owner') AS is_owner
 FROM amuniva.users u WHERE u.id=$1;
 

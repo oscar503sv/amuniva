@@ -36,7 +36,7 @@ type Service struct{ store repository.Store }
 
 func New(db repository.DB) *Service { return &Service{repository.New(db)} }
 
-var ErrMissing = errors.New("eligible account not found")
+var ErrMissing = repository.ErrMissing
 
 func (s *Service) Bootstrap(ctx context.Context, address string) error {
 	email, ok := identity.NormalizeEmail(address)

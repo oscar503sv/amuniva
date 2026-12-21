@@ -162,26 +162,33 @@ func (q *Queries) ConsoleSearchWait(ctx context.Context, actorID pgtype.UUID) (i
 }
 
 const consoleTarget = `-- name: ConsoleTarget :one
-SELECT u.status,(u.email_verified_at IS NOT NULL)::boolean AS verified,
+SELECT u.status,u.deletion_scheduled_at,(u.email_verified_at IS NOT NULL)::boolean AS verified,
     EXISTS (SELECT FROM amuniva.console_roles r WHERE r.user_id=u.id AND r.role='Owner') AS is_owner
 FROM amuniva.users u WHERE u.id=$1
 `
 
 type ConsoleTargetRow struct {
-	Status   string
-	Verified bool
-	IsOwner  bool
+	Status              string
+	DeletionScheduledAt pgtype.Timestamptz
+	Verified            bool
+	IsOwner             bool
 }
 
 func (q *Queries) ConsoleTarget(ctx context.Context, id pgtype.UUID) (ConsoleTargetRow, error) {
 	row := q.db.QueryRow(ctx, consoleTarget, id)
 	var i ConsoleTargetRow
-	err := row.Scan(&i.Status, &i.Verified, &i.IsOwner)
+	err := row.Scan(
+		&i.Status,
+		&i.DeletionScheduledAt,
+		&i.Verified,
+		&i.IsOwner,
+	)
 	return i, err
 }
 
 const consoleUser = `-- name: ConsoleUser :one
 SELECT u.id,u.email,u.status,u.created_at,u.deletion_scheduled_at,
+    EXISTS (SELECT FROM amuniva.console_roles r WHERE r.user_id=u.id AND r.role='Owner') AS is_owner,
     (u.email_verified_at IS NOT NULL)::boolean AS verified,
     EXISTS (SELECT FROM amuniva.mfa_totp_factors f WHERE f.user_id=u.id AND f.purpose='USER'
         AND f.disabled_at IS NULL AND f.confirmed_at IS NOT NULL) AS totp,
@@ -206,6 +213,7 @@ type ConsoleUserRow struct {
 	Status              string
 	CreatedAt           pgtype.Timestamptz
 	DeletionScheduledAt pgtype.Timestamptz
+	IsOwner             bool
 	Verified            bool
 	Totp                bool
 	Sessions            int32
@@ -223,6 +231,7 @@ func (q *Queries) ConsoleUser(ctx context.Context, arg ConsoleUserParams) (Conso
 		&i.Status,
 		&i.CreatedAt,
 		&i.DeletionScheduledAt,
+		&i.IsOwner,
 		&i.Verified,
 		&i.Totp,
 		&i.Sessions,

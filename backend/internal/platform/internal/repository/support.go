@@ -2,11 +2,14 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
+
+var ErrMissing = errors.New("eligible account not found")
 
 type Tx struct {
 	*dbgen.Queries
@@ -43,7 +46,7 @@ func (tx Tx) SetStatus(ctx context.Context, id pgtype.UUID, prior, next string) 
 		return err
 	}
 	if n != 1 {
-		return pgx.ErrNoRows
+		return ErrMissing
 	}
 	return nil
 }
