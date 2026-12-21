@@ -52,6 +52,7 @@ Referencia legible: `docs/reference/modelo_relacional_prev_v1.md`. SQL históric
 | `journal_postings` | bigint | FK entrada/ledger mismo espacio y moneda, lado de movimiento válido, importe con tope |
 | `financial_transactions` | bigint | public_id único, entrada única, misma cuenta/espacio, clase de operación, `category_id` del mismo espacio |
 | `shared_expenses` | bigint | public_id único, hogar válido, estado |
+| `shared_expense_replacements` | original_id bigint | 00068 enlaza dos gastos del mismo hogar, con destino único e ID creciente. Solo la fachada escribe el vínculo inmutable (ADR-065). |
 | `shared_expense_allocations` | bigint | miembro/importe, suma al confirmar |
 | `shared_expense_payments` | bigint | pagador/fuente autorizados, suma al confirmar |
 | `settlements` | bigint | participantes del hogar, origen/beneficiario distintos |

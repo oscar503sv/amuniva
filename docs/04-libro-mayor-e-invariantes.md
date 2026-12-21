@@ -250,6 +250,10 @@ Las devoluciones compartidas reducen el consumo por el crédito a `EXPENSE` del 
 
 Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQL suma por categoría en `numeric` y verifica el rango al convertir a `bigint`. Go comprueba los dos extremos de `int64` en las sumas entre categorías y sin asignación y en las restas de disponibles. El disponible del tope mensual incluye el gasto sin asignación. Este cálculo solo lee movimientos y deja la contabilización en las rutas del libro mayor.
 
+### Reemplazo de gasto compartido (ADR-065)
+
+El pagador revierte y financia el reemplazo en la misma transacción. Cada titular revierte su propia parte al responder al reemplazo. Si acepta, registra el nuevo consumo. Si rechaza, conserva únicamente la reversión. El saldo por pareja refleja las nuevas aceptaciones. Las reversiones aún pendientes permanecen en la diferencia de exigibilidad de ADR-053. Cada presupuesto retira el cargo del mes original cuando se contabiliza la reversión correspondiente.
+
 ### Presupuesto del hogar (ADR-064)
 
 El consumo del hogar usa los pagos compartidos vigentes por fecha de gasto, una vez por compra, y aplica el signo de cada ajuste. La disputa mantiene el pago y la anulación lo excluye desde su inicio. Para cada categoría y para el mes, la suma de aportes por pagador coincide con el gasto neto. El gasto sin asignación entra una sola vez en el total. Las clasificaciones del hogar no alteran la instantánea contable de EP-08 ni el consumo del presupuesto personal.

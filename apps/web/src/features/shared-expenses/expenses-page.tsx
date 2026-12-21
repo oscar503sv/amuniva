@@ -1,3 +1,4 @@
+import { ExpenseLinks } from "./expense-links";
 import { Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -155,6 +156,7 @@ function ExpenseCard({
           </span>
         )}
       </header>
+      <ExpenseLinks expense={expense} />
       <p className="shared-card__total">
         {renderMoney(expense.deltaMinor ?? expense.totalMinor, locale)}
       </p>

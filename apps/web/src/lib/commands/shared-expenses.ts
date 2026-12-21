@@ -295,3 +295,24 @@ export async function confirmInboxItem(
     }),
   );
 }
+
+export async function replaceSharedExpense(
+  spaceId: string,
+  expenseId: string,
+  key: string,
+  body: SharedExpenseRegistration,
+) {
+  const { id } = await unwrap(
+    await apiClient.POST(
+      "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/replacements",
+      {
+        params: {
+          path: { spaceId, expenseId },
+          header: { "Idempotency-Key": key },
+        },
+        body,
+      },
+    ),
+  );
+  return id;
+}

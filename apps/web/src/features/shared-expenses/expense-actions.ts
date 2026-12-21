@@ -15,6 +15,8 @@ import type { Message } from "../../lib/messages";
 export function availableActions(
   expense: Pick<
     SharedExpense,
+    | "replaces"
+    | "respondOnReplacement"
     | "status"
     | "payerId"
     | "registeredById"
@@ -35,11 +37,16 @@ export function availableActions(
       return expense.registeredById === selfId ? voidActions : [];
     case "CONFIRMED":
       if (isPayer) return voidActions;
-      return mine?.status === "PENDING" ? ["ACCEPT", "REJECT"] : [];
+      if (mine?.status !== "PENDING") return [];
+      return expense.replaces
+        ? ["ACCEPT_EDIT", "REJECT_EDIT"]
+        : ["ACCEPT", "REJECT"];
     case "DISPUTED":
       return isPayer ? voidActions : [];
     case "VOIDING":
-      return !isPayer && mine?.status === "VOID_PENDING"
+      return !isPayer &&
+        !expense.respondOnReplacement &&
+        mine?.status === "VOID_PENDING"
         ? ["CONFIRM_VOID"]
         : [];
     case "REJECTED":
@@ -51,6 +58,8 @@ export function availableActions(
 export const actionLabel: Record<ExpenseAction, Message> = {
   CONFIRM_PAYER: "sharedConfirmPayer",
   REJECT_PAYER: "sharedRejectPayer",
+  ACCEPT_EDIT: "sharedEditAccept",
+  REJECT_EDIT: "sharedEditReject",
   ACCEPT: "sharedAccept",
   REJECT: "sharedReject",
   VOID: "sharedVoid",
@@ -58,6 +67,7 @@ export const actionLabel: Record<ExpenseAction, Message> = {
 };
 
 export const dangerActions: ReadonlySet<ExpenseAction> = new Set([
+  "REJECT_EDIT",
   "REJECT_PAYER",
   "REJECT",
   "VOID",

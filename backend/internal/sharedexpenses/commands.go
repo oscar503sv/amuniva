@@ -26,6 +26,9 @@ import (
 type Action string
 
 const (
+	Edit             Action = "EDIT"
+	AcceptEdit       Action = "ACCEPT_EDIT"
+	RejectEdit       Action = "REJECT_EDIT"
 	Register         Action = "REGISTER"
 	Adjust           Action = "ADJUST"
 	ConfirmPayer     Action = "CONFIRM_PAYER"
@@ -41,6 +44,8 @@ const (
 )
 
 var (
+	ErrReimbursement          = errors.New("shared expense has a reimbursement")
+	ErrReplacementPending     = errors.New("previous shared expense reversal pending")
 	ErrUnavailable            = errors.New("shared expense unavailable")
 	ErrCommand                = errors.New("invalid shared expense command")
 	ErrTransient              = posting.ErrTransientConflict
@@ -92,7 +97,7 @@ func (s *Service) Execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return id, ErrTransient
 	}
-	if command.Action == Void {
+	if command.Action == Void || command.Action == Edit {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "AM106" {
 			return id, ErrFundingAccountArchived
@@ -116,8 +121,8 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		return pgtype.UUID{}, err
 	}
 	// ADR-049 amendment: a payer confirmation always names an own funding account.
-	if (command.Action == ConfirmPayer || (command.Action == Register && command.PayerID == scope.ActorUserID())) &&
-		!command.AccountID.Valid {
+	fundedByActor := (command.Action == Register || command.Action == Edit) && command.PayerID == scope.ActorUserID()
+	if (command.Action == ConfirmPayer || fundedByActor) && !command.AccountID.Valid {
 		return pgtype.UUID{}, ErrAccount
 	}
 
@@ -143,12 +148,13 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	q := repository.New(tx)
+	mayBeRegistrar := command.Action == Void || command.Action == Edit
 	switch command.Action {
-	case Adjust, ConfirmPayer, RejectPayer, Void:
-		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, command.Action == Void); err != nil {
+	case Edit, Adjust, ConfirmPayer, RejectPayer, Void:
+		if err := checkExpensePayer(ctx, q, scope.SpaceID(), scope.ActorUserID(), command.ExpenseID, mayBeRegistrar); err != nil {
 			return pgtype.UUID{}, err
 		}
-	case Accept, Reject, ConfirmVoid:
+	case AcceptEdit, RejectEdit, Accept, Reject, ConfirmVoid:
 		allowed, err := q.HasSharedExpenseAllocation(ctx, repository.HasSharedExpenseAllocationParams{
 			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
 		})
@@ -185,9 +191,10 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		}
 	}
 
+	createsExpense := command.Action == Register || command.Action == Adjust || command.Action == Edit
 	status := int16(200)
 	operation := "shared_expense.command"
-	if command.Action == Register || command.Action == Adjust {
+	if createsExpense {
 		status = 201
 		operation = "shared_expense." + string(command.Action)
 	}
@@ -199,9 +206,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		return replay, tx.Commit(ctx)
 	}
 
-	// A registrar can replay a successful void after the state changes. For
+	// A registrar can replay a successful void or edit after the state changes. For
 	// a new command, check the exception under the household lock.
-	if command.Action == Void {
+	if mayBeRegistrar {
 		allowed, err := q.CanVoidSharedExpense(ctx, repository.CanVoidSharedExpenseParams{
 			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
 		})
@@ -217,7 +224,7 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), Action: string(command.Action),
 		ExpenseID: command.ExpenseID, AccountID: command.AccountID, CategoryID: command.CategoryID,
 	}
-	if command.Action == Register || command.Action == Adjust {
+	if createsExpense {
 		if err := s.validateExpenseDate(ctx, tx, scope.ActorUserID(), date); err != nil {
 			return pgtype.UUID{}, err
 		}
@@ -227,6 +234,15 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 			}
 		}
 		if err := command.allocate(ctx, q, date, &params); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	var reversal pgtype.UUID
+	if command.Action == AcceptEdit || command.Action == RejectEdit {
+		reversal, err = q.PendingEditReversal(ctx, repository.PendingEditReversalParams{
+			HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), ExpenseID: command.ExpenseID,
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return pgtype.UUID{}, err
 		}
 	}
@@ -262,6 +278,17 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		}
 	}
 
+	// Record both sides with the existing audit vocabulary and outbox contract.
+	if command.Action == Edit {
+		if err := recordChange(ctx, tx, Void, scope, command.ExpenseID); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	if reversal.Valid {
+		if err := recordChange(ctx, tx, ConfirmVoid, scope, reversal); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
 	if command.Action != AdminClose && command.Action != ConfirmAdminVoid {
 		if err := recordChange(ctx, tx, command.Action, scope, id); err != nil {
 			return pgtype.UUID{}, err
@@ -300,8 +327,8 @@ func lockHousehold(ctx context.Context, q *repository.Queries, household pgtype.
 
 func (c *Command) normalize() (time.Time, error) {
 	switch c.Action {
-	case Register, Adjust:
-		if (c.Action == Register && (c.ExpenseID.Valid || c.Negative || len(c.Members) == 0)) ||
+	case Edit, Register, Adjust:
+		if ((c.Action == Register || c.Action == Edit) && (c.ExpenseID.Valid != (c.Action == Edit) || c.Negative || len(c.Members) == 0)) ||
 			(c.Action == Adjust && (!c.ExpenseID.Valid || !c.AccountID.Valid || (len(c.Members) == 0 && c.Method != ""))) ||
 			!c.PayerID.Valid || len(c.Members) > spaces.MaxActiveHouseholdMembers || !utf8.ValidString(c.Description) {
 			return time.Time{}, ErrCommand
@@ -324,7 +351,7 @@ func (c *Command) normalize() (time.Time, error) {
 			}
 		}
 		return day, nil
-	case ConfirmPayer, RejectPayer, Accept, Reject, Void, ConfirmVoid, AdminClose, ConfirmAdminVoid:
+	case ConfirmPayer, RejectPayer, Accept, Reject, AcceptEdit, RejectEdit, Void, ConfirmVoid, AdminClose, ConfirmAdminVoid:
 		if c.ExpenseID.Valid {
 			return time.Time{}, nil
 		}
@@ -402,6 +429,10 @@ func mapDatabaseError(err error) error {
 		return spaces.ErrHouseholdForbidden
 	case "AM132", "23514":
 		return ErrCommand
+	case "AM162":
+		return ErrReimbursement
+	case "AM163":
+		return ErrReplacementPending
 	case "AM161":
 		return ErrOpenPaymentLimit
 	case "AM131", "AM133":
@@ -430,6 +461,7 @@ func (s *Service) validateExpenseDate(ctx context.Context, tx pgx.Tx, actor pgty
 
 func recordChange(ctx context.Context, tx pgx.Tx, action Action, scope spaces.AuthorizedSpace, id pgtype.UUID) error {
 	actions := map[Action]audit.Action{
+		Edit: audit.ActionSharedExpenseRegistered, AcceptEdit: audit.ActionSharedExpenseAllocationAccepted, RejectEdit: audit.ActionSharedExpenseAllocationRejected,
 		Register: audit.ActionSharedExpenseRegistered, ConfirmPayer: audit.ActionSharedExpensePayerConfirmed,
 		RejectPayer: audit.ActionSharedExpensePayerRejected, Accept: audit.ActionSharedExpenseAllocationAccepted,
 		Reject: audit.ActionSharedExpenseAllocationRejected, Void: audit.ActionSharedExpenseVoidRequested,

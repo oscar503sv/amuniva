@@ -49,6 +49,8 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | GET,PUT | `/spaces/{spaceId}/shared-expenses/default-split` | Consultar y editar la regla de reparto |
 | GET | `/spaces/{spaceId}/shared-expense-activity` | Consultar actividad contable propia de gastos compartidos |
 | GET,POST | `/spaces/{spaceId}/shared-expenses` | Listar y registrar gastos compartidos |
+| POST | `/spaces/{spaceId}/shared-expenses/{expenseId}/replacements` | Editar y crear el reemplazo |
+| GET | `/spaces/{spaceId}/shared-expense-activity/{expenseId}/funding` | Prellenado personal exclusivo del pagador activo |
 | GET | `/spaces/{spaceId}/shared-expenses/{expenseId}` | Detalle de gasto compartido |
 | POST | `/spaces/{spaceId}/shared-expenses/{expenseId}/commands` | Confirmar, responder o anular |
 | GET | `/health/live` | Sonda de vida (fuera de `/api/v1`) |
@@ -72,7 +74,9 @@ El alta actual de ingresos, gastos, transferencias y pagos de tarjeta es un úni
 
 ### Gastos compartidos
 
-El listado admite `before` con el `nextCursor` de la página anterior y devuelve hasta 50 gastos en orden descendente por fecha y registro. El detalle se acota al hogar de la ruta. Ambas respuestas se limitan a la descripción, fecha, total, método, estado, nombres visibles y asignaciones.
+El listado admite `before` con el `nextCursor` de la página anterior y devuelve hasta 50 gastos en orden descendente por fecha y registro. El detalle se acota al hogar de la ruta. Ambas respuestas incluyen los hechos compartidos, puntos básicos cuando corresponda, `canEdit`, enlaces opcionales `replaces` y `replacedBy` y la indicación `respondOnReplacement` si el actor debe responder sobre el nuevo gasto.
+
+`POST /spaces/{spaceId}/shared-expenses/{expenseId}/replacements` usa el cuerpo completo del registro, conserva el pagador y devuelve 201 con el UUID del reemplazo. La bandeja ofrece `EDIT_RESPONSE` con los datos anteriores y actuales. En `commands` del reemplazo, `ACCEPT_EDIT` exige categoría activa propia y `REJECT_EDIT` omite financiación y categoría. Ambas acciones confirman también la anulación pendiente del actor. Todas las escrituras requieren `Idempotency-Key`. Un tercero o exintegrante recibe 404. Los conflictos 409 distinguen `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` e `IDEMPOTENCY_KEY_REUSED` (ADR-065).
 
 `expenseDate` admite hoy o cualquier fecha pasada dentro del intervalo contable. Hoy se calcula en la zona IANA del perfil de quien registra. Una fecha futura devuelve `400 VALIDATION_FAILED` con el campo `expenseDate`. La comprobación se hace al reservar una clave nueva. Un replay válido devuelve el identificador original. Los asientos del pagador y de los participantes usan la fecha del gasto.
 

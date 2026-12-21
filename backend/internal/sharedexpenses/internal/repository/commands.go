@@ -3,6 +3,8 @@ package repository
 import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 
 type (
+	PendingEditReversalParams                   = dbgen.PendingEditReversalParams
+	ReadSharedExpenseFundingParams              = dbgen.ReadSharedExpenseFundingParams
 	ReadAdjustmentRefundSplitParams             = dbgen.ReadAdjustmentRefundSplitParams
 	HasPersonalAdminVoidParams                  = dbgen.HasPersonalAdminVoidParams
 	CanVoidSharedExpenseParams                  = dbgen.CanVoidSharedExpenseParams

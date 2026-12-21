@@ -30,6 +30,8 @@ var privacyRoutes = map[string]privacyScope{
 	"DELETE /household-budgets/{budgetId}/allocations/{categoryId}": household,
 	"PUT /household-budgets/{budgetId}/expenses/{expenseId}":        household,
 
+	"GET /shared-expense-activity/{expenseId}/funding":         personal,
+	"POST /shared-expenses/{expenseId}/replacements":           household,
 	"GET /shared-expense-activity":                             personal,
 	"GET /shared-expenses/balances":                            household,
 	"GET /shared-expenses/contributions":                       household,

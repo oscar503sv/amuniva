@@ -210,6 +210,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 				{"POST", "/api/v1/spaces/{spaceId}/reimbursements"},
 				{"POST", "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/gift"},
 				{"POST", "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/adjustments"},
+				{"POST", "/api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/replacements"},
 				{"POST", "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-gift"},
 				{"POST", "/api/v1/me/shared-expense-inbox/{householdId}/{expenseId}/confirm-void"},
 				{"POST", "/api/v1/spaces/{spaceId}/reimbursements/{reimbursementId}/commands"},

@@ -29,6 +29,10 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
       return "settlementEarmark";
     case "IDEMPOTENCY_KEY_REUSED":
       return "idempotencyReused";
+    case "SHARED_EXPENSE_REIMBURSEMENT_APPLIED":
+      return "sharedEditPaid";
+    case "SHARED_EXPENSE_REPLACEMENT_PENDING":
+      return "sharedEditPending";
     case "BUDGET_VERSION_CONFLICT":
       return "budgetConflict";
     case "TRANSIENT_CONFLICT":

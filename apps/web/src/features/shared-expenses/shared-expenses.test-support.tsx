@@ -210,6 +210,8 @@ export async function show(options: Options) {
         }
         case `/api/v1/spaces/${personalId}/reminders`:
           return Response.json({ reminders: [], count: 0, nextCursor: null });
+        case `/api/v1/spaces/${personalId}/shared-expense-activity/${expenseId}/funding`:
+          return Response.json({ accountId, categoryId: groceries });
         case `/api/v1/spaces/${personalId}/accounts`:
           return Response.json({
             accounts: options.accounts ?? [

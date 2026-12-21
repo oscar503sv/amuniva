@@ -369,3 +369,206 @@ test("household budget allocation and stale edit under Caddy CSP", async ({
       .map((v) => v.id),
   ).toEqual([]);
 });
+
+test("shared expense edit and reacceptance under Caddy CSP", async ({
+  page,
+  browser,
+}) => {
+  const mailpit = process.env.AMUNIVA_E2E_MAILPIT ?? "http://127.0.0.1:18504";
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(mailpit))
+    throw new Error("Local Mailpit only");
+  const headers = { Origin: origin, "Sec-Fetch-Site": "same-origin" };
+  async function send(actor, path, data, status = 201) {
+    const result = await actor.request.post(origin + "/api/v1/" + path, {
+      headers: { ...headers, "Idempotency-Key": randomUUID() },
+      data,
+    });
+    expect(result.status(), path).toBe(status);
+    if (status === 201) return result.json();
+  }
+  async function get(actor, path) {
+    const response = await actor.request.get(origin + "/api/v1/" + path);
+    expect(response.status(), path).toBe(200);
+    return response.json();
+  }
+  async function member(actor) {
+    const email = randomUUID() + "@example.test";
+    const credentials = { email, password: randomUUID() };
+    await send(actor, "auth/register", credentials, 202);
+    // Use the real local outbox and SMTP delivery. Never print the verification link.
+    let token;
+    await expect
+      .poll(async () => {
+        const inbox = await (await fetch(mailpit + "/api/v1/messages")).json();
+        const message = inbox.messages.find((m) =>
+          m.To.some((recipient) => recipient.Address === email),
+        );
+        if (!message) return false;
+        const mail = await (
+          await fetch(mailpit + "/api/v1/message/" + message.ID)
+        ).json();
+        token = mail.Text.match(/verify-email#token=([A-Za-z0-9_-]+)/)?.[1];
+        return !!token;
+      })
+      .toBe(true);
+    await send(actor, "auth/email-verification/confirm", { token }, 204);
+    await send(actor, "auth/login", credentials, 204);
+    const space = (await get(actor, "spaces")).find(
+      (s) => s.kind === "PERSONAL",
+    );
+    const { categories } = await get(
+      actor,
+      "spaces/" + space.id + "/categories?kind=EXPENSE",
+    );
+    return { email, space: space.id, categoryId: categories[0].id };
+  }
+  async function audit(actor, stage, animated) {
+    if (animated) {
+      await expect
+        .poll(() =>
+          actor.evaluate(() =>
+            document.getAnimations().some((a) => a.playState === "paused"),
+          ),
+        )
+        .toBe(true);
+    }
+    const { violations } = await new AxeBuilder({ page: actor }).analyze();
+    expect(
+      violations
+        .filter(
+          (v) =>
+            v.id === "color-contrast" ||
+            ["serious", "critical"].includes(v.impact),
+        )
+        .map((v) => [v.id, v.nodes.map((n) => [n.target, n.failureSummary])]),
+      stage,
+    ).toEqual([]);
+    if (animated)
+      await actor.evaluate(() =>
+        document
+          .getAnimations()
+          .filter((a) => a.playState === "paused")
+          .forEach((a) => a.finish()),
+      );
+  }
+  const partnerContext = await browser.newContext({ locale: "es-SV" });
+  const partner = await partnerContext.newPage();
+  try {
+    for (const actor of [page, partner]) {
+      await actor.addInitScript(() => {
+        document.addEventListener("animationstart", (event) => {
+          if (
+            !event.target.matches(
+              ".shared-list > li, .ui-dialog:has(.shared-form)",
+            )
+          )
+            return;
+          for (const animation of event.target.getAnimations()) {
+            if (
+              !["shared-enter", "ui-dialog-enter"].includes(
+                animation.animationName,
+              )
+            )
+              continue;
+            animation.pause();
+            animation.currentTime = animation.effect.getTiming().duration / 2;
+          }
+        });
+      });
+    }
+    const [payer, participant] = await Promise.all([
+      member(page),
+      member(partner),
+    ]);
+    const home = await send(page, "households", { name: "Casa" });
+    const path = "spaces/" + home.id;
+    const invite = await send(page, path + "/invitations", {
+      email: participant.email,
+    });
+    await send(
+      partner,
+      "household-invitations/" + invite.id + "/accept",
+      {},
+      204,
+    );
+    const members = await get(page, path + "/members");
+    const account = await send(page, "spaces/" + payer.space + "/accounts", {
+      type: "BANK",
+      name: "Banco",
+      openingBalance: "100",
+    });
+    const original = await send(page, path + "/shared-expenses", {
+      description: "Cena",
+      expenseDate: "2026-01-01",
+      totalMinor: "2000",
+      payerId: members.find((m) => m.isSelf).id,
+      accountId: account.id,
+      categoryId: payer.categoryId,
+      splitMethod: "EQUAL",
+      members: members.map((m) => ({ userId: m.id })),
+    });
+    await send(
+      partner,
+      path + "/shared-expenses/" + original.id + "/commands",
+      { action: "ACCEPT", categoryId: participant.categoryId },
+      200,
+    );
+    const detail = origin + "/app/household/expenses/";
+    await page.goto(detail + original.id);
+    await page.getByRole("button", { name: "Editar", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Editar gasto" });
+    await expect(dialog.getByLabel("Importe (USD)")).toHaveValue("20.00");
+    await expect(dialog.getByLabel("Cuenta o tarjeta")).toHaveValue(account.id);
+    await expect(dialog.getByLabel("Categoría propia")).toHaveValue(
+      payer.categoryId,
+    );
+    await audit(page, "Edit dialog midpoint", true);
+    await dialog.getByLabel("Descripción").fill("Cena familiar");
+    await dialog.getByLabel("Importe (USD)").fill("30");
+    const saved = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/replacements") && r.request().method() === "POST",
+    );
+    await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+    const response = await saved;
+    expect(response.status()).toBe(201);
+    const replacement = await response.json();
+    await expect(page).toHaveURL(detail + replacement.id);
+    await expect(
+      page.getByRole("link", { name: "Ver gasto anterior" }),
+    ).toBeVisible();
+    await audit(page, "Replacement detail");
+    await partner.goto(origin + "/app/household/inbox");
+    await expect(
+      partner.getByText("Gasto editado", { exact: true }),
+    ).toBeVisible();
+    await expect(partner.getByText("Antes", { exact: true })).toBeVisible();
+    await expect(partner.getByText("Ahora", { exact: true })).toBeVisible();
+    await audit(partner, "Edited expense task midpoint", true);
+    await partner.getByRole("button", { name: "Aceptar nueva parte" }).click();
+    const confirmation = partner.getByRole("dialog");
+    await confirmation
+      .getByLabel("Categoría propia")
+      .selectOption(participant.categoryId);
+    await audit(partner, "Reacceptance dialog midpoint", true);
+    await confirmation
+      .getByRole("button", { name: "Aceptar nueva parte" })
+      .click();
+    await expect(confirmation).toBeHidden();
+    await expect(
+      partner.getByText("Gasto editado", { exact: true }),
+    ).toHaveCount(0);
+    await partner.goto(detail + replacement.id);
+    await expect(partner.getByText("Aceptada", { exact: true })).toBeVisible();
+    await partner.getByRole("link", { name: "Ver gasto anterior" }).click();
+    await expect(partner).toHaveURL(detail + original.id);
+    await expect(
+      partner.getByRole("link", { name: "Ver gasto de reemplazo" }),
+    ).toBeVisible();
+    expect(
+      (await get(partner, path + "/shared-expenses/" + original.id)).status,
+    ).toBe("VOIDED");
+  } finally {
+    await partnerContext.close();
+  }
+});

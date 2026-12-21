@@ -76,6 +76,9 @@ func privacySuffix(path string, ids map[string]string) string {
 		account = ids["card"]
 	}
 	path = strings.ReplaceAll(path, "{accountId}", account)
+	if strings.HasPrefix(path, "/shared-expense-activity/") {
+		path = strings.ReplaceAll(path, "{expenseId}", ids["fundingExpense"])
+	}
 	path = strings.ReplaceAll(path, "{expenseId}", privacyMissingID)
 	path = strings.ReplaceAll(path, "{reimbursementId}", privacyMissingID)
 	for key, id := range ids {
@@ -107,7 +110,7 @@ func privacyBody(route string) string {
 		return `{"role":"MEMBER"}`
 	case "PUT /shared-expenses/default-split":
 		return `{"splitMethod":"EQUAL","weights":[]}`
-	case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments":
+	case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments", "POST /shared-expenses/{expenseId}/replacements":
 		return `{}`
 	case "POST /reimbursements/{reimbursementId}/commands":
 		return `{"action":"DISPUTE","reason":"NOT_RECEIVED","counterpartyId":"` + privacyMissingID + `"}`
@@ -199,6 +202,12 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 	private := append(slices.Clone(a.private), b.private...)
 	checkPrivacySpaces(t, f, b, a.private, []string{b.user.space, home.ID})
 
+	for _, actor := range []privacyData{a, b} {
+		body := fmt.Sprintf(`{"payerId":%q,"accountId":%q,"categoryId":%q,"description":"Home","expenseDate":"2026-11-30","totalMinor":"100","splitMethod":"EQUAL","members":[{"userId":%q}]}`, actor.user.user, actor.ids["accountId"], actor.ids["categoryId"], actor.user.user)
+		w := f.send("POST", privacySpacePrefix+home.ID+"/shared-expenses", actor.user.token, "private-funding", body)
+		f.check(w, 201, "")
+		actor.ids["fundingExpense"] = decodeBudgetFixture[struct{ ID string }](t, w).ID
+	}
 	summaryA := privacyReadPersonal(t, f, routes, a, b.private)
 	summaryB := privacyReadPersonal(t, f, routes, b, a.private)
 	recordExpense := func(actor privacyData, amount string) {
@@ -284,7 +293,7 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)
-				case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments":
+				case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments", "POST /shared-expenses/{expenseId}/replacements":
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
 				case "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands", "POST /shared-expenses/{expenseId}/gift":
 					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))

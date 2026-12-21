@@ -1836,6 +1836,57 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expense-activity/{expenseId}/funding:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    get:
+      tags: [Espacios]
+      operationId: getSharedExpenseFunding
+      summary: Consultar la financiación propia para editar
+      description: Solo para el pagador en su espacio personal y con membresía activa en el hogar.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Cuenta y categoría personales del pagador, nulas si no se contabilizaron.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accountId, categoryId]
+                properties:
+                  accountId:
+                    type: [string, 'null']
+                    format: uuid
+                  categoryId:
+                    type: [string, 'null']
+                    format: uuid
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -2232,6 +2283,71 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/replacements:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - name: expenseId
+        in: path
+        required: true
+        description: Identificador público del gasto compartido.
+        schema:
+          $ref: '#/components/schemas/Uuid'
+    post:
+      tags: [Espacios]
+      operationId: replaceSharedExpense
+      summary: Editar un gasto mediante anulación y reemplazo
+      description: Conserva el pagador y exige un reparto completo sin perdones. Solo el pagador o el registrador en PENDING_PAYER. Un tercero o exintegrante recibe 404. Conflictos 409 SHARED_EXPENSE_REIMBURSEMENT_APPLIED, SHARED_EXPENSE_STATE_CONFLICT, SHARED_EXPENSE_REPLACEMENT_PENDING, FUNDING_ACCOUNT_ARCHIVED o IDEMPOTENCY_KEY_REUSED.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedExpenseRegistration'
+      responses:
+        '201':
+          description: Identificador del reemplazo.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Uuid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/shared-expenses/{expenseId}/adjustments:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -2310,7 +2426,7 @@ paths:
       tags: [Espacios]
       operationId: commandSharedExpense
       summary: Responder a un gasto compartido
-      description: El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED. Solo el pagador puede confirmar o rechazar el pago. El registrador también puede anular en PENDING_PAYER. La falta de autorización para la acción devuelve 404 NOT_FOUND. Un estado incompatible para un actor autorizado devuelve 409 SHARED_EXPENSE_STATE_CONFLICT.
+      description: ACCEPT_EDIT (con categoría personal activa) y REJECT_EDIT se dirigen al reemplazo y confirman en la misma transacción la anulación pendiente del actor, si la hay. Intentar separar la respuesta devuelve 409 SHARED_EXPENSE_REPLACEMENT_PENDING. El actor confirma o rechaza como pagador, acepta o rechaza su parte, solicita anular o confirma la anulación. Anular con la cuenta de fondeo archivada devuelve 409 FUNDING_ACCOUNT_ARCHIVED. Solo el pagador puede confirmar o rechazar el pago. El registrador también puede anular en PENDING_PAYER. La falta de autorización para la acción devuelve 404 NOT_FOUND. Un estado incompatible para un actor autorizado devuelve 409 SHARED_EXPENSE_STATE_CONFLICT.
       security:
         - sessionCookie: []
       parameters:
@@ -6577,7 +6693,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
+      description: '`IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
       headers:
         X-Content-Type-Options:
           $ref: '#/components/headers/XContentTypeOptions'
@@ -7643,6 +7759,21 @@ components:
               expenseDate:
                 type: string
                 format: date
+              replaces:
+                $ref: '#/components/schemas/Uuid'
+              replacedBy:
+                $ref: '#/components/schemas/Uuid'
+              previousDescription:
+                type: string
+              previousDate:
+                type: string
+                format: date
+              previousTotalMinor:
+                type: string
+                pattern: '^[0-9]+$'
+              previousAllocationMinor:
+                type: string
+                pattern: '^[0-9]+$'
               occurredOn:
                 type: string
                 format: date
@@ -7675,7 +7806,7 @@ components:
                 description: Delta firmado de la parte del solicitante si la acción corresponde a un ajuste.
               action:
                 type: string
-                enum: [PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION, GIFT_CONFIRMATION, ADMIN_VOID_CONFIRMATION]
+                enum: [EDIT_RESPONSE, PAYER_RESPONSE, ALLOCATION_RESPONSE, ALLOCATION_VOID_CONFIRMATION, GIFT_CONFIRMATION, ADMIN_VOID_CONFIRMATION]
               message:
                 type: string
                 description: Texto de la acción pendiente cuando corresponde.
@@ -7877,6 +8008,14 @@ components:
       additionalProperties: false
       required: [id, description, expenseDate, totalMinor, payerId, payerName, registeredById, registeredByName, splitMethod, status, allocations, allowedSettlementActions]
       properties:
+        canEdit:
+          type: boolean
+        respondOnReplacement:
+          type: boolean
+        replaces:
+          $ref: '#/components/schemas/Uuid'
+        replacedBy:
+          $ref: '#/components/schemas/Uuid'
         allowedSettlementActions:
           description: Acciones de liquidación disponibles para el solicitante en el estado actual.
           type: array
@@ -7925,6 +8064,10 @@ components:
                 $ref: '#/components/schemas/Uuid'
               displayName:
                 type: [string, 'null']
+              basisPoints:
+                type: integer
+                minimum: 0
+                maximum: 10000
               amountMinor:
                 type: string
                 pattern: '^[0-9]+$'
@@ -8073,7 +8216,7 @@ components:
       properties:
         action:
           type: string
-          enum: [CONFIRM_PAYER, REJECT_PAYER, ACCEPT, REJECT, VOID, CONFIRM_VOID, ADMIN_CLOSE, CONFIRM_ADMIN_VOID]
+          enum: [CONFIRM_PAYER, REJECT_PAYER, ACCEPT_EDIT, REJECT_EDIT, ACCEPT, REJECT, VOID, CONFIRM_VOID, ADMIN_CLOSE, CONFIRM_ADMIN_VOID]
         accountId:
           $ref: '#/components/schemas/Uuid'
         categoryId:
@@ -9471,6 +9614,8 @@ components:
         - AUTH_UNAVAILABLE
         - TRANSIENT_CONFLICT
         - FUNDING_ACCOUNT_ARCHIVED
+        - SHARED_EXPENSE_REIMBURSEMENT_APPLIED
+        - SHARED_EXPENSE_REPLACEMENT_PENDING
         - SHARED_EXPENSE_STATE_CONFLICT
         - SHARED_EXPENSE_REVERSAL_REQUIRED
       description: |
@@ -9481,7 +9626,7 @@ components:
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
         `OBLIGATION_PAYMENT_TYPE_MISMATCH`, `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:

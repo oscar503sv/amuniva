@@ -19,7 +19,8 @@ Las rutas de la tabla son relativas a `/api/v1/spaces/{spaceId}`. El inventario 
 | Ambos | `GET` del espacio |
 | HOUSEHOLD | `PATCH` del espacio (ADMIN) |
 | HOUSEHOLD | `GET /members` |
-| PERSONAL | `GET /shared-expense-activity` |
+| PERSONAL | `GET /shared-expense-activity`, `GET /shared-expense-activity/{expenseId}/funding` |
+| HOUSEHOLD | `POST /shared-expenses/{expenseId}/replacements` |
 | HOUSEHOLD | `GET/PUT /shared-expenses/default-split` |
 | HOUSEHOLD | `GET /shared-expenses/contributions` |
 | HOUSEHOLD | `GET/POST /shared-expenses`, `GET /shared-expenses/{expenseId}`, `POST /shared-expenses/{expenseId}/commands` |
@@ -205,6 +206,10 @@ task db:test-migrations
 task test:db
 task db:check-logs-test
 ```
+
+### Edición y reaceptación (AMUNI-156)
+
+`TestSharedExpenseEdit*` cubre consentimiento, acceso cruzado, categorías y cuentas propias, cambio de mes y participantes, idempotencia, conciliación y carreras con edición, respuesta, pago y salida. `TestSharedExpenseReplacementConstraints` comprueba permisos, ciclos, unicidad y hogar en PostgreSQL 19. La E2E de smoke usa dos sesiones, worker y Mailpit locales para verificar los correos, una invitación real y axe a mitad de la animación de la tarea y de ambos diálogos. El script de CI configura el origen de Mailpit solo en loopback.
 
 ### Verificación local de la web
 

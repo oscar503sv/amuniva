@@ -98,8 +98,19 @@ func RegisterSharedExpenses(mux httpx.Router, service *sharedexpenses.Service, a
 	}
 	const path = "/api/v1/spaces/{spaceId}/shared-expenses"
 	mux.Handle("POST "+path, wrap(parseSharedExpenseRegistration, http.StatusCreated))
+	mux.Handle("POST "+path+"/{expenseId}/replacements", wrap(parseSharedExpenseEdit, http.StatusCreated))
 	mux.Handle("POST "+path+"/{expenseId}/adjustments", wrap(parseSharedExpenseAdjustment, http.StatusCreated))
 	mux.Handle("POST "+path+"/{expenseId}/commands", wrap(parseSharedExpenseResponse, http.StatusOK))
+}
+
+func parseSharedExpenseEdit(w http.ResponseWriter, r *http.Request) (sharedexpenses.Command, error) {
+	var id pgtype.UUID
+	if raw := r.PathValue("expenseId"); id.Scan(raw) != nil || !id.Valid || id.String() != raw {
+		return sharedexpenses.Command{}, sharedexpenses.ErrUnavailable
+	}
+	command, err := parseSharedExpenseRegistration(w, r)
+	command.Action, command.ExpenseID = sharedexpenses.Edit, id
+	return command, err
 }
 
 func parseSharedExpenseRegistration(w http.ResponseWriter, r *http.Request) (sharedexpenses.Command, error) {
@@ -188,11 +199,11 @@ func parseSharedExpenseResponse(w http.ResponseWriter, r *http.Request) (sharede
 		if !input.AccountID.Valid {
 			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("accountId")
 		}
-	case sharedexpenses.Accept:
+	case sharedexpenses.Accept, sharedexpenses.AcceptEdit:
 		if !input.CategoryID.Valid || input.AccountID.Valid {
 			return sharedexpenses.Command{}, spaces.InvalidHouseholdField("categoryId")
 		}
-	case sharedexpenses.RejectPayer, sharedexpenses.Reject, sharedexpenses.Void, sharedexpenses.ConfirmVoid,
+	case sharedexpenses.RejectEdit, sharedexpenses.RejectPayer, sharedexpenses.Reject, sharedexpenses.Void, sharedexpenses.ConfirmVoid,
 		sharedexpenses.AdminClose, sharedexpenses.ConfirmAdminVoid:
 		if input.CategoryID.Valid || input.AccountID.Valid {
 			return sharedexpenses.Command{}, sharedexpenses.ErrCommand
@@ -236,6 +247,10 @@ func writeSharedExpenseError(w http.ResponseWriter, r *http.Request, logger *slo
 		invalidHouseholdField(w, "reason")
 	case errors.Is(err, sharedexpenses.ErrOpenPaymentLimit):
 		httpx.WriteError(w, http.StatusConflict, "OPEN_REIMBURSEMENT_LIMIT", "Confirma o cancela un reembolso abierto antes de registrar otro.", nil)
+	case errors.Is(err, sharedexpenses.ErrReimbursement):
+		httpx.WriteError(w, http.StatusConflict, "SHARED_EXPENSE_REIMBURSEMENT_APPLIED", "Hay un reembolso aplicado. Usa un ajuste vinculado tras la confirmación.", nil)
+	case errors.Is(err, sharedexpenses.ErrReplacementPending):
+		httpx.WriteError(w, http.StatusConflict, "SHARED_EXPENSE_REPLACEMENT_PENDING", "Completa la anulación anterior desde el gasto editado.", nil)
 	case errors.Is(err, sharedexpenses.ErrState):
 		httpx.WriteError(w, http.StatusConflict, "SHARED_EXPENSE_STATE_CONFLICT", "La acción no está disponible.", nil)
 	case errors.As(err, &field):

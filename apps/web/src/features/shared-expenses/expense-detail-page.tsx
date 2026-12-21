@@ -1,9 +1,10 @@
 import { MemberMark } from "../../layout/member-mark";
 import { canCloseExpense, ExpenseSettlementDialog } from "../settlements";
 import type { ExpenseSettlementAction } from "../settlements";
-import { Button, Card } from "@amuniva/ui";
+import { ExpenseLinks } from "./expense-links";
+import { Button, Card, LoadingState } from "@amuniva/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { missingResource } from "../../lib/errors";
 import { useI18n } from "../../lib/i18n";
@@ -23,6 +24,8 @@ import { HouseholdScope } from "./household-scope";
 import type { HouseholdContext } from "./household-scope";
 import { AllocationStatusChip, ExpenseStatusChip } from "./status-chip";
 import "./shared-expenses.css";
+
+const EditDialog = lazy(() => import("./edit-dialog"));
 
 // A malformed id never reaches the API: it is not found by definition.
 export function InvalidSharedExpense() {
@@ -65,8 +68,9 @@ function ExpenseDetail({
   timeZone: string;
 }) {
   const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
+  const { renderMoney, hidden } = useMoneyFormat();
   const query = useSharedExpense(context.spaceId, expenseId);
+  const [editing, setEditing] = useState(false);
   const [action, setAction] = useState<ExpenseAction>();
   const [settlement, setSettlement] = useState<ExpenseSettlementAction>();
   const navigate = useNavigate();
@@ -75,7 +79,7 @@ function ExpenseDetail({
 
   // The button that opened the dialog may disappear once the expense
   // changes, so focus returns to the heading after the refresh.
-  const settled = !action && !settlement && !query.isFetching;
+  const settled = !editing && !action && !settlement && !query.isFetching;
   useEffect(() => {
     if (!resolved.current || !settled) return;
     resolved.current = false;
@@ -110,6 +114,7 @@ function ExpenseDetail({
           </p>
           <ExpenseStatusChip status={expense.status} />
         </div>
+        <ExpenseLinks expense={expense} />
         {expense.adjustmentOf && (
           <Link
             to="/app/household/expenses/$expenseId"
@@ -186,10 +191,23 @@ function ExpenseDetail({
         aria-labelledby="shared-actions-title"
       >
         <h2 id="shared-actions-title">{t.sharedActions}</h2>
-        {actions.length === 0 && !adjust && !close ? (
+        {actions.length === 0 && !expense.canEdit && !adjust && !close ? (
           <p className="shared-hint">{t.sharedNoActions}</p>
         ) : (
           <div className="shared-actions">
+            {expense.canEdit &&
+              (hidden ? (
+                <p>{t.sharedEditPrivate}</p>
+              ) : (
+                <Button
+                  variant="secondary"
+                  icon="edit"
+                  disabled={!context.personalSpaceId}
+                  onClick={() => setEditing(true)}
+                >
+                  {t.sharedEdit}
+                </Button>
+              ))}
             {adjust && (
               <Button
                 variant="secondary"
@@ -222,6 +240,22 @@ function ExpenseDetail({
         )}
       </section>
 
+      {editing && !hidden && (
+        <Suspense fallback={<LoadingState label={t.loading} layout="cards" />}>
+          <EditDialog
+            context={context}
+            expense={expense}
+            timeZone={timeZone}
+            onClose={() => setEditing(false)}
+            onRegistered={(id) =>
+              void navigate({
+                to: "/app/household/expenses/$expenseId",
+                params: { expenseId: id },
+              })
+            }
+          />
+        </Suspense>
+      )}
       {settlement && (
         <ExpenseSettlementDialog
           context={context}
