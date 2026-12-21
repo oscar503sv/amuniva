@@ -1,7 +1,7 @@
 import type { ApiSchemas } from "@amuniva/api-client";
 import { Alert, Button, Icon, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -40,6 +40,14 @@ export function LoanPanel({
   const schedule = useLoanSchedule(spaceId, account.id, scheduleOpen);
   const [dialog, setDialog] = useState<"pay" | "disbursement" | "edit">();
   const [announcement, setAnnouncement] = useState<Message>();
+  const announcementRef = useRef<HTMLSpanElement>(null);
+  const suggestEdit = announcement === "loanDisbursementSavedReview";
+  useEffect(() => {
+    // The original trigger can disappear when the balance crosses zero or the edit is saved.
+    if (suggestEdit || document.activeElement === document.body) {
+      announcementRef.current?.focus();
+    }
+  }, [announcement, suggestEdit]);
   const archived = account.status !== "ACTIVE";
   const loan = loanQuery.data;
   const currency = loan?.currency ?? account.currency;
@@ -68,10 +76,43 @@ export function LoanPanel({
     );
   }
 
+  function openDisbursement() {
+    setAnnouncement(undefined);
+    setDialog("disbursement");
+  }
+
+  const hasPendingDebt = pendingMinor > 0n;
+  const additionalDisbursement: AccountManagementAction = {
+    id: "disbursement",
+    label: t.loanRegisterAdditionalDisbursement,
+    icon: "plus",
+    disabled: archived,
+    onSelect: openDisbursement,
+  };
+  const announcementId = `loan-announcement-${account.id}`;
+  const successText = announcement && (
+    <span id={announcementId} tabIndex={-1} ref={announcementRef}>
+      {t[announcement]}
+    </span>
+  );
+
   return (
     <div className="loan-panel">
       <Alert tone="success">
-        {announcement && !dialog ? t[announcement] : undefined}
+        {suggestEdit ? (
+          <div
+            className="loan-review"
+            role="group"
+            aria-labelledby={announcementId}
+          >
+            {successText}
+            <Button variant="secondary" onClick={() => setDialog("edit")}>
+              {t.loanEditDetails}
+            </Button>
+          </div>
+        ) : (
+          successText
+        )}
       </Alert>
       <p className="account-kind">
         <Icon name="card" />
@@ -102,20 +143,25 @@ export function LoanPanel({
           />
         </div>
       </section>
-      <dl className="loan-paid">
-        <div>
-          <dt>{t.loanPrincipal}</dt>
-          <dd>{money(loan.principalPaid)}</dd>
-        </div>
-        <div>
-          <dt>{t.loanInterest}</dt>
-          <dd>{money(loan.interestPaid)}</dd>
-        </div>
-        <div>
-          <dt>{t.loanFees}</dt>
-          <dd>{money(loan.feesPaid)}</dd>
-        </div>
-      </dl>
+      <div>
+        <h3 className="loan-paid-title" id={`loan-paid-${account.id}`}>
+          {t.loanPaidTotals}
+        </h3>
+        <dl className="loan-paid" aria-labelledby={`loan-paid-${account.id}`}>
+          <div>
+            <dt>{t.loanPrincipal}</dt>
+            <dd>{money(loan.principalPaid)}</dd>
+          </div>
+          <div>
+            <dt>{t.loanInterest}</dt>
+            <dd>{money(loan.interestPaid)}</dd>
+          </div>
+          <div>
+            <dt>{t.loanFees}</dt>
+            <dd>{money(loan.feesPaid)}</dd>
+          </div>
+        </dl>
+      </div>
       <dl className="loan-facts">
         <div>
           <dt>{t.loanCreditor}</dt>
@@ -177,17 +223,18 @@ export function LoanPanel({
           >
             {t.loanRegisterPayment}
           </Button>,
-          <Button
-            key="disbursement"
-            variant="secondary"
-            disabled={archived}
-            onClick={() => {
-              setAnnouncement(undefined);
-              setDialog("disbursement");
-            }}
-          >
-            {t.loanRegisterDisbursement}
-          </Button>,
+          ...(hasPendingDebt
+            ? []
+            : [
+                <Button
+                  key="disbursement"
+                  variant="secondary"
+                  disabled={archived}
+                  onClick={openDisbursement}
+                >
+                  {t.loanRegisterDisbursement}
+                </Button>,
+              ]),
           archived ? (
             <Button key="charge" variant="secondary" icon="plus" disabled>
               {t.loanRegisterCharge}
@@ -216,7 +263,11 @@ export function LoanPanel({
             {t.loanEditDetails}
           </Button>,
         ]}
-        managementActions={managementActions}
+        managementActions={
+          hasPendingDebt
+            ? [additionalDisbursement, ...managementActions]
+            : managementActions
+        }
       />
       <details
         className="loan-schedule"
@@ -298,7 +349,7 @@ export function LoanPanel({
         <LoanDisbursementDialog
           spaceId={spaceId}
           loanAccountId={account.id}
-          currency={currency}
+          loan={loan}
           timeZone={timeZone}
           accounts={accountsQuery.data ?? []}
           onClose={() => setDialog(undefined)}

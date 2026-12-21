@@ -10,6 +10,7 @@ export type AccountManagementAction = {
   label: string;
   icon: IconName;
   tone?: "danger";
+  disabled?: boolean;
   onSelect: () => void;
 };
 
@@ -184,6 +185,7 @@ export function AccountActions({
                   type="button"
                   role="menuitem"
                   tabIndex={-1}
+                  disabled={action.disabled}
                   data-tone={action.tone}
                   onClick={() => select(action)}
                 >
