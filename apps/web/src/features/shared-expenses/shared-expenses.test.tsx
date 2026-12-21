@@ -1090,7 +1090,11 @@ describe("personal inbox", () => {
 
   it("shows an empty state", async () => {
     show({ path: "/app/household/inbox", inbox: [] });
-    expect(await screen.findByText("You have nothing pending.")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "No shared expenses are waiting for your response.",
+      ),
+    ).toBeVisible();
   });
 });
 
@@ -1363,7 +1367,11 @@ describe("after resolving from the inbox", () => {
       },
     });
     await reject();
-    expect(await screen.findByText("You have nothing pending.")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "No shared expenses are waiting for your response.",
+      ),
+    ).toBeVisible();
     await waitFor(() =>
       expect(
         screen.getByRole("heading", { level: 1, name: "My to-dos" }),
@@ -1821,6 +1829,30 @@ describe("household settlement", () => {
     expect(reads).not.toContain(root + "/members");
   });
 
+  it("distinguishes required, invalid and future adjustment dates", async () => {
+    const writes = show({
+      path: `/app/household/expenses/${expenseId}`,
+      expenses: [settledExpense],
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record adjustment" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Record adjustment" }),
+    );
+    const date = form.getByLabelText("Date");
+    for (const [value, message] of [
+      ["", "Enter a date."],
+      ["1899-12-31", "Choose a valid date."],
+      ["2099-01-01", "The date can’t be later than today."],
+    ] as const) {
+      fireEvent.change(date, { target: { value } });
+      fireEvent.click(form.getByRole("button", { name: "Record adjustment" }));
+      expect(date).toHaveAccessibleDescription(message);
+    }
+    expect(writes).toHaveLength(0);
+  });
+
   it("registers a signed adjustment against the original expense", async () => {
     const writes = show({
       path: `/app/household/expenses/${expenseId}`,
@@ -1897,6 +1929,27 @@ describe("household settlement", () => {
         `/api/v1/me/household-balances/${householdId}/reimbursements`,
       ]),
     );
+  });
+
+  it("warns the final member about archival and pending invitations before leaving", async () => {
+    const writes = show({ path: "/app/household", departedCounterparty: true });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Leave household" }),
+    );
+    const form = within(
+      await screen.findByRole("dialog", { name: "Leave household" }),
+    );
+    expect(
+      form.getByText(
+        /last member of “My home”.*archive the household and revoke all pending invitations/,
+      ),
+    ).toBeVisible();
+    expect(form.queryByRole("button", { name: "Leave household" })).toBeNull();
+    expect(writes).toHaveLength(0);
+    fireEvent.click(
+      form.getByRole("button", { name: "Leave and archive household" }),
+    );
+    await waitFor(() => expect(writes[0]?.path).toBe(root + "/membership"));
   });
 
   it("shows the last-admin instruction on a stale membership conflict", async () => {
@@ -2175,7 +2228,7 @@ describe("household settlement", () => {
       departedCounterparty: true,
     });
     const link = await screen.findByRole("link", {
-      name: "Settle balances with former members from your home page",
+      name: "Settle balances with former members from My space",
     });
     expect(
       screen.queryByRole("button", { name: "Record payment" }),
@@ -2679,7 +2732,12 @@ describe("household settlement", () => {
     expect(
       await screen.findByText("You no longer belong to this household."),
     ).toBe(notice);
-    fireEvent.click(screen.getByRole("link", { name: "My space" }));
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Space" })).getByRole(
+        "link",
+        { name: "My space" },
+      ),
+    );
     await waitFor(() => expect(notice).toBeEmptyDOMElement());
   });
 

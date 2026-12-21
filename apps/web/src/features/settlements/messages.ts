@@ -7,7 +7,7 @@ export const settlementMessages = {
       "Esta acción ya no está disponible. Revisa el estado del pago o del saldo.",
     balanceActiveMembers: "Saldos con integrantes actuales",
     balanceFormerLink:
-      "Los saldos con ex-integrantes se liquidan desde tu inicio",
+      "Los saldos con exintegrantes se liquidan desde Mi espacio",
     settlementOriginalExpense: "Ver gasto original",
     settlementGiftZeroHint: "Confirma el perdón de esta parte para {name}.",
     reimbursementCounterparty: "Contraparte",
@@ -21,7 +21,7 @@ export const settlementMessages = {
     balanceDue: "{name} te debe {amount}",
     balanceEven: "Están a mano",
     balanceOther: "Integrante del hogar",
-    balanceFormer: "Saldos con ex-integrantes del hogar",
+    balanceFormer: "Saldos con exintegrantes del hogar",
     balanceEmpty: "No hay saldos ni pagos pendientes.",
     reimbursementPay: "Registrar pago",
     reimbursementConfirm: "Confirmar pago",
@@ -66,6 +66,9 @@ export const settlementMessages = {
     settlementCloseHint:
       "Un integrante que salió dejó el gasto bloqueado. Cada titular confirmará cualquier reversión pendiente en su propio espacio.",
     settlementLeave: "Salir del hogar",
+    settlementLeaveAndArchive: "Salir y archivar hogar",
+    settlementArchiveHint:
+      "Eres la última persona de «{name}». Al salir, se archivará el hogar y se revocarán todas las invitaciones pendientes.",
     settlementLeaveHint:
       "Perderás acceso al hogar. Tus saldos pendientes seguirán disponibles para liquidar desde Mi espacio.",
     settlementLastAdmin:
@@ -94,8 +97,7 @@ export const settlementMessages = {
     reimbursementActionUnavailable:
       "This action is no longer available. Review the payment or balance status.",
     balanceActiveMembers: "Balances with current members",
-    balanceFormerLink:
-      "Settle balances with former members from your home page",
+    balanceFormerLink: "Settle balances with former members from My space",
     settlementOriginalExpense: "View original expense",
     settlementGiftZeroHint: "Confirm forgiveness of this share for {name}.",
     reimbursementCounterparty: "Counterparty",
@@ -154,6 +156,9 @@ export const settlementMessages = {
     settlementCloseHint:
       "A former member left this expense blocked. Each account owner will confirm any pending reversal in their own space.",
     settlementLeave: "Leave household",
+    settlementLeaveAndArchive: "Leave and archive household",
+    settlementArchiveHint:
+      "You are the last member of “{name}”. Leaving will archive the household and revoke all pending invitations.",
     settlementLeaveHint:
       "You will lose access to the household. You can still settle your outstanding balances from My space.",
     settlementLastAdmin:

@@ -1,5 +1,6 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Alert, Button } from "@amuniva/ui";
 import { useI18n } from "../../lib/i18n";
@@ -13,16 +14,20 @@ import {
 export function LeaveDialog({
   spaceId,
   lastAdmin,
+  lastMember,
+  householdName,
   onClose,
 }: {
   spaceId: string;
   lastAdmin: boolean;
+  lastMember: boolean;
+  householdName: string;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const leave = useMutation({
+  const leave = useWriteMutation({
     mutationFn: async () =>
       unwrap(
         await apiClient.DELETE("/api/v1/spaces/{spaceId}/membership", {
@@ -42,17 +47,21 @@ export function LeaveDialog({
       onClose={onClose}
       closeDisabled={leave.isPending}
     >
+      {lastMember && (
+        <p>{t.settlementArchiveHint.replace("{name}", () => householdName)}</p>
+      )}
       <p>{t.settlementLeaveHint}</p>
       {(error || lastAdmin) && (
         <Alert tone="error">{t[error || "settlementLastAdmin"]}</Alert>
       )}
       <FinanceDialogActions>
         <Button
+          variant="danger"
           busy={leave.isPending}
           disabled={lastAdmin || error === "settlementLastAdmin"}
           onClick={() => leave.mutate()}
         >
-          {t.settlementLeave}
+          {lastMember ? t.settlementLeaveAndArchive : t.settlementLeave}
         </Button>
       </FinanceDialogActions>
     </FinanceDialog>
