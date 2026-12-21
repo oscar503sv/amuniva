@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -152,18 +153,65 @@ func TestWebTOTPLifecycle(t *testing.T) {
 	if err := s.RequestEmailChange(ctx, a.actor, "email", authFixture, authEmail()); !errors.Is(err, identity.ErrInvalidCredentials) {
 		t.Fatal("email without code")
 	}
+	email := authEmail()
+	const next = "valid-new-password"
 	for range 2 {
-		if _, err := s.ManageFactor(ctx, a.actor, "disable", "end", authFixture, fresh.Codes[0]); err != nil {
+		if err := s.RequestEmailChangeWithCode(ctx, a.actor, "email-change", authFixture, email, fresh.Codes[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := s.ChangePasswordWithCode(ctx, a.actor, "password-change", authFixture, next, fresh.Codes[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if _, err := s.ManageFactor(ctx, a.actor, "disable", "end", next, fresh.Codes[2]); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if scalar[int](t, pool, "SELECT count(*) FROM amuniva.user_sessions WHERE user_id=$1 AND revoked_at IS NULL", id) != 1 || scalar[int](t, pool, "SELECT count(*) FROM amuniva.mfa_totp_factors WHERE user_id=$1", id) != 0 || scalar[int](t, pool, "SELECT count(*) FROM amuniva.mfa_recovery_codes WHERE user_id=$1", id) != 0 {
 		t.Fatal("incomplete removal")
 	}
-	for _, kind := range []string{"identity.totp_enabled", "identity.totp_disabled", "identity.recovery_used", "identity.codes_regenerated"} {
+	// Login and regeneration use the first batch, email, password and disable the second.
+	counts := scalar[[]int32](t, owner, `SELECT array_agg(n.remaining ORDER BY e.id)
+		FROM amuniva.outbox_events e LEFT JOIN amuniva.mfa_recovery_notices n USING (event_id)
+		WHERE e.aggregate_public_id=$1 AND e.event_type='identity.recovery_used'`, id)
+	if !slices.Equal(counts, []int32{9, 8, 9, 8, 7}) {
+		t.Fatalf("unexpected recovery notice counts: %v", counts)
+	}
+	for _, kind := range []string{"identity.totp_enabled", "identity.totp_disabled", "identity.codes_regenerated"} {
 		if scalar[int](t, pool, "SELECT count(*) FROM amuniva.outbox_events WHERE aggregate_public_id=$1 AND event_type=$2", id, kind) != 1 {
 			t.Fatal("missing or duplicate notice", kind)
 		}
+	}
+}
+
+func TestWebTOTPLockedAccountPreservesChallenge(t *testing.T) {
+	ctx := t.Context()
+	pool := authPool(t)
+	s := identity.NewWithTOTP(pool, 0, [32]byte{2})
+	a := newSecurityUser(t, s)
+	_, codes := enableFactor(t, s, a)
+	step, err := s.Login(ctx, a.email, authFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		if _, err := s.Login(ctx, a.email, "incorrect"); !errors.Is(err, identity.ErrInvalidCredentials) {
+			t.Fatal("expected failed password", err)
+		}
+	}
+	if _, err := s.CompleteLogin(ctx, a.email, step.Challenge, codes[0], "", ""); !errors.Is(err, identity.ErrInvalidCredentials) {
+		t.Fatal("locked challenge allowed", err)
+	}
+	id := a.actor.UserID()
+	if scalar[int](t, pool, "SELECT attempts FROM amuniva.mfa_login_challenges WHERE user_id=$1", id) != 0 {
+		t.Fatal("locked account spent a challenge attempt")
+	}
+	mustExec(t, pool, "UPDATE amuniva.auth_login_throttles SET locked_until=now() WHERE user_id=$1", id)
+	if _, err := s.CompleteLogin(ctx, a.email, step.Challenge, codes[0], "", ""); err != nil {
+		t.Fatal("challenge or code consumed during lockout", err)
 	}
 }
 

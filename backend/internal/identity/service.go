@@ -119,7 +119,7 @@ func (s *Service) Register(ctx context.Context, email, secret string) error {
 	hash, err := s.passwords.Hash(ctx, secret)
 	if err == nil {
 		var random [16]byte
-		rand.Read(random[:])
+		rand.Read(random[:]) // Go 1.27 fills the buffer or terminates the process.
 		throwawayEmail := hex.EncodeToString(random[:]) + "@registration.invalid"
 		err = repository.Register(ctx, s.db, email, throwawayEmail, hash)
 	}
@@ -207,7 +207,7 @@ func (s *Service) LoginReplacingSession(ctx context.Context, email, secret, prev
 		}
 		if factor.ConfirmedAt.Valid {
 			var raw [32]byte
-			rand.Read(raw[:])
+			rand.Read(raw[:]) // Go 1.27 fills the buffer or terminates the process.
 			hash := sha256.Sum256(raw[:])
 			session.Challenge = base64.RawURLEncoding.EncodeToString(raw[:])
 			return tx.Challenge(ctx, account.ID, hash[:])
@@ -274,12 +274,12 @@ func (s *Service) CompleteLogin(ctx context.Context, email, challenge, code, pre
 		if err != nil || !account.Active {
 			return err
 		}
-		ok, err := tx.AttemptChallenge(ctx, account.ID, hash[:])
-		if err != nil || !ok {
-			return err
-		}
 		throttle, err := tx.Throttle(ctx, account)
 		if err != nil || throttle.Until.After(s.now()) {
+			return err
+		}
+		ok, err := tx.AttemptChallenge(ctx, account.ID, hash[:])
+		if err != nil || !ok {
 			return err
 		}
 		factor, err := tx.Factor(ctx, account.ID)
@@ -295,11 +295,6 @@ func (s *Service) CompleteLogin(ctx context.Context, email, challenge, code, pre
 				return err
 			}
 			return tx.Event(ctx, account.ID, "MFA_FAILED")
-		}
-		if len(code) != 6 {
-			if err := tx.RecoveryNotice(ctx, account.ID); err != nil {
-				return err
-			}
 		}
 		if err := tx.Challenge(ctx, account.ID, nil); err != nil {
 			return err

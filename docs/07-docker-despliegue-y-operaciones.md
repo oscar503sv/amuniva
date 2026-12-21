@@ -332,6 +332,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   `WEB_BASE_URL=http://localhost:8448` y
   `API_ALLOWED_ORIGIN=http://localhost:8448` en `.env`; el navegador en el mismo
   origen pasa la comprobación CSRF por `Sec-Fetch-Site: same-origin`.
+- **2FA en desarrollo local.** En `http://localhost`, Chromium y Firefox aceptan la cookie `__Host-amuniva_challenge`. [Safari puede descartarla por el atributo Secure](https://bugs.webkit.org/show_bug.cgi?id=232088). Para probar en Safari usa HTTPS local y conserva `Secure`. Esta limitación de HTTP local no afecta al despliegue con TLS.
 - **Red local y reserva de IP (L-B):** la red `amuniva` usa
   `172.30.110.0/24` con `ip_range` `172.30.110.32/27` y `proxy` tiene la IP
   estática `172.30.110.10` fuera de ese rango dinámico. Así Docker no puede

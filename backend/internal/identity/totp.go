@@ -114,7 +114,7 @@ func generateCodes() ([]string, [][]byte) {
 	hashes := make([][]byte, len(codes))
 	for i := range codes {
 		var raw [16]byte
-		rand.Read(raw[:])
+		rand.Read(raw[:]) // Go 1.27 fills the buffer or terminates the process.
 		codes[i] = base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw[:])
 		hash := sha256.Sum256([]byte(codes[i]))
 		hashes[i] = hash[:]
@@ -140,7 +140,7 @@ func (s *Service) ManageFactor(ctx context.Context, actor Principal, action, key
 				return err
 			}
 			var secret [20]byte
-			rand.Read(secret[:])
+			rand.Read(secret[:])                                                                  // Go 1.27 fills the buffer or terminates the process.
 			encrypted := aead.Seal(nil, nil, secret[:], factorAAD(actor.userID, actor.sessionID)) //nolint:gosec // NewGCMWithRandomNonce requires nil and prepends a fresh nonce.
 			result.Secret = base32.StdEncoding.EncodeToString(secret[:])
 			return tx.Enroll(ctx, actor.userID, actor.sessionID, encrypted, totpKeyID)

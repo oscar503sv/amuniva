@@ -16,8 +16,16 @@ func TestFactorNotices(t *testing.T) {
 			if err != nil || len(headers) != 0 || kind.Category() != Security || msg.Subject == "" || msg.HTML == "" || msg.Text == "" || strings.Contains(msg.HTML, "href=") {
 				t.Fatal("invalid mandatory notice", kind, locale)
 			}
-			if kind == KindRecoveryUsed && (!strings.Contains(msg.Text, "7") || !strings.Contains(msg.HTML, "7")) {
-				t.Fatal("missing counter")
+			if kind == KindRecoveryUsed {
+				want := "verificar tu identidad"
+				if locale == LocaleEN {
+					want = "verify your identity"
+				}
+				for _, body := range []string{msg.Text, msg.HTML} {
+					if !strings.Contains(body, want) || !strings.Contains(body, "7") {
+						t.Fatal("expected an operation-neutral recovery notice with the counter", locale)
+					}
+				}
 			}
 		}
 	}

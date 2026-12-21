@@ -28,8 +28,8 @@ func factorNotice(kind Kind, locale Locale, remaining int) (content, error) {
 		if remaining < 0 || remaining > 9 {
 			return content{}, errors.New("invalid recovery count")
 		}
-		es.Title, es.Intro = "Inicio de sesión con código de recuperación", fmt.Sprintf("Se usó un código para entrar en tu cuenta. Códigos restantes: %d. Puedes generar otros en la sección Seguridad de tu perfil.", remaining)
-		en.Title, en.Intro = "Recovery code sign-in", fmt.Sprintf("A recovery code was used to sign in. Codes remaining: %d. You can generate new codes under Security in your profile.", remaining)
+		es.Title, es.Intro = "Se usó un código de recuperación", fmt.Sprintf("Se usó un código para verificar tu identidad. El número de códigos disponibles en ese lote bajó a %d. Puedes consultar el estado actual en la sección Seguridad de tu perfil.", remaining)
+		en.Title, en.Intro = "A recovery code was used", fmt.Sprintf("A code was used to verify your identity. The number of available codes in that set dropped to %d. Check Security in your profile for the current status.", remaining)
 	default:
 		return content{}, errors.New("invalid security notice")
 	}

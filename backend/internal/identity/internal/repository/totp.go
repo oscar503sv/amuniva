@@ -39,11 +39,14 @@ func (tx Tx) Remaining(ctx context.Context, user pgtype.UUID) (int32, error) {
 
 func (tx Tx) ConsumeCode(ctx context.Context, user pgtype.UUID, hash []byte) (bool, error) {
 	n, err := tx.queries.ConsumeRecoveryCode(ctx, dbgen.ConsumeRecoveryCodeParams{UserID: user, CodeHash: hash})
-	return n == 1, err
-}
-
-func (tx Tx) RecoveryNotice(ctx context.Context, user pgtype.UUID) error {
-	return tx.queries.EnqueueRecoveryNotice(ctx, user)
+	if err != nil || n != 1 {
+		return false, err
+	}
+	// Snapshot this batch before the same transaction replaces or deletes it.
+	if err := tx.queries.EnqueueRecoveryNotice(ctx, user); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (tx Tx) ReplaceCodes(ctx context.Context, user pgtype.UUID, hashes [][]byte) error {
