@@ -41,6 +41,12 @@ export default defineConfig({
               minShareCount: 2,
             },
             {
+              // Shared by several household routes, never needed by the dashboard.
+              name: "household-expenses",
+              test: /[\\/]features[\\/]shared-expenses[\\/]/,
+              minShareCount: 2,
+            },
+            {
               // Coalesce small helpers shared by lazy screens, leaving entry dependencies in common.
               name: "finance-shared",
               test: /[\\/]src[\\/](features|lib)[\\/]/,
