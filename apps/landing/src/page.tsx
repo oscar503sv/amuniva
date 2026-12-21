@@ -153,7 +153,17 @@ export function render(lang: Language, page: Page, stylesheet: string) {
               <meta property="og:image" content={origin + "/amuniva.png"} />
             </>
           )}
-          <link rel="icon" href="/favicon.svg" />
+          <link
+            rel="icon"
+            href="/favicon.svg"
+            type="image/svg+xml"
+            sizes="any"
+          />
+          <link
+            rel="apple-touch-icon"
+            href="/apple-touch-icon.png"
+            sizes="180x180"
+          />
           <link rel="stylesheet" href={stylesheet} />
         </head>
         <body>

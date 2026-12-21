@@ -13,6 +13,14 @@ for (const lang of ["es", "en"] as const) {
         "text/html",
       );
       expect(doc.documentElement.lang).toBe(lang);
+      expect(doc.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe(
+        "/favicon.svg",
+      );
+      expect(
+        doc
+          .querySelector('link[rel="apple-touch-icon"][sizes="180x180"]')
+          ?.getAttribute("href"),
+      ).toBe("/apple-touch-icon.png");
       expect(
         doc.querySelector(
           "script,form,iframe,[style], [href*='app.amuniva.com']",

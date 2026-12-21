@@ -112,7 +112,7 @@ test("discovery, cache and static boundary", async ({ request }) => {
   expect(await (await request.get("/robots.txt")).text()).toContain(
     "https://amuniva.com/sitemap.xml",
   );
-  for (const asset of ["/amuniva.png", "/favicon.svg"])
+  for (const asset of ["/amuniva.png", "/favicon.svg", "/apple-touch-icon.png"])
     expect((await request.get(asset)).status()).toBe(200);
   const html = await request.get("/");
   expect(html.headers()["cache-control"]).toBe("no-cache");
