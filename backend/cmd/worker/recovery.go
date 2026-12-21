@@ -19,6 +19,7 @@ import (
 )
 
 type userTokenStore interface {
+	FactorNotice(context.Context, pgtype.UUID, pgtype.UUID, string) (string, string, int, error)
 	EmailChangeNotice(context.Context, pgtype.UUID, pgtype.UUID) (string, string, string, error)
 	HouseholdEmail(context.Context, pgtype.UUID, pgtype.UUID) (db.HouseholdEmail, error)
 	AccountEmail(context.Context, pgtype.UUID, pgtype.UUID, string) (string, string, error)
@@ -57,6 +58,10 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 		"identity.email_changed":                         account,
 		"household.membership.notice":                    membershipHandler{store, sender, cfg},
 		"identity.welcome":                               account,
+		"identity.totp_enabled":                          account,
+		"identity.totp_disabled":                         account,
+		"identity.codes_regenerated":                     account,
+		"identity.recovery_used":                         account,
 		"identity.password_changed":                      account,
 		"identity.email_verification.requested":          verify,
 		"identity.password_reset.requested":              reset,
@@ -149,14 +154,25 @@ type accountHandler struct {
 	cfg    workerConfig
 }
 
+var factorNotices = map[string]email.Kind{
+	"identity.totp_enabled":      email.KindTOTPEnabled,
+	"identity.totp_disabled":     email.KindTOTPDisabled,
+	"identity.codes_regenerated": email.KindCodesRegenerated,
+	"identity.recovery_used":     email.KindRecoveryUsed,
+}
+
 func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
+	kind, factor := factorNotices[event.Type]
+	var remaining int
 	id, user, valid := tokenEventIDs(event)
-	if !valid || (event.Type != "identity.welcome" && event.Type != "identity.password_changed" && event.Type != "identity.email_changed") {
+	if !valid || (!factor && event.Type != "identity.welcome" && event.Type != "identity.password_changed" && event.Type != "identity.email_changed") {
 		return errors.New("invalid account notice")
 	}
 	var to, locale, masked string
 	var err error
-	if event.Type == "identity.email_changed" {
+	if factor {
+		to, locale, remaining, err = h.store.FactorNotice(ctx, id, user, event.Type)
+	} else if event.Type == "identity.email_changed" {
 		to, locale, masked, err = h.store.EmailChangeNotice(ctx, id, user)
 	} else {
 		to, locale, err = h.store.AccountEmail(ctx, id, user, event.Type)
@@ -176,6 +192,8 @@ func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
 		msg, err = email.Render(email.KindEmailChanged, email.Locale(locale), email.EmailChangedData{To: to, MaskedEmail: masked, Footer: h.cfg.footer})
 	case "identity.password_changed":
 		msg, err = email.Render(email.KindPasswordChanged, email.Locale(locale), email.PasswordChangedData{To: to, Footer: h.cfg.footer})
+	default:
+		msg, err = email.Render(kind, email.Locale(locale), email.FactorNoticeData{To: to, Footer: h.cfg.footer, Remaining: remaining})
 	}
 	if err != nil {
 		h.logger.WarnContext(ctx, "account email failed", "event_type", event.Type, "event_id", event.EventID, "reason", "render_failed")

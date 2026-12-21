@@ -188,3 +188,22 @@ func TestLoadAPIPasswordFile(t *testing.T) {
 		})
 	}
 }
+
+func TestTOTPKeySeparation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "key")
+	if _, err := LoadTOTPKey(lookup(nil), [32]byte{}); err == nil {
+		t.Fatal("missing key accepted")
+	}
+	env := lookup(map[string]string{"TOTP_KEY_FILE": path})
+	for _, bad := range []string{"private-marker", strings.Repeat("00", 32), "01" + strings.Repeat("00", 31)} {
+		if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadTOTPKey(env, [32]byte{1}); err == nil || strings.Contains(err.Error(), bad) {
+			t.Fatal("unsafe key handling")
+		}
+	}
+	if _, err := LoadTOTPKey(env, [32]byte{2}); err != nil {
+		t.Fatal(err)
+	}
+}

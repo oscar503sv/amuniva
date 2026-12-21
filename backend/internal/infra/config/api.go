@@ -13,7 +13,7 @@ import (
 )
 
 type API struct {
-	UnsubscribeKey                                            [32]byte
+	TOTPKey, UnsubscribeKey                                   [32]byte
 	Addr, AllowedOrigin                                       string
 	ReadHeaderTimeout, ReadTimeout, WriteTimeout, IdleTimeout time.Duration
 	ShutdownTimeout, DBConnectTimeout, ReadyTimeout           time.Duration

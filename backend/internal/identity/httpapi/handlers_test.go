@@ -387,3 +387,55 @@ func TestAuthRejectsDisallowedUnicodeInEmail(t *testing.T) {
 		}
 	}
 }
+
+type challengeFixture struct{ fakeService }
+
+func (*challengeFixture) LoginReplacingSession(context.Context, string, string, string, string) (identity.Session, error) {
+	return identity.Session{Challenge: "opaque-fixture"}, nil
+}
+
+func (*challengeFixture) CompleteLogin(_ context.Context, _, challenge, _, _, _ string) (identity.Session, error) {
+	if challenge != "" {
+		return identity.Session{}, errors.New("sensitive marker")
+	}
+	return identity.Session{}, identity.ErrInvalidCredentials
+}
+
+func TestChallengeCookieAndIPLimit(t *testing.T) {
+	mux := http.NewServeMux()
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	Register(mux, &challengeFixture{}, logger, Options{})
+	w := authRequest(mux, "login", input, "application/json")
+	if w.Code != 202 || w.Body.Len() != 0 || len(w.Header().Values("Set-Cookie")) != 1 || w.Header().Get("Set-Cookie") != "__Host-amuniva_challenge=opaque-fixture; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Strict" {
+		t.Fatal("invalid challenge cookie")
+	}
+	handler := httpx.Handler(mux, logger, 1<<20)
+	verify := func(cookie string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/verify", strings.NewReader(`{"email":"marker@example.test","code":"marker-code"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Cookie", cookie)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w
+	}
+	const cookie = "__Host-amuniva_challenge=opaque-fixture"
+	if verify(cookie).Code != 500 {
+		t.Fatal("expected sanitized service error")
+	}
+	for range ipLimit - 1 {
+		w := verify(cookie + "; " + cookie)
+		if w.Code != 401 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Set-Cookie") != "" {
+			t.Fatal("accepted duplicate challenge cookie")
+		}
+	}
+	if w := verify(cookie); w.Code != 429 || w.Header().Get("Retry-After") == "" {
+		t.Fatal("missing challenge IP quota")
+	}
+	for _, s := range []string{"opaque-fixture", "marker-code", "marker@example.test", "sensitive marker"} {
+		if strings.Contains(logs.String(), s) {
+			t.Fatal("private material logged")
+		}
+	}
+}

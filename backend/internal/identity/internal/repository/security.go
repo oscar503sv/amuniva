@@ -63,6 +63,12 @@ func (tx Tx) ChangePassword(ctx context.Context, user pgtype.UUID, current int64
 }
 
 func (tx Tx) secureAccount(ctx context.Context, user pgtype.UUID, current int64, emailChanged bool) error {
+	if err := tx.queries.CancelPendingFactor(ctx, user); err != nil {
+		return err
+	}
+	if err := tx.queries.DeleteLoginChallenge(ctx, user); err != nil {
+		return err
+	}
 	if err := tx.queries.InvalidateRecoveryLinks(ctx, dbgen.InvalidateRecoveryLinksParams{UserID: user, IncludeVerification: emailChanged}); err != nil {
 		return err
 	}

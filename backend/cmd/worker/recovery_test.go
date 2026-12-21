@@ -276,7 +276,7 @@ func TestAccountNoticeWarnings(t *testing.T) {
 }
 
 func TestAccountNotices(t *testing.T) {
-	for _, typ := range []string{"identity.welcome", "identity.password_changed", "identity.email_changed"} {
+	for _, typ := range []string{"identity.welcome", "identity.password_changed", "identity.email_changed", "identity.totp_enabled", "identity.totp_disabled", "identity.codes_regenerated", "identity.recovery_used"} {
 		store, sender := &tokenStoreFixture{}, &tokenSenderFixture{}
 		h := buildRegistry(store, sender, workerConfig{webBaseURL: "https://example.test"}, slog.Default())[typ]
 		event := tokenEmailEvent(typ)
@@ -353,4 +353,9 @@ func TestEmailChangeEventRetries(t *testing.T) {
 	if len(sender.keys) != 2 || sender.keys[0] != e.EventID || sender.keys[1] != e.EventID || !strings.Contains(sender.messages[0].Text, "/confirm-email-change#token=") || sender.messages[0].Text != sender.messages[1].Text {
 		t.Fatal("unstable change link")
 	}
+}
+
+func (s *tokenStoreFixture) FactorNotice(ctx context.Context, id, user pgtype.UUID, kind string) (string, string, int, error) {
+	to, locale, err := s.AccountEmail(ctx, id, user, kind)
+	return to, locale, 9, err
 }

@@ -159,7 +159,7 @@ paths:
       operationId: login
       summary: Inicio de sesión
       description: |
-        Devuelve 204 sin cuerpo y emite la cookie de sesión
+        Con 2FA, devuelve 202 sin sesión tras validar la contraseña. En otro caso devuelve 204 sin cuerpo y emite la cookie de sesión
         `__Host-amuniva_session`. Credenciales inválidas o cuentas no activas
         reciben el mismo 401 `INVALID_CREDENTIALS`. Cuota por IP.
       security: []
@@ -174,6 +174,61 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '202':
+          description: Se requiere el segundo factor. El desafío vence en cinco minutos.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Set-Cookie:
+              description: Cookie __Host-amuniva_challenge, Secure, HttpOnly, SameSite=Strict, Path=/.
+              schema: {type: string}
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '204':
+          description: Sesión creada; emite la cookie de sesión.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            Set-Cookie:
+              $ref: '#/components/headers/SetCookieSession'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/auth/login/verify:
+    post:
+      tags: [Autenticación]
+      operationId: verifyLogin
+      summary: Completar el desafío de inicio de sesión
+      description: |
+        Requiere la cookie de desafío, el mismo correo y un TOTP o código de recuperación. Devuelve 204 sin cuerpo y emite la cookie de sesión
+        `__Host-amuniva_session`. Credenciales inválidas o cuentas no activas
+        reciben el mismo 401 `INVALID_CREDENTIALS`. Cuota por IP.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/RequestIdHeader'
+      requestBody:
+        required: true
+        description: 'Único objeto JSON de hasta 8 KiB; exige `Content-Type: application/json`.'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyLoginRequest'
       responses:
         '204':
           description: Sesión creada; emite la cookie de sesión.
@@ -665,6 +720,226 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/totp:
+    get:
+      tags: [Autenticación]
+      operationId: getTotpStatus
+      summary: Consultar verificación en dos pasos
+      description: Estado y número de códigos de recuperación restantes de la sesión actual.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/totp/setup:
+    post:
+      tags: [Autenticación]
+      operationId: setupTotp
+      summary: Generar un secreto pendiente por diez minutos
+      description: Exige una clave por intento y sesión. Contraseña actual y código para regenerar o desactivar. Los secretos solo se entregan una vez. Repetir una entrega ya completada devuelve 409.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpSetupRequest'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSecret'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/totp/confirm:
+    post:
+      tags: [Autenticación]
+      operationId: confirmTotp
+      summary: Confirmar el primer TOTP en la sesión de alta
+      description: Exige una clave por intento y sesión. Contraseña actual y código para regenerar o desactivar. Los secretos solo se entregan una vez. Repetir una entrega ya completada devuelve 409.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpConfirmRequest'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/totp/regenerate:
+    post:
+      tags: [Autenticación]
+      operationId: regenerateTotp
+      summary: Reemplazar todos los códigos de recuperación
+      description: Exige una clave por intento y sesión. Contraseña actual y código para regenerar o desactivar. Los secretos solo se entregan una vez. Repetir una entrega ya completada devuelve 409.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpManageRequest'
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/totp/disable:
+    post:
+      tags: [Autenticación]
+      operationId: disableTotp
+      summary: Desactivar el segundo factor y cerrar las demás sesiones web
+      description: Exige una clave por intento y sesión. Contraseña actual y código para regenerar o desactivar. Los secretos solo se entregan una vez. Repetir una entrega ya completada devuelve 409.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpManageRequest'
+      responses:
+        '204':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
@@ -6643,12 +6918,63 @@ components:
           minLength: 12
           maxLength: 128
           description: Contraseña nueva de 12 a 128 caracteres y hasta 512 bytes.
+    TotpStatus:
+      type: object
+      additionalProperties: false
+      required: [enabled, remaining]
+      properties:
+        enabled: {type: boolean}
+        remaining: {type: integer, minimum: 0, maximum: 10}
+    TotpSecret:
+      type: object
+      additionalProperties: false
+      required: [secret]
+      properties:
+        secret: {type: string, pattern: '^[A-Z2-7]{32}$'}
+    RecoveryCodes:
+      type: object
+      additionalProperties: false
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          minItems: 10
+          maxItems: 10
+          uniqueItems: true
+          items: {type: string, pattern: '^[A-Z2-7]{26}$'}
+    VerifyLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, code]
+      properties:
+        email: {type: string, format: email, maxLength: 254}
+        code: {type: string, minLength: 6, maxLength: 26, writeOnly: true, description: 'TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo.'}
+    TotpSetupRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword]
+      properties:
+        currentPassword: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
+    TotpConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: {type: string, pattern: '^[0-9]{6}$', writeOnly: true}
+    TotpManageRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, code]
+      properties:
+        currentPassword: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
+        code: {type: string, minLength: 6, maxLength: 26, writeOnly: true, description: 'TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo.'}
     ChangePasswordRequest:
       type: object
       additionalProperties: false
       required: [currentPassword, newPassword]
       properties:
         currentPassword: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
+        code: {type: string, minLength: 6, maxLength: 26, writeOnly: true, description: 'TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo.'}
         newPassword: {type: string, minLength: 12, maxLength: 128, writeOnly: true}
     ChangeEmailRequest:
       type: object
@@ -6656,6 +6982,7 @@ components:
       required: [currentPassword, newEmail]
       properties:
         currentPassword: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
+        code: {type: string, minLength: 6, maxLength: 26, writeOnly: true, description: 'TOTP de 6 dígitos o código de recuperación de 26 caracteres. Obligatorio con 2FA activo.'}
         newEmail: {type: string, maxLength: 254, format: email}
     ActiveSession:
       type: object

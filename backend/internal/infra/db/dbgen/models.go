@@ -338,6 +338,13 @@ type AmunivaMarketingConsentEvent struct {
 	TextVersion string
 }
 
+type AmunivaMfaLoginChallenge struct {
+	UserID    pgtype.UUID
+	TokenHash []byte
+	Attempts  int32
+	ExpiresAt pgtype.Timestamptz
+}
+
 type AmunivaMfaRecoveryCode struct {
 	ID        int64
 	UserID    pgtype.UUID
@@ -346,15 +353,21 @@ type AmunivaMfaRecoveryCode struct {
 	UsedAt    pgtype.Timestamptz
 }
 
+type AmunivaMfaRecoveryNotice struct {
+	EventID   pgtype.UUID
+	Remaining int32
+}
+
 type AmunivaMfaTotpFactor struct {
-	ID               int64
-	UserID           pgtype.UUID
-	SecretCiphertext []byte
-	KeyID            string
-	ConfirmedAt      pgtype.Timestamptz
-	LastUsedStep     pgtype.Int8
-	DisabledAt       pgtype.Timestamptz
-	CreatedAt        pgtype.Timestamptz
+	ID                  int64
+	UserID              pgtype.UUID
+	SecretCiphertext    []byte
+	KeyID               string
+	ConfirmedAt         pgtype.Timestamptz
+	LastUsedStep        pgtype.Int8
+	DisabledAt          pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
+	EnrollmentSessionID pgtype.Int8
 }
 
 type AmunivaObligation struct {

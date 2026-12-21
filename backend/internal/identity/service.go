@@ -3,6 +3,8 @@ package identity
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"regexp"
@@ -31,6 +33,7 @@ type passwordHasher interface {
 }
 
 type Service struct {
+	totpKey             [32]byte
 	db                  repository.DB
 	passwords           passwordHasher
 	registerMinDuration time.Duration
@@ -148,7 +151,7 @@ func (s *Service) Login(ctx context.Context, email, secret string) (Session, err
 // LoginReplacingSession revokes a presented session for the same account only after credentials
 // have been verified, in the same transaction as issuance.
 func (s *Service) LoginReplacingSession(ctx context.Context, email, secret, previousToken, userAgent string) (Session, error) {
-	oldHash, replace := sessionHash(previousToken)
+
 	email, err := validate(email, secret, 1)
 	if err != nil {
 		return Session{}, err
@@ -198,26 +201,23 @@ func (s *Service) LoginReplacingSession(ctx context.Context, email, secret, prev
 				return err
 			}
 		}
-		if throttle != (repository.Throttle{}) {
-			if err := tx.SaveThrottle(ctx, account, repository.Throttle{}); err != nil {
-				return err
-			}
-		}
-		if replace {
-			if err := tx.RevokePreviousUserSession(ctx, account, oldHash[:]); err != nil {
-				return err
-			}
-		}
-		session, err = createSession(ctx, tx, account, browserFamily(userAgent), s.now())
+		factor, err := tx.Factor(ctx, account.ID)
 		if err != nil {
 			return err
 		}
-		return tx.Event(ctx, account.ID, "LOGIN_SUCCEEDED")
+		if factor.ConfirmedAt.Valid {
+			var raw [32]byte
+			rand.Read(raw[:])
+			hash := sha256.Sum256(raw[:])
+			session.Challenge = base64.RawURLEncoding.EncodeToString(raw[:])
+			return tx.Challenge(ctx, account.ID, hash[:])
+		}
+		return s.finishLogin(ctx, tx, account, throttle, previousToken, userAgent, &session)
 	})
 	if err != nil {
 		return Session{}, err
 	}
-	if session.Token == "" {
+	if session.Token == "" && session.Challenge == "" {
 		return Session{}, ErrInvalidCredentials
 	}
 	return session, nil
@@ -240,4 +240,78 @@ func afterFailure(throttle repository.Throttle, now time.Time) repository.Thrott
 		throttle.Until = now.Add(lockDurations[throttle.Level-1])
 	}
 	return throttle
+}
+
+func (s *Service) finishLogin(ctx context.Context, tx repository.Tx, account repository.Account, throttle repository.Throttle, previousToken, userAgent string, session *Session) error {
+	oldHash, replace := sessionHash(previousToken)
+	if throttle != (repository.Throttle{}) {
+		if err := tx.SaveThrottle(ctx, account, repository.Throttle{}); err != nil {
+			return err
+		}
+	}
+	if replace {
+		if err := tx.RevokePreviousUserSession(ctx, account, oldHash[:]); err != nil {
+			return err
+		}
+	}
+	var err error
+	*session, err = createSession(ctx, tx, account, browserFamily(userAgent), s.now())
+	if err != nil {
+		return err
+	}
+	return tx.Event(ctx, account.ID, "LOGIN_SUCCEEDED")
+}
+
+func (s *Service) CompleteLogin(ctx context.Context, email, challenge, code, previousToken, userAgent string) (Session, error) {
+	hash, valid := sessionHash(challenge)
+	email, known := NormalizeEmail(email)
+	if !valid || !known {
+		return Session{}, ErrInvalidCredentials
+	}
+	var session Session
+	err := repository.InTx(ctx, s.db, func(tx repository.Tx) error {
+		account, err := tx.LockChallengeAccount(ctx, hash[:], email)
+		if err != nil || !account.Active {
+			return err
+		}
+		ok, err := tx.AttemptChallenge(ctx, account.ID, hash[:])
+		if err != nil || !ok {
+			return err
+		}
+		throttle, err := tx.Throttle(ctx, account)
+		if err != nil || throttle.Until.After(s.now()) {
+			return err
+		}
+		factor, err := tx.Factor(ctx, account.ID)
+		if err != nil || !factor.ConfirmedAt.Valid {
+			return err
+		}
+		match, err := s.verifyCode(ctx, tx, account.ID, factor, code)
+		if err != nil {
+			return err
+		}
+		if !match {
+			if err := tx.SaveThrottle(ctx, account, afterFailure(throttle, s.now())); err != nil {
+				return err
+			}
+			return tx.Event(ctx, account.ID, "MFA_FAILED")
+		}
+		if len(code) != 6 {
+			if err := tx.RecoveryNotice(ctx, account.ID); err != nil {
+				return err
+			}
+		}
+		if err := tx.Challenge(ctx, account.ID, nil); err != nil {
+			return err
+		}
+		account.MFAVerified = true
+		return s.finishLogin(ctx, tx, account, throttle, previousToken, userAgent, &session)
+	})
+	if err != nil {
+		return Session{}, err
+	}
+	if session.Token == "" {
+		return Session{}, ErrInvalidCredentials
+	}
+	return session, nil
 }
