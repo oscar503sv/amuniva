@@ -28,6 +28,7 @@ const (
 	pageSize     = 100
 )
 
+var ErrObligationPaymentType = errors.New("obligation requires a dedicated payment flow")
 var ErrObligationState = errors.New("operation conflicts with obligation or occurrence state")
 
 type Recurrence = recurrence.Recurrence

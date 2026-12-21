@@ -268,6 +268,8 @@ func (h obligationHandlers) writeError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, transactions.ErrTransientAdjustmentConflict):
 		w.Header().Set("Retry-After", "1")
 		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
+	case errors.Is(err, planning.ErrObligationPaymentType):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "OBLIGATION_PAYMENT_TYPE_MISMATCH", "Usa el pago de tarjeta o préstamo correspondiente a esta obligación.", nil)
 	case errors.Is(err, planning.ErrObligationState):
 		httpx.WriteError(w, http.StatusConflict, "OBLIGATION_STATE_CONFLICT", "La operación no es compatible con el estado actual.", nil)
 	case errors.Is(err, transactions.ErrAlreadyReversed):

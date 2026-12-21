@@ -17,7 +17,11 @@ import { useMoneyFormat } from "../../lib/privacy";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import type { Category } from "../../lib/queries/categories";
-import { usePaidOccurrenceTransactionIds } from "../../lib/queries/obligations";
+import { ObligationQueryError } from "./query-error";
+import {
+  usePaymentObligation,
+  usePaidOccurrenceTransactionIds,
+} from "../../lib/queries/obligations";
 import type {
   Obligation,
   ObligationOccurrence,
@@ -418,7 +422,49 @@ export function CardPaymentDialog({
   );
 }
 
-export function PayOccurrenceDialog({
+type PaymentDialogProps = {
+  spaceId: string;
+  occurrence: ObligationOccurrence;
+  accounts: Account[];
+  categories: Category[];
+  timeZone: string;
+  onClose: () => void;
+  onDone: (message: Message) => void;
+};
+
+export function PayOccurrenceDialog(props: PaymentDialogProps) {
+  const { t } = useI18n();
+  const { spaceId, occurrence, onClose } = props;
+  const detail = usePaymentObligation(spaceId, occurrence.obligationId);
+  if (!detail.isFetchedAfterMount || !detail.isSuccess) {
+    return (
+      <FinanceDialog
+        title={t.paymentsPay}
+        focusKey={occurrence.id}
+        onClose={onClose}
+      >
+        {detail.isError ? (
+          <ObligationQueryError
+            error={detail.error}
+            message="paymentsTypeError"
+            onRetry={() => void detail.refetch()}
+          />
+        ) : (
+          <LoadingState label={t.paymentsCheckingType} />
+        )}
+      </FinanceDialog>
+    );
+  }
+  return (
+    <ResolvedPaymentDialog
+      key={occurrence.id}
+      {...props}
+      obligation={detail.data}
+    />
+  );
+}
+
+function ResolvedPaymentDialog({
   spaceId,
   occurrence,
   obligation,
@@ -427,16 +473,7 @@ export function PayOccurrenceDialog({
   timeZone,
   onClose,
   onDone,
-}: {
-  spaceId: string;
-  occurrence: ObligationOccurrence;
-  obligation: Obligation | undefined;
-  accounts: Account[];
-  categories: Category[];
-  timeZone: string;
-  onClose: () => void;
-  onDone: (message: Message) => void;
-}) {
+}: PaymentDialogProps & { obligation: Obligation }) {
   const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
@@ -451,8 +488,8 @@ export function PayOccurrenceDialog({
       !isReceivableAccountType(account.type),
   );
   const [values, setValues] = useState(() => {
-    const suggested = obligation?.suggestedAccountId;
-    const category = obligation?.categoryId;
+    const suggested = obligation.suggestedAccountId;
+    const category = obligation.categoryId;
     return {
       accountId:
         suggested &&
@@ -616,6 +653,10 @@ export function PayOccurrenceDialog({
             ] as const
           ).find((field) => mapped[field]);
           if (first) pendingFocus.current = `${baseId}-${first}`;
+        } else if (failure.code === "OBLIGATION_PAYMENT_TYPE_MISMATCH") {
+          idempotencyKey.current = null;
+          setError({ message: "paymentsTypeChanged", retryable: false });
+          void invalidateObligationFinance(queryClient, spaceId);
         } else if (
           failure.status === 422 ||
           failure.code === "INSUFFICIENT_CASH"
@@ -656,12 +697,9 @@ export function PayOccurrenceDialog({
     }
   }
 
-  const title = t.paymentsPayTitle.replace(
-    "{name}",
-    obligation?.name ?? t.paymentsUnknownObligation,
-  );
+  const title = t.paymentsPayTitle.replace("{name}", obligation.name);
 
-  if (obligation?.cardAccountId) {
+  if (obligation.cardAccountId) {
     const cardName = ordinaryAccounts.find(
       (account) => account.id === obligation.cardAccountId,
     )?.name;
@@ -682,7 +720,7 @@ export function PayOccurrenceDialog({
     );
   }
 
-  if (obligation?.loanAccountId) {
+  if (obligation.loanAccountId) {
     return (
       <LoanPaymentDialog
         spaceId={spaceId}

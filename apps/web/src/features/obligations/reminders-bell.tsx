@@ -11,11 +11,7 @@ import type { Message } from "../../lib/messages";
 import { profileKey } from "../../lib/profile";
 import { useAccounts } from "../../lib/queries/accounts";
 import { useCategories } from "../../lib/queries/categories";
-import { useObligations } from "../../lib/queries/obligations";
-import type {
-  Obligation,
-  ObligationOccurrence,
-} from "../../lib/queries/obligations";
+import type { ObligationOccurrence } from "../../lib/queries/obligations";
 import {
   isReminderCursorError,
   reminderKeys,
@@ -424,25 +420,18 @@ function ReminderPayDialog({
   onDone: (message: Message) => void;
 }) {
   const { t } = useI18n();
-  const obligationsQuery = useObligations(spaceId);
   const accountsQuery = useAccounts(spaceId, "ALL");
   const categoriesQuery = useCategories(spaceId, "EXPENSE");
   const title = t.paymentsPayTitle.replace(
     "{name}",
     reminder.obligationName || t.paymentsUnknownObligation,
   );
-  const failed = obligationsQuery.isError
-    ? { error: obligationsQuery.error, refetch: obligationsQuery.refetch }
-    : accountsQuery.isError
-      ? { error: accountsQuery.error, refetch: accountsQuery.refetch }
-      : categoriesQuery.isError
-        ? { error: categoriesQuery.error, refetch: categoriesQuery.refetch }
-        : undefined;
-  if (
-    obligationsQuery.isPending ||
-    accountsQuery.isPending ||
-    categoriesQuery.isPending
-  ) {
+  const failed = accountsQuery.isError
+    ? accountsQuery
+    : categoriesQuery.isError
+      ? categoriesQuery
+      : undefined;
+  if (accountsQuery.isPending || categoriesQuery.isPending) {
     return (
       <FinanceDialog title={title} focusKey={title} onClose={onClose}>
         <LoadingState label={t.loading} />
@@ -456,7 +445,6 @@ function ReminderPayDialog({
           error={failed.error}
           message="obligationsLoadError"
           onRetry={() => {
-            if (obligationsQuery.isError) void obligationsQuery.refetch();
             if (accountsQuery.isError) void accountsQuery.refetch();
             if (categoriesQuery.isError) void categoriesQuery.refetch();
           }}
@@ -464,11 +452,6 @@ function ReminderPayDialog({
       </FinanceDialog>
     );
   }
-  const obligations: Obligation[] =
-    obligationsQuery.data?.pages.flatMap((page) => page.obligations) ?? [];
-  const obligation = obligations.find(
-    (item) => item.id === reminder.obligationId,
-  );
   const accounts = (accountsQuery.data ?? []).filter(
     (account) =>
       account.status === "ACTIVE" &&
@@ -493,7 +476,6 @@ function ReminderPayDialog({
     <PayOccurrenceDialog
       spaceId={spaceId}
       occurrence={occurrence}
-      obligation={obligation}
       accounts={accounts}
       categories={categories}
       timeZone={timeZone}

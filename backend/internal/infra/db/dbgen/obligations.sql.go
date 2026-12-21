@@ -236,25 +236,6 @@ func (q *Queries) GetObligation(ctx context.Context, arg GetObligationParams) (G
 	return i, err
 }
 
-const getOccurrenceObligationName = `-- name: GetOccurrenceObligationName :one
-SELECT o.name
-FROM amuniva.obligation_occurrences v
-JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
-WHERE v.space_id = $1 AND v.public_id = $2
-`
-
-type GetOccurrenceObligationNameParams struct {
-	SpaceID  pgtype.UUID
-	PublicID pgtype.UUID
-}
-
-func (q *Queries) GetOccurrenceObligationName(ctx context.Context, arg GetOccurrenceObligationNameParams) (string, error) {
-	row := q.db.QueryRow(ctx, getOccurrenceObligationName, arg.SpaceID, arg.PublicID)
-	var name string
-	err := row.Scan(&name)
-	return name, err
-}
-
 const getOccurrenceTransactionPublicID = `-- name: GetOccurrenceTransactionPublicID :one
 SELECT public_id FROM amuniva.financial_transactions WHERE space_id = $1 AND id = $2
 `
@@ -633,6 +614,32 @@ func (q *Queries) LockActiveObligationSchedules(ctx context.Context, arg LockAct
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockExpenseObligation = `-- name: LockExpenseObligation :one
+SELECT o.name, o.card_account_id, o.loan_account_id
+FROM amuniva.obligation_occurrences v
+JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
+WHERE v.space_id = $1 AND v.public_id = $2
+FOR SHARE OF o
+`
+
+type LockExpenseObligationParams struct {
+	SpaceID  pgtype.UUID
+	PublicID pgtype.UUID
+}
+
+type LockExpenseObligationRow struct {
+	Name          string
+	CardAccountID pgtype.UUID
+	LoanAccountID pgtype.UUID
+}
+
+func (q *Queries) LockExpenseObligation(ctx context.Context, arg LockExpenseObligationParams) (LockExpenseObligationRow, error) {
+	row := q.db.QueryRow(ctx, lockExpenseObligation, arg.SpaceID, arg.PublicID)
+	var i LockExpenseObligationRow
+	err := row.Scan(&i.Name, &i.CardAccountID, &i.LoanAccountID)
+	return i, err
 }
 
 const lockObligation = `-- name: LockObligation :one

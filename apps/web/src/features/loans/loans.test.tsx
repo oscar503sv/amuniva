@@ -307,6 +307,8 @@ function show(options: ShowOptions = {}) {
             ),
           });
         }
+        case base + "/obligations/" + obligationId:
+          return Response.json(obligation());
         case base + "/obligations":
           return Response.json({
             obligations: state.obligations,
@@ -855,7 +857,7 @@ it("pays a loan-linked occurrence through the loan-payment endpoint with a prefi
     await screen.findByRole("button", { name: "Pay · Auto loan" }),
   );
   const dialog = within(
-    screen.getByRole("dialog", { name: "Pay · Auto loan" }),
+    await screen.findByRole("dialog", { name: "Pay · Auto loan" }),
   );
   expect(dialog.getByLabelText("Paying account")).toHaveValue(bankId);
   await waitFor(() =>

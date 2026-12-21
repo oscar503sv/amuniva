@@ -668,3 +668,36 @@ func TestObligationPayCompetingWithSkipAndScheduleEdit(t *testing.T) {
 		}
 	}
 }
+
+func TestOccurrenceExpenseRequiresOrdinaryObligation(t *testing.T) {
+	for _, field := range []string{"cardAccountId", "loanAccountId"} {
+		t.Run(field, func(t *testing.T) {
+			base := newBudgetFixture(t)
+			f := obligationFixture{base, base.register()}
+			other := base.register()
+			bank := f.account(f.user, "BANK", "200")
+			var accountID string
+			if field == "cardAccountId" {
+				accountID = f.installmentCard(f.user, "card", "20").ID
+			} else {
+				accountID = f.createLoanAccount(f.user, "loan", loanAccountBody(
+					"LOAN", "0", "Banco", "100.00",
+					`"annualRate":"0","termMonths":6,"paymentDay":1,"startDate":"2026-12-01"`,
+				)).ID
+			}
+			f.cardObligation(f.user, "debt", fmt.Sprintf(`{"name":"Cuota","expectedAmount":"10",%q:%q,"recurrence":{"frequency":"MONTHLY","interval":1,"dayOfMonth":1},"startDate":"2026-12-01","endDate":"2026-12-01"}`, field, accountID))
+			item := occurrenceOnDate(t, f.occurrences(), "2026-12-01")
+			path := occurrenceRoute(item.ID) + "/pay"
+			before := f.ledgerSnapshot()
+			for i, extra := range []string{"", `,"description":"Pago"`} {
+				body := fmt.Sprintf(`{"accountId":%q,"amount":"10","effectiveDate":"2026-11-30"%s}`, bank, extra)
+				key := fmt.Sprintf("expense-%d", i)
+				f.check(f.send("POST", other.path()+path, other.token, key, body), 404, "NOT_FOUND")
+				f.check(f.request("POST", path, key, body), 422, "OBLIGATION_PAYMENT_TYPE_MISMATCH")
+			}
+			if f.ledgerSnapshot() != before || occurrenceOnDate(t, f.occurrences(), item.DueDate).Status != "PENDING" {
+				t.Fatal("rejected expense changed the ledger or occurrence")
+			}
+		})
+	}
+}

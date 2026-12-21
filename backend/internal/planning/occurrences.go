@@ -211,6 +211,16 @@ func (s *Obligations) Pay(ctx context.Context, space spaces.AuthorizedSpace, id 
 					ExpensePayment
 				}{id.String(), input},
 				run: func() (pgtype.UUID, error) {
+					// Match schedule edits' lock order. Keep the payment type stable until commit.
+					obligation, err := repository.New(tx).LockExpenseObligation(ctx, repository.LockExpenseObligationParams{
+						SpaceID: space.SpaceID(), PublicID: id,
+					})
+					if err != nil {
+						return id, notFound(err)
+					}
+					if obligation.CardAccountID.Valid || obligation.LoanAccountID.Valid {
+						return id, ErrObligationPaymentType
+					}
 					row, err := lockOccurrence(ctx, tx, space, id, "PENDING")
 					if err != nil {
 						return id, err
@@ -221,16 +231,10 @@ func (s *Obligations) Pay(ctx context.Context, space spaces.AuthorizedSpace, id 
 					}
 					description := input.Description
 					if description == nil {
-						name, err := repository.New(tx).GetOccurrenceObligationName(ctx, repository.GetOccurrenceObligationNameParams{
-							SpaceID: space.SpaceID(), PublicID: id,
-						})
-						if err != nil {
-							return id, notFound(err)
-						}
 						// Obligation names reject control runes but may contain
 						// non-graphic format runes that descriptions reject; in
 						// that case keep the movement description empty.
-						if normalized, err := transactions.NormalizeDescription(name); err == nil {
+						if normalized, err := transactions.NormalizeDescription(obligation.Name); err == nil {
 							description = &normalized
 						}
 					}

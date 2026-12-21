@@ -140,11 +140,12 @@ SET status = 'PENDING', financial_transaction_id = NULL, paid_at = NULL,
 WHERE space_id = $1 AND financial_transaction_id = $2
 RETURNING public_id;
 
--- name: GetOccurrenceObligationName :one
-SELECT o.name
+-- name: LockExpenseObligation :one
+SELECT o.name, o.card_account_id, o.loan_account_id
 FROM amuniva.obligation_occurrences v
 JOIN amuniva.obligations o ON o.id = v.obligation_id AND o.space_id = v.space_id
-WHERE v.space_id = sqlc.arg(space_id) AND v.public_id = sqlc.arg(public_id);
+WHERE v.space_id = sqlc.arg(space_id) AND v.public_id = sqlc.arg(public_id)
+FOR SHARE OF o;
 
 -- name: OccurrenceExists :one
 SELECT EXISTS (SELECT 1 FROM amuniva.obligation_occurrences WHERE space_id = $1 AND public_id = $2);

@@ -5,7 +5,7 @@ import "github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 type (
 	SetObligationMaterializedThroughParams = dbgen.SetObligationMaterializedThroughParams
 	GetOccurrenceTransactionPublicIDParams = dbgen.GetOccurrenceTransactionPublicIDParams
-	GetOccurrenceObligationNameParams      = dbgen.GetOccurrenceObligationNameParams
+	LockExpenseObligationParams            = dbgen.LockExpenseObligationParams
 	AdjustOccurrenceAmountParams           = dbgen.AdjustOccurrenceAmountParams
 	ChangeOccurrenceStatusParams           = dbgen.ChangeOccurrenceStatusParams
 	FindObligationAccountParams            = dbgen.FindObligationAccountParams
