@@ -16,7 +16,7 @@ export const copy = {
     details: [
       [
         "Cuentas y tarjetas",
-        "Registra tus ingresos y gastos, revisa tus saldos y exporta tus datos cuando quieras.",
+        "Registra tus ingresos y gastos, revisa tus saldos y exporta tus datos.",
       ],
       [
         "Planes del mes",
@@ -28,7 +28,7 @@ export const copy = {
       ],
     ],
     privacy:
-      "Solo tú ves tus cuentas, saldos y movimientos personales, incluso si formas parte de un hogar.",
+      "Formar parte de un hogar no da a nadie acceso a tus cuentas, saldos ni movimientos personales.",
     manual: "Amuniva no se conecta a bancos ni mueve dinero real.",
     note: "Durante la beta, Amuniva es gratis y estos límites aún no se aplican.",
     included:
@@ -70,11 +70,11 @@ export const copy = {
     details: [
       [
         "Accounts and cards",
-        "Record income and expenses, check your balances and export your data whenever you like.",
+        "Record income and expenses, check your balances and export your data.",
       ],
       [
         "Monthly planning",
-        "Set a monthly budget, track your savings goals and see when your bills are due.",
+        "Set a monthly budget, track your savings goals and see when your obligations are due.",
       ],
       [
         "Household expenses",
@@ -82,7 +82,7 @@ export const copy = {
       ],
     ],
     privacy:
-      "Only you can see your personal accounts, balances and transactions, even when you join a household.",
+      "Joining a household never gives anyone access to your personal accounts, balances or transactions.",
     manual: "Amuniva doesn’t connect to banks or move real money.",
     note: "Amuniva is free during the beta. These limits don’t apply yet.",
     included:

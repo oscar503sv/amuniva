@@ -13,6 +13,64 @@ test.use({
 });
 
 for (const [lang, source] of Object.entries({ es, en })) {
+  test(`${lang} keyboard order and text reflow`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(lang === "es" ? "/" : "/en/");
+    await page.evaluate(() => document.fonts.ready);
+    const links = await page.locator("header a").evaluateAll((anchors) =>
+      anchors
+        .map((a) => {
+          const { top, left } = a.getBoundingClientRect();
+          return { top, left, href: a.getAttribute("href") };
+        })
+        .sort((a, b) => a.top - b.top || a.left - b.left),
+    );
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".skip")).toBeFocused();
+    for (const { href } of links) {
+      await page.keyboard.press("Tab");
+      await expect(page.locator(`header a[href="${href}"]`)).toBeFocused();
+    }
+    for (const width of [320, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      if (width === 1024) {
+        // Increase text only. The viewport and device scale stay unchanged.
+        await page.evaluate(() =>
+          document.styleSheets[0].insertRule(":root { font-size: 200% }"),
+        );
+        await expect(page.locator("body")).toHaveCSS("font-size", "32px");
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(width);
+      for (const selector of ["#features", "#plans", ".comparison"]) {
+        const columns = await page
+          .locator(selector)
+          .evaluate((el) => getComputedStyle(el).gridTemplateColumns);
+        expect(columns.split(" ")).toHaveLength(1);
+      }
+      // A word crossing a line has multiple rectangles, even inside a clipped panel.
+      const split = await page.evaluate(() => {
+        const words = [];
+        const walker = document.createTreeWalker(
+          document.body,
+          NodeFilter.SHOW_TEXT,
+        );
+        const range = document.createRange();
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          for (const match of node.textContent.matchAll(/\p{L}+/gu)) {
+            range.setStart(node, match.index);
+            range.setEnd(node, match.index + match[0].length);
+            if (range.getClientRects().length > 1) words.push(match[0]);
+          }
+        }
+        return words;
+      });
+      expect(split).toEqual([]);
+    }
+  });
+
   test(`static ${lang} pages under Caddy`, async ({
     page,
     request,
@@ -107,6 +165,9 @@ for (const [lang, source] of Object.entries({ es, en })) {
 }
 
 test("discovery, cache and static boundary", async ({ request }) => {
+  const method = await request.post("/");
+  expect(method.status()).toBe(405);
+  expect(await method.text()).toBe("405 Method Not Allowed");
   const sitemap = await (await request.get("/sitemap.xml")).text();
   expect(sitemap.match(/<loc>/g)).toHaveLength(6);
   expect(await (await request.get("/robots.txt")).text()).toContain(

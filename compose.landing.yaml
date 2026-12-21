@@ -1,4 +1,6 @@
 # Independent Coolify resource. Traefik terminates TLS on the resource network.
+name: amuniva-landing
+
 services:
   landing:
     build:

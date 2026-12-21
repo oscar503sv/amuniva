@@ -174,6 +174,15 @@ export function render(lang: Language, page: Page, stylesheet: string) {
             <a className="brand" href={home}>
               Amuniva
             </a>
+            <a
+              className="language"
+              lang={other}
+              hrefLang={other}
+              href={path(other, page === "404" ? "" : page)}
+            >
+              <Icon name="globe" />
+              {t.language}
+            </a>
             <nav aria-label={t.nav}>
               {page ? (
                 <a href={home}>{t.home}</a>
@@ -185,15 +194,6 @@ export function render(lang: Language, page: Page, stylesheet: string) {
                 </>
               )}
             </nav>
-            <a
-              className="language"
-              lang={other}
-              hrefLang={other}
-              href={path(other, page === "404" ? "" : page)}
-            >
-              <Icon name="globe" />
-              {t.language}
-            </a>
           </header>
           <main id="main" tabIndex={-1}>
             {page === "" ? (

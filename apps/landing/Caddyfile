@@ -53,6 +53,8 @@ http://:8080 {
 	handle_errors {
 		import security
 		header Cache-Control "no-store"
+		@other expression {err.status_code} != 404
+		respond @other "{err.status_code} {err.status_text}" {err.status_code}
 		@english path /en/*
 		rewrite @english /en/404.html
 		@spanish not path /en/*

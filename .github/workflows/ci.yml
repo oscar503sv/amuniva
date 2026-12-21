@@ -175,6 +175,12 @@ jobs:
           docker compose --profile landing up -d --build --wait landing
           docker compose exec -T -e LANDING_MODE=production landing caddy validate --config /etc/caddy/Caddyfile
           pnpm test:landing
+          docker compose --profile landing down -v --remove-orphans
+          trap 'docker compose -f compose.landing.yaml down -v --remove-orphans' EXIT
+          docker compose -f compose.landing.yaml up -d --no-build --wait landing
+          headers=$(docker compose -f compose.landing.yaml exec -T landing wget -S -O /dev/null http://127.0.0.1:8080/ 2>&1)
+          hsts=$(printf '%s\n' "$headers" | sed -n 's/^[[:space:]]*Strict-Transport-Security: //Ip')
+          test "$hsts" = 'max-age=31536000'
       - name: Sesión, cuentas, movimiento, CSP y accesibilidad en Caddy
         run: bash infrastructure/scripts/test-web-stack.sh
 

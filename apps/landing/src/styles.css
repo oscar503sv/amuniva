@@ -10,14 +10,17 @@
 * {
   box-sizing: border-box;
 }
+html {
+  background: var(--color-ivory);
+}
 body {
   margin: 0 auto;
   padding-inline: clamp(1rem, 4vw, 3rem);
   max-inline-size: 82rem;
   font: 500 1rem/1.65 var(--font-family);
   color: var(--color-ink);
-  background: var(--color-ivory);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  container-type: inline-size;
 }
 h1,
 h2,
@@ -112,16 +115,16 @@ footer a:hover,
   background: url(/favicon.svg) center/contain no-repeat;
 }
 header nav {
-  margin-inline-start: auto;
+  margin-inline-start: clamp(0.9rem, 3vw, 2.5rem);
   gap: clamp(0.9rem, 3vw, 2.5rem);
 }
 .language {
-  margin-inline-start: clamp(0.9rem, 3vw, 2.5rem);
+  margin-inline-start: auto;
   color: var(--color-green);
 }
-@media (width < 41rem) {
+@container (width < 38rem) {
   header nav {
-    order: 1;
+    margin-inline-start: 0;
     flex-basis: 100%;
     justify-content: space-between;
   }
@@ -205,6 +208,7 @@ header nav {
 .comparison,
 .document {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2rem;
 }
 #features {
@@ -336,7 +340,7 @@ footer a:first-child {
 article section {
   margin-block-end: 2rem;
 }
-@media (width >= 41rem) {
+@container (width >= 38rem) {
   header {
     padding-block: 1.6rem;
   }
@@ -354,7 +358,7 @@ article section {
     display: block;
   }
 }
-@media (width >= 52rem) {
+@container (width >= 50rem) {
   .hero {
     border-radius: 2.5rem;
   }
@@ -381,7 +385,7 @@ article section {
     gap: 4rem;
   }
 }
-@media (width >= 64rem) {
+@container (width >= 64rem) {
   #plans {
     grid-template-columns: 1fr 2.35fr;
     gap: clamp(2rem, 4vw, 4rem);
