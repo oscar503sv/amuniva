@@ -1,3 +1,4 @@
+import { SpacePlan } from "../space-plan";
 import { Link } from "@tanstack/react-router";
 import { HouseholdBanner } from "./household-banner";
 import { MemberMark } from "../../layout/member-mark";
@@ -15,6 +16,7 @@ import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
+import { spacePlanKey, useSpacePlan } from "../../lib/queries/plan";
 import { spacesKey, useHouseholdSpace } from "../../lib/queries/spaces";
 import { RequestError } from "../../lib/request-error";
 import { DefaultSplitCard } from "../shared-expenses";
@@ -43,6 +45,7 @@ export function HouseholdPage({
   const createRequest = useRef<{ name: string; key: string }>(undefined);
   const space = household.data;
   const members = useHouseholdMembers(space?.id);
+  const plan = useSpacePlan(space?.id, space?.role);
   const admin = space?.role === "ADMIN";
   const dates = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
@@ -104,7 +107,7 @@ export function HouseholdPage({
           <Card className="household-roster">
             <div className="household-row">
               <h3>{t.householdMembers}</h3>
-              {members.isSuccess && (
+              {!space.planLimitsEnforced && !plan && members.isSuccess && (
                 <p className="shared-chip shared-chip--ok">
                   <Icon name="household" />
                   {t.householdSlots.replace(
@@ -114,6 +117,7 @@ export function HouseholdPage({
                 </p>
               )}
             </div>
+            {plan && <SpacePlan plan={plan} includeInvitations={admin} />}
             <QueryState query={members} layout="list" />
             {members.isSuccess && (
               <ul className="household-members">
@@ -273,6 +277,11 @@ function HouseholdEditor({
           client.invalidateQueries({
             queryKey: membersKey(command.spaceId),
           }),
+        );
+      }
+      if (command.kind === "remove") {
+        invalidations.push(
+          client.invalidateQueries({ queryKey: spacePlanKey(command.spaceId) }),
         );
       }
       await Promise.all(invalidations);

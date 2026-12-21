@@ -16,6 +16,7 @@ type Week struct {
 	Closures int64  `json:"closures"`
 }
 type Operations struct {
+	ManualPlus       *int64    `json:"manualPlus,omitempty"`
 	ActiveUsers      int64     `json:"activeUsers"`
 	ActiveHouseholds int64     `json:"activeHouseholds"`
 	Exports          int64     `json:"exports"`
@@ -70,6 +71,9 @@ func (s *Service) Operations(ctx context.Context, a Actor) (Operations, error) {
 	if err != nil {
 		return Operations{}, err
 	}
+	if !a.allows(Directory) {
+		result.ManualPlus = nil
+	}
 	return result, nil
 }
 
@@ -82,7 +86,7 @@ func readOperations(ctx context.Context, tx repository.Tx) (Operations, error) {
 	if err != nil {
 		return Operations{}, err
 	}
-	result := Operations{ActiveUsers: r.ActiveUsers, ActiveHouseholds: r.ActiveHomes, Exports: r.Exports,
+	result := Operations{ManualPlus: &r.ManualPlus, ActiveUsers: r.ActiveUsers, ActiveHouseholds: r.ActiveHomes, Exports: r.Exports,
 		Open: r.Opened, Pending: r.Waiting, Resolved: r.Resolved, MailPending: r.Pending, OldestSeconds: r.AgeSeconds,
 		MailFailed: r.Failed, LastFailure: r.LastFailure.Time.UTC(), PurgesPending: r.Scheduled, PurgesFailed: r.Retrying}
 	for _, w := range rows {

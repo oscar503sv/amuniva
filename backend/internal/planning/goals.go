@@ -301,6 +301,9 @@ func (s *Goals) Create(ctx context.Context, space spaces.AuthorizedSpace, key st
 			if err := validateGoalTargetDate(ctx, tx, space, s.now, values.TargetDate); err != nil {
 				return err
 			}
+			if err := space.CheckIncrease(ctx, tx, spaces.Goals); err != nil {
+				return err
+			}
 			id, err = repository.New(tx).CreateGoal(ctx, values)
 			if err != nil {
 				return err
@@ -396,6 +399,11 @@ func (s *Goals) Update(ctx context.Context, space spaces.AuthorizedSpace, id pgt
 		values := old
 		if err := mergeGoalFields(&values, fields); err != nil {
 			return err
+		}
+		if old.Status != goalActive && values.Status == goalActive {
+			if err := space.CheckIncrease(ctx, tx, spaces.Goals); err != nil {
+				return err
+			}
 		}
 		earmarks, err := readEarmarks(ctx, tx, space)
 		if err != nil {

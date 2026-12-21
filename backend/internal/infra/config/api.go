@@ -13,6 +13,7 @@ import (
 )
 
 type API struct {
+	PlanLimitsEnforced                                        bool
 	TOTPKey, UnsubscribeKey                                   [32]byte
 	Addr, AllowedOrigin, ConsoleOrigin                        string
 	ReadHeaderTimeout, ReadTimeout, WriteTimeout, IdleTimeout time.Duration
@@ -35,6 +36,13 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 	}
 
 	var cfg API
+	switch value("PLAN_LIMITS_ENFORCED", "false") {
+	case "true":
+		cfg.PlanLimitsEnforced = true
+	case "false":
+	default:
+		return API{}, errors.New("PLAN_LIMITS_ENFORCED must be true or false")
+	}
 	var err error
 	cfg.Addr, err = APIListenAddr(lookup)
 	if err != nil {

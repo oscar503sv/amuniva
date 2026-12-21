@@ -179,7 +179,10 @@ func accountJSONError(err error) error {
 func writeError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, err error) {
 	var invalid ledger.ValidationError
 	var tooLarge *http.MaxBytesError
+	var planLimit *spaces.PlanLimit
 	switch {
+	case errors.As(err, &planLimit):
+		httpx.WriteError(w, http.StatusConflict, "PLAN_LIMIT_REACHED", "El espacio alcanzó el límite del plan.", planLimit)
 	case errors.Is(err, ledger.ErrAccountHasEarmarks):
 		httpx.WriteError(w, http.StatusConflict, "ACCOUNT_HAS_EARMARKS", "Libera los apartados antes de archivar la cuenta.", nil)
 	case errors.Is(err, ledger.ErrAccountNotFound):

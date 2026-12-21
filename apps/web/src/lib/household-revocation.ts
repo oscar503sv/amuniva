@@ -11,6 +11,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient, QueryFilters } from "@tanstack/react-query";
 import { clearPendingHousehold } from "./pending-attempts";
 import { sharedExpenseKeys } from "./queries/shared-expenses";
+import { spacePlanKey } from "./queries/plan";
 import { spacesKey } from "./queries/spaces";
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -89,6 +90,7 @@ function listenForRevocation(
 
 function householdKeys(spaceId: string) {
   return [
+    spacePlanKey(spaceId),
     sharedExpenseKeys.household(spaceId),
     [...householdMembersKey, spaceId],
     ["household-invitations", spaceId],

@@ -1,7 +1,7 @@
 import type { ApiSchemas } from "@amuniva/api-client";
 import { Button, Field, LoadingState, Select } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { BackLink } from "./administration";
 import { lookup, manageUser, type AccountAction } from "./lib/commands";
 import { useI18n } from "./lib/i18n";
@@ -10,6 +10,7 @@ import { RequestError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
 import { useCommand } from "./lib/use-command";
 
+const Plan = lazy(() => import("./plan"));
 type User = ApiSchemas["ConsoleUser"];
 type Home = ApiSchemas["ConsoleHousehold"];
 
@@ -138,6 +139,17 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
     change.reset();
     search.mutate({ query, household: byHousehold });
   }
+  const record = home ?? user;
+  const plan = record && (
+    <Suspense fallback={<LoadingState label={t.loading} layout="list" />}>
+      <Plan
+        key={home?.householdId ?? user?.userId}
+        record={record}
+        profile={profile}
+        refresh={(id, byHome) => find(id, byHome, byHome)}
+      />
+    </Suspense>
+  );
   return (
     <>
       {!initial && <BackLink destination="/" />}
@@ -186,11 +198,13 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
             </Button>
           )}
           <Household home={home} />
+          <section>{plan}</section>
         </>
       ) : (
         user && (
           <section>
             <h2>{user.email}</h2>
+            {plan}
             <dl className="facts">
               <div>
                 <dt>{t.userId}</dt>

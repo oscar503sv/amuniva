@@ -4,6 +4,7 @@ export function message(error: unknown) {
     if (error.code === "INVALID_CREDENTIALS") return "invalid";
     if (error.status === 401) return "expired";
     if (error.status === 403) return "denied";
+    if (error.code === "PLAN_GRANT_CONFLICT") return "grantConflict";
     if (error.status === 400) return "bad";
     if (error.code === "HOUSEHOLD_STATE_CONFLICT") return "householdConflict";
     if (error.code === "TICKET_STATE_CONFLICT") return "ticketConflict";

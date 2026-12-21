@@ -83,9 +83,24 @@ test("console enrollment, access management, audit and logout", async ({
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page.getByRole("heading", { name: target })).toBeVisible();
   await check();
+  async function checkManualPlus() {
+    await expect(page.getByText("Plan · Free")).toBeVisible();
+    for (const [action, plan] of [
+      ["Grant Plus", "Plus"],
+      ["Revoke Plus", "Free"],
+    ]) {
+      await page.getByRole("button", { name: action }).click();
+      await page.getByLabel("Reason").fill("Beta invitation");
+      await check();
+      await page.getByRole("button", { name: "Confirm action" }).click();
+      await expect(page.getByText("Plan · " + plan)).toBeVisible();
+    }
+  }
+  await checkManualPlus();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: home.name }).click();
   await expect(page.getByText(home.id)).toBeVisible();
+  await checkManualPlus();
   await check();
   await page.getByRole("button", { name: /Back to user details/ }).click();
   await page.getByRole("button", { name: "Close personal sessions" }).click();

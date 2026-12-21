@@ -1023,6 +1023,58 @@ ADR-068 excluye ambas tablas del ZIP automático por su finalidad interna, por l
 
 El panel separa OPEN, PENDING y RESOLVED. La salud del correo usa solo los tipos de entrega del registro del worker, con pendientes, antigüedad en segundos, agotados y último agotamiento retenido. Las purgas fallidas son cuentas en reintento. No hay histórico consultable de 5xx ni de pánicos en la aplicación. Se indica dónde consultar Owlee cuando se ha configurado (ADR-062). Suscriptores queda sin cifra hasta Planes y Wompi. El servidor limita las consultas a dos segundos por petición. Cada proceso de la API conserva una única copia de los agregados durante 30 segundos y serializa las recargas simultáneas. El plazo se cuenta desde la última carga correcta. Un acierto no prolonga el plazo y un fallo no permite reutilizar valores caducados. La comprobación de cuenta, sesión CONSOLE y rol bajo bloqueo precede a cada consulta de la caché. La respuesta HTTP mantiene `no-store`. Actualizar el panel puede devolver los mismos contadores durante ese intervalo.
 
+## ADR-071 — Catálogo, límites por espacio y Plus manual (AMU-076, AMU-077 y AMU-082)
+
+**Estado** Propuesta del 2026-12-21. Decisiones de producto confirmadas y detalles técnicos propuestos. Amplía ADR-009, 030, 034, 036, 047, 048, 059, 064 y 066 a 070.
+
+### Producto confirmado
+
+La beta es gratuita y tiene los límites comerciales desactivados. Plus tiene como referencia USD 7.99 al mes o USD 66.99 al año. Este incremento no procesa pagos ni necesita importes en el catálogo de capacidades. Las concesiones de cortesía seguirán disponibles cuando haya cobros.
+
+Con los límites apagados, Perfil y Hogar omiten el nombre del plan, su uso y los avisos comerciales. El hogar conserva el indicador estructural de integrantes activos sobre seis de la beta. La carga o el fallo de la consulta de plan no añade esqueletos ni errores a esas pantallas. Con límites activos, el listado de espacios marca los hogares con `planLimitsEnforced` para ocultar el indicador estructural desde la primera carga y si falla una actualización del plan. La web separa la caché de uso por rol. En ambos modos, la API devuelve a MEMBER solo el número de integrantes activos. Solo ADMIN recibe la suma de integrantes activos e invitaciones pendientes vigentes para decidir si puede invitar. El plan personal solo incluye cuentas, metas y obligaciones. Los movimientos son ilimitados y se omite su recuento.
+
+| Recurso | Free | Plus |
+|---|---:|---:|
+| Cuentas activas, incluidas tarjetas de crédito, excluidos préstamos y cuentas por cobrar | 5 | Sin límite |
+| Metas activas | 3 | Sin límite |
+| Obligaciones activas | 10 | Sin límite |
+| Integrantes del hogar | 2 | 6 |
+| Movimientos | Sin límite | Sin límite |
+
+El presupuesto mensual personal y del hogar permanece gratuito y sin límite comercial, uno por período y espacio. El presupuesto de proyecto o evento queda reservado a Plus para el futuro, fuera de este incremento.
+
+Al activar los límites o volver a Free por vencimiento o revocación, los recursos existentes siguen visibles y utilizables. Ningún proceso elimina, archiva o altera operaciones, asientos, saldos, integrantes ni recursos excedentes. Al alcanzar o superar un tope se impide únicamente crear, reactivar o desarchivar recursos de ese tipo hasta liberar espacio. Se mantienen las reglas de integridad anteriores para edición, movimientos, reversiones, pagos, archivo, cierre y salida.
+
+### Resolución y versiones propuestas
+
+El beneficiario es un espacio. El espacio personal y el hogar tienen planes independientes. El catálogo tipado en Go (módulo spaces) versiona conjuntamente las capacidades de cada plan. Es pequeño, se prueba con el código de las acciones y evita tablas de precios o de facturación sin consumidores. Las SPA reciben las capacidades por API.
+
+Cada concesión fija su versión de Plus. Las definiciones publicadas son inmutables. Para añadir una versión se amplía el CHECK, se despliegan los lectores de ambas versiones y solo entonces se cambia la versión emitida. Migrar concesiones anteriores requiere una decisión y migración explícitas. El valor Free por omisión también va versionado en la vista y cambiarlo para espacios sin concesión requiere una migración explícita. Un par desconocido falla al validar las capacidades.
+
+La vista space_plans resuelve la fuente MANUAL vigente sobre Free en el instante de la sentencia, con inicio inclusivo y fin exclusivo. Una futura suscripción pagada aportará otra fuente independiente a la misma proyección. Mientras exista alguna fuente de Plus vigente prevalecerá Plus. Cada revocación actúa solo sobre su propia fuente. Antes de introducir versiones simultáneas distintas deberá decidirse cómo combinar beneficios. No se infieren suscripciones a partir de regalos.
+
+Cada concesión tiene su propio UUID, autor, inicio, vencimiento opcional y, si se revoca, fecha y autor de la revocación. Sin fecha es indefinida. Si se indica una fecha, Go y el CHECK de 00076 exigen un instante futuro a lo sumo diez años naturales después del inicio en UTC. Un índice único parcial reserva como máximo un registro abierto por espacio. Una fila vencida deja de dar beneficios de inmediato. En la siguiente alta la transacción marca esa fila como vencida y libera la reserva. Un trigger impide anticipar esa transición o reescribir la revocación. Revocar exige el UUID de la concesión vista para proteger un nuevo regalo de una ficha desactualizada.
+
+### Inventario y serialización propuestos
+
+- Solo cuentan financial_accounts ACTIVE de tipo CASH, BANK, OTHER_ASSET y CREDIT_CARD. Se comprueba al crear y al reactivar. Se excluyen LOAN, INFORMAL_DEBT, OTHER_LIABILITY, RECEIVABLE y todas las cuentas técnicas del mayor.
+- Las metas cuentan en ACTIVE. Alcanzar el objetivo es un cálculo de progreso que puede cambiar, sin estado terminal. Se comprueban el alta y el cambio de ARCHIVED a ACTIVE.
+- Las obligaciones cuentan en ACTIVE, incluso las vinculadas a tarjetas y préstamos. No hay estado de terminación automático por fecha. PAUSED no consume cupo y ARCHIVED es definitivo. Se comprueban el alta activa y el cambio de PAUSED a ACTIVE.
+- En el hogar cuentan las membresías ACTIVE con usuario ACTIVE, incluido el ADMIN inicial. La creación del hogar siempre empieza con uno. Invitar y reenviar comprueban activos más pendientes vigentes, descontando la invitación sustituida. Aceptar por enlace o UUID, incluso al volver, comprueba solo activos. Go aplica el máximo estructural de seis integrantes bajo lock_household.
+- Reactivar una cuenta suspendida en consola restablece una membresía existente y conserva el acceso al espacio personal. Se comprueban el estado del hogar, el máximo estructural de seis activos y la presencia de ADMIN. El límite comercial no se aplica a esta recuperación, incluso cuando otra persona ocupó el cupo durante la suspensión o el hogar volvió a Free. Los integrantes excedentes conservan acceso.
+- Las operaciones personales revalidan al titular, resuelven la idempotencia cuando corresponde y toman un candado asesor transaccional por UUID de espacio antes del recuento. La sentencia posterior en READ COMMITTED ve la última confirmación. La concesión y revocación personal toman el mismo candado. En el hogar se reutiliza lock_household de ADR-048 para altas, membresías y concesiones. Cuando se bloquean usuarios van primero y por UUID (00073). Se conserva el orden hogar, invitación y cuota del destinatario en los envíos.
+- Un conflicto con el estado actual devuelve 409 PLAN_LIMIT_REACHED con recurso y límite. Un cambio del uso puede resolverlo sin modificar los permisos. HOUSEHOLD_FULL conserva la capacidad estructural de seis. Al aceptar por enlace o UUID con límites activos, tanto el máximo estructural como el comercial devuelven INVITATION_UNAVAILABLE sin detalles para la persona invitada. Con límites apagados la aceptación mantiene HOUSEHOLD_FULL. La reactivación incompatible con las reglas estructurales de la consola mantiene HOUSEHOLD_STATE_CONFLICT.
+
+### Administración y privacidad propuestas
+
+Owner y Admin tienen plans.manage. Owner puede conceder y revocar Plus en su propio espacio personal y en el hogar donde mantiene una membresía activa, siempre con motivo. Admin tiene prohibidas ambas acciones en esos espacios. Las acciones propias de concesión y revocación se distinguen en console_events mediante SELF_USER_PLUS_GRANT, SELF_USER_PLUS_REVOKE, SELF_HOUSEHOLD_PLUS_GRANT y SELF_HOUSEHOLD_PLUS_REVOKE. Incluyen las denegaciones a Admin y los rechazos por motivo inválido, sin almacenar el texto rechazado. La restricción reduce el abuso casual, pero no ofrece separación completa de funciones. Un Admin podría unirse después a un hogar beneficiado o usar otra cuenta. La auditoría es el control principal.
+
+Support y Billing consultan el plan y la vigencia en la ficha. Viewer carece de acceso a fichas y al agregado de Plus manual. El panel cuenta espacios con concesión vigente con la caché de 30 segundos de ADR-070.
+
+Las rutas de consola exigen sesión CONSOLE, Origin, cuota, permiso y revalidación con LockConsoleActor. El destino personal siempre se identifica por usuario. Los eventos exitosos y los rechazos de permiso o dominio se auditan en console_events. Únicamente el éxito incluye el motivo obligatorio con las reglas de moderación (3 a 120 caracteres imprimibles, sin arroba, sin datos privados). El motivo solo se guarda en la auditoría durante 365 días, incluso cuando la concesión es indefinida. El historial conserva los UUID seudónimos de los operadores para atribución. Revisar ese plazo con la política de privacidad antes de producción.
+
+ADR-067 conserva la concesión personal durante la gracia. La purga del espacio elimina sus concesiones por FK. Los regalos de un hogar pertenecen al hogar y sobreviven a la salida o purga de un integrante. La purga de un operador no elimina regalos de terceros. ADR-068 añade al ZIP personal el plan efectivo y la historia propia, sin motivos, autores, UUID de concesión ni datos de planes colectivos. Los textos de la beta gratuita siguen vigentes y requieren revisión antes de introducir cobros.
+
 ## ADR-072 — Landing estática y separación de dominios
 
 **Estado** Propuesta del 2026-12-21. Complementa ADR-005, ADR-012, ADR-033, ADR-069 y ADR-070. Despliegue pendiente.

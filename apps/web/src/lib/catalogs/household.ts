@@ -2,7 +2,8 @@ export const householdMessages = {
   es: {
     deletionScheduled: "Cuenta programada para eliminación",
     deletedAccount: "Cuenta eliminada",
-    deletionLastOwner: "Asigna otro Owner en la consola antes de cerrar tu cuenta.",
+    deletionLastOwner:
+      "Asigna otro Owner en la consola antes de cerrar tu cuenta.",
     deletionLastAdmin: "Designa a otra persona como administradora del hogar.",
     deletionTask: "Resuelve las tareas y confirmaciones pendientes del hogar.",
     deletionPayment: "Confirma o resuelve los pagos pendientes.",
@@ -19,6 +20,7 @@ export const householdMessages = {
     householdRename: "Renombrar hogar",
     householdName: "Nombre del hogar",
     householdMembers: "Integrantes",
+    householdSlots: "{used}/6 cupos ocupados",
     householdParticipation: "Tu participación",
     householdExitHint:
       "Al salir, dejarás de ver los gastos y saldos del hogar. Tus cuentas personales seguirán igual.",
@@ -37,7 +39,10 @@ export const householdMessages = {
     householdLimit: "Ya perteneces a un hogar activo.",
     householdLastAdmin: "El hogar necesita al menos un administrador.",
     householdSelfRemoval: "No puedes retirarte del hogar desde esta opción.",
-    householdSlots: "{used}/6 cupos ocupados",
+    planLimit:
+      "Alcanzaste el límite de este recurso. Libera un cupo para continuar.",
+    invitationUnavailable:
+      "El hogar no puede admitir integrantes en este momento.",
     invitationSection: "Invitaciones",
     invitationInvite: "Invitar por correo",
     invitationEmail: "Correo electrónico",
@@ -78,7 +83,8 @@ export const householdMessages = {
   en: {
     deletionScheduled: "Account scheduled for deletion",
     deletedAccount: "Deleted account",
-    deletionLastOwner: "Assign another Owner in the console before closing your account.",
+    deletionLastOwner:
+      "Assign another Owner in the console before closing your account.",
     deletionLastAdmin: "Assign another household administrator.",
     deletionTask: "Resolve pending household tasks and confirmations.",
     deletionPayment: "Confirm or resolve pending payments.",
@@ -95,6 +101,7 @@ export const householdMessages = {
     householdRename: "Rename household",
     householdName: "Household name",
     householdMembers: "Members",
+    householdSlots: "{used}/6 spots used",
     householdParticipation: "Your membership",
     householdExitHint:
       "When you leave, you’ll no longer see household expenses and balances. Your personal accounts won’t change.",
@@ -113,7 +120,9 @@ export const householdMessages = {
     householdLimit: "You already belong to an active household.",
     householdLastAdmin: "The household needs at least one admin.",
     householdSelfRemoval: "You can’t remove yourself using this option.",
-    householdSlots: "{used}/6 spots used",
+    planLimit:
+      "You reached the limit for this resource. Free up a spot to continue.",
+    invitationUnavailable: "The household cannot accept new members right now.",
     invitationSection: "Invitations",
     invitationInvite: "Invite by email",
     invitationEmail: "Email address",

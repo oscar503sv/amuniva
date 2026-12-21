@@ -466,6 +466,9 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 	}
 	replay := id.Valid
 	if !replay {
+		if err := checkAccountIncrease(ctx, tx, space, validated.Kind); err != nil {
+			return Account{}, err
+		}
 		if validated.DisbursementAccountID != nil && validated.DisbursementAccountID.Valid {
 			if _, err := repository.FindSpaceFinancialAccount(ctx, tx, space, *validated.DisbursementAccountID); errors.Is(err, pgx.ErrNoRows) {
 				return Account{}, ErrAccountNotFound
@@ -538,4 +541,13 @@ func (s *Accounts) create(ctx context.Context, space spaces.AuthorizedSpace, key
 		return Account{}, err
 	}
 	return account, nil
+}
+
+func checkAccountIncrease(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, kind string) error {
+	switch kind {
+	case "CASH", "BANK", "OTHER_ASSET", "CREDIT_CARD":
+		return space.CheckIncrease(ctx, tx, spaces.Accounts)
+	default:
+		return nil
+	}
 }

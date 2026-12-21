@@ -51,6 +51,10 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
       return "transientConflict";
     case "ACCOUNT_HAS_EARMARKS":
       return "accountHasEarmarks";
+    case "PLAN_LIMIT_REACHED":
+      return "planLimit";
+    case "INVITATION_UNAVAILABLE":
+      return "invitationUnavailable";
     case "HOUSEHOLD_LIMIT_REACHED":
       return "householdLimit";
     case "HOUSEHOLD_FULL":
@@ -107,6 +111,7 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
     case "NOT_READY":
     case "AUTH_UNAVAILABLE":
     case "FUNDING_ACCOUNT_ARCHIVED":
+    case "PLAN_GRANT_CONFLICT":
     case "HOUSEHOLD_STATE_CONFLICT":
     case "TICKET_STATE_CONFLICT":
     case "SHARED_EXPENSE_STATE_CONFLICT":

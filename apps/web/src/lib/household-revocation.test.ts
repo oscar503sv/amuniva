@@ -4,6 +4,7 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   publishRevocation,
+  revokeHousehold,
   watchHouseholdAccess,
 } from "./household-revocation";
 import {
@@ -12,6 +13,7 @@ import {
   sessionRequestSignal,
 } from "./profile";
 import { sharedExpenseKeys } from "./queries/shared-expenses";
+import { spacePlanKey } from "./queries/plan";
 import { spacesKey } from "./queries/spaces";
 
 const actor = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2";
@@ -75,6 +77,18 @@ function fixture(seedSession = true) {
 }
 
 describe("household access verification", () => {
+  it("drops only the household plan when leaving with cached plan data", async () => {
+    const client = new QueryClient();
+    const personal = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
+    client.setQueryData(spacesKey, [household]);
+    client.setQueryData(spacePlanKey(home), { name: "PLUS" });
+    client.setQueryData(spacePlanKey(personal), { name: "FREE" });
+    await revokeHousehold(client, home);
+    expect(client.getQueryData(spacesKey)).toEqual([]);
+    expect(client.getQueryData(spacePlanKey(home))).toBeUndefined();
+    expect(client.getQueryData(spacePlanKey(personal))).toEqual({ name: "FREE" });
+  });
+
   it("revalidates the other tab without redirecting the tab confirming deletion", async () => {
     const channels = new Set<Channel>();
     class Channel {

@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
@@ -53,4 +54,30 @@ func (tx Tx) SetStatus(ctx context.Context, id pgtype.UUID, prior, next string) 
 
 func (s Store) Denied(ctx context.Context, actor, target pgtype.UUID, action string) error {
 	return s.RecordConsoleSupport(ctx, dbgen.RecordConsoleSupportParams{ActorID: actor, TargetID: target, Action: action})
+}
+
+type GrantPlus = dbgen.GrantPlusParams
+type RevokePlus = dbgen.RevokePlusParams
+
+var ErrGrantExpiry = errors.New("invalid grant expiry")
+
+// A failed CHECK aborts its transaction. Roll back to a savepoint so the
+// outer transaction can still record the rejected console action.
+func (tx Tx) CreateGrant(ctx context.Context, grant GrantPlus) (int64, error) {
+	var n int64
+	err := pgx.BeginFunc(ctx, tx.Raw, func(savepoint pgx.Tx) error {
+		q := dbgen.New(savepoint)
+		if err := q.RetireExpiredGrant(ctx, grant.SpaceID); err != nil {
+			return err
+		}
+		var err error
+		n, err = q.GrantPlus(ctx, grant)
+		return err
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.SchemaName == "amuniva" &&
+		pgErr.TableName == "plan_grants" && pgErr.ConstraintName == "plan_grants_check" {
+		return 0, ErrGrantExpiry
+	}
+	return n, err
 }
