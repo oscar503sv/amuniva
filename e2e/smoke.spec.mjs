@@ -61,6 +61,11 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   expect(policy).not.toMatch(/unsafe-inline|unsafe-eval/);
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
+  const language = (name) =>
+    page.getByRole("contentinfo").getByRole("radio", { name });
+  await language("English").check();
+  await expect(button("Sign in")).toBeVisible();
+  await language("Español").check();
   await page.locator('input[name="email"]').fill(email);
   await page.locator('input[name="password"]').fill(password);
   await audit("login");
@@ -113,6 +118,21 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await audit("Detalle de movimiento");
   await page.keyboard.press("Escape");
   await expect(expense).toBeFocused();
+  for (const [name, locale] of [
+    ["English", "en"],
+    ["Español", "es"],
+  ]) {
+    const savedLocale = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PATCH" && r.url().endsWith("/me/profile"),
+    );
+    await language(name).check();
+    const response = await savedLocale;
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).preferredLocale).toBe(locale);
+    await expect(language(name)).toBeEnabled();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+  }
   const menu = page.getByLabel(/Menú de cuenta/);
   await menu.press("Enter");
   await expect(

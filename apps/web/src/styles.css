@@ -104,7 +104,7 @@ a {
 
 .public-layout {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto 1fr auto;
   min-block-size: 100dvh;
   max-inline-size: 90rem;
   margin-inline: auto;

@@ -138,12 +138,14 @@ export function AppNavigation({
   remindersEnabled,
   emailVerified,
   userMenu,
+  footer,
   children,
 }: {
   timeZone: string;
   remindersEnabled: boolean;
   emailVerified: boolean;
   userMenu: ReactNode;
+  footer: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -463,9 +465,12 @@ export function AppNavigation({
         ) : (
           sidebar
         )}
-        <main className="app-content" id="main-content" tabIndex={-1}>
-          {children}
-        </main>
+        <div className="app-body">
+          <main className="app-content" id="main-content" tabIndex={-1}>
+            {children}
+          </main>
+          {footer}
+        </div>
       </div>
     </PageChrome>
   );

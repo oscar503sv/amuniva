@@ -1,0 +1,32 @@
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+  border-block-start: 1px solid var(--color-divider);
+  padding-block: var(--space-lg);
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+
+.app-body > .site-footer {
+  inline-size: min(72rem, calc(100% - 2 * var(--page-gutter)));
+  margin-inline: auto;
+}
+
+.site-footer__language,
+.site-footer__language > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: 700;
+}
+
+.site-footer__language {
+  margin-inline-start: auto;
+  gap: var(--space-lg);
+}
+
+.site-footer__language .ui-segmented__option {
+  min-block-size: 2.75rem;
+}

@@ -10,7 +10,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { LanguageControl } from "../auth";
+import { SiteFooter } from "./site-footer";
 import { RouteTitle, useCurrentProfile } from "../router";
 import {
   watchHouseholdAccess,
@@ -190,6 +190,28 @@ export function AppShell() {
           timeZone={profile.timeZone}
           remindersEnabled={profile.remindersEnabled !== false}
           emailVerified={profile.emailVerified}
+          footer={
+            pathname !== "/app/settings/profile" && (
+              <SiteFooter
+                onChange={changeLocale}
+                disabled={
+                  busy ||
+                  editingProfile ||
+                  localeUpdate.isPending ||
+                  localeWait.blocked
+                }
+              >
+                <div role="status">
+                  {localeUpdate.isError &&
+                    !isUnauthenticated(localeUpdate.error) &&
+                    !localeWait.wait && (
+                      <p className="page-description">{t.localeSaveFailed}</p>
+                    )}
+                </div>
+                <RetryWait wait={localeWait.wait} />
+              </SiteFooter>
+            )
+          }
           userMenu={
             <details
               className="account-menu"
@@ -227,15 +249,6 @@ export function AppShell() {
                   <Icon name="profile" />
                   {t.settingsNavigation}
                 </Link>
-                <LanguageControl
-                  onChange={changeLocale}
-                  disabled={
-                    busy ||
-                    editingProfile ||
-                    localeUpdate.isPending ||
-                    localeWait.blocked
-                  }
-                />
                 <Button
                   variant="quiet"
                   icon="logout"
@@ -259,14 +272,6 @@ export function AppShell() {
               {failure && !logoutWait.wait ? t[failure] : undefined}
             </Alert>
             <RetryWait wait={logoutWait.wait} />
-            <div role="status">
-              {localeUpdate.isError &&
-                !isUnauthenticated(localeUpdate.error) &&
-                !localeWait.wait && (
-                  <p className="page-description">{t.localeSaveFailed}</p>
-                )}
-            </div>
-            <RetryWait wait={localeWait.wait} />
             <div
               className="household-membership-notice"
               data-visible={showMembershipLost || undefined}

@@ -15,9 +15,8 @@ import {
   LoadingState,
   SkipLink,
   PasswordField,
-  SegmentedControl,
 } from "@amuniva/ui";
-import type { SegmentedOption } from "@amuniva/ui";
+import { SiteFooter } from "./layout/site-footer";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Landscape } from "./landscape";
@@ -26,7 +25,7 @@ import { RequestError } from "./lib/request-error";
 import { errorMessage } from "./lib/errors";
 import { BackLink } from "./layout/back-link";
 import { useI18n } from "./lib/i18n";
-import type { Locale, Message } from "./lib/messages";
+import type { Message } from "./lib/messages";
 import { RetryWait, useRetryWait } from "./lib/retry-wait";
 import { isUnauthenticated } from "./lib/profile";
 import { publishRevocation } from "./lib/household-revocation";
@@ -42,29 +41,6 @@ export function Brand() {
   );
 }
 
-export function LanguageControl({
-  onChange,
-  disabled,
-}: {
-  onChange?: (locale: Locale) => void;
-  disabled?: boolean;
-}) {
-  const { locale, setLocale, t } = useI18n();
-  const options: readonly SegmentedOption<Locale>[] = [
-    { value: "es", label: t.spanishShort, ariaLabel: t.spanish },
-    { value: "en", label: t.englishShort, ariaLabel: t.english },
-  ];
-  return (
-    <SegmentedControl
-      label={t.language}
-      value={locale}
-      options={options}
-      disabled={disabled}
-      onChange={(next) => (onChange ?? setLocale)(next)}
-    />
-  );
-}
-
 export function PublicLayout({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -73,7 +49,6 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       <SkipLink label={t.skip} />
       <header className="public-header">
         <Brand />
-        <LanguageControl />
       </header>
       <main className="public-main" id="main-content" tabIndex={-1}>
         <div className="public-intro">
@@ -85,6 +60,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           {children}
         </Card>
       </main>
+      <SiteFooter />
     </div>
   );
 }

@@ -109,6 +109,28 @@ it("moves focus to the auth heading on navigation", async () => {
   ).toHaveFocus();
 });
 
+it.each([
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/household-invitations",
+])("provides a single footer language control on %s", async (path) => {
+  show(
+    path,
+    vi.fn(async () => Response.json(profile)),
+  );
+  const footer = await screen.findByRole("contentinfo");
+  expect(footer).toContainElement(
+    screen.getByRole("radiogroup", { name: "Idioma" }),
+  );
+  fireEvent.click(within(footer).getByRole("radio", { name: "English" }));
+  expect(
+    within(footer).getByRole("radiogroup", { name: "Language" }),
+  ).toBeVisible();
+});
+
 it("applies the profile locale even after a guest language choice", async () => {
   const fetch = vi.fn().mockResolvedValue(
     Response.json({
@@ -141,7 +163,6 @@ it.each(["fr-FR", null])(
     expect(
       await screen.findByRole("heading", { name: "Hola, Ada" }),
     ).toBeVisible();
-    openAccountMenu();
     expect(screen.getByRole("radio", { name: "Español" })).toBeChecked();
     expect(screen.getByRole("radiogroup", { name: "Idioma" })).toBeVisible();
     expect(document.documentElement).toHaveAttribute("lang", "es");
@@ -161,8 +182,9 @@ it("updates the language optimistically and saves it to the profile query", asyn
     );
   const router = show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
-  openAccountMenu();
-  const selector = screen.getByRole("radio", { name: "Español" });
+  const selector = within(screen.getByRole("contentinfo")).getByRole("radio", {
+    name: "Español",
+  });
   fireEvent.click(selector);
   await waitFor(() => expect(selector).toBeDisabled());
   expect(screen.getByRole("heading", { name: "Hola, Ada" })).toBeVisible();
@@ -196,12 +218,12 @@ it("rolls the language back and announces a polite error if the profile update f
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   const router = show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
-  openAccountMenu();
   fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   const feedback = await screen.findByText(
     "We couldn’t save your language. Try again.",
   );
   expect(feedback.closest('[role="status"]')).toBeVisible();
+  expect(screen.getByRole("contentinfo")).toContainElement(feedback);
   expect(screen.getByRole("radio", { name: "Español" })).not.toBeChecked();
   expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
   expect(screen.getByRole("radiogroup", { name: "Language" })).toBeVisible();
@@ -220,7 +242,6 @@ it("lets the global mutation handler clear the session after a profile PATCH ret
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
   await screen.findByRole("heading", { name: "Hello, Ada" });
-  openAccountMenu();
   fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
@@ -996,6 +1017,32 @@ it("previews avatar choices, saves them, and resets to initials", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(stored).toMatchObject({ avatarIcon: null, avatarColor: null }),
+  );
+});
+
+it("keeps a single language editor in profile and saves it with the form", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(profile))
+    .mockResolvedValueOnce(
+      Response.json({ ...profile, preferredLocale: "es" }),
+    );
+  show("/app/settings/profile", fetch);
+  await screen.findByRole("heading", { name: "Profile" });
+  const language = screen.getByRole("radiogroup", { name: "Language" });
+  expect(screen.getByRole("main")).toContainElement(language);
+  fireEvent.click(within(language).getByRole("radio", { name: "Español" }));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(document.documentElement).toHaveAttribute("lang", "es"),
+  );
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/me/profile",
+    expect.objectContaining({
+      method: "PATCH",
+      body: expect.stringContaining('"preferredLocale":"es"'),
+    }),
   );
 });
 

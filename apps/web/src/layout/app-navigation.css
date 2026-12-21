@@ -1,4 +1,6 @@
 .app-frame {
+  display: flex;
+  flex-direction: column;
   --sidebar-width: 16rem;
   --page-gutter: clamp(1rem, 3vw, 2rem);
   --chrome-height: 4rem;
@@ -13,7 +15,15 @@
   z-index: 10;
 }
 
+.app-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-inline-size: 0;
+}
+
 .app-content {
+  flex: 1;
   min-inline-size: 0;
   padding: 0 var(--page-gutter) var(--space-panel);
 }
@@ -308,10 +318,6 @@ html:has(.app-frame) {
 
 .account-menu-contact span {
   color: var(--color-muted);
-}
-
-.account-menu-items .ui-segmented__option {
-  min-block-size: 2.75rem;
 }
 
 .account-menu-items {
