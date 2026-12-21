@@ -217,12 +217,12 @@ El presupuesto suma una sola vez el gzip de cada JS del manifiesto Vite alcanzab
 
 | Ruta | Referencia (bytes gzip) | Tope | Margen |
 | --- | ---: | ---: | ---: |
-| `/login` | 160 571 | 165 000 | 4 429 (2,7 %) |
-| `/app` | 189 046 | 198 000 | 8 954 (4,5 %) |
+| `/login` | 160 692 | 165 000 | 4 308 (2,6 %) |
+| `/app` | 189 171 | 198 000 | 8 829 (4,5 %) |
 
 Si cambia la división de rutas, actualiza las entradas de [check-bundle.mjs](../tools/check-bundle.mjs). Ante un exceso, ejecuta `pnpm build && pnpm size` en la base y en el cambio con la misma versión de Node y dependencias instaladas con `--frozen-lockfile`. Revisa los imports estáticos y difiere los módulos ajenos a la pantalla. Los índices públicos de features solo exportan símbolos y cargadores, porque el build elimina los índices sin usos. Importa CSS desde el componente propietario. Si el aumento es necesario, documenta el coste y el motivo en el PR y ajusta el tope de la ruta afectada y esta tabla en el mismo cambio.
 
-El SDK de monitoreo se importa en tiempo ocioso solo cuando hay DSN. El E2E verifica las dos sondas y la CSP sin DSN, luego recrea solo el proxy con un destino sintético e intercepta el envelope en Playwright para validar su contenido y la CSP activa.
+El SDK de monitoreo se importa en tiempo ocioso solo cuando hay DSN. El E2E verifica las dos sondas y la CSP sin DSN, luego recrea API y proxy con un DSN sintético y un colector HTTPS efímero. Playwright comprueba la CSP, el evento y el 429 al sexto envío aunque se falsifiquen las cabeceras de IP. El colector rechaza cabeceras ajenas a la lista permitida, tanto en el recorrido web como en el privado de la API. Repetir esta prueba al cambiar Caddy.
 
 El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia temporal con secretos generados por `init-env.sh`. Reserva los puertos de loopback 18500–18504 y las subredes 172.31.204.0/24 y 172.31.205.0/24. Ejecuta una sola instancia por host. Puedes indicar un Chromium local con `CHROMIUM_PATH`. El script elimina el stack y los volúmenes al salir.
 

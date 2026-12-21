@@ -133,8 +133,9 @@ Sin una clave válida ninguno arranca, incluso con el driver de simulación. Amb
 deben leer la misma clave, distinta de la que usa el worker para verificar correos.
 
 El worker usa `egress` para salir por HTTPS hacia Resend y la red interna
-`amuniva` para PostgreSQL. En Coolify, API y proxy también usan `egress`
-para monitoreo (ADR-062). Los secretos
+`amuniva` para PostgreSQL. En Coolify el proxy también usa `egress`
+para monitoreo. La API se mantiene en redes internas y envía los eventos por
+`proxy_api` al puerto privado 8090 del proxy (ADR-062). Los secretos
 `resend_api_key` y `email_token_key` se montan exclusivamente en el worker.
 
 | Variable | Predeterminado en Compose | Comportamiento |
@@ -389,7 +390,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
   `PROXY_API_SUBNET`, por defecto `172.30.111.0/24`; alias `api-coolify`). En
   producción la API confía en toda esa CIDR porque no hay más servicios en ella,
   más la CIDR de la red del recurso del stack (donde está Traefik); el proxy llega a la API por `api-coolify`.
-  En local el tráfico sigue por `api-internal` y la confianza es solo la /32
+  La API envía sus envelopes por el alias privado `sentry-proxy:8090` en esa misma red.
+  En local el tráfico de Caddy a la API sigue por `api-internal` y la confianza es solo la /32
   `.10`. Si producción y staging comparten VPS, cada uno necesita su propia
   subred.
 
