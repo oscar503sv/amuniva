@@ -55,7 +55,7 @@ export function BudgetProgress({
   return (
     <div
       className={ring ? "budget-ring" : "budget-progress"}
-      data-status={hidden ? undefined : status}
+      data-status={status}
     >
       {ring ? (
         <SummaryDial percent={percent}>
@@ -69,19 +69,17 @@ export function BudgetProgress({
           )}
         </SummaryDial>
       ) : null}
+      <StatusLabel icon={status === "normal" ? "check" : "alert"}>
+        {statusText}
+      </StatusLabel>
       {!hidden && (
-        <>
-          <StatusLabel icon={status === "normal" ? "check" : "alert"}>
-            {statusText}
-          </StatusLabel>
-          <progress
-            className={ring ? "visually-hidden" : "budget-bar"}
-            max={100}
-            value={percent}
-            aria-label={label}
-            aria-valuetext={description}
-          />
-        </>
+        <progress
+          className={ring ? "visually-hidden" : "budget-bar"}
+          max={100}
+          value={percent}
+          aria-label={label}
+          aria-valuetext={description}
+        />
       )}
     </div>
   );
