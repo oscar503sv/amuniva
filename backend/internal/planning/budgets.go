@@ -183,29 +183,56 @@ func (s *Budgets) Get(ctx context.Context, space spaces.AuthorizedSpace, id pgty
 	return detail, err
 }
 
+func addBudgetAmount(total, value int64) (int64, bool) {
+	if (value > 0 && total > math.MaxInt64-value) || (value < 0 && total < math.MinInt64-value) {
+		return 0, false
+	}
+	return total + value, true
+}
+
+func budgetAvailable(limit, spent int64) (int64, bool) {
+	// Negating MinInt64 to reuse addition would itself overflow.
+	if (spent < 0 && limit > math.MaxInt64+spent) || (spent > 0 && limit < math.MinInt64+spent) {
+		return 0, false
+	}
+	return limit - spent, true
+}
+
 func summarize(row repository.Budget, rows []repository.Breakdown) (Detail, error) {
 	detail := Detail{Budget: budget(row), Allocations: make([]Allocation, 0, len(rows))}
 	var allocated, spent, unbudgeted int64
 	format := func(value int64) string { return money.Format(value, int(row.MinorUnits)) }
 	for _, item := range rows {
-		if item.Allocated > math.MaxInt64-allocated || item.Spent > math.MaxInt64-spent {
+		var ok bool
+		if allocated, ok = addBudgetAmount(allocated, item.Allocated); !ok {
 			return Detail{}, errSummaryOverflow
 		}
-		allocated += item.Allocated
-		spent += item.Spent
+		if spent, ok = addBudgetAmount(spent, item.Spent); !ok {
+			return Detail{}, errSummaryOverflow
+		}
 		if item.Allocated == 0 {
-			unbudgeted += item.Spent
+			if unbudgeted, ok = addBudgetAmount(unbudgeted, item.Spent); !ok {
+				return Detail{}, errSummaryOverflow
+			}
 			continue
+		}
+		available, ok := budgetAvailable(item.Allocated, item.Spent)
+		if !ok {
+			return Detail{}, errSummaryOverflow
 		}
 		detail.Allocations = append(detail.Allocations, Allocation{
 			CategoryID: item.CategoryID.String(), Allocated: format(item.Allocated), Spent: format(item.Spent),
-			Available: format(item.Allocated - item.Spent), Overspent: item.Spent > item.Allocated,
+			Available: format(available), Overspent: item.Spent > item.Allocated,
 		})
 	}
 	detail.Unbudgeted.Spent = format(unbudgeted)
 	detail.Totals = Totals{Allocated: format(allocated), Spent: format(spent)}
 	if row.TotalLimit.Valid {
-		available := format(row.TotalLimit.Int64 - spent)
+		remaining, ok := budgetAvailable(row.TotalLimit.Int64, spent)
+		if !ok {
+			return Detail{}, errSummaryOverflow
+		}
+		available := format(remaining)
 		detail.Totals.Available = &available
 		detail.Totals.AllocationsExceedTotal = allocated > row.TotalLimit.Int64
 	}

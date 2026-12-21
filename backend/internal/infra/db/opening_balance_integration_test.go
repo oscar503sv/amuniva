@@ -134,9 +134,9 @@ func TestOpeningBalanceCorrectionSerializesWithAccountOperations(t *testing.T) {
 			if err := <-result; tc.first == "archive" {
 				requireJournalState(t, err, "AM118")
 				account, err := observation.GetUserFinancialAccount(t.Context(), dbgen.GetUserFinancialAccountParams{
-					SpaceID: f.params.SpaceID, ID: f.params.PrimaryAccountID,
+					SpaceID: f.params.SpaceID, ActorID: f.params.ActorUserID, ID: f.params.PrimaryAccountID,
 				})
-				if err != nil || account.Status != "ARCHIVED" || account.OpeningBalanceEditable.Bool {
+				if err != nil || account.Status != "ARCHIVED" || account.OpeningBalanceEditable {
 					t.Fatalf("expected archived account with correction disabled, got status %q (%v)", account.Status, err)
 				}
 				assertJournalBalance(t, observation, f.params.SpaceID, f.bankLedger, 100, 0)
@@ -166,4 +166,40 @@ func TestOpeningBalanceCorrectionSerializesWithAccountOperations(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSharedPostingBlocksConcurrentOpeningCorrection(t *testing.T) {
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	q := dbgen.New(runtime)
+	p := openingCorrectionFixture(t, runtime).params
+	household := createTestHousehold(t, runtime, p.ActorUserID)
+	member := createTestUser(t, q).ID
+	addTestMembership(t, q, household, p.ActorUserID, "HOUSEHOLD", "ADMIN")
+	addTestMembership(t, q, household, member, "HOUSEHOLD", "MEMBER")
+	const eligible = "SELECT amuniva.can_correct_account_opening($1, $2, $3)"
+	if !scalar[bool](t, runtime, eligible, p.SpaceID, p.ActorUserID, p.PrimaryAccountID) ||
+		scalar[bool](t, runtime, eligible, p.SpaceID, member, p.PrimaryAccountID) ||
+		scalar[bool](t, runtime, eligible, household, p.ActorUserID, p.PrimaryAccountID) {
+		t.Fatal("opening eligibility must be scoped to the personal account owner")
+	}
+	first := true
+	results := runConcurrent(t, func(ctx context.Context, db *dbgen.Queries) error {
+		if first {
+			first = false
+			_, err := db.CommandSharedExpense(ctx, dbgen.CommandSharedExpenseParams{
+				HouseholdID: household, ActorID: p.ActorUserID, PayerID: p.ActorUserID, Action: "REGISTER",
+				AccountID: p.PrimaryAccountID, Description: pgtype.Text{String: "Advance", Valid: true},
+				ExpenseDate: p.EffectiveDate, TotalMinor: pgtype.Int8{Int64: 100, Valid: true},
+				SplitMethod: pgtype.Text{String: "EQUAL", Valid: true}, MemberIds: []pgtype.UUID{member},
+				SplitParameters: []int64{0}, Allocations: []int64{100},
+			})
+			return err
+		}
+		return db.CorrectFinancialAccountOpening(ctx, dbgen.CorrectFinancialAccountOpeningParams{
+			SpaceID: p.SpaceID, ActorUserID: p.ActorUserID, AccountID: p.PrimaryAccountID, Amount: 123,
+		})
+	})
+	requireJournalState(t, results[1], "AM118")
+	assertJournalCounts(t, runtime, p.SpaceID, 1, 2)
+	assertJournalConsistency(t, q, p.SpaceID)
 }

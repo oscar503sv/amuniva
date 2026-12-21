@@ -55,3 +55,25 @@ func TestTransientConflictMapping(t *testing.T) {
 		t.Fatal("nil error must stay nil")
 	}
 }
+
+func TestSignedBudgetSummary(t *testing.T) {
+	row := repository.Budget{MinorUnits: 2}
+	d, err := summarize(row, []repository.Breakdown{{Spent: -100}, {Spent: 25}, {Allocated: 2, Spent: -3}})
+	if err != nil || d.Totals.Spent != "-0.78" || d.Unbudgeted.Spent != "-0.75" || d.Allocations[0].Available != "0.05" {
+		t.Errorf("mixed signs: %v", err)
+	}
+	for name, rows := range map[string][]repository.Breakdown{
+		"spent underflow":      {{Spent: math.MinInt64}, {Spent: -1}},
+		"unbudgeted overflow":  {{Allocated: 1, Spent: -1}, {Spent: math.MaxInt64}, {Spent: 1}},
+		"unbudgeted underflow": {{Allocated: 1, Spent: 1}, {Spent: math.MinInt64}, {Spent: -1}},
+		"category available":   {{Allocated: 1, Spent: math.MinInt64}},
+	} {
+		if _, err := summarize(row, rows); !errors.Is(err, errSummaryOverflow) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	row.TotalLimit = pgtype.Int8{Int64: 1, Valid: true}
+	if _, err := summarize(row, []repository.Breakdown{{Spent: math.MinInt64}}); !errors.Is(err, errSummaryOverflow) {
+		t.Errorf("total available: %v", err)
+	}
+}

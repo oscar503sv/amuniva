@@ -32,7 +32,7 @@ La categoría (Alimentación, Transporte…) es un atributo de `financial_transa
 1. Cada `journal_entry` POSTED tiene al menos dos postings, todos con una sola dirección monetaria (`debit>0 XOR credit>0`).
 2. `SUM(debit_minor)=SUM(credit_minor)` por moneda; ninguna fila de la operación apunta a espacio/moneda distintos.
 3. Entrada y partidas POSTED son inmutables; corregir = reversión + reemplazo, con referencias únicas y auditoría.
-4. La operación financiera, su llave de idempotencia y evento outbox se confirman **en una misma transacción DB**.
+4. La operación financiera y su llave de idempotencia se confirman **en una misma transacción DB**, junto con el evento outbox cuando corresponda. Los movimientos personales y sus reversiones quedan exentos de emitir eventos hasta que exista un consumidor (ADR-058).
 5. Retrying por misma clave+payload canónico devuelve resultado original; misma clave+otro payload => conflicto. Concurrencia no puede crear dos asientos.
 6. Para saldos que prohíban negativos, validar bajo bloqueo adecuado de cuenta/serialización; política explícita por tipo, no global.
 7. Un gasto compartido confirmado: `SUM(allocations)=total_minor=SUM(payments)`; redondeo exacto determinista.
@@ -51,7 +51,7 @@ flowchart TD
   C --> D[Bloquear recursos donde aplique]
   D --> E[Crear entry + postings]
   E --> F[Validaciones DB y balance]
-  F --> G[Outbox + respuesta persistida]
+  F --> G[Respuesta persistida y evento si corresponde]
   G --> H[COMMIT]
   H --> I[Respuesta HTTP / consulta balance]
 ```
@@ -101,7 +101,7 @@ La reversión bloquea el asiento original, construye sus partidas invertidas en 
 | AM116 | La cuenta financiera o contable se creó en otra transacción, o la cuenta contable ya tiene partidas |
 | AM117 | El asiento dejaría una cuenta CASH con saldo negativo |
 | AM118 | La cuenta tiene movimientos, está archivada, tiene más de una apertura vigente o el saldo inicial coincide con el solicitado |
-| AM119 | La cuenta aún no tiene movimientos visibles y corresponde corregir su apertura |
+| AM119 | La cuenta solo tiene historial de apertura o está sin uso y corresponde corregir su apertura |
 | AM120 | El saldo real coincide con el saldo vigente |
 | AM122 | El asiento o ajuste dejaría una cuenta RECEIVABLE con saldo pendiente negativo |
 | AM002 | Mutación de una fila inmutable, truncado o inserción tardía |
@@ -121,7 +121,7 @@ Las tarjetas de crédito guardan el día de corte y el día de pago entre 1 y 31
 
 ### Corrección del saldo inicial (AMUNI-135)
 
-`correct_financial_account_opening` revalida la membresía de titular activa y toma `FOR NO KEY UPDATE` sobre la cuenta financiera bajo `READ COMMITTED`. Las fachadas de alta y reversión de movimientos toman `FOR SHARE` en esa misma fila antes de contabilizar. Tras obtener el bloqueo, la fachada consulta el historial visible en ambos roles de la cuenta. Rechaza con `AM118` las cuentas archivadas, con cualquier movimiento, con más de una apertura vigente o cuyo importe vigente coincide con el solicitado.
+`correct_financial_account_opening` revalida la membresía de titular activa y toma `FOR NO KEY UPDATE` sobre la cuenta financiera bajo `READ COMMITTED`. Las fachadas de alta y reversión de movimientos toman `FOR SHARE` en esa misma fila antes de contabilizar. Tras obtener el bloqueo, la fachada consulta `can_correct_account_opening` en un nuevo snapshot. Desde 00061, el listado, el detalle y la conciliación usan el mismo criterio. Todo movimiento visible en cualquiera de los dos roles y toda partida ajena a la apertura y sus correcciones bloquean la corrección, incluso si quedaron revertidos. Esto incluye adelantos sin consumo propio, devoluciones, envíos y recepciones de reembolsos y usos de metas. Un apartado sin asiento carece de efecto contable. Rechaza con `AM118` las cuentas archivadas, con cualquier movimiento, con más de una apertura vigente o cuyo importe vigente coincide con el solicitado.
 
 La apertura vigente es la partida de la cuenta en un asiento `OPENING` sin una reversión que lo referencie. Su contraasiento invierte débitos y créditos y mantiene la fecha efectiva de la apertura. La apertura de reemplazo mantiene esa fecha cuando hay una apertura vigente y usa la fecha actual de PostgreSQL cuando se parte de cero. Se aplican los controles existentes de saldo materializado y efectivo. Las correcciones de apertura no aparecen en el historial visible ni afectan al consumo.
 
@@ -129,7 +129,7 @@ La apertura vigente es la partida de la cuenta en un asiento `OPENING` sin una r
 
 Una conciliación toma `FOR NO KEY UPDATE` sobre la cuenta financiera y `FOR UPDATE` sobre su saldo materializado. El saldo de un activo es débitos menos créditos. El saldo de un pasivo es créditos menos débitos, con deuda positiva y crédito a favor negativo. La fachada calcula la diferencia bajo bloqueo, valida que su magnitud esté dentro del tope por partida antes de convertirla a `bigint` y contabiliza dos partidas frente a `BALANCE_ADJUSTMENT`. El efectivo conserva su piso de cero.
 
-`ADJUSTMENT` es visible en el historial y reversible por la ruta normal. El importe del movimiento es la magnitud de la diferencia. Los nuevos asientos conservan la doble partida y la inmutabilidad. Revertir invierte el efecto del ajuste, sujeto a las reglas de reversiones y al saldo resultante de efectivo. Los ajustes quedan fuera del gasto presupuestario y de los totales de ingresos y gastos.
+El ajuste de saldo (`ADJUSTMENT` sin `sharedExpense`) es visible en el historial y reversible por la ruta normal. El importe del movimiento es la magnitud de la diferencia. Los nuevos asientos conservan la doble partida y la inmutabilidad. Revertir invierte el efecto del ajuste, sujeto a las reglas de reversiones y al saldo resultante de efectivo. Los ajustes de saldo quedan fuera del gasto presupuestario y de los totales de ingresos y gastos.
 
 ### Préstamos y otras deudas (ADR-041)
 
@@ -179,7 +179,7 @@ En la web, cada intento monetario pendiente se identifica por usuario, espacio, 
 
 ### Outbox
 
-- El servicio Go inserta el evento con sqlc en el mismo `pgx.Tx` que el movimiento y la reserva (invariante 4). El tipo queda en su columna. El payload es un objeto plano de IDs con claves terminadas en `_id` y valores UUID. El consumidor lee el estado con su propia autorización. Importes, descripciones y emails quedan fuera del evento.
+- Para operaciones con consumidor, el servicio Go inserta el evento con sqlc en el mismo `pgx.Tx` que el movimiento y la reserva (invariante 4). El tipo queda en su columna. El payload es un objeto plano de IDs con claves terminadas en `_id` y valores UUID. El consumidor lee el estado con su propia autorización. Importes, descripciones y emails quedan fuera del evento.
 - El worker reclama filas disponibles, sin procesar, sin marca de agotamiento y sin arrendamiento vigente, en orden de ID con `FOR UPDATE SKIP LOCKED`. Cada fila recibe un token y un arrendamiento de cinco minutos. El worker confirma esa transacción corta antes de procesar el evento.
 - La confirmación y el reintento exigen el token vigente. El backoff duplica la espera desde un minuto con un máximo de una hora. El worker sanea `last_error` antes de enviarlo y SQL lo trunca a 500 caracteres. El décimo fallo marca `dead_at` y deja el evento para revisión.
 - La entrega es al menos una vez y cada consumidor deduplica por `event_id`. Las funciones `SECURITY DEFINER` de worker limitan las operaciones por fila sin conceder DML directo.
@@ -195,9 +195,9 @@ En la web, cada intento monetario pendiente se identifica por usuario, espacio, 
 
 ### Corrección mediante reversión en el historial (AMU-029)
 
-Corregir un movimiento confirmado no lo edita: se revierte mediante la reversión auditada y se registra un movimiento nuevo. `financial_transactions` permanece inmutable. El historial y el detalle exponen el enlace en ambos sentidos: la reversión muestra `reversalOf` y el original `reversedBy`, que apunta a la única reversión permitida. La reversión conserva cuenta primaria, cuenta contraparte e importe positivo, registra la fecha civil actual del perfil y no tiene categoría ni descripción; el original conserva su fecha, categoría histórica (aunque la categoría se archive) y descripción.
+Corregir un movimiento confirmado no lo edita: se revierte mediante la reversión auditada y se registra un movimiento nuevo. `financial_transactions` permanece inmutable. El historial y el detalle exponen el enlace en ambos sentidos: la reversión muestra `reversalOf` y el original `reversedBy`, que apunta a la única reversión permitida. La reversión de un movimiento ordinario conserva cuenta primaria, cuenta contraparte e importe positivo, registra la fecha civil actual del perfil y no tiene categoría ni descripción; el original conserva su fecha, categoría histórica (aunque la categoría se archive) y descripción.
 
-Los filtros del historial operan sobre movimientos visibles: `accountId` coincide con la cuenta primaria o la contraparte e incluye transferencias, pagos de tarjeta y reversiones; `type=REVERSAL` lista solo reversiones; `categoryId` solo coincide con ingresos y gastos porque transferencias, pagos y reversiones carecen de categoría. La corrección no crea categorías ni partidas nuevas de consumo: la reversión solo invierte el asiento original y el movimiento nuevo se contabiliza aparte. AMU-113 permite editar la categoría en ingresos y gastos y la descripción en ingresos, gastos, transferencias y pagos de tarjeta. Cada cambio efectivo se audita sin registrar sus valores. Se bloquea la edición de originales revertidos, reversiones y movimientos con alguna cuenta archivada (ADR-032).
+El filtro `accountId` coincide con la cuenta primaria o la contraparte e incluye transferencias, pagos de tarjeta y reversiones. El filtro `type=REVERSAL` lista solo reversiones. En `categoryId`, los asientos compartidos conservan la categoría original incluso en la reversión. La corrección no crea categorías ni partidas nuevas de consumo: la reversión solo invierte el asiento original y el movimiento nuevo se contabiliza aparte. AMU-113 permite editar la categoría en ingresos y gastos y la descripción en ingresos, gastos, transferencias y pagos de tarjeta. Cada cambio efectivo se audita sin registrar sus valores. Se bloquea la edición de originales revertidos, reversiones y movimientos con alguna cuenta archivada (ADR-032).
 
 ### Política contable de gastos compartidos
 
@@ -244,9 +244,11 @@ El archivo cambia el estado de la cuenta financiera y su cuenta contable en una 
 
 ## Gasto presupuestario mensual (ADR-034)
 
-El resumen es una lectura derivada de `financial_transactions` y las asignaciones. Toma los `EXPENSE` del espacio con fecha efectiva desde el primer día civil del mes hasta el primer día del mes siguiente, exclusivo, incluidas las condonaciones de cuentas por cobrar. También suma `interest_minor + fees_minor` de los `LOAN_PAYMENT` no revertidos con la categoría de `loan_payment_details` (ADR-041). Una reversión completa excluye su gasto original en ese mismo mes. La categoría vigente atribuye el gasto incluso si se archivó después de asignarla. Compras con tarjeta cuentan en la fecha de compra. Aperturas, ingresos, transferencias, pagos de tarjeta, capital y desembolsos de préstamo y ajustes de saldo quedan fuera.
+El resumen combina los movimientos de `financial_transactions`, las partidas de consumo compartido y las asignaciones del presupuesto. Toma los `EXPENSE` del espacio con fecha efectiva desde el primer día civil del mes hasta el primer día del mes siguiente, exclusivo, incluidas las condonaciones de cuentas por cobrar. También suma `interest_minor + fees_minor` de los `LOAN_PAYMENT` no revertidos con la categoría de `loan_payment_details` (ADR-041). Una reversión completa excluye su gasto original en ese mismo mes. La categoría vigente atribuye el gasto incluso si se archivó después de asignarla. Compras con tarjeta cuentan en la fecha de compra. Aperturas, ingresos, transferencias, pagos de tarjeta, capital y desembolsos de préstamo y ajustes de saldo quedan fuera.
 
-Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQL suma por categoría en `numeric` y verifica el rango al convertir a `bigint`. Go comprueba las sumas entre categorías en `int64`. El disponible del tope mensual incluye el gasto sin asignación. Este cálculo solo lee movimientos y deja la contabilización en las rutas del libro mayor.
+Las devoluciones compartidas reducen el consumo por el crédito a `EXPENSE` del titular en la fecha y categoría de la devolución. Una devolución en noviembre de una compra de octubre puede dejar noviembre con gasto neto negativo y disponible superior al tope, sin modificar octubre. Esto también se aplica a categorías sin asignación. El contraasiento de la devolución retira ese crédito en el mes de la devolución.
+
+Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQL suma por categoría en `numeric` y verifica el rango al convertir a `bigint`. Go comprueba los dos extremos de `int64` en las sumas entre categorías y sin asignación y en las restas de disponibles. El disponible del tope mensual incluye el gasto sin asignación. Este cálculo solo lee movimientos y deja la contabilización en las rutas del libro mayor.
 
 ## Obligaciones recurrentes (ADR-036)
 

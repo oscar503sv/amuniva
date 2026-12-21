@@ -155,6 +155,8 @@ func TestGoalUseExpense(t *testing.T) {
 				t.Fatal("reversal replay changed the response")
 			}
 			g.check(g.reverse("other-reversal", movement.ID), 409, "ALREADY_REVERSED")
+			g.check(g.send("POST", g.accountPath()+"/opening-balance-correction", g.user.token,
+				"correct-after-use", `{"openingBalance":"25"}`), 409, "OPENING_BALANCE_NOT_EDITABLE")
 			assertUseGoal(t, g.goal(), "10.00", "0.00", "10.00")
 			if g.history()[0].VoidedAt == nil || g.balance() != "20.00" ||
 				g.detail(g.user, budget.ID).Totals.Spent != "0.00" {

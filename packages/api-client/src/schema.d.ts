@@ -976,7 +976,8 @@ export interface paths {
         put?: never;
         /**
          * Corregir el saldo inicial de una cuenta
-         * @description Solo para cuentas activas sin movimientos visibles. La clave pertenece
+         * @description Solo para cuentas activas sin actividad contable distinta de la apertura
+         *     y sus correcciones. La clave pertenece
          *     al actor y a esta operación; el hash incluye espacio, cuenta e importe
          *     normalizado. Repetir la misma solicitud devuelve la cuenta actual sin
          *     otra corrección. Otra solicitud con la misma clave devuelve 409
@@ -1006,7 +1007,8 @@ export interface paths {
         put?: never;
         /**
          * Conciliar el saldo de una cuenta
-         * @description Solo para cuentas activas con movimientos. Envía el saldo real como
+         * @description Solo para cuentas activas con actividad contable distinta de la apertura
+         *     y sus correcciones. Envía el saldo real como
          *     decimal firmado. Para pasivos, un valor positivo es deuda y uno
          *     negativo es crédito a favor. El efectivo no puede quedar negativo.
          *     La diferencia se calcula bajo bloqueo y está limitada a 10¹⁴ unidades
@@ -2427,7 +2429,7 @@ export interface components {
         };
         BudgetTotals: {
             allocated: components["schemas"]["Money"];
-            /** @description Incluye gastos sin asignación. */
+            /** @description Consumo neto, incluidos los gastos sin asignación. Puede ser negativo por devoluciones. */
             spent: components["schemas"]["Money"];
             /** @description Tope menos gasto total, o null si el presupuesto carece de tope. */
             available: components["schemas"]["Money"] | null;
@@ -2465,8 +2467,9 @@ export interface components {
         MoneyInputPositive: string;
         /**
          * @description Importe formateado con la escala fija de la moneda (USD: 2 decimales).
-         *     En saldos el signo es posible según el tipo de cuenta (ADR-016); en
-         *     movimientos el importe es positivo. Nunca se expresa como número JSON.
+         *     Los saldos, disponibles y consumos netos admiten signo. En movimientos
+         *     el importe es positivo salvo en devoluciones compartidas y sus
+         *     reversiones, que conservan la parte negativa original. Siempre es un string.
          */
         Money: string;
         /** @description Objeto JSON vacío `{}`. */
@@ -2573,13 +2576,13 @@ export interface components {
                 /** Format: date */
                 effectiveDate: string;
                 /** @enum {string} */
-                kind: "EXPENSE" | "REVERSAL";
+                kind: "EXPENSE" | "ADJUSTMENT" | "REVERSAL";
                 /** Format: uuid */
                 categoryId: string | null;
                 categoryName: string | null;
                 /** @description Consumo personal en centavos de USD. */
                 expenseMinor: string;
-                /** @description Total financiado desde la fuente personal en centavos de USD. */
+                /** @description Créditos menos débitos de la cuenta personal en centavos de USD. Una devolución tiene signo negativo y su reversión, positivo. */
                 fundedMinor: string;
             }[];
             /** Format: uuid */
@@ -2891,7 +2894,7 @@ export interface components {
             available: components["schemas"]["Money"] | null;
             /** @description Hay apartados vigentes y superan el saldo. */
             earmarksOverdrawn: boolean;
-            /** @description La cuenta está activa y no tiene movimientos visibles. En ese caso, balance es el saldo inicial vigente. */
+            /** @description La cuenta está activa y solo admite historial de apertura y sus correcciones. Incluso una operación compartida revertida impide corregirla. */
             openingBalanceEditable: boolean;
             creditCard: components["schemas"]["CreditCard"] | null;
             /** @description Resumen derivado de compras a cuotas para tarjetas de crédito; nulo en otros tipos. */
@@ -3198,7 +3201,7 @@ export interface components {
             type: "INCOME" | "EXPENSE" | "TRANSFER" | "CARD_PAYMENT" | "ADJUSTMENT" | "LOAN_PAYMENT" | "LOAN_DISBURSEMENT" | "RECEIVABLE_COLLECTION" | "REVERSAL";
             /** @description Cuenta propia de fondeo, si existe. Una parte aceptada del gasto compartido puede tener una contrapartida interna. */
             accountId: components["schemas"]["Uuid"] | null;
-            /** @description Identificadores para consultar GET /api/v1/spaces/{householdId}/shared-expenses/{expenseId}. El importe de este movimiento es la parte de consumo propia. */
+            /** @description Identificadores para consultar GET /api/v1/spaces/{householdId}/shared-expenses/{expenseId}. El importe es el consumo propio firmado. Una devolución es ADJUSTMENT con importe negativo y adjustment nulo. REVERSAL conserva el importe del original. */
             sharedExpense?: {
                 expenseId: components["schemas"]["Uuid"];
                 householdId: components["schemas"]["Uuid"];
