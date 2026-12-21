@@ -396,7 +396,7 @@ const householdBalances = createRoute({
   getParentRoute: () => app,
   path: "household/balances",
   component: lazyPage(
-    () => import("./features/settlements/balances"),
+    () => import("./features/settlements/household-balances-page"),
     function HouseholdBalancesRoute({ HouseholdBalancesPage }) {
       return <HouseholdBalancesPage timeZone={useCurrentProfile().timeZone} />;
     },

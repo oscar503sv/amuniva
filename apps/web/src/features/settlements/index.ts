@@ -4,4 +4,5 @@ export {
   canCloseExpense,
   type ExpenseSettlementAction,
 } from "./expense-dialog";
-export { ReceivedPayments, FormerBalances } from "./balances";
+export { ReceivedPayments } from "./received-payments";
+export { FormerBalances } from "./balances";

@@ -198,6 +198,30 @@ it("creates from the empty state and retries the same normalized name with the o
   expect(writes[1]).toEqual(writes[0]);
 });
 
+it("explains what leaving means before the only admin opens the dialog", async () => {
+  const writes = show(household);
+  expect(
+    await screen.findByRole("heading", { name: "Your membership" }),
+  ).toBeVisible();
+  const leave = screen.getByRole("button", { name: "Leave household" });
+  expect(leave).toHaveAccessibleDescription(
+    "When you leave, you’ll no longer see household expenses and balances. Your personal accounts won’t change.",
+  );
+  fireEvent.click(leave);
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Leave household" }),
+  );
+  expect(
+    dialog.getByText(
+      "Assign another administrator before leaving the household.",
+    ),
+  ).toBeVisible();
+  expect(
+    dialog.getByRole("button", { name: "Leave household" }),
+  ).toBeDisabled();
+  expect(writes).toHaveLength(0);
+});
+
 it("lets admins rename, change a role and confirm removal", async () => {
   const writes = show(household);
   fireEvent.click(
@@ -259,4 +283,18 @@ it("shows the member list without administrative controls to members", async () 
     }),
   ).toBeNull();
   expect(writes).toHaveLength(0);
+});
+
+it("links to both household areas and identifies the private transaction destination", async () => {
+  show({ ...household, role: "MEMBER" });
+  expect(
+    await screen.findByRole("link", { name: "View expenses" }),
+  ).toHaveAttribute("href", "/app/household/expenses");
+  expect(screen.getByRole("link", { name: "Check balances" })).toHaveAttribute(
+    "href",
+    "/app/household/balances",
+  );
+  expect(
+    screen.getByRole("link", { name: "New transaction" }),
+  ).toHaveAccessibleDescription("Only in My space");
 });

@@ -8,7 +8,7 @@ import {
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, DateInput, Select } from "@amuniva/ui";
+import { Alert, Button, DateInput, Icon, Select } from "@amuniva/ui";
 import type { DialogHandle } from "@amuniva/ui";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -25,6 +25,10 @@ import {
   validateEffectiveDate,
 } from "../../lib/effective-date";
 import {
+  SplitParticipants,
+  evenPercentages,
+  evaluateSplit,
+  memberOrder,
   CategoryField,
   FundingFields,
   useFundingAccounts,
@@ -70,7 +74,7 @@ export function ExpenseSettlementDialog({
   onDone: (adjustmentId?: string) => void;
 }) {
   const { t, locale } = useI18n();
-  const { moneyText } = useMoneyFormat();
+  const { moneyText, hidden } = useMoneyFormat();
   const client = useQueryClient();
   const dialog = useRef<DialogHandle>(null);
   const id = useId();
@@ -84,7 +88,10 @@ export function ExpenseSettlementDialog({
   const [description, setDescription] = useState(expense.description);
   const [accountId, setAccount] = useState("");
   const [categoryId, setCategory] = useState("");
-  const [split, setSplit] = useState<"original" | "equal">("original");
+  const [split, setSplit] = useState<
+    "original" | "equal" | "PERCENT" | "AMOUNTS"
+  >("original");
+  const [values, setValues] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState(() =>
     context.members
       .filter(({ id }) =>
@@ -99,15 +106,34 @@ export function ExpenseSettlementDialog({
   );
   const invalidAccount = !eligible.some(({ id }) => id === accountId);
   const giftNeedsCategory = gift !== undefined && BigInt(gift.amountMinor) > 0n;
+  const negative = amount.trim().startsWith("-");
+  const parsed = parseAmountToMinor(amount.trim().replace(/^-/, ""));
+  const ordered = memberOrder(context.members);
+  const participants = ordered
+    .map((member) => member.id)
+    .filter((memberId) => selected.includes(memberId));
+  const custom = split === "PERCENT" || split === "AMOUNTS";
+  const method =
+    split === "original" ? undefined : split === "equal" ? "EQUAL" : split;
+  const allocation = method
+    ? evaluateSplit(
+        { payerId: expense.payerId, method, values },
+        participants,
+        parsed.ok ? parsed.minor : null,
+      )
+    : undefined;
+  const ownShare = allocation?.shares?.get(expense.payerId) ?? 0n;
   const needsCategory =
     giftNeedsCategory ||
     (adjusting &&
-      (split === "equal"
-        ? selected.includes(expense.payerId)
-        : expense.allocations.some(
-            ({ userId, amountMinor }) =>
-              userId === expense.payerId && BigInt(amountMinor) > 0n,
-          )));
+      (custom
+        ? ownShare > 0n
+        : split === "equal"
+          ? selected.includes(expense.payerId)
+          : expense.allocations.some(
+              ({ userId, amountMinor }) =>
+                userId === expense.payerId && BigInt(amountMinor) > 0n,
+            )));
   const mutation = useWriteMutation({
     mutationFn: (
       body:
@@ -132,11 +158,11 @@ export function ExpenseSettlementDialog({
       });
     },
   });
-  const negative = amount.trim().startsWith("-");
-  const parsed = parseAmountToMinor(amount.trim().replace(/^-/, ""));
   const invalidDate = validateEffectiveDate(date, today, "1900-01-01");
   const invalidDescription = !description.trim();
-  const invalidSplit = split === "equal" && selected.length === 0;
+  const invalidSplit =
+    (split === "equal" && selected.length === 0) ||
+    (custom && allocation && (!allocation.shares || !!allocation.errors.split));
   const fields = validationFields(mutation.error);
   const server = serverFieldErrors(mutation.error);
   const amountError =
@@ -154,7 +180,8 @@ export function ExpenseSettlementDialog({
   const splitError =
     server.participants ||
     fields.includes("splitMethod") ||
-    (submitted && invalidSplit);
+    (submitted &&
+      ((split === "equal" && invalidSplit) || allocation?.errors.participants));
   const message = settlementError(mutation.error);
   const insufficient =
     message === "sharedInsufficientCash" ||
@@ -197,11 +224,13 @@ export function ExpenseSettlementDialog({
       const members = selected.map((userId) => ({ userId }));
       mutation.mutate({
         accountId,
-        ...(categoryId && { categoryId }),
+        ...(categoryId && (!custom || needsCategory) && { categoryId }),
         description: description.trim(),
         expenseDate: date,
         deltaMinor: (negative ? -parsed.minor : parsed.minor).toString(),
         ...(split === "equal" && { splitMethod: "EQUAL", members }),
+        ...(custom &&
+          allocation && { splitMethod: split, members: allocation.members }),
       });
     } else {
       mutation.mutate(undefined);
@@ -226,8 +255,17 @@ export function ExpenseSettlementDialog({
       closeDisabled={busy}
       privateMovement={giftNeedsCategory}
     >
-      <form className="shared-form" onSubmit={submit} noValidate>
-        <p>
+      <form className="shared-form planning-form" onSubmit={submit} noValidate>
+        <p className="shared-notice">
+          <Icon
+            name={
+              action.kind === "close"
+                ? "alert"
+                : adjusting
+                  ? "edit"
+                  : "household"
+            }
+          />
           {gift
             ? (giftNeedsCategory
                 ? t.settlementGiftHint
@@ -322,8 +360,17 @@ export function ExpenseSettlementDialog({
                 aria-invalid={Boolean(splitError)}
                 aria-describedby={`${id}-split-error`}
                 onChange={(event) => {
-                  setSplit(
-                    event.target.value === "equal" ? "equal" : "original",
+                  const next = event.target.value;
+                  if (
+                    next !== "original" &&
+                    next !== "equal" &&
+                    next !== "PERCENT" &&
+                    next !== "AMOUNTS"
+                  )
+                    return;
+                  setSplit(next);
+                  setValues(
+                    next === "PERCENT" ? evenPercentages(participants) : {},
                   );
                   setCategory("");
                   mutation.reset();
@@ -331,27 +378,42 @@ export function ExpenseSettlementDialog({
               >
                 <option value="original">{t.settlementOriginalSplit}</option>
                 <option value="equal">{t.settlementEqualSplit}</option>
+                <option value="PERCENT">{t.sharedMethodPercent}</option>
+                <option value="AMOUNTS">{t.sharedMethodAmounts}</option>
               </Select>
-              {split === "equal" &&
-                context.members.map(({ id, displayName }) => (
-                  <label key={id}>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(id)}
-                      onChange={(event) => {
-                        const checked = event.target.checked;
-                        setSelected((current) =>
-                          checked
-                            ? [...current, id]
-                            : current.filter((member) => member !== id),
-                        );
-                        if (id === expense.payerId && !checked) setCategory("");
-                        mutation.reset();
-                      }}
-                    />
-                    {displayName ?? t.balanceOther}
-                  </label>
-                ))}
+              {method && allocation && (
+                <>
+                  {split === "AMOUNTS" && (
+                    <p className="shared-hint">{t.settlementAbsoluteParts}</p>
+                  )}
+                  <SplitParticipants
+                    ordered={ordered}
+                    state={{ method, selected, values }}
+                    evaluation={allocation}
+                    submitted={submitted}
+                    formId={id}
+                    negative={negative}
+                    update={(change) => {
+                      if (change.selected) {
+                        setSelected([...change.selected]);
+                        if (!change.selected.includes(expense.payerId))
+                          setCategory("");
+                      }
+                      if (change.values) setValues(change.values);
+                      mutation.reset();
+                    }}
+                  />
+                  {submitted && allocation.errors.split && (
+                    <span className="ui-field__error" role="alert">
+                      {hidden
+                        ? t.sharedReviewSplit
+                        : split === "AMOUNTS"
+                          ? t.settlementAdjustmentSum
+                          : t[allocation.errors.split]}
+                    </span>
+                  )}
+                </>
+              )}
               <span
                 id={`${id}-split-error`}
                 className="ui-field__error"

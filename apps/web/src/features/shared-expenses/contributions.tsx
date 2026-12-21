@@ -1,3 +1,4 @@
+import { MemberMark } from "../../layout/member-mark";
 import { Card, EmptyState } from "@amuniva/ui";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -14,10 +15,17 @@ export function Contributions({
   summary?: boolean;
 }) {
   const { t, locale } = useI18n();
-  const { renderMoney } = useMoneyFormat();
+  const { renderMoney, hidden } = useMoneyFormat();
   const query = useSharedExpenseContributions(spaceId);
   return (
-    <section className="shared-section" aria-labelledby="shared-contrib-title">
+    <section
+      className={
+        summary || !query.data?.length
+          ? "shared-section"
+          : "shared-section shared-panel"
+      }
+      aria-labelledby="shared-contrib-title"
+    >
       <h2 id="shared-contrib-title">
         {summary ? t.balanceSummary : t.sharedContributions}
       </h2>
@@ -33,7 +41,12 @@ export function Contributions({
             {query.data.map((row) => (
               <li key={row.userId}>
                 <Card className="shared-contribution">
-                  <h3>{row.displayName ?? t.householdUnnamedMember}</h3>
+                  <h3>
+                    <MemberMark
+                      name={row.displayName ?? t.householdUnnamedMember}
+                    />
+                    {row.displayName ?? t.householdUnnamedMember}
+                  </h3>
                   <dl>
                     <div>
                       <dt>{t.sharedPaid}</dt>
@@ -47,7 +60,7 @@ export function Contributions({
                       <dt>{t.sharedNet}</dt>
                       <dd
                         className={
-                          row.netMinor.startsWith("-")
+                          !hidden && row.netMinor.startsWith("-")
                             ? "shared-net shared-net--negative"
                             : "shared-net"
                         }

@@ -2,7 +2,7 @@ import { leaveHousehold } from "../../lib/commands/households";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Alert, Button } from "@amuniva/ui";
+import { Alert, Button, Icon } from "@amuniva/ui";
 import { useI18n } from "../../lib/i18n";
 import { FinanceDialog, FinanceDialogActions } from "../finance";
 import { settlementError } from "./payment-dialog";
@@ -42,23 +42,31 @@ export function LeaveDialog({
       onClose={onClose}
       closeDisabled={leave.isPending}
     >
-      {lastMember && (
-        <p>{t.settlementArchiveHint.replace("{name}", () => householdName)}</p>
-      )}
-      <p>{t.settlementLeaveHint}</p>
-      {(error || lastAdmin) && (
-        <Alert tone="error">{t[error || "settlementLastAdmin"]}</Alert>
-      )}
-      <FinanceDialogActions>
-        <Button
-          variant="danger"
-          busy={leave.isPending}
-          disabled={lastAdmin || error === "settlementLastAdmin"}
-          onClick={() => leave.mutate()}
-        >
-          {lastMember ? t.settlementLeaveAndArchive : t.settlementLeave}
-        </Button>
-      </FinanceDialogActions>
+      <div className="planning-form shared-form">
+        <strong className="household-warning">
+          <Icon name="alert" />
+          {householdName}
+        </strong>
+        {lastMember && (
+          <p>
+            {t.settlementArchiveHint.replace("{name}", () => householdName)}
+          </p>
+        )}
+        <p>{t.settlementLeaveHint}</p>
+        {(error || lastAdmin) && (
+          <Alert tone="error">{t[error || "settlementLastAdmin"]}</Alert>
+        )}
+        <FinanceDialogActions>
+          <Button
+            variant="danger"
+            busy={leave.isPending}
+            disabled={lastAdmin || error === "settlementLastAdmin"}
+            onClick={() => leave.mutate()}
+          >
+            {lastMember ? t.settlementLeaveAndArchive : t.settlementLeave}
+          </Button>
+        </FinanceDialogActions>
+      </div>
     </FinanceDialog>
   );
 }

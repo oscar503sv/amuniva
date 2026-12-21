@@ -6,3 +6,6 @@ export {
   FundingFields,
   useFundingAccounts,
 } from "./funding-fields";
+export { SplitParticipants, evenPercentages } from "./split-participants";
+export { evaluateSplit } from "./register-form";
+export { memberOrder } from "./split";

@@ -9,7 +9,7 @@ import { ReceivedPayments } from "../settlements";
 import { useSettlementIdentity } from "../../lib/queries/settlements";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, EmptyState } from "@amuniva/ui";
+import { Alert, Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
@@ -95,53 +95,88 @@ export function SharedExpenseInboxPage({
       page.current?.querySelector<HTMLElement>("h1")?.focus();
   }, [dialog, household.data?.id, household.isSuccess]);
 
+  function summary(payments: number | "capped" | undefined) {
+    const count =
+      typeof payments === "number" && query.isSuccess
+        ? payments + items.length
+        : undefined;
+    const [title, hint] =
+      payments === "capped"
+        ? [t.sharedInboxManyPayments, t.sharedInboxLimitedHint]
+        : count === undefined
+          ? [t.sharedInboxOverview]
+          : count === 0
+            ? [t.sharedClear, t.sharedClearHint]
+            : [t.sharedReview, t.sharedInboxIntro];
+    return (
+      <div className="shared-panel shared-inbox">
+        <Icon name={count === 0 ? "check" : "inbox"} />
+        <div>
+          <h2>{title}</h2>
+          {hint && <p>{hint}</p>}
+        </div>
+        {count !== undefined && count > 0 && (
+          <span className="shared-inbox__count">
+            {count}
+            {query.hasNextPage && "+"}
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="shared-page" ref={page}>
       <PageHeader actions={null} back={timeZone ? "home" : "household"}>
         {timeZone ? t.settlementInbox : t.sharedInbox}
       </PageHeader>
-      {timeZone && <ReceivedPayments timeZone={timeZone} />}
-      <p className="page-description">{t.sharedInboxIntro}</p>
-      <div role="status">
-        {refreshedAt !== undefined && query.isSuccess
-          ? t.settlementInboxRefreshed
-          : ""}
-      </div>
-      <QueryState query={query} layout="cards" />
-      {query.isSuccess &&
-        (items.length === 0 ? (
-          <EmptyState
-            icon="check"
-            title={t.sharedInboxEmpty}
-            description={t.sharedInboxEmptyHint}
-          />
-        ) : (
-          <ul className="shared-list" ref={expenseList}>
-            {items.map((item) => (
-              <li key={`${item.expenseId}/${item.action}`} tabIndex={-1}>
-                <InboxCard
-                  item={item}
-                  onAction={(action) => setDialog({ item, action })}
-                  onResolved={() => {
-                    resolvedAt.current = items.indexOf(item);
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        ))}
-      {query.hasNextPage && (
-        <Button
-          variant="secondary"
-          busy={query.isFetchingNextPage}
-          onClick={() => {
-            setRefreshedAt(undefined);
-            void query.fetchNextPage();
-          }}
-        >
-          {t.sharedInboxMore}
-        </Button>
+      {timeZone ? (
+        <ReceivedPayments timeZone={timeZone} summary={summary} />
+      ) : (
+        summary(0)
       )}
+      <section className="shared-section">
+        <h2>{t.sharedExpenses}</h2>
+        <div className="shared-recovered" role="status">
+          {refreshedAt !== undefined && query.isSuccess
+            ? t.settlementInboxRefreshed
+            : ""}
+        </div>
+        <QueryState query={query} layout="cards" />
+        {query.isSuccess &&
+          (items.length === 0 ? (
+            <EmptyState
+              icon="check"
+              title={t.sharedInboxEmpty}
+              description={t.sharedInboxEmptyHint}
+            />
+          ) : (
+            <ul className="shared-list" ref={expenseList}>
+              {items.map((item) => (
+                <li key={`${item.expenseId}/${item.action}`} tabIndex={-1}>
+                  <InboxCard
+                    item={item}
+                    onAction={(action) => setDialog({ item, action })}
+                    onResolved={() => {
+                      resolvedAt.current = items.indexOf(item);
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+          ))}
+        {query.hasNextPage && (
+          <Button
+            variant="secondary"
+            busy={query.isFetchingNextPage}
+            onClick={() => {
+              setRefreshedAt(undefined);
+              void query.fetchNextPage();
+            }}
+          >
+            {t.sharedInboxMore}
+          </Button>
+        )}
+      </section>
       {canShowDialog && (
         <ExpenseActionDialog
           spaceId={dialog.item.householdId}
@@ -161,6 +196,23 @@ export function SharedExpenseInboxPage({
         />
       )}
     </div>
+  );
+}
+
+function ReviewChip({ action }: { action: SharedExpenseInboxItem["action"] }) {
+  const { t } = useI18n();
+  const labels = {
+    PAYER_RESPONSE: t.sharedReviewPayer,
+    ALLOCATION_RESPONSE: t.sharedReviewShare,
+    ALLOCATION_VOID_CONFIRMATION: t.sharedReviewVoid,
+    GIFT_CONFIRMATION: t.sharedReviewGift,
+    ADMIN_VOID_CONFIRMATION: t.sharedReviewClose,
+  };
+  return (
+    <span className="shared-chip shared-chip--wait">
+      <Icon name="clock" />
+      {labels[action]}
+    </span>
   );
 }
 
@@ -207,6 +259,7 @@ function InboxCard({
   }[item.action];
   return (
     <Card className="shared-card">
+      <ReviewChip action={item.action} />
       <header className="shared-card__header">
         <h3>{item.description}</h3>
         <time className="shared-card__meta" dateTime={item.expenseDate}>
@@ -225,11 +278,12 @@ function InboxCard({
               () => item.displayName ?? t.householdUnnamedMember,
             )}
       </p>
-      <p className="shared-card__meta">{prompt}</p>
+      <p className="shared-prompt">{prompt}</p>
       <div className="shared-actions">
         {itemActions[item.action].map((action) => (
           <Button
             key={action}
+            icon={dangerActions.has(action) ? "close" : "check"}
             variant={dangerActions.has(action) ? "secondary" : "primary"}
             onClick={() => onAction(action)}
           >
@@ -277,6 +331,7 @@ function InboxConfirmation({
   });
   return (
     <Card className="shared-card">
+      <ReviewChip action={item.action} />
       {item.action === "ADMIN_VOID_CONFIRMATION" && (
         <header className="shared-card__header">
           <h3>{item.description}</h3>
@@ -298,6 +353,7 @@ function InboxConfirmation({
       )}
       <QueryState query={identity} />
       <Button
+        icon="check"
         busy={mutation.isPending}
         disabled={!identity.data}
         onClick={() => mutation.mutate()}

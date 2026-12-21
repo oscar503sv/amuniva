@@ -1,4 +1,4 @@
-import { Button, Card, EmptyState } from "@amuniva/ui";
+import { Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageHeader } from "../../layout/page-header";
@@ -23,7 +23,11 @@ export function SharedExpensesPage({ timeZone }: { timeZone: string }) {
   const { t } = useI18n();
   return (
     <HouseholdScope
-      fallback={<PageHeader back="household">{t.sharedExpenses}</PageHeader>}
+      fallback={
+        <PageHeader actions={null} back="household">
+          {t.sharedExpenses}
+        </PageHeader>
+      }
     >
       {(context) => (
         <ExpensesWorkspace
@@ -141,7 +145,7 @@ function ExpenseCard({
               expense.description,
             )}
           >
-            {expense.description}
+            {expense.description} <Icon name="arrow" />
           </Link>
         </h3>
         <ExpenseStatusChip status={expense.status} />
@@ -156,6 +160,7 @@ function ExpenseCard({
       </p>
       <p className="shared-card__meta">
         <time dateTime={expense.expenseDate}>
+          <Icon name="calendar" />
           {formatCivilDate(expense.expenseDate, locale)}
         </time>
         <span aria-hidden="true"> · </span>

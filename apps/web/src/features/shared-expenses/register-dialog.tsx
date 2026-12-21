@@ -1,3 +1,4 @@
+import { SplitParticipants, evenPercentages } from "./split-participants";
 import {
   type DialogHandle,
   Alert,
@@ -37,20 +38,6 @@ import type { FormState } from "./register-form";
 import { basisPointsToPercent, memberOrder } from "./split";
 import type { SplitMethod } from "./split";
 
-// Equal percentages in basis points; the first members take the leftover.
-function evenPercentages(ids: readonly string[]): Record<string, string> {
-  const count = BigInt(ids.length);
-  if (count === 0n) return {};
-  const base = 10_000n / count;
-  const extra = Number(10_000n % count);
-  return Object.fromEntries(
-    ids.map((id, index) => [
-      id,
-      basisPointsToPercent(base + (index < extra ? 1n : 0n)),
-    ]),
-  );
-}
-
 export function RegisterExpenseDialog({
   spaceId,
   personalSpaceId,
@@ -70,7 +57,7 @@ export function RegisterExpenseDialog({
 }) {
   const dialogRef = useRef<DialogHandle>(null);
   const { t, locale } = useI18n();
-  const { renderMoney, moneyText } = useMoneyFormat();
+  const { moneyText, hidden } = useMoneyFormat();
   const client = useQueryClient();
   const retry = useRetryWait();
   const formId = useId();
@@ -129,25 +116,6 @@ export function RegisterExpenseDialog({
     });
   }
 
-  function toggleParticipant(id: string, checked: boolean) {
-    const selected = checked
-      ? [...state.selected, id]
-      : state.selected.filter((value) => value !== id);
-    const values = { ...state.values };
-    if (!checked) delete values[id];
-    update({
-      selected,
-      values:
-        state.method === "PERCENT" && !checked
-          ? evenPercentages(
-              ordered
-                .map((member) => member.id)
-                .filter((value) => selected.includes(value)),
-            )
-          : values,
-    });
-  }
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
@@ -180,7 +148,7 @@ export function RegisterExpenseDialog({
     >
       <form
         id={formId}
-        className="shared-form"
+        className="shared-form planning-form"
         noValidate
         onSubmit={submit}
         aria-busy={busy || undefined}
@@ -274,75 +242,14 @@ export function RegisterExpenseDialog({
           }
         >
           <legend>{t.sharedFormParticipants}</legend>
-          <ul className="shared-participants">
-            {ordered.map((member) => {
-              const checked = state.selected.includes(member.id);
-              const share = evaluation.shares?.get(member.id);
-              const valueError = show(errors.values[member.id]);
-              return (
-                <li key={member.id} className="shared-participant">
-                  <label className="shared-check">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(event) =>
-                        toggleParticipant(member.id, event.target.checked)
-                      }
-                    />
-                    <span>{nameOf(member)}</span>
-                  </label>
-                  {checked && state.method !== "EQUAL" && (
-                    <div className="shared-participant__input">
-                      <input
-                        className="ui-control"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        maxLength={16}
-                        aria-label={(state.method === "PERCENT"
-                          ? t.sharedFormPercentOf
-                          : t.sharedFormAmountOf
-                        ).replace(
-                          "{name}",
-                          member.displayName ?? t.householdUnnamedMember,
-                        )}
-                        aria-invalid={valueError ? true : undefined}
-                        aria-describedby={
-                          valueError
-                            ? `${formId}-${member.id}-error`
-                            : undefined
-                        }
-                        value={state.values[member.id] ?? ""}
-                        onChange={(event) =>
-                          update({
-                            values: {
-                              ...state.values,
-                              [member.id]: event.target.value,
-                            },
-                          })
-                        }
-                      />
-                      <span aria-hidden="true">
-                        {state.method === "PERCENT" ? "%" : t.usdCurrency}
-                      </span>
-                    </div>
-                  )}
-                  {checked && share !== undefined && (
-                    <output className="shared-share">
-                      {renderMoney(share.toString(), locale)}
-                    </output>
-                  )}
-                  {valueError && (
-                    <span
-                      id={`${formId}-${member.id}-error`}
-                      className="ui-field__error shared-participant__error"
-                    >
-                      {t[valueError]}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <SplitParticipants
+            ordered={ordered}
+            state={state}
+            evaluation={evaluation}
+            submitted={submitted}
+            formId={formId}
+            update={update}
+          />
           <div aria-live="polite">
             {fieldError("participants", errors.participants) && (
               <span
@@ -355,31 +262,37 @@ export function RegisterExpenseDialog({
           </div>
         </fieldset>
 
-        {state.method !== "EQUAL" && evaluation.enteredSum !== null && (
-          <p
-            className={`shared-sum${
-              errors.split ? " shared-sum--invalid" : ""
-            }`}
-            aria-live="polite"
-          >
-            {state.method === "PERCENT"
-              ? t.sharedFormSumPercent.replace(
-                  "{sum}",
-                  `${basisPointsToPercent(percentSum)} %`,
-                )
-              : t.sharedFormSumAmounts
-                  .replace("{sum}", moneyText(percentSum.toString(), locale))
-                  .replace(
-                    "{total}",
-                    evaluation.total === null
-                      ? "—"
-                      : moneyText(evaluation.total.toString(), locale),
-                  )}
-          </p>
-        )}
+        {!hidden &&
+          state.method !== "EQUAL" &&
+          evaluation.enteredSum !== null && (
+            <p
+              className={`shared-sum${
+                errors.split ? " shared-sum--invalid" : ""
+              }`}
+              aria-live="polite"
+            >
+              {state.method === "PERCENT"
+                ? t.sharedFormSumPercent.replace(
+                    "{sum}",
+                    `${basisPointsToPercent(percentSum)} %`,
+                  )
+                : t.sharedFormSumAmounts
+                    .replace("{sum}", moneyText(percentSum.toString(), locale))
+                    .replace(
+                      "{total}",
+                      evaluation.total === null
+                        ? "—"
+                        : moneyText(evaluation.total.toString(), locale),
+                    )}
+            </p>
+          )}
         <div aria-live="polite">
           {show(errors.split) && (
-            <span className="ui-field__error">{t[errors.split!]}</span>
+            <span className="ui-field__error">
+              {hidden && errors.split === "sharedErrPercentSum"
+                ? t.sharedReviewSplit
+                : t[errors.split!]}
+            </span>
           )}
         </div>
 

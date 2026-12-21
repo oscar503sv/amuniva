@@ -1,11 +1,19 @@
 export const householdMessages = {
   es: {
+    householdPrivateAction: "Solo en Mi espacio",
+    householdPrivacyHint:
+      "Aquí comparten gastos y acuerdos. Solo tú ves tus cuentas personales.",
+    householdSeeExpenses: "Ver gastos",
+    householdSeeBalances: "Consultar saldos",
     household: "Nuestro hogar",
     householdEmpty: "Aún no perteneces a un hogar.",
     householdCreate: "Crear hogar",
     householdRename: "Renombrar hogar",
     householdName: "Nombre del hogar",
     householdMembers: "Integrantes",
+    householdParticipation: "Tu participación",
+    householdExitHint:
+      "Al salir, dejarás de ver los gastos y saldos del hogar. Tus cuentas personales seguirán igual.",
     householdUnnamedMember: "Integrante sin nombre",
     householdAdmin: "Administrador",
     householdMember: "Integrante",
@@ -55,12 +63,20 @@ export const householdMessages = {
     invitationGoHousehold: "Ir a nuestro hogar",
   },
   en: {
+    householdPrivateAction: "Only in My space",
+    householdPrivacyHint:
+      "Share expenses and agreements here. Only you can see your personal accounts.",
+    householdSeeExpenses: "View expenses",
+    householdSeeBalances: "Check balances",
     household: "Our household",
     householdEmpty: "You don’t belong to a household yet.",
     householdCreate: "Create household",
     householdRename: "Rename household",
     householdName: "Household name",
     householdMembers: "Members",
+    householdParticipation: "Your membership",
+    householdExitHint:
+      "When you leave, you’ll no longer see household expenses and balances. Your personal accounts won’t change.",
     householdUnnamedMember: "Unnamed member",
     householdAdmin: "Admin",
     householdMember: "Member",

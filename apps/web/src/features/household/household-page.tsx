@@ -1,3 +1,6 @@
+import { Link } from "@tanstack/react-router";
+import { HouseholdBanner } from "./household-banner";
+import { MemberMark } from "../../layout/member-mark";
 import {
   useHouseholdMembers,
   membersKey,
@@ -6,7 +9,7 @@ import { saveHousehold } from "../../lib/commands/households";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { LeaveDialog } from "../settlements";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { type DialogHandle, Button, Card, EmptyState } from "@amuniva/ui";
+import { type DialogHandle, Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -46,8 +49,28 @@ export function HouseholdPage({
     timeZone,
   });
   return (
-    <>
-      <PageHeader>{t.household}</PageHeader>
+    <div className="shared-page household-page">
+      <PageHeader
+        actions={
+          <div className="household-private">
+            <span id="household-private-destination">
+              {t.householdPrivateAction}
+            </span>
+            <Link
+              to="/app/movements/new"
+              className="ui-button ui-button--secondary"
+              aria-describedby="household-private-destination"
+            >
+              <span className="ui-button__label">
+                <Icon name="lock" />
+                {t.newMovement}
+              </span>
+            </Link>
+          </div>
+        }
+      >
+        {t.household}
+      </PageHeader>
       <QueryState query={household} layout="page" />
       <MyInvitationsSection emailVerified={emailVerified} />
       {household.isSuccess && !space && (
@@ -55,114 +78,138 @@ export function HouseholdPage({
           icon="household"
           title={t.householdEmpty}
           action={
-            <Button onClick={() => setEditor({ kind: "create" })}>
+            <Button icon="plus" onClick={() => setEditor({ kind: "create" })}>
               {t.householdCreate}
             </Button>
           }
         />
       )}
       {space && (
-        <Card>
-          <div className="household-row">
-            <h2>{space.name}</h2>
-            {admin && (
-              <Button
-                variant="secondary"
-                onClick={() =>
+        <HouseholdBanner
+          name={space.name}
+          onRename={
+            admin
+              ? () =>
                   setEditor({
                     kind: "rename",
                     spaceId: space.id,
                     name: space.name,
                   })
-                }
-              >
-                {t.householdRename}
-              </Button>
-            )}
-          </div>
-          <h3>{t.householdMembers}</h3>
-          <QueryState query={members} layout="list" />
-          {members.isSuccess && (
-            <p>
-              {t.householdSlots.replace("{used}", String(members.data.length))}
-            </p>
-          )}
-          {members.isSuccess && (
-            <ul className="household-members">
-              {members.data.map((member) => {
-                const name = member.displayName ?? t.householdUnnamedMember;
-                const roleAction =
-                  member.role === "ADMIN"
-                    ? t.householdDemote
-                    : t.householdPromote;
-                return (
-                  <li className="household-row" key={member.id}>
-                    <div>
-                      <strong>{name}</strong>
-                      <div>
-                        {member.role === "ADMIN"
-                          ? t.householdAdmin
-                          : t.householdMember}
+              : undefined
+          }
+        />
+      )}
+      {space && (
+        <div className="household-grid">
+          <Card className="household-roster">
+            <div className="household-row">
+              <h3>{t.householdMembers}</h3>
+              {members.isSuccess && (
+                <p className="shared-chip shared-chip--ok">
+                  <Icon name="household" />
+                  {t.householdSlots.replace(
+                    "{used}",
+                    String(members.data.length),
+                  )}
+                </p>
+              )}
+            </div>
+            <QueryState query={members} layout="list" />
+            {members.isSuccess && (
+              <ul className="household-members">
+                {members.data.map((member) => {
+                  const name = member.displayName ?? t.householdUnnamedMember;
+                  const roleAction =
+                    member.role === "ADMIN"
+                      ? t.householdDemote
+                      : t.householdPromote;
+                  return (
+                    <li className="household-row" key={member.id}>
+                      <div className="household-person">
+                        <MemberMark name={name} />
+                        <div>
+                          <strong>{name}</strong>
+                          {member.isSelf && <small> · {t.sharedYou}</small>}
+                          <div className="household-role">
+                            <Icon
+                              name={
+                                member.role === "ADMIN" ? "star" : "profile"
+                              }
+                            />
+                            {member.role === "ADMIN"
+                              ? t.householdAdmin
+                              : t.householdMember}
+                          </div>
+                          <time dateTime={member.joinedAt}>
+                            {t.householdJoined.replace(
+                              "{date}",
+                              dates.format(new Date(member.joinedAt)),
+                            )}
+                          </time>
+                        </div>
                       </div>
-                      <time dateTime={member.joinedAt}>
-                        {t.householdJoined.replace(
-                          "{date}",
-                          dates.format(new Date(member.joinedAt)),
-                        )}
-                      </time>
-                    </div>
-                    {admin && (
-                      <div className="household-actions">
-                        <Button
-                          variant="secondary"
-                          aria-label={`${roleAction} · ${name}`}
-                          onClick={() =>
-                            setEditor({
-                              kind: "role",
-                              spaceId: space.id,
-                              member,
-                            })
-                          }
-                        >
-                          {roleAction}
-                        </Button>
-                        {!member.isSelf && (
+                      {admin && (
+                        <div className="household-actions">
                           <Button
-                            variant="quiet"
-                            aria-label={`${t.householdRemove} · ${name}`}
+                            variant="secondary"
+                            aria-label={`${roleAction} · ${name}`}
                             onClick={() =>
                               setEditor({
-                                kind: "remove",
+                                kind: "role",
                                 spaceId: space.id,
                                 member,
                               })
                             }
                           >
-                            {t.householdRemove}
+                            {roleAction}
                           </Button>
-                        )}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
-      )}
-      {space && members.isSuccess && (
-        <DefaultSplitCard
-          spaceId={space.id}
-          members={members.data}
-          admin={admin}
-        />
-      )}
-      {admin && space && <AdminInvitations spaceId={space.id} />}
-      {space && members.isSuccess && (
-        <div className="shared-actions">
-          <Button variant="secondary" onClick={() => setLeaving(true)}>
-            {t.settlementLeave}
-          </Button>
+                          {!member.isSelf && (
+                            <Button
+                              variant="quiet"
+                              aria-label={`${t.householdRemove} · ${name}`}
+                              onClick={() =>
+                                setEditor({
+                                  kind: "remove",
+                                  spaceId: space.id,
+                                  member,
+                                })
+                              }
+                            >
+                              {t.householdRemove}
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+          <div className="household-settings">
+            {members.isSuccess && (
+              <DefaultSplitCard
+                spaceId={space.id}
+                members={members.data}
+                admin={admin}
+              />
+            )}
+            {admin && <AdminInvitations spaceId={space.id} />}
+            {members.isSuccess && (
+              <Card className="household-exit">
+                <h3>{t.householdParticipation}</h3>
+                <p id="household-exit-hint">{t.householdExitHint}</p>
+                <Button
+                  icon="logout"
+                  variant="secondary"
+                  aria-describedby="household-exit-hint"
+                  onClick={() => setLeaving(true)}
+                >
+                  {t.settlementLeave}
+                </Button>
+              </Card>
+            )}
+          </div>
         </div>
       )}
       {space && members.isSuccess && leaving && (
@@ -195,7 +242,7 @@ export function HouseholdPage({
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -302,7 +349,7 @@ function HouseholdEditor({
       closeDisabled={mutation.isPending}
       focusKey={nameEditor ? undefined : editor.kind}
     >
-      <form className="household-editor" onSubmit={submit}>
+      <form className="household-editor planning-form" onSubmit={submit}>
         {nameEditor && (
           <label className="household-editor" htmlFor={nameId}>
             {t.householdName}

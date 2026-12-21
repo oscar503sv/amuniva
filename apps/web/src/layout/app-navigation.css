@@ -115,9 +115,17 @@ html:has(.app-frame) {
 }
 
 .sidebar {
+  --sidebar-active-bg: var(--color-sage);
+  --sidebar-active-mark: var(--color-green);
   min-inline-size: 0;
   background: var(--color-surface);
   border-inline-end: 1px solid var(--color-divider);
+}
+
+.sidebar[data-space="household"] {
+  --sidebar-active-bg: var(--color-peach);
+  --sidebar-active-mark: var(--color-ink);
+  background: color-mix(in srgb, var(--color-sage) 22%, var(--color-surface));
 }
 
 .sidebar-panel {
@@ -183,7 +191,7 @@ html:has(.app-frame) {
 }
 
 .sidebar-item[aria-current="page"] {
-  background: var(--color-sage);
+  background: var(--sidebar-active-bg);
   color: var(--color-ink);
   box-shadow: var(--elevation-low);
   font-weight: 800;
