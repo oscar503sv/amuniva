@@ -177,7 +177,8 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 		w.WriteHeader(http.StatusNoContent)
 	})
 	sessions := identity.NewWithTOTP(pool, cfg.RegisterMinDuration, cfg.TOTPKey)
-	httpapi.RegisterConsole(mux, sessions, platform.New(pool), logger, cfg.ConsoleOrigin, cfg.TrustedProxyCIDRs)
+	policy := spaces.PlanPolicy{Enforced: cfg.PlanLimitsEnforced}
+	httpapi.RegisterConsole(mux, sessions, platform.NewWithPlans(pool, policy), logger, cfg.ConsoleOrigin, cfg.TrustedProxyCIDRs)
 	rateLimits := httpapi.NewUserRateLimiters(now)
 	httpapi.Register(mux, sessions, logger, httpapi.Options{
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
@@ -188,9 +189,9 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	httpapi.RegisterUnsubscribe(mux, sessions, cfg.UnsubscribeKey, cfg.TrustedProxyCIDRs, logger)
 	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin,
 		cfg.PasswordResetGlobalLimit, cfg.EmailVerificationGlobalLimit, cfg.TrustedProxyCIDRs)
-	spaceService := spaces.New(pool)
+	spaceService := spaces.NewWithPlans(pool, policy)
 	spaceshttp.Register(mux, spaceService, sessions, logger)
-	households := spaces.NewHouseholds(pool)
+	households := spaces.NewHouseholdsWithPlans(pool, policy)
 	spaceshttp.RegisterHouseholds(mux, households, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	spaceshttp.RegisterInvitations(mux, households, spaceService, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	sharedExpenses := sharedexpenses.New(pool, now)

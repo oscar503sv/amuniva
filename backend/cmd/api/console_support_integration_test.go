@@ -161,6 +161,7 @@ func TestConsoleSupportPrivacy(t *testing.T) {
 	u, former := f.register(), f.register()
 	home := createHouseholdFixture(t, f.budgetFixture, u, "create", `{"name":"Casa"}`)
 	addHouseholdFixtureMember(f.budgetFixture, home.ID, former.user, "MEMBER")
+	f.exec("INSERT INTO amuniva.plan_grants(space_id,version,granted_by) VALUES ($1,1,$2),($3,1,$2)", former.space, actor.user, home.ID)
 	f.account(u, "BANK", "12345")
 	var email string
 	if err := f.owner.QueryRow(t.Context(), "SELECT email FROM amuniva.users WHERE id=$1", u.user).Scan(&email); err != nil {
@@ -176,9 +177,10 @@ func TestConsoleSupportPrivacy(t *testing.T) {
 		t.Fatal("purge failed", err)
 	}
 	f.post(token, "users/search", searchBody(former.user), 404)
+	deletionAssert(t, f.budgetFixture, "SELECT NOT EXISTS(SELECT FROM amuniva.plan_grants WHERE space_id=$1) AND EXISTS(SELECT FROM amuniva.plan_grants WHERE space_id=$2)", former.space, home.ID)
 	for _, q := range []string{" " + strings.ToUpper(email) + " ", u.user} {
 		row := decodeBudgetFixture[map[string]any](t, f.post(token, "users/search", searchBody(q), 200))
-		supportKeys(t, row, "userId", "email", "status", "createdAt", "verified", "totp", "lastLogin", "sessions", "legalVersion", "acceptedAt", "households")
+		supportKeys(t, row, "plan", "userId", "email", "status", "createdAt", "verified", "totp", "lastLogin", "sessions", "legalVersion", "acceptedAt", "households")
 		if row["userId"] != u.user || row["sessions"] != float64(1) || row["legalVersion"] != identity.LegalVersion || row["verified"] != false || row["totp"] != false {
 			t.Fatal("wrong user metadata")
 		}
@@ -191,7 +193,7 @@ func TestConsoleSupportPrivacy(t *testing.T) {
 	f.post(token, "households/search", searchBody(u.space), 404)
 	w := f.post(token, "households/search", searchBody(home.ID), 200)
 	row := decodeBudgetFixture[map[string]any](t, w)
-	supportKeys(t, row, "householdId", "name", "createdAt", "members")
+	supportKeys(t, row, "plan", "householdId", "name", "createdAt", "members")
 	members := row["members"].([]any)
 	if len(members) != 2 || strings.Contains(w.Body.String(), former.user) || strings.Contains(w.Body.String(), "@") {
 		t.Fatal("member privacy")

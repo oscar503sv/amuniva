@@ -356,6 +356,170 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/users/{userId}/grant-plus:
+    post:
+      tags: [Consola]
+      operationId: consoleGrantUserPlus
+      summary: Conceder Plus manual con vencimiento opcional en el espacio personal.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsolePlusGrant'
+      responses:
+        '204':
+          description: Conceder Plus manual con vencimiento opcional en el espacio personal.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/users/{userId}/revoke-plus:
+    post:
+      tags: [Consola]
+      operationId: consoleRevokeUserPlus
+      summary: Revocar la concesión manual de Plus indicada en el espacio personal.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsolePlusRevoke'
+      responses:
+        '204':
+          description: Revocar la concesión manual de Plus indicada en el espacio personal.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/households/{householdId}/grant-plus:
+    post:
+      tags: [Consola]
+      operationId: consoleGrantHouseholdPlus
+      summary: Conceder Plus manual con vencimiento opcional al hogar.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: householdId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsolePlusGrant'
+      responses:
+        '204':
+          description: Conceder Plus manual con vencimiento opcional al hogar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/households/{householdId}/revoke-plus:
+    post:
+      tags: [Consola]
+      operationId: consoleRevokeHouseholdPlus
+      summary: Revocar la concesión manual de Plus indicada al hogar.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: householdId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsolePlusRevoke'
+      responses:
+        '204':
+          description: Revocar la concesión manual de Plus indicada al hogar.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /console/api/v1/users/{userId}/suspend:
     post:
       tags: [Consola]
@@ -2171,6 +2335,45 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/plan:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Espacios]
+      operationId: getSpacePlan
+      summary: Plan y uso del espacio
+      description: |
+        Devuelve un espacio con membresía activa para cualquier rol. Un
+        identificador malformado, un espacio inexistente, ajeno o inactivo
+        devuelve el mismo 404 `NOT_FOUND`.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
+      responses:
+        '200':
+          description: Capacidades efectivas. Un límite nulo indica uso ilimitado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpacePlan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
@@ -4013,6 +4216,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '503':
@@ -6879,7 +7084,7 @@ paths:
       operationId: createHouseholdInvitation
       summary: Invitar a un hogar
       description: >-
-        Requiere rol ADMIN. Requiere una única Idempotency-Key. La caducidad es de 7 días, el rol al aceptar es MEMBER y el correo del destinatario no debe pertenecer a un integrante activo. La capacidad comprueba integrantes activos más invitaciones PENDING vigentes menores que 6. El enfriamiento es de 60 segundos por hogar y correo y de hasta 5 envíos por hogar en una hora; superarlo devuelve 429 con Retry-After. El token solo se almacena como hash y nunca se revela en la respuesta.
+        Requiere rol ADMIN. Requiere una única Idempotency-Key. La caducidad es de 7 días, el rol al aceptar es MEMBER y el correo del destinatario no debe pertenecer a un integrante activo. La capacidad comprueba integrantes activos más invitaciones PENDING vigentes contra el máximo estructural de seis y, si procede, el límite comercial del hogar. El enfriamiento es de 60 segundos por hogar y correo y de hasta 5 envíos por hogar en una hora; superarlo devuelve 429 con Retry-After. El token solo se almacena como hash y nunca se revela en la respuesta.
       security:
         - sessionCookie: []
       parameters:
@@ -7117,7 +7322,7 @@ paths:
       operationId: acceptHouseholdInvitationByToken
       summary: Aceptar una invitación por token
       description: >-
-        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. Superar la capacidad devuelve 409 HOUSEHOLD_FULL y pertenecer a otro hogar 409 HOUSEHOLD_LIMIT_REACHED.
+        Requiere sesión con correo verificado igual al de la invitación PENDING vigente. Revalida capacidad bajo bloqueo del hogar, impide pertenecer a otro hogar activo y crea o reactiva la membresía MEMBER. Un token inválido, vencido, usado o de otro correo devuelve 404 NOT_FOUND. El máximo estructural devuelve 409 HOUSEHOLD_FULL, el comercial 409 INVITATION_UNAVAILABLE sin detalles y pertenecer a otro hogar 409 HOUSEHOLD_LIMIT_REACHED.
       security:
         - sessionCookie: []
       parameters:
@@ -7816,6 +8021,48 @@ components:
       required: [query]
       properties:
         query: { type: string, maxLength: 254, description: UUID o correo exacto (solo usuarios). }
+    SpacePlan:
+      type: object
+      additionalProperties: false
+      required: [name, version, enforced, usage]
+      properties:
+        name: { type: string, enum: [FREE, PLUS] }
+        version: { type: integer, minimum: 1 }
+        enforced: { type: boolean }
+        usage:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [resource, used, limit]
+            properties:
+              resource: { type: string, enum: [accounts, goals, obligations, movements, members] }
+              used: { type: integer, minimum: 0 }
+              limit: { type: [integer, 'null'], minimum: 1 }
+    ConsolePlan:
+      type: object
+      additionalProperties: false
+      required: [name, version, enforced]
+      properties:
+        name: { type: string, enum: [FREE, PLUS] }
+        version: { type: integer, minimum: 1 }
+        enforced: { type: boolean }
+        grantId: { type: string, format: uuid }
+        expiresAt: { type: string, format: date-time }
+    ConsolePlusGrant:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 120 }
+        expiresAt: { type: string, format: date-time }
+    ConsolePlusRevoke:
+      type: object
+      additionalProperties: false
+      required: [reason, grantId]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 120 }
+        grantId: { type: string, format: uuid }
     ConsoleReason:
       type: object
       additionalProperties: false
@@ -7825,8 +8072,9 @@ components:
     ConsoleUser:
       type: object
       additionalProperties: false
-      required: [userId, email, status, createdAt, verified, totp, sessions, households]
+      required: [plan, userId, email, status, createdAt, verified, totp, sessions, households]
       properties:
+        plan: { $ref: '#/components/schemas/ConsolePlan' }
         userId: { type: string, format: uuid }
         email: { type: string, format: email }
         consoleOwner: { type: boolean, description: Solo se incluye para un Owner si el actor tiene users.moderate. }
@@ -7851,8 +8099,9 @@ components:
     ConsoleHousehold:
       type: object
       additionalProperties: false
-      required: [householdId, name, createdAt, members]
+      required: [plan, householdId, name, createdAt, members]
       properties:
+        plan: { $ref: '#/components/schemas/ConsolePlan' }
         householdId: { type: string, format: uuid }
         name: { type: string }
         createdAt: { type: string, format: date-time }
@@ -7966,6 +8215,7 @@ components:
       additionalProperties: false
       required: [activeUsers, activeHouseholds, exports, open, pending, resolved, mailPending, oldestSeconds, mailFailed, purgesPending, purgesFailed, weeks]
       properties:
+        manualPlus: { type: integer, minimum: 0 }
         activeUsers: { type: integer, minimum: 0 }
         activeHouseholds: { type: integer, minimum: 0 }
         exports: { type: integer, minimum: 0 }
@@ -7998,7 +8248,7 @@ components:
         role: { $ref: '#/components/schemas/ConsoleRole' }
         permissions:
           type: array
-          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate, operations.read, tickets.read, tickets.manage] }
+          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate, plans.manage, operations.read, tickets.read, tickets.manage] }
     ConsoleEvent:
       type: object
       required: [at, actor, action, success]
@@ -8006,7 +8256,7 @@ components:
         at: { type: string, format: date-time }
         actor: { type: string, description: UUID o CLI o UNKNOWN }
         target: { type: string, format: uuid }
-        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
+        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, USER_PLUS_GRANT, USER_PLUS_REVOKE, HOUSEHOLD_PLUS_GRANT, HOUSEHOLD_PLUS_REVOKE, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
         reason: { type: string, maxLength: 120 }
         role: { $ref: '#/components/schemas/ConsoleRole' }
         success: { type: boolean }
@@ -10874,6 +11124,9 @@ components:
         - METHOD_NOT_ALLOWED
         - IDEMPOTENCY_KEY_REUSED
         - HOUSEHOLD_LIMIT_REACHED
+        - PLAN_LIMIT_REACHED
+        - PLAN_GRANT_CONFLICT
+        - INVITATION_UNAVAILABLE
         - HOUSEHOLD_FULL
         - HOUSEHOLD_STATE_CONFLICT
         - TICKET_STATE_CONFLICT
@@ -10926,7 +11179,7 @@ components:
         Catálogo estable de códigos. Estados: 400 `INVALID_REQUEST`,
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `LEGAL_ACCEPTANCE_REQUIRED`, `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
-        405 `METHOD_NOT_ALLOWED`; 409 `IDEMPOTENCY_KEY_REUSED`,
+        405 `METHOD_NOT_ALLOWED`; 409 `PLAN_LIMIT_REACHED`, `PLAN_GRANT_CONFLICT`, `INVITATION_UNAVAILABLE`, `IDEMPOTENCY_KEY_REUSED`,
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
@@ -10937,6 +11190,8 @@ components:
       type: object
       additionalProperties: false
       properties:
+        resource: { type: string, enum: [accounts, goals, obligations, members] }
+        limit: { type: integer, minimum: 1 }
         blockers:
           type: array
           items:

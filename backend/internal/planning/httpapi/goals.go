@@ -197,7 +197,10 @@ func (h goalHandlers) voidContribution(w http.ResponseWriter, r *http.Request, s
 }
 
 func (h goalHandlers) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	var planLimit *spaces.PlanLimit
 	switch {
+	case errors.As(err, &planLimit):
+		httpx.WriteError(w, http.StatusConflict, "PLAN_LIMIT_REACHED", "El espacio alcanzó el límite del plan.", planLimit)
 	case errors.Is(err, planning.ErrGoalAccountArchived), errors.Is(err, transactions.ErrGoalUseAccountArchived):
 		httpx.WriteError(w, http.StatusConflict, "ACCOUNT_ARCHIVED", "Reactiva la cuenta para cambiar su apartado.", nil)
 	case errors.Is(err, planning.ErrGoalInsufficientAvailable), errors.Is(err, transactions.ErrGoalUseInsufficientAvailable):

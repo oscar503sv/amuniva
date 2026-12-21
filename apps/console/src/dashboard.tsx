@@ -47,6 +47,9 @@ export function Dashboard() {
             [t.activeHomes, data.activeHouseholds],
             [t.exports, data.exports],
             [t.subscriptions, t.unavailable],
+            ...(data.manualPlus === undefined
+              ? []
+              : [[t.manualPlus, data.manualPlus] as [string, number]]),
           ]}
         />
       </section>

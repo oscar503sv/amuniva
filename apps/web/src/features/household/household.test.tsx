@@ -77,6 +77,13 @@ async function show(start?: ApiSchemas["Space"], failFirstCreate = false) {
           ]);
         case `/api/v1/spaces/${personalId}/reminders`:
           return Response.json({ reminders: [], count: 0, nextCursor: null });
+        case root + "/plan":
+          return Response.json({
+            name: "FREE",
+            version: 1,
+            enforced: false,
+            usage: [{ resource: "members", used: 2, limit: 2 }],
+          });
         case root + "/members":
           return Response.json(members);
         case root + "/invitations":
@@ -270,6 +277,8 @@ it("lets admins rename, change a role and confirm removal", async () => {
 it("shows the member list without administrative controls to members", async () => {
   const writes = await show({ ...household, role: "MEMBER" });
   expect(await screen.findByText("Sam")).toBeVisible();
+  expect(await screen.findByText("Plan · Free")).toBeVisible();
+  expect(screen.queryByText(/2 \/ 2|Limit reached/)).toBeNull();
   expect(screen.getByText("Admin")).toBeVisible();
   expect(screen.getByText("Member")).toBeVisible();
   expect(

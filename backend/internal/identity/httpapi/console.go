@@ -14,6 +14,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
 	"github.com/oscar503sv/amuniva/backend/internal/platform"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
 const consolePublic platform.Permission = "public"
@@ -66,7 +67,10 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 			if err == nil {
 				result, err = action(w, r.WithContext(ctx), actor)
 			}
+			var planLimit *spaces.PlanLimit
 			switch {
+			case errors.As(err, &planLimit):
+				httpx.WriteError(w, http.StatusConflict, "PLAN_LIMIT_REACHED", "El espacio alcanzó el límite del plan.", planLimit)
 			case errors.Is(err, errResponseWritten):
 				return
 			case errors.Is(err, identity.ErrUnauthenticated):
@@ -75,6 +79,8 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 				httpx.WriteError(w, 403, "FORBIDDEN", "Acceso denegado.", nil)
 			case errors.As(err, &limited):
 				httpx.WriteRateLimit(w, limited.Retry)
+			case errors.Is(err, platform.ErrGrantConflict):
+				httpx.WriteError(w, 409, "PLAN_GRANT_CONFLICT", "La concesión cambió. Actualiza la ficha.", nil)
 			case errors.Is(err, platform.ErrTicketConflict):
 				httpx.WriteError(w, 409, "TICKET_STATE_CONFLICT", "Estado de ticket incompatible.", nil)
 			case errors.Is(err, platform.ErrHouseholdConflict):
@@ -91,6 +97,7 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 			}
 		})
 	}
+	registerPlans(bind, admin)
 	registerTickets(bind, admin)
 	bind("POST /console/api/v1/login", consolePublic, func(w http.ResponseWriter, r *http.Request, _ platform.Actor) (any, error) {
 		input, ok := readCredentials(w, r, false)

@@ -52,3 +52,20 @@ func TestTicketHistoryPrivileges(t *testing.T) {
 	requireSQLState(t, owner, "DELETE FROM amuniva.console_ticket_history WHERE ticket_id=$1", "AM002", key)
 	requireSQLState(t, owner, "DELETE FROM amuniva.console_tickets WHERE id=$1", "AM002", key)
 }
+
+func TestPlanGrantHistory(t *testing.T) {
+	owner := connect(t, "DB_TEST_MIGRATE_URL")
+	runtime := connect(t, "DB_TEST_RUNTIME_URL")
+	q := dbgen.New(owner)
+	u := createTestUser(t, q)
+	space := createPersonalTestSpace(t, q, u.ID)
+	const add = `INSERT INTO amuniva.plan_grants(space_id,version,granted_by,expires_at) VALUES($1,1,$2,now()+interval '1 day')`
+	mustExec(t, runtime, add, space, u.ID)
+	requireSQLState(t, runtime, add, "23505", space, u.ID)
+	requireSQLState(t, runtime, "UPDATE amuniva.plan_grants SET expired=true WHERE space_id=$1", "AM002", space)
+	requireSQLState(t, runtime, "UPDATE amuniva.plan_grants SET expires_at=NULL WHERE space_id=$1", insufficientPrivilege, space)
+	requireSQLState(t, runtime, "DELETE FROM amuniva.plan_grants WHERE space_id=$1", insufficientPrivilege, space)
+	mustExec(t, runtime, "UPDATE amuniva.plan_grants SET revoked_by=$2,revoked_at=statement_timestamp() WHERE space_id=$1", space, u.ID)
+	requireSQLState(t, runtime, "UPDATE amuniva.plan_grants SET revoked_by=NULL,revoked_at=NULL WHERE space_id=$1", "AM002", space)
+	mustExec(t, runtime, add, space, u.ID)
+}

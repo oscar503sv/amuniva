@@ -54,3 +54,6 @@ func (tx Tx) SetStatus(ctx context.Context, id pgtype.UUID, prior, next string) 
 func (s Store) Denied(ctx context.Context, actor, target pgtype.UUID, action string) error {
 	return s.RecordConsoleSupport(ctx, dbgen.RecordConsoleSupportParams{ActorID: actor, TargetID: target, Action: action})
 }
+
+type GrantPlus = dbgen.GrantPlusParams
+type RevokePlus = dbgen.RevokePlusParams

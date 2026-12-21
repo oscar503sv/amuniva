@@ -81,6 +81,9 @@ func (s *Accounts) mutate(ctx context.Context, space spaces.AuthorizedSpace, id 
 		}
 		action = audit.ActionFinancialAccountArchived
 	case "ACTIVE":
+		if err := checkAccountIncrease(ctx, tx, space, account.Kind); err != nil {
+			return Account{}, err
+		}
 		action = audit.ActionFinancialAccountReactivated
 	default:
 		update, err = validatePatch(ctx, tx, account.Kind, currency, patch)

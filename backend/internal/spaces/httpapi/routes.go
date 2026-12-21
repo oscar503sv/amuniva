@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -40,6 +41,27 @@ func Register(mux httpx.Router, service *spaces.Service, sessions identityhttp.S
 		}
 		writeJSON(w, responseFor(space.Space()))
 	})
+	plan := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		space, ok := AuthorizedSpaceFromContext(r.Context())
+		if !ok {
+			writeNotFound(w)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		result, err := service.Plan(ctx, space)
+		if errors.Is(err, spaces.ErrSpaceNotFound) {
+			writeNotFound(w)
+			return
+		}
+		if err != nil {
+			writeInternalError(ctx, logger, w, "space plan unavailable")
+			return
+		}
+		writeJSON(w, result)
+	})
+	mux.Handle("GET /api/v1/spaces/{spaceId}/plan", identityhttp.RequireSession(sessions, logger, RequireSpace(service, logger)(plan)))
 	mux.Handle("GET /api/v1/spaces", identityhttp.RequireSession(sessions, logger, list))
 	mux.Handle("GET /api/v1/spaces/{spaceId}", identityhttp.RequireSession(sessions, logger, RequireSpace(service, logger)(detail)))
 }

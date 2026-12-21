@@ -273,7 +273,7 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					denied(a.user, a.user.space)
 				}
 				switch route {
-				case "GET /household-budgets":
+				case "GET /plan", "GET /household-budgets":
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)

@@ -105,6 +105,13 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
             },
             household,
           ]);
+        case root + "/plan":
+          return Response.json({
+            name: "FREE",
+            version: 1,
+            enforced: true,
+            usage: [{ resource: "members", used: 2, limit: 2 }],
+          });
         case root + "/members":
           return Response.json(members);
         case root + "/invitations":
@@ -162,7 +169,8 @@ it("shows slots and lets an admin invite, resend and revoke", async () => {
     { level: 1, name: "Our household" },
     { timeout: 3000 },
   );
-  expect(await screen.findByText("2/6 spots used")).toBeVisible();
+  expect(await screen.findByText(/Limit reached/)).toBeVisible();
+  expect(screen.getByText(/2 \/ 2/)).toBeVisible();
   fireEvent.click(
     await screen.findByRole("button", { name: "Invite by email" }),
   );

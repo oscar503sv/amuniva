@@ -406,6 +406,11 @@ func (s *Obligations) insert(ctx context.Context, tx pgx.Tx, space spaces.Author
 	if err := fields.resolveReferences(ctx, tx, &values); err != nil {
 		return pgtype.UUID{}, err
 	}
+	if values.Status == "ACTIVE" {
+		if err := space.CheckIncrease(ctx, tx, spaces.Obligations); err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
 	row, err := repository.New(tx).InsertObligation(ctx, values)
 	if err != nil {
 		return pgtype.UUID{}, err
@@ -461,6 +466,11 @@ func (s *Obligations) Update(ctx context.Context, space spaces.AuthorizedSpace, 
 		}
 		if err := fields.resolveReferences(ctx, tx, &values); err != nil {
 			return err
+		}
+		if before.Status != "ACTIVE" && values.Status == "ACTIVE" {
+			if err := space.CheckIncrease(ctx, tx, spaces.Obligations); err != nil {
+				return err
+			}
 		}
 		return s.update(ctx, tx, space, id, row.ID, row.MaterializedThrough, before, values)
 	})

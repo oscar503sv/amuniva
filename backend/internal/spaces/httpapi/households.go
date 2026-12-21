@@ -167,7 +167,10 @@ func (h householdHandlers) writeError(w http.ResponseWriter, r *http.Request, er
 	var invalid spaces.InvalidHouseholdField
 	var tooLarge *http.MaxBytesError
 	var throttled spaces.InvitationThrottled
+	var planLimit *spaces.PlanLimit
 	switch {
+	case errors.As(err, &planLimit):
+		httpx.WriteError(w, http.StatusConflict, "PLAN_LIMIT_REACHED", "El espacio alcanzó el límite del plan.", planLimit)
 	case errors.Is(err, spaces.ErrSpaceNotFound):
 		writeNotFound(w)
 	case errors.Is(err, spaces.ErrEmailNotVerified):
@@ -182,6 +185,8 @@ func (h householdHandlers) writeError(w http.ResponseWriter, r *http.Request, er
 		httpx.WriteError(w, http.StatusConflict, "HOUSEHOLD_MEMBER_EXISTS", "La persona ya es integrante activa del hogar.", nil)
 	case errors.Is(err, spaces.ErrInvitationAlreadyPending):
 		httpx.WriteError(w, http.StatusConflict, "INVITATION_ALREADY_PENDING", "Ya existe una invitación pendiente para ese correo.", nil)
+	case errors.Is(err, spaces.ErrInvitationUnavailable):
+		httpx.WriteError(w, 409, "INVITATION_UNAVAILABLE", "El hogar no puede admitir integrantes ahora.", nil)
 	case errors.Is(err, spaces.ErrInvitationState):
 		httpx.WriteError(w, http.StatusConflict, "INVITATION_STATE_CONFLICT", "La invitación ya no está pendiente.", nil)
 	case errors.As(err, &throttled):

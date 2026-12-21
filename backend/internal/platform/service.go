@@ -11,11 +11,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/platform/internal/repository"
+	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 )
 
 type Permission string
 
 const (
+	ManagePlans   Permission = "plans.manage"
 	Panel         Permission = "operations.read"
 	Tickets       Permission = "tickets.read"
 	ManageTickets Permission = "tickets.manage"
@@ -28,16 +30,21 @@ const (
 )
 
 var grants = map[string][]Permission{
-	"Owner":   {Self, Roles, Audit, Directory, Support, Moderate, Panel, Tickets, ManageTickets},
-	"Admin":   {Self, Audit, Directory, Support, Moderate, Panel, Tickets, ManageTickets},
+	"Owner":   {Self, Roles, Audit, Directory, Support, Moderate, ManagePlans, Panel, Tickets, ManageTickets},
+	"Admin":   {Self, Audit, Directory, Support, Moderate, ManagePlans, Panel, Tickets, ManageTickets},
 	"Support": {Self, Directory, Support, Panel, Tickets, ManageTickets},
 	"Billing": {Self, Directory, Panel, Tickets},
 	"Viewer":  {Self, Panel},
 }
 
 type Service struct {
-	store repository.Store
-	panel operationsCache
+	policy spaces.PlanPolicy
+	store  repository.Store
+	panel  operationsCache
+}
+
+func NewWithPlans(db repository.DB, policy spaces.PlanPolicy) *Service {
+	return &Service{store: repository.New(db), policy: policy}
 }
 
 func New(db repository.DB) *Service { return &Service{store: repository.New(db)} }

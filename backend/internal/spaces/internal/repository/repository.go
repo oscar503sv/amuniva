@@ -41,3 +41,5 @@ func LockActivePersonalOwner(ctx context.Context, db DB, spaceID, actorID pgtype
 		ID: spaceID, PersonalOwnerUserID: actorID,
 	})
 }
+
+type PlanUsage = dbgen.PlanUsageParams

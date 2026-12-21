@@ -1,3 +1,4 @@
+import { SpacePlan } from "../space-plan";
 import { Link } from "@tanstack/react-router";
 import { HouseholdBanner } from "./household-banner";
 import { MemberMark } from "../../layout/member-mark";
@@ -104,16 +105,8 @@ export function HouseholdPage({
           <Card className="household-roster">
             <div className="household-row">
               <h3>{t.householdMembers}</h3>
-              {members.isSuccess && (
-                <p className="shared-chip shared-chip--ok">
-                  <Icon name="household" />
-                  {t.householdSlots.replace(
-                    "{used}",
-                    String(members.data.length),
-                  )}
-                </p>
-              )}
             </div>
+            <SpacePlan spaceId={space.id} />
             <QueryState query={members} layout="list" />
             {members.isSuccess && (
               <ul className="household-members">

@@ -9,11 +9,13 @@
 - **Selector de contexto (AMU-055)**: la barra lateral (o el cajón en móvil) incluye un selector «Mi espacio / Nuestro hogar» implementado como navegación con `aria-current="true"`. El contexto se deriva de la ruta (`/app/household*` y `/household-invitations` = hogar; el resto = personal), sin estado oculto ni almacenamiento local. En el contexto hogar la barra lateral solo ofrece entradas del hogar y no muestra recordatorios ni enlaces a cuentas o movimientos personales. El avatar de la cabecera permite acceder a «Perfil y preferencias» y cerrar sesión en ambos contextos. «Nuevo movimiento» sigue disponible, pero el formulario indica siempre «Mi espacio · Privado — Solo tú ves este movimiento.»: los movimientos se registran únicamente en el espacio personal (ADR-021).
 - **Platform Console**: uso exclusivo de Arqora; metadatos operativos, suscripciones, incidencias y soporte; no acceso financiero privado por defecto.
 
-## Free / Plus (hipótesis comercial vigente)
+## Free / Plus (ADR-071)
 
-- Free: $0. Plus: **$7.99/mes** o **$66.99/año**.
+- Free cuesta $0. Los precios de referencia de Plus son **$7.99/mes** o **$66.99/año** en USD. La beta es gratuita, sin cobros ni límites comerciales.
 - Una suscripción pagada por espacio beneficiario, con titular de facturación separado.
-- Límites propuestos sujetos a prueba/mercado: cuentas activas 3 / ilimitadas; presupuestos 3 / ilimitados; metas 1 / ilimitadas; obligaciones 5 / ilimitadas; hogar 2 / hasta 6 miembros.
+- Con límites activos, Free permite 5 cuentas activas (incluidas tarjetas de crédito), 3 metas activas, 10 obligaciones activas y 2 integrantes del hogar. Plus elimina los tres primeros límites y admite hasta 6 integrantes. Préstamos y cuentas por cobrar quedan fuera de las 5 cuentas.
+- El presupuesto mensual personal y del hogar es gratuito, uno por espacio y período, sin límite de meses por plan. El futuro presupuesto de proyecto o evento se reserva para Plus (ADR-059).
+- Cada espacio tiene su propio plan. El personal autorizado puede regalar Plus indefinidamente o hasta una fecha, también después de activar el cobro. Al pasar a Free todo lo existente sigue visible y utilizable. Solo se impiden nuevas altas, reactivaciones o desarchivos del tipo que agotó su cupo.
 - Transacciones manuales ilimitadas; downgrades no eliminan datos históricos.
 - Proveedor de pagos: **Wompi El Salvador** (cobra en USD). Su enlace recurrente documentado es solo mensual: el plan anual requiere un flujo propio (ver doc 10). Confirmar requisitos de comercio y liquidación **antes de activar monetización**.
 

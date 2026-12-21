@@ -44,6 +44,8 @@ func TestExportSecurity(t *testing.T) {
 func TestExportData(t *testing.T) {
 	h := newProjectionHousehold(t, "export")
 	f, a, b := h.f, h.payer, h.participant
+	f.exec("INSERT INTO amuniva.plan_grants(space_id,version,granted_by) VALUES ($1,1,$2),($3,1,$2)", a.space, b.user, b.space)
+	f.exec("INSERT INTO amuniva.console_events(actor_id,target_id,action,success,reason) VALUES ($1,$2,'USER_PLUS_GRANT',true,'FOREIGN-REASON')", b.user, a.user)
 	f.check(f.send("PATCH", "/api/v1/me/profile", a.token, "", `{"marketingEmails":true,"displayName":"=1+1"}`), 200, "")
 	f.exec("UPDATE amuniva.users SET display_name='FOREIGN-NAME' WHERE id=$1", b.user)
 	var email string
@@ -151,9 +153,14 @@ func TestExportData(t *testing.T) {
 			}
 		}
 	}
-	if len(rows) != 34 || len(files) != len(rows)+2 {
+	if len(rows) != 36 || len(files) != len(rows)+2 {
 		t.Fatal("unexpected entity count", len(rows))
 	}
+	if len(rows["personal_plan"]) != 1 || rows["personal_plan"][0]["plan"] != "PLUS" || len(rows["plan_grants"]) != 1 {
+		t.Fatal("unexpected plan export")
+	}
+	supportKeys(t, rows["personal_plan"][0], "plan", "version")
+	supportKeys(t, rows["plan_grants"][0], "origin", "plan", "version", "starts_at", "expires_at", "revoked_at")
 	check := func(name, key string, want any) {
 		t.Helper()
 		for _, item := range rows[name] {

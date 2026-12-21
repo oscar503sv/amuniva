@@ -52,7 +52,12 @@ type HouseholdDB interface {
 }
 
 type Households struct {
-	db HouseholdDB
+	policy PlanPolicy
+	db     HouseholdDB
+}
+
+func NewHouseholdsWithPlans(db HouseholdDB, policy PlanPolicy) *Households {
+	return &Households{db: db, policy: policy}
 }
 
 func NewHouseholds(db HouseholdDB) *Households { return &Households{db: db} }

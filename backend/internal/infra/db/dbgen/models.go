@@ -526,6 +526,20 @@ type AmunivaOutboxEvent struct {
 	DeadAt            pgtype.Timestamptz
 }
 
+type AmunivaPlanGrant struct {
+	ID        pgtype.UUID
+	SpaceID   pgtype.UUID
+	Origin    string
+	Plan      string
+	Version   int32
+	GrantedBy pgtype.UUID
+	StartsAt  pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+	RevokedAt pgtype.Timestamptz
+	RevokedBy pgtype.UUID
+	Expired   bool
+}
+
 type AmunivaReceivableCollectionDetail struct {
 	TransactionID  int64
 	SpaceID        pgtype.UUID
@@ -702,6 +716,14 @@ type AmunivaSpaceMembershipEvent struct {
 	EventType    string
 	OccurredAt   pgtype.Timestamptz
 	NoticeID     pgtype.UUID
+}
+
+type AmunivaSpacePlan struct {
+	SpaceID         pgtype.UUID
+	Plan            string
+	Version         int32
+	ManualGrantID   pgtype.UUID
+	ManualExpiresAt pgtype.Timestamptz
 }
 
 type AmunivaTransactionCategory struct {
