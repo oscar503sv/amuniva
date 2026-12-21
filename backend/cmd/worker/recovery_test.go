@@ -238,6 +238,43 @@ func (s *tokenStoreFixture) AccountEmail(context.Context, pgtype.UUID, pgtype.UU
 	return "person@example.test", "en", nil
 }
 
+func TestAccountNoticeWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		reason  string
+		sends   bool
+		origin  string
+		sendErr error
+		wantErr bool
+	}{
+		{"recipient_unavailable", false, "https://example.test", nil, false},
+		{"render_failed", true, "invalid#token=private", nil, true},
+		{"send_permanent", true, "https://example.test", fmt.Errorf("%w: private details", email.ErrPermanent), false},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			event := tokenEmailEvent("identity.welcome")
+			store := &tokenStoreFixture{sends: tc.sends}
+			sender := &tokenSenderFixture{err: tc.sendErr}
+			h := buildRegistry(store, sender, workerConfig{webBaseURL: tc.origin}, logger)[event.Type]
+			if err := h.Handle(t.Context(), event); (err != nil) != tc.wantErr {
+				t.Fatal("unexpected retry decision")
+			}
+			output := logs.String()
+			for _, want := range []string{`"level":"WARN"`, `"reason":"` + tc.reason + `"`, `"event_id":"` + event.EventID + `"`, `"event_type":"` + event.Type + `"`} {
+				if !strings.Contains(output, want) {
+					t.Fatalf("missing warning field %s", want)
+				}
+			}
+			for _, private := range []string{event.AggregateID, "person@example.test", "#token=", "private"} {
+				if strings.Contains(output, private) {
+					t.Fatal("private notice details leaked")
+				}
+			}
+		})
+	}
+}
+
 func TestAccountNotices(t *testing.T) {
 	for _, typ := range []string{"identity.welcome", "identity.password_changed"} {
 		store, sender := &tokenStoreFixture{}, &tokenSenderFixture{}
