@@ -72,6 +72,13 @@ func (s *OutboxStore) PurgeUserTokens(ctx context.Context, limit int32) (int64, 
 }
 
 func (s *OutboxStore) IssueUserToken(ctx context.Context, eventID, userID pgtype.UUID, purpose string, hash []byte) (string, string, time.Time, bool, error) {
+	if purpose == "EMAIL_CHANGE" {
+		row, err := s.queries.IssueEmailChange(ctx, dbgen.IssueEmailChangeParams{EventID: eventID, UserID: userID, TokenHash: hash})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", time.Time{}, false, nil
+		}
+		return row.Recipient, row.Locale, row.ExpiresAt.Time, err == nil, err
+	}
 	row, err := s.queries.IssueUserToken(ctx, dbgen.IssueUserTokenParams{
 		EventID: eventID, UserID: userID, Purpose: purpose, TokenHash: hash,
 	})
@@ -101,4 +108,12 @@ func (s *OutboxStore) HouseholdEmail(ctx context.Context, eventID, spaceID pgtyp
 		return HouseholdEmail{}, nil
 	}
 	return row, err
+}
+
+func (s *OutboxStore) EmailChangeNotice(ctx context.Context, event, user pgtype.UUID) (string, string, string, error) {
+	row, err := s.queries.EmailChangeNotice(ctx, dbgen.EmailChangeNoticeParams{EventID: event, UserID: user})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", "", nil
+	}
+	return row.Recipient, row.Locale, row.MaskedEmail, err
 }

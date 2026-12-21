@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -46,4 +47,45 @@ func (tx Tx) LockActiveSessionUser(ctx context.Context, id int64, userID pgtype.
 // change must lock/update the user before calling this method.
 func (tx Tx) RevokeAllSessionsForUser(ctx context.Context, userID pgtype.UUID) error {
 	return tx.queries.RevokeAllSessionsForUser(ctx, userID)
+}
+
+var ErrSessionNotFound = errors.New("session not found")
+
+type ActiveSession struct {
+	ID         string    `json:"id"`
+	Browser    string    `json:"browser"`
+	CreatedAt  time.Time `json:"createdAt"`
+	LastSeenAt time.Time `json:"lastSeenAt"`
+	Current    bool      `json:"current"`
+}
+
+func ActiveSessions(ctx context.Context, db DB, user pgtype.UUID, current int64) ([]ActiveSession, error) {
+	rows, err := dbgen.New(db).ListActiveUserSessions(ctx, dbgen.ListActiveUserSessionsParams{UserID: user, CurrentID: current})
+	if err != nil {
+		return nil, err
+	}
+	sessions := make([]ActiveSession, 0, len(rows))
+	for _, row := range rows {
+		sessions = append(sessions, ActiveSession{row.PublicID.String(), row.Browser, row.CreatedAt.Time.UTC(), row.LastSeenAt.Time.UTC(), row.IsCurrent})
+	}
+	return sessions, nil
+}
+
+func (tx Tx) RevokeByPublicID(ctx context.Context, user, id pgtype.UUID) error {
+	n, err := tx.queries.RevokeSessionByPublicID(ctx, dbgen.RevokeSessionByPublicIDParams{UserID: user, PublicID: id})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrSessionNotFound
+	}
+	return tx.Event(ctx, user, "SESSION_REVOKED")
+}
+
+func (tx Tx) RevokeOthers(ctx context.Context, user pgtype.UUID, current int64, includeConsole bool) error {
+	n, err := tx.queries.RevokeOtherSessions(ctx, dbgen.RevokeOtherSessionsParams{UserID: user, CurrentID: current, IncludeConsole: includeConsole})
+	if err != nil || n == 0 {
+		return err
+	}
+	return tx.Event(ctx, user, "SESSION_REVOKED")
 }

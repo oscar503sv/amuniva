@@ -19,8 +19,8 @@ FROM amuniva.user_credentials
 WHERE user_id = $1;
 
 -- name: CreateSession :one
-INSERT INTO amuniva.user_sessions (user_id, token_hash, kind, idle_expires_at, absolute_expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO amuniva.user_sessions (user_id, token_hash, kind, idle_expires_at, absolute_expires_at, browser)
+VALUES ($1, $2, $3, $4, $5, coalesce(nullif(sqlc.arg(browser)::text, ''), 'Other'))
 RETURNING id, user_id, kind, created_at, last_seen_at, idle_expires_at, absolute_expires_at, mfa_verified_at, revoked_at;
 
 -- name: GetActiveSessionByTokenHash :one

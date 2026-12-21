@@ -19,6 +19,7 @@ import (
 )
 
 type userTokenStore interface {
+	EmailChangeNotice(context.Context, pgtype.UUID, pgtype.UUID) (string, string, string, error)
 	HouseholdEmail(context.Context, pgtype.UUID, pgtype.UUID) (db.HouseholdEmail, error)
 	AccountEmail(context.Context, pgtype.UUID, pgtype.UUID, string) (string, string, error)
 	IssueUserToken(context.Context, pgtype.UUID, pgtype.UUID, string, []byte) (string, string, time.Time, bool, error)
@@ -42,6 +43,8 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 		footer: cfg.footer, store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
 		origin: cfg.webBaseURL, allowLocalHTTP: cfg.allowLocalHTTP, purpose: "EMAIL_VERIFY", now: time.Now,
 	}
+	change := verify
+	change.purpose = "EMAIL_CHANGE"
 	reset := verify
 	reset.purpose = "PASSWORD_RESET"
 	invitation := householdInvitationEmailHandler{
@@ -50,6 +53,8 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 	}
 	account := accountHandler{store: store, sender: sender, cfg: cfg, logger: logger}
 	return outbox.Registry{
+		"identity.email_change.requested":                change,
+		"identity.email_changed":                         account,
 		"household.membership.notice":                    membershipHandler{store, sender, cfg},
 		"identity.welcome":                               account,
 		"identity.password_changed":                      account,
@@ -107,10 +112,14 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 	minutes := int(math.Ceil(remaining.Minutes()))
 	action := email.Action{Footer: h.footer, To: recipient, AllowLocalHTTP: h.allowLocalHTTP}
 	var message email.Message
-	if h.purpose == "EMAIL_VERIFY" {
+	switch h.purpose {
+	case "EMAIL_CHANGE":
+		action.ActionURL = h.origin + "/confirm-email-change#token=" + token
+		message, err = email.Render(email.KindChangeEmail, email.Locale(locale), email.ChangeEmailData{Action: action, ExpiresInMinutes: minutes})
+	case "EMAIL_VERIFY":
 		action.ActionURL = h.origin + "/verify-email#token=" + token
 		message, err = email.Render(email.KindVerifyEmail, email.Locale(locale), email.VerifyEmailData{Action: action, ExpiresInMinutes: minutes})
-	} else {
+	case "PASSWORD_RESET":
 		action.ActionURL = h.origin + "/reset-password#token=" + token
 		message, err = email.Render(email.KindResetPassword, email.Locale(locale), email.ResetPasswordData{Action: action, ExpiresInMinutes: minutes})
 	}
@@ -142,10 +151,16 @@ type accountHandler struct {
 
 func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
 	id, user, valid := tokenEventIDs(event)
-	if !valid || (event.Type != "identity.welcome" && event.Type != "identity.password_changed") {
+	if !valid || (event.Type != "identity.welcome" && event.Type != "identity.password_changed" && event.Type != "identity.email_changed") {
 		return errors.New("invalid account notice")
 	}
-	to, locale, err := h.store.AccountEmail(ctx, id, user, event.Type)
+	var to, locale, masked string
+	var err error
+	if event.Type == "identity.email_changed" {
+		to, locale, masked, err = h.store.EmailChangeNotice(ctx, id, user)
+	} else {
+		to, locale, err = h.store.AccountEmail(ctx, id, user, event.Type)
+	}
 	if err != nil {
 		return err
 	}
@@ -154,9 +169,12 @@ func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
 		return nil
 	}
 	var msg email.Message
-	if event.Type == "identity.welcome" {
+	switch event.Type {
+	case "identity.welcome":
 		msg, err = email.Render(email.KindWelcome, email.Locale(locale), email.WelcomeData{Action: email.Action{To: to, ActionURL: h.cfg.webBaseURL + "/app", AllowLocalHTTP: h.cfg.allowLocalHTTP, Footer: h.cfg.footer}})
-	} else {
+	case "identity.email_changed":
+		msg, err = email.Render(email.KindEmailChanged, email.Locale(locale), email.EmailChangedData{To: to, MaskedEmail: masked, Footer: h.cfg.footer})
+	case "identity.password_changed":
 		msg, err = email.Render(email.KindPasswordChanged, email.Locale(locale), email.PasswordChangedData{To: to, Footer: h.cfg.footer})
 	}
 	if err != nil {

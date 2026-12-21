@@ -25,7 +25,7 @@ const (
 
 type Service interface {
 	Register(context.Context, string, string) error
-	LoginReplacingSession(context.Context, string, string, string) (identity.Session, error)
+	LoginReplacingSession(context.Context, string, string, string, string) (identity.Session, error)
 	SessionValidator
 	Logout(context.Context, identity.Principal) error
 	LogoutAll(context.Context, identity.Principal) error
@@ -82,7 +82,7 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 	})
 	bind("POST /api/v1/auth/login", nil, func(ctx context.Context, w http.ResponseWriter, r *http.Request, input credentials) error {
 		previous, _ := sessionCookie(r)
-		session, err := service.LoginReplacingSession(ctx, input.Email, input.Password, previous)
+		session, err := service.LoginReplacingSession(ctx, input.Email, input.Password, previous, r.UserAgent())
 		if err != nil {
 			return err
 		}

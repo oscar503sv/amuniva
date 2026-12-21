@@ -19,6 +19,8 @@ type Kind string
 type Locale string
 
 const (
+	KindChangeEmail         Kind = "change_email"
+	KindEmailChanged        Kind = "email_changed"
 	KindWelcome             Kind = "welcome"
 	KindPasswordChanged     Kind = "password_changed"
 	KindVerifyEmail         Kind = "verify_email"
@@ -42,6 +44,15 @@ type Action struct {
 type VerifyEmailData struct {
 	Action
 	ExpiresInMinutes int
+}
+
+type ChangeEmailData struct {
+	Action
+	ExpiresInMinutes int
+}
+type EmailChangedData struct {
+	To, MaskedEmail string
+	Footer          Footer
 }
 
 type ResetPasswordData struct {
@@ -166,6 +177,16 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		}
 		action = value.Action
 		copyText = verification(locale, value.ExpiresInMinutes)
+	case ChangeEmailData:
+		if kind != KindChangeEmail || value.ExpiresInMinutes <= 0 {
+			return Message{}, errors.New("invalid email change")
+		}
+		action, copyText = value.Action, changeEmail(locale, value.ExpiresInMinutes)
+	case EmailChangedData:
+		if kind != KindEmailChanged || !strings.Contains(value.MaskedEmail, "***@") {
+			return Message{}, errors.New("invalid email change notice")
+		}
+		action, copyText = Action{To: value.To, Footer: value.Footer}, emailChanged(locale, value.MaskedEmail)
 	case ResetPasswordData:
 		if kind != KindResetPassword || value.ExpiresInMinutes <= 0 {
 			return Message{}, errors.New("invalid password reset data")
