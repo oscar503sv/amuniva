@@ -31,18 +31,22 @@
 		request_body {
 			max_size 32KiB
 		}
-		route {
-			# Only the resolved peer reaches the internal limiter. No envelope.
-			forward_auth {args[0]} {
-				uri /monitoring/admit?
-				header_up -*
-				header_up X-Monitoring-Client {client_ip}
-				transport http {
-					dial_timeout 1s
-					response_header_timeout 2s
-				}
+		# Expanded forward_auth avoids its automatic X-Forwarded-Method and
+		# X-Forwarded-Uri (including the original query). GET leaves the body
+		# unread for ingestion. Only a 204 from the limiter permits delivery.
+		reverse_proxy {args[0]} {
+			method GET
+			rewrite /monitoring/admit?
+			header_up -*
+			header_up X-Monitoring-Client {client_ip}
+			transport http {
+				dial_timeout 1s
+				response_header_timeout 2s
 			}
-			import ingest
+			@admitted status 204
+			handle_response @admitted {
+				import ingest
+			}
 		}
 	}
 	handle /monitoring/envelope {

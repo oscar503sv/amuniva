@@ -75,7 +75,8 @@ test("deferred SDK sends only the error allowlist under Caddy CSP", async ({
   expect(violations).toEqual([]);
 
   // The TLS collector rejects *any* XFF, Via, Cookie, Authorization or other
-  // unapproved header. Forged client headers must not create new rate buckets.
+  // unapproved header. Admission also rejects forwarded method, URI or query.
+  // Forged client headers must not create new rate buckets.
   for (let i = 0; i < 5; i++) {
     const probe = await context.request.post(endpoint + "?token=PRIVATE", {
       headers: {
@@ -85,6 +86,8 @@ test("deferred SDK sends only the error allowlist under Caddy CSP", async ({
         "X-Monitoring-Client": "192.0.2." + i,
         "X-Forwarded-Host": "PRIVATE",
         "X-Forwarded-Proto": "https",
+        "X-Forwarded-Method": "POST",
+        "X-Forwarded-Uri": "/monitoring/envelope?token=PRIVATE",
         Via: "PRIVATE",
         Authorization: "Bearer PRIVATE",
         "User-Agent": "Mozilla/5.0 PRIVATE",

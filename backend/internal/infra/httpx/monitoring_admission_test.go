@@ -24,6 +24,21 @@ func TestMonitoringAdmission(t *testing.T) {
 			t.Fatalf("got %d, want %d with retry on 429", res.Code, want)
 		}
 	}
+	for _, header := range []string{"X-Forwarded-Uri", "X-Forwarded-Method", "query"} {
+		req := httptest.NewRequest(http.MethodGet, "/monitoring/admit", nil)
+		req.RemoteAddr = edge
+		req.Header.Set("X-Monitoring-Client", "192.0.2.42")
+		if header == "query" {
+			req.URL.RawQuery = "token=PRIVATE"
+		} else {
+			req.Header.Set(header, "PRIVATE")
+		}
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		if res.Code != http.StatusNotFound {
+			t.Fatalf("unexpected admission with %s", header)
+		}
+	}
 	check("192.0.2.2:2000", "192.0.2.42", 404)
 	check(edge, "bad", 404)
 	for range 10 {
