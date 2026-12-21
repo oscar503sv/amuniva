@@ -41,7 +41,11 @@ SELECT amuniva.purge_expired_user_tokens(sqlc.arg(batch_size)::integer)::bigint;
 
 -- name: AccountEmail :one
 SELECT recipient::text, locale::text
-FROM amuniva.account_email(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(event_type)::text);
+FROM amuniva.account_email(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(event_type)::text)
+UNION ALL
+SELECT recipient::text, locale::text
+FROM amuniva.export_notice(sqlc.arg(event_id)::uuid, sqlc.arg(user_id)::uuid)
+WHERE sqlc.arg(event_type)::text = 'identity.data_exported';
 
 -- name: HouseholdEmail :one
 SELECT recipient_id::uuid, recipient::text, locale::text, household_name::text,

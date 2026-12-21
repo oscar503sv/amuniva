@@ -27,6 +27,7 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | GET | `/me/shared-expense-inbox` | Consultar tareas propias de gastos compartidos |
 | GET | `/me/profile` | Consultar el perfil propio |
 | POST | `/me/password` | Cambiar la contraseña con la actual |
+| POST | `/me/export` | Descargar el ZIP personal con reautenticación (ADR-068) |
 | POST | `/me/email-change` | Solicitar un enlace para el nuevo correo |
 | POST | `/me/email-change/confirm` | Confirmar el nuevo correo con sesión y token |
 | GET | `/me/sessions` | Listar las sesiones web activas propias |
@@ -573,3 +574,11 @@ Los integrantes activos pueden leer el total, las asignaciones y los deltas de a
 El reparto automático de una devolución usa la capacidad vigente por participante activo. Incluye los incrementos completados que la vista de capacidad reconoce, incluso si la parte original de ese participante sigue pendiente.
 
 Las dos vistas de saldos por pareja devuelven `maxPayableMinor` en centavos como string, `openReimbursementCount` y `canRegisterReimbursement`. El máximo usa las mismas obligaciones y reservas que valida el registro y tiene el tope por operación. El conteo incluye todos los pagos pendientes o disputados en ambas direcciones. La autorización combina un máximo positivo, el vínculo actual o histórico de ambos integrantes y el límite de diez pagos abiertos. La cuenta y la fecha se validan al registrar.
+
+### Exportación personal (AMU-092, ADR-068)
+
+`POST /api/v1/me/export` exige cookie USER y mismo origen. El objeto JSON contiene `currentPassword` y, con 2FA, `code` (TOTP o recuperación). No admite campos adicionales ni repetidos. No requiere clave de idempotencia. Cada envío vuelve a autenticar y consume el código válido.
+
+La respuesta 200 es `application/zip` con `Content-Disposition: attachment; filename="amuniva-YYYY-MM-DD.zip"` (fecha UTC), `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`. El límite es de 64 MiB sin comprimir y 25 s de generación. Una interrupción durante el streaming exige descartar el archivo parcial. Antes de la entrega se usa el error habitual, incluidos 400 `INVALID_CREDENTIALS` o `VALIDATION_FAILED`, 401 sin sesión, 403 por origen, 413 por cuerpo excesivo y 429 `RATE_LIMITED` con `Retry-After` en segundos.
+
+`README.txt` documenta el esquema en ES/EN. `data.json` contiene `export_version` (entero 1), `generated_at` (UTC), `time_zone` (zona IANA del perfil) y un array por CSV con el nombre sin extensión. Cada objeto usa los nombres de las columnas. Los arrays vacíos tienen un CSV con cabecera. CSV usa UTF-8 con BOM y comas. JSON distingue null de texto vacío y conserva el texto sin el apóstrofo de protección CSV. Los valores monetarios son strings decimales USD, incluidos negativos. Las fechas civiles son YYYY-MM-DD. Los campos `*_member` distinguen `self` y alias locales. Los UUID públicos y `ledger_ref` relacionan los archivos. Los campos nuevos compatibles pueden agregarse en v1. Un cambio de significado o tipo exige otra versión.

@@ -1050,9 +1050,7 @@ it("previews identity edits, focuses an invalid name and submits only valid chan
   for (const name of ["Change password", "Change email", "Active sessions"]) {
     expect(screen.getByRole("button", { name })).toBeEnabled();
   }
-  expect(
-    screen.getByRole("button", { name: "Export or delete data" }),
-  ).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Export my data" })).toBeEnabled();
   fireEvent.change(field, { target: { value: " ".repeat(5) } });
   fireEvent.click(save);
   expect(field).toHaveFocus();

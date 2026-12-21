@@ -14,6 +14,10 @@ import (
 const accountEmail = `-- name: AccountEmail :one
 SELECT recipient::text, locale::text
 FROM amuniva.account_email($1::uuid, $2::uuid, $3::text)
+UNION ALL
+SELECT recipient::text, locale::text
+FROM amuniva.export_notice($1::uuid, $2::uuid)
+WHERE $3::text = 'identity.data_exported'
 `
 
 type AccountEmailParams struct {

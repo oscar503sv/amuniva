@@ -20,6 +20,7 @@ import (
 type Action string
 
 const (
+	ActionDataExported                                      Action = "DATA_EXPORTED"
 	ActionHouseholdDefaultSplitUpdated                      Action = "HOUSEHOLD_DEFAULT_SPLIT_UPDATED"
 	ActionSharedExpenseRegistered                           Action = "SHARED_EXPENSE_REGISTERED"
 	ActionSharedExpensePayerConfirmed                       Action = "SHARED_EXPENSE_PAYER_CONFIRMED"
@@ -131,7 +132,7 @@ func (e Event) validate() error {
 		ActionOccurrenceLinked, ActionOccurrenceUnlinked, ActionOccurrencePaid,
 		ActionOccurrenceSkipped, ActionOccurrenceUnskipped, ActionOccurrenceAmountUpdated,
 		ActionOccurrenceUnlinkedByReversal, ActionOccurrenceReminderDismissed, ActionOccurrenceReminderSnoozed:
-	case ActionProfileChanged, ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged,
+	case ActionDataExported, ActionProfileChanged, ActionProfileDisplayNameChanged, ActionProfileLocaleChanged, ActionProfileTimeZoneChanged,
 		ActionProfileRemindersChanged, ActionFinancialAccountCreated,
 		ActionFinancialAccountUpdated, ActionFinancialAccountArchived, ActionFinancialAccountReactivated,
 		ActionLoanDetailsUpdated,

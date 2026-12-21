@@ -9,6 +9,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -33,6 +34,7 @@ type passwordHasher interface {
 }
 
 type Service struct {
+	exports             sync.Map // active downloads by user in this API process
 	totpKey             [32]byte
 	db                  repository.DB
 	passwords           passwordHasher
