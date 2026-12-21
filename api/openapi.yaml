@@ -3987,7 +3987,10 @@ paths:
       operationId: payObligationOccurrence
       summary: Pagar un vencimiento
       description: >-
-        Crea un gasto normal y lo vincula en la misma transacción. `description` es opcional; si se omite, usa el nombre de la obligación. Repetir la misma clave y solicitud normalizada devuelve 204 sin otro gasto.
+        Crea un gasto normal y lo vincula en la misma transacción.
+        Si la obligación tiene `cardAccountId` o `loanAccountId`, devuelve 422
+        `OBLIGATION_PAYMENT_TYPE_MISMATCH` sin crear un gasto. Usa `/card-payment`
+        o `/loan-payment`, respectivamente. `description` es opcional; si se omite, usa el nombre de la obligación. Repetir la misma clave y solicitud normalizada devuelve 204 sin otro gasto.
       security:
         - sessionCookie: []
       parameters:
@@ -8228,6 +8231,7 @@ components:
         - BALANCE_ADJUSTMENT_UNAVAILABLE
         - BUDGET_PERIOD_EXISTS
         - OBLIGATION_STATE_CONFLICT
+        - OBLIGATION_PAYMENT_TYPE_MISMATCH
         - INSUFFICIENT_AVAILABLE
         - INSUFFICIENT_EARMARK
         - NO_EARMARK
@@ -8258,7 +8262,7 @@ components:
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
         `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
-        `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
+        `OBLIGATION_PAYMENT_TYPE_MISMATCH`, `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:
       type: object

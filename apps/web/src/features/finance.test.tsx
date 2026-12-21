@@ -126,6 +126,8 @@ beforeEach(() => {
   patch.mockReset();
   get.mockReset().mockImplementation(async (path, options) => {
     switch (path) {
+      case "/api/v1/auth/session":
+        return success({ userId: "owner" });
       case "/api/v1/spaces":
         return success([
           { id: "household", kind: "HOUSEHOLD", role: "OWNER" },
@@ -218,7 +220,7 @@ it("reads only from the personal space, sums precisely, switches status and clea
   );
 });
 
-it("maps field errors, keeps the creation key for retry and refreshes account lists", async () => {
+it("maps field errors, renews the creation key after validation and refreshes account lists", async () => {
   post
     .mockResolvedValueOnce(
       failure(422, "VALIDATION_FAILED", ["openingBalance"]),
@@ -248,7 +250,18 @@ it("maps field errors, keeps the creation key for retry and refreshes account li
   fireEvent.click(submit);
   expect(await screen.findByText("Account saved.")).toBeVisible();
   expect(post).toHaveBeenCalledTimes(2);
-  expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+  const [first, retry] = post.mock.calls.map(
+    (call) =>
+      call[1] as {
+        body: unknown;
+        params: { header: { "Idempotency-Key": string } };
+      },
+  );
+  expect(retry!.body).toEqual(first!.body);
+  expect(first!.params.header["Idempotency-Key"]).toBeTruthy();
+  expect(retry!.params.header["Idempotency-Key"]).not.toBe(
+    first!.params.header["Idempotency-Key"],
+  );
   expect(trigger).toHaveFocus();
   expect(
     get.mock.calls.filter(([path]) => path.endsWith("/accounts")).length,
@@ -256,14 +269,19 @@ it("maps field errors, keeps the creation key for retry and refreshes account li
 });
 
 it("retains the reversal wait and idempotency key when reopening a movement", async () => {
+  const rateLimit = {
+    ...failure(429, "RATE_LIMITED"),
+    response: new Response(null, {
+      status: 429,
+      headers: { "Retry-After": "2" },
+    }),
+  };
+  let respond!: (response: typeof rateLimit) => void;
+  const pending = new Promise<typeof rateLimit>((resolve) => {
+    respond = resolve;
+  });
   post
-    .mockResolvedValueOnce({
-      ...failure(429, "RATE_LIMITED"),
-      response: new Response(null, {
-        status: 429,
-        headers: { "Retry-After": "2" },
-      }),
-    })
+    .mockReturnValueOnce(pending)
     .mockResolvedValueOnce(success({ ...movement, type: "REVERSAL" }));
   show("/app/activity");
   const row = await screen.findByRole("button", { name: /Income/ });
@@ -271,17 +289,33 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
   fireEvent.click(
     await screen.findByRole("button", { name: "Reverse transaction" }),
   );
+  // Web Crypto runs outside the fake clock. Control only the Retry-After window.
+  const dialog = screen.getByRole("dialog");
+  const reverse = within(dialog).getByRole("button", { name: "Confirm" });
+  fireEvent.click(reverse);
+  expect(reverse).toHaveAttribute("aria-busy", "true");
+  fireEvent.click(reverse);
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(dialog).toBeVisible();
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(within(dialog).getByRole("button", { name: "Close" })).toBeDisabled();
   vi.useFakeTimers();
   try {
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-      await vi.advanceTimersByTimeAsync(10);
+      respond(rateLimit);
+      await vi.advanceTimersByTimeAsync(0);
     });
+    expect(
+      screen.getByRole("group", {
+        name: "Too many attempts. Try again in 2 s.",
+      }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await act(async () => {
       fireEvent.click(row);
-      await vi.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(0);
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Reverse transaction" }),
@@ -292,18 +326,18 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
 
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(confirm).toBeEnabled();
-    await act(async () => {
-      fireEvent.click(confirm);
-      await vi.advanceTimersByTimeAsync(10);
-    });
-    expect(post).toHaveBeenCalledTimes(2);
-    expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
-    expect(post.mock.calls[0]?.[1]).toMatchObject({
-      params: { header: { "Idempotency-Key": expect.any(String) } },
-    });
   } finally {
     vi.useRealTimers();
   }
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(
+    await within(screen.getByRole("dialog")).findByText("Reversal recorded."),
+  ).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[0]).toEqual(post.mock.calls[1]);
+  expect(post.mock.calls[0]?.[1]).toMatchObject({
+    params: { header: { "Idempotency-Key": expect.any(String) } },
+  });
 });
 
 it("filters activity with the contract parameters and loads the next cursor", async () => {
@@ -437,16 +471,17 @@ it.each([
 );
 
 it("shows loading, an empty list and recovery from a read error", async () => {
-  let finish: (result: unknown) => void = () => {};
+  let finish!: (result: unknown) => void;
+  const loading = new Promise((resolve) => {
+    finish = resolve;
+  });
   let firstSpacesRead = true;
   const fallback = get.getMockImplementation();
   get.mockImplementation(async (path, options) => {
     if (path === "/api/v1/spaces") {
       if (firstSpacesRead) {
         firstSpacesRead = false;
-        return new Promise((resolve) => {
-          finish = resolve;
-        });
+        return loading;
       }
       return success([
         { id: spaceId, kind: "PERSONAL", role: "OWNER", currencyCode: "USD" },
@@ -684,13 +719,11 @@ it.each([
 ] as const)(
   "keeps the account dialog open during a pending mutation on %s",
   async (path, action, save, request) => {
-    let finish: (result: ReturnType<typeof success>) => void = () => {};
-    request.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
+    let finish!: (result: ReturnType<typeof success>) => void;
+    const pending = new Promise<ReturnType<typeof success>>((resolve) => {
+      finish = resolve;
+    });
+    request.mockReturnValueOnce(pending);
     show(path);
     if (path === "/app/accounts/primary") {
       await chooseAccountAction(action);
@@ -708,12 +741,18 @@ it.each([
     }
     const submit = within(dialog).getByRole("button", { name: save });
     fireEvent.click(submit);
-    await waitFor(() => expect(submit).toHaveAttribute("aria-busy", "true"));
+    expect(submit).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(submit);
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(dialog).toBeVisible();
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    expect(submit).toHaveAttribute("aria-busy", "true");
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(dialog).toBeVisible();
     finish(success(account));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(request).toHaveBeenCalledTimes(1);
   },
 );
 
@@ -815,7 +854,10 @@ it("previews signed adjustments, prevents a zero adjustment, and shows a reversi
   fireEvent.change(actual, { target: { value: "117.50" } });
   expect(dialog.getByRole("status")).toHaveTextContent("+$17.50");
   fireEvent.click(submit);
+  expect(submit).toHaveAttribute("aria-busy", "true");
+  fireEvent.click(submit);
   expect(await screen.findByText("Balance adjustment recorded.")).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(1);
   await expectInvalidation();
   expect(post).toHaveBeenCalledWith(
     "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",

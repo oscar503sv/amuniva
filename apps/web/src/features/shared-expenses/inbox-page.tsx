@@ -2,7 +2,8 @@ import { useHouseholdSpace } from "../../lib/queries/spaces";
 import { ReceivedPayments } from "../settlements/balances";
 import { useSettlementIdentity } from "../settlements/queries";
 import { apiClient, unwrap } from "@amuniva/api-client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, EmptyState } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -260,7 +261,7 @@ function InboxConfirmation({
   const client = useQueryClient();
   const identity = useSettlementIdentity();
   const write = useIdempotentExpenseWrite(identity.data, item.householdId);
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: () =>
       write(
         `inbox-confirm:${item.expenseId}:${item.action}`,

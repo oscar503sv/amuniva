@@ -2,7 +2,7 @@ import { errorMessage } from "../../lib/errors";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import type { QueryClient } from "@tanstack/react-query";
-import { forgetPending, pendingKey } from "../../lib/pending-attempts";
+import { personalWrite } from "../../lib/idempotent-write";
 import type { Message } from "../../lib/messages";
 import {
   goalContributionsPath,
@@ -20,13 +20,12 @@ export type UseGoalCommand = {
 
 export type GoalCommand =
   | UseGoalCommand
-  | { kind: "create"; body: ApiSchemas["CreateGoalRequest"]; key: string }
+  | { kind: "create"; body: ApiSchemas["CreateGoalRequest"] }
   | { kind: "update"; goalId: string; body: ApiSchemas["UpdateGoalRequest"] }
   | {
       kind: "contribute";
       goalId: string;
       body: ApiSchemas["CreateGoalContributionRequest"];
-      key: string;
     }
   | { kind: "void"; goalId: string; contributionId: string };
 
@@ -37,14 +36,18 @@ export async function writeGoal(
 ) {
   switch (command.kind) {
     case "create":
-      await unwrap(
-        await apiClient.POST(goalsPath, {
-          params: {
-            path: { spaceId },
-            header: { "Idempotency-Key": command.key },
-          },
-          body: command.body,
-        }),
+      await personalWrite(
+        client,
+        spaceId,
+        "goal-create",
+        command.body,
+        async (key) =>
+          unwrap(
+            await apiClient.POST(goalsPath, {
+              params: { path: { spaceId }, header: { "Idempotency-Key": key } },
+              body: command.body,
+            }),
+          ),
       );
       break;
     case "update":
@@ -56,42 +59,41 @@ export async function writeGoal(
       );
       break;
     case "contribute":
-      await unwrap(
-        await apiClient.POST(goalContributionsPath, {
-          params: {
-            path: { spaceId, goalId: command.goalId },
-            header: { "Idempotency-Key": command.key },
-          },
-          body: command.body,
-        }),
+      await personalWrite(
+        client,
+        spaceId,
+        `goal-contribute:${command.goalId}`,
+        command.body,
+        async (key) =>
+          unwrap(
+            await apiClient.POST(goalContributionsPath, {
+              params: {
+                path: { spaceId, goalId: command.goalId },
+                header: { "Idempotency-Key": key },
+              },
+              body: command.body,
+            }),
+          ),
       );
       break;
-    case "use": {
-      const scope = `personal/${spaceId}`;
-      const target = `goal-use:${command.goalId}`;
-      const key = await pendingKey(client, scope, target, command.body);
-      try {
-        await unwrap(
-          await apiClient.POST(goalUsesPath, {
-            params: {
-              path: { spaceId, goalId: command.goalId },
-              header: { "Idempotency-Key": key },
-            },
-            body: command.body,
-          }),
-        );
-        forgetPending(client, scope, target, key);
-      } catch (error) {
-        if (
-          error instanceof ApiError &&
-          error.code === "IDEMPOTENCY_KEY_REUSED"
-        ) {
-          forgetPending(client, scope, target, key);
-        }
-        throw error;
-      }
+    case "use":
+      await personalWrite(
+        client,
+        spaceId,
+        `goal-use:${command.goalId}`,
+        command.body,
+        async (key) =>
+          unwrap(
+            await apiClient.POST(goalUsesPath, {
+              params: {
+                path: { spaceId, goalId: command.goalId },
+                header: { "Idempotency-Key": key },
+              },
+              body: command.body,
+            }),
+          ),
+      );
       break;
-    }
     case "void":
       await unwrap(
         await apiClient.POST(voidGoalContributionPath, {

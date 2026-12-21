@@ -99,7 +99,7 @@ function readAttempt(store: Storage, id: string): Attempt | undefined {
   store.removeItem(id);
 }
 
-// Each user/household scope has one slot per target. A different payload
+// Each user/space scope has one slot per target. A different payload
 // replaces the slot, so switching from A to B and back to A starts a new A.
 export async function pendingKey(
   client: QueryClient,
@@ -131,10 +131,17 @@ export async function pendingKey(
   const persisted = fingerprint
     ? storage((store) => readAttempt(store, id))
     : undefined;
+  // Older goal uses were scoped by the permanent, single-owner personal
+  // space. Adopt that tab's unresolved attempt on the first retry.
+  const legacyId = entry(`personal/${spaceId}`, target);
+  const legacy =
+    fingerprint && !persisted && target.startsWith("goal-use:")
+      ? storage((store) => readAttempt(store, legacyId))
+      : undefined;
   const memoryHash = memoryFingerprint(text);
-  const current = persisted ?? memory.get(id);
+  const current = persisted ?? legacy ?? memory.get(id);
   const now = Date.now();
-  const expected = persisted ? fingerprint : memoryHash;
+  const expected = persisted || legacy ? fingerprint : memoryHash;
   const matching =
     current &&
     current.fingerprint === expected &&
@@ -148,6 +155,7 @@ export async function pendingKey(
   if (fingerprint && (!persisted || matching !== persisted)) {
     storage((store) => {
       if (persisted) store.removeItem(id);
+      if (legacy) store.removeItem(legacyId);
       store.setItem(id, JSON.stringify({ key, fingerprint, createdAt }));
     });
   }

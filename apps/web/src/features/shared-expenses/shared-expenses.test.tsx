@@ -544,9 +544,14 @@ describe("registering a shared expense", () => {
     expect(
       dialog.queryByRole("option", { name: "Old" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(dialog.getByRole("button", { name: "Add expense" }));
-    await waitFor(() => expect(writes).toHaveLength(1));
     const submit = dialog.getByRole("button", { name: "Add expense" });
+    fireEvent.click(submit);
+    expect(submit).toHaveAttribute("aria-busy", "true");
+    expect(dialog.getByRole("button", { name: "Close" })).toBeDisabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await dialog.findByRole("group", { name: /The information changed/ });
+    expect(submit).toBeDisabled();
     await waitFor(() => expect(submit).toBeEnabled(), { timeout: 2500 });
     fireEvent.click(submit);
     await waitFor(() => expect(writes).toHaveLength(2));
@@ -1214,7 +1219,9 @@ describe("pending attempts survive the dialog", () => {
     let dialog = await openRegisterDialog();
     await submitDinner(dialog);
     await waitFor(() => expect(writes).toHaveLength(1));
-    fireEvent.click(await dialog.findByRole("button", { name: "Close" }));
+    const close = dialog.getByRole("button", { name: "Close" });
+    await waitFor(() => expect(close).toBeEnabled());
+    fireEvent.click(close);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     dialog = await openRegisterDialog();
@@ -1247,7 +1254,9 @@ describe("pending attempts survive the dialog", () => {
     let dialog = await openRegisterDialog();
     await submitDinner(dialog);
     await waitFor(() => expect(writes).toHaveLength(1));
-    fireEvent.click(await dialog.findByRole("button", { name: "Close" }));
+    const close = dialog.getByRole("button", { name: "Close" });
+    await waitFor(() => expect(close).toBeEnabled());
+    fireEvent.click(close);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     dialog = await openRegisterDialog();
     await submitDinner(dialog);
@@ -1275,8 +1284,9 @@ describe("pending attempts survive the dialog", () => {
       );
       await waitFor(() => expect(writes).toHaveLength(round + 1));
       if (round === 0) {
-        await dialog.findByRole("button", { name: "Void expense" });
-        fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+        const close = dialog.getByRole("button", { name: "Close" });
+        await waitFor(() => expect(close).toBeEnabled());
+        fireEvent.click(close);
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       }
     }
@@ -1642,6 +1652,9 @@ describe("household settlement", () => {
     fireEvent.change(amount, { target: { value: "7.50" } });
     fireEvent.change(date, { target: { value: todayInTimeZone(timeZone) } });
     fireEvent.change(account, { target: { value: accountId } });
+    fireEvent.click(submit);
+    expect(submit).toHaveAttribute("aria-busy", "true");
+    expect(form.getByRole("button", { name: "Close" })).toBeDisabled();
     fireEvent.click(submit);
     await waitFor(() =>
       expect(writes).toEqual([

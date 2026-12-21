@@ -131,6 +131,7 @@ function show(
   options: {
     reminders?: ApiSchemas["Reminder"][];
     remindersEnabled?: boolean;
+    loanAccountId?: string;
     failReminders?: boolean;
     pageSize?: number;
     rejectCursor?: boolean;
@@ -165,6 +166,8 @@ function show(
     calls.push(call);
     if (call.method === "GET") {
       switch (call.path) {
+        case "/api/v1/auth/session":
+          return Response.json({ userId: "owner" });
         case "/api/v1/me/profile":
           return Response.json({
             email: "test@example.test",
@@ -225,6 +228,11 @@ function show(
               nextOffset < state.reminders.length ? String(nextOffset) : null,
           });
         }
+        case base + "/obligations/" + rentId:
+          return Response.json({
+            ...obligations[0],
+            loanAccountId: options.loanAccountId ?? null,
+          });
         case base + "/obligations":
           return Response.json({ obligations, nextCursor: null });
         case base + "/accounts":
@@ -722,4 +730,14 @@ it("masks reminder amounts in the bell without exposing the original in the DOM"
     "visually-hidden",
   );
   expect(dialog.outerHTML).not.toContain("900.00");
+});
+
+it("uses the loan detail instead of the ordinary obligation in the reminder list", async () => {
+  const { calls } = show({ loanAccountId: "loan" });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Reminders, 2 pending" }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Pay · Rent" }));
+  expect(await screen.findByLabelText("Principal")).toBeVisible();
+  expect(calls.some(({ path }) => path.endsWith("/pay"))).toBe(false);
 });

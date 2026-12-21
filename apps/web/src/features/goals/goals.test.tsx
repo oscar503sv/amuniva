@@ -103,6 +103,8 @@ function show({
     }
     reads.push(url.pathname);
     switch (url.pathname) {
+      case "/api/v1/auth/session":
+        return Response.json({ userId: "owner" });
       case "/api/v1/me/profile":
         return Response.json({
           email: "goal@example.test",
@@ -256,7 +258,7 @@ it("renders an accessible progress bar and filters archived goals", async () => 
   ).toBeTruthy();
 });
 
-it("records a withdrawal, shows domain errors and retries unchanged input with the same key", async () => {
+it("records a withdrawal, shows domain errors and starts a new attempt after a definitive rejection", async () => {
   const writes: { path: string; key: string | null; body: unknown }[] = [];
   const { router } = show({
     detail: {
@@ -337,7 +339,7 @@ it("records a withdrawal, shows domain errors and retries unchanged input with t
       "This goal is archived. Reactivate it to change its progress.",
     ),
   ).toBeTruthy();
-  expect(writes[1]?.key).toBe(writes[0]?.key);
+  expect(writes[1]?.key).not.toBe(writes[0]?.key);
   expect(screen.queryByText("PRIVATE RAW ERROR")).toBeNull();
   const expectInvalidation = watchDashboardInvalidation(
     router.options.context.queryClient,
@@ -871,15 +873,15 @@ async function fillGoalUse() {
 it("records a goal expense with its own earmark, refreshes finance and restores focus", async () => {
   let body: unknown;
   let header: string | null = null;
-  let used = false;
+  let uses = 0;
   const updated = { ...goalWithEarmark, used: "13.00", earmarks: [] };
   const { reads, router } = show({
-    detail: () => (used ? updated : goalWithEarmark),
+    detail: () => (uses ? updated : goalWithEarmark),
     write: async (request) => {
       expect(new URL(request.url).pathname).toBe(usePath);
       body = await request.json();
       header = request.headers.get("Idempotency-Key");
-      used = true;
+      uses++;
       return Response.json(
         { goal: updated, movement: goalExpense },
         { status: 201 },
@@ -905,9 +907,13 @@ it("records a goal expense with its own earmark, refreshes finance and restores 
     form.getByLabelText("Date").getAttribute("max"),
   );
   const date = (form.getByLabelText("Date") as HTMLInputElement).value;
-  fireEvent.click(form.getByRole("button", { name: "Use money" }));
+  const submit = form.getByRole("button", { name: "Use money" });
+  fireEvent.click(submit);
+  expect(submit).toHaveAttribute("aria-busy", "true");
+  expect(form.getByRole("button", { name: "Close" })).toBeDisabled();
+  fireEvent.click(submit);
   const status = await screen.findByText("Expense recorded using goal money.");
-  expect(used).toBe(true);
+  expect(uses).toBe(1);
   expect(document.activeElement).toBe(status);
   expect(header).toBeTruthy();
   expect(body).toEqual({

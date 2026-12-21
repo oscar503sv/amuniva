@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -136,9 +137,6 @@ export function LoanPaymentDialog({
   }>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
-    undefined,
-  );
   const breakdownTouched = useRef(false);
   const suggestionApplied = useRef(false);
   const pendingFocus = useRef<string | null>(null);
@@ -169,13 +167,8 @@ export function LoanPaymentDialog({
     document.getElementById(target)?.focus();
   }, [errors, busy, baseId]);
 
-  function releaseKey() {
-    attempt.current = undefined;
-  }
-
   function update(field: keyof typeof values, value: string) {
     if (inFlight.current || values[field] === value) return;
-    releaseKey();
     if (field === "principal" || field === "interest" || field === "fees")
       breakdownTouched.current = true;
     setValues((previous) => ({ ...previous, [field]: value }));
@@ -298,29 +291,25 @@ export function LoanPaymentDialog({
     setErrors({});
     setFormError(undefined);
     const body = result.body;
-    const fingerprint = JSON.stringify([
-      spaceId,
-      occurrenceId ?? "",
-      loanAccountId,
-      body,
-    ]);
-    if (attempt.current?.fingerprint !== fingerprint) {
-      attempt.current = { fingerprint, key: crypto.randomUUID() };
-    }
-    const key = attempt.current.key;
     try {
-      if (occurrenceId) {
-        await payOccurrenceLoan(spaceId, occurrenceId, body, key);
-      } else {
-        await recordLoanPayment(spaceId, loanAccountId, body, key);
-      }
-      attempt.current = undefined;
+      await personalWrite(
+        queryClient,
+        spaceId,
+        occurrenceId
+          ? `occurrence:${occurrenceId}:loan-payment`
+          : `loan-payment:${loanAccountId}`,
+        body,
+        async (key) => {
+          if (occurrenceId)
+            await payOccurrenceLoan(spaceId, occurrenceId, body, key);
+          else await recordLoanPayment(spaceId, loanAccountId, body, key);
+        },
+      );
       await invalidateLoanFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone(successMessage));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
-          releaseKey();
           const mapped: FieldErrors = {};
           const fields = failure.details.fields;
           if (Array.isArray(fields)) {
@@ -348,12 +337,10 @@ export function LoanPaymentDialog({
           failure.status === 422 ||
           failure.code === "INSUFFICIENT_CASH"
         ) {
-          releaseKey();
           setErrors({ accountId: "loanInsufficientCash" });
           setFormError(undefined);
           pendingFocus.current = "accountId";
         } else if (failure.status === 409) {
-          releaseKey();
           const message: Message =
             failure.code === "IDEMPOTENCY_KEY_REUSED"
               ? "loanKeyConflict"
@@ -374,7 +361,6 @@ export function LoanPaymentDialog({
         } else if (failure.status >= 500) {
           setFormError({ message: "loanServerError", retryable: true });
         } else {
-          releaseKey();
           setFormError({ message: loanActionError(failure), retryable: false });
         }
       } else {

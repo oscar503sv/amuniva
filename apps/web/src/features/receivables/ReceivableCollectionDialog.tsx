@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { ApiError } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -116,9 +117,6 @@ export function ReceivableCollectionDialog({
   }>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
-    undefined,
-  );
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -130,13 +128,8 @@ export function ReceivableCollectionDialog({
     document.getElementById(target)?.focus();
   }, [errors, busy, baseId]);
 
-  function releaseKey() {
-    attempt.current = undefined;
-  }
-
   function update(field: keyof typeof values, value: string) {
     if (inFlight.current || values[field] === value) return;
-    releaseKey();
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => {
       const next = { ...previous };
@@ -252,20 +245,20 @@ export function ReceivableCollectionDialog({
     setErrors({});
     setFormError(undefined);
     const body = result.body;
-    const fingerprint = JSON.stringify([spaceId, receivableAccountId, body]);
-    if (attempt.current?.fingerprint !== fingerprint) {
-      attempt.current = { fingerprint, key: crypto.randomUUID() };
-    }
-    const key = attempt.current.key;
     try {
-      await recordReceivableCollection(spaceId, receivableAccountId, body, key);
-      attempt.current = undefined;
+      await personalWrite(
+        queryClient,
+        spaceId,
+        `receivable-collection:${receivableAccountId}`,
+        body,
+        (key) =>
+          recordReceivableCollection(spaceId, receivableAccountId, body, key),
+      );
       await invalidateReceivableFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone("receivableCollectionSaved"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
-          releaseKey();
           const mapped: FieldErrors = {};
           const fields = failure.details.fields;
           if (Array.isArray(fields)) {
@@ -290,7 +283,6 @@ export function ReceivableCollectionDialog({
           setFormError({ message: "invalidInput", retryable: false });
           focusFirst(mapped);
         } else if (failure.status === 422) {
-          releaseKey();
           if (failure.code === "RECEIVABLE_OVERPAYMENT") {
             setErrors({ principal: "receivableOverpayment" });
             pendingFocus.current = "principal";
@@ -300,7 +292,6 @@ export function ReceivableCollectionDialog({
           }
           setFormError(undefined);
         } else if (failure.status === 409) {
-          releaseKey();
           setErrors({});
           setFormError({
             message:
@@ -324,7 +315,6 @@ export function ReceivableCollectionDialog({
         } else if (failure.status >= 500) {
           setFormError({ message: "receivableServerError", retryable: true });
         } else {
-          releaseKey();
           setFormError({
             message: receivableActionError(failure),
             retryable: false,

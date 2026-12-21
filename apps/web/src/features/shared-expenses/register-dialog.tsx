@@ -6,7 +6,8 @@ import {
   SegmentedControl,
   Select,
 } from "@amuniva/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
@@ -90,7 +91,7 @@ export function RegisterExpenseDialog({
     (member.displayName ?? t.householdUnnamedMember) +
     (member.isSelf ? ` (${t.sharedYou})` : "");
 
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (body: NonNullable<typeof evaluation.body>) =>
       submitExpenseWrite(registerTarget, body, (key) =>
         registerSharedExpense(spaceId, key, body),

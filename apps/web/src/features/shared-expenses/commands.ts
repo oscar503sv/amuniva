@@ -5,7 +5,7 @@ import { personalBalancesKey, settlementKey } from "../settlements/queries";
 import { errorMessage, missingResource } from "../../lib/errors";
 import type { Message } from "../../lib/messages";
 import { spacesKey } from "../../lib/queries/spaces";
-import { forgetPending, pendingKey } from "../../lib/pending-attempts";
+import { idempotentWrite } from "../../lib/idempotent-write";
 import {
   defaultSplitPath,
   sharedExpenseCommandsPath,
@@ -154,10 +154,6 @@ export function sharedExpenseError(error: unknown): Message {
   return errorMessage(error);
 }
 
-function idempotencyReused(error: unknown): boolean {
-  return error instanceof ApiError && error.code === "IDEMPOTENCY_KEY_REUSED";
-}
-
 // One stable Idempotency-Key per pending attempt. The attempt outlives the
 // dialog and a reload when tab storage is available. If the response is lost,
 // resending the same payload reuses the key so the server replays instead of
@@ -174,13 +170,9 @@ export function useIdempotentExpenseWrite(
     send: (key: string) => Promise<T>,
   ): Promise<T> {
     if (!userId) throw new Error("Missing household member identity");
-    const key = await pendingKey(client, scope, target, payload);
     try {
-      const result = await send(key);
-      forgetPending(client, scope, target, key);
-      return result;
+      return await idempotentWrite(client, scope, target, payload, send);
     } catch (error) {
-      if (idempotencyReused(error)) forgetPending(client, scope, target, key);
       if (missingResource(error))
         void client.invalidateQueries({ queryKey: spacesKey });
       throw error;

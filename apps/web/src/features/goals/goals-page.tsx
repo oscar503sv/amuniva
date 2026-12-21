@@ -9,7 +9,8 @@ import {
   Icon,
   Select,
 } from "@amuniva/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useWriteMutation } from "../../lib/use-write-mutation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../layout/page-header";
@@ -96,26 +97,11 @@ function GoalWorkspace({
     if (useRecorded) useStatus.current?.focus();
   }, [useRecorded]);
   const retry = useRetryWait();
-  const keys = useRef(new Map<string, string>());
-
-  function idempotencyKey(kind: "create" | "contribute", body: object) {
-    const payload = JSON.stringify([kind, body]);
-    const key = keys.current.get(payload) ?? crypto.randomUUID();
-    keys.current.set(payload, key);
-    return key;
-  }
-
-  function forgetKey(command: GoalCommand) {
-    if ("key" in command)
-      keys.current.delete(JSON.stringify([command.kind, command.body]));
-  }
-
   const invalidate = () => invalidateSpaceFinance(client, spaceId);
-  const mutation = useMutation({
+  const mutation = useWriteMutation({
     mutationFn: (command: GoalCommand) => writeGoal(client, spaceId, command),
     retry: false,
     onSuccess: async (_, command) => {
-      forgetKey(command);
       await invalidate();
       if (command.kind === "use") {
         dialogRef.current?.close(() => {
@@ -126,10 +112,8 @@ function GoalWorkspace({
         dialogRef.current?.close();
       }
     },
-    onError: (error, command) => {
+    onError: (error) => {
       retry.block(error);
-      if (error instanceof ApiError && error.code === "IDEMPOTENCY_KEY_REUSED")
-        forgetKey(command);
       if (
         error instanceof ApiError &&
         (error.status === 404 ||
@@ -165,7 +149,7 @@ function GoalWorkspace({
     });
   }
 
-  const error = mutation.isError ? goalError(mutation.error) : undefined;
+  const error = mutation.error ? goalError(mutation.error) : undefined;
   const retryNotice = <RetryWait wait={retry.wait} />;
   const today = todayInTimeZone(timeZone);
   return (
@@ -225,7 +209,6 @@ function GoalWorkspace({
           error={error}
           retryNotice={retryNotice}
           onSubmit={submit}
-          idempotencyKey={idempotencyKey}
           onClose={() => setDialog(undefined)}
         />
       ) : (

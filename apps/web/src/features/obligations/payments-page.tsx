@@ -680,7 +680,6 @@ function UpcomingPaymentsView({
         <PayOccurrenceDialog
           spaceId={spaceId}
           occurrence={dialog.occurrence}
-          obligation={obligationMap.get(dialog.occurrence.obligationId)}
           accounts={activeAccounts}
           categories={activeCategories}
           timeZone={timeZone}

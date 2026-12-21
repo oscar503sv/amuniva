@@ -1,3 +1,4 @@
+import { personalWrite } from "../../lib/idempotent-write";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { PageHeader } from "../../layout/page-header";
 import { PrivateMovementNotice } from "../../layout/private-movement-notice";
@@ -350,7 +351,6 @@ function MovementFormContent({
   const [installmentTouched, setInstallmentTouched] = useState(false);
 
   const inFlight = useRef(false);
-  const idempotencyKey = useRef<string | null>(null);
   const focusAmountOnReset = useRef(false);
   const pendingFocus = useRef<AnyFieldName | null>(null);
 
@@ -367,21 +367,24 @@ function MovementFormContent({
   const installmentAmountRef = useRef<HTMLInputElement>(null);
 
   const mutation = useMutation({
-    mutationFn: ({
-      submission,
-      key,
-    }: {
-      submission: Submission;
-      key: string;
-    }) =>
-      submission.kind === "installment"
-        ? createInstallmentPurchase(
-            space.id,
-            submission.cardId,
-            submission.payload,
-            key,
-          )
-        : createMovement(space.id, submission.payload, key),
+    mutationFn: (submission: Submission) =>
+      personalWrite(
+        queryClient,
+        space.id,
+        submission.kind === "installment"
+          ? `installment:${submission.cardId}`
+          : `movement:${submission.payload.type}`,
+        submission.payload,
+        (key) =>
+          submission.kind === "installment"
+            ? createInstallmentPurchase(
+                space.id,
+                submission.cardId,
+                submission.payload,
+                key,
+              )
+            : createMovement(space.id, submission.payload, key),
+      ),
   });
 
   const today = todayInTimeZone(profile.timeZone);
@@ -560,10 +563,6 @@ function MovementFormContent({
     if (first) pendingFocus.current = first;
   }
 
-  function releaseKeyOnChange() {
-    if (idempotencyKey.current !== null) idempotencyKey.current = null;
-  }
-
   function updateField(
     field:
       | "accountId"
@@ -575,7 +574,6 @@ function MovementFormContent({
     value: string,
   ) {
     if (inFlight.current || values[field] === value) return;
-    releaseKeyOnChange();
     setValues((previous) => {
       const next = { ...previous, [field]: value };
       if (
@@ -630,7 +628,6 @@ function MovementFormContent({
 
   function toggleInstallments(enabled: boolean) {
     if (inFlight.current) return;
-    releaseKeyOnChange();
     setInstallmentsEnabled(enabled);
     if (!enabled) setInstallmentTouched(false);
     clearInstallmentErrors();
@@ -640,7 +637,6 @@ function MovementFormContent({
 
   function updateInstallmentField(field: InstallmentFieldName, value: string) {
     if (inFlight.current) return;
-    releaseKeyOnChange();
     switch (field) {
       case "installments":
         setInstallmentCount(value);
@@ -667,7 +663,6 @@ function MovementFormContent({
 
   function changeType(nextType: MovementType) {
     if (inFlight.current) return;
-    releaseKeyOnChange();
     if (nextType !== "EXPENSE") {
       setInstallmentsEnabled(false);
       setInstallmentTouched(false);
@@ -844,7 +839,6 @@ function MovementFormContent({
   function handleError(error: unknown) {
     if (error instanceof ApiError) {
       if (error.status === 400 && error.code === "VALIDATION_FAILED") {
-        idempotencyKey.current = null;
         const nextErrors: FieldErrors = {};
         let hasUnmapped = false;
         for (const field of error.details.fields ?? []) {
@@ -865,7 +859,6 @@ function MovementFormContent({
         return;
       }
       if (error.status === 422 || error.code === "INSUFFICIENT_CASH") {
-        idempotencyKey.current = null;
         setErrors({ accountId: "insufficientCashAccount" });
         setFormError("movementInsufficientCash");
         setRetryable(false);
@@ -873,7 +866,6 @@ function MovementFormContent({
         return;
       }
       if (error.status === 409 && error.code === "IDEMPOTENCY_KEY_REUSED") {
-        idempotencyKey.current = null;
         setErrors({});
         setFormError("idempotencyReused");
         setRetryable(false);
@@ -895,7 +887,6 @@ function MovementFormContent({
         setRetryable(true);
         return;
       }
-      idempotencyKey.current = null;
       setErrors({});
       if (error.status === 401) {
         // The shared MutationCache handler clears the cache and redirects.
@@ -935,12 +926,8 @@ function MovementFormContent({
     setFormError(undefined);
     setRetryable(false);
 
-    const key = idempotencyKey.current ?? crypto.randomUUID();
-    idempotencyKey.current = key;
-
     try {
-      await mutation.mutateAsync({ submission: result.submission, key });
-      idempotencyKey.current = null;
+      await mutation.mutateAsync(result.submission);
       setStatus("success");
       void invalidateSpaceFinance(queryClient, space.id);
     } catch (error) {
@@ -952,7 +939,6 @@ function MovementFormContent({
   }
 
   function recordAnother() {
-    idempotencyKey.current = null;
     resetInstallmentState();
     setValues((previous) => ({
       ...previous,

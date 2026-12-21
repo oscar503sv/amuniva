@@ -1,3 +1,5 @@
+import type { useSubmission } from "../../lib/use-write-mutation";
+import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
@@ -5,7 +7,7 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, DateInput, Field } from "@amuniva/ui";
 import { useId, useState } from "react";
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent } from "react";
 import { usdMinor } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
 import { useMoneyFormat } from "../../lib/privacy";
@@ -17,22 +19,18 @@ import {
   validateEffectiveDate,
 } from "../movement-form/date";
 
-type Attempt = { fingerprint: string; key: string };
-
 export function BalanceAdjustmentForm({
   account,
   spaceId,
   timeZone,
-  submittingRef,
-  attemptRef,
+  submission,
   wait,
   onSaved,
 }: {
   account: ApiSchemas["Account"];
   spaceId: string;
   timeZone: string;
-  submittingRef: RefObject<boolean>;
-  attemptRef: RefObject<Attempt | undefined>;
+  submission: ReturnType<typeof useSubmission>;
   wait: ReturnType<typeof useRetryWait>;
   onSaved: () => void;
 }) {
@@ -70,49 +68,41 @@ export function BalanceAdjustmentForm({
 
   const mutation = useMutation({
     mutationFn: async (body: ApiSchemas["BalanceAdjustmentRequest"]) => {
-      const fingerprint = JSON.stringify([
+      return personalWrite(
+        client,
         spaceId,
-        account.id,
-        usdMinor(body.actualBalance).toString(),
-        body.effectiveDate,
-        body.note,
-      ]);
-      if (attemptRef.current?.fingerprint !== fingerprint) {
-        attemptRef.current = { fingerprint, key: crypto.randomUUID() };
-      }
-      return unwrap(
-        await apiClient.POST(
-          "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",
-          {
-            body,
-            params: {
-              path: { spaceId, accountId: account.id },
-              header: { "Idempotency-Key": attemptRef.current.key },
-            },
-          },
-        ),
+        `balance-adjustment:${account.id}`,
+        { ...body, actualBalance: usdMinor(body.actualBalance).toString() },
+        async (key) =>
+          unwrap(
+            await apiClient.POST(
+              "/api/v1/spaces/{spaceId}/accounts/{accountId}/balance-adjustment",
+              {
+                body,
+                params: {
+                  path: { spaceId, accountId: account.id },
+                  header: { "Idempotency-Key": key },
+                },
+              },
+            ),
+          ),
       );
     },
     onError: (error) => {
       wait.block(error);
       if (error instanceof ApiError && error.status === 409) {
-        if (error.code === "IDEMPOTENCY_KEY_REUSED")
-          attemptRef.current = undefined;
         void invalidateSpaceFinance(client, spaceId);
       }
     },
     onSuccess: async () => {
-      attemptRef.current = undefined;
       await invalidateSpaceFinance(client, spaceId);
       onSaved();
     },
-    onSettled: () => {
-      submittingRef.current = false;
-    },
+    onSettled: submission.finish,
   });
 
   const blocked =
-    mutation.isPending ||
+    submission.busy ||
     wait.blocked ||
     account.status !== "ACTIVE" ||
     account.openingBalanceEditable ||
@@ -123,8 +113,7 @@ export function BalanceAdjustmentForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (blocked || submittingRef.current) return;
-    submittingRef.current = true;
+    if (blocked || !submission.begin()) return;
     wait.clear();
     mutation.mutate({
       actualBalance: decimal,
@@ -222,7 +211,7 @@ export function BalanceAdjustmentForm({
       <Alert>{mutation.isError && !wait.wait ? error : undefined}</Alert>
       <RetryWait wait={wait.wait} />
       <FinanceDialogActions>
-        <Button type="submit" busy={mutation.isPending} disabled={blocked}>
+        <Button type="submit" busy={submission.busy} disabled={blocked}>
           {t.adjustBalance}
         </Button>
       </FinanceDialogActions>

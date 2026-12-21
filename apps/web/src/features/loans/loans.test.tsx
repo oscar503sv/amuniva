@@ -266,6 +266,8 @@ function show(options: ShowOptions = {}) {
 
     if (call.method === "GET") {
       switch (call.path) {
+        case "/api/v1/auth/session":
+          return Response.json({ userId: "owner" });
         case "/api/v1/me/profile":
           return Response.json({
             email: "test@example.test",
@@ -307,6 +309,8 @@ function show(options: ShowOptions = {}) {
             ),
           });
         }
+        case base + "/obligations/" + obligationId:
+          return Response.json(obligation());
         case base + "/obligations":
           return Response.json({
             obligations: state.obligations,
@@ -542,7 +546,11 @@ it("creates a LOAN account, validates future disbursement dates, and retries the
   });
   expect(attempted[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
 
-  fireEvent.click(dialog.getByRole("button", { name: "Retry obligation" }));
+  const retry = dialog.getByRole("button", { name: "Retry obligation" });
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  expect(retry).toBeVisible();
   expect(await screen.findByText("Account saved.")).toBeVisible();
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -855,7 +863,7 @@ it("pays a loan-linked occurrence through the loan-payment endpoint with a prefi
     await screen.findByRole("button", { name: "Pay · Auto loan" }),
   );
   const dialog = within(
-    screen.getByRole("dialog", { name: "Pay · Auto loan" }),
+    await screen.findByRole("dialog", { name: "Pay · Auto loan" }),
   );
   expect(dialog.getByLabelText("Paying account")).toHaveValue(bankId);
   await waitFor(() =>

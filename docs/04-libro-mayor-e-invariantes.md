@@ -175,6 +175,8 @@ El asiento, el movimiento visible, la auditoría y la referencia idempotente con
 - Se guarda la referencia al recurso creado (`public_id`, código HTTP), no el cuerpo completo de la respuesta: en el replay se vuelve a leer el recurso con la autorización vigente. Así la tabla no acumula datos financieros.
 - `request_hash` = SHA-256 del payload canónico (campos ordenados, importes como string). Retención: `expires_at` de 7 días y purga diaria por lotes desde el worker. Una clave vencida sigue ocupada hasta la purga. Si una purga elimina la fila entre la colisión y la lectura, el servicio debe repetir el protocolo en una transacción nueva.
 
+En la web, cada intento monetario pendiente se identifica por usuario, espacio, operación, recurso y solicitud canónica. La pestaña conserva hasta 24 horas la clave, la huella HMAC y la fecha del intento en `sessionStorage`. Sin almacenamiento o Web Crypto solo hay continuidad en memoria. Se reutiliza la clave ante una respuesta perdida, un timeout, 408, 429 o 5xx. El éxito y los rechazos definitivos cierran el intento. Enviar una solicitud distinta para la misma operación y recurso reemplaza el intento. El cierre de sesión limpia las claves.
+
 ### Outbox
 
 - Para operaciones con consumidor, el servicio Go inserta el evento con sqlc en el mismo `pgx.Tx` que el movimiento y la reserva (invariante 4). El tipo queda en su columna. El payload es un objeto plano de IDs con claves terminadas en `_id` y valores UUID. El consumidor lee el estado con su propia autorización. Importes, descripciones y emails quedan fuera del evento.
@@ -252,7 +254,9 @@ Las filas del presupuesto y el gasto agregado se leen bajo el mismo snapshot. SQ
 
 Los importes esperados y los vencimientos son datos de planificación. Generar, omitir o ajustar un vencimiento conserva intactos movimientos, asientos, partidas y saldos. Vincular un movimiento vigente reutiliza su importe real y no exige que su cuenta esté activa. Desvincular conserva el movimiento; revertir un movimiento vinculado exige reactivar las cuentas archivadas (ADR-030).
 
-El pago directo registra un único gasto por la fachada normal del libro mayor y vincula su movimiento al vencimiento en la misma transacción. Los presupuestos atribuyen el gasto a su fecha efectiva y a su categoría vigente. Un fallo de contabilización revierte los cambios de planificación y la reserva de idempotencia. La descripción opcional del pago sigue las reglas de los movimientos y, si falta, usa el nombre de la obligación; el listado y el detalle de movimientos exponen el vínculo en `obligationPayment` dentro del mismo espacio (ADR-036).
+Solo una obligación sin tarjeta ni préstamo admite `/pay`. El servidor bloquea la obligación antes del vencimiento y rechaza el pago directo de obligaciones de tarjeta, préstamo o deuda informal con 422 `OBLIGATION_PAYMENT_TYPE_MISMATCH`, sin crear asiento. Una tarjeta requiere `/card-payment` y un préstamo o deuda informal requiere `/loan-payment`.
+
+El pago directo de una obligación ordinaria registra un único gasto por la fachada normal del libro mayor y vincula su movimiento al vencimiento en la misma transacción. Los presupuestos atribuyen el gasto a su fecha efectiva y a su categoría vigente. Un fallo de contabilización revierte los cambios de planificación y la reserva de idempotencia. La descripción opcional del pago sigue las reglas de los movimientos y, si falta, usa el nombre de la obligación; el listado y el detalle de movimientos exponen el vínculo en `obligationPayment` dentro del mismo espacio (ADR-036).
 
 ## Verificación y reconstrucción de saldos (ADR-044)
 

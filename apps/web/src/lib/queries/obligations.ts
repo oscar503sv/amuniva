@@ -64,6 +64,37 @@ export function useObligations(spaceId: string) {
   });
 }
 
+// Resolve the type for each payment dialog, independently of list pagination.
+// Keep the form stable during background finance invalidations.
+export function usePaymentObligation(spaceId: string, obligationId: string) {
+  return useQuery({
+    queryKey: ["payment-obligation", spaceId, obligationId],
+    gcTime: 0,
+    staleTime: Infinity,
+    refetchOnMount: "always",
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const item = await unwrap(
+        await apiClient.GET(obligationPath, {
+          signal,
+          params: { path: { spaceId, obligationId } },
+        }),
+      );
+      const validLink = (id: unknown) =>
+        id === null || (typeof id === "string" && id.length > 0);
+      if (
+        item?.id !== obligationId ||
+        !validLink(item.cardAccountId) ||
+        !validLink(item.loanAccountId) ||
+        (item.cardAccountId && item.loanAccountId)
+      ) {
+        throw new Error("Invalid payment obligation");
+      }
+      return item;
+    },
+  });
+}
+
 export function useOccurrences(
   spaceId: string,
   filters: OccurrenceFilters,

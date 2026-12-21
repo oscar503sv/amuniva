@@ -1,3 +1,5 @@
+import type { useSubmission } from "../../lib/use-write-mutation";
+import { personalWrite } from "../../lib/idempotent-write";
 import { FinanceDialogActions } from "../finance";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
@@ -13,8 +15,8 @@ import {
   Select,
   SkinPicker,
 } from "@amuniva/ui";
-import { useId, useRef, useState } from "react";
-import type { RefObject, FormEvent } from "react";
+import { useId, useState } from "react";
+import type { FormEvent } from "react";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { usdMinor } from "../../lib/format";
@@ -89,18 +91,16 @@ export function AccountForm({
   currency,
   account,
   onSaved,
-  submittingRef,
+  submission,
   retryWait,
-  attempt: savedAttempt,
 }: {
   spaceId: string;
   timeZone: string;
   currency?: string;
   account?: ApiSchemas["Account"];
   onSaved: () => void;
-  submittingRef: RefObject<boolean>;
+  submission: ReturnType<typeof useSubmission>;
   retryWait: ReturnType<typeof useRetryWait>;
-  attempt?: RefObject<{ fingerprint: string; key: string } | undefined>;
 }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
@@ -152,15 +152,9 @@ export function AccountForm({
   );
   const [pendingObligation, setPendingObligation] = useState<{
     body: CreateObligationRequest;
-    key: string;
     error?: Message;
   }>();
-  const [obligationBusy, setObligationBusy] = useState(false);
   const [fields, setFields] = useState<string[]>([]);
-  const localAttempt = useRef<{ fingerprint: string; key: string } | undefined>(
-    undefined,
-  );
-  const attempt = savedAttempt ?? localAttempt;
   const [appliedOpening, setAppliedOpening] = useState<string>();
   const openingEditable = account?.openingBalanceEditable === true;
   const isLoanCreation = !account && isLoanAccountType(type);
@@ -191,25 +185,24 @@ export function AccountForm({
       if (account) {
         const path = { spaceId, accountId: account.id };
         if (input.correction !== undefined) {
-          const fingerprint = JSON.stringify([
+          const openingBalance = input.correction;
+          await personalWrite(
+            client,
             spaceId,
-            account.id,
-            usdMinor(input.correction).toString(),
-          ]);
-          if (attempt.current?.fingerprint !== fingerprint) {
-            attempt.current = { fingerprint, key: crypto.randomUUID() };
-          }
-          await unwrap(
-            await apiClient.POST(`${accountPath}/opening-balance-correction`, {
-              params: {
-                path,
-                header: { "Idempotency-Key": attempt.current.key },
-              },
-              body: { openingBalance: input.correction },
-            }),
+            `opening-correction:${account.id}`,
+            usdMinor(openingBalance).toString(),
+            async (key) =>
+              unwrap(
+                await apiClient.POST(
+                  `${accountPath}/opening-balance-correction`,
+                  {
+                    params: { path, header: { "Idempotency-Key": key } },
+                    body: { openingBalance },
+                  },
+                ),
+              ),
           );
           setAppliedOpening(input.correction);
-          attempt.current = undefined;
         }
         if (Object.keys(input.patch).length) {
           try {
@@ -228,22 +221,30 @@ export function AccountForm({
         }
         return undefined;
       }
-      const fingerprint = JSON.stringify(input.create);
-      if (attempt.current?.fingerprint !== fingerprint) {
-        attempt.current = { fingerprint, key: crypto.randomUUID() };
-      }
-      return unwrap(
-        await apiClient.POST(accountsPath, {
-          params: {
-            path: { spaceId },
-            header: { "Idempotency-Key": attempt.current.key },
-          },
-          body: input.create,
-        }),
+      const { openingBalance, creditCard } = input.create;
+      const canonical = {
+        ...input.create,
+        openingBalance: usdMinor(openingBalance).toString(),
+        creditCard: creditCard && {
+          ...creditCard,
+          limit: creditCard.limit && usdMinor(creditCard.limit).toString(),
+        },
+      };
+      return personalWrite(
+        client,
+        spaceId,
+        "create-account",
+        canonical,
+        async (key) =>
+          unwrap(
+            await apiClient.POST(accountsPath, {
+              params: { path: { spaceId }, header: { "Idempotency-Key": key } },
+              body: input.create,
+            }),
+          ),
       );
     },
     onSuccess: async () => {
-      attempt.current = undefined;
       await invalidateSpaceFinance(client, spaceId);
     },
     onError: (error) => {
@@ -258,34 +259,23 @@ export function AccountForm({
             return field;
           }),
         );
-        if (error.code === "IDEMPOTENCY_KEY_REUSED")
-          attempt.current = undefined;
       }
     },
   });
 
-  async function runObligation(body: CreateObligationRequest, key: string) {
-    if (obligationBusy || retryWait.blocked) return;
+  async function runObligation(body: CreateObligationRequest) {
     retryWait.clear();
-    setObligationBusy(true);
     setPendingObligation((previous) =>
-      previous ? { ...previous, body, key, error: undefined } : previous,
+      previous ? { ...previous, body, error: undefined } : previous,
     );
     try {
-      await createObligation(spaceId, body, key);
+      await createObligation(client, spaceId, body);
       await invalidateObligationFinance(client, spaceId);
       setPendingObligation(undefined);
       onSaved();
     } catch (failure) {
-      let nextKey = key;
       let message: Message = "loanServerError";
       if (failure instanceof ApiError) {
-        if (
-          failure.code === "IDEMPOTENCY_KEY_REUSED" ||
-          failure.status === 400
-        ) {
-          nextKey = crypto.randomUUID();
-        }
         if (failure.status === 429) {
           retryWait.block(failure);
           message = "rateLimited";
@@ -302,21 +292,13 @@ export function AccountForm({
       } else {
         message = "loanNetworkError";
       }
-      setPendingObligation({ body, key: nextKey, error: message });
-    } finally {
-      setObligationBusy(false);
+      setPendingObligation({ body, error: message });
     }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (
-      submittingRef.current ||
-      retryWait.blocked ||
-      pendingObligation ||
-      obligationBusy
-    )
-      return;
+    if (submission.busy || retryWait.blocked || pendingObligation) return;
     retryWait.clear();
     mutation.reset();
     const form = event.currentTarget;
@@ -540,7 +522,7 @@ export function AccountForm({
           }
         : undefined;
 
-    submittingRef.current = true;
+    if (!submission.begin()) return;
     try {
       const created = await mutation.mutateAsync({
         create: {
@@ -563,17 +545,14 @@ export function AccountForm({
         correction,
       });
       if (created && obligationBody) {
-        await runObligation(
-          { ...obligationBody, loanAccountId: created.id },
-          crypto.randomUUID(),
-        );
+        await runObligation({ ...obligationBody, loanAccountId: created.id });
       } else {
         onSaved();
       }
     } catch {
       // Error feedback is rendered from the mutation state.
     } finally {
-      submittingRef.current = false;
+      submission.finish();
     }
   }
 
@@ -632,11 +611,14 @@ export function AccountForm({
         <RetryWait wait={retryWait.wait} />
         <Button
           variant="secondary"
-          busy={obligationBusy}
+          busy={submission.busy}
           disabled={retryWait.blocked}
-          onClick={() =>
-            void runObligation(pendingObligation.body, pendingObligation.key)
-          }
+          onClick={() => {
+            if (retryWait.blocked || !submission.begin()) return;
+            void runObligation(pendingObligation.body).finally(
+              submission.finish,
+            );
+          }}
         >
           {t.loanRetryObligation}
         </Button>
@@ -1085,7 +1067,7 @@ export function AccountForm({
       <FinanceDialogActions>
         <Button
           type="submit"
-          busy={mutation.isPending || obligationBusy}
+          busy={submission.busy}
           disabled={retryWait.blocked}
         >
           {account ? t.save : t.createAccount}

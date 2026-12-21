@@ -1,3 +1,4 @@
+import { useSubmission } from "../../lib/use-write-mutation";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 import { useMoneyFormat } from "../../lib/privacy";
 import { PageHeader } from "../../layout/page-header";
@@ -99,12 +100,9 @@ function AccountsList({
   const result = useAccounts(spaceId, archived ? "ARCHIVED" : "ACTIVE");
   const [creating, setCreating] = useState(create ?? false);
   const [saved, setSaved] = useState(false);
-  const saving = useRef(false);
+  const saving = useSubmission();
   const dialogRef = useRef<DialogHandle>(null);
   const retryWait = useRetryWait();
-  const attempt = useRef<{ fingerprint: string; key: string } | undefined>(
-    undefined,
-  );
   return (
     <>
       <PageHeader
@@ -206,13 +204,12 @@ function AccountsList({
         <FinanceDialog
           title={t.createAccount}
           ref={dialogRef}
-          canClose={() => !saving.current}
+          closeDisabled={saving.busy}
           onClose={() => setCreating(false)}
         >
           <AccountForm
-            submittingRef={saving}
+            submission={saving}
             retryWait={retryWait}
-            attempt={attempt}
             spaceId={spaceId}
             timeZone={timeZone}
             currency={currency}
@@ -271,17 +268,11 @@ function AccountDetail({
   const [saved, setSaved] = useState<"account" | "adjustment">();
   const [creatingObligation, setCreatingObligation] = useState(false);
   const [obligationSaved, setObligationSaved] = useState(false);
-  const saving = useRef(false);
+  const saving = useSubmission();
   const dialogRef = useRef<DialogHandle>(null);
   const retryWait = useRetryWait();
   const editWait = useRetryWait();
   const adjustmentWait = useRetryWait();
-  const correctionAttempt = useRef<
-    { fingerprint: string; key: string } | undefined
-  >(undefined);
-  const adjustmentAttempt = useRef<
-    { fingerprint: string; key: string } | undefined
-  >(undefined);
   const mutation = useMutation({
     mutationFn: async (archive: boolean) =>
       unwrap(
@@ -527,15 +518,13 @@ function AccountDetail({
           }
           focusKey={panel === "status" ? panel : undefined}
           ref={dialogRef}
-          closeDisabled={mutation.isPending}
-          canClose={() => !saving.current}
+          closeDisabled={mutation.isPending || saving.busy}
           onClose={() => setPanel(undefined)}
         >
           {panel === "edit" ? (
             <AccountForm
-              submittingRef={saving}
+              submission={saving}
               retryWait={editWait}
-              attempt={correctionAttempt}
               account={account}
               spaceId={spaceId}
               timeZone={timeZone}
@@ -551,8 +540,7 @@ function AccountDetail({
               account={account}
               spaceId={spaceId}
               timeZone={timeZone}
-              submittingRef={saving}
-              attemptRef={adjustmentAttempt}
+              submission={saving}
               wait={adjustmentWait}
               onSaved={() => {
                 dialogRef.current?.close(() => {

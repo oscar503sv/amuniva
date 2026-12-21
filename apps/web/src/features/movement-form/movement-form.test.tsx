@@ -1,7 +1,9 @@
+import { webcrypto } from "node:crypto";
 import { setTestFetch } from "./test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
+  cleanup,
   act,
   fireEvent,
   render,
@@ -134,6 +136,9 @@ function setupFetch(
         body,
       });
 
+      if (method === "GET" && url.pathname === "/api/v1/auth/session") {
+        return Response.json({ userId: "owner" });
+      }
       if (method === "GET" && url.pathname === "/api/v1/me/profile") {
         return Response.json(profile);
       }
@@ -524,6 +529,7 @@ describe("idempotency and submission protection", () => {
     });
     const button = screen.getByRole("button", { name: "Save movement" });
     fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-busy", "true");
     fireEvent.click(button);
     await waitFor(() => expect(postCalls(calls)).toHaveLength(1));
     expect(button).toHaveAttribute("aria-busy", "true");
@@ -538,27 +544,35 @@ describe("idempotency and submission protection", () => {
   });
 
   it("blocks all retries during Retry-After and reuses the key after expiry", async () => {
-    let attempt = 0;
+    let respond!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      respond = resolve;
+    });
     const { calls } = renderAt(
       `/app/movements/new?type=EXPENSE&accountId=${ACC_BANK}`,
       {
-        post: () =>
-          ++attempt === 1
-            ? new Response(null, {
-                status: 429,
-                headers: { "Retry-After": "3" },
-              })
-            : createdResponse("{}"),
+        post: vi
+          .fn<PostHandler>()
+          .mockReturnValueOnce(pending)
+          .mockImplementation(() => createdResponse("{}")),
       },
     );
     await waitForForm();
     const save = screen.getByRole("button", { name: "Save movement" });
     save.focus();
+    // Wait for signing and dispatch before starting the simulated countdown.
+    await fillAmountAndSubmit("25");
+    await waitFor(() => expect(postCalls(calls)).toHaveLength(1));
     vi.useFakeTimers();
     try {
       await act(async () => {
-        await fillAmountAndSubmit("25");
-        await vi.advanceTimersByTimeAsync(10);
+        respond(
+          new Response(null, {
+            status: 429,
+            headers: { "Retry-After": "3" },
+          }),
+        );
+        await vi.advanceTimersByTimeAsync(0);
       });
       const retry = screen.getByRole("button", { name: "Try again" });
       const status = screen.getByRole("group", {
@@ -587,20 +601,17 @@ describe("idempotency and submission protection", () => {
       await act(() => vi.advanceTimersByTimeAsync(2000));
       expect(announcement).toHaveTextContent("You can try again now.");
       expect(retry).toBeEnabled();
-      await act(async () => {
-        fireEvent.click(retry);
-        await vi.advanceTimersByTimeAsync(10);
-      });
-      expect(screen.getByText("Movement saved.")).toBeVisible();
-      const posts = postCalls(calls);
-      expect(posts).toHaveLength(2);
-      expect(posts[0]!.headers.get("Idempotency-Key")).toBeTruthy();
-      expect(posts[1]!.headers.get("Idempotency-Key")).toBe(
-        posts[0]!.headers.get("Idempotency-Key"),
-      );
     } finally {
       vi.useRealTimers();
     }
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Movement saved.")).toBeVisible();
+    const posts = postCalls(calls);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]!.headers.get("Idempotency-Key")).toBeTruthy();
+    expect(posts[1]!.headers.get("Idempotency-Key")).toBe(
+      posts[0]!.headers.get("Idempotency-Key"),
+    );
   });
 
   it.each([
@@ -1329,3 +1340,50 @@ describe("installment purchases", () => {
     });
   });
 });
+
+it.each([
+  { type: "EXPENSE", reload: false },
+  { type: "EXPENSE", reload: true },
+  { type: "TRANSFER", reload: true },
+  { type: "CARD_PAYMENT", reload: true },
+])(
+  "reuses the key across equivalent amounts after a lost $type response (reload $reload)",
+  async ({ type, reload }) => {
+    vi.stubGlobal("crypto", webcrypto);
+    const path = `/app/movements/new?type=${type}&accountId=${ACC_BANK}`;
+    async function fill(amount: string) {
+      await waitForForm(type === "EXPENSE" ? "Account" : "From account");
+      if (type === "TRANSFER")
+        fireEvent.change(screen.getByLabelText("To account"), {
+          target: { value: ACC_WALLET },
+        });
+      if (type === "CARD_PAYMENT")
+        fireEvent.change(screen.getByLabelText("Card"), {
+          target: { value: ACC_CARD },
+        });
+      await fillAmountAndSubmit(amount);
+    }
+    let attempt = 0;
+    const first = renderAt(path, {
+      post: (body) =>
+        ++attempt === 1
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : createdResponse(body),
+    });
+    await fill("12.3");
+    await screen.findByText(
+      "We couldn't connect to the service. Check your connection and try again.",
+    );
+    const original = postCalls(first.calls)[0]!;
+    if (reload) cleanup();
+    const retry = reload ? renderAt(path) : first;
+    await fill("12.30");
+    await screen.findByText("Movement saved.");
+    const sent = postCalls(retry.calls).at(-1)!;
+    expect(sent.body).toBe(original.body);
+    expect(original.headers.get("Idempotency-Key")).toBeTruthy();
+    expect(sent.headers.get("Idempotency-Key")).toBe(
+      original.headers.get("Idempotency-Key"),
+    );
+  },
+);

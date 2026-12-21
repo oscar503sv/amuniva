@@ -46,6 +46,11 @@ const es = {
   paymentsExpected: "Esperado",
   paymentsPaidAmount: "Pagado:",
   paymentsPay: "Pagar",
+  paymentsCheckingType: "Verificando el tipo de pago…",
+  paymentsTypeError:
+    "No pudimos verificar el tipo de pago. Inténtalo de nuevo.",
+  paymentsTypeChanged:
+    "El tipo de pago cambió. Cierra este diálogo y vuelve a abrir el pago.",
   paymentsLink: "Vincular movimiento",
   paymentsAdjust: "Ajustar importe",
   paymentsSkip: "Omitir",
@@ -302,6 +307,10 @@ const en: Record<keyof typeof es, string> = {
   paymentsExpected: "Expected",
   paymentsPaidAmount: "Paid:",
   paymentsPay: "Pay",
+  paymentsCheckingType: "Checking payment type…",
+  paymentsTypeError: "We couldn't verify the payment type. Try again.",
+  paymentsTypeChanged:
+    "The payment type changed. Close this dialog and reopen the payment.",
   paymentsLink: "Link movement",
   paymentsAdjust: "Adjust amount",
   paymentsSkip: "Skip",

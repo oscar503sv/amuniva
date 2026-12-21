@@ -51,7 +51,7 @@ type Account = ApiSchemas["Account"];
 type Frequency = ObligationRecurrence["frequency"];
 
 type SubmitInput =
-  | { kind: "create"; body: CreateObligationRequest; key: string }
+  | { kind: "create"; body: CreateObligationRequest }
   | { kind: "update"; obligationId: string; body: UpdateObligationRequest };
 
 type FormValues = {
@@ -250,7 +250,6 @@ export function ObligationFormDialog({
   const [retryable, setRetryable] = useState(false);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const idempotencyKey = useRef<string | null>(null);
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -295,7 +294,7 @@ export function ObligationFormDialog({
   const mutation = useMutation({
     mutationFn: async (input: SubmitInput) => {
       if (input.kind === "create") {
-        await createObligation(spaceId, input.body, input.key);
+        await createObligation(queryClient, spaceId, input.body);
       } else {
         await updateObligation(spaceId, input.obligationId, input.body);
       }
@@ -303,13 +302,8 @@ export function ObligationFormDialog({
     retry: false,
   });
 
-  function releaseKey() {
-    if (!obligation) idempotencyKey.current = null;
-  }
-
   function update<K extends keyof FormValues>(field: K, value: FormValues[K]) {
     if (inFlight.current || values[field] === value) return;
-    releaseKey();
     setValues((previous) => {
       const next: FormValues = { ...previous, [field]: value };
       if (field === "cardAccountId" && value) next.loanAccountId = "";
@@ -483,8 +477,6 @@ export function ObligationFormDialog({
     setErrors({});
     setFormError(undefined);
     setRetryable(false);
-    const createKey = idempotencyKey.current ?? crypto.randomUUID();
-    if (!obligation) idempotencyKey.current = createKey;
     try {
       if (obligation) {
         const body = buildUpdatePayload(obligation, result.body);
@@ -501,16 +493,13 @@ export function ObligationFormDialog({
         await mutation.mutateAsync({
           kind: "create",
           body: result.body,
-          key: createKey,
         });
-        idempotencyKey.current = null;
       }
       await invalidateObligationFinance(queryClient, spaceId);
       dialogRef.current?.close(() => onDone("obligationsSaved"));
     } catch (failure) {
       if (failure instanceof ApiError) {
         if (failure.status === 400 && failure.code === "VALIDATION_FAILED") {
-          idempotencyKey.current = null;
           const mapped: FieldErrors = {};
           const fields = failure.details.fields;
           if (Array.isArray(fields)) {
@@ -544,7 +533,6 @@ export function ObligationFormDialog({
           setRetryable(false);
           focusFirst(mapped);
         } else if (failure.status === 409) {
-          idempotencyKey.current = null;
           const conflict = failure.code === "OBLIGATION_STATE_CONFLICT";
           const message: Message =
             failure.code === "IDEMPOTENCY_KEY_REUSED"
@@ -567,11 +555,9 @@ export function ObligationFormDialog({
           setFormError("obligationsServerError");
           setRetryable(true);
         } else if (failure.status === 404) {
-          idempotencyKey.current = null;
           setFormError("obligationsMissing");
           setRetryable(false);
         } else {
-          idempotencyKey.current = null;
           setErrors({});
           setFormError("obligationsFormError");
           setRetryable(false);
