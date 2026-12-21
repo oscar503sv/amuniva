@@ -577,7 +577,7 @@ Las dos vistas de saldos por pareja devuelven `maxPayableMinor` en centavos como
 
 ### Exportación personal (AMU-092, ADR-068)
 
-`POST /api/v1/me/export` exige cookie USER y mismo origen. El objeto JSON contiene `currentPassword` y, con 2FA, `code` (TOTP o recuperación). No admite campos adicionales ni repetidos. No requiere clave de idempotencia. Cada envío vuelve a autenticar y consume el código válido.
+La ruta requiere la migración `00070_data_export.sql` y el worker con soporte para `identity.data_exported`. `POST /api/v1/me/export` exige cookie USER y mismo origen. El objeto JSON contiene `currentPassword` y, con 2FA, `code` (TOTP o recuperación). No admite campos adicionales ni repetidos. No requiere clave de idempotencia. Cada envío vuelve a autenticar y consume el código válido.
 
 La respuesta 200 es `application/zip` con `Content-Disposition: attachment; filename="amuniva-YYYY-MM-DD.zip"` (fecha UTC), `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`. El límite es de 64 MiB sin comprimir y 25 s de generación. Una interrupción durante el streaming exige descartar el archivo parcial. Antes de la entrega se usa el error habitual, incluidos 400 `INVALID_CREDENTIALS` o `VALIDATION_FAILED`, 401 sin sesión, 403 por origen, 413 por cuerpo excesivo y 429 `RATE_LIMITED` con `Retry-After` en segundos.
 
