@@ -1,4 +1,6 @@
-import { createContext, use, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { sessionIdentityQuery } from "./profile";
+import { createContext, use, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { formatMoney } from "./format";
 import { useI18n } from "./i18n";
@@ -7,14 +9,20 @@ import type { Locale } from "./messages";
 const storageKey = "amuniva:hide-amounts";
 const Privacy = createContext({ hidden: false, toggle: () => {} });
 
-function readPreference(): boolean | null {
+export function clearPrivacyOverride() {
   try {
-    const saved = sessionStorage.getItem(storageKey);
-    if (saved === "true" || saved === "false") return saved === "true";
+    sessionStorage.removeItem(storageKey);
   } catch {
     // Storage can be unavailable in restricted browser contexts.
   }
-  return null;
+}
+
+function readPreference(): string | null {
+  try {
+    return sessionStorage.getItem(storageKey);
+  } catch {
+    return null;
+  }
 }
 
 export function PrivacyProvider({
@@ -24,17 +32,45 @@ export function PrivacyProvider({
   defaultHidden: boolean;
   children: ReactNode;
 }) {
-  const [override, setOverride] = useState(readPreference);
-  const hidden = override ?? defaultHidden;
+  // The access watcher already loads this query. Never restore a reveal
+  // until both the owner and the absolute session expiry match.
+  const { data } = useQuery({ ...sessionIdentityQuery, enabled: false });
+  const scope =
+    data?.userId && data.expiresAt
+      ? `${data.userId}/${data.expiresAt}`
+      : undefined;
+  const [saved] = useState(readPreference);
+  const [override, setOverride] = useState<{
+    scope?: string;
+    hidden: boolean;
+  }>();
+  // A click can precede the initial identity response.
+  if (override && !override.scope && scope) setOverride({ ...override, scope });
+  const restored =
+    scope && saved === `${scope}:false`
+      ? false
+      : scope && saved === `${scope}:true`
+        ? true
+        : undefined;
+  const current = override?.scope === scope ? override?.hidden : undefined;
+  const hidden =
+    current ?? restored ?? (saved && !scope ? true : defaultHidden);
 
-  function toggle() {
-    const next = !hidden;
-    setOverride(next);
+  useEffect(() => {
+    if (!scope) return;
+    if (current === undefined) {
+      if (saved && restored === undefined) clearPrivacyOverride();
+      return;
+    }
     try {
-      sessionStorage.setItem(storageKey, String(next));
+      sessionStorage.setItem(storageKey, `${scope}:${current}`);
     } catch {
       // The override still applies while the provider is mounted.
     }
+  }, [current, restored, saved, scope]);
+
+  function toggle() {
+    setOverride({ scope, hidden: !hidden });
   }
 
   return <Privacy value={{ hidden, toggle }}>{children}</Privacy>;

@@ -457,7 +457,7 @@ html:has(.sidebar-drawer[open]) {
   padding: var(--space-sm);
 }
 
-.privacy-toggle__button[aria-pressed="true"] {
+.privacy-toggle__button[data-hidden="true"] {
   background: var(--color-ivory);
   color: var(--color-ink);
 }

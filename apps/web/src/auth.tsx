@@ -245,9 +245,9 @@ export function AuthPage({
       if (mode === "login" || mode === "reset") {
         await clearSessionCache(queryClient);
         router.clearCache();
+        publishRevocation(null);
       }
       if (mode === "login") {
-        publishRevocation(null);
         await navigate({ to: redirectTo ?? "/app", replace: true });
       } else setDone(true);
     } catch (error) {
