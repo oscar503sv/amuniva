@@ -12,7 +12,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
-import { Brand } from "../auth";
+import { Brand } from "./brand";
 import {
   adminInvitationsAnchor,
   myInvitationsAnchor,

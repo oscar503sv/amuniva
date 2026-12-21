@@ -1,14 +1,9 @@
 import { setTestFetch } from "../movement-form/test-request";
 import { watchDashboardInvalidation } from "../dashboard-invalidation.test-support";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "../../render-route.test-support";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { messages } from "../../lib/messages";
 import { makeRouter } from "../../router";
@@ -152,7 +147,7 @@ type ShowOptions = {
   write?: (call: Call) => Response | Promise<Response> | undefined;
 };
 
-function show(options: ShowOptions = {}) {
+async function show(options: ShowOptions = {}) {
   const state = {
     accounts: (options.accounts ?? baseAccounts).map((item) => ({ ...item })),
     transactions: (options.transactions ?? []).map((item) => ({ ...item })),
@@ -259,7 +254,7 @@ function show(options: ShowOptions = {}) {
     options.locale ?? "en",
     createMemoryHistory({ initialEntries: [options.path ?? "/app/accounts"] }),
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return { calls, router };
 }
 
@@ -317,7 +312,7 @@ it("registers receivable and activity messages in both locales", () => {
 });
 
 it("creates a receivable from a source account and validates its fields", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app/accounts",
     write: (call) => {
       if (call.method === "POST" && call.path === `${base}/accounts`) {
@@ -388,7 +383,7 @@ it("creates a receivable from a source account and validates its fields", async 
 });
 
 it("creates an existing receivable from an opening balance bounded by the original amount", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: "/app/accounts",
     write: (call) => {
       if (call.method === "POST" && call.path === `${base}/accounts`) {
@@ -452,7 +447,7 @@ it("creates an existing receivable from an opening balance bounded by the origin
 });
 
 it("shows receivable summary, overdue notice, and records a collection with BigInt total", async () => {
-  const { calls, router } = show({
+  const { calls, router } = await show({
     path: `/app/accounts/${receivableId}`,
     write: (call) => {
       if (
@@ -556,7 +551,7 @@ it("shows receivable summary, overdue notice, and records a collection with BigI
 });
 
 it("lends more, forgives with an explicit expense confirmation, and edits details", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: `/app/accounts/${receivableId}`,
     write: (call) => {
       if (
@@ -695,7 +690,7 @@ it("labels receivable collections and lendings in activity with a collection bre
   const lending = movement("lend-one", "TRANSFER", "100.00", {
     description: "Lent to Juan",
   });
-  show({
+  await show({
     path: "/app/activity",
     transactions: [collection, lending],
   });
@@ -718,7 +713,7 @@ it("labels receivable collections and lendings in activity with a collection bre
 });
 
 it("excludes receivables from ordinary movement source accounts but keeps them as transfer destination", async () => {
-  show({
+  await show({
     path: "/app/movements/new?type=TRANSFER",
   });
   const source = await screen.findByLabelText("From account");
@@ -735,7 +730,7 @@ it("excludes receivables from ordinary movement source accounts but keeps them a
 });
 
 it("offers balance adjustment for a receivable and rejects a negative pending balance", async () => {
-  const { calls } = show({
+  const { calls } = await show({
     path: `/app/accounts/${receivableId}`,
     write: (call) => {
       if (
@@ -786,7 +781,7 @@ it("offers balance adjustment for a receivable and rejects a negative pending ba
 });
 
 it("groups receivable domain actions and account management in an accessible menu", async () => {
-  show({ path: `/app/accounts/${receivableId}` });
+  await show({ path: `/app/accounts/${receivableId}` });
   expect(await screen.findByText("$40.00")).toBeVisible();
   const domain = document.querySelector<HTMLElement>(
     ".account-actions__domain",
@@ -939,7 +934,7 @@ it("shows movement directions for loans, receivables, and their reversals in act
       reversalOf: disbursement.id,
     },
   );
-  show({
+  await show({
     path: "/app/activity",
     accounts,
     transactions: [
@@ -968,7 +963,7 @@ it("shows movement directions for loans, receivables, and their reversals in act
 });
 
 it("hides amounts in the receivable summary when privacy mode is active", async () => {
-  show({ path: `/app/accounts/${receivableId}`, hideAmounts: true });
+  await show({ path: `/app/accounts/${receivableId}`, hideAmounts: true });
   expect(
     await screen.findByRole("heading", { name: "Loan to Juan", level: 1 }),
   ).toBeVisible();

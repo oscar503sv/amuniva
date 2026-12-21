@@ -1,8 +1,8 @@
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { renderRoute } from "./render-route.test-support";
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -37,14 +37,18 @@ function openAccountMenu() {
   return trigger;
 }
 
-function show(path: string, fetch: ReturnType<typeof vi.fn>, token?: string) {
+async function show(
+  path: string,
+  fetch: ReturnType<typeof vi.fn>,
+  token?: string,
+) {
   vi.stubGlobal("fetch", fetch);
   const router = makeRouter(
     "es",
     createMemoryHistory({ initialEntries: [path] }),
     token ? { path, token } : undefined,
   );
-  render(<RouterProvider router={router} />);
+  await renderRoute(router);
   return router;
 }
 
@@ -57,7 +61,7 @@ it("redirects to login on a protected route when the profile returns 401", async
       { status: 401 },
     ),
   );
-  const router = show("/app", fetch);
+  const router = await show("/app", fetch);
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
   ).toBeVisible();
@@ -72,7 +76,7 @@ it("clears private data when a navigation revalidates a different profile", asyn
   const fetch = vi
     .fn()
     .mockImplementation(() => Promise.resolve(Response.json(profile)));
-  const router = show("/app", fetch);
+  const router = await show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
   const client = router.options.context.queryClient;
   client.setQueryData(privateQueryKey, ["private"]);
@@ -80,7 +84,22 @@ it("clears private data when a navigation revalidates a different profile", asyn
   fetch.mockImplementation(() =>
     Promise.resolve(Response.json({ ...profile, email: "other@example.test" })),
   );
+  // The outgoing route can render once more between cache removal and unmount.
+  const cache = client.getQueryCache();
+  const previous = cache.find({ queryKey: profileKey });
+  expect(previous?.state.data).toEqual(profile);
+  let removed = false;
+  let restored = false;
+  const unsubscribe = cache.subscribe(({ type, query }) => {
+    if (type === "removed" && query === previous) removed = true;
+    if (removed && client.getQueryData(profileKey) !== undefined)
+      restored = true;
+  });
   await act(() => router.navigate({ to: "/app/accounts" }));
+  await screen.findByRole("heading", { name: "Iniciar sesión" });
+  unsubscribe();
+  expect(removed).toBe(true);
+  expect(restored).toBe(false);
   expect(router.state.location.pathname).toBe("/login");
   expect(client.getQueryData(privateQueryKey)).toBeUndefined();
   expect(client.getQueryData(profileKey)).toBeUndefined();
@@ -97,7 +116,7 @@ it("keeps a service error on the protected route and retries", async () => {
       ),
     )
     .mockResolvedValueOnce(Response.json(profile));
-  const router = show("/app", fetch);
+  const router = await show("/app", fetch);
   fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
   expect(
     await screen.findByRole("heading", { name: "Hello, Ada" }),
@@ -107,7 +126,7 @@ it("keeps a service error on the protected route and retries", async () => {
 
 it("moves focus to the auth heading on navigation", async () => {
   const fetch = vi.fn();
-  show("/login", fetch);
+  await show("/login", fetch);
   expect(
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
   ).toHaveFocus();
@@ -121,7 +140,7 @@ it.each([
   "/verify-email",
   "/household-invitations",
 ])("provides a single footer language control on %s", async (path) => {
-  show(
+  await show(
     path,
     vi.fn(async () => Response.json(profile)),
   );
@@ -142,7 +161,7 @@ it("applies the profile locale even after a guest language choice", async () => 
       preferredLocale: "es",
     }),
   );
-  const router = show("/login", fetch);
+  const router = await show("/login", fetch);
   expect(
     await screen.findByRole("radiogroup", { name: "Idioma" }),
   ).toBeVisible();
@@ -163,7 +182,7 @@ it.each(["fr-FR", null])(
     const fetch = vi
       .fn()
       .mockResolvedValue(Response.json({ ...profile, preferredLocale }));
-    show("/app", fetch);
+    await show("/app", fetch);
     expect(
       await screen.findByRole("heading", { name: "Hola, Ada" }),
     ).toBeVisible();
@@ -184,7 +203,7 @@ it("updates the language optimistically and saves it to the profile query", asyn
           complete = resolve;
         }),
     );
-  const router = show("/app", fetch);
+  const router = await show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
   const selector = within(screen.getByRole("contentinfo")).getByRole("radio", {
     name: "Español",
@@ -220,7 +239,7 @@ it("rolls the language back and announces a polite error if the profile update f
     .fn()
     .mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
-  const router = show("/app", fetch);
+  const router = await show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
   fireEvent.click(screen.getByRole("radio", { name: "Español" }));
   const feedback = await screen.findByText(
@@ -242,7 +261,7 @@ it("lets the global mutation handler clear the session after a profile PATCH ret
     .fn()
     .mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(new Response(null, { status: 401 }));
-  const router = show("/app", fetch);
+  const router = await show("/app", fetch);
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["signed-in user"]);
   await screen.findByRole("heading", { name: "Hello, Ada" });
@@ -251,8 +270,10 @@ it("lets the global mutation handler clear the session after a profile PATCH ret
     await screen.findByRole("heading", { name: "Iniciar sesión" }),
   ).toBeVisible();
   expect(router.state.location.pathname).toBe("/login");
-  expect(queryClient.getQueryData(profileKey)).toBeUndefined();
-  expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
+  await waitFor(() => {
+    expect(queryClient.getQueryData(profileKey)).toBeUndefined();
+    expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
+  });
   expect(screen.queryByText(/guardar el idioma/)).not.toBeInTheDocument();
 });
 
@@ -265,7 +286,7 @@ it("caps an oversized login Retry-After at 900 seconds", async () => {
         { status: 429, headers: { "Retry-After": "1000000000" } },
       ),
     );
-  show("/login", fetch);
+  await show("/login", fetch);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "user@example.test" },
   });
@@ -319,7 +340,7 @@ it.each(["broadcast", "storage"])(
           return Promise.resolve(Response.json(profile));
         return Promise.resolve(new Response(null, { status: 404 }));
       });
-      show("/login", fetch);
+      await show("/login", fetch);
       fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
         target: { value: "user@example.test" },
       });
@@ -349,7 +370,7 @@ it("logs in with the documented request, then loads and clears the profile on lo
     .mockResolvedValueOnce(Response.json(profile))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(new Response(null, { status: 401 }));
-  const router = show("/login", fetch);
+  const router = await show("/login", fetch);
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["previous user"]);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
@@ -384,7 +405,9 @@ it("logs in with the documented request, then loads and clears the profile on lo
     expect.objectContaining({ method: "POST" }),
   );
   expect(screen.queryByText("user@example.test")).not.toBeInTheDocument();
-  expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined();
+  await waitFor(() =>
+    expect(queryClient.getQueryData(privateQueryKey)).toBeUndefined(),
+  );
   await router.navigate({ to: "/app" });
   await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
 });
@@ -399,7 +422,7 @@ it("posts reset with the fragment token and the newPassword field", async () => 
       close() {}
     },
   );
-  const router = show("/reset-password", fetch, "test-token");
+  const router = await show("/reset-password", fetch, "test-token");
   const { queryClient } = router.options.context;
   queryClient.setQueryData(privateQueryKey, ["previous user"]);
   fireEvent.change(await screen.findByLabelText("Nueva contraseña"), {
@@ -422,7 +445,7 @@ it("posts reset with the fragment token and the newPassword field", async () => 
 
 it("asks for the email on /verify-email without a token and uses the public endpoint", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
-  const router = show("/verify-email", fetch);
+  const router = await show("/verify-email", fetch);
   expect(
     await screen.findByRole("heading", {
       name: "Reenviar correo de verificación",
@@ -455,7 +478,7 @@ it("asks for the email on /verify-email without a token and uses the public endp
 });
 
 it("omits the verification resend action from login", async () => {
-  show("/login", vi.fn());
+  await show("/login", vi.fn());
   await screen.findByRole("heading", { name: "Iniciar sesión" });
   expect(
     screen.queryByRole("link", { name: "Reenviar correo de verificación" }),
@@ -485,7 +508,7 @@ it.each([
     const fetch = vi
       .fn()
       .mockResolvedValue(new Response(null, { status: 202 }));
-    show(path, fetch);
+    await show(path, fetch);
     fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
       target: { value: "user@example.test" },
     });
@@ -511,7 +534,7 @@ it.each([
 
 it("submits the verification token and confirms success", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-  show("/verify-email", fetch, "test-token");
+  await show("/verify-email", fetch, "test-token");
   fireEvent.click(
     await screen.findByRole("button", { name: "Verificar correo" }),
   );
@@ -529,7 +552,7 @@ it("submits the verification token and confirms success", async () => {
 
 it("blocks invalid form input and focuses the first field with an error", async () => {
   const fetch = vi.fn();
-  show("/register", fetch);
+  await show("/register", fetch);
   fireEvent.click(await screen.findByRole("button", { name: "Crear cuenta" }));
   const email = screen.getByLabelText("Correo electrónico");
   expect(email).toHaveFocus();
@@ -539,7 +562,7 @@ it("blocks invalid form input and focuses the first field with an error", async 
 
 it("allows a Unicode email local part supported by the API", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
-  show("/forgot-password", fetch);
+  await show("/forgot-password", fetch);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "é@example.test" },
   });
@@ -562,7 +585,7 @@ function invalidToken() {
 
 it("discards an invalid reset token and offers a new recovery link", async () => {
   const fetch = vi.fn().mockResolvedValue(invalidToken());
-  const router = show("/reset-password", fetch, "expired");
+  const router = await show("/reset-password", fetch, "expired");
   fireEvent.change(await screen.findByLabelText("Nueva contraseña"), {
     target: { value: "new password test" },
   });
@@ -587,7 +610,7 @@ it("offers verification resend after an invalid token when the session is valid"
       Response.json({ userId: "test", expiresAt: "2026-12-18T00:00:00Z" }),
     )
     .mockResolvedValueOnce(new Response(null, { status: 202 }));
-  const router = show("/verify-email", fetch, "expired");
+  const router = await show("/verify-email", fetch, "expired");
   fireEvent.click(
     await screen.findByRole("button", { name: "Verificar correo" }),
   );
@@ -616,7 +639,7 @@ it("uses the public endpoint for an invalid verification token without a session
     .mockResolvedValueOnce(invalidToken())
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
     .mockResolvedValueOnce(new Response(null, { status: 202 }));
-  show("/verify-email", fetch, "expired");
+  await show("/verify-email", fetch, "expired");
   fireEvent.click(
     await screen.findByRole("button", { name: "Verificar correo" }),
   );
@@ -648,7 +671,7 @@ it("uses the public endpoint for an invalid verification token without a session
 
 it("shows the registered email and enforces the resend countdown with fake timers", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
-  const router = show("/register", fetch);
+  const router = await show("/register", fetch);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "user@example.test" },
   });
@@ -737,7 +760,7 @@ it("respects Retry-After when the post-registration resend is rate limited", asy
         { status: 429, headers: { "Retry-After": "120" } },
       ),
     );
-  show("/register", fetch);
+  await show("/register", fetch);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "user@example.test" },
   });
@@ -784,7 +807,7 @@ it("respects Retry-After when the post-registration resend is rate limited", asy
 
 it("shows friendly password guidance without byte jargon in both languages", async () => {
   const fetch = vi.fn();
-  show("/register", fetch);
+  await show("/register", fetch);
   const password = await screen.findByLabelText("Contraseña");
   expect(password).toHaveAccessibleDescription(
     "Usa al menos 12 caracteres. Una frase fácil de recordar funciona bien.",
@@ -802,7 +825,7 @@ it("shows friendly password guidance without byte jargon in both languages", asy
 
 it("blocks a mismatched confirmation and omits it from the request payload", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
-  show("/register", fetch);
+  await show("/register", fetch);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "user@example.test" },
   });
@@ -838,7 +861,7 @@ it("blocks a mismatched confirmation and omits it from the request payload", asy
 
 it("toggles password visibility without submitting and hides it on submit", async () => {
   const fetch = vi.fn();
-  show("/login", fetch);
+  await show("/login", fetch);
   const password = await screen.findByLabelText("Contraseña");
   expect(password).toHaveAttribute("type", "password");
   const toggle = screen.getByRole("button", { name: "Mostrar contraseña" });
@@ -859,7 +882,7 @@ it("toggles password visibility without submitting and hides it on submit", asyn
 
 it("rejects a multibyte password over the limit and accepts the boundary", async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
-  show("/register", fetch);
+  await show("/register", fetch);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "user@example.test" },
   });
@@ -898,7 +921,7 @@ it("rejects a multibyte password over the limit and accepts the boundary", async
 
 it("shows a friendly error when the password is too short", async () => {
   const fetch = vi.fn();
-  show("/register", fetch);
+  await show("/register", fetch);
   fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
     target: { value: "user@example.test" },
   });
@@ -921,7 +944,7 @@ it.each([
   { avatarIcon: null, avatarColor: null },
 ])("renders the profile card avatar for $avatarIcon", async (choice) => {
   const fetch = vi.fn(async () => Response.json({ ...profile, ...choice }));
-  show("/app", fetch);
+  await show("/app", fetch);
 
   const heading = await screen.findByRole("heading", { name: "Your profile" });
   const avatar = heading.querySelector(".ui-avatar");
@@ -947,7 +970,7 @@ it("opens the avatar menu, closes it with Escape and links to profile settings",
   const fetch = vi
     .fn()
     .mockImplementation(() => Promise.resolve(Response.json(profile)));
-  show("/app", fetch);
+  await show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
   const trigger = openAccountMenu();
   expect(trigger).toHaveAccessibleName("Account menu Ada user@example.test");
@@ -1017,7 +1040,7 @@ it("previews identity edits, focuses an invalid name and submits only valid chan
         weekStart: "SUNDAY",
       }),
     );
-  show("/app/settings/profile", fetch);
+  await show("/app/settings/profile", fetch);
   const field = await screen.findByRole("textbox", { name: "Display name" });
   const save = screen.getByRole("button", { name: "Save changes" });
   expect(screen.getByText("Email verified")).toBeVisible();
@@ -1073,7 +1096,7 @@ it("previews avatar choices, saves them, and resets to initials", async () => {
         stored = { ...stored, ...JSON.parse(String(options.body)) };
       return Promise.resolve(Response.json(stored));
     });
-  show("/app/settings/profile", fetch);
+  await show("/app/settings/profile", fetch);
   const preview = await screen.findByRole("img", { name: "Avatar preview" });
   expect(preview).toHaveTextContent("AL");
   const initial = screen.getByRole("radio", { name: "Use initials" });
@@ -1109,7 +1132,7 @@ it("keeps a single language editor in profile and saves it with the form", async
     .mockResolvedValueOnce(
       Response.json({ ...profile, preferredLocale: "es" }),
     );
-  show("/app/settings/profile", fetch);
+  await show("/app/settings/profile", fetch);
   await screen.findByRole("heading", { name: "Profile" });
   const language = screen.getByRole("radiogroup", { name: "Language" });
   expect(screen.getByRole("main")).toContainElement(language);
@@ -1139,7 +1162,7 @@ it("rolls back the optimistic profile, retains the draft, and honors Retry-After
           complete = resolve;
         }),
     );
-  const router = show("/app/settings/profile", fetch);
+  const router = await show("/app/settings/profile", fetch);
   const name = await screen.findByRole("textbox", { name: "Display name" });
   fireEvent.change(name, { target: { value: "Grace Hopper" } });
   fireEvent.click(
@@ -1174,7 +1197,7 @@ it("uses an email initial and resends verification from the signed-in profile", 
       Response.json({ ...profile, emailVerified: false, displayName: null }),
     )
     .mockResolvedValueOnce(new Response(null, { status: 202 }));
-  show("/app/settings/profile", fetch);
+  await show("/app/settings/profile", fetch);
   expect(
     await screen.findByRole("img", { name: "Avatar preview" }),
   ).toHaveTextContent("U");
@@ -1207,7 +1230,7 @@ it("lets the per-tab privacy override take precedence over the profile after rem
       Response.json({ ...profile, hideAmountsByDefault: true }),
     ),
   );
-  const atProfile = (userId = "owner") => {
+  const atProfile = async (userId = "owner") => {
     const router = makeRouter(
       "en",
       createMemoryHistory({ initialEntries: ["/app/settings/profile"] }),
@@ -1217,20 +1240,20 @@ it("lets the per-tab privacy override take precedence over the profile after rem
       userId,
       expiresAt: "2030-01-01T00:00:00Z",
     });
-    return { ...render(<RouterProvider router={router} />), client };
+    return { ...(await renderRoute(router)), client };
   };
-  const first = atProfile();
+  const first = await atProfile();
   const toggle = await screen.findByRole("button", { name: "Show amounts" });
   expect(toggle).not.toHaveAttribute("aria-pressed");
   fireEvent.click(toggle);
   expect(toggle).toHaveAccessibleName("Hide amounts");
   first.unmount();
-  const reload = atProfile();
+  const reload = await atProfile();
   expect(
     await screen.findByRole("button", { name: "Hide amounts" }),
   ).toBeVisible();
   reload.unmount();
-  const changed = atProfile("another-user");
+  const changed = await atProfile("another-user");
   expect(
     await screen.findByRole("button", { name: "Show amounts" }),
   ).toBeVisible();
@@ -1238,14 +1261,14 @@ it("lets the per-tab privacy override take precedence over the profile after rem
   changed.unmount();
   await clearSessionCache(changed.client);
   expect(sessionStorage.getItem("amuniva:hide-amounts")).toBeNull();
-  atProfile("another-user");
+  await atProfile("another-user");
   expect(
     await screen.findByRole("button", { name: "Show amounts" }),
   ).toBeVisible();
 });
 
 it("skips directly to the public main and focuses the next route heading", async () => {
-  const router = show("/login", vi.fn());
+  const router = await show("/login", vi.fn());
   const main = await screen.findByRole("main");
   fireEvent.click(screen.getByRole("link", { name: "Ir al contenido" }));
   expect(main).toHaveFocus();
@@ -1261,7 +1284,7 @@ it("keeps marketing opt-in independent of household email changes", async () => 
     .mockResolvedValueOnce(
       Response.json({ ...profile, householdEmails: false }),
     );
-  show("/app/settings/profile", fetch);
+  await show("/app/settings/profile", fetch);
   const notices = await screen.findByRole("checkbox", { name: /Tell me when/ });
   expect(notices).toBeChecked();
   expect(
@@ -1278,4 +1301,65 @@ it("keeps marketing opt-in independent of household email changes", async () => 
       body: JSON.stringify({ householdEmails: false }),
     }),
   );
+});
+
+it("keeps the public 404 focused and offers a localized way home", async () => {
+  await show("/missing-page", vi.fn());
+  expect(
+    await screen.findByRole("heading", { name: "Página no encontrada" }),
+  ).toHaveFocus();
+  expect(screen.getByRole("link", { name: "Inicio" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
+  expect(screen.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+});
+
+it.each([
+  ["/login", "current-password"],
+  ["/register", "new-password"],
+])(
+  "identifies the account and password for autofill on %s",
+  async (path, password) => {
+    await show(path, vi.fn());
+    expect(await screen.findByLabelText("Correo electrónico")).toHaveAttribute(
+      "autocomplete",
+      "username",
+    );
+    expect(screen.getByLabelText("Contraseña")).toHaveAttribute(
+      "autocomplete",
+      password,
+    );
+    if (path === "/register") {
+      expect(screen.getByLabelText("Confirmar contraseña")).toHaveAttribute(
+        "autocomplete",
+        "new-password",
+      );
+    }
+  },
+);
+
+it("focuses the generic recovery result and removes the request instructions", async () => {
+  await show(
+    "/forgot-password",
+    vi.fn().mockResolvedValue(new Response(null, { status: 202 })),
+  );
+  const email = await screen.findByLabelText("Correo electrónico");
+  expect(email).toHaveAttribute("autocomplete", "email");
+  fireEvent.change(email, { target: { value: "user@example.test" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar enlace" }));
+  expect(
+    await screen.findByRole("heading", { name: "Revisa tu correo" }),
+  ).toHaveFocus();
+  expect(screen.queryByText(/Te enviaremos un enlace/)).toBeNull();
+  expect(screen.getByText(/Si el correo está asociado/)).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
+  expect(
+    screen.getByRole("heading", { name: "Check your email" }),
+  ).toBeVisible();
 });

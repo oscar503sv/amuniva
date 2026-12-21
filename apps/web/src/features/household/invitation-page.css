@@ -1,0 +1,44 @@
+.invitation-preview {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-sm);
+  margin-block: var(--space-xl);
+  padding: var(--space-xl) var(--space-lg);
+  text-align: center;
+  background: var(--skin-sage-bg);
+  color: var(--skin-sage-fg);
+  border-radius: var(--radius-card);
+}
+.invitation-preview > .ui-icon {
+  inline-size: 3rem;
+  block-size: 3rem;
+  padding: var(--space-md);
+  background: var(--color-peach);
+  border-radius: 50%;
+}
+.invitation-preview p,
+.invitation-preview time {
+  font-size: var(--font-caption);
+}
+.invitation-preview h2 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+}
+.invitation-preview time {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+  margin-block-start: var(--space-sm);
+  font-weight: 700;
+}
+.invitation-actions {
+  display: grid;
+  gap: var(--space-sm);
+}
+.invitation-page > .ui-button {
+  inline-size: 100%;
+}
+@media (forced-colors: active) {
+  .invitation-preview {
+    border: 1px solid CanvasText;
+  }
+}
