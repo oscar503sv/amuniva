@@ -245,6 +245,8 @@ La prueba `e2e/legal.spec.mjs` requiere el stack desechable de CI. El script reg
 
 El script E2E requiere Docker Compose y usa el contenido de `HEAD` en una copia temporal con secretos generados por `init-env.sh`. Reserva los puertos de loopback 18500–18505 y las subredes 172.31.204.0/24 y 172.31.205.0/24. Ejecuta una sola instancia por host. Puedes indicar un Chromium local con `CHROMIUM_PATH`. El script elimina el stack y los volúmenes al salir.
 
+La prueba de consola inicia una sesión web para preparar el hogar y comprobar la revocación. Como todos los navegadores comparten IP y la suite web ya usa los 20 intentos de login de una ventana de 15 minutos, el script recrea solo el proceso de API y espera su disponibilidad entre ambas suites. Se conservan los datos de PostgreSQL y cada suite se ejecuta con los límites reales.
+
 ### Reglas automáticas y edición asistida
 
 [ESLint](../eslint.config.mjs) aplica el [plugin local](../tools/eslint-plugin-amuniva/index.mjs) al código de producto web, consola y UI. El máximo es de 600 líneas efectivas y 1500 en pruebas. `legacyCaps` fija topes individuales para ocho módulos de producción y tres suites existentes hasta dividirlos. Las pruebas y utilidades de fixtures pueden simular red, almacenamiento y texto literal. El cliente generado mantiene su propia comprobación de contrato.

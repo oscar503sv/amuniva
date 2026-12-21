@@ -78,6 +78,10 @@ SQL
 printf '%s\n' admin-console@example.test | compose run --rm -T migrate bootstrap-console
 # e2e/console.spec.mjs runs here, outside pnpm test:e2e, after the isolated CLI bootstrap.
 pnpm exec playwright test e2e/console.spec.mjs --reporter=line --output="$snapshot/console-results"
+# The console household fixture logs in through the web endpoint. All clients
+# share one IP and the web suite uses its full 20 attempts per 15 minutes.
+# Start a fresh API process at the suite boundary, retaining the real limits.
+compose up -d --no-deps --force-recreate --wait --wait-timeout 90 api
 pnpm test:e2e --output="$snapshot/test-results"
 
 # Reach the disposable HTTPS collector through the real proxy, without mocks.
