@@ -273,22 +273,33 @@ func TestAPICachePolicy(t *testing.T) {
 		}
 	})
 	handler := Handler(mux, slog.New(slog.DiscardHandler), 4)
-	for path, want := range map[string]string{
-		"/api/v1":          "no-store",
-		"/api/v1/implicit": "no-store",
-		"/api/v1/new":      "no-store",
-		"/api/v1/error":    "no-store",
-		"/other/error":     "public, max-age=60",
-		"/api/v10/new":     "public, max-age=60",
-		"/other":           "public, max-age=60",
+	for path, want := range map[string]struct {
+		status int
+		cache  string
+	}{
+		"/api/v1":          {204, "no-store"},
+		"/api/v1/implicit": {200, "no-store"},
+		"/api/v1/new":      {204, "no-store"},
+		"/api/v1/error":    {400, "no-store"},
+		"//api/v1/ping":    {307, "no-store"},
+		"/api/v1//ping":    {307, "no-store"},
+		"/api/v1/./ping":   {307, "no-store"},
+		"///api/v1":        {307, "no-store"},
+		"/api/v1/../other": {307, "no-store"},
+		"/other/error":     {400, "public, max-age=60"},
+		"/api/v10/new":     {204, "public, max-age=60"},
+		"/other":           {204, "public, max-age=60"},
 	} {
 		t.Run(path, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 			res := w.Result()
 			_ = res.Body.Close()
-			if got := res.Header.Values("Cache-Control"); !slices.Equal(got, []string{want}) {
-				t.Errorf("Cache-Control = %q, want %q", got, want)
+			if res.StatusCode != want.status {
+				t.Errorf("status = %d, want %d", res.StatusCode, want.status)
+			}
+			if got := res.Header.Values("Cache-Control"); !slices.Equal(got, []string{want.cache}) {
+				t.Errorf("Cache-Control = %q, want %q", got, want.cache)
 			}
 		})
 	}

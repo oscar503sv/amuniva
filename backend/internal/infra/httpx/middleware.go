@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -142,13 +143,17 @@ func (w *responseWriter) FlushError() error {
 	return http.NewResponseController(w.Unwrap()).Flush()
 }
 
+func isAPIPath(p string) bool {
+	return p == "/api/v1" || strings.HasPrefix(p, "/api/v1/")
+}
+
 func (w *responseWriter) WriteHeader(status int) {
 	if w.status != 0 {
 		return
 	}
-	// Enforce the policy at commit time, including early errors, mux-generated
-	// responses and panic recovery (which clears the original headers).
-	if path := w.request.URL.Path; path == "/api/v1" || strings.HasPrefix(path, "/api/v1/") {
+	// Check both sides of ServeMux's path-cleaning redirects at commit time,
+	// after any panic recovery has cleared the original headers.
+	if p := w.request.URL.Path; isAPIPath(p) || isAPIPath(path.Clean("/"+p)) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	if status >= 100 && status < 200 && status != http.StatusSwitchingProtocols {
