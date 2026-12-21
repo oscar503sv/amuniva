@@ -110,6 +110,16 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await link("Actividad").click();
   const expense = page.getByRole("button", { name: /Gasto.*Caja.*1\.25/ });
   await expect(expense).toBeVisible();
+  const activePage = link("Actividad");
+  await expect(activePage).toHaveAttribute("aria-current", "page");
+  const activeSpace = page.locator('.space-selector [aria-current="true"]');
+  const { background, ink } = await activeSpace.evaluate((node) => ({
+    background: getComputedStyle(node).backgroundColor,
+    ink: getComputedStyle(node).color,
+  }));
+  await expect(activePage).toHaveCSS("background-color", background);
+  await expect(activePage).toHaveCSS("color", ink);
+  await expect(activePage.locator(".ui-icon")).toHaveCSS("stroke", ink);
   await audit("Actividad");
   await expense.click();
   await expect(

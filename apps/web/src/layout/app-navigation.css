@@ -183,15 +183,14 @@ html:has(.app-frame) {
 }
 
 .sidebar-item[aria-current="page"] {
-  background: var(--color-green);
-  color: var(--color-surface);
+  background: var(--color-sage);
+  color: var(--color-ink);
   box-shadow: var(--elevation-low);
   font-weight: 800;
 }
 
 .sidebar-item[aria-current="page"] .ui-icon {
   stroke-width: 2.5;
-  color: var(--color-sage);
 }
 
 .sidebar-group-toggle {
@@ -257,7 +256,7 @@ html:has(.app-frame) {
   block-size: 1rem;
   inline-size: 0.25rem;
   border-radius: var(--radius-pill);
-  background: var(--color-peach);
+  background: currentColor;
 }
 
 .sidebar-drawer {
@@ -388,8 +387,8 @@ html:has(.sidebar-drawer[open]) {
 }
 
 @media (forced-colors: active) {
-  .sidebar-item[aria-current="page"] .ui-icon {
-    color: currentColor;
+  .sidebar-item[aria-current="page"]::before {
+    background: Highlight;
   }
   .sidebar-item[aria-current="page"] {
     color: LinkText;
