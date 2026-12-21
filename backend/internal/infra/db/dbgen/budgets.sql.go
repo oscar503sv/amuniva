@@ -177,7 +177,7 @@ WITH spent_rows AS (
     SELECT category_id, SUM(amount)::bigint AS amount
     FROM spent_rows
     GROUP BY category_id
-    HAVING SUM(amount) > 0
+    HAVING SUM(amount) <> 0
 ), allocated AS (
     SELECT a.category_id, a.amount
     FROM amuniva.budget_allocations AS a

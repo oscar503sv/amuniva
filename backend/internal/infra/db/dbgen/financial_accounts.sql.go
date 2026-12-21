@@ -134,10 +134,7 @@ SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.
        round((CASE WHEN f.ledger_class = 'ASSET' THEN b.debit_total_minor - b.credit_total_minor
                    ELSE b.credit_total_minor - b.debit_total_minor END - earmarks.total)
              * power(0.1::numeric, c.minor_units), c.minor_units)::text AS available,
-       (f.status = 'ACTIVE' AND NOT EXISTS (
-           SELECT 1 FROM amuniva.financial_transactions AS t
-           WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
-       )) AS opening_balance_editable
+       amuniva.can_correct_account_opening(f.space_id, $3::uuid, f.id)::boolean AS opening_balance_editable
 FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
@@ -152,6 +149,7 @@ WHERE f.space_id = $1 AND f.id = $2
 type GetUserFinancialAccountParams struct {
 	SpaceID pgtype.UUID
 	ID      pgtype.UUID
+	ActorID pgtype.UUID
 }
 
 type GetUserFinancialAccountRow struct {
@@ -172,11 +170,11 @@ type GetUserFinancialAccountRow struct {
 	CardColor              pgtype.Text
 	EarmarkedMinor         int64
 	Available              string
-	OpeningBalanceEditable pgtype.Bool
+	OpeningBalanceEditable bool
 }
 
 func (q *Queries) GetUserFinancialAccount(ctx context.Context, arg GetUserFinancialAccountParams) (GetUserFinancialAccountRow, error) {
-	row := q.db.QueryRow(ctx, getUserFinancialAccount, arg.SpaceID, arg.ID)
+	row := q.db.QueryRow(ctx, getUserFinancialAccount, arg.SpaceID, arg.ID, arg.ActorID)
 	var i GetUserFinancialAccountRow
 	err := row.Scan(
 		&i.ID,
@@ -209,10 +207,7 @@ SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.
        round((CASE WHEN f.ledger_class = 'ASSET' THEN b.debit_total_minor - b.credit_total_minor
                    ELSE b.credit_total_minor - b.debit_total_minor END - earmarks.total)
              * power(0.1::numeric, c.minor_units), c.minor_units)::text AS available,
-       (f.status = 'ACTIVE' AND NOT EXISTS (
-           SELECT 1 FROM amuniva.financial_transactions AS t
-           WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
-       )) AS opening_balance_editable
+       amuniva.can_correct_account_opening(f.space_id, $2::uuid, f.id)::boolean AS opening_balance_editable
 FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
@@ -221,12 +216,13 @@ CROSS JOIN LATERAL (
     SELECT COALESCE(sum(e.amount_minor), 0) AS total
     FROM amuniva.goal_earmarks e WHERE e.space_id = f.space_id AND e.financial_account_id = f.id
 ) AS earmarks
-WHERE f.space_id = $1 AND ($2::text = 'ALL' OR f.status = $2)
+WHERE f.space_id = $1 AND ($3::text = 'ALL' OR f.status = $3)
 ORDER BY f.created_at, f.id
 `
 
 type ListUserFinancialAccountsParams struct {
 	SpaceID      pgtype.UUID
+	ActorID      pgtype.UUID
 	StatusFilter string
 }
 
@@ -248,11 +244,11 @@ type ListUserFinancialAccountsRow struct {
 	CardColor              pgtype.Text
 	EarmarkedMinor         int64
 	Available              string
-	OpeningBalanceEditable pgtype.Bool
+	OpeningBalanceEditable bool
 }
 
 func (q *Queries) ListUserFinancialAccounts(ctx context.Context, arg ListUserFinancialAccountsParams) ([]ListUserFinancialAccountsRow, error) {
-	rows, err := q.db.Query(ctx, listUserFinancialAccounts, arg.SpaceID, arg.StatusFilter)
+	rows, err := q.db.Query(ctx, listUserFinancialAccounts, arg.SpaceID, arg.ActorID, arg.StatusFilter)
 	if err != nil {
 		return nil, err
 	}

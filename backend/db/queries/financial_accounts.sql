@@ -26,10 +26,7 @@ SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.
        round((CASE WHEN f.ledger_class = 'ASSET' THEN b.debit_total_minor - b.credit_total_minor
                    ELSE b.credit_total_minor - b.debit_total_minor END - earmarks.total)
              * power(0.1::numeric, c.minor_units), c.minor_units)::text AS available,
-       (f.status = 'ACTIVE' AND NOT EXISTS (
-           SELECT 1 FROM amuniva.financial_transactions AS t
-           WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
-       )) AS opening_balance_editable
+       amuniva.can_correct_account_opening(f.space_id, sqlc.arg(actor_id)::uuid, f.id)::boolean AS opening_balance_editable
 FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id
@@ -49,10 +46,7 @@ SELECT f.id, f.name, f.kind, f.ledger_class, f.status, f.include_in_overview, f.
        round((CASE WHEN f.ledger_class = 'ASSET' THEN b.debit_total_minor - b.credit_total_minor
                    ELSE b.credit_total_minor - b.debit_total_minor END - earmarks.total)
              * power(0.1::numeric, c.minor_units), c.minor_units)::text AS available,
-       (f.status = 'ACTIVE' AND NOT EXISTS (
-           SELECT 1 FROM amuniva.financial_transactions AS t
-           WHERE t.space_id = f.space_id AND (t.primary_account_id = f.id OR t.other_account_id = f.id)
-       )) AS opening_balance_editable
+       amuniva.can_correct_account_opening(f.space_id, sqlc.arg(actor_id)::uuid, f.id)::boolean AS opening_balance_editable
 FROM amuniva.financial_accounts AS f
 JOIN amuniva.currencies AS c ON c.code = f.currency_code
 JOIN amuniva.ledger_account_balances AS b ON b.ledger_account_id = f.ledger_account_id AND b.space_id = f.space_id

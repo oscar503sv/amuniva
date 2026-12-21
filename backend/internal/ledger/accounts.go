@@ -249,7 +249,7 @@ func accountFromRow(row repository.AccountRow) (Account, error) {
 		ID: row.ID.String(), Name: row.Name, Type: AccountType(row.Kind), Class: AccountClass(row.LedgerClass),
 		Status: row.Status, Currency: row.CurrencyCode, IncludeInOverview: row.IncludeInOverview,
 		CreatedAt: row.CreatedAt.Time.UTC(), Balance: money.Format(balance, exponent),
-		OpeningBalanceEditable: row.OpeningBalanceEditable.Bool,
+		OpeningBalanceEditable: row.OpeningBalanceEditable,
 		EarmarksOverdrawn:      row.EarmarkedMinor > 0 && row.EarmarkedMinor > balance,
 	}
 	switch account.Type {
