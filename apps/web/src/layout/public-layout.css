@@ -208,12 +208,20 @@
   }
 }
 
+/* Reserve two lines for acceptance while the registration checkbox loads. */
+.auth-form > .ui-loading,
+.auth-form .legal-checkbox {
+  font-size: var(--font-caption);
+  line-height: 1.65;
+  min-block-size: 2lh;
+}
+.auth-form > .ui-loading {
+  padding-block: 0;
+}
 .legal-checkbox {
   display: flex;
   gap: var(--space-sm);
   align-items: flex-start;
-  font-size: var(--font-caption);
-  line-height: 1.65;
   cursor: pointer;
 }
 .legal-checkbox input {

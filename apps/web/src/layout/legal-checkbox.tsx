@@ -5,6 +5,11 @@ import { LegalLinks } from "./legal-links";
 import { useI18n } from "../lib/i18n";
 import { legalVersion } from "../lib/legal";
 
+const openFullPage = {
+  es: "Abrir en página completa (se abre en una pestaña nueva)",
+  en: "Open full page (opens in a new tab)",
+};
+
 const LegalArticle = lazy(() =>
   import("../legal/document").then(
     ({ LegalArticle }) => ({ default: LegalArticle }),
@@ -76,7 +81,7 @@ export default function LegalCheckbox({
               target="_blank"
               rel="noopener noreferrer"
             >
-              {t.openFullPage}
+              {openFullPage[locale]}
             </a>
             <Suspense
               fallback={<LoadingState layout="form" label={t.loading} />}

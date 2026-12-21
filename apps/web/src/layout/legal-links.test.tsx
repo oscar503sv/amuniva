@@ -16,21 +16,33 @@ beforeAll(() => {
 });
 
 it.each([
-  ["es", "terms", "Términos", "Qué ofrece Amuniva", "Abrir en página completa"],
+  [
+    "es",
+    "terms",
+    "Términos",
+    "Qué ofrece Amuniva",
+    "Abrir en página completa (se abre en una pestaña nueva)",
+  ],
   [
     "es",
     "privacy",
     "Política de privacidad",
     "Quién trata tus datos",
-    "Abrir en página completa",
+    "Abrir en página completa (se abre en una pestaña nueva)",
   ],
-  ["en", "terms", "Terms", "What Amuniva offers", "Open full page"],
+  [
+    "en",
+    "terms",
+    "Terms",
+    "What Amuniva offers",
+    "Open full page (opens in a new tab)",
+  ],
   [
     "en",
     "privacy",
     "Privacy Policy",
     "Who processes your data",
-    "Open full page",
+    "Open full page (opens in a new tab)",
   ],
 ] as const)(
   "reads %s %s in place and restores focus",

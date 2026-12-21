@@ -44,6 +44,7 @@ test("registration requires a separate acceptance and preserves input when readi
   await create.click();
   await expect(accept).toBeFocused();
   await audit(page, "registro sin aceptación");
+  await accept.check();
   const terms = page.locator("form").getByRole("link", { name: "Términos" });
   await terms.click();
   const dialog = page.getByRole("dialog", { name: "Términos" });
@@ -61,9 +62,8 @@ test("registration requires a separate acceptance and preserves input when readi
   await other.close();
   await dialog.getByRole("button", { name: "Cerrar" }).click();
   await expect(terms).toBeFocused();
-  await expect(accept).not.toBeChecked();
+  await expect(accept).toBeChecked();
   await expect(page.locator('[name="email"]')).toHaveValue(email);
-  await accept.check();
   const response = page.waitForResponse((r) =>
     r.url().endsWith("/auth/register"),
   );
