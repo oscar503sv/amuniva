@@ -2,8 +2,14 @@ import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-const origin = process.env.AMUNIVA_E2E_ORIGIN ?? "http://localhost:18502";
-if (!/^http:\/\/localhost:\d+$/.test(origin)) throw new Error("Local E2E only");
+import {
+  origin,
+  audit,
+  get,
+  member,
+  send,
+  pauseHouseholdAnimations,
+} from "./household-helpers.mjs";
 test.use({
   baseURL: origin,
   locale: "es-SV",
@@ -374,107 +380,11 @@ test("shared expense edit and reacceptance under Caddy CSP", async ({
   page,
   browser,
 }) => {
-  const mailpit = process.env.AMUNIVA_E2E_MAILPIT ?? "http://127.0.0.1:18504";
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(mailpit))
-    throw new Error("Local Mailpit only");
-  const headers = { Origin: origin, "Sec-Fetch-Site": "same-origin" };
-  async function send(actor, path, data, status = 201) {
-    const result = await actor.request.post(origin + "/api/v1/" + path, {
-      headers: { ...headers, "Idempotency-Key": randomUUID() },
-      data,
-    });
-    expect(result.status(), path).toBe(status);
-    if (status === 201) return result.json();
-  }
-  async function get(actor, path) {
-    const response = await actor.request.get(origin + "/api/v1/" + path);
-    expect(response.status(), path).toBe(200);
-    return response.json();
-  }
-  async function member(actor) {
-    const email = randomUUID() + "@example.test";
-    const credentials = { email, password: randomUUID() };
-    await send(actor, "auth/register", credentials, 202);
-    // Use the real local outbox and SMTP delivery. Never print the verification link.
-    let token;
-    await expect
-      .poll(async () => {
-        const inbox = await (await fetch(mailpit + "/api/v1/messages")).json();
-        const message = inbox.messages.find((m) =>
-          m.To.some((recipient) => recipient.Address === email),
-        );
-        if (!message) return false;
-        const mail = await (
-          await fetch(mailpit + "/api/v1/message/" + message.ID)
-        ).json();
-        token = mail.Text.match(/verify-email#token=([A-Za-z0-9_-]+)/)?.[1];
-        return !!token;
-      })
-      .toBe(true);
-    await send(actor, "auth/email-verification/confirm", { token }, 204);
-    await send(actor, "auth/login", credentials, 204);
-    const space = (await get(actor, "spaces")).find(
-      (s) => s.kind === "PERSONAL",
-    );
-    const { categories } = await get(
-      actor,
-      "spaces/" + space.id + "/categories?kind=EXPENSE",
-    );
-    return { email, space: space.id, categoryId: categories[0].id };
-  }
-  async function audit(actor, stage, animated) {
-    if (animated) {
-      await expect
-        .poll(() =>
-          actor.evaluate(() =>
-            document.getAnimations().some((a) => a.playState === "paused"),
-          ),
-        )
-        .toBe(true);
-    }
-    const { violations } = await new AxeBuilder({ page: actor }).analyze();
-    expect(
-      violations
-        .filter(
-          (v) =>
-            v.id === "color-contrast" ||
-            ["serious", "critical"].includes(v.impact),
-        )
-        .map((v) => [v.id, v.nodes.map((n) => [n.target, n.failureSummary])]),
-      stage,
-    ).toEqual([]);
-    if (animated)
-      await actor.evaluate(() =>
-        document
-          .getAnimations()
-          .filter((a) => a.playState === "paused")
-          .forEach((a) => a.finish()),
-      );
-  }
   const partnerContext = await browser.newContext({ locale: "es-SV" });
   const partner = await partnerContext.newPage();
   try {
     for (const actor of [page, partner]) {
-      await actor.addInitScript(() => {
-        document.addEventListener("animationstart", (event) => {
-          if (
-            !event.target.matches(
-              ".shared-list > li, .ui-dialog:has(.shared-form)",
-            )
-          )
-            return;
-          for (const animation of event.target.getAnimations()) {
-            if (
-              !["shared-enter", "ui-dialog-enter"].includes(
-                animation.animationName,
-              )
-            )
-              continue;
-            animation.pause();
-            animation.currentTime = animation.effect.getTiming().duration / 2;
-          }
-        });
-      });
+      await pauseHouseholdAnimations(actor);
     }
     const [payer, participant] = await Promise.all([
       member(page),
