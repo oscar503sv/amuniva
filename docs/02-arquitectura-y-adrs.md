@@ -838,6 +838,10 @@ Cada destinatario normalizado por `identity.NormalizeEmail` admite cinco invitac
 
 Después de autorizar al administrador y bloquear su hogar según ADR-048, la transacción toma un bloqueo asesor de PostgreSQL sobre el hash del correo con prefijo de operación. Una colisión solo serializa solicitudes independientes. Una sentencia posterior en READ COMMITTED cuenta las filas por correo exacto y ve cualquier alta confirmada durante la espera. El bloqueo dura hasta el fin de la transacción. Tanto el alta como el reenvío verifican la cuota antes de modificar invitaciones o crear eventos. Se conserva el 429 `RATE_LIMITED` de ADR-048. La espera global sugerida es de 60 segundos, ampliable por la cuota local del propio hogar. La respuesta omite identidad, contadores, otros hogares y fechas de terceros. Una cuota ocupada puede retrasar invitaciones legítimas hasta una respuesta o caducidad.
 
+**Riesgo aceptado.** Aunque el error es uniforme, la espera de `pg_advisory_xact_lock` puede permitir inferir por latencia que hay otra invitación en curso hacia el mismo destinatario. Se acepta este riesgo para impedir que envíos concurrentes superen la cuota.
+
+**Límite de la normalización.** Como en el modelo de identidad, cada dirección normalizada tiene su propia cuota. No agrupamos alias con `+tag` ni eliminamos puntos según el proveedor. Varias direcciones que llegan a un mismo buzón pueden consumir cuotas independientes.
+
 Aplicar 00069 con goose antes de actualizar todas las instancias de API. El índice por correo y fecha complementa el índice parcial de pendientes de 00038. Su creación puede bloquear escrituras, por lo que conviene desplegar en baja actividad. El Down en desarrollo elimina solo el índice. En despliegues con datos, conservarlo y corregir hacia delante.
 
 ### Reintentos de escrituras con clave

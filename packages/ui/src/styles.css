@@ -21,9 +21,8 @@
   text-align: center;
   text-decoration: none;
   overflow-wrap: anywhere;
-  transition:
-    background-color var(--motion-normal),
-    box-shadow var(--motion-normal);
+  /* Change foreground and background together when availability changes. */
+  transition: box-shadow var(--motion-normal);
 }
 
 .ui-button__label,
@@ -159,9 +158,9 @@
   background: var(--color-ivory);
 }
 @media (hover: hover) {
+  /* A click during hover must give the light label an opaque background. */
   .ui-segmented__input:enabled:hover + .ui-segmented__thumb {
     opacity: 1;
-    transition: opacity var(--motion-fast) var(--motion-state);
   }
 }
 @media (forced-colors: active) {
@@ -723,7 +722,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .ui-button {
     transition:
-      background-color var(--motion-normal),
       box-shadow var(--motion-normal),
       transform var(--motion-fast);
   }

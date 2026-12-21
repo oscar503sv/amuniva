@@ -454,6 +454,8 @@
   gap: var(--space-sm);
   padding: var(--space-md);
   min-block-size: 2.75rem;
+  /* Deselecting restores muted detail text and its light background together. */
+  transition: none;
 }
 
 .payments-link-row[aria-pressed="true"] {
