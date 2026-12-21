@@ -86,6 +86,7 @@ var privacyRoutes = map[string]privacyScope{
 	"GET /obligations/{obligationId}":                          personal,
 	"PATCH /obligations/{obligationId}":                        personal,
 	"DELETE /obligations/{obligationId}":                       personal,
+	"GET /obligation-occurrences/summary":                      personal,
 	"GET /obligation-occurrences":                              personal,
 	"PATCH /obligation-occurrences/{occurrenceId}":             personal,
 	"POST /obligation-occurrences/{occurrenceId}/link":         personal,
@@ -181,6 +182,8 @@ func privacySuffix(path string, ids map[string]string) string {
 	switch {
 	case path == "/budgets":
 		return path + "?from=2026-11&to=2026-12"
+	case path == summaryPath:
+		return summaryRange
 	case path == "/obligation-occurrences":
 		return occurrenceRange
 	case strings.HasSuffix(path, "/loan/suggestion"):

@@ -3,6 +3,7 @@ package planning
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,18 +49,29 @@ func occurrence(row repository.ListOccurrencesRow, exponent int16, cardDue *stri
 	return item
 }
 
+type occurrenceRange struct {
+	from, to pgtype.Date
+}
+
+func parseOccurrenceRange(from, to, fromField, toField string) (occurrenceRange, error) {
+	start, err := parseDate(from, fromField)
+	if err != nil {
+		return occurrenceRange{}, err
+	}
+	end, err := parseDate(to, toField)
+	if err != nil || end.Time.Before(start.Time) || end.Time.After(start.Time.AddDate(0, 0, 365)) {
+		return occurrenceRange{}, ValidationError(toField)
+	}
+	return occurrenceRange{start, end}, nil
+}
+
 func occurrenceFilter(space spaces.AuthorizedSpace, from, to, status, cursor string) (repository.ListOccurrencesParams, error) {
 	filter := repository.ListOccurrencesParams{SpaceID: space.SpaceID(), PageSize: pageSize + 1}
-	var err error
-	if filter.FromDate, err = parseDate(from, "from"); err != nil {
+	dates, err := parseOccurrenceRange(from, to, "from", "to")
+	if err != nil {
 		return filter, err
 	}
-	if filter.ToDate, err = parseDate(to, "to"); err != nil {
-		return filter, err
-	}
-	if filter.ToDate.Time.Before(filter.FromDate.Time) || filter.ToDate.Time.After(filter.FromDate.Time.AddDate(0, 0, 365)) {
-		return filter, ValidationError("to")
-	}
+	filter.FromDate, filter.ToDate = dates.from, dates.to
 	switch status {
 	case "":
 	case "PENDING", "PAID", "SKIPPED":
@@ -90,15 +102,8 @@ func (s *Obligations) ListOccurrences(ctx context.Context, space spaces.Authoriz
 		if err != nil {
 			return err
 		}
-		today, err := s.today(ctx, tx, space)
-		if err != nil {
+		if err := s.materializeForRanges(ctx, tx, space, currency, occurrenceRange{filter.FromDate, filter.ToDate}); err != nil {
 			return err
-		}
-		floor, horizon := today.AddDate(0, 0, -backfillDays), today.AddDate(0, 0, horizonDays)
-		if !filter.ToDate.Time.Before(floor) && !filter.FromDate.Time.After(horizon) {
-			if err := materializeActive(ctx, tx, space, currency, floor, horizon); err != nil {
-				return err
-			}
 		}
 		rows, err := q.ListOccurrences(ctx, filter)
 		if err != nil {
@@ -128,6 +133,66 @@ func (s *Obligations) ListOccurrences(ctx context.Context, space spaces.Authoriz
 		return nil
 	})
 	return result, err
+}
+
+type PendingCurrencyTotal struct {
+	Currency     string `json:"currency"`
+	PendingMinor string `json:"pendingMinor"`
+	PendingCount int64  `json:"pendingCount"`
+}
+
+type OccurrenceSummary struct {
+	Month        []PendingCurrencyTotal `json:"month"`
+	OverdueCount int64                  `json:"overdueCount"`
+}
+
+func (s *Obligations) SummarizeOccurrences(ctx context.Context, space spaces.AuthorizedSpace, monthFrom, monthTo, overdueFrom, overdueTo string) (OccurrenceSummary, error) {
+	month, err := parseOccurrenceRange(monthFrom, monthTo, "monthFrom", "monthTo")
+	if err != nil {
+		return OccurrenceSummary{}, err
+	}
+	overdue, err := parseOccurrenceRange(overdueFrom, overdueTo, "overdueFrom", "overdueTo")
+	if err != nil {
+		return OccurrenceSummary{}, err
+	}
+	result := OccurrenceSummary{Month: []PendingCurrencyTotal{}}
+	err = withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
+		if err := s.materializeForRanges(ctx, tx, space, currency, month, overdue); err != nil {
+			return err
+		}
+		rows, err := repository.New(tx).SummarizePendingOccurrences(ctx, repository.SummarizePendingOccurrencesParams{
+			SpaceID: space.SpaceID(), MonthFrom: month.from, MonthTo: month.to, OverdueFrom: overdue.from, OverdueTo: overdue.to,
+		})
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			result.OverdueCount += row.OverdueCount
+			if row.PendingCount > 0 {
+				result.Month = append(result.Month, PendingCurrencyTotal{
+					Currency: row.CurrencyCode, PendingMinor: strconv.FormatInt(row.PendingMinor, 10), PendingCount: row.PendingCount,
+				})
+			}
+		}
+		return nil
+	})
+	return result, err
+}
+
+// Test each range separately: the gap between disjoint ranges may contain
+// the entire window. One intersection suffices to extend all active schedules.
+func (s *Obligations) materializeForRanges(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, currency string, ranges ...occurrenceRange) error {
+	today, err := s.today(ctx, tx, space)
+	if err != nil {
+		return err
+	}
+	floor, horizon := today.AddDate(0, 0, -backfillDays), today.AddDate(0, 0, horizonDays)
+	for _, dates := range ranges {
+		if !dates.to.Time.Before(floor) && !dates.from.Time.After(horizon) {
+			return materializeActive(ctx, tx, space, currency, floor, horizon)
+		}
+	}
+	return nil
 }
 
 func materializeActive(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, currency string, floor, horizon time.Time) error {

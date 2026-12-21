@@ -99,6 +99,25 @@ WHERE v.space_id = sqlc.arg(space_id) AND v.due_date BETWEEN sqlc.arg(from_date)
 ORDER BY v.due_date, v.public_id
 LIMIT sqlc.arg(page_size);
 
+-- name: SummarizePendingOccurrences :many
+-- SUM(bigint) uses numeric. The final cast rejects totals outside int64.
+SELECT currency_code,
+       COALESCE(SUM(expected_minor) FILTER (
+           WHERE due_date BETWEEN sqlc.arg(month_from)::date AND sqlc.arg(month_to)::date
+       ), 0)::bigint AS pending_minor,
+       COUNT(*) FILTER (
+           WHERE due_date BETWEEN sqlc.arg(month_from)::date AND sqlc.arg(month_to)::date
+       ) AS pending_count,
+       COUNT(*) FILTER (
+           WHERE due_date BETWEEN sqlc.arg(overdue_from)::date AND sqlc.arg(overdue_to)::date
+       ) AS overdue_count
+FROM amuniva.obligation_occurrences
+WHERE space_id = sqlc.arg(space_id) AND status = 'PENDING'
+  AND (due_date BETWEEN sqlc.arg(month_from)::date AND sqlc.arg(month_to)::date
+    OR due_date BETWEEN sqlc.arg(overdue_from)::date AND sqlc.arg(overdue_to)::date)
+GROUP BY currency_code
+ORDER BY currency_code;
+
 -- name: LockOccurrence :one
 SELECT id, status, financial_transaction_id, due_date, reminder_dismissed_at, reminder_snoozed_until
 FROM amuniva.obligation_occurrences

@@ -967,6 +967,72 @@ func (q *Queries) SnoozeOccurrenceReminder(ctx context.Context, arg SnoozeOccurr
 	return result.RowsAffected(), nil
 }
 
+const summarizePendingOccurrences = `-- name: SummarizePendingOccurrences :many
+SELECT currency_code,
+       COALESCE(SUM(expected_minor) FILTER (
+           WHERE due_date BETWEEN $1::date AND $2::date
+       ), 0)::bigint AS pending_minor,
+       COUNT(*) FILTER (
+           WHERE due_date BETWEEN $1::date AND $2::date
+       ) AS pending_count,
+       COUNT(*) FILTER (
+           WHERE due_date BETWEEN $3::date AND $4::date
+       ) AS overdue_count
+FROM amuniva.obligation_occurrences
+WHERE space_id = $5 AND status = 'PENDING'
+  AND (due_date BETWEEN $1::date AND $2::date
+    OR due_date BETWEEN $3::date AND $4::date)
+GROUP BY currency_code
+ORDER BY currency_code
+`
+
+type SummarizePendingOccurrencesParams struct {
+	MonthFrom   pgtype.Date
+	MonthTo     pgtype.Date
+	OverdueFrom pgtype.Date
+	OverdueTo   pgtype.Date
+	SpaceID     pgtype.UUID
+}
+
+type SummarizePendingOccurrencesRow struct {
+	CurrencyCode string
+	PendingMinor int64
+	PendingCount int64
+	OverdueCount int64
+}
+
+// SUM(bigint) uses numeric. The final cast rejects totals outside int64.
+func (q *Queries) SummarizePendingOccurrences(ctx context.Context, arg SummarizePendingOccurrencesParams) ([]SummarizePendingOccurrencesRow, error) {
+	rows, err := q.db.Query(ctx, summarizePendingOccurrences,
+		arg.MonthFrom,
+		arg.MonthTo,
+		arg.OverdueFrom,
+		arg.OverdueTo,
+		arg.SpaceID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SummarizePendingOccurrencesRow
+	for rows.Next() {
+		var i SummarizePendingOccurrencesRow
+		if err := rows.Scan(
+			&i.CurrencyCode,
+			&i.PendingMinor,
+			&i.PendingCount,
+			&i.OverdueCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateObligation = `-- name: UpdateObligation :exec
 UPDATE amuniva.obligations
 SET name = $3, category_id = $4, suggested_account_id = $5, loan_account_id = $6, card_account_id = $7, expected_minor = $8, frequency = $9,

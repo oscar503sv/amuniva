@@ -1658,6 +1658,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/obligation-occurrences/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Resumir vencimientos pendientes
+         * @description Dos rangos civiles inclusivos e independientes de hasta 366 días cada uno. Si cualquiera intersecta la ventana de materialización, se recuperan los vencimientos igual que en el listado. Cuenta cada pendiente en ambos rangos si se solapan. Incluye los pendientes conservados tras pausar o archivar.
+         */
+        get: operations["summarizeObligationOccurrences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/obligation-occurrences/{occurrenceId}": {
         parameters: {
             query?: never;
@@ -2329,6 +2352,21 @@ export interface components {
         ObligationOccurrencePage: {
             occurrences: components["schemas"]["ObligationOccurrence"][];
             nextCursor: components["schemas"]["OccurrenceCursor"] | null;
+        };
+        ObligationOccurrenceSummary: {
+            /** @description Una fila por moneda con pendientes en el rango mensual, en orden de código. Vacío si no hay pendientes. */
+            month: {
+                currency: string;
+                /** @description Suma de los importes esperados en unidades menores. Si excede int64 se devuelve 500 sin totales parciales. */
+                pendingMinor: string;
+                /** Format: int64 */
+                pendingCount: number;
+            }[];
+            /**
+             * Format: int64
+             * @description Total de pendientes entre overdueFrom y overdueTo.
+             */
+            overdueCount: number;
         };
         Reminder: {
             occurrenceId: components["schemas"]["Uuid"];
@@ -7602,6 +7640,42 @@ export interface operations {
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    summarizeObligationOccurrences: {
+        parameters: {
+            query: {
+                monthFrom: components["schemas"]["DateOnly"];
+                monthTo: components["schemas"]["DateOnly"];
+                overdueFrom: components["schemas"]["DateOnly"];
+                overdueTo: components["schemas"]["DateOnly"];
+            };
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObligationOccurrenceSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["TransientConflict"];
         };
     };
     adjustObligationOccurrence: {
