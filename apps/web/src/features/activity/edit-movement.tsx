@@ -139,15 +139,17 @@ export function EditMovement({
           </Button>
         </FinanceDialogActions>
       </form>
-      <p>{t.reverseToCorrect}</p>
-      <Button
-        variant="secondary"
-        icon="reverse"
-        disabled={edit.isPending}
-        onClick={() => dialogRef.current?.close(onReverse)}
-      >
-        {t.reverse}
-      </Button>
+      <div className="movement-correction">
+        <p>{t.reverseToCorrect}</p>
+        <Button
+          variant="secondary"
+          icon="reverse"
+          disabled={edit.isPending}
+          onClick={() => dialogRef.current?.close(onReverse)}
+        >
+          {t.reverse}
+        </Button>
+      </div>
     </FinanceDialog>
   );
 }

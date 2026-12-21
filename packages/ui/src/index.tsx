@@ -12,7 +12,6 @@ import {
   useState,
 } from "react";
 import type {
-  ButtonHTMLAttributes,
   ComponentPropsWithRef,
   InputHTMLAttributes,
   KeyboardEvent,
@@ -116,7 +115,7 @@ export function LoadingState({
   );
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type ButtonProps = ComponentPropsWithRef<"button"> & {
   busy?: boolean;
   variant?: "primary" | "secondary" | "danger" | "quiet";
   icon?: IconName;

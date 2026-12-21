@@ -294,6 +294,12 @@ it("retains the reversal wait and idempotency key when reopening a movement", as
   );
   // Web Crypto runs outside the fake clock. Control only the Retry-After window.
   const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const retryReverse = within(dialog).getByRole("button", {
+    name: "Reverse transaction",
+  });
+  expect(retryReverse).toHaveFocus();
+  fireEvent.click(retryReverse);
   const reverse = within(dialog).getByRole("button", { name: "Confirm" });
   fireEvent.click(reverse);
   expect(reverse).toHaveAttribute("aria-busy", "true");
@@ -412,6 +418,11 @@ it("filters activity with the contract parameters and loads the next cursor", as
   fireEvent.change(screen.getByLabelText("To"), {
     target: { value: "2026-12-31" },
   });
+  const toggle = screen.getByRole("button", { name: "Filters 5" });
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText("Type")).not.toBeVisible();
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText("Type")).toHaveValue("INCOME");
   fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
   expect(await screen.findByRole("button", { name: /Expense/ })).toBeVisible();
   expect(get).toHaveBeenCalledWith(
@@ -431,6 +442,10 @@ it("filters activity with the contract parameters and loads the next cursor", as
       },
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  for (const field of ["Type", "Account", "Category", "From", "To"])
+    expect(screen.getByLabelText(field)).toHaveValue("");
+  expect(toggle).toHaveAccessibleName("Filters");
 });
 
 it.each([

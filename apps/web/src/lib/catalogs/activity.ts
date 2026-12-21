@@ -1,6 +1,9 @@
 export const activityMessages = {
   es: {
     activity: "Actividad",
+    activityFilters: "Filtros",
+    activityReset: "Limpiar",
+    movementRecorded: "Registro",
     recent: "Últimos movimientos",
     INCOME: "Ingreso",
     EXPENSE: "Gasto",
@@ -68,6 +71,9 @@ export const activityMessages = {
   },
   en: {
     activity: "Activity",
+    activityFilters: "Filters",
+    activityReset: "Clear",
+    movementRecorded: "Recorded",
     recent: "Recent transactions",
     INCOME: "Income",
     EXPENSE: "Expense",
