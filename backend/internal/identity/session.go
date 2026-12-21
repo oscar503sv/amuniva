@@ -19,12 +19,12 @@ type Session struct {
 	ExpiresAt time.Time
 }
 
-func createSession(ctx context.Context, tx repository.Tx, account repository.Account, now time.Time) (Session, error) {
+func createSession(ctx context.Context, tx repository.Tx, account repository.Account, browser string, now time.Time) (Session, error) {
 	var token [32]byte
 	rand.Read(token[:])
 	hash := sha256.Sum256(token[:])
 	absolute := now.Add(14 * 24 * time.Hour)
-	if err := tx.CreateUserSession(ctx, account, hash[:], now.Add(24*time.Hour), absolute); err != nil {
+	if err := tx.CreateUserSession(ctx, account, hash[:], browser, now.Add(24*time.Hour), absolute); err != nil {
 		return Session{}, err
 	}
 	return Session{Token: base64.RawURLEncoding.EncodeToString(token[:]), ExpiresAt: absolute}, nil
@@ -36,6 +36,7 @@ var ErrUnauthenticated = errors.New("unauthenticated")
 type Principal struct {
 	userID    pgtype.UUID
 	sessionID int64
+	retryKey  [32]byte
 	expiresAt time.Time
 }
 
@@ -87,7 +88,9 @@ func (s *Service) ValidateSession(ctx context.Context, raw string) (Principal, e
 			}
 		}
 	}
-	return Principal{userID: session.UserID, sessionID: session.ID, expiresAt: session.ExpiresAt}, nil
+	// Domain-separated from the stored session hash. Never persist a fast password verifier.
+	retryKey := sha256.Sum256([]byte("amuniva/security-retry/v1|" + raw))
+	return Principal{retryKey: retryKey, userID: session.UserID, sessionID: session.ID, expiresAt: session.ExpiresAt}, nil
 }
 
 func sessionError(err error) error {
@@ -122,5 +125,62 @@ func (s *Service) LogoutAll(ctx context.Context, actor Principal) error {
 			return err
 		}
 		return tx.Event(ctx, actor.userID, "SESSION_REVOKED")
+	})
+}
+
+// An untrusted display hint only. Never retain versions, OS or the raw header.
+func browserFamily(ua string) string {
+	switch {
+	case strings.Contains(ua, "Edg/"), strings.Contains(ua, "EdgA/"), strings.Contains(ua, "EdgiOS/"):
+		return "Edge"
+	case strings.Contains(ua, "OPR/"):
+		return "Opera"
+	case strings.Contains(ua, "Firefox/"), strings.Contains(ua, "FxiOS/"):
+		return "Firefox"
+	case strings.Contains(ua, "Chrome/"), strings.Contains(ua, "CriOS/"):
+		return "Chrome"
+	case strings.Contains(ua, "Safari/"):
+		return "Safari"
+	default:
+		return "Other"
+	}
+}
+
+type ActiveSession = repository.ActiveSession
+
+var ErrSessionNotFound = repository.ErrSessionNotFound
+
+func (s *Service) ActiveSessions(ctx context.Context, actor Principal) ([]ActiveSession, error) {
+	if !actor.userID.Valid {
+		return nil, ErrUnauthenticated
+	}
+	return repository.ActiveSessions(ctx, s.db, actor.userID, actor.sessionID)
+}
+
+func (s *Service) RevokeSession(ctx context.Context, actor Principal, publicID string) error {
+	var id pgtype.UUID
+	if id.Scan(publicID) != nil || !id.Valid || id.String() != publicID {
+		return ErrSessionNotFound
+	}
+	return s.withLockedSession(ctx, actor, func(tx repository.Tx) error {
+		return tx.RevokeByPublicID(ctx, actor.userID, id)
+	})
+}
+
+func (s *Service) RevokeOthers(ctx context.Context, actor Principal) error {
+	return s.withLockedSession(ctx, actor, func(tx repository.Tx) error {
+		return tx.RevokeOthers(ctx, actor.userID, actor.sessionID, false)
+	})
+}
+
+func (s *Service) withLockedSession(ctx context.Context, actor Principal, fn func(repository.Tx) error) error {
+	if !actor.userID.Valid {
+		return ErrUnauthenticated
+	}
+	return repository.InTx(ctx, s.db, func(tx repository.Tx) error {
+		if err := tx.LockActiveSessionUser(ctx, actor.sessionID, actor.userID); err != nil {
+			return sessionError(err)
+		}
+		return fn(tx)
 	})
 }

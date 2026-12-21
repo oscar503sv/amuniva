@@ -54,3 +54,22 @@ func TestDispatcherBoundsFullBatchesAndPurges(t *testing.T) {
 		}
 	})
 }
+
+func TestDispatcherPurgesIdempotencyBeforeHourlyMaintenance(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		s := &busyStore{}
+		s.claims.Store(16)
+		go New(s, nil, slog.New(slog.DiscardHandler), Options{
+			PollInterval: time.Hour, LagLogInterval: time.Hour, PurgeInterval: time.Hour,
+			HandlerTimeout: time.Second, ShutdownTimeout: time.Second, BatchSize: 10, Concurrency: 1,
+		}).Run(ctx)
+		synctest.Wait()
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		if s.purges != 3 {
+			t.Fatalf("idempotency purges after five minutes = %d, want %d", s.purges, 3)
+		}
+	})
+}

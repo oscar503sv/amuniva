@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strconv"
@@ -177,7 +178,7 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 	const dummyID = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1"
 	render := func(pattern string) string {
 		path := strings.ReplaceAll(pattern, "{spaceId}", f.user.space)
-		for _, placeholder := range []string{"{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}", "{memberId}", "{invitationId}", "{expenseId}", "{reimbursementId}", "{householdId}"} {
+		for _, placeholder := range []string{"{sessionId}", "{accountId}", "{transactionId}", "{obligationId}", "{occurrenceId}", "{budgetId}", "{categoryId}", "{goalId}", "{contributionId}", "{memberId}", "{invitationId}", "{expenseId}", "{reimbursementId}", "{householdId}"} {
 			path = strings.ReplaceAll(path, placeholder, dummyID)
 		}
 		return path
@@ -218,11 +219,21 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 				{"POST", "/api/v1/spaces/{spaceId}/accounts/{accountId}/installment-purchases"},
 			},
 		},
+		"account-security": {
+			limit: 10, exhaustMethod: "POST", exhaustPath: "/api/v1/me/password", body: "{}",
+			routes: []route{
+				{"POST", "/api/v1/me/password"},
+				{"POST", "/api/v1/me/email-change"},
+				{"POST", "/api/v1/me/email-change/confirm"},
+			},
+		},
 		"general": {
 			limit: 60, exhaustMethod: "PATCH", exhaustPath: "/api/v1/me/profile", body: "{}",
 			routes: []route{
 				{"POST", "/api/v1/auth/logout-all"},
 				{"PATCH", "/api/v1/me/profile"},
+				{"POST", "/api/v1/me/sessions/revoke-others"},
+				{"DELETE", "/api/v1/me/sessions/{sessionId}"},
 				{"POST", "/api/v1/households"},
 				{"PUT", "/api/v1/spaces/{spaceId}/shared-expenses/default-split"},
 				{"PATCH", "/api/v1/spaces/{spaceId}"},
@@ -416,4 +427,33 @@ func TestLedgerMutationsRateLimitedWithoutWrites(t *testing.T) {
 			t.Fatalf("rejected reversal wrote audit: %d -> %d", auditsBefore, after)
 		}
 	})
+}
+
+func TestAccountSecurityIPLimitAndOwnership(t *testing.T) {
+	f := newBudgetFixture(t)
+	first, second, third := f.register(), f.register(), f.register()
+	const path = "/api/v1/me/sessions"
+	list := f.send("GET", path, first.token, "", "")
+	f.check(list, 200, "")
+	var sessions []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &sessions); err != nil || len(sessions) != 1 || sessions[0].ID == "" || strings.Contains(list.Body.String(), first.token) {
+		t.Fatal("invalid session response")
+	}
+	target := path + "/" + sessions[0].ID
+	f.check(f.send("DELETE", target, second.token, "", ""), 404, "NOT_FOUND")
+	f.check(f.send("GET", path, first.token, "", ""), 200, "")
+	for _, user := range []budgetUser{first, second} {
+		for range 10 {
+			f.check(f.send("POST", "/api/v1/me/email-change/confirm", user.token, "", `{"token":"invalid"}`), 400, "INVALID_TOKEN")
+		}
+	}
+	limited := f.send("POST", "/api/v1/me/password", third.token, "change", "{}")
+	f.check(limited, 429, "RATE_LIMITED")
+	if limited.Header().Get("Retry-After") == "" {
+		t.Fatal("missing retry delay")
+	}
+	f.check(f.send("DELETE", target, first.token, "", ""), 204, "")
+	f.check(f.send("GET", path, first.token, "", ""), 401, "UNAUTHENTICATED")
 }

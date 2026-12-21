@@ -39,7 +39,7 @@ func (q *Queries) CompleteIdempotencyRecord(ctx context.Context, arg CompleteIde
 }
 
 const getIdempotencyRecord = `-- name: GetIdempotencyRecord :one
-SELECT id, request_hash, resource_type, resource_public_id, response_code
+SELECT id, request_hash, resource_type, resource_public_id, response_code, expires_at <= statement_timestamp() AS expired
 FROM amuniva.idempotency_records WHERE actor_user_id = $1 AND operation = $2 AND idempotency_key = $3
 FOR KEY SHARE
 `
@@ -56,6 +56,7 @@ type GetIdempotencyRecordRow struct {
 	ResourceType     pgtype.Text
 	ResourcePublicID pgtype.UUID
 	ResponseCode     pgtype.Int2
+	Expired          bool
 }
 
 func (q *Queries) GetIdempotencyRecord(ctx context.Context, arg GetIdempotencyRecordParams) (GetIdempotencyRecordRow, error) {
@@ -67,6 +68,7 @@ func (q *Queries) GetIdempotencyRecord(ctx context.Context, arg GetIdempotencyRe
 		&i.ResourceType,
 		&i.ResourcePublicID,
 		&i.ResponseCode,
+		&i.Expired,
 	)
 	return i, err
 }

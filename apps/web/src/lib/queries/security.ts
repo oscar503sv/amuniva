@@ -1,0 +1,17 @@
+import { apiClient, unwrap } from "@amuniva/api-client";
+import { queryOptions } from "@tanstack/react-query";
+import { hasSession } from "../api";
+
+export const activeSessionsQuery = queryOptions({
+  queryKey: ["session", "active"],
+  queryFn: async ({ signal }) =>
+    unwrap(await apiClient.GET("/api/v1/me/sessions", { signal })),
+  retry: false,
+  gcTime: 0,
+});
+export const confirmationSessionQuery = queryOptions({
+  queryKey: ["session", "email-change"],
+  queryFn: ({ signal }) => hasSession(signal),
+  retry: false,
+  gcTime: 0,
+});

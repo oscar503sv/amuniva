@@ -276,7 +276,7 @@ func TestAccountNoticeWarnings(t *testing.T) {
 }
 
 func TestAccountNotices(t *testing.T) {
-	for _, typ := range []string{"identity.welcome", "identity.password_changed"} {
+	for _, typ := range []string{"identity.welcome", "identity.password_changed", "identity.email_changed"} {
 		store, sender := &tokenStoreFixture{}, &tokenSenderFixture{}
 		h := buildRegistry(store, sender, workerConfig{webBaseURL: "https://example.test"}, slog.Default())[typ]
 		event := tokenEmailEvent(typ)
@@ -329,5 +329,28 @@ func TestMembershipNotice(t *testing.T) {
 	link := strings.TrimSuffix(strings.TrimPrefix(headers["List-Unsubscribe"], "<https://example.test/email/unsubscribe?token="), ">")
 	if _, category, ok := email.VerifyUnsubscribe(cfg.unsubscribeKey, link); !ok || category != email.Notification {
 		t.Fatal("invalid unsubscribe link")
+	}
+}
+
+func (s *tokenStoreFixture) EmailChangeNotice(context.Context, pgtype.UUID, pgtype.UUID) (string, string, string, error) {
+	s.calls++
+	if !s.sends {
+		return "", "", "", nil
+	}
+	return "previous@example.test", "en", "n***@example.test", nil
+}
+
+func TestEmailChangeEventRetries(t *testing.T) {
+	store := &tokenStoreFixture{sends: true, expiresAt: time.Now().Add(30 * time.Minute)}
+	sender := &tokenSenderFixture{}
+	e := tokenEmailEvent("identity.email_change.requested")
+	h := buildRegistry(store, sender, workerConfig{webBaseURL: "https://example.test", emailTokenKey: [32]byte{1}}, slog.Default())[e.Type]
+	for range 2 {
+		if err := h.Handle(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sender.keys) != 2 || sender.keys[0] != e.EventID || sender.keys[1] != e.EventID || !strings.Contains(sender.messages[0].Text, "/confirm-email-change#token=") || sender.messages[0].Text != sender.messages[1].Text {
+		t.Fatal("unstable change link")
 	}
 }

@@ -73,6 +73,13 @@ Las operaciones personales requieren al titular activo. En el hogar, los integra
 El caso de integración coteja la matriz con OpenAPI y comprueba en PostgreSQL 19 los 404 uniformes, los roles del hogar, el retiro, el IDOR de recursos hijos sin escrituras y la independencia de los datos personales usados por el resumen.
 El retiro en esta matriz se comprueba de forma secuencial antes y después del commit. Las carreras reales se prueban en `households_integration_test.go`.
 
+Las seis rutas de seguridad de `/api/v1/me` son de sesión. Las pruebas
+`TestAccountSecurity*` cubren el rechazo de una revocación ajena, el efecto
+inmediato en middleware, las cuotas por cuenta e IP, la reautenticación y el
+bloqueo compartido, los enlaces ajenos o caducados, el consumo único, la
+carrera por el correo, los avisos y los reintentos idempotentes. El inventario
+de privilegios exige que solo el worker ejecute las dos funciones de entrega.
+
 ## Verificación del frontend AMU-049 y AMU-050
 
 | Pantalla o sección | Carga | Sin datos | Error recuperable |

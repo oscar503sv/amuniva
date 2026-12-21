@@ -137,9 +137,9 @@ func (tx Tx) Event(ctx context.Context, id pgtype.UUID, kind string) error {
 	return err
 }
 
-func (tx Tx) CreateUserSession(ctx context.Context, account Account, hash []byte, idle, absolute time.Time) error {
+func (tx Tx) CreateUserSession(ctx context.Context, account Account, hash []byte, browser string, idle, absolute time.Time) error {
 	_, err := tx.queries.CreateSession(ctx, dbgen.CreateSessionParams{
-		UserID: account.ID, TokenHash: hash, Kind: "USER",
+		UserID: account.ID, TokenHash: hash, Kind: "USER", Browser: browser,
 		IdleExpiresAt:     pgtype.Timestamptz{Time: idle, Valid: true},
 		AbsoluteExpiresAt: pgtype.Timestamptz{Time: absolute, Valid: true},
 	})

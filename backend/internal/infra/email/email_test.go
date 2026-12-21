@@ -161,3 +161,28 @@ func TestSharedLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestEmailChanges(t *testing.T) {
+	for _, locale := range []Locale{LocaleEN, LocaleES} {
+		for kind, data := range map[Kind]any{
+			KindChangeEmail:  ChangeEmailData{Action: Action{To: recipient, ActionURL: actionURL}, ExpiresInMinutes: 30},
+			KindEmailChanged: EmailChangedData{To: recipient, MaskedEmail: "n***@example.test"},
+		} {
+			m, err := Render(kind, locale, data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if headers, err := m.DeliveryHeaders(); err != nil || len(headers) != 0 {
+				t.Fatal("mandatory email must not support unsubscribe")
+			}
+			for _, body := range []string{m.HTML, m.Text} {
+				if kind == KindEmailChanged && (!strings.Contains(body, "n***@example.test") || strings.Contains(body, "token=") || kind.Category() != Security) {
+					t.Fatal("unsafe notice")
+				}
+				if kind == KindChangeEmail && (!strings.Contains(body, actionURL) || !strings.Contains(body, "30 min") || kind.Category() != Transactional) {
+					t.Fatal("missing confirmation link or expiration")
+				}
+			}
+		}
+	}
+}

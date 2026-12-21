@@ -43,8 +43,8 @@ func (q *Queries) ConsumeUserToken(ctx context.Context, arg ConsumeUserTokenPara
 }
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO amuniva.user_sessions (user_id, token_hash, kind, idle_expires_at, absolute_expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO amuniva.user_sessions (user_id, token_hash, kind, idle_expires_at, absolute_expires_at, browser)
+VALUES ($1, $2, $3, $4, $5, coalesce(nullif($6::text, ''), 'Other'))
 RETURNING id, user_id, kind, created_at, last_seen_at, idle_expires_at, absolute_expires_at, mfa_verified_at, revoked_at
 `
 
@@ -54,6 +54,7 @@ type CreateSessionParams struct {
 	Kind              string
 	IdleExpiresAt     pgtype.Timestamptz
 	AbsoluteExpiresAt pgtype.Timestamptz
+	Browser           string
 }
 
 type CreateSessionRow struct {
@@ -75,6 +76,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (C
 		arg.Kind,
 		arg.IdleExpiresAt,
 		arg.AbsoluteExpiresAt,
+		arg.Browser,
 	)
 	var i CreateSessionRow
 	err := row.Scan(

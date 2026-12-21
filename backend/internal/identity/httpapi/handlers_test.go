@@ -35,7 +35,7 @@ func (s *fakeService) Register(_ context.Context, _, _ string) error {
 
 var expiry = time.Date(2028, time.January, 2, 3, 4, 5, 0, time.UTC)
 
-func (s *fakeService) LoginReplacingSession(_ context.Context, email, secret, _ string) (identity.Session, error) {
+func (s *fakeService) LoginReplacingSession(_ context.Context, email, secret, _, _ string) (identity.Session, error) {
 	if s.internalErr != nil {
 		return identity.Session{}, s.internalErr
 	}

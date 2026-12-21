@@ -170,6 +170,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
 		TrustedProxies: cfg.TrustedProxyCIDRs, RateLimits: rateLimits,
 	})
+	httpapi.RegisterSecurity(mux, sessions, logger, httpapi.Options{AllowedOrigin: cfg.AllowedOrigin, TrustedProxies: cfg.TrustedProxyCIDRs, RateLimits: rateLimits})
 	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	httpapi.RegisterUnsubscribe(mux, sessions, cfg.UnsubscribeKey, cfg.TrustedProxyCIDRs, logger)
 	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin,

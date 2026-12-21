@@ -1,3 +1,4 @@
+import { SecuritySection } from "./security-section";
 import { financeKey } from "../../lib/queries/finance";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { PageChrome, PageHeader } from "../../layout/page-header";
@@ -78,11 +79,6 @@ const settings = {
       "Quiero recibir por correo novedades y ofertas de Amuniva. Puedo darme de baja cuando quiera.",
     requiredEmails:
       "Los correos de cuenta, seguridad e invitaciones se envían siempre.",
-    security: "Cuenta y seguridad",
-    password: "Cambiar contraseña",
-    sessions: "Sesiones activas",
-    data: "Exportar o eliminar datos",
-    soon: "Próximamente",
     save: "Guardar cambios",
     saved: "Cambios guardados.",
   },
@@ -119,11 +115,6 @@ const settings = {
     marketingEmails:
       "I want to receive news and offers from Amuniva by email. I can unsubscribe at any time.",
     requiredEmails: "Account, security and invitation emails are always sent.",
-    security: "Account and security",
-    password: "Change password",
-    sessions: "Active sessions",
-    data: "Export or delete data",
-    soon: "Coming soon",
     save: "Save changes",
     saved: "Changes saved.",
   },
@@ -285,10 +276,10 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
 
   const dirty = Object.keys(draft).length > 0;
   return (
-    <form ref={form} className="profile-settings" onSubmit={submit}>
+    <div className="profile-settings">
       <PageHeader back="home">{t.profileSettings}</PageHeader>
       <ProfileHero current={current} label={labels.avatar} />
-      <div className="profile-editor">
+      <form ref={form} className="profile-editor" onSubmit={submit}>
         <div className="profile-grid">
           <Card className="profile-section">
             <h2>
@@ -523,29 +514,8 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
             {labels.save}
           </Button>
         </div>
-      </div>
-      <Card className="profile-section profile-security">
-        <h2>
-          <Icon name="lock" />
-          {labels.security}
-        </h2>
-        <ul>
-          {(
-            [
-              [labels.password, "lock"],
-              [labels.sessions, "clock"],
-              [labels.data, "archive"],
-            ] as const
-          ).map(([item, icon]) => (
-            <li className="profile-security-item" key={item}>
-              <Button disabled variant="quiet" icon={icon}>
-                {item}
-              </Button>
-              <span>{labels.soon}</span>
-            </li>
-          ))}
-        </ul>
-      </Card>
-    </form>
+      </form>
+      <SecuritySection timeZone={profile.timeZone} />
+    </div>
   );
 }

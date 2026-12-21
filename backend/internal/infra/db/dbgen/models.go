@@ -83,6 +83,21 @@ type AmunivaCurrency struct {
 	Name       string
 }
 
+type AmunivaEmailChange struct {
+	EventID   pgtype.UUID
+	UserID    pgtype.UUID
+	NewEmail  string
+	TokenHash []byte
+	ExpiresAt pgtype.Timestamptz
+}
+
+type AmunivaEmailChangeNotice struct {
+	EventID     pgtype.UUID
+	Recipient   string
+	MaskedEmail string
+	Locale      string
+}
+
 type AmunivaFinancialAccount struct {
 	ID                pgtype.UUID
 	SpaceID           pgtype.UUID
@@ -618,6 +633,8 @@ type AmunivaUserSession struct {
 	AbsoluteExpiresAt pgtype.Timestamptz
 	MfaVerifiedAt     pgtype.Timestamptz
 	RevokedAt         pgtype.Timestamptz
+	PublicID          pgtype.UUID
+	Browser           string
 }
 
 type AmunivaUserToken struct {
