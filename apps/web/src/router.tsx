@@ -137,7 +137,7 @@ const householdInvitation = createRoute({
   },
   errorComponent: function InvitationError({ error }) {
     const router = useRouter();
-    if (error instanceof ChunkError) return <PageLoadError />;
+    if (error instanceof ChunkError) return <PageLoadError error={error} />;
     return <RequestError error={error} onRetry={() => router.invalidate()} />;
   },
   component: lazyPage(
@@ -203,6 +203,10 @@ const reset = createRoute({
 export const app = createRoute({
   getParentRoute: () => root,
   path: "/app",
+  // Intent loads the component chunks only. Revalidate the session on real
+  // navigations, including transitions that retain the parent match.
+  preload: false,
+  shouldReload: true,
   loader: async ({ context: { queryClient } }): Promise<Profile> => {
     try {
       return await queryClient.fetchQuery(profileQuery);
@@ -591,7 +595,7 @@ function ProfilePending() {
 function ProfileError({ error }: { error: unknown }) {
   const router = useRouter();
   const { t } = useI18n();
-  if (error instanceof ChunkError) return <PageLoadError />;
+  if (error instanceof ChunkError) return <PageLoadError error={error} />;
   return (
     <PublicLayout>
       <PageHeader>{t.personal}</PageHeader>
@@ -720,7 +724,6 @@ export function makeRouter(
   const router = createRouter({
     routeTree,
     defaultPreload: "intent",
-    defaultPreloadStaleTime: 0,
     defaultPendingMs: 175,
     defaultPendingMinMs: 200,
     defaultPendingComponent: RoutePending,

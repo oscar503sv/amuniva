@@ -66,6 +66,8 @@ Los nombres exactos se fijan en DB-01; lo importante son los límites: el domini
 
 Sin sesión, la SPA parte del idioma del navegador y conserva la selección manual en memoria durante la visita. Al abrir el espacio personal, usa `preferredLocale` del perfil. Un cambio con sesión se aplica de inmediato en la interfaz y se confirma con `PATCH /api/v1/me/profile`. Si el guardado falla, la interfaz recupera el último idioma confirmado. La preferencia no se escribe en el almacenamiento del navegador.
 
+La SPA divide el JavaScript por rutas y precarga sus módulos al enfocar o señalar enlaces. La navegación efectiva valida la sesión en `/app`. Los skeletons aparecen tras 175 ms de carga inicial y se conservan los datos visibles al actualizar en segundo plano.
+
 AMUNI-141 organiza la navegación autenticada en «Dinero» y «Planificación». En escritorio usa una barra lateral fija y una cabecera contextual por página. Entre 768 y 1023 px presenta un riel de iconos. En móvil la cabecera compacta abre un `dialog` modal para la navegación. Las preferencias de colapso y apertura de grupos se guardan localmente como booleanos. El contador de Pagos observa la misma caché que la campana sin realizar consultas ni refrescos propios.
 
 AMUNI-140 aplica el modo privacidad en la cabecera de escritorio y en la barra compacta móvil. El ajuste de `sessionStorage` prevalece sobre `hideAmountsByDefault` del perfil durante la sesión de la pestaña. El formateador común conserva el signo y la moneda y reemplaza la magnitud por cuatro puntos. Las barras de presupuesto conservan la proporción y el estado, mientras sus descripciones accesibles ocultan los importes. Es una ocultación visual. La API sigue enviando las cifras y los campos editables las conservan.

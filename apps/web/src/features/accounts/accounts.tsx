@@ -18,6 +18,7 @@ import {
 import type { DialogHandle } from "@amuniva/ui";
 import { lazy, Suspense, useRef, useState } from "react";
 import { usdMinor } from "../../lib/format";
+import { chunkFailure } from "../../lib/lazy-page";
 import { useI18n } from "../../lib/i18n";
 import { useAccount, useAccounts } from "../../lib/queries/accounts";
 import { errorMessage, missingResource } from "../../lib/errors";
@@ -42,10 +43,11 @@ import { isLoanAccountType } from "../loans/form";
 import { isReceivableAccountType } from "../receivables/form";
 
 const LoanPanel = lazy(async () => ({
-  default: (await import("../loans/LoanPanel")).LoanPanel,
+  default: (await import("../loans/LoanPanel").catch(chunkFailure)).LoanPanel,
 }));
 const ReceivablePanel = lazy(async () => ({
-  default: (await import("../receivables/ReceivablePanel")).ReceivablePanel,
+  default: (await import("../receivables/ReceivablePanel").catch(chunkFailure))
+    .ReceivablePanel,
 }));
 
 export function AccountsPage({

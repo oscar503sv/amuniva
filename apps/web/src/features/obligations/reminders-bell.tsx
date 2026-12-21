@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { updateRemindersEnabled } from "../../lib/api";
 import type { Profile } from "../../lib/api";
 import { useMoneyFormat } from "../../lib/privacy";
+import { chunkFailure } from "../../lib/lazy-page";
 import { useI18n } from "../../lib/i18n";
 import type { Message } from "../../lib/messages";
 import { profileKey } from "../../lib/profile";
@@ -416,7 +417,8 @@ function RemindersBellContent({
 }
 
 const PayOccurrenceDialog = lazy(async () => ({
-  default: (await import("./occurrence-dialogs")).PayOccurrenceDialog,
+  default: (await import("./occurrence-dialogs").catch(chunkFailure))
+    .PayOccurrenceDialog,
 }));
 
 function ReminderPayDialog({
