@@ -72,7 +72,7 @@ const account = (
   earmarksOverdrawn: false,
   creditCard:
     type === "CREDIT_CARD"
-      ? { limit: "1000.00", statementDay: 10, paymentDueDay: 20 }
+      ? { limit: "1000.00", statementDay: 10, paymentDueDay: 20, color: "plum" }
       : null,
   createdAt: "2026-01-01T00:00:00Z",
 });
@@ -1117,6 +1117,21 @@ describe("contextual entry points", () => {
     });
     expect(screen.getByLabelText("Card")).toHaveValue(ACC_CARD);
     expect(screen.getByRole("radio", { name: "Card payment" })).toBeChecked();
+    const selection = (label: string) =>
+      screen
+        .getByLabelText(label)
+        .closest(".movement-account")
+        ?.querySelector(".movement-account__selection");
+    expect(selection("Card")).toHaveTextContent("Visa");
+    expect(
+      selection("Card")?.querySelector("[data-card-color]"),
+    ).toHaveAttribute("data-card-color", "plum");
+    expect(selection("From account")).toHaveTextContent("Checking");
+    fireEvent.change(screen.getByLabelText("From account"), {
+      target: { value: ACC_WALLET },
+    });
+    expect(selection("From account")).toHaveTextContent("Wallet");
+    expect(selection("Card")).toHaveTextContent("Visa");
   });
 });
 
@@ -1234,6 +1249,11 @@ it("starts with the profile preference and masks account options but leaves the 
   })[0];
   expect(option).toHaveTextContent("$••••");
   expect(accounts.outerHTML).not.toContain("250.50");
+  const selected = accounts
+    .closest(".movement-account")
+    ?.querySelector(".movement-account__selection");
+  expect(selected).toHaveTextContent("Amount hidden");
+  expect(selected?.outerHTML).not.toContain("250.50");
   const input = screen.getByLabelText("Amount");
   fireEvent.change(input, { target: { value: "1.234,56" } });
   expect(input).toHaveValue("1.234,56");

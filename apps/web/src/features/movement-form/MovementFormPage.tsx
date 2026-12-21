@@ -31,11 +31,7 @@ import { usePersonalSpace } from "../../lib/queries/spaces";
 import { isLoanAccountType } from "../loans";
 import { isReceivableAccountType } from "../receivables";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import {
-  formatMinorToDecimal,
-  moneyStringToMinor,
-  parseAmountToMinor,
-} from "../../lib/money";
+import { formatMinorToDecimal, parseAmountToMinor } from "../../lib/money";
 import {
   createInstallmentPurchase,
   createMovement,
@@ -63,6 +59,7 @@ import type {
   MovementValues,
 } from "./payload";
 import { formatCivilDate, isCivilDate } from "../../lib/obligation-dates";
+import { AccountField, FieldFrame } from "./movement-fields";
 import "./movement-form.css";
 
 type Account = ApiSchemas["Account"];
@@ -112,22 +109,18 @@ const FIELD_ORDER: readonly AnyFieldName[] = [
 const FORBIDDEN_DESCRIPTION_RE =
   /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
 
+const TYPE_ICONS = {
+  EXPENSE: "expense",
+  INCOME: "income",
+  TRANSFER: "transfer",
+  CARD_PAYMENT: "card",
+} as const;
+
 const TYPE_MESSAGES: Record<MovementType, Message> = {
   EXPENSE: "typeExpense",
   INCOME: "typeIncome",
   TRANSFER: "typeTransfer",
   CARD_PAYMENT: "typeCardPayment",
-};
-
-const ACCOUNT_TYPE_MESSAGES: Record<Account["type"], Message> = {
-  CASH: "accountTypeCash",
-  BANK: "accountTypeBank",
-  OTHER_ASSET: "accountTypeOtherAsset",
-  CREDIT_CARD: "accountTypeCreditCard",
-  OTHER_LIABILITY: "accountTypeOtherLiability",
-  LOAN: "accountTypeLoan",
-  INFORMAL_DEBT: "accountTypeInformalDebt",
-  RECEIVABLE: "accountTypeReceivable",
 };
 
 const SERVER_FIELD_MESSAGES: Record<AnyFieldName, Message> = {
@@ -146,47 +139,6 @@ const SERVER_FIELD_MESSAGES: Record<AnyFieldName, Message> = {
 
 function isFieldName(value: string): value is AnyFieldName {
   return (FIELD_ORDER as readonly string[]).includes(value);
-}
-
-function FieldFrame({
-  id,
-  label,
-  hint,
-  error,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  error?: string;
-  children: (ids: {
-    describedBy: string | undefined;
-    invalid: boolean;
-  }) => ReactNode;
-}) {
-  const hintId = hint ? `${id}-hint` : undefined;
-  const errorId = error ? `${id}-error` : undefined;
-  return (
-    <div className="ui-field">
-      <label htmlFor={id}>{label}</label>
-      {children({
-        describedBy: [hintId, errorId].filter(Boolean).join(" ") || undefined,
-        invalid: Boolean(error),
-      })}
-      {hint && (
-        <span id={hintId} className="ui-field__hint">
-          {hint}
-        </span>
-      )}
-      <div aria-live="polite">
-        {error && (
-          <span id={errorId} className="ui-field__error">
-            {error}
-          </span>
-        )}
-      </div>
-    </div>
-  );
 }
 
 function isDestinationType(type: MovementType): boolean {
@@ -322,7 +274,7 @@ function MovementFormContent({
   initialAccountId?: string;
 }) {
   const { t, locale } = useI18n();
-  const { hidden, renderMoney, visualMoney } = useMoneyFormat();
+  const { renderMoney } = useMoneyFormat();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const baseId = useId();
@@ -445,41 +397,10 @@ function MovementFormContent({
     (category: Category) => category.active && category.kind === categoryKind,
   );
 
-  function accountOption(account: Account) {
-    const name = `${account.name} · ${t[ACCOUNT_TYPE_MESSAGES[account.type]]}`;
-    const balance = visualMoney(
-      moneyStringToMinor(account.balance, account.currency),
-      locale,
-      account.currency,
-    );
-    const { earmarked, available } = account;
-    const format = (amount: string) =>
-      visualMoney(
-        moneyStringToMinor(amount, account.currency),
-        locale,
-        account.currency,
-      );
-    return (
-      <option
-        key={account.id}
-        value={account.id}
-        aria-label={hidden ? `${name} · ${t.amountHidden}` : undefined}
-      >
-        {name} ·{" "}
-        {values.type === "EXPENSE" && earmarked != null && available != null
-          ? `${t.balance} ${balance} · ${t.goalEarmarked} ${format(earmarked)} · ${t.goalAvailable} ${format(available)}`
-          : balance}
-      </option>
-    );
-  }
-
   const parsedAmount = parseAmountToMinor(values.amount);
+  const currency = space.currencyCode || "USD";
   const amountPreview = parsedAmount.ok
-    ? renderMoney(
-        parsedAmount.minor.toString(),
-        locale,
-        space.currencyCode || "USD",
-      )
+    ? renderMoney(parsedAmount.minor.toString(), locale, currency)
     : undefined;
 
   const installmentEligible =
@@ -996,7 +917,9 @@ function MovementFormContent({
       <Card className="movement-card movement-success">
         <Alert tone="success">{t.movementSaved}</Alert>
         <div className="movement-success-actions">
-          <Button onClick={recordAnother}>{t.recordAnother}</Button>
+          <Button icon="plus" onClick={recordAnother}>
+            {t.recordAnother}
+          </Button>
           <Button
             variant="secondary"
             onClick={() => void navigate({ to: "/app" })}
@@ -1070,6 +993,7 @@ function MovementFormContent({
               options={MOVEMENT_TYPES.map((type) => ({
                 value: type,
                 label: t[TYPE_MESSAGES[type]],
+                icon: TYPE_ICONS[type],
               }))}
               errorId={errors.type ? `${baseId}-type-error` : undefined}
               onChange={changeType}
@@ -1084,84 +1008,36 @@ function MovementFormContent({
           </div>
 
           <div key={values.type} className="movement-type-fields">
-            <FieldFrame
+            <AccountField
               id={accountFieldId}
               label={
                 isCategorizedType(values.type) ? t.account : t.sourceAccount
               }
               error={errors.accountId ? t[errors.accountId] : undefined}
-            >
-              {({ describedBy, invalid }) => (
-                <Select
-                  id={accountFieldId}
-                  ref={accountRef}
-                  value={values.accountId}
-                  aria-invalid={invalid || undefined}
-                  aria-describedby={describedBy}
-                  onChange={(event) =>
-                    updateField("accountId", event.target.value)
-                  }
-                >
-                  <option value="">{t.accountPlaceholder}</option>
-                  {sourceOptions.map(accountOption)}
-                </Select>
-              )}
-            </FieldFrame>
-
-            {values.type === "TRANSFER" && (
-              <FieldFrame
+              ref={accountRef}
+              value={values.accountId}
+              options={sourceOptions}
+              showFunds={values.type === "EXPENSE"}
+              onChange={(value) => updateField("accountId", value)}
+            />
+            {isDestinationType(values.type) && (
+              <AccountField
                 id={counterFieldId}
-                label={t.destinationAccount}
+                label={
+                  values.type === "TRANSFER"
+                    ? t.destinationAccount
+                    : t.cardAccount
+                }
                 error={
                   errors.counterAccountId
                     ? t[errors.counterAccountId]
                     : undefined
                 }
-              >
-                {({ describedBy, invalid }) => (
-                  <Select
-                    id={counterFieldId}
-                    ref={counterAccountRef}
-                    value={values.counterAccountId}
-                    aria-invalid={invalid || undefined}
-                    aria-describedby={describedBy}
-                    onChange={(event) =>
-                      updateField("counterAccountId", event.target.value)
-                    }
-                  >
-                    <option value="">{t.accountPlaceholder}</option>
-                    {destinationOptions.map(accountOption)}
-                  </Select>
-                )}
-              </FieldFrame>
-            )}
-
-            {values.type === "CARD_PAYMENT" && (
-              <FieldFrame
-                id={counterFieldId}
-                label={t.cardAccount}
-                error={
-                  errors.counterAccountId
-                    ? t[errors.counterAccountId]
-                    : undefined
-                }
-              >
-                {({ describedBy, invalid }) => (
-                  <Select
-                    id={counterFieldId}
-                    ref={counterAccountRef}
-                    value={values.counterAccountId}
-                    aria-invalid={invalid || undefined}
-                    aria-describedby={describedBy}
-                    onChange={(event) =>
-                      updateField("counterAccountId", event.target.value)
-                    }
-                  >
-                    <option value="">{t.accountPlaceholder}</option>
-                    {destinationOptions.map(accountOption)}
-                  </Select>
-                )}
-              </FieldFrame>
+                ref={counterAccountRef}
+                value={values.counterAccountId}
+                options={destinationOptions}
+                onChange={(value) => updateField("counterAccountId", value)}
+              />
             )}
 
             {isCategorizedType(values.type) && categoriesQuery.isError && (
@@ -1200,61 +1076,65 @@ function MovementFormContent({
             )}
           </div>
 
-          <FieldFrame
-            id={amountFieldId}
-            label={t.amount}
-            hint={t.amountHint}
-            error={errors.amount ? t[errors.amount] : undefined}
-          >
-            {({ describedBy, invalid }) => (
-              <>
-                <input
-                  id={amountFieldId}
-                  ref={amountRef}
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  placeholder={locale === "es" ? "0,00" : "0.00"}
-                  value={values.amount}
+          <div className="movement-value">
+            <FieldFrame
+              id={amountFieldId}
+              label={t.amount}
+              hint={t.amountHint}
+              error={errors.amount ? t[errors.amount] : undefined}
+            >
+              {({ describedBy, invalid }) => (
+                <>
+                  <div className="movement-currency">
+                    <input
+                      id={amountFieldId}
+                      ref={amountRef}
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder={locale === "es" ? "0,00" : "0.00"}
+                      value={values.amount}
+                      aria-invalid={invalid || undefined}
+                      aria-describedby={describedBy}
+                      onChange={(event) =>
+                        updateField("amount", event.target.value)
+                      }
+                    />
+                    <span>{currency}</span>
+                  </div>
+                  {amountPreview && (
+                    <output
+                      className="movement-amount-preview"
+                      aria-live="polite"
+                    >
+                      {t.amountPreview} {amountPreview}
+                    </output>
+                  )}
+                </>
+              )}
+            </FieldFrame>
+
+            <FieldFrame
+              id={dateFieldId}
+              label={t.effectiveDate}
+              error={errors.effectiveDate ? t[errors.effectiveDate] : undefined}
+            >
+              {({ describedBy, invalid }) => (
+                <DateInput
+                  id={dateFieldId}
+                  ref={dateRef}
+                  min="1970-01-01"
+                  max={today}
+                  value={values.effectiveDate}
                   aria-invalid={invalid || undefined}
                   aria-describedby={describedBy}
                   onChange={(event) =>
-                    updateField("amount", event.target.value)
+                    updateField("effectiveDate", event.target.value)
                   }
                 />
-                {amountPreview && (
-                  <output
-                    className="movement-amount-preview"
-                    aria-live="polite"
-                  >
-                    {t.amountPreview} {amountPreview}
-                  </output>
-                )}
-              </>
-            )}
-          </FieldFrame>
-
-          <FieldFrame
-            id={dateFieldId}
-            label={t.effectiveDate}
-            error={errors.effectiveDate ? t[errors.effectiveDate] : undefined}
-          >
-            {({ describedBy, invalid }) => (
-              <DateInput
-                id={dateFieldId}
-                ref={dateRef}
-                min="1970-01-01"
-                max={today}
-                value={values.effectiveDate}
-                aria-invalid={invalid || undefined}
-                aria-describedby={describedBy}
-                onChange={(event) =>
-                  updateField("effectiveDate", event.target.value)
-                }
-              />
-            )}
-          </FieldFrame>
-
+              )}
+            </FieldFrame>
+          </div>
           <FieldFrame
             id={descriptionFieldId}
             label={t.description}
@@ -1264,7 +1144,7 @@ function MovementFormContent({
               <textarea
                 id={descriptionFieldId}
                 ref={descriptionRef}
-                rows={3}
+                rows={2}
                 value={values.description}
                 aria-invalid={invalid || undefined}
                 aria-describedby={describedBy}
@@ -1410,11 +1290,7 @@ function MovementFormContent({
                       aria-live="polite"
                     >
                       {t.installmentsSuggested}:{" "}
-                      {renderMoney(
-                        suggestedMinor.toString(),
-                        locale,
-                        space.currencyCode || "USD",
-                      )}
+                      {renderMoney(suggestedMinor.toString(), locale, currency)}
                     </p>
                   )}
                   {installmentPreview && (
@@ -1468,7 +1344,7 @@ function MovementFormContent({
                                   {renderMoney(
                                     row.amount.toString(),
                                     locale,
-                                    space.currencyCode || "USD",
+                                    currency,
                                   )}
                                 </td>
                               </tr>
@@ -1487,6 +1363,7 @@ function MovementFormContent({
         <div className="movement-actions">
           <Button
             type="submit"
+            icon="check"
             className="movement-submit"
             busy={busy}
             disabled={activeAccounts.length === 0 || retryWait.blocked}

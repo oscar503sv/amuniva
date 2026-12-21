@@ -1,16 +1,22 @@
 .movement-page {
-  max-inline-size: 48rem;
+  max-inline-size: 55rem;
   margin-inline: auto;
 }
-.movement-page > h1 {
-  margin-block-end: var(--space-sm);
+.movement-page .page-description {
+  margin-block: var(--space-sm) var(--space-lg);
+}
+.movement-card :is(input, select, textarea) {
+  transition: none;
+}
+.movement-card.movement-success {
+  border-block-start: var(--space-sm) solid var(--color-green);
 }
 .movement-form,
 .movement-fieldset,
 .movement-type-fields {
   display: grid;
   align-items: start;
-  gap: var(--space-xl);
+  gap: var(--space-lg);
   min-inline-size: 0;
 }
 .movement-fieldset {
@@ -18,22 +24,36 @@
   padding: 0;
   border: 0;
 }
-.movement-type,
-.movement-type-fields,
-.movement-fieldset > .ui-field:last-child {
-  grid-column: 1 / -1;
-}
+
 .movement-type .ui-segmented {
   display: grid;
   grid-auto-flow: row;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
+  border-color: var(--color-divider);
   background: var(--color-ivory);
 }
 .movement-type .ui-segmented__option {
-  min-block-size: 2.75rem;
-  padding: var(--space-sm);
-  border-radius: var(--space-sm);
+  min-block-size: 4.5rem;
+  padding: var(--space-sm) var(--space-xs);
+  border-radius: calc(var(--radius-card) - var(--space-xs));
+}
+.movement-type .ui-segmented__text {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-xs);
+  line-height: 1.3;
+  hyphens: auto;
+}
+.movement-type :checked ~ .ui-segmented__text {
+  font-weight: 800;
+}
+.movement-type :checked + .ui-segmented__thumb {
+  box-shadow: inset 0 -4px var(--color-sage);
+}
+.movement-type :checked ~ .ui-segmented__text .ui-icon {
+  color: var(--color-sage);
+  stroke-width: 2.5;
 }
 .movement-type
   .ui-segmented__input:enabled:hover:not(:checked)
@@ -42,6 +62,91 @@
 }
 .movement-type-fields {
   row-gap: var(--space-lg);
+}
+/* Native select owns keyboard, touch and accessibility. The selected face
+   shares its grid cell, leaving the focus ring and picker affordance visible. */
+.movement-account {
+  display: grid;
+  min-inline-size: 0;
+}
+.movement-account > * {
+  grid-area: 1/1;
+}
+.movement-type-fields .ui-picker .ui-control {
+  block-size: 100%;
+  min-block-size: 4.5rem;
+}
+.movement-account__selection {
+  display: none;
+}
+@media not (forced-colors: active) {
+  .movement-account__selection {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    pointer-events: none;
+    margin: 3px;
+    padding: var(--space-sm);
+    padding-inline-end: 2.75rem;
+    border-radius: calc(var(--radius-control) - 3px);
+    background: var(--color-surface);
+    min-inline-size: 0;
+  }
+  .movement-account .ui-picker .ui-icon {
+    z-index: 1;
+  }
+}
+.movement-account__selection small {
+  display: block;
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.movement-value {
+  display: grid;
+  align-items: start;
+  min-inline-size: 0;
+  gap: var(--space-lg);
+  padding: clamp(var(--space-md), 4cqi, var(--space-xl));
+  border-radius: var(--radius-card);
+  background: var(--color-green);
+  color: var(--color-surface);
+}
+.movement-value :is(.ui-field__hint, .ui-field__error) {
+  color: inherit;
+}
+.movement-value .ui-field__error {
+  background: var(--skin-clay-bg);
+  color: var(--skin-clay-fg);
+  display: block;
+  padding: var(--space-sm);
+  border-radius: var(--radius-control);
+}
+.movement-value .ui-field :focus-visible {
+  outline: 3px solid var(--color-surface);
+  outline-offset: 2px;
+}
+.movement-currency {
+  position: relative;
+}
+.movement-currency span {
+  position: absolute;
+  inset-inline-end: var(--space-md);
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+  font-weight: 800;
+  pointer-events: none;
+}
+.movement-value .ui-picker input.ui-control,
+.movement-currency input[inputmode="decimal"] {
+  block-size: 3.75rem;
+}
+.movement-currency input[inputmode="decimal"] {
+  font-size: clamp(1.5rem, 5cqi, 2rem);
+  padding-inline-end: 3.5rem;
 }
 .movement-fieldset textarea {
   min-block-size: 5rem;
@@ -76,7 +181,7 @@
   margin-block-start: var(--space-lg);
 }
 @container (min-width: 34rem) {
-  .movement-fieldset,
+  .movement-value,
   .movement-type-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -89,13 +194,24 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .movement-type-fields,
+  .movement-account__selection .account-mark,
   .movement-amount-preview {
     animation: ui-enter var(--motion-normal) var(--motion-enter);
   }
 }
 
-.movement-fieldset > .movement-installments {
-  grid-column: 1 / -1;
+@media (forced-colors: active) {
+  .movement-value {
+    border: 1px solid CanvasText;
+  }
+  .movement-value .ui-field :focus-visible {
+    outline-color: Highlight;
+  }
+}
+@container (width < 22rem) {
+  .movement-account__selection .account-mark[data-card-color] {
+    inline-size: 2.75rem;
+  }
 }
 
 .movement-installments {
