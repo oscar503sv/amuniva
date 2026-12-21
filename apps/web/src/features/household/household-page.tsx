@@ -195,18 +195,21 @@ export function HouseholdPage({
               />
             )}
             {admin && <AdminInvitations spaceId={space.id} />}
+            {members.isSuccess && (
+              <Card className="household-exit">
+                <h3>{t.householdParticipation}</h3>
+                <p id="household-exit-hint">{t.householdExitHint}</p>
+                <Button
+                  icon="logout"
+                  variant="secondary"
+                  aria-describedby="household-exit-hint"
+                  onClick={() => setLeaving(true)}
+                >
+                  {t.settlementLeave}
+                </Button>
+              </Card>
+            )}
           </div>
-        </div>
-      )}
-      {space && members.isSuccess && (
-        <div className="household-exit">
-          <Button
-            icon="logout"
-            variant="secondary"
-            onClick={() => setLeaving(true)}
-          >
-            {t.settlementLeave}
-          </Button>
         </div>
       )}
       {space && members.isSuccess && leaving && (
