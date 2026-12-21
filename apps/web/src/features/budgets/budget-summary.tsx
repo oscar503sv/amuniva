@@ -33,7 +33,7 @@ export function BudgetSummary({ budget, disabled, onEdit }: BudgetProps) {
   return (
     <Card className="budget-summary">
       <div className="budget-panels">
-        <section className="budget-hero">
+        <section className="budget-hero summary-hero">
           {usage && (
             <BudgetProgress
               ring
@@ -44,9 +44,9 @@ export function BudgetSummary({ budget, disabled, onEdit }: BudgetProps) {
           )}
           <div className="budget-figures">
             <h3>{t.budgetSpent}</h3>
-            <p className="budget-hero__amount">{money(totals.spent)}</p>
+            <p className="summary-amount">{money(totals.spent)}</p>
             {totalLimit !== null && totals.available !== null ? (
-              <dl className="budget-metrics">
+              <dl className="summary-metrics">
                 <div>
                   <dt>{t.budgetLimit}</dt>
                   <dd>{money(totalLimit)}</dd>
@@ -152,7 +152,7 @@ export function BudgetCategories({
                     usage={usage}
                     currency={currency}
                   />
-                  <dl className="budget-metrics">
+                  <dl className="summary-metrics">
                     <div>
                       <dt>{t.budgetCategorySpent}</dt>
                       <dd>{money(spent)}</dd>

@@ -698,28 +698,18 @@ it("renders Spanish and keeps both sets of budget translations", async () => {
   });
 });
 
-it("hides budget totals and progress descriptions while retaining the ratio", async () => {
+it("removes amounts, progress values and ring geometry in private mode", async () => {
   show({ budget: sample() });
-  const progress = await screen.findByRole("progressbar", {
-    name: "Monthly spending",
-  });
-  const ratio = (progress as HTMLProgressElement).value;
+  await screen.findByRole("progressbar", { name: "Monthly spending" });
+  await screen.findByRole("progressbar", { name: "Groceries" });
+  expect(document.querySelector("[stroke-dasharray]")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
-  expect(progress).toHaveValue(ratio);
-  expect(progress).toHaveAttribute(
-    "aria-valuetext",
-    "Amount hidden of Amount hidden. Over limit.",
-  );
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(document.querySelector("[stroke-dasharray]")).toBeNull();
   expect(document.body.innerHTML).not.toMatch(
     /68\.25|60\.00|70\.00|3\.25|45\.00|8\.25/,
   );
   expect(screen.queryByText(">100%")).not.toBeInTheDocument();
-  expect(
-    await screen.findByRole("progressbar", { name: "Groceries" }),
-  ).toHaveAttribute(
-    "aria-valuetext",
-    "Amount hidden of Amount hidden. At limit.",
-  );
   for (const name of ["Edit limit", "Edit allocation · Groceries"]) {
     fireEvent.click(screen.getByRole("button", { name }));
     const dialog = within(screen.getByRole("dialog"));

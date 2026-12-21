@@ -1,3 +1,4 @@
+import { StatusLabel, SummaryDial } from "../../layout/finance-summary";
 import { Icon } from "@amuniva/ui";
 import { formatPercentage } from "../../lib/format";
 import { useI18n } from "../../lib/i18n";
@@ -51,50 +52,37 @@ export function BudgetProgress({
     .replace("{status}", statusText);
   const tiny = percent === 0 && used > 0n;
 
-  const badge = (
-    <span className="budget-status">
-      <Icon name={status === "normal" ? "check" : "alert"} />
-      {statusText}
-    </span>
-  );
   return (
     <div
       className={ring ? "budget-ring" : "budget-progress"}
-      data-status={status}
+      data-status={hidden ? undefined : status}
     >
       {ring ? (
-        <div className="budget-dial" aria-hidden="true">
-          <svg viewBox="0 0 120 120" fill="none" strokeWidth="10">
-            <circle cx="60" cy="60" r="53" className="budget-dial__track" />
-            {percent > 0 && (
-              <circle
-                cx="60"
-                cy="60"
-                r="53"
-                pathLength="100"
-                strokeDasharray={`${percent} 100`}
-                transform="rotate(-90 60 60)"
-              />
-            )}
-          </svg>
-          {hidden || used < 0n ? (
-            <Icon name={hidden ? "eyeOff" : "reverse"} />
+        <SummaryDial percent={percent}>
+          {used < 0n ? (
+            <Icon name="reverse" />
           ) : (
             <strong>
               {status === "over" ? ">" : tiny ? "<" : ""}
               {formatPercentage(tiny ? 1 : percent, locale)}
             </strong>
           )}
-        </div>
+        </SummaryDial>
       ) : null}
-      {badge}
-      <progress
-        className={ring ? "visually-hidden" : "budget-bar"}
-        max={100}
-        value={percent}
-        aria-label={label}
-        aria-valuetext={description}
-      />
+      {!hidden && (
+        <>
+          <StatusLabel icon={status === "normal" ? "check" : "alert"}>
+            {statusText}
+          </StatusLabel>
+          <progress
+            className={ring ? "visually-hidden" : "budget-bar"}
+            max={100}
+            value={percent}
+            aria-label={label}
+            aria-valuetext={description}
+          />
+        </>
+      )}
     </div>
   );
 }
