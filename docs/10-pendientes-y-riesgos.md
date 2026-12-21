@@ -138,6 +138,11 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 - Una suma que supera el rango de `int64` devuelve un error interno en lugar de truncar el importe. El gasto neto puede ser negativo por devoluciones de otro mes o categoría. El disponible puede quedar bajo cero o superar el tope.
 - La migración 00019 impide deshacer el esquema con datos o auditoría presupuestaria. Si fuese necesario revertir la aplicación, conservar el esquema y aplicar una corrección hacia adelante.
 
+## Ideas posteriores al MVP
+
+- **Presupuestos de proyecto o evento (AMUNI-151, ADR-059 propuesto).** Conviven con el presupuesto mensual mediante asignación explícita de movimientos. Candidatos al plan de pago. Antes conviene mejorar el mensual: copiar el mes anterior, arrastrar el sobrante y avisar cerca del límite.
+- **Grupos y viajes compartidos (AMUNI-152).** Espacio compartido temporal para repartir gastos de un viaje y liquidar quién debe a quién, reutilizando el motor de gastos compartidos de EP-08/EP-09. Quedan abiertos los invitados sin cuenta, varias monedas, la simplificación de deudas, el cierre y el plan.
+
 ## Despliegue de proyecciones de EP-09
 
 Aplicar 00060 y 00061 antes del backend actualizado. Desplegar también el cliente que distingue una devolución compartida de una conciliación de saldo. El Down de 00060 recupera las lecturas anteriores, que omiten devoluciones y pueden truncar páginas. El de 00061 restaura las dos fachadas de escritura previas y elimina la función usada por las consultas de cuentas nuevas. Revertir solo en desarrollo, con tráfico detenido y el backend anterior. En despliegues con actividad compartida se corrige hacia adelante para evitar reabrir la corrección de saldos iniciales. Ninguna de las dos migraciones reescribe asientos.
