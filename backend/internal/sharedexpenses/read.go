@@ -27,13 +27,15 @@ type Expense struct {
 	TotalMinor               string   `json:"totalMinor"`
 	PayerID                  string   `json:"payerId"`
 	PayerName                *string  `json:"payerName"`
+	PayerDeleted             bool     `json:"payerDeleted,omitempty"`
 	// RegisteredByID is the household member who registered the expense. It
 	// can differ from the payer while the expense awaits the payer.
-	RegisteredByID   string       `json:"registeredById"`
-	RegisteredByName *string      `json:"registeredByName"`
-	SplitMethod      string       `json:"splitMethod"`
-	Status           string       `json:"status"`
-	Allocations      []Allocation `json:"allocations"`
+	RegisteredByID      string       `json:"registeredById"`
+	RegisteredByName    *string      `json:"registeredByName"`
+	RegisteredByDeleted bool         `json:"registeredByDeleted,omitempty"`
+	SplitMethod         string       `json:"splitMethod"`
+	Status              string       `json:"status"`
+	Allocations         []Allocation `json:"allocations"`
 }
 
 type Allocation struct {
@@ -43,6 +45,7 @@ type Allocation struct {
 	SettlementPolicy         string   `json:"settlementPolicy"`
 	UserID                   string   `json:"userId"`
 	DisplayName              *string  `json:"displayName"`
+	AccountDeleted           bool     `json:"accountDeleted,omitempty"`
 	AmountMinor              string   `json:"amountMinor"`
 	Status                   string   `json:"status"`
 }

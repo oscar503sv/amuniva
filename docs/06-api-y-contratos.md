@@ -575,9 +575,17 @@ El reparto automático de una devolución usa la capacidad vigente por participa
 
 Las dos vistas de saldos por pareja devuelven `maxPayableMinor` en centavos como string, `openReimbursementCount` y `canRegisterReimbursement`. El máximo usa las mismas obligaciones y reservas que valida el registro y tiene el tope por operación. El conteo incluye todos los pagos pendientes o disputados en ambas direcciones. La autorización combina un máximo positivo, el vínculo actual o histórico de ambos integrantes y el límite de diez pagos abiertos. La cuenta y la fecha se validan al registrar.
 
-### Exportación personal (AMU-092, ADR-068)
+## Eliminación en autoservicio (ADR-067)
 
-La ruta requiere la migración `00070_data_export.sql` y el worker con soporte para `identity.data_exported`. `POST /api/v1/me/export` exige cookie USER y mismo origen. El objeto JSON contiene `currentPassword` y, con 2FA, `code` (TOTP o recuperación). No admite campos adicionales ni repetidos. No requiere clave de idempotencia. Cada envío vuelve a autenticar y consume el código válido.
+`GET /api/v1/me/deletion` revalida exclusivamente al titular y devuelve estado ACTIVE y la lista de impedimentos vigente. `POST /api/v1/me/deletion` requiere mismo origen, sesión USER, Idempotency-Key y cuerpo estricto con currentPassword, confirmation igual a DELETE y code cuando hay factor confirmado. Comparte las cuotas y la huella HMAC en memoria de ADR-061 y ADR-063. Ambas rutas usan Cache-Control no-store.
+
+Antes de confirmar, la web permite abrir el diálogo de exportación. La descarga y el cierre requieren reautenticaciones independientes. El 202 elimina cookies de sesión y desafío. La web avisa a otras pestañas, navega a `/account-deletion` y limpia las cachés. La pantalla pública es informativa y no consulta ni acepta identificadores. Tras el commit cualquier reintento con la sesión revocada devuelve 401, sin duplicar efectos. El estado posterior se comunica por correo para no introducir una consulta pública enumerable. Una credencial incorrecta devuelve 400 INVALID_CREDENTIALS.
+
+Un 409 informa el primer bloqueo en error.code y todos en error.details.blockers. DELETION_LAST_ADMIN exige designar administrador, DELETION_BALANCE liquidar saldos, DELETION_PAYMENT resolver pagos pendientes o disputados y DELETION_TASK resolver tareas o confirmaciones. No hay importes, nombres ni identificadores de terceros. El POST revalida bajo bloqueo aunque una consulta previa estuviera limpia. Un rechazo del hogar revierte también el consumo de MFA y la revocación de sesiones. El historial diferencia una identidad eliminada de otra sin nombre con accountDeleted, payerDeleted y registeredByDeleted.
+
+## Exportación personal (AMU-092, ADR-068)
+
+La ruta requiere la migración `00070_data_export.sql` y el worker con soporte para `identity.data_exported`. `POST /api/v1/me/export` exige cookie USER y mismo origen. El objeto JSON contiene `currentPassword` y, con 2FA, `code` (TOTP o recuperación). No admite campos adicionales ni repetidos. No requiere clave de idempotencia. Cada envío vuelve a autenticar y consume el código válido. Tras el cierre, la sesión revocada obtiene 401 sin cabeceras de descarga.
 
 La respuesta 200 es `application/zip` con `Content-Disposition: attachment; filename="amuniva-YYYY-MM-DD.zip"` (fecha UTC), `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`. El límite es de 64 MiB sin comprimir y 25 s de generación. Una interrupción durante el streaming exige descartar el archivo parcial. Antes de la entrega se usa el error habitual, incluidos 400 `INVALID_CREDENTIALS` o `VALIDATION_FAILED`, 401 sin sesión, 403 por origen, 413 por cuerpo excesivo y 429 `RATE_LIMITED` con `Retry-After` en segundos.
 

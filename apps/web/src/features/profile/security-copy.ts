@@ -27,7 +27,7 @@ export const securityCopy = {
       disable:
         "Solo necesitarás la contraseña para entrar. Se eliminarán los códigos de recuperación y se cerrarán las demás sesiones web.",
     },
-    title: "Seguridad",
+    title: "Cuenta y seguridad",
     password: "Cambiar contraseña",
     updatePassword: "Guardar contraseña",
     email: "Cambiar correo",
@@ -87,7 +87,7 @@ export const securityCopy = {
       disable:
         "Only your password will be required to sign in. This deletes your recovery codes and signs you out of other web sessions.",
     },
-    title: "Security",
+    title: "Account and security",
     password: "Change password",
     updatePassword: "Save password",
     email: "Change email",

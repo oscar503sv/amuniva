@@ -97,7 +97,12 @@ func TestExportData(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, forbidden := range []string{b.user, b.space, b.token, a.token, email, h.partnerCat, other, "FOREIGN-", "budget-long-test-passphrase"} {
+		for _, forbidden := range []string{
+			b.user, b.space, b.token, a.token, email, h.partnerCat, other, "FOREIGN-", "budget-long-test-passphrase",
+			// Deletion scheduling and backoff are operational state. The
+			// reimbursement proof reveals another account's erasure time.
+			"deletion_scheduled_at", "purged_at", "purge_attempts", "purge_next_attempt_at", "debtor_purged_at",
+		} {
 			if bytes.Contains(body, []byte(forbidden)) {
 				t.Fatal("privacy violation", entry.Name)
 			}

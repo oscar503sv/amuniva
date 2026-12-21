@@ -19,6 +19,7 @@ type Kind string
 type Locale string
 
 const (
+	KindDeletionRequested   Kind = "deletion_requested"
 	KindTOTPEnabled         Kind = "totp_enabled"
 	KindTOTPDisabled        Kind = "totp_disabled"
 	KindCodesRegenerated    Kind = "codes_regenerated"

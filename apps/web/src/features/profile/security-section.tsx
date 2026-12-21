@@ -17,10 +17,12 @@ import { RequestError } from "../../lib/request-error";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { securityCopy } from "./security-copy";
+import { DeletionPanel } from "./deletion-panel";
+import { deletionCopy } from "./deletion-copy";
 
 const ExportDialog = lazy(() => import("./export-dialog"));
 
-type Panel = "factor" | "password" | "email" | "sessions";
+type Panel = "delete" | "factor" | "password" | "email" | "sessions";
 
 export function SecuritySection({
   timeZone,
@@ -76,6 +78,16 @@ export function SecuritySection({
             {labels.data}
           </Button>
         </li>
+        <li>
+          <Button
+            variant="secondary"
+            aria-expanded={panel === "delete"}
+            aria-controls={id}
+            onClick={() => setPanel(panel === "delete" ? undefined : "delete")}
+          >
+            {deletionCopy[locale].title}
+          </Button>
+        </li>
       </ul>
       {exportOpen && (
         <Suspense fallback={<LoadingState label={t.loading} layout="list" />}>
@@ -83,7 +95,12 @@ export function SecuritySection({
         </Suspense>
       )}
       <div id={id} hidden={!panel}>
-        {panel === "factor" ? (
+        {panel === "delete" ? (
+          <DeletionPanel
+            cancel={() => setPanel(undefined)}
+            openExport={() => setExportOpen(true)}
+          />
+        ) : panel === "factor" ? (
           <FactorPanel email={email} />
         ) : panel === "sessions" ? (
           <Sessions timeZone={timeZone} />

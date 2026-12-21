@@ -21,6 +21,8 @@ func TestExportInventory(t *testing.T) {
 	tables := scalar[[]string](t, db, `SELECT array_agg(relname::text ORDER BY relname) FROM pg_class
  WHERE relnamespace='amuniva'::regnamespace AND relkind IN ('r','p')`)
 	decisions := map[string]string{
+		"exclude restricted deletion audit with operator and case references": "account_deletion_events",
+		"exclude transaction-local authorization for immutable row removal":   "retention_scope",
 		"profile and consent":                  "users marketing_consent_events",
 		"membership and own weights":           "spaces households space_memberships space_membership_events household_split_rule_weights",
 		"personal ledger":                      "ledger_accounts ledger_account_balances journal_entries journal_postings",

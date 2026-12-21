@@ -497,6 +497,9 @@ func (s *Households) respondInvitation(ctx context.Context, principal identity.P
 	}
 	return householdTx(ctx, s.db, func(tx pgx.Tx) error {
 		q := repository.New(tx)
+		if _, err := repository.New(tx).LockActiveSessionUser(ctx, actor); err != nil {
+			return householdNotFound(err)
+		}
 		email, err := requireVerifiedInvitationEmail(ctx, q, actor)
 		if err != nil {
 			return err

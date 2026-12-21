@@ -8,6 +8,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AmunivaAccountDeletionEvent struct {
+	ID         int64
+	UserID     pgtype.UUID
+	OccurredAt pgtype.Timestamptz
+	Action     string
+	OperatorID pgtype.Text
+	Reason     pgtype.Text
+}
+
 type AmunivaAuditEvent struct {
 	ID                          int64
 	OccurredAt                  pgtype.Timestamptz
@@ -234,7 +243,8 @@ type AmunivaHouseholdReimbursement struct {
 	OffsetMinor     int64
 	EffectiveDate   pgtype.Date
 	Status          string
-	OutboundEntryID int64
+	OutboundEntryID pgtype.Int8
+	DebtorPurgedAt  pgtype.Timestamptz
 }
 
 type AmunivaHouseholdReimbursementApplication struct {
@@ -481,6 +491,11 @@ type AmunivaReceivableDetail struct {
 	UpdatedAt          pgtype.Timestamptz
 }
 
+type AmunivaRetentionScope struct {
+	Xid           pgtype.Uint64
+	PersonalSpace pgtype.UUID
+}
+
 type AmunivaSharedExpense struct {
 	ID                   int64
 	PublicID             pgtype.UUID
@@ -661,6 +676,10 @@ type AmunivaUser struct {
 	HideAmountsByDefault bool
 	HouseholdEmails      bool
 	MarketingEmails      bool
+	DeletionScheduledAt  pgtype.Timestamptz
+	PurgedAt             pgtype.Timestamptz
+	PurgeAttempts        int32
+	PurgeNextAttemptAt   pgtype.Timestamptz
 }
 
 type AmunivaUserCredential struct {

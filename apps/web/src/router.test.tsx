@@ -1,3 +1,4 @@
+import { setTestFetch } from "./features/movement-form/test-request";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { renderRoute } from "./render-route.test-support";
 import {
@@ -1047,7 +1048,12 @@ it("previews identity edits, focuses an invalid name and submits only valid chan
   expect(screen.getByText("Email verified")).toBeVisible();
   expect(screen.getByText("No pending changes")).toBeVisible();
   expect(save).toBeDisabled();
-  for (const name of ["Change password", "Change email", "Active sessions"]) {
+  for (const name of [
+    "Change password",
+    "Change email",
+    "Active sessions",
+    "Delete my account",
+  ]) {
     expect(screen.getByRole("button", { name })).toBeEnabled();
   }
   expect(screen.getByRole("button", { name: "Export my data" })).toBeEnabled();
@@ -1407,4 +1413,42 @@ it("keeps the public login on the second step until verification succeeds", asyn
       body: JSON.stringify({ email: profile.email, code: "A".repeat(26) }),
     }),
   );
+});
+
+it("shows each household blocker without asking for credentials", async () => {
+  const fetch = vi.fn(async (input: Request | string) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (url.endsWith("/me/deletion"))
+      return Response.json({
+        status: "ACTIVE",
+        blockers: [
+          "DELETION_LAST_ADMIN",
+          "DELETION_BALANCE",
+          "DELETION_PAYMENT",
+          "DELETION_TASK",
+        ],
+      });
+    if (url.endsWith("/me/totp")) return Response.json({ enabled: true });
+    return Response.json(profile);
+  });
+  setTestFetch(async (input) => fetch(input as Request));
+  await show("/app/settings/profile", fetch);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Delete my account" }),
+  );
+  expect(
+    await screen.findByRole("link", {
+      name: /Assign another household administrator/,
+    }),
+  ).toHaveAttribute("href", "/app/household");
+  expect(
+    screen.getByRole("link", { name: /Resolve pending household tasks/ }),
+  ).toHaveAttribute("href", "/app/inbox");
+  expect(
+    screen.getByRole("link", { name: /Settle outstanding balances/ }),
+  ).toHaveAttribute("href", "/app#former-balances");
+  expect(
+    screen.getByRole("link", { name: /Confirm or resolve pending payments/ }),
+  ).toBeVisible();
+  expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
 });

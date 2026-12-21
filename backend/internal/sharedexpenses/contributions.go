@@ -13,6 +13,7 @@ import (
 type Contribution struct {
 	UserID         string  `json:"userId"`
 	DisplayName    *string `json:"displayName"`
+	AccountDeleted bool    `json:"accountDeleted,omitempty"`
 	PaidMinor      string  `json:"paidMinor"`
 	AllocatedMinor string  `json:"allocatedMinor"`
 	NetMinor       string  `json:"netMinor"`

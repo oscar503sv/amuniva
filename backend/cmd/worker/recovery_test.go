@@ -276,7 +276,7 @@ func TestAccountNoticeWarnings(t *testing.T) {
 }
 
 func TestAccountNotices(t *testing.T) {
-	for _, typ := range []string{"identity.data_exported", "identity.welcome", "identity.password_changed", "identity.email_changed", "identity.totp_enabled", "identity.totp_disabled", "identity.codes_regenerated", "identity.recovery_used"} {
+	for _, typ := range []string{"identity.deletion_requested", "identity.data_exported", "identity.welcome", "identity.password_changed", "identity.email_changed", "identity.totp_enabled", "identity.totp_disabled", "identity.codes_regenerated", "identity.recovery_used"} {
 		store, sender := &tokenStoreFixture{}, &tokenSenderFixture{}
 		h := buildRegistry(store, sender, workerConfig{webBaseURL: "https://example.test"}, slog.Default())[typ]
 		event := tokenEmailEvent(typ)

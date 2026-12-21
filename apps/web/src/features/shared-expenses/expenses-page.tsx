@@ -168,7 +168,9 @@ function ExpenseCard({
         <span aria-hidden="true"> · </span>
         {t.sharedExpensePaidBy.replace(
           "{name}",
-          expense.payerName ?? t.householdUnnamedMember,
+          expense.payerDeleted
+            ? t.deletedAccount
+            : (expense.payerName ?? t.householdUnnamedMember),
         )}
         <span aria-hidden="true"> · </span>
         {t[methodLabel[expense.splitMethod]]}

@@ -388,9 +388,11 @@ export function FormerBalances({ timeZone }: { timeZone: string }) {
         continue;
       const id = otherParty(payment, selfId);
       if (isFormer(payment.householdId, id))
-        ensure(payment.householdId, id, payment.displayName).payments.push(
-          payment,
-        );
+        ensure(
+          payment.householdId,
+          id,
+          payment.accountDeleted ? t.deletedAccount : payment.displayName,
+        ).payments.push(payment);
     }
   }
   return (

@@ -15,6 +15,8 @@ import (
 
 type securityService interface {
 	SessionValidator
+	DeletionStatus(context.Context, identity.Principal) ([]string, error)
+	RequestDeletion(context.Context, identity.Principal, string, string, string, string) error
 	ExportData(context.Context, identity.Principal, string, string, io.Writer) error
 	FactorStatus(context.Context, identity.Principal) (identity.FactorStatus, error)
 	ManageFactor(context.Context, identity.Principal, string, string, string, string) (identity.FactorResult, error)
@@ -121,6 +123,10 @@ func RegisterSecurity(mux httpx.Router, service securityService, logger *slog.Lo
 				writeSecurityError(ctx, logger, w, err)
 				return
 			}
+			if field == "confirmation" {
+				clearSessionCookie(w)
+				setChallenge(w, "", -1)
+			}
 			w.WriteHeader(status)
 		})
 		if field == "" {
@@ -130,6 +136,18 @@ func RegisterSecurity(mux httpx.Router, service securityService, logger *slog.Lo
 		}
 		mux.Handle(pattern, RequireSession(service, logger, httpx.RequireSameOrigin(opts.AllowedOrigin, handler)))
 	}
+	mux.Handle("GET /api/v1/me/deletion", RequireSession(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		actor, _ := PrincipalFromContext(ctx)
+		blockers, err := service.DeletionStatus(ctx, actor)
+		if err != nil {
+			writeSecurityError(ctx, logger, w, err)
+			return
+		}
+		writeSecurityJSON(w, map[string]any{"status": "ACTIVE", "blockers": blockers})
+	})))
+	bind("POST /api/v1/me/deletion", 202, "confirmation", service.RequestDeletion)
 	bind("POST /api/v1/me/password", 204, "newPassword", service.ChangePasswordWithCode)
 	bind("POST /api/v1/me/email-change", 202, "newEmail", service.RequestEmailChangeWithCode)
 	bind("POST /api/v1/me/email-change/confirm", 204, "token", func(ctx context.Context, actor identity.Principal, _, _, token, _ string) error {
@@ -204,7 +222,10 @@ func writeSecurityJSON(w http.ResponseWriter, data any) {
 }
 
 func writeSecurityError(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, err error) {
+	var blocked *identity.DeletionBlocked
 	switch {
+	case errors.As(err, &blocked):
+		httpx.WriteError(w, http.StatusConflict, blocked.Blockers[0], "Resuelve los pendientes del hogar.", blocked)
 	case errors.Is(err, identity.ErrUnauthenticated):
 		writeInvalidSession(w, true, false)
 	case errors.Is(err, identity.ErrInvalidCredentials):

@@ -1,5 +1,12 @@
 export const householdMessages = {
   es: {
+    deletionScheduled: "Cuenta programada para eliminación",
+    deletedAccount: "Cuenta eliminada",
+    deletionLastAdmin: "Designa a otra persona como administradora del hogar.",
+    deletionTask: "Resuelve las tareas y confirmaciones pendientes del hogar.",
+    deletionPayment: "Confirma o resuelve los pagos pendientes.",
+    deletionBalance:
+      "Liquida tus saldos pendientes, también en hogares anteriores.",
     householdPrivateAction: "Solo en Mi espacio",
     householdPrivacyHint:
       "Aquí comparten gastos y acuerdos. Solo tú ves tus cuentas personales.",
@@ -68,6 +75,13 @@ export const householdMessages = {
     invitationGoHousehold: "Ir a nuestro hogar",
   },
   en: {
+    deletionScheduled: "Account scheduled for deletion",
+    deletedAccount: "Deleted account",
+    deletionLastAdmin: "Assign another household administrator.",
+    deletionTask: "Resolve pending household tasks and confirmations.",
+    deletionPayment: "Confirm or resolve pending payments.",
+    deletionBalance:
+      "Settle outstanding balances, including those from former households.",
     householdPrivateAction: "Only in My space",
     householdPrivacyHint:
       "Share expenses and agreements here. Only you can see your personal accounts.",

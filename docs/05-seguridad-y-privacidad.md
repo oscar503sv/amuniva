@@ -38,7 +38,7 @@ Al no usar un proveedor externo, estos controles son responsabilidad del código
 - **Bloqueo por cuenta.** Cada lote de cinco fallos consecutivos de contraseña o segundo factor activa un bloqueo temporal en PostgreSQL de 1, 5, 15 y luego 60 minutos por lote. El login correcto restablece contador y nivel. Los intentos durante el bloqueo se auditan y ejecutan un Argon2id de relleno sin verificar la contraseña ni prolongar el bloqueo.
 - **Defensa contra enumeración.** El registro válido siempre calcula Argon2id, ejecuta la misma secuencia de provisión y devuelve 202 sin cookie. Si el email existe, se provisiona una identidad aleatoria bajo `registration.invalid` y se revierte toda la transacción. Se confirma la transacción para un email nuevo. Ambos caminos esperan, dentro del plazo de la solicitud, un mínimo de `API_REGISTER_MIN_DURATION` desde el inicio del servicio (250 ms por defecto, configurable entre 50 ms y 2 s). Las diferencias temporales residuales pueden observarse en las solicitudes atípicas cuyo procesamiento supera ese mínimo. El login de una cuenta desconocida, bloqueada, suspendida o cerrada ejecuta un Argon2id de relleno y responde con el mismo 401 que una contraseña incorrecta. Una cuenta activa puede entrar con el email pendiente de verificación. Los eventos guardan tipo, instante e ID de usuario cuando existe.
 - **MFA TOTP** obligatorio para la consola (RFC 6238), con códigos de recuperación hasheados; opcional para usuarios web (ADR-063). El alta pendiente está ligada a la sesión y caduca en diez minutos. La recuperación por correo mantiene el factor confirmado. El procedimiento manual ante pérdida total figura en ADR-063. El secreto TOTP no puede hashearse (hay que verificarlo), así que se guarda **cifrado** con AES-GCM y una clave fuera de la BD (variable de entorno o archivo de secretos), con `key_id` para rotarla. La rotación deshabilita el factor activo e inserta una copia recifrada en la misma transacción; las columnas del secreto son inmutables (doc 03, «Endurecimiento posterior a DB-10»). Se guarda el último paso de tiempo usado para rechazar la reutilización del mismo código.
-- **Sesiones en PG sin amplificar escrituras:** Tras más de cinco minutos de inactividad, un UPDATE condicional fija `last_seen_at` y prolonga el vencimiento por inactividad hasta el menor de 24 h adicionales y el vencimiento absoluto. La condición vuelve a comprobar vigencia y estado, y evita duplicar escrituras ante solicitudes concurrentes. Queda pendiente la purga por lotes de sesiones y tokens vencidos.
+- **Sesiones en PG sin amplificar escrituras:** Tras más de cinco minutos de inactividad, un UPDATE condicional fija `last_seen_at` y prolonga el vencimiento por inactividad hasta el menor de 24 h adicionales y el vencimiento absoluto. La condición vuelve a comprobar vigencia y estado, y evita duplicar escrituras ante solicitudes concurrentes. El worker purga sesiones y tokens vencidos por lotes.
 - **Tablas de auth separadas** (`user_credentials`, `user_sessions`, `user_tokens`, `mfa_totp_factors`; doc 03): las consultas habituales de `users` nunca leen hashes ni secretos.
 - **Comparaciones de secretos** en tiempo constante (`crypto/subtle`).
 - Pruebas: enumeración de cuentas, fijación de sesión, reutilización de tokens, sesión revocada, cookie robada tras logout.
@@ -152,7 +152,7 @@ previa usan la clave nueva.
 
 ## Modelado de historial
 
-No eliminar cascada contable; separar identidad visible actual de historial actor/membresía. Decidir política legal de retención y anonimización antes de funcionalidades de eliminación de cuenta.
+No eliminar cascada contable; separar identidad visible actual de historial actor/membresía. ADR-067 documenta la retención y el borrado íntegro del espacio personal.
 
 ### Privacidad del perfil
 
@@ -192,9 +192,7 @@ Las operaciones de autenticación permanecen en `auth_events` y las de membresí
 en `space_membership_events` para no duplicar historial. Los rechazos por
 `404`/`403` (incluidos intentos IDOR) **no** se guardan: registrar cada rechazo
 permitiría inflar la tabla y facilitaría inferir la existencia de recursos por
-canales laterales. La política de retención, anonimización y borrado de
-`audit_events` sigue pendiente en AMU-115; la lectura administrativa queda para
-AMU-090.
+canales laterales. ADR-067 define la retención y el borrado de `audit_events`. La lectura administrativa queda para AMU-090.
 
 Las descripciones de ingresos y gastos se conservan en el movimiento privado. Solo el titular del espacio personal puede leerlas en el detalle o historial. La auditoría de alta y reversión contiene acción, actor, espacio, movimiento e ID de solicitud. Los logs y la auditoría excluyen la descripción y el importe.
 
@@ -218,10 +216,30 @@ El cierre administrativo actúa sobre el snapshot y conserva las tareas de rever
 
 El motivo de disputa es un valor enumerado del evento del pago y se entrega exclusivamente a sus dos partes. Las vistas personales históricas proyectan el nombre visible del perfil de la contraparte sin ampliar las referencias privadas expuestas. Las acciones de liquidación del detalle se derivan de la membresía, el rol en el gasto y las aplicaciones de pago. La proyección no sustituye la autorización del comando.
 
-### Portabilidad personal (AMU-092, ADR-068)
+## AMU-094 — Ejercicio de derechos y verificación de titularidad
 
-La exportación requiere mismo origen, sesión web activa, contraseña actual y el segundo factor si está habilitado. Comparte los límites de seguridad de cuenta y el bloqueo de login. Por titular admite tres autorizaciones en una hora móvil, diez en 24 horas y una descarga simultánea por proceso. Los rechazos por cuota llevan `Retry-After`. Se vuelven a verificar sesión, cuenta y propiedad dentro del snapshot. El cuerpo no acepta un usuario ni un espacio.
+El canal es la dirección de soporte publicada en el aviso de privacidad y configurada como `EMAIL_SUPPORT`. Antes de habilitar el flujo, comprobar que recibe respuestas, asignar responsable y suplente y verificar la dirección visible en el correo de seguridad. El autoservicio de ADR-067 es independiente de la tramitación de derechos.
 
-Al autorizar se registra `DATA_EXPORTED` sobre el propio usuario y se encola `identity.data_exported` con su UUID. La función `export_notice` de la migración 00070 permite al worker resolver el destinatario activo solo para el evento reclamado. El worker envía «Se descargaron tus datos» en ES/EN sin enlace de descarga ni baja. Esto se mantiene aunque el cliente se desconecte. No registrar credenciales, contenido, destinatario ni valores financieros.
+1. Abrir un expediente restringido por solicitud, incluso si se rechaza o llega por otro canal. Asignar folio, responsable, tipo de derecho, fecha de recepción, plazo y estado. Acusar recibo en un día hábil como objetivo interno sin confirmar que exista una cuenta. Registrar cada transición con fecha, operador, fundamento, destinatarios y evidencia de entrega en el historial auditable del expediente. Evitar adjuntos y datos innecesarios. La política definitiva del archivo de soporte requiere revisión legal.
+2. Verificar titular o representante por un canal independiente y evidencia previa suficiente. Avisar a la dirección ya registrada. No aceptar como única prueba un correo entrante ni un UUID. Nunca pedir contraseñas, TOTP, códigos de recuperación, secretos, enlaces de acceso ni datos financieros. Si falta evidencia, no entregar información ni restaurar. Escalar a seguridad y documentar la decisión.
+3. **Acceso.** Preparar exclusivamente datos del titular con doble revisión del alcance, en la modalidad solicitada o justificar una alternativa. Evitar datos privados de otros integrantes. Entregar por canal seguro. El titular activo puede descargar su archivo desde Perfil (AMU-092).
+4. **Rectificación.** Verificar el dato y usar el flujo autorizado de perfil o credenciales. Dejar constancia de la revisión ante consultas de terceros. Un hecho financiero se corrige por reversión y reemplazo. **Cancelación.** Exponer alcance, copias y plazos de ADR-067. Escalar a revisión jurídica si existen obligaciones de terceros o un impedimento técnico. **Oposición.** Registrar la finalidad, detener los tratamientos opcionales aplicables, tramitar la retirada del consentimiento y comunicar las decisiones a los encargados.
+5. Entregar una respuesta motivada, registrar fecha, resultado y constancia de las notificaciones, y verificar la ejecución antes de cerrar. El periodo de gracia de 30 días no suspende el reloj de respuesta. Escalar al responsable jurídico cualquier excepción o retraso antes del vencimiento.
+
+### Calendario de atención en El Salvador
+
+Fuente primaria consultada el 21 de diciembre de 2026, [Decreto Legislativo 659, arts. 3 a 7 y 9, reforma de los arts. 18 a 22 y 30 del Decreto 144](https://www.jurisprudencia.gob.sv/DocumentosBoveda/R/2/2020-2029/2024/11/11685F.HTML).
+
+- Controlar desde recepción la respuesta ARCO-POL en 20 días hábiles, con ampliación justificada de hasta otros 20. Registrar y comunicar la causa antes de agotar el plazo inicial.
+- Si se necesita subsanar, efectuar una sola prevención y permitir diez días hábiles desde el día siguiente a la notificación. Si no se subsana, archivar sin impedir una nueva solicitud. Si el responsable no es competente o el derecho no corresponde, comunicar y devolver dentro de cinco días hábiles de recibir la solicitud.
+- Antes de denegar, verificar con asesoría jurídica si concurre una causa del artículo 22. Comunicar la resolución motivada al titular o representante por el medio indicado dentro de tres días hábiles desde la decisión, con las pruebas y la documentación que procedan.
+- Cuando haya comunicación o transferencia, avisar a los receptores de la rectificación, actualización o eliminación dentro de cinco días hábiles de determinar su procedencia. Tramitar revocación de consentimiento dentro de cinco días hábiles desde recepción y notificar al encargado dentro de cinco días hábiles de emitir la resolución.
+- Pendiente de revisión legal el cómputo de supuestos especiales, las excepciones, la conservación del expediente, los requisitos de representación y las preguntas de ADR-067.
+
+## Portabilidad personal (AMU-092, ADR-068)
+
+La exportación requiere mismo origen, cuenta ACTIVE, sesión web vigente, contraseña actual y el segundo factor si está habilitado. Comparte los límites de seguridad de cuenta y el bloqueo de login. Por titular admite tres autorizaciones en una hora móvil, diez en 24 horas y una descarga simultánea por proceso. Los rechazos por cuota llevan `Retry-After`. Se vuelven a verificar sesión, cuenta y propiedad dentro del snapshot. El cuerpo no acepta un usuario ni un espacio.
+
+Al autorizar se registra `DATA_EXPORTED` sobre el propio usuario y se encola `identity.data_exported` con su UUID. La función `export_notice` de la migración 00070 permite al worker resolver el destinatario activo solo para el evento reclamado. El worker envía «Se descargaron tus datos» en ES/EN sin enlace de descarga ni baja. La autorización se audita aunque el cliente se desconecte. La purga del titular elimina el aviso y el registro de auditoría si siguen presentes (ADR-067). No registrar credenciales, contenido, destinatario ni valores financieros.
 
 No se crea un enlace público ni se persiste el ZIP en servidor. El archivo descargado contiene importes visibles incluso en modo privacidad. Las contrapartes usan alias locales y el hogar no aporta datos bancarios, correos ni perfiles ajenos. Los textos privados que haya escrito el titular pueden incluir datos sensibles. Las pruebas buscan centinelas en cada entrada descomprimida y verifican la protección de fórmulas en CSV.

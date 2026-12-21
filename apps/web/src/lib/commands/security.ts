@@ -48,3 +48,25 @@ export async function revokeSession(sessionId: string) {
       }),
     );
 }
+
+export async function requestDeletion(
+  client: QueryClient,
+  body: ApiSchemas["AccountDeletionRequest"],
+) {
+  const { userId } = await client.fetchQuery(sessionIdentityQuery);
+  await idempotentWrite(
+    client,
+    userId + "/security",
+    "delete-account",
+    body,
+    async (key) => {
+      await unwrap(
+        await apiClient.POST("/api/v1/me/deletion", {
+          params: { header: { "Idempotency-Key": key } },
+          body,
+        }),
+      );
+    },
+    "memory",
+  );
+}
