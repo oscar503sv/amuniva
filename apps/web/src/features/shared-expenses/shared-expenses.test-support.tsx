@@ -95,7 +95,7 @@ type Options = {
   payments?: ApiSchemas["HouseholdReimbursement"][];
   expenses?: Expense[];
   inbox?: ApiSchemas["SharedExpenseInbox"]["items"];
-  inboxPage?: (before: string | null) => Response;
+  inboxPage?: (before: string | null) => Response | Promise<Response>;
   rule?: ApiSchemas["HouseholdDefaultSplitRule"];
   // Active accounts of the personal space; defaults to one bank account and
   // one receivable (not eligible to pay).

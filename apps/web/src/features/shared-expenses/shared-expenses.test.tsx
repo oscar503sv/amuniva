@@ -1606,9 +1606,46 @@ describe("household settlement", () => {
   });
 
   it("only announces an empty personal inbox after both lists resolve", async () => {
-    show({ path: "/app/inbox" });
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    show({
+      path: "/app/inbox",
+      inboxPage: async () => {
+        await pending;
+        return Response.json({ items: [], nextCursor: null });
+      },
+    });
+    expect(
+      await screen.findByText("You have no payments to confirm."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Inbox overview" }),
+    ).toBeVisible();
+    expect(screen.queryByText("For review")).toBeNull();
+    expect(screen.queryByText("All caught up")).toBeNull();
+    release();
     expect(await screen.findByText("All caught up")).toBeVisible();
     expect(screen.getByText("You have no payments to confirm.")).toBeVisible();
+  });
+
+  it("does not claim the inbox is clear when the open payment limit is reached", async () => {
+    show({
+      path: "/app/inbox",
+      payments: Array.from({ length: 100 }, (_, index) => ({
+        ...payment,
+        id: String(index),
+      })),
+    });
+    expect(await screen.findByText("Many open payments")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "No shared expenses are waiting for your response.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("For review")).toBeNull();
+    expect(screen.queryByText("All caught up")).toBeNull();
   });
 
   it("allows a payer to cancel a disputed payment", async () => {

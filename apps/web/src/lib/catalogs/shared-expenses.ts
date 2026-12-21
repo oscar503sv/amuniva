@@ -1,5 +1,9 @@
 export const sharedExpenseMessages = {
   es: {
+    sharedInboxOverview: "Resumen de la bandeja",
+    sharedInboxManyPayments: "Hay muchos pagos abiertos",
+    sharedInboxLimitedHint:
+      "Es posible que no veas todos los pagos pendientes.",
     sharedClear: "Estás al día",
     sharedClearHint: "No hay respuestas pendientes en esta bandeja.",
     sharedPercentHidden: "Porcentaje oculto",
@@ -162,6 +166,9 @@ export const sharedExpenseMessages = {
     sharedDefaultSplitSumInvalid: "Los porcentajes deben sumar 100 %.",
   },
   en: {
+    sharedInboxOverview: "Inbox overview",
+    sharedInboxManyPayments: "Many open payments",
+    sharedInboxLimitedHint: "Some pending payments may not be shown.",
     sharedClear: "All caught up",
     sharedClearHint: "No replies are pending in this inbox.",
     sharedPercentHidden: "Hidden percentage",

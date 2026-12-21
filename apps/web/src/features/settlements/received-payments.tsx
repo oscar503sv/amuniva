@@ -22,7 +22,7 @@ export function ReceivedPayments({
   summary,
 }: {
   timeZone: string;
-  summary: (count: number | undefined) => ReactNode;
+  summary: (count: number | "capped" | undefined) => ReactNode;
 }) {
   const { t } = useI18n();
   const balances = usePersonalBalances();
@@ -58,8 +58,10 @@ export function ReceivedPayments({
     (balances.data?.reimbursements.filter(activePayment).length ?? 0) >=
     openPaymentLimit;
   const count =
-    ready && !capped && incoming && disputes
-      ? incoming.length + disputes.length
+    ready && incoming && disputes
+      ? capped
+        ? "capped"
+        : incoming.length + disputes.length
       : undefined;
 
   function list(rows: typeof incoming) {

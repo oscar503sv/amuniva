@@ -95,17 +95,25 @@ export function SharedExpenseInboxPage({
       page.current?.querySelector<HTMLElement>("h1")?.focus();
   }, [dialog, household.data?.id, household.isSuccess]);
 
-  function summary(payments: number | undefined) {
+  function summary(payments: number | "capped" | undefined) {
     const count =
-      payments !== undefined && query.isSuccess
+      typeof payments === "number" && query.isSuccess
         ? payments + items.length
         : undefined;
+    const [title, hint] =
+      payments === "capped"
+        ? [t.sharedInboxManyPayments, t.sharedInboxLimitedHint]
+        : count === undefined
+          ? [t.sharedInboxOverview]
+          : count === 0
+            ? [t.sharedClear, t.sharedClearHint]
+            : [t.sharedReview, t.sharedInboxIntro];
     return (
       <div className="shared-panel shared-inbox">
         <Icon name={count === 0 ? "check" : "inbox"} />
         <div>
-          <h2>{count === 0 ? t.sharedClear : t.sharedReview}</h2>
-          <p>{count === 0 ? t.sharedClearHint : t.sharedInboxIntro}</p>
+          <h2>{title}</h2>
+          {hint && <p>{hint}</p>}
         </div>
         {count !== undefined && count > 0 && (
           <span className="shared-inbox__count">
