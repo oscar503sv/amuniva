@@ -234,7 +234,7 @@ func TestConsoleFoundation(t *testing.T) {
 			expected = append(expected, platform.Support)
 		}
 		if role == "Admin" {
-			expected = append(expected, platform.Moderate, platform.ManagePlans)
+			expected = append(expected, platform.Moderate, platform.ManageBeta, platform.ManagePlans)
 		}
 		expected = append(expected, platform.Panel)
 		if role != "Viewer" {

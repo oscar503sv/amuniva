@@ -26,7 +26,7 @@ const (
 
 func (k Kind) Category() Category {
 	switch k {
-	case KindChangeEmail, KindVerifyEmail, KindResetPassword, KindHouseholdInvitation, KindWelcome:
+	case KindChangeEmail, KindVerifyEmail, KindResetPassword, KindBetaInvitation, KindHouseholdInvitation, KindWelcome:
 		return Transactional
 	case KindDeletionRequested, KindDataExported, KindPasswordChanged, KindEmailChanged, KindTOTPEnabled, KindTOTPDisabled, KindCodesRegenerated, KindRecoveryUsed:
 		return Security

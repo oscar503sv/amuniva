@@ -33,7 +33,7 @@ func verifiedInvitationUser(t *testing.T, f budgetFixture, email string, verifie
 	}
 	sessions := identity.New(f.runtime, 0)
 	const password = "invitation-long-test-passphrase"
-	if err := sessions.Register(t.Context(), email, password, identity.LegalVersion); err != nil {
+	if err := sessions.Register(t.Context(), email, password, identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 		t.Fatal(err)
 	}
 	session, err := sessions.Login(t.Context(), email, password)

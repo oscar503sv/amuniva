@@ -62,7 +62,7 @@ func TestRecoveryRoutes(t *testing.T) {
 	const oldPassword = "original fixture password"
 	const newPassword = "replacement fixture password"
 	for range 2 {
-		if err := service.Register(ctx, email, oldPassword, identity.LegalVersion); err != nil {
+		if err := service.Register(ctx, email, oldPassword, identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -328,7 +328,7 @@ func TestEmailVerificationRequest(t *testing.T) {
 	register := func(prefix string) (string, string) {
 		t.Helper()
 		email := newEmail(prefix)
-		if err := service.Register(ctx, email, "fixture-long-password", identity.LegalVersion); err != nil {
+		if err := service.Register(ctx, email, "fixture-long-password", identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 			t.Fatal(err)
 		}
 		var id string
@@ -540,7 +540,7 @@ func TestEmailVerificationSkipsLockedAccount(t *testing.T) {
 	rand.Read(suffix[:])
 	email := fmt.Sprintf("locked-verification-%x@example.test", suffix)
 	const password = "fixture-long-password"
-	if err := service.Register(ctx, email, password, identity.LegalVersion); err != nil {
+	if err := service.Register(ctx, email, password, identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 		t.Fatal(err)
 	}
 	session, err := service.Login(ctx, email, password)
@@ -611,7 +611,7 @@ func TestPasswordResetAccountLimit(t *testing.T) {
 	register := func() (string, string) {
 		t.Helper()
 		email := newEmail()
-		if err := service.Register(ctx, email, "fixture-long-password", identity.LegalVersion); err != nil {
+		if err := service.Register(ctx, email, "fixture-long-password", identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 			t.Fatal(err)
 		}
 		var id string

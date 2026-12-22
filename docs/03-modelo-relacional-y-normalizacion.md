@@ -432,3 +432,9 @@ Se mantienen las FK del libro y de los eventos. La referencia de origen de un re
 ## Migración 00076 — Planes por espacio
 
 `plan_grants` registra cada concesión manual con UUIDv7, versión y fechas. La FK al espacio aplica la purga personal en cascada. Las FK de autoría apuntan a usuarios seudónimos. El runtime tiene permisos por columna para alta y cierre de la concesión y carece de DELETE. El índice parcial y el trigger protegen la única reserva vigente. La vista `space_plans` resuelve el plan incluso si no hubo regalos. El motivo se conserva 365 días en `console_events`, también para concesiones indefinidas. Si hay vencimiento se valida el intervalo de hasta diez años en UTC. Véanse ADR-071 y la reversión del documento 07.
+
+## Migración 00077 — Invitaciones para la beta privada (ADR-073)
+
+`beta_invitations` guarda una fila por envío con UUIDv7, correo normalizado, idioma es/en, fechas de creación y vencimiento separadas por 168 horas, huella única de 32 bytes tras la emisión y marcas terminales de cancelación o aceptación. La aceptación exige la FK del titular. El índice único parcial reserva una fila abierta por correo hasta cancelación, aceptación o purga. La consulta calcula el vencimiento con el reloj de PostgreSQL. La siguiente emisión puede sustituir una fila vencida. Los índices por fecha, destinatario y titular acotan las consultas de retención, cuota y portabilidad.
+
+`household_invitations.registered_at` solo se puede fijar una vez y no cambia la respuesta al hogar. El runtime carece de escritura de hashes y de borrado de invitaciones de beta. Solo el worker puede invocar `issue_beta_invitation` y `purge_beta_invitations`. El trigger de cierre y purga elimina los datos vinculados incluso si cambió el correo. Una dirección reasignada no permite borrar una aceptación ajena. El catálogo de auditoría añade cuatro acciones y `console_health()` incorpora el correo nuevo.

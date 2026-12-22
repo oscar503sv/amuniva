@@ -44,6 +44,8 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 		footer: cfg.footer, store: store, sender: sender, logger: logger, key: cfg.emailTokenKey,
 		origin: cfg.webBaseURL, allowLocalHTTP: cfg.allowLocalHTTP, purpose: "EMAIL_VERIFY", now: time.Now,
 	}
+	beta := verify
+	beta.purpose = "BETA_INVITATION"
 	change := verify
 	change.purpose = "EMAIL_CHANGE"
 	reset := verify
@@ -54,6 +56,7 @@ func buildRegistry(store userTokenStore, sender email.Sender, cfg workerConfig, 
 	}
 	account := accountHandler{store: store, sender: sender, cfg: cfg, logger: logger}
 	return outbox.Registry{
+		"beta.invitation.requested":                      beta,
 		"identity.email_change.requested":                change,
 		"identity.email_changed":                         account,
 		"household.membership.notice":                    membershipHandler{store, sender, cfg},
@@ -98,6 +101,9 @@ func tokenEventIDs(event outbox.Event) (eventID, userID pgtype.UUID, valid bool)
 
 func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error {
 	eventID, userID, valid := tokenEventIDs(event)
+	if h.purpose == "BETA_INVITATION" {
+		eventID, userID, valid = invitationEventIDs(event, "beta_invitation")
+	}
 	if !valid {
 		return errors.New("invalid token email event")
 	}
@@ -120,6 +126,9 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 	action := email.Action{Footer: h.footer, To: recipient, AllowLocalHTTP: h.allowLocalHTTP}
 	var message email.Message
 	switch h.purpose {
+	case "BETA_INVITATION":
+		action.ActionURL = h.origin + "/register#token=" + token
+		message, err = email.Render(email.KindBetaInvitation, email.Locale(locale), email.BetaInvitationData{Action: action, ExpiresInDays: int(math.Ceil(remaining.Hours() / 24))})
 	case "EMAIL_CHANGE":
 		action.ActionURL = h.origin + "/confirm-email-change#token=" + token
 		message, err = email.Render(email.KindChangeEmail, email.Locale(locale), email.ChangeEmailData{Action: action, ExpiresInMinutes: minutes})

@@ -18,6 +18,7 @@ import (
 func TestLegalRegistration(t *testing.T) {
 	f := newBudgetFixture(t)
 	cfg := contractConfig()
+	cfg.OpenRegistration = true
 	cfg.AllowedOrigin = budgetOrigin
 	f.handler = newServer(cfg, slog.New(slog.DiscardHandler), f.runtime).Handler
 	email := strings.ToLower(rand.Text()) + "@example.test"

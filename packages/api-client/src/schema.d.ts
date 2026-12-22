@@ -306,6 +306,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console/api/v1/beta-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar invitaciones con beta.manage. */
+        get: operations["consoleBetaInvitations"];
+        put?: never;
+        /** Invitar por correo a la beta privada con beta.manage. */
+        post: operations["consoleCreateBetaInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/api/v1/beta-invitations/{invitationId}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invalidar el enlace y enviar otra invitación con beta.manage. */
+        post: operations["consoleResendBetaInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/api/v1/beta-invitations/{invitationId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancelar el enlace con beta.manage. */
+        post: operations["consoleCancelBetaInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/console/api/v1/tickets": {
         parameters: {
             query?: never;
@@ -491,6 +543,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/registration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar la política de registro y el contacto público. */
+        get: operations["registrationPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/register": {
         parameters: {
             query?: never;
@@ -503,7 +572,7 @@ export interface paths {
         /**
          * Registro de usuario
          * @description Devuelve 202 sin cuerpo ni cookie tanto para un alta nueva como para un
-         *     email duplicado. El email se normaliza (trim, minúsculas, NFC en la
+         *     email duplicado o una invitación ausente, inválida o de otro correo. El email se normaliza (trim, minúsculas, NFC en la
          *     parte local) y admite hasta 254 caracteres; la contraseña exige de 12 a
          *     128 caracteres y hasta 512 bytes. Cuota por IP y cuota global.
          */
@@ -3402,7 +3471,7 @@ export interface components {
             /** Format: uuid */
             userId: string;
             role: components["schemas"]["ConsoleRole"];
-            permissions: ("self" | "roles.manage" | "audit.read" | "directory.read" | "users.support" | "users.moderate" | "plans.manage" | "operations.read" | "tickets.read" | "tickets.manage")[];
+            permissions: ("self" | "roles.manage" | "audit.read" | "directory.read" | "users.support" | "users.moderate" | "plans.manage" | "beta.manage" | "operations.read" | "tickets.read" | "tickets.manage")[];
         };
         ConsoleEvent: {
             /** Format: date-time */
@@ -3412,7 +3481,7 @@ export interface components {
             /** Format: uuid */
             target?: string;
             /** @enum {string} */
-            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE" | "USER_SEARCH" | "HOUSEHOLD_SEARCH" | "SUSPEND" | "REACTIVATE" | "REVOKE_SESSIONS" | "RESEND_VERIFICATION" | "USER_PLUS_GRANT" | "USER_PLUS_REVOKE" | "HOUSEHOLD_PLUS_GRANT" | "HOUSEHOLD_PLUS_REVOKE" | "SELF_USER_PLUS_GRANT" | "SELF_USER_PLUS_REVOKE" | "SELF_HOUSEHOLD_PLUS_GRANT" | "SELF_HOUSEHOLD_PLUS_REVOKE" | "TICKET_CREATE" | "TICKET_STATUS" | "TICKET_ASSIGN" | "TICKET_NOTE";
+            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE" | "USER_SEARCH" | "HOUSEHOLD_SEARCH" | "SUSPEND" | "REACTIVATE" | "REVOKE_SESSIONS" | "RESEND_VERIFICATION" | "USER_PLUS_GRANT" | "USER_PLUS_REVOKE" | "HOUSEHOLD_PLUS_GRANT" | "HOUSEHOLD_PLUS_REVOKE" | "SELF_USER_PLUS_GRANT" | "SELF_USER_PLUS_REVOKE" | "SELF_HOUSEHOLD_PLUS_GRANT" | "SELF_HOUSEHOLD_PLUS_REVOKE" | "BETA_LIST" | "BETA_CREATE" | "BETA_RESEND" | "BETA_CANCEL" | "TICKET_CREATE" | "TICKET_STATUS" | "TICKET_ASSIGN" | "TICKET_NOTE";
             reason?: string;
             role?: components["schemas"]["ConsoleRole"];
             success: boolean;
@@ -3739,7 +3808,31 @@ export interface components {
         LegalAcceptanceRequest: {
             acceptedLegalVersion: components["schemas"]["LegalVersion"];
         };
+        BetaInput: {
+            email: string;
+            /** @enum {string} */
+            locale: "es" | "en";
+        };
+        BetaPage: {
+            /** Format: uuid */
+            next?: string;
+            items: {
+                /** Format: uuid */
+                id: string;
+                email: string;
+                /** @enum {string} */
+                locale: "es" | "en";
+                /** @enum {string} */
+                status: "PENDING" | "ACCEPTED" | "EXPIRED" | "CANCELLED";
+                /** Format: date-time */
+                createdAt: string;
+                /** Format: date-time */
+                expiresAt: string;
+            }[];
+        };
         RegisterRequest: {
+            /** @description Enlace personal de beta o de hogar, recibido por fragmento. Nunca en la URL de la API. */
+            invitationToken?: string;
             acceptedLegalVersion: components["schemas"]["LegalVersion"];
             /**
              * @description Email normalizado (trim, minúsculas, NFC en parte local); dominio
@@ -5618,6 +5711,124 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    consoleBetaInvitations: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hasta 25 invitaciones, de la más reciente a la más antigua. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BetaPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleCreateBetaInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BetaInput"];
+            };
+        };
+        responses: {
+            /** @description Solicitud procesada. Repetir la operación no duplica el envío. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleResendBetaInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Solicitud procesada. Repetir la operación no duplica el envío. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleCancelBetaInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Solicitud procesada. Repetir la operación no duplica el envío. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     consoleTickets: {
         parameters: {
             query?: {
@@ -5933,6 +6144,34 @@ export interface operations {
                 content?: never;
             };
             500: components["responses"]["InternalServerError"];
+        };
+    };
+    registrationPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Política global sin información sobre destinatarios. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        invitationRequired: boolean;
+                        /** Format: email */
+                        supportEmail: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     register: {

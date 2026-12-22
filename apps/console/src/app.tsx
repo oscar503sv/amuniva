@@ -60,8 +60,10 @@ function Access() {
   const canManage = permissions.includes("roles.manage");
   const canRead = permissions.includes("audit.read");
   const directory = permissions.includes("directory.read");
+  const beta = permissions.includes("beta.manage");
   const tickets = permissions.includes("tickets.read");
   const denied =
+    (path === "/invitations" && !beta) ||
     (path === "/support" && !tickets) ||
     (path === "/users" && !directory) ||
     (path === "/roles" && !canManage) ||
@@ -70,6 +72,7 @@ function Access() {
     <>
       <nav aria-label={t.console}>
         <Link to="/">{t.home}</Link>
+        {beta && <Link to="/invitations">{t.invitations}</Link>}
         {tickets && <Link to="/support">{t.support}</Link>}
         {directory && <Link to="/users">{t.users}</Link>}
         {canManage && <Link to="/roles">{t.roles}</Link>}
@@ -126,6 +129,11 @@ const support = createRoute({
   path: "/support",
   component: lazyRouteComponent(() => import("./support"), "Support"),
 });
+const invitations = createRoute({
+  getParentRoute: () => root,
+  path: "/invitations",
+  component: lazyRouteComponent(() => import("./invitations"), "Invitations"),
+});
 const assignments = createRoute({
   getParentRoute: () => root,
   path: "/roles",
@@ -138,6 +146,13 @@ const events = createRoute({
 });
 export function makeRouter() {
   return createRouter({
-    routeTree: root.addChildren([home, support, users, assignments, events]),
+    routeTree: root.addChildren([
+      home,
+      support,
+      users,
+      invitations,
+      assignments,
+      events,
+    ]),
   });
 }

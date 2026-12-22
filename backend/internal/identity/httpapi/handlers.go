@@ -25,7 +25,7 @@ const (
 )
 
 type Service interface {
-	Register(context.Context, string, string, string) error
+	Register(context.Context, string, string, string, identity.RegistrationAccess) error
 	AcceptLegal(context.Context, identity.Principal, string) error
 	LoginReplacingSession(context.Context, string, string, string, string) (identity.Session, error)
 	CompleteLogin(context.Context, string, string, string, string, string) (identity.Session, error)
@@ -35,12 +35,15 @@ type Service interface {
 }
 
 type credentials struct {
+	InvitationToken      string
 	Email                string
 	Password             string
 	AcceptedLegalVersion string
 }
 
 type Options struct {
+	OpenRegistration    bool
+	EmailSupport        string
 	AllowedOrigin       string
 	RegisterGlobalLimit int
 	TrustedProxies      []netip.Prefix
@@ -48,6 +51,15 @@ type Options struct {
 }
 
 func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Options) {
+	mux.HandleFunc("GET /api/v1/auth/registration", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			writeValidation(w, []string{"query"})
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(map[string]any{"invitationRequired": !opts.OpenRegistration, "supportEmail": opts.EmailSupport})
+	})
 	clientIPs := newClientIPResolver(opts.TrustedProxies)
 	bind := func(pattern string, global *globalLimiter, action func(context.Context, http.ResponseWriter, *http.Request, credentials) error) {
 		limiter := newIPLimiter()
@@ -78,7 +90,7 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 		})
 	}
 	bind("POST /api/v1/auth/register", &globalLimiter{limit: opts.RegisterGlobalLimit}, func(ctx context.Context, w http.ResponseWriter, _ *http.Request, input credentials) error {
-		if err := service.Register(ctx, input.Email, input.Password, input.AcceptedLegalVersion); err != nil {
+		if err := service.Register(ctx, input.Email, input.Password, input.AcceptedLegalVersion, identity.RegistrationAccess{Open: opts.OpenRegistration, Token: input.InvitationToken}); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -152,8 +164,11 @@ func readCredentials(w http.ResponseWriter, r *http.Request, registration bool) 
 	fields := map[string]*string{"email": &input.Email, "password": &input.Password}
 	if registration {
 		fields["acceptedLegalVersion"] = &input.AcceptedLegalVersion
+		fields["invitationToken"] = &input.InvitationToken
 	}
-	if !decodeStringFields(decoder, fields) || len(fields) != 0 {
+	valid := decodeStringFields(decoder, fields)
+	delete(fields, "invitationToken")
+	if !valid || len(fields) != 0 {
 		writeValidation(w, []string{"body"})
 		return credentials{}, false
 	}

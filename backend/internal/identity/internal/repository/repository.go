@@ -29,7 +29,7 @@ func InTx(ctx context.Context, db DB, fn func(Tx) error) error {
 
 // Register performs the same provisioning for both paths. The duplicate path
 // rolls back the throwaway identity and never touches the existing account.
-func Register(ctx context.Context, db DB, email, throwawayEmail, hash, version string) error {
+func Register(ctx context.Context, db DB, email, throwawayEmail, hash, version string, proof []byte, open bool) error {
 	raw, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
@@ -47,6 +47,23 @@ func Register(ctx context.Context, db DB, email, throwawayEmail, hash, version s
 	}
 	if err := tx.enqueueEmail(ctx, user.ID, verifyRequested); err != nil {
 		return err
+	}
+	// Still provision and roll back on failed admission, just like a duplicate.
+	// The conditional updates serialize with revocation, resend and other registrations.
+	if proof != nil {
+		beta, err := tx.queries.AcceptBetaInvitation(ctx, dbgen.AcceptBetaInvitationParams{Email: email, TokenHash: proof, AcceptedBy: user.ID})
+		if err != nil {
+			return err
+		}
+		household, err := tx.queries.RegisterWithHouseholdInvitation(ctx, dbgen.RegisterWithHouseholdInvitationParams{Email: email, TokenHash: proof})
+		if err != nil {
+			return err
+		}
+		if !open && beta+household != 1 {
+			return raw.Rollback(ctx)
+		}
+	} else if !open {
+		return raw.Rollback(ctx)
 	}
 	if user.Duplicate {
 		return raw.Rollback(ctx)

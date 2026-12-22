@@ -107,6 +107,7 @@ export const es = {
       "retention",
       "Cuánto tiempo conservamos los datos",
       "Mantenemos el espacio personal, las credenciales y las evidencias de aceptación y permisos comerciales durante la cuenta y la gracia. Depuramos sesiones siete días después de vencer o revocarse, eventos de autenticación a los 90 días y bloqueos vencidos tras 30 días sin cambios. La auditoría y los eventos de cierre duran 365 días. La purga adelanta el borrado de registros vinculados y deja un evento sin titular.",
+      "El equipo de Amuniva usa tu correo para enviarte una invitación personal a la beta. El enlace vence en siete días. Borramos el registro de cada invitación, incluido el correo, a los 30 días de crearla, aunque no la aceptes, o antes si cierras la cuenta vinculada.",
       "Los envíos pendientes se mantienen hasta resolverse y se depuran 30 días después del procesamiento o del último intento agotado. Las huellas de reautenticación caducan en una hora. Para Owlee prevemos 14 días de eventos y hasta siete días adicionales de copias.",
       "El plan de respaldos cifrados conserva 14 copias diarias, ocho semanales y copias de actualización hasta cerrar la posibilidad de reversión. Los datos desaparecen de esas copias al expirar y depurarse. Los proveedores tienen sus propios ciclos y los procesos técnicos pueden retrasarse.",
     ],

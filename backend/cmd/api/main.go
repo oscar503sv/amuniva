@@ -181,6 +181,7 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	httpapi.RegisterConsole(mux, sessions, platform.NewWithPlans(pool, policy), logger, cfg.ConsoleOrigin, cfg.TrustedProxyCIDRs)
 	rateLimits := httpapi.NewUserRateLimiters(now)
 	httpapi.Register(mux, sessions, logger, httpapi.Options{
+		OpenRegistration: cfg.OpenRegistration, EmailSupport: cfg.EmailSupport,
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
 		TrustedProxies: cfg.TrustedProxyCIDRs, RateLimits: rateLimits,
 	})

@@ -8,6 +8,7 @@ export COMPOSE_PROJECT_NAME="amuniva-lote7-$(openssl rand -hex 6)"
 export API_ALLOWED_ORIGIN=http://localhost:18502 PROXY_HOST_PORT=18502 API_HOST_PORT=18503
 export CONSOLE_HOST_PORT=18505 CONSOLE_ORIGIN=http://console.localhost:18505
 export PG_HOST_PORT=18500 PG_TEST_HOST_PORT=18501 MAILPIT_UI_HOST_PORT=18504
+export REGISTRATION_INVITE_REQUIRED=false PLAN_LIMITS_ENFORCED=false
 export APP_ENV=development EMAIL_DRIVER=smtp SMTP_ADDR=mailpit:1025
 export EMAIL_FROM="Amuniva <no-reply@example.test>" EMAIL_SUPPORT=help@example.test
 export WEB_BASE_URL="$API_ALLOWED_ORIGIN" AMUNIVA_E2E_MAILPIT="http://127.0.0.1:$MAILPIT_UI_HOST_PORT"
@@ -76,11 +77,17 @@ UPDATE amuniva.users SET email_verified_at=now()
 WHERE email IN ('admin-console@example.test','viewer-console@example.test');
 SQL
 printf '%s\n' admin-console@example.test | compose run --rm -T migrate bootstrap-console
+# Exercise the private policy after bootstrapping the only initial Owner locally.
+export REGISTRATION_INVITE_REQUIRED=true
+compose --profile '*' config --quiet
+compose up -d --no-deps --force-recreate --wait --wait-timeout 90 api
 # e2e/console.spec.mjs runs here, outside pnpm test:e2e, after the isolated CLI bootstrap.
 pnpm exec playwright test e2e/console.spec.mjs --reporter=line --output="$snapshot/console-results"
 # The console household fixture logs in through the web endpoint. All clients
 # share one IP and the web suite uses its full 20 attempts per 15 minutes.
 # Start a fresh API process at the suite boundary, retaining the real limits.
+export REGISTRATION_INVITE_REQUIRED=false
+compose --profile '*' config --quiet
 compose up -d --no-deps --force-recreate --wait --wait-timeout 90 api
 pnpm test:e2e --output="$snapshot/test-results"
 

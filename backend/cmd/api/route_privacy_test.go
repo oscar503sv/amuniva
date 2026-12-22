@@ -152,11 +152,17 @@ var unscopedRoutes = map[string]privacyScope{
 	"POST /console/api/v1/tickets/{ticketId}/assignee": consoleRoute,
 	"POST /console/api/v1/tickets/{ticketId}/note":     consoleRoute,
 
+	"GET /console/api/v1/beta-invitations":                        consoleRoute,
+	"POST /console/api/v1/beta-invitations":                       consoleRoute,
+	"POST /console/api/v1/beta-invitations/{invitationId}/resend": consoleRoute,
+	"POST /console/api/v1/beta-invitations/{invitationId}/cancel": consoleRoute,
+
 	"GET /console/api/v1/audit":                    consoleRoute,
 	"GET /monitoring/admit":                        publicRoute,
 	"GET /health/live":                             publicRoute,
 	"GET /health/ready":                            publicRoute,
 	"GET /api/v1/ping":                             publicRoute,
+	"GET /api/v1/auth/registration":                publicRoute,
 	"POST /api/v1/auth/register":                   publicRoute,
 	"POST /api/v1/auth/login/verify":               publicRoute,
 	"GET /api/v1/me/deletion":                      sessionRoute,

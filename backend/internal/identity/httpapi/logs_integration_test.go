@@ -37,7 +37,7 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 
 	mux := http.NewServeMux()
 	service := identity.New(pool, 250*time.Millisecond)
-	Register(mux, service, logger, Options{RegisterGlobalLimit: 100})
+	Register(mux, service, logger, Options{OpenRegistration: true, RegisterGlobalLimit: 100})
 	RegisterProfile(mux, service, logger, "")
 	RegisterRecovery(mux, service, logger, "", 100, 100, nil)
 	handler := httpx.Handler(mux, logger, 1<<20)
@@ -208,7 +208,7 @@ func TestLoginWithForeignSessionCookiePreservesOtherAccount(t *testing.T) {
 	bob := fmt.Sprintf("bob-%x@example.test", suffix)
 	const password = "fixture-foreign-cookie-passphrase"
 	for _, email := range []string{alice, bob} {
-		if err := service.Register(t.Context(), email, password, identity.LegalVersion); err != nil {
+		if err := service.Register(t.Context(), email, password, identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

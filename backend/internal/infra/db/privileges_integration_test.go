@@ -60,6 +60,7 @@ func TestSchemaGrants(t *testing.T) {
 		want[grant{grantee: "app_runtime", table: table, privilege: "DELETE"}] = true
 	}
 	for table, columns := range map[string][]string{
+		"beta_invitations":         {"email", "locale"},
 		"users":                    {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled"},
 		"console_challenges":       {"user_id", "token_hash", "pending_secret"},
 		"console_tickets":          {"subject", "priority", "user_id", "household_id"},
@@ -96,6 +97,7 @@ func TestSchemaGrants(t *testing.T) {
 		want[grant{grantee: "app_runtime", table: "outbox_events", column: column, privilege: "SELECT"}] = true
 	}
 	for table, columns := range map[string][]string{
+		"beta_invitations":       {"accepted_at", "accepted_by", "cancelled_at"},
 		"goals":                  {"name", "target_minor", "target_date", "note", "status", "updated_at", "archived_at", "featured"},
 		"goal_contributions":     {"voided_at", "voided_by"},
 		"budgets":                {"total_limit", "updated_at"},
@@ -119,7 +121,7 @@ func TestSchemaGrants(t *testing.T) {
 		"mfa_recovery_codes":     {"used_at"},
 		"spaces":                 {"name", "updated_at"},
 		"space_memberships":      {"role", "status", "left_at", "updated_at"},
-		"household_invitations":  {"status", "responded_at", "updated_at"},
+		"household_invitations":  {"status", "responded_at", "updated_at", "registered_at"},
 		"ledger_accounts":        {"name", "status"},
 		"financial_accounts":     {"name", "status", "include_in_overview", "updated_at"},
 		"credit_card_details":    {"credit_limit_minor", "statement_day", "due_day", "card_color"},
@@ -135,6 +137,7 @@ func TestSchemaGrants(t *testing.T) {
 	}
 
 	for table, columns := range map[string][]string{
+		"beta_invitations":       {"id", "email", "locale", "token_hash", "created_at", "expires_at", "accepted_at", "accepted_by", "cancelled_at"},
 		"obligation_occurrences": {"id", "public_id", "obligation_id", "space_id", "currency_code", "due_date", "expected_minor", "amount_adjusted", "status", "financial_transaction_id", "paid_at", "reminder_dismissed_at", "reminder_snoozed_until"},
 		"obligations":            {"id", "public_id", "space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "created_at", "updated_at"},
 		"users":                  {"id", "email", "email_verified_at", "preferred_locale", "time_zone", "status", "created_at", "updated_at", "display_name", "reminders_enabled", "avatar_icon", "avatar_color", "week_start", "hide_amounts_by_default", "household_emails", "marketing_emails", "deletion_scheduled_at", "purged_at"},
@@ -197,7 +200,7 @@ func TestSchemaGrants(t *testing.T) {
 	readonly := connect(t, "DB_TEST_READONLY_URL")
 	for _, table := range []string{
 		"users", "user_credentials", "user_sessions", "user_tokens", "mfa_recovery_notices", "mfa_login_challenges", "mfa_totp_factors", "email_changes", "email_change_notices",
-		"mfa_recovery_codes", "auth_events", "audit_events", "household_invitations", "auth_login_throttles",
+		"mfa_recovery_codes", "auth_events", "audit_events", "beta_invitations", "household_invitations", "auth_login_throttles",
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
 		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "household_budgets", "household_budget_allocations", "household_expense_categories", "obligations", "obligation_occurrences", "goals", "goal_contributions", "goal_use_responses",
@@ -245,11 +248,11 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
 		WHERE n.nspname = 'amuniva'`)
 	if !slices.Equal(routines, []string{
-		"account_deletion", "account_email", "ack_outbox_event", "adjust_financial_account_balance", "archive_empty_household", "assert_journal_balance", "assert_shared_expense_snapshot", "audit_household_lifecycle", "bootstrap_console", "can_correct_account_opening", "can_gift_shared_expense_part", "change_console_role", "claim_obligation_schedules", "claim_outbox_events", "command_household_reimbursement", "command_shared_expense", "command_shared_expense_admin_closure", "command_shared_expense_core", "command_shared_expense_gift", "console_health", "correct_financial_account_opening", "create_card_installment_plan", "deactivate_console", "email_change_notice", "export_applications", "export_consents", "export_notice", "export_payment_events", "export_reimbursements", "export_settlements", "export_shared_entries", "get_shared_expense_budget_consumption", "guard_adjustment_floor", "guard_closed_participant", "guard_console_retention", "guard_expense_reimbursement_change", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_goal_use_void", "guard_household_lifecycle_reversal", "guard_plan_grant", "guard_shared_expense_reversal", "guard_ticket_delete", "has_household_reimbursement_relationship", "has_household_reimbursement_role", "household_email", "household_reimbursement_capacity", "household_reimbursement_post", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_email_change", "issue_household_invitation", "issue_user_token",
+		"account_deletion", "account_email", "ack_outbox_event", "adjust_financial_account_balance", "archive_empty_household", "assert_journal_balance", "assert_shared_expense_snapshot", "audit_household_lifecycle", "bootstrap_console", "can_correct_account_opening", "can_gift_shared_expense_part", "change_console_role", "claim_obligation_schedules", "claim_outbox_events", "command_household_reimbursement", "command_shared_expense", "command_shared_expense_admin_closure", "command_shared_expense_core", "command_shared_expense_gift", "console_health", "correct_financial_account_opening", "create_card_installment_plan", "deactivate_console", "email_change_notice", "erase_beta_invitations", "export_applications", "export_consents", "export_notice", "export_payment_events", "export_reimbursements", "export_settlements", "export_shared_entries", "get_shared_expense_budget_consumption", "guard_adjustment_floor", "guard_closed_participant", "guard_console_retention", "guard_expense_reimbursement_change", "guard_goal_contribution_account", "guard_goal_contribution_void", "guard_goal_use_void", "guard_household_lifecycle_reversal", "guard_plan_grant", "guard_shared_expense_reversal", "guard_ticket_delete", "has_household_reimbursement_relationship", "has_household_reimbursement_role", "household_email", "household_reimbursement_capacity", "household_reimbursement_post", "initialize_ledger_account_balance", "is_personal_shared_expense_entry", "issue_beta_invitation", "issue_email_change", "issue_household_invitation", "issue_user_token",
 		"limit_security_retry_retention", "list_personal_shared_expense_activity", "lock_household", "lock_reversed_movement", "mark_account_creation_transaction", "mark_open_journal_entry", "materialize_obligation_occurrences", "mfa_notice",
 		"outbox_stats", "post_financial_account_opening", "post_journal_entry", "prevent_event_mutation", "prevent_finalized_timestamp_mutation", "prevent_household_invitation_token_mutation",
 		"prevent_idempotency_result_mutation", "prevent_immutable_columns", "prevent_late_journal_posting", "prevent_late_shared_expense_allocation",
-		"purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "purge_tickets", "put_household_split_rule",
+		"purge_beta_invitations", "purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "purge_tickets", "put_household_split_rule",
 		"read_household_pair_balances", "read_household_reimbursements", "read_personal_household_balances", "read_shared_expense_allocation_settlement_actions", "read_shared_expense_funding", "read_shared_expense_movements", "read_shared_expense_refund_split", "read_shared_expense_settlement_actions", "rebuild_ledger_balances", "record_financial_transaction", "record_goal_use", "record_loan_movement", "record_receivable_collection", "recover_console", "register_shared_expense_adjustment", "restore_account", "retry_outbox_event", "reverse_financial_transaction", "reverse_financial_transaction_core", "reverse_journal_entry",
 		"shared_expense_has_reimbursement", "shared_expense_post", "shared_expense_post_refund", "shared_expense_reverse",
 		"unlink_ticket_user", "validate_card_installment_plan", "validate_obligation_card_account", "validate_obligation_loan_account", "verify_ledger_balances", "write_journal_entry",
@@ -265,7 +268,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 			routine == "has_household_reimbursement_relationship" || routine == "has_household_reimbursement_role" || routine == "read_household_pair_balances" || routine == "read_household_reimbursements" || routine == "command_household_reimbursement" ||
 			routine == "command_shared_expense_admin_closure" || routine == "register_shared_expense_adjustment" || routine == "command_shared_expense_gift" || routine == "archive_empty_household" || routine == "read_personal_household_balances" || routine == "read_shared_expense_settlement_actions" || routine == "read_shared_expense_allocation_settlement_actions" || routine == "read_shared_expense_refund_split"
 		workerExecutable := slices.Contains([]string{"export_notice", "account_email", "email_change_notice", "ack_outbox_event", "claim_obligation_schedules", "claim_outbox_events", "household_email", "materialize_obligation_occurrences", "mfa_notice", "retry_outbox_event",
-			"issue_email_change", "issue_household_invitation", "issue_user_token", "outbox_stats", "purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "purge_tickets", "verify_ledger_balances"}, routine)
+			"issue_beta_invitation", "issue_email_change", "issue_household_invitation", "issue_user_token", "outbox_stats", "purge_beta_invitations", "purge_console_data", "purge_due_account", "purge_expired_mfa", "purge_expired_sessions", "purge_expired_user_tokens", "purge_idempotency_records", "purge_processed_outbox_events", "purge_retention", "purge_tickets", "verify_ledger_balances"}, routine)
 		migratorExecutable := routine == "bootstrap_console" || routine == "recover_console" || routine == "restore_account" || routine == "verify_ledger_balances" || routine == "rebuild_ledger_balances"
 		// The shared-expense reads resolve their optional filters at plan time.
 		config := []string{"search_path=pg_catalog, pg_temp"}
@@ -275,7 +278,7 @@ func TestSchemaRoutineAndSequenceGrants(t *testing.T) {
 		if routine == "household_reimbursement_capacity" || routine == "has_household_reimbursement_relationship" {
 			config = append(config, "plan_cache_mode=force_custom_plan")
 		}
-		securityDefiner := routine == "bootstrap_console" || routine == "recover_console" || routine == "deactivate_console" || routine == "restore_account" || runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
+		securityDefiner := routine == "erase_beta_invitations" || routine == "bootstrap_console" || routine == "recover_console" || routine == "deactivate_console" || routine == "restore_account" || runtimeExecutable || workerExecutable || routine == "initialize_ledger_account_balance" ||
 			routine == "audit_household_lifecycle" || routine == "guard_household_lifecycle_reversal" ||
 			routine == "post_journal_entry" || routine == "reverse_journal_entry" || routine == "reverse_financial_transaction_core" || routine == "rebuild_ledger_balances"
 		if !scalar[bool](t, conn, `

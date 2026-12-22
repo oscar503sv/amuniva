@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { clearSessionCache } from "./lib/session-cache";
 import { profileKey, sessionIdentityQuery } from "./lib/profile";
 import { makeRouter } from "./router";
@@ -37,6 +37,18 @@ function openAccountMenu() {
   fireEvent.click(trigger);
   return trigger;
 }
+
+beforeEach(() => {
+  setTestFetch(async (input) => {
+    expect(new URL((input as Request).url).pathname).toBe(
+      "/api/v1/auth/registration",
+    );
+    return Response.json({
+      invitationRequired: false,
+      supportEmail: "help@example.test",
+    });
+  });
+});
 
 async function show(
   path: string,

@@ -92,6 +92,7 @@ describe("API errors", () => {
 describe("email link tokens", () => {
   it.each([
     "/confirm-email-change",
+    "/register",
     "/verify-email",
     "/reset-password",
     "/household-invitations",

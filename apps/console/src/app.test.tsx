@@ -414,3 +414,58 @@ for (const role of ["Owner", "Admin"] as const) {
     });
   }
 }
+
+it("limits beta invitations to staff with beta.manage and locks duplicate submissions", async () => {
+  let sent = 0;
+  const recipient = "guest@example.test";
+  await show("/invitations", (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        userId: "staff",
+        permissions: ["self", "beta.manage"],
+      });
+    if (!path.endsWith("/beta-invitations")) throw Error("unexpected request");
+    if (req.method === "POST") {
+      sent++;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      items: sent
+        ? [
+            {
+              id: "invitation",
+              email: recipient,
+              locale: "en",
+              status: "PENDING",
+              expiresAt: "2026-12-31T00:00:00Z",
+            },
+          ]
+        : [],
+    });
+  });
+  const input = await screen.findByLabelText("Email address");
+  fireEvent.change(input, { target: { value: recipient } });
+  for (let n = 0; n < 2; n++) fireEvent.submit(input.closest("form")!);
+  expect(await screen.findByText(recipient)).toBeVisible();
+  expect(sent).toBe(1);
+  expect(
+    screen.getByRole("button", { name: "Cancel invitation " + recipient }),
+  ).toBeVisible();
+});
+
+it("denies the invitation page to support without loading any addresses", async () => {
+  const paths: string[] = [];
+  await show("/invitations", (req) => {
+    paths.push(new URL(req.url).pathname);
+    return Response.json({
+      role: "Support",
+      userId: "staff",
+      permissions: ["self", "directory.read"],
+    });
+  });
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("link", { name: "Invitations" })).toBeNull();
+  expect(paths).toEqual(["/console/api/v1/me"]);
+});

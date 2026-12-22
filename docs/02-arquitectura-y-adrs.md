@@ -1084,3 +1084,30 @@ Publicar la presentación en `amuniva.com` como recurso Compose independiente en
 Vite compila CSS y genera HTML en español e inglés con componentes de React solo durante la compilación. Reutiliza paisaje, iconos, tokens, fuente y los catálogos de ADR-069 directamente. El sitio no ejecuta scripts, recoge correos ni necesita la API. La beta es gratuita y los planes anunciados en el documento 01 no activan cobros ni cuotas. Las cuatro páginas legales se publican junto con la landing y deben reconstruirse al versionar los textos de la web.
 
 La imagen sirve los archivos mediante Caddy sin privilegios, sin secretos ni red de la API. Traefik gestiona TLS. El recurso se puede publicar o retirar por separado según el [procedimiento de operaciones](07-docker-despliegue-y-operaciones.md#publicar-solo-la-landing-en-coolify-adr-072-pendiente-de-ejecución). El coste es coordinar la publicación de las revisiones legales en dos recursos. Vitest y Playwright comprueban que ambas lenguas coincidan con la fuente compartida.
+
+## ADR-073 — Registro por invitación en la beta privada (AMUNI-160)
+
+**Estado** Propuesta del 2026-12-21. Amplía ADR-008, 029, 048 y 066 a 072.
+
+Durante la beta, el servidor exige una invitación de beta o de hogar vigente. Solo el valor literal `false` de `REGISTRATION_INVITE_REQUIRED` abre el registro. Esta decisión es independiente de `PLAN_LIMITS_ENFORCED=false`. No hay lista de espera ni consulta pública de destinatarios.
+
+### Prueba y consumo
+
+El worker aplica el mecanismo de ADR-048 con propósito independiente `BETA_INVITATION`. Deriva 256 bits seudoaleatorios por HMAC-SHA256 con la clave aleatoria del worker y el UUID del evento. Así un reintento reconstruye el mismo enlace sin persistir un secreto recuperable en la base. El outbox solo lleva el UUID de la invitación. Una función restringida al worker comprueba el evento reclamado y permite fijar el SHA-256 del token base64url una sola vez. El enlace usa el fragmento de `/register`. La SPA lo retira del historial y lo mantiene en memoria. El enlace de hogar conserva su paso por el almacenamiento de pestaña de ADR-048.
+
+El alta normaliza la dirección y mantiene el trabajo Argon2id, la provisión y la espera mínima, incluso ante un enlace inválido. Antes de confirmar la misma transacción intenta consumir el hash con el correo exacto y el plazo vigente en ambas tablas. En modo privado debe actualizar exactamente una fila. El índice único de correo arbitra el alta concurrente y los UPDATE condicionales serializan el consumo con la cancelación. Un duplicado o una falta de autorización revierte también el evento de verificación y responde el mismo 202. En modo abierto, un enlace válido presentado al crear la cuenta también queda consumido.
+
+El registro con un enlace de hogar marca únicamente `registered_at`. Sigue pendiente la decisión de unirse. **La invitación no verifica el correo.** Un enlace reenviado por el destinatario podría estar en manos de otra persona durante siete días. Exigir un segundo mensaje al crear la cuenta preserva la comprobación actual de control del buzón y evita conceder acceso al hogar o a la consola desde una invitación.
+
+### Consola y minimización de datos
+
+| Rol | Listar destinatarios y estados | Invitar, reenviar y cancelar |
+|---|---|---|
+| Owner, Admin | Sí | Sí |
+| Support, Billing, Viewer | No | No |
+
+El permiso único `beta.manage` se limita a quienes administran el acceso. El directorio por sí solo no habilita un listado de correos. Cada operación exige sesión CONSOLE, control de origen de ADR-070 y revalidación mediante `LockConsoleActor`. El historial de `console_events` conserva acción, actor, objetivo, resultado e instante durante 365 días. El objetivo es el UUID de la invitación creada o afectada, o el propio operador para la consulta y las solicitudes sin destinatario elegible. No se copian correos, tokens ni motivos. Si ya existe una cuenta se responde 204 sin enviar. Solo los dos roles que ya pueden buscar ese correo exacto pueden observar la ausencia de un alta en la lista.
+
+Las escrituras conservan las cuotas por IP de consola. Se proponen 60 operaciones de beta por actor en 15 minutos, un minuto entre envíos y cinco envíos por dirección en 24 horas. El bloqueo del actor y un bloqueo asesor transaccional por correo normalizado preceden al recuento. Repetir un alta con invitación vigente conserva la fila. Reenviar sustituye la generación anterior por otra con nuevo UUID, evento y plazo de 168 horas en una sola transacción. Las órdenes sobre el UUID cancelado no afectan al reemplazo. La web bloquea el doble envío. Se usa esta idempotencia por estado porque los comandos no devuelven secretos ni resultados que haya que almacenar.
+
+El worker purga cada generación a las 720 horas de crearla, incluso si se aceptó. El plazo acota el almacenamiento de correos de personas sin cuenta y permite revisar entregas recientes. El cierre elimina antes las invitaciones aceptadas por el titular y las no aceptadas dirigidas a su correo actual. El ZIP incluye solo las fechas de las aceptadas vinculadas por UUID de usuario. La invitación es transaccional y se entrega en el idioma seleccionado. El mensaje explica la gratuidad de la beta y los futuros planes sin precios.

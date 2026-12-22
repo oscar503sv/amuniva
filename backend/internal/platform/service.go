@@ -17,6 +17,7 @@ import (
 type Permission string
 
 const (
+	ManageBeta    Permission = "beta.manage"
 	ManagePlans   Permission = "plans.manage"
 	Panel         Permission = "operations.read"
 	Tickets       Permission = "tickets.read"
@@ -30,8 +31,8 @@ const (
 )
 
 var grants = map[string][]Permission{
-	"Owner":   {Self, Roles, Audit, Directory, Support, Moderate, ManagePlans, Panel, Tickets, ManageTickets},
-	"Admin":   {Self, Audit, Directory, Support, Moderate, ManagePlans, Panel, Tickets, ManageTickets},
+	"Owner":   {Self, Roles, Audit, Directory, Support, Moderate, ManageBeta, ManagePlans, Panel, Tickets, ManageTickets},
+	"Admin":   {Self, Audit, Directory, Support, Moderate, ManageBeta, ManagePlans, Panel, Tickets, ManageTickets},
 	"Support": {Self, Directory, Support, Panel, Tickets, ManageTickets},
 	"Billing": {Self, Directory, Panel, Tickets},
 	"Viewer":  {Self, Panel},

@@ -198,7 +198,7 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 				waited += delay
 				return ctx.Err()
 			}
-			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password", LegalVersion); err != nil {
+			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password", LegalVersion, RegistrationAccess{Open: true}); err != nil {
 				t.Fatal(err)
 			}
 			want := []string{"begin", "user", "credential", "legal", "space", "owner", "ledger", "categories", "REGISTRATION_SUCCEEDED", "outbox"}

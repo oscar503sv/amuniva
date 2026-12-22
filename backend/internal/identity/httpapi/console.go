@@ -99,6 +99,7 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 			}
 		})
 	}
+	registerBeta(bind, admin)
 	registerPlans(bind, admin)
 	registerTickets(bind, admin)
 	bind("POST /console/api/v1/login", consolePublic, func(w http.ResponseWriter, r *http.Request, _ platform.Actor) (any, error) {

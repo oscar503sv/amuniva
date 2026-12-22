@@ -12,7 +12,7 @@ import (
 )
 
 func TestDeliveryPolicy(t *testing.T) {
-	for _, k := range []Kind{KindVerifyEmail, KindResetPassword, KindHouseholdInvitation, KindWelcome, KindPasswordChanged} {
+	for _, k := range []Kind{KindVerifyEmail, KindResetPassword, KindBetaInvitation, KindHouseholdInvitation, KindWelcome, KindPasswordChanged} {
 		want := Transactional
 		if k == KindPasswordChanged {
 			want = Security

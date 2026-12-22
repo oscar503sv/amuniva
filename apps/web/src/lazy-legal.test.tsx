@@ -1,3 +1,4 @@
+import { setTestFetch } from "./features/movement-form/test-request";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { showLogin } from "./lazy-routes.test-support";
@@ -22,6 +23,12 @@ it("keeps registration usable while the checkbox loads and when the document fai
     this.open = false;
   };
 
+  setTestFetch(async () =>
+    Response.json({
+      invitationRequired: false,
+      supportEmail: "help@example.test",
+    }),
+  );
   const router = showLogin();
   await screen.findByRole("heading", { name: "Sign in" });
   await act(() => router.navigate({ to: "/register" }));
