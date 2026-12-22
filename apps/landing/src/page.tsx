@@ -92,7 +92,7 @@ function Home({ lang }: { lang: Language }) {
               <p className="price">
                 {plan === "plus" ? (
                   <>
-                    <b>$7.99</b>
+                    <b>$6.99</b>
                     {t.monthly} <span>{t.annual}</span>
                   </>
                 ) : (

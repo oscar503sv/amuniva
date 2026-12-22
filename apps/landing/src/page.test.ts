@@ -62,7 +62,7 @@ for (const lang of ["es", "en"] as const) {
           legalContact,
         );
         const text = doc.body.textContent;
-        for (const price of ["$0", "$7.99", "$66.99"])
+        for (const price of ["$0", "$6.99", "$59.99"])
           expect(text).toContain(price);
         expect(text).toContain(lang === "es" ? "Próximamente" : "Coming soon");
         return;
