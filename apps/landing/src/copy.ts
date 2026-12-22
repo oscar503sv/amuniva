@@ -12,7 +12,10 @@ export const copy = {
     headline: ["Tu dinero,", "tu camino."],
     intro:
       "Organiza tu dinero y comparte gastos en casa. Tu espacio personal siempre es privado.",
-    action: "Ver planes",
+    action: "Pedir invitación",
+    fallback: "O escríbenos a",
+    subject: "Invitación a la beta de Amuniva",
+    message: "Hola, quiero probar Amuniva.",
     details: [
       [
         "Cuentas y tarjetas",
@@ -66,7 +69,10 @@ export const copy = {
     headline: ["Your money,", "your way."],
     intro:
       "Manage your money and share household expenses. Your personal space always stays private.",
-    action: "View plans",
+    action: "Request an invitation",
+    fallback: "Or write to",
+    subject: "Invitation to the Amuniva beta",
+    message: "Hi, I’d like to try Amuniva.",
     details: [
       [
         "Accounts and cards",

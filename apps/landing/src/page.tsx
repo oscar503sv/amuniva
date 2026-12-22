@@ -15,11 +15,18 @@ export function path(lang: Language, page: Page) {
 
 // Replace this one link once the production app is available.
 function PrimaryLink({ lang }: { lang: Language }) {
+  const t = copy[lang];
+  const query = `subject=${encodeURIComponent(t.subject)}&body=${encodeURIComponent(t.message)}`;
   return (
-    <a className="action" href="#plans">
-      {copy[lang].action}
-      <Icon name="arrow" />
-    </a>
+    <>
+      <a className="action" href={`mailto:${legalContact}?${query}`}>
+        <Icon name="mail" />
+        {t.action}
+      </a>
+      <p className="fallback">
+        {t.fallback} <span>{legalContact}</span>
+      </p>
+    </>
   );
 }
 
