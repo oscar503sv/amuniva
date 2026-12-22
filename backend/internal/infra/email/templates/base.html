@@ -5,33 +5,45 @@
 <meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
 <title>{{.Title}} · Amuniva</title>
 <style>
-@media (max-width:480px){.pad{padding:24px 20px!important}h1{font-size:29px!important}}
-@media (prefers-color-scheme:dark){.bg{background:#172923!important}.card{background:#233B32!important;color:#F6F3EA!important}.muted,.link{color:#D2E6D8!important}.brand{color:#A7CCB1!important}.note{background:#314D42!important}}
+img{position:relative}img::before{content:"";position:absolute;inset:0;background:#275E4C}
+@media (max-width:480px){.outer{padding:12px 8px!important}.pad{padding:24px 20px!important}.brand{padding:20px 0 20px 20px!important}h1{font-size:26px!important}.button{padding:14px 18px!important;font-size:15px!important}}
+@media (prefers-color-scheme:dark){.bg{background:#172923!important}.card{background:#233B32!important;color:#F6F3EA!important}.muted,.link{color:#D2E6D8!important}.note{background:#314D42!important;color:#F6F3EA!important}.button{background:#A7CCB1!important;color:#172923!important}}
 </style>
 </head>
-<body class="bg" style="margin:0;background:#F6F3EA;font-family:Arial,sans-serif">
+<body class="bg" style="margin:0;background:#F6F3EA;font-family:'Plus Jakarta Sans',system-ui,'Segoe UI',Arial,sans-serif">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">{{.Intro}}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:26px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="outer" align="center" style="padding:28px 12px">
 {{mso}}<table role="presentation" width="600"><tr><td>{{endMSO}}
-<table class="card" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;table-layout:fixed;background:#fffef9;color:#233B32;border-radius:28px;text-align:left;overflow-wrap:anywhere">
-<tr><td class="pad" style="padding:36px 44px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td class="brand" style="font:bold 26px Georgia,serif;letter-spacing:-1px;color:#275E4C">Amuniva</td>
-<td align="right"><span style="font-size:28px;color:#A7CCB1">●</span><span style="font-size:20px;color:#E8B6A0">●</span></td>
+<table class="card" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;table-layout:fixed;background:#FFFDF8;color:#233B32;border-radius:28px;text-align:left;overflow-wrap:anywhere;font-family:'Plus Jakarta Sans',system-ui,'Segoe UI',Arial,sans-serif">
+<tr><td bgcolor="#275E4C" style="overflow:hidden;border-radius:28px 28px 0 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>
+<td class="brand" style="padding:26px 0 26px 40px">
+<table role="presentation" cellpadding="0" cellspacing="0"><tr>
+{{with .LogoURL}}<td style="padding-right:10px"><img src="{{.}}" width="36" height="36" alt="" style="display:block;border:2px solid #A7CCB1;border-radius:50%"></td>{{end}}
+<td style="font-family:'Plus Jakarta Sans',system-ui,'Segoe UI',Arial,sans-serif;font-weight:800;font-size:24px;letter-spacing:-0.045em;color:#F6F3EA">Amuniva</td>
 </tr></table>
-<h1 style="font:normal 36px/1.15 Georgia,serif;letter-spacing:-1px;margin:34px 0 16px">{{.Title}}</h1>
+</td>
+{{with .LandscapeURL}}<td width="40%" align="right" valign="bottom" style="padding-top:10px"><img src="{{.}}" width="210" height="119" alt="" style="display:block;width:100%;max-width:210px;height:auto;border:0"></td>{{end}}
+</tr></table>
+</td></tr>
+<tr><td class="pad" style="padding:34px 40px 28px">
+<h1 style="font-size:32px;font-weight:800;line-height:1.2;letter-spacing:-0.035em;margin:0 0 14px">{{.Title}}</h1>
 <p style="font-size:17px;line-height:1.55;margin:0 0 24px">{{.Intro}}</p>
 {{if .Button}}
-{{mso}}<v:roundrect href="{{.ActionURL}}" style="height:48px;width:234px;v-text-anchor:middle" arcsize="50%" stroke="f" fillcolor="#275E4C"><w:anchorlock/><center style="color:white;font:bold 16px Arial">{{.Button}}</center></v:roundrect>{{endMSO}}
-<a href="{{.ActionURL}}" style="mso-hide:all;display:inline-block;text-align:center;background:#275E4C;color:#ffffff;font:bold 16px/48px Arial,sans-serif;text-decoration:none;border-radius:24px;width:234px;max-width:100%">{{.Button}}</a>
-<p class="muted" style="margin:20px 0 24px;color:#475F55;font-size:14px;line-height:1.5">{{if .English}}Or copy this link into your browser{{else}}O copia este enlace en tu navegador{{end}}<br>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding-bottom:24px">
+{{mso}}<v:roundrect href="{{.ActionURL}}" style="height:50px;width:284px;v-text-anchor:middle" arcsize="50%" stroke="f" fillcolor="#275E4C"><w:anchorlock/><center style="color:#FFFFFF;font:bold 16px Arial">{{.Button}}</center></v:roundrect>{{endMSO}}
+<a class="button" href="{{.ActionURL}}" style="mso-hide:all;display:inline-block;text-align:center;background:#275E4C;color:#FFFFFF;font-size:16px;font-weight:700;line-height:22px;padding:14px 26px;text-decoration:none;border-radius:32px">{{.Button}}</a>
+</td></tr></table>
+{{end}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="note" style="background:#EAF2E9;color:#233B32;padding:16px 18px;border-radius:18px;font-size:15px;line-height:1.55">{{.Note}}</td></tr></table>
+{{if .Button}}
+<p class="muted" style="margin:20px 0 0;color:#52655A;font-size:13px;line-height:1.55">{{if .English}}If the button doesn’t work, copy this link into your browser.{{else}}Si el botón no funciona, copia este enlace en tu navegador.{{end}}<br>
 <a class="link" style="color:#275E4C;word-break:break-all" href="{{.ActionURL}}">{{.ActionURL}}</a></p>
 {{end}}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="note" style="background:#EEF4EB;padding:16px 18px;border-radius:16px;font-size:15px;line-height:1.5">{{.Note}}</td></tr></table>
 </td></tr>
-<tr><td class="pad muted" style="border-top:1px solid #A7CCB1;padding:22px 44px 28px;font-size:13px;line-height:1.6;color:#475F55">
-<strong>Amuniva</strong> · {{.Reason}}<br>
-{{if .English}}Support{{else}}Soporte{{end}} · {{with .Footer.Support}}<a class="link" style="color:#275E4C" href="mailto:{{.}}">{{.}}</a>{{else}}{{if .English}}Reply to this email{{else}}Responde a este correo{{end}}{{end}}
+<tr><td class="pad muted" style="border-top:1px solid #A7CCB1;padding:20px 40px 26px;font-size:13px;line-height:1.65;color:#52655A">
+{{.Reason}}<br>
+{{if .English}}Support{{else}}Soporte{{end}} · <a class="link" style="color:#275E4C" href="mailto:{{.Footer.Support}}">{{.Footer.Support}}</a>
 {{with .Footer.PrivacyURL}} · <a class="link" style="color:#275E4C" href="{{.}}">{{if $.English}}Privacy{{else}}Privacidad{{end}}</a>{{end}}
 {{with .Footer.TermsURL}} · <a class="link" style="color:#275E4C" href="{{.}}">{{if $.English}}Terms{{else}}Términos{{end}}</a>{{end}}
 {{with .UnsubscribeURL}}<br><a class="link" style="color:#275E4C" href="{{.}}">{{$.UnsubscribeLabel}}</a>{{end}}

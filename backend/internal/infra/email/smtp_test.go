@@ -67,6 +67,9 @@ func TestSMTPMessageMIMEAndHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if parsed.Header.Get("Reply-To") != DefaultSupport {
+		t.Fatal("missing Reply-To")
+	}
 	from, err := mail.ParseAddress(parsed.Header.Get("From"))
 	if err != nil || from.Address != "no-reply@mail.amuniva.com" || from.Name != "Amuniva" {
 		t.Fatal("unexpected From header")
@@ -146,6 +149,7 @@ func TestSMTPRejectsHeaderInjection(t *testing.T) {
 		name   string
 		mutate func(*Message)
 	}{
+		{"reply-to CRLF", func(m *Message) { m.ReplyTo = recipient + "\r\nBcc: other@example.com" }},
 		{"recipient CRLF", func(m *Message) { m.To = recipient + "\r\nBcc: other@example.com" }},
 		{"recipient LF", func(m *Message) { m.To = recipient + "\nBcc: other@example.com" }},
 		{"subject CRLF", func(m *Message) { m.Subject = "Verify\r\nBcc: other@example.com" }},

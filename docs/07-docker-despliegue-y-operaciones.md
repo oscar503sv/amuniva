@@ -134,8 +134,18 @@ la disponibilidad del worker para limitar el tiempo hasta el borrado.
 correo externo.** Es el contacto de los textos legales y de la licencia. Al configurar
 su MX en `@`, conservar los registros de `send.mail` y `resend._domainkey.mail` que usa Resend.
 
-**Antes de desplegar con Resend, configura `EMAIL_SUPPORT` con un buzón atendido.**
-Si falta o su dirección es inválida, el worker no arranca y se acumulan eventos en el outbox.
+La API y el worker usan `support@amuniva.com` si `EMAIL_SUPPORT` falta o está vacío.
+Una dirección inválida impide arrancar ambos procesos. El pie en HTML y texto
+plano y la cabecera `Reply-To` de SMTP y Resend usan el mismo buzón.
+
+Publicar la API compatible con `locale` antes de la web y los PNG antes del worker.
+Para regenerar el logo a 3× y el paisaje desde el SVG de la landing y el componente
+de la web, ejecutar `bash tools/render-email-assets.sh` con librsvg desde la raíz.
+Caddy sirve `/assets/email-logo-v1.png` y `/assets/email-landscape-v1.png` desde
+`WEB_BASE_URL` con caché inmutable de un año. Al cambiar el arte, versionar los
+nombres en el script y el renderizador y conservar los archivos previos para
+mensajes antiguos. Solo en desarrollo se permiten imágenes HTTP de localhost o
+127.0.0.1. Confirmar que ambos recursos devuelven `image/png` sin redirecciones.
 
 **Antes de desplegar la API y el worker, configura `EMAIL_UNSUBSCRIBE_KEY_FILE` en ambos.**
 Sin una clave válida ninguno arranca, incluso con el driver de simulación. Ambos
@@ -156,8 +166,8 @@ para monitoreo. La API se mantiene en redes internas y envía los eventos por
 | `WEB_BASE_URL` | Sin valor | Origen público de los enlaces, sin ruta, consulta ni fragmento. Usa HTTPS con Resend y en producción. El .env de desarrollo nuevo usa `http://localhost:5173`, igual que `API_ALLOWED_ORIGIN`. |
 | `APP_ENV` | `production` si no está definido en Compose | `development` habilita el driver `smtp` local; cualquier otro valor o su ausencia lo bloquea (fail-closed). `.env.example` lo deja comentado: descoméntalo solo para el sandbox. |
 | `EMAIL_DRIVER` | `log` | Simula entregas. Usa `resend` para el proveedor real o `smtp` solo en el sandbox local con `APP_ENV=development`. |
-| `EMAIL_SUPPORT` | vacío | Buzón atendido obligatorio con Resend. Configurar `support@amuniva.com` para la beta. Solo en simulación o Mailpit se admite responder al mensaje si falta. |
-| `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL` | vacío | Enlaces HTTPS independientes. Si se omiten y `WEB_BASE_URL` usa HTTPS, el worker añade `/privacy` y `/terms` a ese origen (ADR-069). |
+| `EMAIL_SUPPORT` | `support@amuniva.com` | Contacto de registro y buzón atendido para las respuestas a todos los correos. |
+| `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL` | vacío | Enlaces HTTPS independientes. Si se omiten y `WEB_BASE_URL` usa HTTPS, el worker añade `/privacy` y `/terms` a ese origen (ADR-069). Ambos enlaces incluyen el idioma del mensaje en `lang`. |
 | `EMAIL_POSTAL_ADDRESS` | vacío | Dirección postal real opcional en una línea. |
 | `EMAIL_FROM` | vacío | Obligatorio para Resend y `smtp`. Usa `Amuniva <no-reply@mail.amuniva.com>` con el dominio verificado. |
 | `SMTP_ADDR` | vacío | `host:puerto` del sandbox SMTP local. Solo se acepta `mailpit` (red interna de Compose), `localhost` o loopback (incluida `[::ffff:127.0.0.1]`) con puerto válido; sin AUTH ni TLS (ADR-031). |
@@ -655,7 +665,7 @@ requieren configuración.
 | `API_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de `proxy_api` y del recurso, separadas por comas | api |
 | `CONSOLE_ORIGIN` | Sí | No | — | `https://console.amuniva.com` en producción y `https://console.staging.amuniva.com` en staging bajo demanda (propuesta), sin ruta ni puerto interno | api |
 | `API_ALLOWED_ORIGIN`, `WEB_BASE_URL` | Sí | No | — | `https://app.amuniva.com` en producción, `https://staging.amuniva.com` en staging, sin puerto interno | api, worker respectivamente |
-| `EMAIL_SUPPORT` | Sí con Resend | No | — | Buzón real atendido | worker |
+| `EMAIL_SUPPORT` | No | No | `support@amuniva.com` | Buzón real atendido | api, worker |
 | `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL`, `EMAIL_POSTAL_ADDRESS` | No | No | — | Pie legal opcional | worker |
 | `EMAIL_FROM` | Sí | No | — | Remitente del dominio verificado en Resend | worker |
 | `EMAIL_DRIVER` | No | No | `resend` | Usar Resend en producción | worker |

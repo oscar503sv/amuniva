@@ -104,11 +104,11 @@ func TestTokenEmailHandler(t *testing.T) {
 		t.Fatal("retry failed")
 	}
 	first, retry := sender.messages[0], sender.messages[1]
-	if strings.ReplaceAll(first.HTML, "1440 min.", "1 min.") != retry.HTML ||
-		strings.ReplaceAll(first.Text, "1440 min.", "1 min.") != retry.Text ||
+	if strings.ReplaceAll(first.HTML, "24 hours.", "1 min.") != retry.HTML ||
+		strings.ReplaceAll(first.Text, "24 hours.", "1 min.") != retry.Text ||
 		sender.keys[0] != event.EventID || sender.keys[1] != event.EventID ||
-		!strings.Contains(first.HTML, "/verify-email#token=") ||
-		!strings.Contains(first.Text, "1440 min.") || !strings.Contains(retry.Text, "1 min.") {
+		!strings.Contains(first.HTML, "/verify-email?lang=en#token=") ||
+		!strings.Contains(first.Text, "24 hours.") || !strings.Contains(retry.Text, "1 min.") {
 		t.Fatal("retry should preserve the link and key and show the remaining minutes")
 	}
 }
@@ -149,7 +149,7 @@ func TestHouseholdInvitationEmailHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(sender.messages) != 1 || sender.keys[0] != event.EventID ||
-		!strings.Contains(sender.messages[0].HTML, "/household-invitations#token=") ||
+		!strings.Contains(sender.messages[0].HTML, "/household-invitations?lang=en#token=") ||
 		!strings.Contains(sender.messages[0].Text, "Casa") ||
 		!strings.Contains(sender.messages[0].Text, "Alex") ||
 		!strings.Contains(sender.messages[0].Text, "7") {
@@ -176,7 +176,8 @@ func TestResetEmailExpiryAndPermanentRejection(t *testing.T) {
 		t.Fatal("permanent rejection should acknowledge the event")
 	}
 	if len(sender.messages) != 1 || !strings.Contains(sender.messages[0].Text, "30 min.") ||
-		!strings.Contains(sender.messages[0].HTML, "30 min.") {
+		!strings.Contains(sender.messages[0].HTML, "30 min.") ||
+		!strings.Contains(sender.messages[0].Text, "/reset-password?lang=en#token=") {
 		t.Fatal("fresh reset message must show the 30-minute expiration")
 	}
 	output := logs.String()
@@ -350,7 +351,7 @@ func TestEmailChangeEventRetries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(sender.keys) != 2 || sender.keys[0] != e.EventID || sender.keys[1] != e.EventID || !strings.Contains(sender.messages[0].Text, "/confirm-email-change#token=") || sender.messages[0].Text != sender.messages[1].Text {
+	if len(sender.keys) != 2 || sender.keys[0] != e.EventID || sender.keys[1] != e.EventID || !strings.Contains(sender.messages[0].Text, "/confirm-email-change?lang=en#token=") || sender.messages[0].Text != sender.messages[1].Text {
 		t.Fatal("unstable change link")
 	}
 }
@@ -383,7 +384,7 @@ func TestBetaInvitationDelivery(t *testing.T) {
 		t.Fatal("unsafe invitation retry")
 	}
 	for _, msg := range sender.messages {
-		if !strings.Contains(msg.Text, cfg.webBaseURL+"/register#token="+token) || !strings.Contains(msg.Text, "Plus") || strings.Contains(msg.HTML, "?token=") || strings.Contains(logs.String(), msg.To) {
+		if !strings.Contains(msg.Text, cfg.webBaseURL+"/register?lang=en#token="+token) || !strings.Contains(msg.Text, "Plus") || strings.Contains(msg.HTML, "?token=") || strings.Contains(logs.String(), msg.To) {
 			t.Fatal("unexpected invitation content")
 		}
 	}

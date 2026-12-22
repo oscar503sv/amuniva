@@ -13,7 +13,7 @@ func TestFactorNotices(t *testing.T) {
 				t.Fatal(err)
 			}
 			headers, err := msg.DeliveryHeaders()
-			if err != nil || len(headers) != 0 || kind.Category() != Security || msg.Subject == "" || msg.HTML == "" || msg.Text == "" || strings.Contains(msg.HTML, "href=") {
+			if err != nil || len(headers) != 0 || kind.Category() != Security || msg.Subject == "" || msg.HTML == "" || msg.Text == "" || hasNonSupportLink(msg.HTML) {
 				t.Fatal("invalid mandatory notice", kind, locale)
 			}
 			if kind == KindRecoveryUsed {

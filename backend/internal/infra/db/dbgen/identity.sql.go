@@ -149,13 +149,13 @@ func (q *Queries) CreateUserCredential(ctx context.Context, arg CreateUserCreden
 
 const createUserForRegistration = `-- name: CreateUserForRegistration :one
 WITH registered AS (
-    INSERT INTO amuniva.users (email)
-    VALUES ($1)
+    INSERT INTO amuniva.users (email, preferred_locale)
+    VALUES ($1, $2)
     ON CONFLICT (email) DO NOTHING
     RETURNING id, preferred_locale
 ), throwaway AS (
-    INSERT INTO amuniva.users (email)
-    SELECT $2
+    INSERT INTO amuniva.users (email, preferred_locale)
+    SELECT $3, $2
     WHERE NOT EXISTS (SELECT 1 FROM registered)
     RETURNING id, preferred_locale
 )
@@ -165,8 +165,9 @@ SELECT id, preferred_locale, true AS duplicate FROM throwaway
 `
 
 type CreateUserForRegistrationParams struct {
-	Email          string
-	ThrowawayEmail string
+	Email           string
+	PreferredLocale string
+	ThrowawayEmail  string
 }
 
 type CreateUserForRegistrationRow struct {
@@ -176,7 +177,7 @@ type CreateUserForRegistrationRow struct {
 }
 
 func (q *Queries) CreateUserForRegistration(ctx context.Context, arg CreateUserForRegistrationParams) (CreateUserForRegistrationRow, error) {
-	row := q.db.QueryRow(ctx, createUserForRegistration, arg.Email, arg.ThrowawayEmail)
+	row := q.db.QueryRow(ctx, createUserForRegistration, arg.Email, arg.PreferredLocale, arg.ThrowawayEmail)
 	var i CreateUserForRegistrationRow
 	err := row.Scan(&i.ID, &i.PreferredLocale, &i.Duplicate)
 	return i, err

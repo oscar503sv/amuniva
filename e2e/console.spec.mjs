@@ -20,6 +20,7 @@ test.use({
 
 test("console enrollment, access management, audit and logout", async ({
   page,
+  browser,
 }) => {
   const errors = [];
   page.on("pageerror", (err) => errors.push(err.name));
@@ -68,10 +69,11 @@ test("console enrollment, access management, audit and logout", async ({
   await check();
   await test.step("private beta invitation through Mailpit", async () => {
     const email = randomUUID() + "@example.test";
-    const guest = await page.context().newPage();
+    const guestContext = await browser.newContext({ locale: "es-SV" });
+    const guest = await guestContext.newPage();
     await guest.goto(appOrigin + "/register");
     await expect(
-      guest.getByRole("heading", { name: "Amuniva is in private beta" }),
+      guest.getByRole("heading", { name: "Amuniva está en beta privada" }),
     ).toBeVisible();
     await expect(
       guest.getByRole("link", { name: process.env.EMAIL_SUPPORT }),
@@ -79,20 +81,21 @@ test("console enrollment, access management, audit and logout", async ({
     await audit(guest, "private registration");
     await page.getByRole("link", { name: "Invitations" }).click();
     await page.getByLabel("Email address").fill(email);
+    await expect(page.locator('[name="locale"]')).toHaveValue("en");
     await page.getByRole("button", { name: "Send invitation" }).click();
     await expect(page.getByText("Pending", { exact: true })).toBeVisible();
     await check();
     const invitation = await mailToken(
       email,
-      /register#token=([A-Za-z0-9_-]{43})/,
+      /Create my account → (https?:\/\/[^\s]+\/register\?lang=en#token=[A-Za-z0-9_-]{43})/,
     );
-    await guest.goto(appOrigin + "/register#token=" + invitation);
+    expect(new URL(invitation).origin).toBe(appOrigin);
+    await guest.goto(invitation);
     await expect(
       guest.getByRole("heading", { name: "Create account" }),
     ).toBeVisible();
-    expect(
-      await guest.evaluate(() => location.hash.length + location.search.length),
-    ).toBe(0);
+    await expect(guest.locator("html")).toHaveAttribute("lang", "en");
+    expect(await guest.evaluate(() => location.hash.length)).toBe(0);
     const notice = guest.getByText(/Invitations last 7 days/);
     const contact = guest.getByRole("link", {
       name: process.env.EMAIL_SUPPORT,
@@ -113,9 +116,40 @@ test("console enrollment, access management, audit and logout", async ({
     ).toBeVisible();
     await expect(notice).toBeVisible();
     await expect(contact).toBeVisible();
-    const token = await mailToken(email, /verify-email#token=([A-Za-z0-9_-]+)/);
-    await send(guest, "auth/email-verification/confirm", { token }, 204);
-    await guest.close();
+    const verification = await mailToken(
+      email,
+      /Verify email → (https?:\/\/[^\s]+\/verify-email\?lang=en#token=[A-Za-z0-9_-]{43})/,
+    );
+    expect(new URL(verification).origin).toBe(appOrigin);
+    await guest.goto(verification);
+    await guest.getByRole("button", { name: "Verify email" }).click();
+    await expect(
+      guest.getByText("Your email has been verified."),
+    ).toBeVisible();
+    const welcome = await mailToken(
+      email,
+      /Open Amuniva → (https?:\/\/[^\s]+\/app\?lang=en)/,
+    );
+    expect(welcome).toBe(appOrigin + "/app?lang=en");
+    await guest.goto(appOrigin + "/login");
+    await guest.reload();
+    await guest.getByRole("link", { name: "Forgot my password" }).click();
+    await expect(
+      guest.getByRole("heading", { name: "Recover password" }),
+    ).toBeVisible();
+    await guest.goBack();
+    await guest.locator('[name="email"]').fill(email);
+    await guest.locator('[name="password"]').fill(password);
+    await guest.getByRole("button", { name: "Sign in" }).click();
+    await expect(
+      guest.getByRole("heading", { name: "My personal space" }),
+    ).toBeVisible();
+    await guest.goto(appOrigin + "/app?lang=es");
+    await expect(
+      guest.getByRole("heading", { name: "My personal space" }),
+    ).toBeVisible();
+    await expect(guest.locator("html")).toHaveAttribute("lang", "en");
+    await guestContext.close();
     await page.reload();
     await expect(page.getByText("Accepted", { exact: true })).toBeVisible();
   });

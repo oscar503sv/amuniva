@@ -123,20 +123,21 @@ func (h tokenEmailHandler) Handle(ctx context.Context, event outbox.Event) error
 		return nil
 	}
 	minutes := int(math.Ceil(remaining.Minutes()))
+	suffix := "?lang=" + locale + "#token=" + token
 	action := email.Action{Footer: h.footer, To: recipient, AllowLocalHTTP: h.allowLocalHTTP}
 	var message email.Message
 	switch h.purpose {
 	case "BETA_INVITATION":
-		action.ActionURL = h.origin + "/register#token=" + token
+		action.ActionURL = h.origin + "/register" + suffix
 		message, err = email.Render(email.KindBetaInvitation, email.Locale(locale), email.BetaInvitationData{Action: action, ExpiresInDays: int(math.Ceil(remaining.Hours() / 24))})
 	case "EMAIL_CHANGE":
-		action.ActionURL = h.origin + "/confirm-email-change#token=" + token
+		action.ActionURL = h.origin + "/confirm-email-change" + suffix
 		message, err = email.Render(email.KindChangeEmail, email.Locale(locale), email.ChangeEmailData{Action: action, ExpiresInMinutes: minutes})
 	case "EMAIL_VERIFY":
-		action.ActionURL = h.origin + "/verify-email#token=" + token
+		action.ActionURL = h.origin + "/verify-email" + suffix
 		message, err = email.Render(email.KindVerifyEmail, email.Locale(locale), email.VerifyEmailData{Action: action, ExpiresInMinutes: minutes})
 	case "PASSWORD_RESET":
-		action.ActionURL = h.origin + "/reset-password#token=" + token
+		action.ActionURL = h.origin + "/reset-password" + suffix
 		message, err = email.Render(email.KindResetPassword, email.Locale(locale), email.ResetPasswordData{Action: action, ExpiresInMinutes: minutes})
 	}
 	if err != nil {
@@ -199,7 +200,7 @@ func (h accountHandler) Handle(ctx context.Context, event outbox.Event) error {
 	var msg email.Message
 	switch event.Type {
 	case "identity.welcome":
-		msg, err = email.Render(email.KindWelcome, email.Locale(locale), email.WelcomeData{Action: email.Action{To: to, ActionURL: h.cfg.webBaseURL + "/app", AllowLocalHTTP: h.cfg.allowLocalHTTP, Footer: h.cfg.footer}})
+		msg, err = email.Render(email.KindWelcome, email.Locale(locale), email.WelcomeData{Action: email.Action{To: to, ActionURL: h.cfg.webBaseURL + "/app?lang=" + locale, AllowLocalHTTP: h.cfg.allowLocalHTTP, Footer: h.cfg.footer}})
 	case "identity.email_changed":
 		msg, err = email.Render(email.KindEmailChanged, email.Locale(locale), email.EmailChangedData{To: to, MaskedEmail: masked, Footer: h.cfg.footer})
 	case "identity.data_exported":

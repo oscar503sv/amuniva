@@ -139,20 +139,24 @@ func TestLogSender(t *testing.T) {
 	}
 }
 
+func hasNonSupportLink(markup string) bool {
+	return strings.Contains(strings.ReplaceAll(markup, `href="mailto:`+DefaultSupport+`"`, ""), "href=")
+}
+
 func TestSharedLayout(t *testing.T) {
 	f := Footer{Support: "support@example.test", PrivacyURL: "https://example.test/privacy", TermsURL: "https://example.test/terms", PostalAddress: "<Office>"}
 	for _, locale := range []Locale{LocaleEN, LocaleES} {
 		m, err := Render(KindWelcome, locale, WelcomeData{Action{To: recipient, ActionURL: actionURL, Footer: f}})
-		if err != nil || !strings.Contains(m.HTML, "<v:roundrect") || strings.Contains(m.HTML, "<Office>") || strings.Contains(m.HTML, "<img") {
+		if err != nil || !strings.Contains(m.HTML, "<v:roundrect") || strings.Contains(m.HTML, "<Office>") || m.ReplyTo != f.Support {
 			t.Fatalf("invalid layout: %v", err)
 		}
-		for _, value := range []string{f.Support, f.TermsURL, f.PrivacyURL, actionURL} {
+		for _, value := range []string{f.Support, f.TermsURL + "?lang=" + string(locale), f.PrivacyURL + "?lang=" + string(locale), actionURL} {
 			if !strings.Contains(m.HTML, value) || !strings.Contains(m.Text, value) {
 				t.Fatal("missing footer or action")
 			}
 		}
 		m, err = Render(KindPasswordChanged, locale, PasswordChangedData{To: recipient})
-		if err != nil || strings.Contains(m.HTML, "href=") || strings.Contains(m.Text, "https:") {
+		if err != nil || hasNonSupportLink(m.HTML) || strings.Contains(m.Text, "https:") {
 			t.Fatal("unexpected link")
 		}
 	}
@@ -160,6 +164,13 @@ func TestSharedLayout(t *testing.T) {
 		if f.Validate() == nil {
 			t.Error("accepted invalid footer")
 		}
+	}
+}
+
+func TestLegalURLPreservesConfiguredPage(t *testing.T) {
+	got := legalURL("https://example.test/legal?page=terms&lang=es#section", LocaleEN)
+	if got != "https://example.test/legal?lang=en&page=terms#section" {
+		t.Fatal("legal URL lost configured parameters or fragment")
 	}
 }
 
@@ -195,7 +206,7 @@ func TestExportNotices(t *testing.T) {
 			t.Fatal(err)
 		}
 		headers, err := msg.DeliveryHeaders()
-		if err != nil || len(headers) != 0 || KindDataExported.Category() != Security || msg.Subject != subject || !strings.Contains(msg.Text, subject) || strings.Contains(msg.HTML, "href=") {
+		if err != nil || len(headers) != 0 || KindDataExported.Category() != Security || msg.Subject != subject || !strings.Contains(msg.Text, subject) || hasNonSupportLink(msg.HTML) {
 			t.Fatal("invalid mandatory export notice", locale)
 		}
 	}
