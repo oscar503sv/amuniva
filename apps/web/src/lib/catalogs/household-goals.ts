@@ -2,16 +2,25 @@ export const householdGoalsCopy = {
   es: {
     release: "Al aceptar se liberan {amount} de tu apartado para esta meta.",
     intro:
-      "El hogar ve quién aporta, cuánto y en qué fecha. Solo tú ves tus cuentas. Apartar reduce tu disponible y conserva tu saldo.",
-    empty:
-      "Todavía no tienen una meta común. Creen una para empezar a ahorrar juntos.",
+      "Ahorren juntos sin mover el dinero de sus cuentas. El hogar ve cuánto aporta cada quien, nunca de qué cuenta sale.",
+    empty: "Todavía no hay metas compartidas",
+    hint: "Elijan algo que quieran lograr juntos y decidan cuánto necesitan ahorrar.",
+    all: "Ver todas las metas",
+    view: "Ver todas",
+    first: "Haz el primer aporte para empezar a ahorrar.",
+    enter: "Escribe el importe para ver cuánto le toca a cada persona.",
     add: "Aportar",
     withdraw: "Retirar",
     held: "Pendiente de aceptación",
     history: "Aportes por integrante",
-    pay: "Pagar con la meta",
+    detail: "Historial de aportes",
     payHint:
-      "Tú pagas el total. El reparto sigue los aportes libres y el excedente usa la regla del hogar. Cada integrante libera su apartado al aceptar. Si se anula, el dinero ya usado queda libre.",
+      "Tú pagas el total. Cada persona libera su apartado al aceptar su parte del gasto.",
+    excess: "El excedente se reparte según la regla del hogar.",
+    estimate:
+      "El reparto final se calcula al confirmar con los aportes disponibles en ese momento.",
+    refresh:
+      "Los aportes cambiaron. Vuelve a abrir la meta para revisar el reparto.",
     reversed:
       "Se revirtió un uso de esta meta. El dinero quedó libre. Puedes volver a aportarlo.",
     remaining: "Aún apartado",
@@ -24,15 +33,24 @@ export const householdGoalsCopy = {
   en: {
     release: "Accepting releases {amount} from your savings for this goal.",
     intro:
-      "The household sees who contributes, how much and when. Only you see your accounts. Setting money aside reduces what’s available and preserves your balance.",
-    empty: "No shared goals yet. Create one to start saving together.",
+      "Save together without moving money between accounts. Your household sees how much each person contributes, never which account they use.",
+    empty: "No shared goals yet",
+    hint: "Choose something you want to do together and decide how much to save.",
+    all: "View all goals",
+    view: "View all",
+    first: "Make the first contribution to start saving.",
+    enter: "Enter an amount to see each person’s share.",
     add: "Contribute",
     withdraw: "Withdraw",
     held: "Awaiting acceptance",
     history: "Contributions by member",
-    pay: "Pay with goal",
+    detail: "Contribution history",
     payHint:
-      "You pay the full amount. Shares follow uncommitted contributions. The household rule applies to any excess. Each member releases their savings on acceptance. If reversed, money already used stays available.",
+      "You pay the full amount. Each person releases their savings when they accept their share.",
+    excess: "The household rule applies to any excess.",
+    estimate:
+      "The final split is calculated when you confirm, using the savings available at that time.",
+    refresh: "Contributions changed. Reopen the goal to review the split.",
     reversed:
       "A use of this goal was reversed. The money is available. You can contribute it again.",
     remaining: "Still set aside",

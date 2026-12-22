@@ -401,9 +401,15 @@ it("labels member usage without exposing pending invitations", async () => {
 
 it("creates shared savings lazily and masks the goal amount", async () => {
   const { writes } = await show(household);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Household goals" }),
-  );
+  expect(
+    await screen.findByRole("heading", { name: "Household goals", level: 3 }),
+  ).toBeVisible();
+  const link = await screen.findByRole("link", { name: "View all goals" });
+  expect(link).toHaveAttribute("href", "/app/household/goals");
+  fireEvent.click(link);
+  expect(
+    await screen.findByRole("heading", { name: "Household goals", level: 1 }),
+  ).toBeVisible();
   expect(await screen.findByText(/No shared goals yet/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Create goal" }));
   const dialog = within(screen.getByRole("dialog"));
@@ -430,7 +436,9 @@ it("creates shared savings lazily and masks the goal amount", async () => {
     },
   ]);
   expect(screen.getByText(/1,234.50/)).toBeVisible();
+  expect(screen.getByRole("progressbar")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.queryByText(/1,234.50/)).toBeNull();
-  expect(screen.queryByRole("button", { name: "Pay with goal" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use money" })).toBeNull();
 });

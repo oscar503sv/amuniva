@@ -10,16 +10,9 @@ import { saveHousehold } from "../../lib/commands/households";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { LeaveDialog } from "../settlements";
 import type { ApiSchemas } from "@amuniva/api-client";
-import {
-  type DialogHandle,
-  LoadingState,
-  Button,
-  Card,
-  EmptyState,
-  Icon,
-} from "@amuniva/ui";
+import { type DialogHandle, Button, Card, EmptyState, Icon } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PageHeader } from "../../layout/page-header";
 import { useI18n } from "../../lib/i18n";
@@ -29,9 +22,8 @@ import { RequestError } from "../../lib/request-error";
 import { DefaultSplitCard } from "../shared-expenses";
 import { FinanceDialogActions, FinanceDialog, QueryState } from "../finance";
 import { AdminInvitations, MyInvitationsSection } from "./invitations";
+import { HouseholdGoalSummary } from "./goal-summary";
 import "./household.css";
-
-const HouseholdGoals = lazy(() => import("./household-goals"));
 
 type Member = ApiSchemas["HouseholdMember"];
 type Editor =
@@ -50,7 +42,6 @@ export function HouseholdPage({
   const { t, locale } = useI18n();
   const household = useHouseholdSpace();
   const [editor, setEditor] = useState<Editor>();
-  const [showGoals, setShowGoals] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const createRequest = useRef<{ name: string; key: string }>(undefined);
   const space = household.data;
@@ -112,34 +103,7 @@ export function HouseholdPage({
           }
         />
       )}
-      {space && (
-        <Card className="household-settings">
-          <h3>
-            <Button
-              variant="secondary"
-              icon="star"
-              aria-expanded={showGoals}
-              aria-controls="household-goals"
-              onClick={() => setShowGoals(!showGoals)}
-            >
-              {t.householdGoals}
-            </Button>
-          </h3>
-          <div id="household-goals" hidden={!showGoals}>
-            {showGoals && (
-              <Suspense
-                fallback={<LoadingState layout="list" label={t.loading} />}
-              >
-                <HouseholdGoals
-                  key={space.id}
-                  home={space.id}
-                  timeZone={timeZone}
-                />
-              </Suspense>
-            )}
-          </div>
-        </Card>
-      )}
+      {space && <HouseholdGoalSummary home={space.id} />}
       {space && (
         <div className="household-grid">
           <Card className="household-roster">
