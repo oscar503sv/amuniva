@@ -2962,7 +2962,7 @@ export interface paths {
         };
         /**
          * Listar metas del hogar
-         * @description Solo integrantes activos. Incluye aportes con fecha sin datos de origen.
+         * @description Solo integrantes activos. Incluye totales por integrante sin datos de origen.
          */
         get: operations["listHouseholdGoals"];
         put?: never;
@@ -3012,7 +3012,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Listar aportes a una meta del hogar
+         * @description Solo integrantes activos. Hasta 50 aportes por página en orden descendente de fecha e identificador. El cursor pertenece a esta meta.
+         */
+        get: operations["listHouseholdGoalContributions"];
         put?: never;
         /**
          * Aportar o retirar dinero propio
@@ -3396,7 +3400,7 @@ export interface components {
             /** @description UUID o correo exacto (solo usuarios). */
             query: string;
         };
-        /** @description El uso personal incluye cuentas, metas y obligaciones activas. En el hogar, MEMBER solo recibe el número de integrantes activos. Para ADMIN se suman las invitaciones pendientes vigentes. */
+        /** @description El uso personal incluye cuentas, metas y obligaciones activas. En el hogar se cuentan las metas y los integrantes activos. Solo para ADMIN se suman las invitaciones pendientes vigentes. */
         SpacePlan: {
             /** @enum {string} */
             name: "FREE" | "PLUS";
@@ -4867,12 +4871,27 @@ export interface components {
             committed: string;
             used: string;
             spendable: string;
+            contributions: components["schemas"]["HouseholdGoalMember"][];
+        };
+        HouseholdGoalPage: {
             contributions: components["schemas"]["HouseholdGoalDeposit"][];
+            nextCursor: string | null;
+        };
+        HouseholdGoalMember: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            accountDeleted: boolean;
+            deposits: number;
+            reserved: string;
+            committed: string;
+            used: string;
         };
         HouseholdGoalDeposit: {
             /** Format: uuid */
             userId: string;
             displayName: string;
+            accountDeleted: boolean;
             /** Format: date */
             date: string;
             amount: string;
@@ -12342,6 +12361,41 @@ export interface operations {
             413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listHouseholdGoalContributions: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description UUID canónico en minúsculas del espacio. */
+                spaceId: components["parameters"]["SpaceId"];
+                goalId: components["parameters"]["GoalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Operación completada. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Content-Type-Options": components["headers"]["XContentTypeOptions"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdGoalPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

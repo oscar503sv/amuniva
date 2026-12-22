@@ -1,5 +1,5 @@
 import { apiClient, unwrap, type ApiSchemas } from "@amuniva/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { spaceFinanceKey } from "./finance";
 export type HomeGoal = ApiSchemas["HouseholdGoal"];
 export const homeGoalsPath = "/api/v1/spaces/{spaceId}/household-goals";
@@ -35,5 +35,26 @@ export function useMyHomeFunds(spaceId: string, enabled = true) {
           signal,
         }),
       ),
+  });
+}
+
+export function useHomeHistory(
+  spaceId: string,
+  goalId: string,
+  enabled: boolean,
+) {
+  return useInfiniteQuery({
+    queryKey: [...homeGoalsKey(spaceId), goalId, "contributions"],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam, signal }) =>
+      unwrap(
+        await apiClient.GET(homeDepositPath, {
+          params: { path: { spaceId, goalId }, query: { cursor: pageParam } },
+          signal,
+        }),
+      ),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    retry: false,
   });
 }

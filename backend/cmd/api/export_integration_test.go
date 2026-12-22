@@ -206,6 +206,12 @@ func TestExportData(t *testing.T) {
 	check("goals", "target", "50.01")
 	check("goal_contributions", "amount", "10.00")
 	check("earmarks", "amount", "10.00")
+	check("household_goal_lots", "goal_name", "Home")
+	if len(rows["earmarks"]) != 2 {
+		t.Fatal("expected exactly one personal and one household earmark")
+	}
+	check("earmarks", "goal_id", rows["household_goal_lots"][0]["goal_id"])
+	check("earmarks", "amount", "1.00")
 	check("obligations", "frequency", "WEEKLY")
 	check("occurrences", "expected", "15.00")
 	check("households", "name", "Casa")

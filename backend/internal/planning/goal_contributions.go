@@ -226,7 +226,11 @@ func (s *Goals) VoidContribution(ctx context.Context, space spaces.AuthorizedSpa
 	})
 }
 
-func goalCursorFilter(raw string, id pgtype.UUID, filter *repository.ListGoalContributions) error {
+func goalCursor(id pgtype.UUID, date pgtype.Date, entry pgtype.UUID) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(id.String() + "/" + date.Time.Format(time.DateOnly) + "/" + entry.String()))
+}
+
+func goalCursorFilter(raw string, id pgtype.UUID, afterDate *pgtype.Date, afterID *pgtype.UUID) error {
 	if raw == "" {
 		return nil
 	}
@@ -239,9 +243,9 @@ func goalCursorFilter(raw string, id pgtype.UUID, filter *repository.ListGoalCon
 	}
 	goalID, rest, _ := strings.Cut(string(decoded), "/")
 	date, contributionID, _ := strings.Cut(rest, "/")
-	filter.AfterDate, err = parseDate(date, "cursor")
-	filter.AfterID = ParseID(contributionID)
-	if goalID != id.String() || err != nil || !filter.AfterID.Valid {
+	*afterDate, err = parseDate(date, "cursor")
+	*afterID = ParseID(contributionID)
+	if goalID != id.String() || err != nil || !afterID.Valid {
 		return ValidationError("cursor")
 	}
 	return nil
@@ -258,7 +262,7 @@ func (s *Goals) ListContributions(ctx context.Context, space spaces.AuthorizedSp
 			return ValidationError("pageSize")
 		}
 		filter := repository.ListGoalContributions{GoalID: row.ID, SpaceID: space.SpaceID(), PageLimit: pageSize + 1}
-		if err := goalCursorFilter(cursor, id, &filter); err != nil {
+		if err := goalCursorFilter(cursor, id, &filter.AfterDate, &filter.AfterID); err != nil {
 			return err
 		}
 		rows, err := repository.New(tx).ListGoalContributions(ctx, filter)
@@ -268,7 +272,7 @@ func (s *Goals) ListContributions(ctx context.Context, space spaces.AuthorizedSp
 		if len(rows) > int(pageSize) {
 			rows = rows[:pageSize]
 			last := rows[len(rows)-1]
-			cursor := base64.RawURLEncoding.EncodeToString([]byte(id.String() + "/" + last.ContributionDate.Time.Format(time.DateOnly) + "/" + last.PublicID.String()))
+			cursor := goalCursor(id, last.ContributionDate, last.PublicID)
 			result.NextCursor = &cursor
 		}
 		for _, contribution := range rows {

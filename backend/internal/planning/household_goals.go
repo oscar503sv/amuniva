@@ -14,28 +14,38 @@ import (
 )
 
 type HouseholdGoal struct {
-	ID            string             `json:"id"`
-	Name          string             `json:"name"`
-	Target        string             `json:"target"`
-	TargetDate    *string            `json:"targetDate"`
-	Status        string             `json:"status"`
-	CanEdit       bool               `json:"canEdit"`
-	Progress      string             `json:"progress"`
-	Reserved      string             `json:"reserved"`
-	Spendable     string             `json:"spendable"`
-	Committed     string             `json:"committed"`
-	Used          string             `json:"used"`
-	Contributions []HouseholdDeposit `json:"contributions"`
+	ID            string                `json:"id"`
+	Name          string                `json:"name"`
+	Target        string                `json:"target"`
+	TargetDate    *string               `json:"targetDate"`
+	Status        string                `json:"status"`
+	CanEdit       bool                  `json:"canEdit"`
+	Progress      string                `json:"progress"`
+	Reserved      string                `json:"reserved"`
+	Spendable     string                `json:"spendable"`
+	Committed     string                `json:"committed"`
+	Used          string                `json:"used"`
+	Contributions []HouseholdGoalMember `json:"contributions"`
+}
+
+type HouseholdGoalMember struct {
+	Deposits int64 `json:"deposits"`
+	HouseholdGoalAmounts
 }
 
 type HouseholdDeposit struct {
-	UserID      string `json:"userId"`
-	DisplayName string `json:"displayName"`
-	Date        string `json:"date"`
-	Amount      string `json:"amount"`
-	Reserved    string `json:"reserved"`
-	Used        string `json:"used"`
-	Committed   string `json:"committed"`
+	Date   string `json:"date"`
+	Amount string `json:"amount"`
+	HouseholdGoalAmounts
+}
+
+type HouseholdGoalAmounts struct {
+	AccountDeleted bool   `json:"accountDeleted"`
+	UserID         string `json:"userId"`
+	DisplayName    string `json:"displayName"`
+	Reserved       string `json:"reserved"`
+	Used           string `json:"used"`
+	Committed      string `json:"committed"`
 }
 
 type PrivateEarmark struct {
@@ -81,33 +91,33 @@ func (s *Goals) HouseholdGoals(ctx context.Context, space spaces.AuthorizedSpace
 		if err != nil {
 			return err
 		}
-		history, err := q.HouseholdGoalHistory(ctx, space.SpaceID())
+		members, err := q.HouseholdGoalTotals(ctx, space.SpaceID())
 		if err != nil {
 			return err
 		}
 		type totals struct {
 			reserved, held, used, spendable int64
-			entries                         []HouseholdDeposit
+			entries                         []HouseholdGoalMember
 		}
 		byID := make(map[int64]*totals, len(goals))
 		for _, g := range goals {
-			byID[g.ID] = &totals{entries: []HouseholdDeposit{}}
+			byID[g.ID] = &totals{entries: []HouseholdGoalMember{}}
 		}
-		for _, r := range history {
+		for _, r := range members {
 			t := byID[r.GoalID]
 			if err := validateGoalDelta(t.reserved+t.used, r.Reserved+r.UsedMinor); err != nil {
 				return err
 			}
 			t.reserved += r.Reserved
 			t.held += r.Committed
-			if r.Active {
-				t.spendable += r.Reserved - r.Committed
-			}
+			t.spendable += r.Spendable
 			t.used += r.UsedMinor
-			t.entries = append(t.entries, HouseholdDeposit{
-				UserID: r.UserID.String(), DisplayName: r.DisplayName, Date: r.ContributionDate.Time.Format(time.DateOnly),
-				Amount: money.Format(r.AmountMinor, 2), Reserved: money.Format(r.Reserved, 2),
-				Used: money.Format(r.UsedMinor, 2), Committed: money.Format(r.Committed, 2),
+			t.entries = append(t.entries, HouseholdGoalMember{
+				Deposits: r.Deposits,
+				HouseholdGoalAmounts: HouseholdGoalAmounts{
+					UserID: r.UserID.String(), DisplayName: r.DisplayName, AccountDeleted: r.AccountDeleted,
+					Reserved: money.Format(r.Reserved, 2), Used: money.Format(r.UsedMinor, 2), Committed: money.Format(r.Committed, 2),
+				},
 			})
 		}
 		for _, g := range goals {
@@ -118,6 +128,51 @@ func (s *Goals) HouseholdGoals(ctx context.Context, space spaces.AuthorizedSpace
 				Progress: money.Format(t.reserved+t.used, 2), Reserved: money.Format(t.reserved, 2),
 				Spendable: money.Format(t.spendable, 2), Committed: money.Format(t.held, 2),
 				Used: money.Format(t.used, 2), Contributions: t.entries,
+			})
+		}
+		return nil
+	})
+	return result, err
+}
+
+type HouseholdGoalPage struct {
+	Contributions []HouseholdDeposit `json:"contributions"`
+	NextCursor    *string            `json:"nextCursor"`
+}
+
+func (s *Goals) HouseholdHistory(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID, cursor string) (HouseholdGoalPage, error) {
+	const pageSize = 50
+	result := HouseholdGoalPage{Contributions: []HouseholdDeposit{}}
+	err := withHousehold(ctx, s.db, space, false, func(tx pgx.Tx, _ string) error {
+		q := repository.New(tx)
+		scope := repository.HouseholdGoalHistoryScopeParams{SpaceID: space.SpaceID(), PublicID: id}
+		cursorErr := goalCursorFilter(cursor, id, &scope.AfterDate, &scope.AfterID)
+		goal, err := q.HouseholdGoalHistoryScope(ctx, scope)
+		if err != nil {
+			return notFound(err)
+		}
+		if cursorErr != nil || !goal.ValidCursor {
+			return ValidationError("cursor")
+		}
+		rows, err := q.HouseholdGoalHistory(ctx, repository.HouseholdGoalHistoryParams{
+			GoalID: goal.ID, SpaceID: scope.SpaceID, AfterID: scope.AfterID, AfterDate: scope.AfterDate, PageLimit: pageSize + 1,
+		})
+		if err != nil {
+			return err
+		}
+		if len(rows) > pageSize {
+			rows = rows[:pageSize]
+			last := rows[pageSize-1]
+			next := goalCursor(id, last.ContributionDate, last.PublicID)
+			result.NextCursor = &next
+		}
+		for _, r := range rows {
+			result.Contributions = append(result.Contributions, HouseholdDeposit{
+				Date: r.ContributionDate.Time.Format(time.DateOnly), Amount: money.Format(r.AmountMinor, 2),
+				HouseholdGoalAmounts: HouseholdGoalAmounts{
+					UserID: r.UserID.String(), DisplayName: r.DisplayName, AccountDeleted: r.AccountDeleted,
+					Reserved: money.Format(r.Reserved, 2), Used: money.Format(r.UsedMinor, 2), Committed: money.Format(r.Committed, 2),
+				},
 			})
 		}
 		return nil
@@ -172,6 +227,9 @@ func (s *Goals) SaveHouseholdGoal(ctx context.Context, space spaces.AuthorizedSp
 			if err := validateGoalTargetDate(ctx, tx, space, s.now, v.TargetDate); err != nil {
 				return err
 			}
+			if err := space.CheckIncrease(ctx, tx, spaces.Goals); err != nil {
+				return err
+			}
 			id, err = q.CreateHouseholdGoal(ctx, v)
 			if err != nil {
 				return err
@@ -209,6 +267,8 @@ func (s *Goals) SaveHouseholdGoal(ctx context.Context, space spaces.AuthorizedSp
 					return ErrGoalHasEarmarks
 				}
 				action = audit.ActionGoalArchived
+			} else if err := space.CheckIncrease(ctx, tx, spaces.Goals); err != nil {
+				return err
 			}
 		}
 		if err := q.UpdateGoal(ctx, repository.UpdateGoal{SpaceID: space.SpaceID(), PublicID: id, Name: v.Name, TargetMinor: v.TargetMinor, TargetDate: v.TargetDate, Status: in.Status}); err != nil {

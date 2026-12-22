@@ -33,6 +33,7 @@ CREATE TABLE amuniva.household_goal_lots (
     committed bigint NOT NULL DEFAULT 0 CHECK (committed>=0),
     spent bigint NOT NULL DEFAULT 0 CHECK (spent>=0),
     released_at timestamptz,
+    reversed_through_lot bigint CHECK (reversed_through_lot>=id),
     CHECK (withdrawn::numeric+committed+spent<=amount_minor),
     CHECK (released_at IS NULL OR committed=0),
     CHECK ((personal_id IS NULL)=(account_id IS NULL) AND (account_id IS NOT NULL OR released_at IS NOT NULL)),
@@ -43,6 +44,7 @@ CREATE TABLE amuniva.household_goal_lots (
     FOREIGN KEY (account_id,personal_id) REFERENCES amuniva.financial_accounts(id,space_id) ON DELETE SET NULL
 );
 CREATE INDEX household_goal_lots_goal ON amuniva.household_goal_lots(goal_id,user_id,id);
+CREATE INDEX household_goal_lots_page ON amuniva.household_goal_lots(goal_id,contribution_date,public_id);
 CREATE INDEX household_goal_lots_owner ON amuniva.household_goal_lots(account_id,personal_id);
 CREATE INDEX household_goal_lots_personal ON amuniva.household_goal_lots(personal_id,user_id);
 CREATE INDEX household_goal_lots_member ON amuniva.household_goal_lots(space_id,user_id);
@@ -113,6 +115,13 @@ BEGIN
         UPDATE amuniva.household_goal_lots SET committed=committed-OLD.amount_minor,
             spent=spent+CASE WHEN NEW.state='USED' THEN OLD.amount_minor ELSE 0 END
         WHERE id=OLD.lot_id;
+    ELSIF OLD.state='USED' AND NEW.state='REVERSED' THEN
+        -- Writers hold the household lock. Record the last lot already
+        -- present, independent of user-entered dates and the wall clock.
+        UPDATE amuniva.household_goal_lots l SET reversed_through_lot=(
+            SELECT max(n.id) FROM amuniva.household_goal_lots n
+            WHERE n.goal_id=l.goal_id AND n.user_id=l.user_id
+        ) WHERE l.id=OLD.lot_id;
     END IF;
     RETURN NEW;
 END;
@@ -145,12 +154,16 @@ BEGIN
     ELSIF TG_TABLE_NAME='shared_expense_admin_reversals' THEN
         UPDATE amuniva.household_goal_uses SET state='REVERSED'
         WHERE expense_id=NEW.expense_id AND user_id=NEW.participant_id AND state='USED';
+    ELSIF NEW.status='REJECTED' THEN
+        -- A dispute closes the response window for every pending participant.
+        UPDATE amuniva.household_goal_uses SET state='CANCELLED'
+        WHERE expense_id=NEW.expense_id AND state='HELD';
     ELSE
         UPDATE amuniva.household_goal_uses SET state=CASE
             WHEN NEW.status='ACCEPTED' THEN 'USED'
             WHEN state='HELD' THEN 'CANCELLED' ELSE 'REVERSED' END
         WHERE expense_id=NEW.expense_id AND user_id=NEW.user_id
-          AND ((state='HELD' AND NEW.status IN ('ACCEPTED','REJECTED','CLOSED'))
+          AND ((state='HELD' AND NEW.status IN ('ACCEPTED','CLOSED'))
             OR (state='USED' AND (NEW.status='VOIDED' OR (OLD.status='PAYER' AND NEW.status='CLOSED'))));
     END IF;
     RETURN NEW;

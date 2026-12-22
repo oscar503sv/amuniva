@@ -28,8 +28,8 @@ function entry(
   return {
     userId,
     displayName: userId,
-    date: "2026-12-21",
-    amount: reserved,
+    accountDeleted: false,
+    deposits: 1,
     reserved,
     committed,
     used,
@@ -49,8 +49,7 @@ const goal: HomeGoal = {
   used: "0.00",
   contributions: [
     entry("b", "400.00"),
-    entry("a", "350.00"),
-    entry("a", "250.00"),
+    { ...entry("a", "600.00"), deposits: 2 },
   ],
 };
 function shares(total: bigint, rule = equal) {
@@ -59,8 +58,9 @@ function shares(total: bigint, rule = equal) {
     p.amount,
   ]);
 }
-it("groups deposits across dates and gives the first remainder cent to the payer", () => {
-  expect(contributionsByMember(goal).get("a")?.entries).toHaveLength(2);
+it("uses totals across all deposit pages and gives the first remainder cent to the payer", () => {
+  expect(contributionsByMember(goal).get("a")?.deposits).toBe(2);
+  expect(contributionsByMember(goal).get("a")?.total).toBe(60000n);
   expect(shares(100000n)).toEqual([
     ["a", 60000n],
     ["b", 40000n],

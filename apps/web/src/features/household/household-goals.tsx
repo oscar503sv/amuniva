@@ -6,9 +6,12 @@ import { useMoneyFormat } from "../../lib/privacy";
 import { moneyStringToMinor } from "../../lib/money";
 import {
   useHomeGoals,
+  useHomeHistory,
   useMyHomeFunds,
   type HomeGoal,
 } from "../../lib/queries/household-goals";
+import { SpacePlan } from "../space-plan";
+import { useSpacePlan } from "../../lib/queries/plan";
 import { PageHeader } from "../../layout/page-header";
 import { MemberMark } from "../../layout/member-mark";
 import { StatusLabel } from "../../layout/finance-summary";
@@ -60,6 +63,7 @@ function GoalList({
     selfId,
   } = context;
   const goals = useHomeGoals(home);
+  const plan = useSpacePlan(home, context.admin ? "ADMIN" : "MEMBER");
   const mine = useMyHomeFunds(spaceId);
   const [action, setAction] = useState<Action>();
   const [paid, setPaid] = useState(false);
@@ -80,6 +84,14 @@ function GoalList({
   const liveGoal = goals.data?.find((g) => g.id === action?.goal?.id);
   return (
     <>
+      {plan && (
+        <SpacePlan
+          plan={{
+            ...plan,
+            usage: plan.usage.filter((row) => row.resource === "goals"),
+          }}
+        />
+      )}
       <QueryState query={goals} layout="cards" />
       {spaceId && <QueryState query={mine} layout="list" />}
       {goals.isSuccess && (
@@ -122,6 +134,7 @@ function GoalList({
                 return (
                   <li key={goal.id}>
                     <GoalCard
+                      home={home}
                       goal={goal}
                       me={selfId}
                       today={today}
@@ -160,6 +173,7 @@ function GoalList({
 }
 
 function GoalCard({
+  home,
   goal,
   me,
   today,
@@ -168,6 +182,7 @@ function GoalCard({
   canWithdraw,
   canFund,
 }: {
+  home: string;
   goal: HomeGoal;
   me: string | undefined;
   today: string;
@@ -182,6 +197,8 @@ function GoalCard({
   const money = (value: string) =>
     renderMoney(moneyStringToMinor(value), locale, "USD");
   const people = contributionsByMember(goal);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const history = useHomeHistory(home, goal.id, expanded.size > 0);
   const progress = minor(goal.progress);
   const achieved = progress >= minor(goal.target);
   const active = goal.status === "ACTIVE";
@@ -268,13 +285,30 @@ function GoalCard({
         <section className="home-goal-people">
           <h3>{copy.history}</h3>
           {Array.from(people, ([id, person]) => {
-            const name = person.name || t.householdUnnamedMember;
+            const name = person.accountDeleted
+              ? t.deletedAccount
+              : person.name || t.householdUnnamedMember;
+            const entries =
+              history.data?.pages.flatMap((page) =>
+                page.contributions.filter((entry) => entry.userId === id),
+              ) ?? [];
             const proportion =
               progress > 0n
                 ? (person.total * 1000n + progress / 2n) / progress
                 : 0n;
             return (
-              <details key={id}>
+              <details
+                key={id}
+                onToggle={(event) => {
+                  const open = event.currentTarget.open;
+                  setExpanded((current) => {
+                    const next = new Set(current);
+                    if (open) next.add(id);
+                    else next.delete(id);
+                    return next;
+                  });
+                }}
+              >
                 <summary>
                   <MemberMark name={name} />
                   <span className="home-goal-name">
@@ -299,31 +333,47 @@ function GoalCard({
                   </span>
                   <Icon name="chevronDown" />
                 </summary>
-                <ul aria-label={copy.detail}>
-                  {person.entries.map((entry, i) => (
-                    <li key={i}>
-                      <time dateTime={entry.date}>
-                        {formatCivilDate(entry.date, locale)}
-                      </time>
-                      {(person.entries.length > 1 ||
-                        entry.amount !== entry.reserved) && (
-                        <> · {money(entry.amount)}</>
+                {expanded.has(id) && (
+                  <>
+                    {" "}
+                    <QueryState query={history} layout="list" />
+                    <ul aria-label={copy.detail}>
+                      {entries.map((entry, i) => (
+                        <li key={i}>
+                          <time dateTime={entry.date}>
+                            {formatCivilDate(entry.date, locale)}
+                          </time>
+                          {(person.deposits > 1 ||
+                            entry.amount !== entry.reserved) && (
+                            <> · {money(entry.amount)}</>
+                          )}
+                          {entry.reserved !== entry.amount && (
+                            <>
+                              {" "}
+                              · {copy.remaining} {money(entry.reserved)}
+                            </>
+                          )}
+                          {minor(entry.used) > 0n && (
+                            <>
+                              {" "}
+                              · {t.goalUsed} {money(entry.used)}
+                            </>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    {history.hasNextPage &&
+                      entries.length < person.deposits && (
+                        <Button
+                          variant="quiet"
+                          disabled={history.isFetching}
+                          onClick={() => void history.fetchNextPage()}
+                        >
+                          {t.loadMore}
+                        </Button>
                       )}
-                      {entry.reserved !== entry.amount && (
-                        <>
-                          {" "}
-                          · {copy.remaining} {money(entry.reserved)}
-                        </>
-                      )}
-                      {minor(entry.used) > 0n && (
-                        <>
-                          {" "}
-                          · {t.goalUsed} {money(entry.used)}
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                  </>
+                )}
               </details>
             );
           })}

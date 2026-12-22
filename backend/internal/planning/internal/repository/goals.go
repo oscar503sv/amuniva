@@ -22,6 +22,8 @@ type (
 )
 
 type (
+	HouseholdGoalHistoryScopeParams = dbgen.HouseholdGoalHistoryScopeParams
+	HouseholdGoalHistoryParams      = dbgen.HouseholdGoalHistoryParams
 	AddHouseholdLotParams           = dbgen.AddHouseholdLotParams
 	WithdrawHouseholdLotParams      = dbgen.WithdrawHouseholdLotParams
 	LockHouseholdGoalParams         = dbgen.LockHouseholdGoalParams

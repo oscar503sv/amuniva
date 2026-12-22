@@ -53,6 +53,8 @@ async function show(
   start?: ApiSchemas["Space"],
   failFirstCreate = false,
   loadPlan?: () => Response | Promise<Response>,
+  initialGoals: ApiSchemas["HouseholdGoal"][] = [],
+  history?: (cursor: string | null) => Response,
 ) {
   let current = start;
   let members = initialMembers.map((member) => ({
@@ -60,7 +62,7 @@ async function show(
     isSelf: member.id === (start?.role === "MEMBER" ? memberId : adminId),
   }));
   const writes: Write[] = [];
-  let goals: ApiSchemas["HouseholdGoal"][] = [];
+  let goals = initialGoals;
   setTestFetch(async (input, init) => {
     const request =
       typeof input === "string" ? new Request(input, init) : (input as Request);
@@ -91,6 +93,18 @@ async function show(
           return Response.json({ reminders: [], count: 0, nextCursor: null });
         case "/api/v1/auth/session":
           return Response.json({ userId: adminId });
+        case root + "/household-goals/" + memberId + "/contributions":
+          if (history)
+            return history(new URL(request.url).searchParams.get("cursor"));
+          throw new Error("Unexpected history request");
+        case "/api/v1/spaces/" + personalId + "/accounts":
+          return Response.json({
+            accounts: [{ id: personalId, name: "Wallet", type: "CASH" }],
+          });
+        case "/api/v1/spaces/" + personalId + "/categories":
+          return Response.json({
+            categories: [{ id: adminId, name: "Trip", active: true }],
+          });
         case root + "/household-goals":
           return Response.json(goals);
         case "/api/v1/spaces/" + personalId + "/household-earmarks":
@@ -117,6 +131,18 @@ async function show(
     }
     const key = request.headers.get("Idempotency-Key");
     switch (request.method + " " + pathname) {
+      case "POST " + root + "/household-goals/" + memberId + "/uses":
+        return Response.json(
+          {
+            error: {
+              code: "INSUFFICIENT_CASH",
+              message: "PRIVATE",
+              details: {},
+              requestId: "test",
+            },
+          },
+          { status: 422 },
+        );
       case "POST " + root + "/household-goals": {
         const body = (await request.json()) as ApiSchemas["HouseholdGoalInput"];
         writes.push({ method: "POST", path: pathname, key, body });
@@ -441,4 +467,127 @@ it("creates shared savings lazily and masks the goal amount", async () => {
   expect(screen.queryByRole("progressbar")).toBeNull();
   expect(screen.queryByText(/1,234.50/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Use money" })).toBeNull();
+});
+
+const contributor = {
+  userId: adminId,
+  displayName: "Alex",
+  accountDeleted: false,
+  reserved: "51.00",
+  used: "0.00",
+  committed: "0.00",
+  deposits: 51,
+};
+const funded: ApiSchemas["HouseholdGoal"] = {
+  id: memberId,
+  name: "Trip",
+  target: "100.00",
+  targetDate: null,
+  canEdit: true,
+  status: "ACTIVE",
+  reserved: "51.00",
+  used: "0.00",
+  committed: "0.00",
+  progress: "51.00",
+  spendable: "51.00",
+  contributions: [contributor],
+};
+
+it("keeps member totals and percentages independent of paged history and shows the household goal limit", async () => {
+  const calls: (string | null)[] = [];
+  const former = {
+    ...contributor,
+    userId: memberId,
+    displayName: "",
+    accountDeleted: true,
+    reserved: "0.00",
+    deposits: 1,
+  };
+  await show(
+    household,
+    false,
+    () =>
+      Response.json({
+        name: "FREE",
+        version: 1,
+        enforced: true,
+        usage: [{ resource: "goals", used: 4, limit: 4 }],
+      }),
+    [{ ...funded, contributions: [contributor, former] }],
+    (cursor) => {
+      calls.push(cursor);
+      const row = {
+        userId: adminId,
+        displayName: "Alex",
+        accountDeleted: false,
+        date: "2026-11-30",
+        amount: "1.00",
+        reserved: "1.00",
+        committed: "0.00",
+        used: "0.00",
+      };
+      return Response.json(
+        cursor
+          ? {
+              contributions: [
+                { ...row, date: "2026-01-01" },
+                {
+                  ...row,
+                  userId: memberId,
+                  displayName: "",
+                  accountDeleted: true,
+                  reserved: "0.00",
+                },
+              ],
+              nextCursor: null,
+            }
+          : {
+              contributions: Array.from({ length: 50 }, () => row),
+              nextCursor: "page2",
+            },
+      );
+    },
+  );
+  fireEvent.click(await screen.findByRole("link", { name: "View all goals" }));
+  expect(await screen.findByText("Deleted account")).toBeVisible();
+  expect(await screen.findByText(/4 \/ 4/)).toBeVisible();
+  const summary = screen.getByText("Alex").closest("summary")!;
+  expect(summary).toHaveTextContent("51.00");
+  expect(summary).toHaveTextContent("100%");
+  expect(calls).toEqual([]);
+  fireEvent.click(summary);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull(),
+  );
+  expect(calls).toEqual([null, "page2"]);
+  expect(summary.parentElement?.querySelectorAll("time")).toHaveLength(51);
+  expect(summary).toHaveTextContent("51.00");
+  expect(summary).toHaveTextContent("100%");
+});
+it("explains insufficient cash when paying from a household goal", async () => {
+  await show(household, false, undefined, [funded]);
+  fireEvent.click(await screen.findByRole("link", { name: "View all goals" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Use money" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await dialog.findByRole("option", { name: "Wallet" });
+  await dialog.findByRole("option", { name: "Trip" });
+  fireEvent.change(dialog.getByLabelText("Account or card"), {
+    target: { value: personalId },
+  });
+  fireEvent.change(dialog.getByLabelText("Your category"), {
+    target: { value: adminId },
+  });
+  fireEvent.change(dialog.getByLabelText("Amount (USD)"), {
+    target: { value: "10" },
+  });
+  const pay = dialog.getByRole("button", { name: "Use money" });
+  await waitFor(() => expect(pay).toBeEnabled());
+  fireEvent.click(pay);
+  expect(
+    await dialog.findByText(
+      "That account doesn’t have enough cash for this payment.",
+    ),
+  ).toBeVisible();
+  expect(dialog.queryByText("PRIVATE")).toBeNull();
 });

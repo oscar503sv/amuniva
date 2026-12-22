@@ -15,7 +15,7 @@ export const householdGoalsCopy = {
     history: "Aportes por integrante",
     detail: "Historial de aportes",
     payHint:
-      "Tú pagas el total. Cada persona libera su apartado al aceptar su parte del gasto.",
+      "Tú pagas el total. Cada persona libera su apartado al aceptar. Si alguien rechaza, los aportes pendientes vuelven a estar disponibles en la meta.",
     excess: "El excedente se reparte según la regla del hogar.",
     estimate:
       "El reparto final se calcula al confirmar con los aportes disponibles en ese momento.",
@@ -46,7 +46,7 @@ export const householdGoalsCopy = {
     history: "Contributions by member",
     detail: "Contribution history",
     payHint:
-      "You pay the full amount. Each person releases their savings when they accept their share.",
+      "You pay the full amount. Accepting releases each person’s share. If anyone declines, all pending shares become available in the goal again.",
     excess: "The household rule applies to any excess.",
     estimate:
       "The final split is calculated when you confirm, using the savings available at that time.",

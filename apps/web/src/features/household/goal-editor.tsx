@@ -14,7 +14,11 @@ import {
   writeHomeGoal,
   type HomeCommand,
 } from "../../lib/commands/household-goals";
-import { invalidateSharedExpenses } from "../../lib/commands/shared-expenses";
+import { spacePlanKey } from "../../lib/queries/plan";
+import {
+  invalidateSharedExpenses,
+  sharedExpenseError,
+} from "../../lib/commands/shared-expenses";
 import { useDefaultSplit } from "../../lib/queries/shared-expenses";
 import { MemberMark } from "../../layout/member-mark";
 import type { HouseholdContext } from "../shared-expenses";
@@ -108,6 +112,8 @@ export function GoalEditor({
         await Promise.all([
           client.invalidateQueries({ queryKey: homeGoalsKey(home) }),
           funding && invalidateSpaceFinance(client, spaceId),
+          !funding &&
+            client.invalidateQueries({ queryKey: spacePlanKey(home) }),
         ]);
       onSaved();
       ref.current?.close();
@@ -373,7 +379,11 @@ export function GoalEditor({
         {mutation.error && !wait.blocked && (
           <RequestError
             error={mutation.error}
-            fallback={goalError(mutation.error)}
+            fallback={
+              pay
+                ? sharedExpenseError(mutation.error)
+                : goalError(mutation.error)
+            }
             onRetry={() => form.current?.requestSubmit()}
             busy={busy}
           />

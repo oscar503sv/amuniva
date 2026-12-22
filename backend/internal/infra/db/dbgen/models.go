@@ -284,20 +284,21 @@ type AmunivaHouseholdExpenseCategory struct {
 }
 
 type AmunivaHouseholdGoalLot struct {
-	ID               int64
-	PublicID         pgtype.UUID
-	GoalID           int64
-	SpaceID          pgtype.UUID
-	SpaceKind        string
-	UserID           pgtype.UUID
-	PersonalID       pgtype.UUID
-	AccountID        pgtype.UUID
-	ContributionDate pgtype.Date
-	AmountMinor      int64
-	Withdrawn        int64
-	Committed        int64
-	Spent            int64
-	ReleasedAt       pgtype.Timestamptz
+	ID                 int64
+	PublicID           pgtype.UUID
+	GoalID             int64
+	SpaceID            pgtype.UUID
+	SpaceKind          string
+	UserID             pgtype.UUID
+	PersonalID         pgtype.UUID
+	AccountID          pgtype.UUID
+	ContributionDate   pgtype.Date
+	AmountMinor        int64
+	Withdrawn          int64
+	Committed          int64
+	Spent              int64
+	ReleasedAt         pgtype.Timestamptz
+	ReversedThroughLot pgtype.Int8
 }
 
 type AmunivaHouseholdGoalUse struct {

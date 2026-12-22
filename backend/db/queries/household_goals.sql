@@ -11,20 +11,46 @@ SELECT id,public_id,creator_id,name,target_minor,target_date,status
 FROM amuniva.goals WHERE space_id=$1 AND space_kind='HOUSEHOLD'
 ORDER BY status,id DESC;
 
+-- name: HouseholdGoalTotals :many
+WITH totals AS (
+    SELECT l.goal_id,l.user_id,count(*) AS deposits,sum(l.committed)::bigint AS committed,
+        sum(CASE WHEN l.released_at IS NULL THEN l.amount_minor-l.withdrawn-l.spent ELSE 0 END)::bigint AS reserved,
+        sum(COALESCE((SELECT sum(x.amount_minor) FROM amuniva.household_goal_uses x
+            WHERE x.lot_id=l.id AND x.state='USED'),0))::bigint AS used_minor
+    FROM amuniva.household_goal_lots l WHERE l.space_id=$1
+    GROUP BY l.goal_id,l.user_id
+)
+SELECT t.*,coalesce(CASE WHEN u.status<>'CLOSED' THEN u.display_name END,'')::text AS display_name,
+    (u.status='CLOSED')::boolean AS account_deleted,
+    (CASE WHEN u.status='ACTIVE' THEN t.reserved-t.committed ELSE 0 END)::bigint AS spendable
+FROM totals t JOIN amuniva.users u ON u.id=t.user_id
+ORDER BY t.goal_id,t.reserved+t.used_minor DESC,t.user_id;
+
+-- name: HouseholdGoalHistoryScope :one
+SELECT g.id,(sqlc.narg(after_id)::uuid IS NULL OR EXISTS (
+    SELECT FROM amuniva.household_goal_lots l WHERE l.goal_id=g.id
+    AND l.public_id=sqlc.narg(after_id) AND l.contribution_date=sqlc.narg(after_date)::date
+))::boolean AS valid_cursor
+FROM amuniva.goals g WHERE g.space_id=$1 AND g.public_id=$2 AND g.space_kind='HOUSEHOLD';
+
 -- name: HouseholdGoalHistory :many
-SELECT l.goal_id,l.user_id,coalesce(CASE WHEN u.status='ACTIVE' THEN u.display_name END,'')::text AS display_name,
-    l.contribution_date,l.amount_minor,l.committed,(u.status='ACTIVE')::boolean AS active,
+SELECT l.public_id,l.user_id,coalesce(CASE WHEN u.status<>'CLOSED' THEN u.display_name END,'')::text AS display_name,
+    (u.status='CLOSED')::boolean AS account_deleted,l.contribution_date,l.amount_minor,l.committed,
     (CASE WHEN l.released_at IS NULL THEN l.amount_minor-l.withdrawn-l.spent ELSE 0 END)::bigint AS reserved,
     COALESCE((SELECT sum(x.amount_minor) FROM amuniva.household_goal_uses x
         WHERE x.lot_id=l.id AND x.state='USED'),0)::bigint AS used_minor
 FROM amuniva.household_goal_lots l JOIN amuniva.users u ON u.id=l.user_id
-WHERE l.space_id=$1 ORDER BY l.contribution_date DESC,l.id DESC;
+WHERE l.goal_id=sqlc.arg(goal_id) AND l.space_id=sqlc.arg(space_id)
+  AND (sqlc.narg(after_date)::date IS NULL OR (l.contribution_date,l.public_id)<(sqlc.narg(after_date),sqlc.narg(after_id)::uuid))
+ORDER BY l.contribution_date DESC,l.public_id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: MyHouseholdEarmarks :many
 SELECT g.public_id,g.name,l.account_id,
     sum(CASE WHEN l.released_at IS NULL THEN l.amount_minor-l.withdrawn-l.spent ELSE 0 END)::bigint AS reserved,
     sum(l.committed)::bigint AS held,
-    bool_or(EXISTS(SELECT FROM amuniva.household_goal_uses x WHERE x.lot_id=l.id AND x.state='REVERSED'))::boolean AS reversed
+    bool_or(l.reversed_through_lot IS NOT NULL AND NOT EXISTS (
+        SELECT FROM amuniva.household_goal_lots n WHERE n.goal_id=l.goal_id AND n.user_id=l.user_id
+        AND n.id>l.reversed_through_lot))::boolean AS reversed
 FROM amuniva.household_goal_lots l JOIN amuniva.goals g ON g.id=l.goal_id
 JOIN amuniva.space_memberships m ON m.space_id=l.space_id AND m.user_id=l.user_id AND m.status='ACTIVE'
 WHERE l.personal_id=$1 AND l.user_id=$2

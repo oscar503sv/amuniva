@@ -137,6 +137,18 @@ func TestHouseholdGoalPartialAndReversal(t *testing.T) {
 	if !strings.Contains(notice.Body.String(), `"reversed":true`) {
 		t.Fatal("missing private notification")
 	}
+	g.fund(g.a, g.bank, "CONTRIBUTION", "1", "other-person", 201, "")
+	notice = g.send("GET", g.b.path()+"/household-earmarks", g.b.token, "", "")
+	g.check(notice, 200, "")
+	if !strings.Contains(notice.Body.String(), `"reversed":true`) {
+		t.Fatal("another member cleared my notice")
+	}
+	g.fund(g.b, g.account(g.b, "BANK", "1"), "CONTRIBUTION", "1", "after-reversal", 201, "")
+	notice = g.send("GET", g.b.path()+"/household-earmarks", g.b.token, "", "")
+	g.check(notice, 200, "")
+	if strings.Contains(notice.Body.String(), `"reversed":true`) {
+		t.Fatal("stale notice after contributing from another account")
+	}
 }
 
 func TestHouseholdGoalExcessRejectionAndArchive(t *testing.T) {
@@ -173,6 +185,7 @@ func TestHouseholdGoalBoundaries(t *testing.T) {
 			user = other
 		}
 		g.check(g.send("POST", path+"/uses", user.token, "foreign", g.pay), 404, "NOT_FOUND")
+		g.check(g.send("GET", path+"/contributions", user.token, "", ""), 404, "NOT_FOUND")
 	}
 	g.check(g.send("GET", g.a.path()+"/goals/"+strings.TrimPrefix(g.goal, g.path+"/"), g.a.token, "", ""), 404, "NOT_FOUND")
 	g.check(g.send("POST", g.goal+"/uses", g.b.token, "wrong-account", g.pay), 404, "NOT_FOUND")
@@ -192,6 +205,13 @@ func TestHouseholdGoalClosureAndPurge(t *testing.T) {
 	g := newCommonGoal(t)
 	g.check(g.send("POST", deletePath, g.b.token, "close", deleteBody), 202, "")
 	g.exec("UPDATE amuniva.users SET deletion_scheduled_at=now()-interval '1 day' WHERE id=$1", g.b.user)
+	for _, path := range []string{g.path, g.goal + "/contributions"} {
+		w := g.send("GET", path, g.a.token, "", "")
+		g.check(w, 200, "")
+		if !strings.Contains(w.Body.String(), `"accountDeleted":true`) {
+			t.Fatal("missing closed account marker")
+		}
+	}
 	worker := db.NewOutboxStore(spaceTestPool(t, "DB_TEST_WORKER_URL"))
 	if ok, err := worker.PurgeDueAccount(t.Context()); err != nil || !ok {
 		t.Fatalf("purge: %v %v", ok, err)
@@ -323,4 +343,132 @@ func TestHouseholdGoalPrivateAccountLock(t *testing.T) {
 	if _, err := tx.Exec(ctx, "SELECT 1"); err != nil {
 		t.Fatal("private source lock expired", err)
 	}
+}
+
+func TestHouseholdGoalDisputeUnlocksEveryPendingShare(t *testing.T) {
+	for _, scenario := range []string{"pending", "payer-left", "reimbursed", "accept-race"} {
+		t.Run(scenario, func(t *testing.T) {
+			g := newCommonGoal(t)
+			home := strings.TrimPrefix(g.home, privacySpacePrefix)
+			marta := g.register()
+			addHouseholdFixtureMember(g.budgetFixture, home, marta.user, "ADMIN")
+			account := g.account(marta, "BANK", "500")
+			g.fund(g.a, g.bank, "WITHDRAWAL", "600", "release-payer", 201, "")
+			g.fund(g.b, g.cash, "CONTRIBUTION", "100", "top-up", 201, "")
+			g.fund(marta, account, "CONTRIBUTION", "500", "third", 201, "")
+			total := "100000"
+			var fourth budgetUser
+			if scenario == "reimbursed" {
+				fourth = g.register()
+				addHouseholdFixtureMember(g.budgetFixture, home, fourth.user, "MEMBER")
+				g.fund(fourth, g.account(fourth, "CASH", "100"), "CONTRIBUTION", "100", "fourth", 201, "")
+				total = "110000"
+			}
+			path := g.spend(total) + "/commands"
+			if scenario == "payer-left" {
+				g.check(g.send("DELETE", g.home+"/membership", g.a.token, "", ""), 204, "")
+			}
+			if scenario == "reimbursed" {
+				body := fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, g.category(fourth, "EXPENSE", 0))
+				g.check(g.send("POST", path, fourth.token, "accepted", body), 200, "")
+				f := settlementRegressionFixture{budgetFixture: g.budgetFixture, home: home, payer: g.a, member: fourth}
+				payment := f.registerPayment()
+				confirmation := fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, fourth.user, g.bank)
+				g.check(g.send("POST", payment, g.a.token, "confirm", confirmation), 200, "")
+			}
+			reject := func() *httptest.ResponseRecorder {
+				return g.send("POST", path, g.b.token, "reject", `{"action":"REJECT"}`)
+			}
+			accepted := false
+			if scenario == "accept-race" {
+				body := fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, g.category(marta, "EXPENSE", 0))
+				pair := obligationRace(reject, func() *httptest.ResponseRecorder { return g.send("POST", path, marta.token, "accept", body) })
+				g.check(pair[0], 200, "")
+				accepted = pair[1].Code == 200
+				if !accepted {
+					g.check(pair[1], 409, "SHARED_EXPENSE_STATE_CONFLICT")
+				}
+			} else {
+				g.check(reject(), 200, "")
+			}
+			if scenario == "payer-left" {
+				g.check(g.send("POST", path, marta.token, "close", `{"action":"ADMIN_CLOSE"}`), 409, "SHARED_EXPENSE_STATE_CONFLICT")
+			}
+			if scenario == "reimbursed" {
+				g.check(g.send("POST", path, g.a.token, "void", `{"action":"VOID"}`), 409, "SHARED_EXPENSE_STATE_CONFLICT")
+				deletionAssert(t, g.budgetFixture, "SELECT state='USED' FROM amuniva.household_goal_uses WHERE user_id=$1", fourth.user)
+			}
+			g.fund(g.b, g.cash, "WITHDRAWAL", "500", "free-rejected", 201, "")
+			if !accepted {
+				g.fund(marta, account, "WITHDRAWAL", "500", "free-pending", 201, "")
+			} else {
+				deletionAssert(t, g.budgetFixture, "SELECT state='USED' FROM amuniva.household_goal_uses WHERE user_id=$1", marta.user)
+			}
+			g.funds(marta, account, "500.00", "0.00", "500.00")
+			deletionAssert(t, g.budgetFixture, "SELECT bool_and(state<>'HELD') FROM amuniva.household_goal_uses WHERE space_id=$1", home)
+			g.invariants()
+		})
+	}
+}
+
+func TestHouseholdGoalHistoryScopeAndTotals(t *testing.T) {
+	g := newCommonGoal(t)
+	// Over one page on the same date to exercise the public-ID tiebreaker.
+	for i := range 51 {
+		g.fund(g.a, g.bank, "CONTRIBUTION", "0.01", fmt.Sprintf("cent-%d", i), 201, "")
+	}
+	g.exec("UPDATE amuniva.users SET display_name='Test Name',status='SUSPENDED' WHERE id=$1", g.b.user)
+	list := g.send("GET", g.path, g.a.token, "", "")
+	g.check(list, 200, "")
+	type member struct {
+		UserID, DisplayName, Reserved string
+		AccountDeleted                bool
+		Deposits                      int
+	}
+	goals := decodeBudgetFixture[[]struct {
+		Progress      string
+		Contributions []member
+	}](t, list)
+	if len(goals) != 1 || goals[0].Progress != "1000.51" || len(goals[0].Contributions) != 2 ||
+		goals[0].Contributions[0].Deposits != 52 || goals[0].Contributions[0].Reserved != "600.51" ||
+		goals[0].Contributions[1].DisplayName != "Test Name" || goals[0].Contributions[1].AccountDeleted {
+		t.Fatal("incorrect member totals or name")
+	}
+	private := []string{g.bank, g.cash, g.a.space, g.b.space, `"active":`, "SUSPENDED", "accountId"}
+	checkPrivacySentinels(t, list, private)
+	path := g.goal + "/contributions"
+	type page struct {
+		Contributions []struct {
+			UserID, DisplayName, Amount string
+			AccountDeleted              bool
+		}
+		NextCursor *string
+	}
+	get := func(suffix string) page {
+		t.Helper()
+		w := g.send("GET", path+suffix, g.a.token, "", "")
+		g.check(w, 200, "")
+		checkPrivacySentinels(t, w, private)
+		return decodeBudgetFixture[page](t, w)
+	}
+	first := get("")
+	if len(first.Contributions) != 50 || first.NextCursor == nil {
+		t.Fatal("first page")
+	}
+	cursor := "?cursor=" + *first.NextCursor
+	last := get(cursor)
+	if len(last.Contributions) != 3 || last.NextCursor != nil || last.Contributions[1].DisplayName != "Test Name" || last.Contributions[1].AccountDeleted || last.Contributions[2].Amount != "600.00" {
+		t.Fatal("incorrect last page")
+	}
+	for _, suffix := range []string{"?cursor=invalid", "?cursor=", cursor + "&cursor=second"} {
+		g.check(g.send("GET", path+suffix, g.a.token, "", ""), 400, "VALIDATION_FAILED")
+	}
+	another := g.send("POST", g.path, g.a.token, "second", `{"name":"Otra","target":"2"}`)
+	g.check(another, 201, "")
+	otherPath := g.path + "/" + decodeBudgetFixture[struct{ ID string }](t, another).ID + "/contributions"
+	g.check(g.send("GET", otherPath+cursor, g.a.token, "", ""), 400, "VALIDATION_FAILED")
+	g.exec("UPDATE amuniva.users SET status='ACTIVE' WHERE id=$1", g.b.user)
+	g.check(g.send("GET", path+cursor, g.b.token, "", ""), 200, "")
+	g.check(g.send("DELETE", g.home+"/membership", g.b.token, "", ""), 204, "")
+	g.check(g.send("GET", path+cursor, g.b.token, "", ""), 404, "NOT_FOUND")
 }

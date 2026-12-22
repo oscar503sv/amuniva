@@ -108,6 +108,7 @@ var privacyRoutes = map[string]privacyScope{
 	"GET /household-goals":                                     household,
 	"POST /household-goals":                                    household,
 	"PUT /household-goals/{goalId}":                            household,
+	"GET /household-goals/{goalId}/contributions":              household,
 	"POST /household-goals/{goalId}/contributions":             household,
 	"POST /household-goals/{goalId}/uses":                      household,
 	"GET /goals":                                               personal,

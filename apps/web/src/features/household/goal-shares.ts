@@ -7,31 +7,22 @@ import { allocateShares, memberOrder } from "../shared-expenses";
 export const minor = (amount: string) => BigInt(moneyStringToMinor(amount));
 
 export function contributionsByMember(goal: HomeGoal) {
-  const people = new Map<
-    string,
-    {
-      name: string;
-      entries: HomeGoal["contributions"];
-      total: bigint;
-      held: bigint;
-      free: bigint;
-    }
-  >();
-  for (const entry of goal.contributions) {
-    const person = people.get(entry.userId) ?? {
-      name: entry.displayName,
-      entries: [],
-      total: 0n,
-      held: 0n,
-      free: 0n,
-    };
-    person.entries.push(entry);
-    person.total += minor(entry.reserved) + minor(entry.used);
-    person.held += minor(entry.committed);
-    person.free += minor(entry.reserved) - minor(entry.committed);
-    people.set(entry.userId, person);
-  }
-  return people;
+  return new Map(
+    goal.contributions.map(
+      (entry) =>
+        [
+          entry.userId,
+          {
+            name: entry.displayName,
+            accountDeleted: entry.accountDeleted,
+            deposits: entry.deposits,
+            total: minor(entry.reserved) + minor(entry.used),
+            held: minor(entry.committed),
+            free: minor(entry.reserved) - minor(entry.committed),
+          },
+        ] as const,
+    ),
+  );
 }
 
 // Mirrors split.Savings for display only. The request carries no client-computed shares.

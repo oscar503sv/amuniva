@@ -29,6 +29,7 @@ func (h goalHandlers) registerHouseholdGoals(mux httpx.Router, owner, home func(
 		return h.saveHomeGoal(w, r, s, pgtype.UUID{})
 	}, true))
 	mux.Handle("PUT "+root+"/{goalId}", home(goalItem(h.saveHomeGoal), true))
+	mux.Handle("GET "+root+"/{goalId}/contributions", home(goalItem(h.homeHistory), false))
 	mux.Handle("POST "+root+"/{goalId}/contributions", home(goalItem(h.fundHomeGoal), true))
 }
 
@@ -72,4 +73,16 @@ func (h goalHandlers) fundHomeGoal(w http.ResponseWriter, r *http.Request, s spa
 	}
 	writeJSON(w, http.StatusCreated, goalReference{id.String()})
 	return nil
+}
+
+func (h goalHandlers) homeHistory(w http.ResponseWriter, r *http.Request, s spaces.AuthorizedSpace, id pgtype.UUID) error {
+	query, err := goalQuery(r, "cursor")
+	if err != nil {
+		return err
+	}
+	page, err := h.service.HouseholdHistory(r.Context(), s, id, query.Get("cursor"))
+	if err == nil {
+		writeJSON(w, http.StatusOK, page)
+	}
+	return err
 }

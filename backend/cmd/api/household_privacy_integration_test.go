@@ -297,7 +297,7 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					checkPrivacySentinels(t, w, private)
 				case "POST /household-goals", "PUT /household-goals/{goalId}", "POST /household-goals/{goalId}/uses", "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments", "POST /shared-expenses/{expenseId}/replacements":
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
-				case "POST /household-goals/{goalId}/contributions", "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands", "POST /shared-expenses/{expenseId}/gift":
+				case "GET /household-goals/{goalId}/contributions", "POST /household-goals/{goalId}/contributions", "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands", "POST /shared-expenses/{expenseId}/gift":
 					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
 				default:
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 403, "FORBIDDEN")
