@@ -61,10 +61,16 @@ func TestRecoveryRoutes(t *testing.T) {
 	email := fmt.Sprintf("recovery-%x@example.test", suffix)
 	const oldPassword = "original fixture password"
 	const newPassword = "replacement fixture password"
-	for range 2 {
-		if err := service.Register(ctx, email, oldPassword, identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
+	for _, locale := range []string{"en", "es"} {
+		if err := service.Register(ctx, email, oldPassword, identity.LegalVersion, identity.RegistrationAccess{Open: true, Locale: locale}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var localized bool
+	if err := owner.QueryRow(ctx, `SELECT u.preferred_locale='en' AND count(*)=14 AND bool_or(c.name='Food') AND bool_or(c.name='Salary')
+		FROM amuniva.users u JOIN amuniva.spaces s ON s.personal_owner_user_id=u.id
+		JOIN amuniva.transaction_categories c ON c.space_id=s.id WHERE u.email=$1 GROUP BY u.id`, email).Scan(&localized); err != nil || !localized {
+		t.Fatalf("duplicate changed registration locale or default categories: %v", err)
 	}
 	var user, verifyEvent string
 	var count int
@@ -139,12 +145,16 @@ func TestRecoveryRoutes(t *testing.T) {
 	claim(verifyEvent)
 	verify := newToken()
 	first := checkTTL(verifyEvent, verify, "EMAIL_VERIFY", 24*time.Hour)
-	exec(`UPDATE amuniva.users SET preferred_locale='en' WHERE id=$1`, user)
+	if first.locale != "en" {
+		t.Fatal("verification did not use registration locale")
+	}
+	exec(`UPDATE amuniva.users SET preferred_locale='es' WHERE id=$1`, user)
 	retry := issue(verifyEvent, "EMAIL_VERIFY", verify)
 	if !retry.send || !first.expires.Equal(*retry.expires) || retry.locale != first.locale || issue(verifyEvent, "EMAIL_VERIFY", newToken()).send {
 		t.Fatal("retry changed issuance or accepted a different hash for the event")
 	}
 
+	exec(`UPDATE amuniva.users SET preferred_locale='en' WHERE id=$1`, user)
 	verifyJSON := fmt.Sprintf(`{"token":%q}`, verify)
 	resetJSON := func(token, password string) string {
 		return fmt.Sprintf(`{"token":%q,"newPassword":%q}`, token, password)

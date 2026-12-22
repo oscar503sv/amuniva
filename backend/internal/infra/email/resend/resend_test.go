@@ -69,7 +69,7 @@ func TestSend(t *testing.T) {
 				}
 				var payload map[string]any
 				want := map[string]any{
-					"from": fixtureFrom, "to": []any{fixtureMessage.To}, "subject": fixtureMessage.Subject,
+					"from": fixtureFrom, "reply_to": email.DefaultSupport, "to": []any{fixtureMessage.To}, "subject": fixtureMessage.Subject,
 					"html": fixtureMessage.HTML, "text": fixtureMessage.Text,
 				}
 				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || !reflect.DeepEqual(payload, want) {
@@ -278,6 +278,11 @@ func TestSendRejectsInvalidHeaders(t *testing.T) {
 	message.To += "\r\nBcc: inbox@example.com"
 	if err := sender.Send(t.Context(), message, fixtureEvent); !errors.Is(err, ErrPermanent) {
 		t.Fatal("expected a permanent invalid recipient error")
+	}
+	message = fixtureMessage
+	message.ReplyTo += "\r\nBcc: inbox@example.com"
+	if err := sender.Send(t.Context(), message, fixtureEvent); !errors.Is(err, ErrPermanent) {
+		t.Fatal("expected a permanent invalid reply-to error")
 	}
 	sender.from += "\r\n"
 	if err := sender.Send(t.Context(), fixtureMessage, fixtureEvent); !errors.Is(err, ErrPermanent) {

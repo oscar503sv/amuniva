@@ -115,15 +115,24 @@ func validate(email, secret string, minRunes int) (string, error) {
 // LegalVersion identifies the bilingual terms and privacy policy as a pair.
 const LegalVersion = "2026-12-22"
 
-// RegistrationAccess comes from server policy and a bearer link. Its zero value denies admission.
+// RegistrationAccess carries the server policy, bearer link and initial profile locale.
+// Its zero value denies admission.
 type RegistrationAccess struct {
-	Open  bool
-	Token string
+	Open   bool
+	Token  string
+	Locale string
 }
 
 func (s *Service) Register(ctx context.Context, email, secret, acceptedVersion string, access RegistrationAccess) error {
 	if acceptedVersion != LegalVersion {
 		return &ValidationError{Fields: []string{"acceptedLegalVersion"}}
+	}
+	switch access.Locale {
+	case "":
+		access.Locale = "es"
+	case "es", "en":
+	default:
+		return &ValidationError{Fields: []string{"locale"}}
 	}
 	start := s.now()
 	email, err := validate(email, secret, registrationMinRunes)
@@ -140,7 +149,7 @@ func (s *Service) Register(ctx context.Context, email, secret, acceptedVersion s
 			digest := sha256.Sum256([]byte(access.Token))
 			proof = digest[:]
 		}
-		err = repository.Register(ctx, s.db, email, throwawayEmail, hash, acceptedVersion, proof, access.Open)
+		err = repository.Register(ctx, s.db, email, throwawayEmail, hash, acceptedVersion, access.Locale, proof, access.Open)
 	}
 	// Wait after releasing the database connection and Argon2 slot.
 	if waitErr := s.wait(ctx, start.Add(s.registerMinDuration).Sub(s.now())); waitErr != nil {

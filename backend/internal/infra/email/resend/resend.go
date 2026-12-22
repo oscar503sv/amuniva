@@ -84,7 +84,8 @@ func (sender *Sender) Send(ctx context.Context, message email.Message, idempoten
 	if err := email.ValidateSubject(message.Subject); err != nil {
 		return fmt.Errorf("%w: %w", ErrPermanent, err)
 	}
-	if email.HasHeaderControl(message.To) || email.HasHeaderControl(sender.from) {
+	if !email.ValidSupport(message.ReplyTo) ||
+		email.HasHeaderControl(message.To) || email.HasHeaderControl(sender.from) {
 		return fmt.Errorf("%w: invalid email address header", ErrPermanent)
 	}
 	headers, err := message.DeliveryHeaders()
@@ -94,11 +95,12 @@ func (sender *Sender) Send(ctx context.Context, message email.Message, idempoten
 	payload, err := json.Marshal(struct {
 		Headers map[string]string `json:"headers,omitempty"`
 		From    string            `json:"from"`
+		ReplyTo string            `json:"reply_to"`
 		To      []string          `json:"to"`
 		Subject string            `json:"subject"`
 		HTML    string            `json:"html"`
 		Text    string            `json:"text"`
-	}{headers, sender.from, []string{message.To}, message.Subject, message.HTML, message.Text})
+	}{headers, sender.from, message.ReplyTo, []string{message.To}, message.Subject, message.HTML, message.Text})
 	if err != nil {
 		return ErrPermanent
 	}

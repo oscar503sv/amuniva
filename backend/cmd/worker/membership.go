@@ -54,7 +54,7 @@ func (h membershipHandler) Handle(ctx context.Context, event outbox.Event) error
 		return err
 	}
 	msg, err := email.Render(noticeKind(row), email.Locale(row.Locale), email.HouseholdNoticeData{
-		Action:        email.Action{To: row.Recipient, Footer: h.cfg.footer, ActionURL: h.cfg.webBaseURL + "/app", AllowLocalHTTP: h.cfg.allowLocalHTTP},
+		Action:        email.Action{To: row.Recipient, Footer: h.cfg.footer, ActionURL: h.cfg.webBaseURL + "/app?lang=" + row.Locale, AllowLocalHTTP: h.cfg.allowLocalHTTP},
 		HouseholdName: row.HouseholdName, MemberName: row.MemberName, Preferences: email.Preferences{Household: row.Enabled},
 		UnsubscribeURL: h.cfg.webBaseURL + "/email/unsubscribe?token=" + token,
 	})

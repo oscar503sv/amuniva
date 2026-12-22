@@ -176,6 +176,9 @@ func (sender *SMTPSender) buildMessage(message Message, now time.Time) ([]byte, 
 	if err := ValidateSubject(message.Subject); err != nil {
 		return nil, "", err
 	}
+	if !ValidSupport(message.ReplyTo) {
+		return nil, "", errors.New("invalid reply address")
+	}
 	if message.To == "" || HasHeaderControl(message.To) {
 		return nil, "", errors.New("invalid email recipient")
 	}
@@ -234,6 +237,7 @@ func (sender *SMTPSender) buildMessage(message Message, now time.Time) ([]byte, 
 	for name, value := range headers {
 		raw.WriteString(name + ": " + value + "\r\n")
 	}
+	raw.WriteString("Reply-To: " + message.ReplyTo + "\r\n")
 	raw.WriteString("From: " + sender.envelopeHeader + "\r\n")
 	raw.WriteString("To: " + recipient.String() + "\r\n")
 	raw.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", message.Subject) + "\r\n")

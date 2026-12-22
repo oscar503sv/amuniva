@@ -9470,6 +9470,10 @@ components:
       additionalProperties: false
       required: [email, password, acceptedLegalVersion]
       properties:
+        locale:
+          type: string
+          enum: [es, en]
+          description: Idioma inicial de la cuenta nueva y de sus categorías y correos. Se usa es si se omite.
         invitationToken:
           type: string
           writeOnly: true

@@ -32,7 +32,7 @@ export async function member(actor, password = randomUUID()) {
     { ...credentials, acceptedLegalVersion: legalVersion },
     202,
   );
-  const token = await mailToken(email, /verify-email#token=([A-Za-z0-9_-]+)/);
+  const token = await mailToken(email, /verify-email\?lang=es#token=([A-Za-z0-9_-]+)/);
   await send(actor, "auth/email-verification/confirm", { token }, 204);
   await send(actor, "auth/login", credentials, 204);
   const space = (await get(actor, "spaces")).find((s) => s.kind === "PERSONAL");

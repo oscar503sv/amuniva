@@ -78,7 +78,7 @@ func (h householdInvitationEmailHandler) Handle(ctx context.Context, event outbo
 		}
 	}
 	action := email.Action{Footer: h.footer,
-		To: recipient, ActionURL: h.origin + "/household-invitations#token=" + token,
+		To: recipient, ActionURL: h.origin + "/household-invitations?lang=" + string(emailLocale) + "#token=" + token,
 		AllowLocalHTTP: h.allowLocalHTTP,
 	}
 	message, err := email.Render(email.KindHouseholdInvitation, emailLocale, email.HouseholdInvitationData{

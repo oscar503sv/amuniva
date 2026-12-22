@@ -121,7 +121,10 @@ func (db *observedDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 			return pgx.ErrNoRows
 		case strings.Contains(sql, "INSERT INTO amuniva.users"):
 			db.statements = append(db.statements, "user")
-			db.email, db.throwaway = args[0].(string), args[1].(string)
+			db.email, db.throwaway = args[0].(string), args[2].(string)
+			if args[1] != db.locale {
+				db.t.Fatal("unexpected registration locale")
+			}
 			*dest[0].(*pgtype.UUID) = fixtureUser
 			*dest[1].(*string) = db.locale
 			*dest[2].(*bool) = db.duplicate
@@ -214,7 +217,7 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 				waited += delay
 				return ctx.Err()
 			}
-			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password", LegalVersion, RegistrationAccess{Open: !tc.private}); err != nil {
+			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password", LegalVersion, RegistrationAccess{Open: !tc.private, Locale: tc.locale}); err != nil {
 				t.Fatal(err)
 			}
 			want := []string{"begin", "user", "credential", "legal", "space", "owner", "ledger", "categories", "REGISTRATION_SUCCEEDED", "outbox"}
@@ -234,6 +237,15 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 			}
 			throwaway = db.throwaway
 		})
+	}
+}
+
+func TestRegistrationRejectsUnsupportedLocale(t *testing.T) {
+	service := New(nil, 0)
+	err := service.Register(t.Context(), "user@example.test", "fixture-long-password", LegalVersion, RegistrationAccess{Open: true, Locale: "fr"})
+	var validation *ValidationError
+	if !errors.As(err, &validation) || !slices.Equal(validation.Fields, []string{"locale"}) {
+		t.Fatalf("unexpected locale error: %v", err)
 	}
 }
 

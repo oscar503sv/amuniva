@@ -11,7 +11,7 @@ export CONSOLE_ORIGIN=https://console.amuniva.example
 export API_ALLOWED_ORIGIN=https://amuniva.example WEB_BASE_URL=https://amuniva.example
 export API_TRUSTED_PROXY_CIDRS=172.31.154.0/24,172.31.155.0/24
 export PROXY_TRUSTED_PROXY_CIDRS=172.31.155.0/24 PROXY_API_SUBNET=172.31.154.0/24
-unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE REGISTRATION_INVITE_REQUIRED
+unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE REGISTRATION_INVITE_REQUIRED EMAIL_SUPPORT
 export EMAIL_FROM=ops@amuniva.example
 # La ruta de ejemplo queda fuera del contexto de build. config no lee sus archivos.
 export AMUNIVA_SECRETS_DIR=/data/amuniva/validation-secrets
@@ -32,6 +32,7 @@ validate() {
   (.services.api.networks | keys == ["amuniva", "proxy_api"]) and
   (.services.api.environment.CONSOLE_ORIGIN == "https://console.amuniva.example") and
   (.services.api.environment.REGISTRATION_INVITE_REQUIRED == "true") and
+  all(.services.api, .services.worker; .environment.EMAIL_SUPPORT == "support@amuniva.com") and
   (.services.api.environment.SENTRY_API_TUNNEL == "1") and
   (.services.proxy.networks.proxy_api.aliases == ["sentry-proxy"]) and
   (.services.proxy.environment.PROXY_API_SUBNET == .networks.proxy_api.ipam.config[0].subnet) and

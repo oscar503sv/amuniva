@@ -57,13 +57,15 @@ const root = createRootRouteWithContext<Context>()({
 
 function Root() {
   const { queryClient, initialLocale } = root.useRouteContext();
+  const invitation = householdInvitation.useMatch({ shouldThrow: false });
+  const invitationLocale = invitation?.loaderData?.preferredLocale;
   const hasProfile = app.useMatch({
     shouldThrow: false,
     select: (match) => Boolean(match.loaderData),
   });
   return (
     <QueryClientProvider client={queryClient}>
-      <I18n initial={initialLocale}>
+      <I18n key={invitationLocale} initial={invitationLocale ?? initialLocale}>
         {!hasProfile && <RouteTitle />}
         <Outlet />
       </I18n>
