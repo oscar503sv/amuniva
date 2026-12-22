@@ -72,6 +72,12 @@ y clics en el dominio de envío. Los logs excluyen destinatarios, asuntos, cuerp
 tokens y claves del proveedor. El outbox conserva solo identificadores y nunca almacena
 tokens en claro.
 
+El logo y el paisaje son PNG públicos del origen web. Sus rutas versionadas son
+idénticas para todos los destinatarios y no admiten personalización por evento.
+La carga remota puede revelar al servidor web la IP del cliente de correo o de
+su proxy. No correlacionar esas peticiones con entregas. Al atender respuestas
+en soporte, evitar copiar enlaces personales del mensaje citado a tickets o logs.
+
 AMU-011 deriva 32 bytes por HMAC-SHA256 en el worker con `email_token_key`,
 el propósito y el UUID del evento. El worker codifica el resultado en base64url
 sin relleno. PostgreSQL conserva el SHA-256 del string codificado, el propósito

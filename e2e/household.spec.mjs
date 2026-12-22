@@ -73,9 +73,9 @@ test("two members share an expense, settle their balance and leave", async ({
     await submit(page, "Invitar por correo");
     const token = await mailToken(
       participant.email,
-      /household-invitations#token=([A-Za-z0-9_-]+)/,
+      /household-invitations\?lang=es#token=([A-Za-z0-9_-]+)/,
     );
-    await partner.goto("/household-invitations#token=" + token);
+    await partner.goto("/household-invitations?lang=es#token=" + token);
     await expect(button(partner, "Aceptar invitación")).toBeVisible();
     await audit(partner, "Invitación");
     await button(partner, "Aceptar invitación").click();

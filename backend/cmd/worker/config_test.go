@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
 )
 
 func env(values map[string]string) lookupEnv {
@@ -140,7 +142,7 @@ func TestEmailConfig(t *testing.T) {
 			}
 			cfg, err := loadConfig(workerTestEnv(t, map[string]string{
 				"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva",
-				"EMAIL_SUPPORT": "help@example.test", "EMAIL_DRIVER": tc.driver, "EMAIL_FROM": from, "RESEND_API_KEY_FILE": tc.file,
+				"EMAIL_DRIVER":  tc.driver, "EMAIL_FROM": from, "RESEND_API_KEY_FILE": tc.file,
 			}))
 			if tc.wantError != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantError) || strings.Contains(err.Error(), key) {
@@ -152,13 +154,29 @@ func TestEmailConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.driver == "resend" {
-				if cfg.email.Driver != "resend" || cfg.email.From != from || cfg.email.APIKey != key {
+				if cfg.footer.Support != "support@amuniva.com" || cfg.email.Driver != "resend" || cfg.email.From != from || cfg.email.APIKey != key {
 					t.Fatal("unexpected Resend configuration")
 				}
 			} else if cfg.email.Driver != "log" || cfg.email.APIKey != "" {
 				t.Fatal("unexpected default email configuration")
 			}
 		})
+	}
+}
+
+func TestWorkerSupport(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{"", "support@amuniva.com"}, {"help@example.test", "help@example.test"}, {"bad", ""},
+		{"help@example.test\r\nBcc: other@example.test", ""},
+	} {
+		cfg, err := loadConfig(workerTestEnv(t, map[string]string{"DB_WORKER_URL": "postgres://app_worker@localhost/amuniva", "EMAIL_SUPPORT": tc.value}))
+		if tc.want == "" {
+			if err == nil || err.Error() != "invalid EMAIL_SUPPORT" {
+				t.Fatal("invalid support address must prevent startup")
+			}
+		} else if err != nil || cfg.footer.Support != tc.want {
+			t.Fatal("unexpected support address")
+		}
 	}
 }
 
@@ -174,7 +192,7 @@ func TestWorkerSMTPConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.email.Driver != "smtp" || cfg.email.SMTPAddr != "mailpit:1025" ||
+	if cfg.footer.Support != "support@amuniva.com" || cfg.email.Driver != "smtp" || cfg.email.SMTPAddr != "mailpit:1025" ||
 		cfg.email.From != "Amuniva <no-reply@mail.amuniva.com>" {
 		t.Fatal("unexpected SMTP email configuration")
 	}
@@ -207,6 +225,10 @@ func TestTokenEmailConfig(t *testing.T) {
 		})
 		if err != nil || cfg.webBaseURL != origin || cfg.allowLocalHTTP != strings.HasPrefix(origin, "http:") {
 			t.Fatal("rejected a valid web origin")
+		}
+		m, err := email.Render(email.KindPasswordChanged, email.LocaleEN, email.PasswordChangedData{Footer: cfg.footer, To: "test@example.test"})
+		if err != nil || strings.Contains(m.HTML, origin+"/assets/email-logo-v1.png") == cfg.allowLocalHTTP {
+			t.Fatal("expected images only on HTTPS outside development")
 		}
 		if !cfg.allowLocalHTTP && (cfg.footer.PrivacyURL != origin+"/privacy" || cfg.footer.TermsURL != origin+"/terms") {
 			t.Fatal("missing legal links")

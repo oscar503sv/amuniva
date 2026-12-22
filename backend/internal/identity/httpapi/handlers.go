@@ -35,6 +35,7 @@ type Service interface {
 }
 
 type credentials struct {
+	Locale               string
 	InvitationToken      string
 	Email                string
 	Password             string
@@ -90,7 +91,7 @@ func Register(mux httpx.Router, service Service, logger *slog.Logger, opts Optio
 		})
 	}
 	bind("POST /api/v1/auth/register", &globalLimiter{limit: opts.RegisterGlobalLimit}, func(ctx context.Context, w http.ResponseWriter, _ *http.Request, input credentials) error {
-		if err := service.Register(ctx, input.Email, input.Password, input.AcceptedLegalVersion, identity.RegistrationAccess{Open: opts.OpenRegistration, Token: input.InvitationToken}); err != nil {
+		if err := service.Register(ctx, input.Email, input.Password, input.AcceptedLegalVersion, identity.RegistrationAccess{Open: opts.OpenRegistration, Token: input.InvitationToken, Locale: input.Locale}); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -164,12 +165,19 @@ func readCredentials(w http.ResponseWriter, r *http.Request, registration bool) 
 	fields := map[string]*string{"email": &input.Email, "password": &input.Password}
 	if registration {
 		fields["acceptedLegalVersion"] = &input.AcceptedLegalVersion
+		input.Locale = "es"
+		fields["locale"] = &input.Locale
 		fields["invitationToken"] = &input.InvitationToken
 	}
 	valid := decodeStringFields(decoder, fields)
 	delete(fields, "invitationToken")
+	delete(fields, "locale")
 	if !valid || len(fields) != 0 {
 		writeValidation(w, []string{"body"})
+		return credentials{}, false
+	}
+	if registration && input.Locale != "es" && input.Locale != "en" {
+		writeValidation(w, []string{"locale"})
 		return credentials{}, false
 	}
 	return input, true

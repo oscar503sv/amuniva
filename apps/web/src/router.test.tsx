@@ -156,7 +156,7 @@ it.each([
 ])("provides a single footer language control on %s", async (path) => {
   await show(
     path,
-    vi.fn(async () => Response.json(profile)),
+    vi.fn(async () => Response.json({ ...profile, preferredLocale: "es" })),
   );
   const footer = await screen.findByRole("contentinfo");
   expect(footer).toContainElement(
@@ -166,6 +166,17 @@ it.each([
   expect(
     within(footer).getByRole("radiogroup", { name: "Language" }),
   ).toBeVisible();
+});
+
+it("uses an active household recipient’s profile language over the link", async () => {
+  await show(
+    "/household-invitations?lang=es",
+    vi.fn(async () => Response.json(profile)),
+  );
+  expect(
+    await screen.findByRole("radiogroup", { name: "Language" }),
+  ).toBeVisible();
+  expect(document.documentElement.lang).toBe("en");
 });
 
 it("applies the profile locale even after a guest language choice", async () => {
@@ -545,6 +556,7 @@ it.each([
           email: "user@example.test",
           password,
           acceptedLegalVersion: password ? "2026-12-21" : undefined,
+          locale: password ? "es" : undefined,
         }),
       }),
     );
@@ -883,7 +895,7 @@ it("blocks a mismatched confirmation and omits it from the request payload", asy
     "/api/v1/auth/register",
     expect.objectContaining({
       method: "POST",
-      body: '{"email":"user@example.test","password":"valid password","acceptedLegalVersion":"2026-12-21"}',
+      body: '{"email":"user@example.test","password":"valid password","acceptedLegalVersion":"2026-12-21","locale":"es"}',
     }),
   );
 });
@@ -945,6 +957,7 @@ it("rejects a multibyte password over the limit and accepts the boundary", async
         email: "user@example.test",
         password: boundary,
         acceptedLegalVersion: "2026-12-21",
+        locale: "es",
       }),
     }),
   );

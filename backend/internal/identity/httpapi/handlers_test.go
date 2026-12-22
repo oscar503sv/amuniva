@@ -19,11 +19,13 @@ import (
 
 type fakeService struct {
 	registered  bool
+	locale      string
 	internalErr error
 	Service
 }
 
-func (s *fakeService) Register(_ context.Context, _, _, _ string, _ identity.RegistrationAccess) error {
+func (s *fakeService) Register(_ context.Context, _, _, _ string, access identity.RegistrationAccess) error {
+	s.locale = access.Locale
 	if s.internalErr != nil {
 		return s.internalErr
 	}
@@ -70,6 +72,27 @@ func TestRegisterResponseParity(t *testing.T) {
 		w := authRequest(mux, "register", registrationInput, "application/json")
 		if w.Code != http.StatusAccepted || w.Body.Len() != 0 || w.Header().Get("Set-Cookie") != "" {
 			t.Fatalf("unexpected registration response for existing=%t: %d", existing, w.Code)
+		}
+	}
+}
+
+func TestRegistrationLocale(t *testing.T) {
+	for _, tc := range []struct{ field, want string }{
+		{"", "es"}, {`,"locale":"es"`, "es"}, {`,"locale":"en"`, "en"},
+		{`,"locale":"EN"`, ""}, {`,"locale":""`, ""}, {`,"locale":"en-US"`, ""},
+		{`,"locale":null`, ""}, {`,"locale":1`, ""}, {`,"locale":"es","locale":"en"`, ""},
+	} {
+		mux := http.NewServeMux()
+		service := &fakeService{}
+		Register(mux, service, slog.New(slog.DiscardHandler), Options{RegisterGlobalLimit: 100})
+		body := strings.TrimSuffix(registrationInput, "}") + tc.field + "}"
+		w := authRequest(mux, "register", body, "application/json")
+		if tc.want == "" {
+			if w.Code != http.StatusBadRequest || service.registered {
+				t.Errorf("accepted %s", tc.field)
+			}
+		} else if w.Code != http.StatusAccepted || service.locale != tc.want {
+			t.Errorf("locale %q: status %d, got %q", tc.field, w.Code, service.locale)
 		}
 	}
 }

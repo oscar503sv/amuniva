@@ -4,19 +4,17 @@ import "./styles.css";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { takeLinkToken } from "./lib/link-token";
-import { browserLocale } from "./lib/messages";
+import { publicLocale } from "./lib/public-locale";
 import { monitoringConfig } from "./lib/monitoring-config";
 import { makeRouter } from "./router";
 
 function start() {
   const token = takeLinkToken(window.location, window.history);
   const path = window.location.pathname;
+  const locale = publicLocale(window.location.search, navigator.language);
+  document.documentElement.lang = locale;
   const router = makeRouter(
-    browserLocale(
-      ((path === "/terms" || path === "/privacy") &&
-        new URLSearchParams(window.location.search).get("lang")) ||
-        navigator.language,
-    ),
+    locale,
     undefined,
     token ? { path, token } : undefined,
   );

@@ -49,7 +49,7 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 	}
 	cfg.EmailSupport = value("EMAIL_SUPPORT", "")
 	if cfg.EmailSupport == "" {
-		cfg.EmailSupport = "support@amuniva.com"
+		cfg.EmailSupport = email.DefaultSupport
 	}
 	if err := (email.Footer{Support: cfg.EmailSupport}).Validate(); err != nil {
 		return API{}, err

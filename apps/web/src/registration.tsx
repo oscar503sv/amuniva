@@ -81,7 +81,7 @@ export function Registration() {
       }
       registerAccount={async (payload) => {
         try {
-          return await registration.mutateAsync(payload);
+          return await registration.mutateAsync({ ...payload, locale });
         } finally {
           registration.reset();
         }

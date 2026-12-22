@@ -3831,6 +3831,11 @@ export interface components {
             }[];
         };
         RegisterRequest: {
+            /**
+             * @description Idioma inicial de la cuenta nueva y de sus categorías y correos. Se usa es si se omite.
+             * @enum {string}
+             */
+            locale?: "es" | "en";
             /** @description Enlace personal de beta o de hogar, recibido por fragmento. Nunca en la URL de la API. */
             invitationToken?: string;
             acceptedLegalVersion: components["schemas"]["LegalVersion"];

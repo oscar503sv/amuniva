@@ -161,7 +161,7 @@ services:
       EMAIL_UNSUBSCRIBE_KEY_FILE: /run/secrets/email_unsubscribe_key
       EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
       EMAIL_DRIVER: "${EMAIL_DRIVER:-resend}"
-      EMAIL_SUPPORT: "${EMAIL_SUPPORT:-}"
+      EMAIL_SUPPORT: "${EMAIL_SUPPORT:-support@amuniva.com}"
       EMAIL_PRIVACY_URL: "${EMAIL_PRIVACY_URL:-}"
       EMAIL_TERMS_URL: "${EMAIL_TERMS_URL:-}"
       EMAIL_POSTAL_ADDRESS: "${EMAIL_POSTAL_ADDRESS:-}"

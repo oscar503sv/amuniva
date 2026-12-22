@@ -84,8 +84,8 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 	cfg.footer.PrivacyURL, _ = lookup("EMAIL_PRIVACY_URL")
 	cfg.footer.TermsURL, _ = lookup("EMAIL_TERMS_URL")
 	cfg.footer.PostalAddress, _ = lookup("EMAIL_POSTAL_ADDRESS")
-	if cfg.email.Driver == "resend" && cfg.footer.Support == "" {
-		return cfg, errors.New("EMAIL_SUPPORT required for Resend")
+	if cfg.footer.Support == "" {
+		cfg.footer.Support = email.DefaultSupport
 	}
 
 	cfg.emailTokenKey, err = config.LoadEmailTokenKey(lookup)
@@ -106,6 +106,8 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 	if cfg.email.Driver == "resend" && cfg.allowLocalHTTP {
 		return cfg, errors.New("WEB_BASE_URL must use HTTPS with Resend")
 	}
+	appEnv, _ := lookup("APP_ENV")
+	cfg.footer = cfg.footer.WithBrand(cfg.webBaseURL, cfg.allowLocalHTTP && appEnv == "development")
 	if !cfg.allowLocalHTTP {
 		if cfg.footer.PrivacyURL == "" {
 			cfg.footer.PrivacyURL = cfg.webBaseURL + "/privacy"

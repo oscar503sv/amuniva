@@ -94,13 +94,13 @@ RETURNING id, user_id, event_type, occurred_at;
 
 -- name: CreateUserForRegistration :one
 WITH registered AS (
-    INSERT INTO amuniva.users (email)
-    VALUES (sqlc.arg(email))
+    INSERT INTO amuniva.users (email, preferred_locale)
+    VALUES (sqlc.arg(email), sqlc.arg(preferred_locale))
     ON CONFLICT (email) DO NOTHING
     RETURNING id, preferred_locale
 ), throwaway AS (
-    INSERT INTO amuniva.users (email)
-    SELECT sqlc.arg(throwaway_email)
+    INSERT INTO amuniva.users (email, preferred_locale)
+    SELECT sqlc.arg(throwaway_email), sqlc.arg(preferred_locale)
     WHERE NOT EXISTS (SELECT 1 FROM registered)
     RETURNING id, preferred_locale
 )

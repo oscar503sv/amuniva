@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 )
 
+const DefaultSupport = "support@amuniva.com"
+
 type Kind string
 type Locale string
 
@@ -88,14 +90,45 @@ type PasswordChangedData struct {
 	Footer Footer
 }
 
-type Footer struct{ Support, PrivacyURL, TermsURL, PostalAddress string }
+type Footer struct {
+	Support, PrivacyURL, TermsURL, PostalAddress string
+	imageOrigin                                  string
+}
+
+// WithBrand accepts only a bare web origin. Invalid or absent branding must not
+// prevent delivery, especially for security notices without an action link.
+func (f Footer) WithBrand(origin string, allowLocalHTTP bool) Footer {
+	f.imageOrigin = ""
+	u, err := url.Parse(origin)
+	if err == nil && origin == u.Scheme+"://"+u.Host && validActionURL(Action{ActionURL: origin, AllowLocalHTTP: allowLocalHTTP}) {
+		f.imageOrigin = origin
+	}
+	return f
+}
+
+func legalURL(raw string, locale Locale) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	query := u.Query()
+	query.Set("lang", string(locale))
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+// ValidSupport accepts a single mailbox safe for both mailto and Reply-To.
+func ValidSupport(address string) bool {
+	a, err := mail.ParseAddress(address)
+	return err == nil && a.Address == address && !strings.ContainsAny(address, "?#%&") && !HasHeaderControl(address)
+}
 
 func (f Footer) Validate() error {
-	if f.Support != "" {
-		a, err := mail.ParseAddress(f.Support)
-		if err != nil || a.Address != f.Support || strings.ContainsAny(f.Support, "?#%&") || HasHeaderControl(f.Support) {
-			return errors.New("invalid EMAIL_SUPPORT")
-		}
+	if f.Support != "" && !ValidSupport(f.Support) {
+		return errors.New("invalid EMAIL_SUPPORT")
 	}
 	for _, link := range []string{f.PrivacyURL, f.TermsURL} {
 		if link != "" && !validActionURL(Action{ActionURL: link}) {
@@ -109,11 +142,11 @@ func (f Footer) Validate() error {
 }
 
 type Message struct {
-	preferences             Preferences
-	unsubscribeURL          string
-	To, Subject, HTML, Text string
-	kind                    Kind
-	locale                  Locale
+	preferences                      Preferences
+	unsubscribeURL                   string
+	To, ReplyTo, Subject, HTML, Text string
+	kind                             Kind
+	locale                           Locale
 }
 
 // ErrInvalidSubject identifies a subject with control characters or an invalid length.
@@ -260,6 +293,9 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 	if err != nil || HasHeaderControl(action.To) {
 		return Message{}, errors.New("invalid email recipient")
 	}
+	if action.Footer.Support == "" {
+		action.Footer.Support = DefaultSupport
+	}
 	if err := action.Footer.Validate(); err != nil {
 		return Message{}, err
 	}
@@ -267,16 +303,25 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		return Message{}, errors.New("invalid email action URL")
 	}
 
+	action.Footer.PrivacyURL = legalURL(action.Footer.PrivacyURL, locale)
+	action.Footer.TermsURL = legalURL(action.Footer.TermsURL, locale)
 	name := string(kind) + "." + string(locale)
 	view := struct {
 		content
 		Action
+		LogoURL, LandscapeURL            string
 		UnsubscribeURL, UnsubscribeLabel string
 		English                          bool
 		Locale                           Locale
 	}{
 		content: copyText, Action: action, Locale: locale, English: locale == LocaleEN,
 		UnsubscribeURL: unsubscribe, UnsubscribeLabel: unsubscribeLabel(kind.Category(), locale),
+	}
+	if origin := action.Footer.imageOrigin; origin != "" {
+		view.LogoURL = origin + "/assets/email-logo-v1.png"
+		if kind == KindWelcome || kind == KindBetaInvitation || kind == KindHouseholdInvitation {
+			view.LandscapeURL = origin + "/assets/email-landscape-v1.png"
+		}
 	}
 	var subject, markup, body bytes.Buffer
 	if subjects.ExecuteTemplate(&subject, name+".subject", data) != nil ||
@@ -289,7 +334,7 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		return Message{}, err
 	}
 	return Message{
-		preferences: prefs, unsubscribeURL: unsubscribe, To: recipient.Address, Subject: renderedSubject,
+		preferences: prefs, unsubscribeURL: unsubscribe, To: recipient.Address, ReplyTo: action.Footer.Support, Subject: renderedSubject,
 		HTML: markup.String(), Text: body.String(), kind: kind, locale: locale,
 	}, nil
 }
