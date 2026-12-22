@@ -100,6 +100,7 @@ export const en = {
       "providers",
       "Hosting and transfers",
       "Application data is hosted in Germany by Hetzner Online GmbH, Germany (EU). To deliver emails, Resend receives the recipient address and message contents, which involves an international transfer to the United States.",
+      "If you write to the contact address, Zoho Mail receives and stores your address, message contents and attachments in the United States. We use that data to reply and handle your request.",
       "When monitoring is enabled, Owlee runs on the same server. Reports contain technical details such as time, error type, release and route template. Personal data, visitor IP, cookies, financial content and original messages are excluded. Sentry Cloud would only be an alternative if activated and this notice updated.",
     ],
     [
