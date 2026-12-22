@@ -8,5 +8,5 @@ export {
 } from "./funding-fields";
 export { SplitParticipants, evenPercentages } from "./split-participants";
 export { evaluateSplit } from "./register-form";
-export { memberOrder } from "./split";
+export { memberOrder, allocateShares } from "./split";
 export { ExpenseLinks } from "./expense-links";

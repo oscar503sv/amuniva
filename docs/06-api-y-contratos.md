@@ -102,7 +102,7 @@ La regla por defecto se consulta con membresía activa y solo un ADMIN puede ree
 Ambas rutas reciben un único objeto JSON de hasta 8 KiB y exigen `Content-Type: application/json` y el control de origen del doc 05. El login admite únicamente `email` y `password`. El registro exige además `acceptedLegalVersion` con la fecha exacta de los textos aceptados. Todos son strings sin claves duplicadas. Ejemplo de registro
 
 ```json
-{"email":"persona@example.test","password":"frase de ejemplo","acceptedLegalVersion":"2026-12-21"}
+{"email":"persona@example.test","password":"frase de ejemplo","acceptedLegalVersion":"2026-12-22"}
 ```
 
 El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC. Admite hasta 254 caracteres, una sola arroba, ambas partes presentes y ningún espacio en el valor normalizado. La parte local excluye caracteres Unicode de control (`Cc`), de formato (`Cf`, incluidos los controles bidireccionales), sin asignar (`Cn`), de uso privado (`Co`) y sustitutos (`Cs`). En ambas partes se rechazan puntos iniciales, finales o consecutivos. El dominio debe contener al menos un punto. Sus etiquetas ASCII tienen de 1 a 63 caracteres entre `a-z`, `0-9` y guiones, con letras o dígitos en ambos extremos. Por ahora se admiten dominios ASCII sin conversión de nombres internacionalizados. El registro exige de 12 a 128 caracteres de contraseña. El inicio de sesión acepta entre 1 y 128 caracteres para contrastar credenciales existentes. Ambos limitan la contraseña a 512 bytes.
@@ -123,7 +123,7 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 
 ## Aceptación legal (AMU-101)
 
-`POST /me/legal-acceptance` exige sesión, mismo origen y el único campo `{"acceptedLegalVersion":"2026-12-21"}`. Devuelve 204, incluso al repetir. No usa `Idempotency-Key`. Aplica la cuota general de escrituras por usuario. Un valor ausente, desconocido, antiguo o de tipo incorrecto da 400 `VALIDATION_FAILED`, también en registro. El cliente conserva la fecha de los documentos que mostró y no sustituye la versión al reintentar.
+`POST /me/legal-acceptance` exige sesión, mismo origen y el único campo `{"acceptedLegalVersion":"2026-12-22"}`. Devuelve 204, incluso al repetir. No usa `Idempotency-Key`. Aplica la cuota general de escrituras por usuario. Un valor ausente, desconocido, antiguo o de tipo incorrecto da 400 `VALIDATION_FAILED`, también en registro. El cliente conserva la fecha de los documentos que mostró y no sustituye la versión al reintentar.
 
 Si falta la evidencia vigente, la API devuelve 403 `LEGAL_ACCEPTANCE_REQUIRED` para toda operación autenticada salvo las siguientes, relativas a `/api/v1`. Los patrones GET también cubren HEAD según el router.
 
@@ -651,7 +651,7 @@ Listados e historial devuelven `next` cuando hay otra página. Enviar su valor c
 
 ## AMU-076, AMU-077 y AMU-082
 
-`GET /api/v1/spaces/{spaceId}/plan` requiere una membresía activa y devuelve nombre, versión, indicador de aplicación de límites y uso por recurso del espacio. Un límite nulo representa capacidad ilimitada. El uso personal omite movimientos. El uso del hogar para MEMBER solo cuenta integrantes activos. Para ADMIN suma también las invitaciones pendientes vigentes, incluso si los límites están desactivados. La validación de nuevas invitaciones siempre usa el recuento completo. En `GET /api/v1/spaces`, cada hogar con límites activos incluye `planLimitsEnforced: true` para ocultar el indicador de seis cupos durante la consulta del plan o si esta falla. El campo se omite en la beta y en espacios personales. Con el indicador desactivado la web oculta el plan y conserva el indicador estructural del hogar. Las altas y reactivaciones de recursos pueden devolver 409 `PLAN_LIMIT_REACHED` con `details.resource` y `details.limit`. Al aceptar con límites activos, el tope comercial y el estructural devuelven el mismo 409 `INVITATION_UNAVAILABLE` con detalles vacíos. Con límites desactivados se conserva `HOUSEHOLD_FULL`. La reactivación de un usuario por consola solo comprueba las reglas estructurales del hogar.
+`GET /api/v1/spaces/{spaceId}/plan` requiere una membresía activa y devuelve nombre, versión, indicador de aplicación de límites y uso por recurso del espacio. Un límite nulo representa capacidad ilimitada. El uso personal omite movimientos. El uso del hogar cuenta metas activas propias e integrantes activos. El cupo Free de cuatro metas se aplica por espacio, solo al crear o reactivar con los límites habilitados. Para ADMIN suma también las invitaciones pendientes vigentes, incluso si los límites están desactivados. La validación de nuevas invitaciones siempre usa el recuento completo. En `GET /api/v1/spaces`, cada hogar con límites activos incluye `planLimitsEnforced: true` para ocultar el indicador de seis cupos durante la consulta del plan o si esta falla. El campo se omite en la beta y en espacios personales. Con el indicador desactivado la web oculta el plan y conserva el indicador estructural del hogar. Las altas y reactivaciones de recursos pueden devolver 409 `PLAN_LIMIT_REACHED` con `details.resource` y `details.limit`. Al aceptar con límites activos, el tope comercial y el estructural devuelven el mismo 409 `INVITATION_UNAVAILABLE` con detalles vacíos. Con límites desactivados se conserva `HOUSEHOLD_FULL`. La reactivación de un usuario por consola solo comprueba las reglas estructurales del hogar.
 
 En consola, las fichas incluyen `plan`, sin datos de uso personal. Las rutas POST bajo `/console/api/v1/users/{userId}` y `/console/api/v1/households/{householdId}` admiten `grant-plus` con motivo y vencimiento opcional hasta diez años en el futuro y `revoke-plus` con motivo y UUID de concesión. Responden 204 en éxito y 409 `PLAN_GRANT_CONFLICT` ante una concesión incompatible. Un vencimiento rechazado por Go o por la restricción de fecha de PostgreSQL devuelve 400 `VALIDATION_FAILED` con el campo `expiresAt` y deja el rechazo auditado. Véase ADR-071.
 
@@ -669,3 +669,19 @@ Bajo `/console/api/v1/beta-invitations` se exige `beta.manage`. Las escrituras r
 | POST `/{invitationId}/cancel` | 204. Invalida el enlace indicado. |
 
 Un UUID ya cancelado no vuelve a generar efectos. ACCEPTED indica que se creó la cuenta durante la vigencia de la invitación, incluso por registro abierto o enlace de hogar. Una invitación inexistente o aceptada rechaza los cambios con 404. Se aplican 401 por sesión inválida, 403 por origen o permiso y 429 con `Retry-After` por cuota. El ZIP añade `beta_invitations` con las fechas propias aún conservadas.
+
+## Metas del hogar (AMUNI-161)
+
+Bajo `/api/v1/spaces/{spaceId}`, sesión activa y 404 uniforme para ámbito, recurso u origen ajenos. Las escrituras exigen mismo origen. Los POST exigen Idempotency-Key y devuelven 201 con id de la meta, salvo el pago que devuelve id del gasto. Importes USD en strings decimales salvo los campos Minor en centavos enteros como strings.
+
+| Operación | Contrato |
+| --- | --- |
+| GET /household-goals | Integrantes activos. Lista con progreso, apartado, importe utilizable (spendable), compromiso, uso y totales por integrante en contributions. deposits cuenta aportes históricos. La suspensión no cambia el nombre. Una cuenta cerrada devuelve displayName vacío y accountDeleted verdadero. |
+| POST /household-goals | name, target y targetDate opcional. Omitir la fecha si no existe. Inicialmente activa. |
+| PUT /household-goals/{goalId} | Creador o ADMIN. Sustituye nombre, objetivo, fecha y status ACTIVE o ARCHIVED. Devuelve 200. |
+| GET /household-goals/{goalId}/contributions | Integrantes activos. contributions incluye hasta 50 aportes en orden descendente de fecha y UUID. nextCursor nulo indica el final. Enviar cursor en la siguiente consulta. Un cursor inválido o de otra meta devuelve 400. Un recurso ajeno devuelve 404. |
+| POST /household-goals/{goalId}/contributions | accountId propio, kind CONTRIBUTION o WITHDRAWAL, amount y contributionDate. |
+| POST /household-goals/{goalId}/uses | accountId y categoryId propios, description, expenseDate y totalMinor. El actor paga. Grupo ledger, las demás escrituras usan general. |
+| GET /household-earmarks | Solo espacio PERSONAL. Devuelve meta, cuenta propia, importes y aviso privado de uso revertido hasta el siguiente aporte propio a esa meta. |
+
+Se reutilizan GOAL_HAS_EARMARKS, GOAL_STATE_CONFLICT, INSUFFICIENT_AVAILABLE, INSUFFICIENT_EARMARK y SHARED_EXPENSE_STATE_CONFLICT. El gasto informa goalName y, al participante con reserva, goalHeldMinor. Aceptación, rechazo, anulación, reemplazo, ajustes y liquidación usan las operaciones existentes.

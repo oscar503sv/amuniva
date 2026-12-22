@@ -17,9 +17,7 @@ export function GoalProgress({
   ring?: boolean;
 }) {
   const { t, locale } = useI18n();
-  const { hidden, renderMoney } = useMoneyFormat();
-  const [before, afterProgress = ""] = t.goalProgressOf.split("{progress}");
-  const [between, after] = afterProgress.split("{target}");
+  const { renderMoney } = useMoneyFormat();
   // The API rounds to two decimals, so an unfinished goal can already say 100.00.
   const ratio = Number(goal.percentage);
   const percentage = goal.achieved
@@ -42,46 +40,7 @@ export function GoalProgress({
         </SummaryDial>
       )}
       <div className="goal-progress__body">
-        <div className="goal-progress__summary">
-          <p className="goal-progress__amounts">
-            <strong className="goal-progress__current">
-              {before}
-              {renderMoney(
-                moneyStringToMinor(goal.progress, goal.currency),
-                locale,
-                goal.currency,
-              )}
-            </strong>
-            <span className="goal-progress__target">
-              {between}
-              {renderMoney(
-                moneyStringToMinor(goal.target, goal.currency),
-                locale,
-                goal.currency,
-              )}
-              {after}
-            </span>
-          </p>
-          <div className="goal-progress__meta">
-            {!hidden && !ring && (
-              <span className="goal-progress__percentage">
-                {percentageLabel}
-              </span>
-            )}
-          </div>
-        </div>
-        {!hidden && (
-          <progress
-            className={ring ? "visually-hidden" : "goal-progress__bar"}
-            aria-label={t.goalProgress}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percentage}
-            aria-valuetext={percentageLabel}
-            value={percentage}
-            max={100}
-          />
-        )}
+        <GoalProgressBar goal={goal} percentage={percentage} ring={ring} />
         {BigInt(used) > 0n && (
           <p>
             {t.goalUsed} · {renderMoney(used, locale, goal.currency)}
@@ -117,5 +76,63 @@ export function GoalProgress({
         )}
       </div>
     </div>
+  );
+}
+
+export function GoalProgressBar({
+  goal,
+  percentage,
+  ring = false,
+}: {
+  goal: Pick<Goal, "progress" | "target" | "currency">;
+  percentage: number;
+  ring?: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const { hidden, renderMoney } = useMoneyFormat();
+  const percentageLabel = formatPercentage(percentage, locale);
+  const [before, afterProgress = ""] = t.goalProgressOf.split("{progress}");
+  const [between, after] = afterProgress.split("{target}");
+  return (
+    <>
+      <div className="goal-progress__summary">
+        <p className="goal-progress__amounts">
+          <strong className="goal-progress__current">
+            {before}
+            {renderMoney(
+              moneyStringToMinor(goal.progress, goal.currency),
+              locale,
+              goal.currency,
+            )}
+          </strong>
+          <span className="goal-progress__target">
+            {between}
+            {renderMoney(
+              moneyStringToMinor(goal.target, goal.currency),
+              locale,
+              goal.currency,
+            )}
+            {after}
+          </span>
+        </p>
+        <div className="goal-progress__meta">
+          {!hidden && !ring && (
+            <span className="goal-progress__percentage">{percentageLabel}</span>
+          )}
+        </div>
+      </div>
+      {!hidden && (
+        <progress
+          className={ring ? "visually-hidden" : "goal-progress__bar"}
+          aria-label={t.goalProgress}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percentage}
+          aria-valuetext={percentageLabel}
+          value={percentage}
+          max={100}
+        />
+      )}
+    </>
   );
 }

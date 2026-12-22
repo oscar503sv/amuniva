@@ -67,7 +67,8 @@ type MemberParameter struct {
 }
 
 type Command struct {
-	Negative    bool `json:",omitempty"`
+	GoalID      *pgtype.UUID `json:",omitempty"`
+	Negative    bool         `json:",omitempty"`
 	Action      Action
 	ExpenseID   pgtype.UUID
 	AccountID   pgtype.UUID
@@ -115,6 +116,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	}
 	if command.Action == AdminClose && scope.Role() != spaces.RoleAdmin {
 		return pgtype.UUID{}, spaces.ErrHouseholdForbidden
+	}
+	if command.GoalID != nil && (!command.GoalID.Valid || command.Action != Register || command.PayerID != scope.ActorUserID() || len(command.Members) != 0 || command.Method != "") {
+		return pgtype.UUID{}, ErrCommand
 	}
 	date, err := command.normalize()
 	if err != nil {
@@ -198,6 +202,13 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		status = 201
 		operation = "shared_expense." + string(command.Action)
 	}
+	var use goalUse
+	if command.GoalID != nil {
+		use, err = command.lockGoal(ctx, q, scope)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
 	reservation, replay, err := idempotency.Reserve(ctx, tx, scope.ActorUserID(), operation, resource, key, hash[:], status)
 	if err != nil {
 		return pgtype.UUID{}, err
@@ -220,6 +231,12 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		}
 	}
 
+	if command.GoalID != nil {
+		use, err = command.prepareGoal(ctx, q, scope, use)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
 	params := repository.CommandSharedExpenseParams{
 		HouseholdID: scope.SpaceID(), ActorID: scope.ActorUserID(), Action: string(command.Action),
 		ExpenseID: command.ExpenseID, AccountID: command.AccountID, CategoryID: command.CategoryID,
@@ -267,6 +284,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		return pgtype.UUID{}, err
 	}
 
+	if err := use.commit(ctx, q, id); err != nil {
+		return pgtype.UUID{}, err
+	}
 	for _, member := range command.Members {
 		if member.Gift {
 			if _, err := q.CommandSharedExpenseGift(ctx, repository.CommandSharedExpenseGiftParams{
@@ -328,7 +348,7 @@ func lockHousehold(ctx context.Context, q *repository.Queries, household pgtype.
 func (c *Command) normalize() (time.Time, error) {
 	switch c.Action {
 	case Edit, Register, Adjust:
-		if ((c.Action == Register || c.Action == Edit) && (c.ExpenseID.Valid != (c.Action == Edit) || c.Negative || len(c.Members) == 0)) ||
+		if ((c.Action == Register || c.Action == Edit) && (c.ExpenseID.Valid != (c.Action == Edit) || c.Negative || (len(c.Members) == 0 && c.GoalID == nil))) ||
 			(c.Action == Adjust && (!c.ExpenseID.Valid || !c.AccountID.Valid || (len(c.Members) == 0 && c.Method != ""))) ||
 			!c.PayerID.Valid || len(c.Members) > spaces.MaxActiveHouseholdMembers || !utf8.ValidString(c.Description) {
 			return time.Time{}, ErrCommand

@@ -178,3 +178,18 @@
     padding-inline: var(--space-sm);
   }
 }
+
+.home-goal-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-lg) var(--space-panel);
+}
+.home-goal-summary section {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-sm);
+}
+
+.home-goal-overview .ui-button {
+  padding-inline: var(--space-xs);
+}

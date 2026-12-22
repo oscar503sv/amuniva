@@ -88,6 +88,7 @@ export function invalidateSharedExpenses(
   impact: Impact,
 ) {
   const keys: (readonly string[])[] = [
+    [...spaceFinanceKey(spaceId), "household-goals"],
     sharedExpenseKeys.list(spaceId),
     [...sharedExpenseKeys.household(spaceId), "detail"],
     sharedExpenseKeys.inbox,
@@ -125,6 +126,7 @@ export function invalidateSharedExpenses(
 // Goal earmarks expose an overdrawn flag derived from account balances.
 const ledgerProjections = new Set<unknown>([
   "accounts",
+  "household-earmarks",
   "transactions",
   "transaction",
   "budgets",

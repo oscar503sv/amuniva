@@ -76,9 +76,18 @@ var entities = []entity{
  JOIN amuniva.goals g ON g.id=h.goal_id AND g.space_id=h.space_id
  LEFT JOIN amuniva.financial_transactions t ON t.id=h.financial_transaction_id AND t.space_id=h.space_id
  WHERE h.space_id=$1 ORDER BY 1`, false},
+	{"household_goal_lots", "Mis aportes de hogar / My household contributions", `
+ SELECT l.public_id AS id,g.public_id AS goal_id,g.name AS goal_name,l.account_id,l.amount_minor,l.contribution_date,
+ l.withdrawn AS withdrawn_minor,l.spent AS released_by_spending_minor,l.committed AS committed_minor,l.released_at
+ FROM amuniva.household_goal_lots l JOIN amuniva.goals g ON g.id=l.goal_id
+ WHERE l.personal_id=$1 ORDER BY l.id`, false},
+	{"household_goal_uses", "Mis usos de metas compartidas / My household goal uses", `
+ SELECT l.public_id AS contribution_id,e.public_id AS expense_id,x.amount_minor,x.state
+ FROM amuniva.household_goal_lots l JOIN amuniva.household_goal_uses x ON x.lot_id=l.id
+ JOIN amuniva.shared_expenses e ON e.id=x.expense_id WHERE l.personal_id=$1 ORDER BY l.id,e.id`, false},
 	{"earmarks", "Apartados actuales / Current earmarks", `
  SELECT a.financial_account_id,g.public_id AS goal_id,a.amount_minor FROM amuniva.goal_earmarks a
- JOIN amuniva.goals g ON g.id=a.goal_id AND g.space_id=a.space_id WHERE a.space_id=$1 ORDER BY 1,2`, false},
+ JOIN amuniva.goals g ON g.id=a.goal_id WHERE a.space_id=$1 ORDER BY 1,2`, false},
 	{"obligations", "Obligaciones y recurrencia / Obligations and recurrence rules", `
  SELECT o.public_id AS id,o.name,c.public_id AS category_id,o.suggested_account_id,o.loan_account_id,o.card_account_id,o.expected_minor,
  o.frequency,o.frequency_interval,o.day_of_month,o.day_of_week,o.month_of_year,o.start_date,o.end_date,o.status,

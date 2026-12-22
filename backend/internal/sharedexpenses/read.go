@@ -14,6 +14,8 @@ import (
 const expensePageSize = 50
 
 type Expense struct {
+	GoalName                 *string  `json:"goalName,omitempty"`
+	GoalHeldMinor            *string  `json:"goalHeldMinor,omitempty"`
 	CanEdit                  bool     `json:"canEdit"`
 	RespondOnReplacement     bool     `json:"respondOnReplacement,omitempty"`
 	Replaces                 *string  `json:"replaces,omitempty"`

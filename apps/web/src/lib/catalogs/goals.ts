@@ -1,5 +1,6 @@
 export const goalMessages = {
   es: {
+    householdGoals: "Metas del hogar",
     goalUseAction: "Usar dinero",
     goalUsed: "Usado",
     goalUseViewMovement: "Ver movimiento",
@@ -75,6 +76,7 @@ export const goalMessages = {
     goalLoadMore: "Cargar más",
   },
   en: {
+    householdGoals: "Household goals",
     goalUseAction: "Use money",
     goalUsed: "Used",
     goalUseViewMovement: "View transaction",

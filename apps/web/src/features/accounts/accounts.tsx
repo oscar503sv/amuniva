@@ -408,7 +408,7 @@ function AccountDetail({
                   paymentDueDay={card.paymentDueDay}
                 />
               ) : (
-                <AccountFunds account={account} />
+                <AccountFunds account={account} spaceId={spaceId} />
               )}
               <AccountActions
                 domainActions={

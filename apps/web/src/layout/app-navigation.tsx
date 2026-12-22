@@ -66,6 +66,7 @@ function NavItem({
     | "/app/household"
     | "/app/household/expenses"
     | "/app/household/inbox"
+    | "/app/household/goals"
     | "/app/household/budgets"
     | "/app/household/balances"
     | "/app/inbox"
@@ -274,6 +275,12 @@ export function AppNavigation({
                   to="/app/household/budgets"
                   label={t.householdBudget}
                   icon="budget"
+                  onClick={closeDrawer}
+                />
+                <NavItem
+                  to="/app/household/goals"
+                  label={t.householdGoals}
+                  icon="check"
                   onClick={closeDrawer}
                 />
                 <NavItem

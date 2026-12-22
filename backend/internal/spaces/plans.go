@@ -52,7 +52,7 @@ func (p PlanPolicy) limits(name string, version int32) (map[Resource]int64, erro
 	if !p.Enforced || name == "PLUS" {
 		return map[Resource]int64{Members: MaxActiveHouseholdMembers}, nil
 	}
-	return map[Resource]int64{Accounts: 5, Goals: 3, Obligations: 10, Members: 2}, nil
+	return map[Resource]int64{Accounts: 5, Goals: 4, Obligations: 10, Members: 2}, nil
 }
 
 func (s *Service) Plan(ctx context.Context, space AuthorizedSpace) (Plan, error) {
@@ -85,23 +85,29 @@ func (space AuthorizedSpace) plan(ctx context.Context, db repository.DB) (Plan, 
 		add(Obligations, r.Obligations)
 	} else if space.Kind() == KindHousehold {
 		add(Members, r.Members)
+		add(Goals, r.Goals)
 	} else {
 		return Plan{}, ErrSpaceNotFound
 	}
 	return result, nil
 }
 
-// Call after owner revalidation and replay resolution, in the write
+// Call after membership revalidation and replay resolution, in the write
 // transaction. READ COMMITTED takes a fresh snapshot after the lock wait.
 func (space AuthorizedSpace) CheckIncrease(ctx context.Context, tx pgx.Tx, resource Resource) error {
-	if !space.IsPersonalOwner() {
+	// Household goal writers already hold lock_household, also used by grants.
+	homeGoal := resource == Goals && space.Kind() == KindHousehold && space.SpaceID().Valid &&
+		space.ActorUserID().Valid && (space.Role() == RoleMember || space.Role() == RoleAdmin)
+	if !space.IsPersonalOwner() && !homeGoal {
 		return ErrSpaceNotFound
 	}
 	if !space.policy.Enforced {
 		return nil
 	}
-	if err := repository.New(tx).LockPersonalPlan(ctx, space.SpaceID()); err != nil {
-		return err
+	if !homeGoal {
+		if err := repository.New(tx).LockPersonalPlan(ctx, space.SpaceID()); err != nil {
+			return err
+		}
 	}
 	p, err := space.plan(ctx, tx)
 	if err != nil {

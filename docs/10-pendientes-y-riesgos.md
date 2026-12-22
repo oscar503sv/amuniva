@@ -239,3 +239,9 @@ La capacidad por pareja usa un plan personalizado para conservar la selectividad
 Antes de publicar la app confirmar con producto el permiso `beta.manage` para Owner y Admin, las cuotas y la retención propuesta de 30 días. Revisar la política con asesoría jurídica y volver a desplegar la landing. La revisión independiente del alta pidió cambios sin hallazgos críticos ni altos. Confirmar las correcciones antes de publicar. Comprobar el cierre del acceso de arranque del primer Owner y la configuración uniforme en todas las instancias.
 
 El buzón puede reenviar enlaces. Se mantiene la verificación independiente. Un administrador de hogar puede facilitar el registro de invitados sin pasar por consola, según la decisión de producto. Siguen vigentes las cuotas de hogar. Un mensaje en tránsito puede quedar obsoleto y una parada del worker retrasa entregas y purgas. La espera mínima reduce diferencias de latencia sin garantizar tiempos idénticos bajo carga.
+
+## AMUNI-161 · Antes de abrir la beta
+
+- Confirmar ADR-074, en especial el reparto del excedente, el desbloqueo sin reapartado automático al revertir y el reemplazo como gasto ordinario. El cupo Free aprobado es de cuatro metas activas por espacio. No activar límites.
+- Publicar juntos los textos ES/EN 2026-12-22, API, SPA y landing. Revisar la renovación de aceptación y el historial común anonimizado. No enviar correos nuevos.
+- Medir el tiempo de agregación SQL en hogares con muchos años de aportes. El detalle está paginado de 50 en 50 y los totales incluyen toda la historia.

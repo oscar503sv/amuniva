@@ -6802,6 +6802,335 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-earmarks:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Metas]
+      operationId: listMyHouseholdEarmarks
+      summary: Consultar mis apartados de hogar
+      description: Solo el titular del espacio PERSONAL ve el origen y el aviso de anulación.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivateHouseholdEarmarks'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-goals:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Metas]
+      operationId: listHouseholdGoals
+      summary: Listar metas del hogar
+      description: Solo integrantes activos. Incluye totales por integrante sin datos de origen.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdGoalList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Metas]
+      operationId: createHouseholdGoal
+      summary: Crear una meta del hogar
+      description: La clave vincula el actor con el hogar y los campos canónicos.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdGoalInput'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdGoalReference'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-goals/{goalId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/GoalId'
+    put:
+      tags: [Metas]
+      operationId: updateHouseholdGoal
+      summary: Actualizar una meta del hogar
+      description: Solo ADMIN o creador. Requiere status y todos los campos salvo la fecha.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/HouseholdGoalInput'
+                - type: object
+                  required: [status]
+                  properties:
+                    status: { $ref: '#/components/schemas/GoalStatus' }
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdGoalReference'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-goals/{goalId}/contributions:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/GoalId'
+    get:
+      tags: [Metas]
+      operationId: listHouseholdGoalContributions
+      summary: Listar aportes a una meta del hogar
+      description: Solo integrantes activos. Hasta 50 aportes por página en orden descendente de fecha e identificador. El cursor pertenece a esta meta.
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: string, minLength: 1, maxLength: 112 }
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdGoalPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Metas]
+      operationId: fundHouseholdGoal
+      summary: Aportar o retirar dinero propio
+      description: Aparta fondos en la cuenta personal propia. Los retiros excluyen los importes comprometidos.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdGoalContribution'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdGoalReference'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/household-goals/{goalId}/uses:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/GoalId'
+    post:
+      tags: [Metas]
+      operationId: useHouseholdGoal
+      summary: Pagar un gasto con una meta del hogar
+      description: Devuelve el ID del gasto. El servidor calcula las partes proporcionales y aplica la regla del hogar al excedente.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseholdGoalUse'
+      responses:
+        '201':
+          description: Operación completada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HouseholdGoalReference'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/goals:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -8183,7 +8512,7 @@ components:
       properties:
         query: { type: string, maxLength: 254, description: UUID o correo exacto (solo usuarios). }
     SpacePlan:
-      description: El uso personal incluye cuentas, metas y obligaciones activas. En el hogar, MEMBER solo recibe el número de integrantes activos. Para ADMIN se suman las invitaciones pendientes vigentes.
+      description: El uso personal incluye cuentas, metas y obligaciones activas. En el hogar se cuentan las metas y los integrantes activos. Solo para ADMIN se suman las invitaciones pendientes vigentes.
       type: object
       additionalProperties: false
       required: [name, version, enforced, usage]
@@ -9102,7 +9431,7 @@ components:
           const: ok
     LegalVersion:
       type: string
-      const: '2026-12-21'
+      const: '2026-12-22'
       description: Versión conjunta de los Términos y la Política de privacidad.
     LegalAcceptanceRequest:
       type: object
@@ -9746,6 +10075,13 @@ components:
       additionalProperties: false
       required: [id, description, expenseDate, totalMinor, payerId, payerName, registeredById, registeredByName, splitMethod, status, allocations, allowedSettlementActions]
       properties:
+        goalName:
+          type: string
+          description: Meta de hogar que originó el gasto.
+        goalHeldMinor:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+          description: Apartado del solicitante que se libera al aceptar.
         canEdit:
           type: boolean
         respondOnReplacement:
@@ -11101,6 +11437,106 @@ components:
       type: string
       pattern: '^[0-9]+(\.[0-9]{1,2})?$'
       description: Importe positivo en USD, hasta 1000000000000.00 inclusive.
+    HouseholdGoalList:
+      type: array
+      items: { $ref: '#/components/schemas/HouseholdGoal' }
+    PrivateHouseholdEarmarks:
+      type: array
+      items: { $ref: '#/components/schemas/PrivateHouseholdEarmark' }
+    HouseholdGoalReference:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    HouseholdGoal:
+      type: object
+      additionalProperties: false
+      required: [id, name, target, targetDate, status, canEdit, progress, reserved, spendable, committed, used, contributions]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        target: { $ref: '#/components/schemas/GoalAmount' }
+        targetDate: { type: [string, 'null'], format: date }
+        status: { $ref: '#/components/schemas/GoalStatus' }
+        canEdit: { type: boolean }
+        progress: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        reserved: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        committed: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        used: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        spendable: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        contributions: { type: array, items: { $ref: '#/components/schemas/HouseholdGoalMember' } }
+    HouseholdGoalPage:
+      type: object
+      additionalProperties: false
+      required: [contributions, nextCursor]
+      properties:
+        contributions: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/HouseholdGoalDeposit' } }
+        nextCursor: { type: [string, 'null'], maxLength: 112 }
+    HouseholdGoalMember:
+      type: object
+      additionalProperties: false
+      required: [userId, displayName, accountDeleted, deposits, reserved, committed, used]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        accountDeleted: { type: boolean }
+        deposits: { type: integer, minimum: 1 }
+        reserved: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        committed: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        used: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+    HouseholdGoalDeposit:
+      type: object
+      additionalProperties: false
+      required: [userId, displayName, accountDeleted, date, amount, reserved, committed, used]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        accountDeleted: { type: boolean }
+        date: { type: string, format: date }
+        amount: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        reserved: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        committed: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        used: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+    PrivateHouseholdEarmark:
+      type: object
+      additionalProperties: false
+      required: [goalId, goalName, accountId, reserved, committed, reversed]
+      properties:
+        goalId: { type: string, format: uuid }
+        goalName: { type: string, minLength: 1, maxLength: 60 }
+        accountId: { type: string, format: uuid }
+        reserved: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        committed: { type: string, pattern: '^[0-9]+\.[0-9]{2}$' }
+        reversed: { type: boolean }
+    HouseholdGoalInput:
+      type: object
+      additionalProperties: false
+      required: [name, target]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        target: { $ref: '#/components/schemas/GoalAmount' }
+        targetDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/GoalStatus' }
+    HouseholdGoalContribution:
+      type: object
+      additionalProperties: false
+      required: [kind, accountId, amount, contributionDate]
+      properties:
+        kind: { type: string, enum: [CONTRIBUTION, WITHDRAWAL] }
+        accountId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/GoalAmount' }
+        contributionDate: { type: string, format: date }
+    HouseholdGoalUse:
+      type: object
+      additionalProperties: false
+      required: [accountId, categoryId, description, expenseDate, totalMinor]
+      properties:
+        accountId: { type: string, format: uuid }
+        categoryId: { type: string, format: uuid }
+        description: { type: string, minLength: 1, maxLength: 500 }
+        expenseDate: { type: string, format: date }
+        totalMinor: { type: string, pattern: '^[0-9]+$' }
     GoalList:
       type: object
       additionalProperties: false

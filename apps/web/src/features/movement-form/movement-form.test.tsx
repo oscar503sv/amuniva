@@ -1090,8 +1090,9 @@ describe("contextual entry points", () => {
 
   it("opens the form pre-selected from an account detail", async () => {
     await renderAt(`/app/accounts/${ACC_BANK}`);
-    await screen.findByRole("heading", { name: "Checking" });
-    const link = await within(screen.getByRole("main")).findByRole("link", {
+    const heading = await screen.findByRole("heading", { name: "Checking" });
+    // The history empty state also links to a new transaction, without preselection.
+    const link = await within(heading.closest("header")!).findByRole("link", {
       name: "New transaction",
     });
     expect(link).toHaveAttribute(

@@ -148,7 +148,7 @@ func (s *Goals) AddContribution(ctx context.Context, space spaces.AuthorizedSpac
 				return err
 			}
 			delta := goalDelta(values.Kind, values.AmountMinor)
-			if err := validateEarmarkChange(ctx, tx, space, row.ID, values.FinancialAccountID, account, delta); err != nil {
+			if err := validateEarmarkChange(ctx, tx, space.SpaceID(), row.ID, values.FinancialAccountID, account, delta); err != nil {
 				return err
 			}
 			if err := validateGoalDelta(row.ProgressMinor, delta); err != nil {
@@ -202,7 +202,7 @@ func (s *Goals) VoidContribution(ctx context.Context, space spaces.AuthorizedSpa
 			if account.Status != "ACTIVE" && delta < 0 {
 				return ErrGoalInsufficientEarmark
 			}
-			if err := validateEarmarkChange(ctx, tx, space, row.ID, contribution.FinancialAccountID, account, delta); err != nil {
+			if err := validateEarmarkChange(ctx, tx, space.SpaceID(), row.ID, contribution.FinancialAccountID, account, delta); err != nil {
 				return err
 			}
 		} else {
@@ -226,7 +226,11 @@ func (s *Goals) VoidContribution(ctx context.Context, space spaces.AuthorizedSpa
 	})
 }
 
-func goalCursorFilter(raw string, id pgtype.UUID, filter *repository.ListGoalContributions) error {
+func goalCursor(id pgtype.UUID, date pgtype.Date, entry pgtype.UUID) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(id.String() + "/" + date.Time.Format(time.DateOnly) + "/" + entry.String()))
+}
+
+func goalCursorFilter(raw string, id pgtype.UUID, afterDate *pgtype.Date, afterID *pgtype.UUID) error {
 	if raw == "" {
 		return nil
 	}
@@ -239,9 +243,9 @@ func goalCursorFilter(raw string, id pgtype.UUID, filter *repository.ListGoalCon
 	}
 	goalID, rest, _ := strings.Cut(string(decoded), "/")
 	date, contributionID, _ := strings.Cut(rest, "/")
-	filter.AfterDate, err = parseDate(date, "cursor")
-	filter.AfterID = ParseID(contributionID)
-	if goalID != id.String() || err != nil || !filter.AfterID.Valid {
+	*afterDate, err = parseDate(date, "cursor")
+	*afterID = ParseID(contributionID)
+	if goalID != id.String() || err != nil || !afterID.Valid {
 		return ValidationError("cursor")
 	}
 	return nil
@@ -258,7 +262,7 @@ func (s *Goals) ListContributions(ctx context.Context, space spaces.AuthorizedSp
 			return ValidationError("pageSize")
 		}
 		filter := repository.ListGoalContributions{GoalID: row.ID, SpaceID: space.SpaceID(), PageLimit: pageSize + 1}
-		if err := goalCursorFilter(cursor, id, &filter); err != nil {
+		if err := goalCursorFilter(cursor, id, &filter.AfterDate, &filter.AfterID); err != nil {
 			return err
 		}
 		rows, err := repository.New(tx).ListGoalContributions(ctx, filter)
@@ -268,7 +272,7 @@ func (s *Goals) ListContributions(ctx context.Context, space spaces.AuthorizedSp
 		if len(rows) > int(pageSize) {
 			rows = rows[:pageSize]
 			last := rows[len(rows)-1]
-			cursor := base64.RawURLEncoding.EncodeToString([]byte(id.String() + "/" + last.ContributionDate.Time.Format(time.DateOnly) + "/" + last.PublicID.String()))
+			cursor := goalCursor(id, last.ContributionDate, last.PublicID)
 			result.NextCursor = &cursor
 		}
 		for _, contribution := range rows {
@@ -281,7 +285,7 @@ func (s *Goals) ListContributions(ctx context.Context, space spaces.AuthorizedSp
 
 // The account lock is shared with posting and account archival. Read the funds
 // in a separate statement so a waiter sees changes committed by the lock holder.
-func validateEarmarkChange(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, goalID int64, accountID pgtype.UUID, account repository.EarmarkAccount, delta int64) error {
+func validateEarmarkChange(ctx context.Context, tx pgx.Tx, spaceID pgtype.UUID, goalID int64, accountID pgtype.UUID, account repository.EarmarkAccount, delta int64) error {
 	switch account.Kind {
 	case "BANK", "CASH", "OTHER_ASSET":
 	default:
@@ -291,7 +295,7 @@ func validateEarmarkChange(ctx context.Context, tx pgx.Tx, space spaces.Authoriz
 		return ErrGoalAccountArchived
 	}
 	funds, err := repository.New(tx).GetGoalAccountFunds(ctx, repository.GetGoalAccountFunds{
-		SpaceID: space.SpaceID(), AccountID: accountID, GoalID: goalID, Delta: delta, CheckBalance: delta > 0,
+		SpaceID: spaceID, AccountID: accountID, GoalID: goalID, Delta: delta, CheckBalance: delta > 0,
 	})
 	if err != nil {
 		return notFound(err)

@@ -1,3 +1,4 @@
+import { createHouseholdRoutes } from "./household-routes";
 import { ApiError as ClientError } from "@amuniva/api-client";
 import {
   saveInvitationToken,
@@ -388,35 +389,6 @@ const budgets = createRoute({
   ),
 });
 
-const householdBudgets = createRoute({
-  getParentRoute: () => app,
-  path: "household/budgets",
-  component: lazyPage(
-    () => import("./features/budgets/budgets"),
-    function HouseholdBudgetsRoute({ HouseholdBudgetsPage }) {
-      const { timeZone } = useCurrentProfile();
-      return <HouseholdBudgetsPage timeZone={timeZone} />;
-    },
-  ),
-});
-
-const household = createRoute({
-  getParentRoute: () => app,
-  path: "household",
-  component: lazyPage(
-    () => import("./features/household/household-page"),
-    function HouseholdRoute({ HouseholdPage }) {
-      const profile = useCurrentProfile();
-      return (
-        <HouseholdPage
-          timeZone={profile.timeZone}
-          emailVerified={profile.emailVerified}
-        />
-      );
-    },
-  ),
-});
-
 const sharedExpenses = createRoute({
   getParentRoute: () => app,
   path: "household/expenses",
@@ -659,8 +631,7 @@ const routeTree = root.addChildren([
     budgets,
     goals,
     goalDetail,
-    household,
-    householdBudgets,
+    ...createHouseholdRoutes(app, useCurrentProfile),
     sharedExpenses,
     sharedExpenseDetail,
     sharedExpenseInbox,

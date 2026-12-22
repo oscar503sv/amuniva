@@ -97,6 +97,7 @@ func RegisterSharedExpenses(mux httpx.Router, service *sharedexpenses.Service, a
 		return identityhttp.RequireSession(sessions, logger, scoped)
 	}
 	const path = "/api/v1/spaces/{spaceId}/shared-expenses"
+	mux.Handle("POST /api/v1/spaces/{spaceId}/household-goals/{goalId}/uses", wrap(parseHouseholdGoalUse, http.StatusCreated))
 	mux.Handle("POST "+path, wrap(parseSharedExpenseRegistration, http.StatusCreated))
 	mux.Handle("POST "+path+"/{expenseId}/replacements", wrap(parseSharedExpenseEdit, http.StatusCreated))
 	mux.Handle("POST "+path+"/{expenseId}/adjustments", wrap(parseSharedExpenseAdjustment, http.StatusCreated))
@@ -258,4 +259,26 @@ func writeSharedExpenseError(w http.ResponseWriter, r *http.Request, logger *slo
 	default:
 		householdHandlers{logger: logger}.writeError(w, r, err)
 	}
+}
+
+func parseHouseholdGoalUse(w http.ResponseWriter, r *http.Request) (sharedexpenses.Command, error) {
+	var id pgtype.UUID
+	if raw := r.PathValue("goalId"); id.Scan(raw) != nil || !id.Valid || id.String() != raw {
+		return sharedexpenses.Command{}, sharedexpenses.ErrUnavailable
+	}
+	var input struct {
+		sharedExpenseFunding
+		Description string `json:"description"`
+		ExpenseDate string `json:"expenseDate"`
+		TotalMinor  string `json:"totalMinor"`
+	}
+	if err := httpx.DecodeStrictJSON(w, r, &input, false); err != nil {
+		return sharedexpenses.Command{}, err
+	}
+	total, err := money.Parse(input.TotalMinor, 0)
+	if err != nil || total == 0 {
+		return sharedexpenses.Command{}, sharedexpenses.ErrAmount
+	}
+	scope, _ := AuthorizedSpaceFromContext(r.Context())
+	return sharedexpenses.Command{GoalID: &id, Action: sharedexpenses.Register, PayerID: scope.ActorUserID(), AccountID: input.AccountID, CategoryID: input.CategoryID, Description: input.Description, Date: input.ExpenseDate, TotalMinor: total}, nil
 }

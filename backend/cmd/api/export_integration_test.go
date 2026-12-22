@@ -83,6 +83,11 @@ func TestExportData(t *testing.T) {
 
 	gift := h.share(t, "waived", day)
 	f.check(f.send("POST", h.path+"/"+gift+"/gift", a.token, "waive", fmt.Sprintf(`{"participantId":%q,"categoryId":%q}`, b.user, h.payerCat)), 204, "")
+	homeGoal := f.send("POST", privacySpacePrefix+h.home.ID+"/household-goals", a.token, "common", `{"name":"Home","target":"10"}`)
+	f.check(homeGoal, 201, "")
+	common := commonGoal{budgetFixture: f, goal: privacySpacePrefix + h.home.ID + "/household-goals/" + decodeBudgetFixture[struct{ ID string }](t, homeGoal).ID}
+	common.fund(a, bank, "CONTRIBUTION", "1", "lot", 201, "")
+	common.fund(b, other, "CONTRIBUTION", "2", "lot", 201, "")
 	w = f.send("POST", exportPath, a.token, "", proof)
 	if w.Code != 200 {
 		t.Fatal("download", w.Code)
@@ -159,7 +164,10 @@ func TestExportData(t *testing.T) {
 		t.Fatal("expected only the user's own invitation")
 	}
 	supportKeys(t, rows["beta_invitations"][0], "created_at", "expires_at", "accepted_at")
-	if len(rows) != 37 || len(files) != len(rows)+2 {
+	if len(rows["household_goal_lots"]) != 1 || rows["household_goal_lots"][0]["account_id"] != bank {
+		t.Fatal("missing own goal source")
+	}
+	if len(rows) != 39 || len(files) != len(rows)+2 {
 		t.Fatal("unexpected entity count", len(rows))
 	}
 	if len(rows["personal_plan"]) != 1 || rows["personal_plan"][0]["plan"] != "PLUS" || len(rows["plan_grants"]) != 1 {
@@ -198,6 +206,12 @@ func TestExportData(t *testing.T) {
 	check("goals", "target", "50.01")
 	check("goal_contributions", "amount", "10.00")
 	check("earmarks", "amount", "10.00")
+	check("household_goal_lots", "goal_name", "Home")
+	if len(rows["earmarks"]) != 2 {
+		t.Fatal("expected exactly one personal and one household earmark")
+	}
+	check("earmarks", "goal_id", rows["household_goal_lots"][0]["goal_id"])
+	check("earmarks", "amount", "1.00")
 	check("obligations", "frequency", "WEEKLY")
 	check("occurrences", "expected", "15.00")
 	check("households", "name", "Casa")

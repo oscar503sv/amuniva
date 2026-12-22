@@ -25,9 +25,14 @@ async function submit(page, name) {
   await expect(dialog).toBeHidden();
 }
 
-async function prepare(page) {
+async function prepare(page, displayName) {
   await pauseHouseholdAnimations(page);
   const user = await member(page);
+  const profile = await page.request.patch("/api/v1/me/profile", {
+    headers: { Origin: origin, "Sec-Fetch-Site": "same-origin" },
+    data: { displayName },
+  });
+  expect(profile.status()).toBe(200);
   const account = await send(page, "spaces/" + user.space + "/accounts", {
     type: "BANK",
     name: "Banco",
@@ -54,8 +59,8 @@ test("two members share an expense, settle their balance and leave", async ({
       });
     }
     const [payer, participant] = await Promise.all([
-      prepare(page),
-      prepare(partner),
+      prepare(page, "Ana"),
+      prepare(partner, "Luis"),
     ]);
     const dialog = page.getByRole("dialog");
     const otherDialog = partner.getByRole("dialog");
@@ -119,6 +124,7 @@ test("two members share an expense, settle their balance and leave", async ({
     await partner.reload();
     await expect(partner.getByText("Están a mano")).toBeVisible();
 
+    await sharedGoal(page, partner, payer, participant, home.id);
     await partner.goto("/app/household");
     await button(partner, "Salir del hogar").click();
     await submit(partner, "Salir del hogar");
@@ -133,3 +139,166 @@ test("two members share an expense, settle their balance and leave", async ({
     await context.close();
   }
 });
+
+async function captureGoals(page, state) {
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({
+      width,
+      height: state === "preview" ? 1120 : 940,
+    });
+    await page.evaluate(() => document.fonts.ready);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    if (width !== 320 && process.env.AMUNIVA_GOAL_SCREENSHOTS) {
+      await page.evaluate(() =>
+        window.scrollTo({ top: 0, behavior: "instant" }),
+      );
+      await page.screenshot({
+        path:
+          process.env.AMUNIVA_GOAL_SCREENSHOTS +
+          "/" +
+          state +
+          "-" +
+          width +
+          ".png",
+        fullPage: state !== "preview",
+      });
+    }
+  }
+}
+
+// Reuse the two authenticated contexts and their settled household.
+async function sharedGoal(page, partner, payer, participant, home) {
+  const open = async (actor) => {
+    await actor.goto("/app/household");
+    await actor.getByRole("link", { name: "Ver todas las metas" }).click();
+    await expect(
+      actor.getByRole("heading", { level: 1, name: "Metas del hogar" }),
+    ).toBeVisible();
+  };
+  await open(page);
+  await expect(
+    page.getByText("Todavía no hay metas compartidas"),
+  ).toBeVisible();
+  await captureGoals(page, "empty");
+  await button(page, "Crear meta").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Nombre de la meta").fill("Viaje en familia");
+  await dialog.getByLabel("Importe objetivo (USD)").fill("1000");
+  const nextYear = new Date().getUTCFullYear() + 1;
+  await dialog.locator('[name="date"]').fill(nextYear + "-12-24");
+  await submit(page, "Crear meta");
+  for (const [actor, member, amount] of [
+    [page, payer, "600"],
+    [partner, participant, "400"],
+  ]) {
+    if (actor === partner) await open(actor);
+    await button(actor, "Aportar").click();
+    const form = actor.getByRole("dialog");
+    await form
+      .getByLabel("Cuenta", { exact: true })
+      .selectOption(member.accountId);
+    await form.getByLabel("Importe (USD)").fill(amount);
+    await submit(actor, "Aportar");
+    await button(actor, "Más acciones").press("Enter");
+    await expect(
+      actor.getByRole("menuitem", { name: "Retirar" }),
+    ).toBeFocused();
+    await actor.keyboard.press("Escape");
+    await expect(button(actor, "Más acciones")).toBeFocused();
+  }
+  await open(page);
+  await expect(page.locator(".home-goal")).toContainText("400.00");
+  await expect(page.getByText("Lograda")).toBeVisible();
+  await button(page, "Usar dinero").click();
+  await dialog.getByLabel("Cuenta o tarjeta").selectOption(payer.accountId);
+  await dialog.getByLabel("Categoría propia").selectOption(payer.categoryId);
+  await dialog.getByLabel("Importe (USD)").fill("1000");
+  const preview = dialog.locator(".home-use-preview");
+  await expect(preview).toContainText("600.00");
+  await expect(preview).toContainText("400.00");
+  await captureGoals(page, "preview");
+  await submit(page, "Usar dinero");
+  await expect(page.getByText(/Gasto compartido registrado/)).toBeVisible();
+  const account = async (actor, member) =>
+    get(actor, "spaces/" + member.space + "/accounts/" + member.accountId);
+  expect((await account(page, payer)).earmarked).toBe("0.00");
+  expect((await account(partner, participant)).earmarked).toBe("400.00");
+  const goals = "spaces/" + home + "/household-goals";
+  const second = await send(page, goals, {
+    name: "Renovar la cocina",
+    target: "1500.00",
+    targetDate: nextYear + 1 + "-05-10",
+  });
+  for (const [actor, member, amount] of [
+    [page, payer, "450"],
+    [partner, participant, "300"],
+  ]) {
+    await send(actor, goals + "/" + second.id + "/contributions", {
+      kind: "CONTRIBUTION",
+      accountId: member.accountId,
+      amount,
+      contributionDate: "2026-01-01",
+    });
+  }
+  await page.goto("/app/household");
+  await expect(page.locator(".home-goal-summary")).toContainText(
+    "Renovar la cocina",
+  );
+  await expect(button(page, "Hacer administrador · Luis")).toBeVisible();
+  await expect(button(page, "Quitar administrador · Ana")).toHaveCount(0);
+  await captureGoals(page, "overview");
+  await button(page, "Hacer administrador · Luis").click();
+  await submit(page, "Hacer administrador");
+  await expect(button(page, "Quitar administrador · Luis")).toBeVisible();
+  await expect(button(page, "Quitar administrador · Ana")).toBeVisible();
+  await captureGoals(page, "members");
+  await button(page, "Quitar administrador · Luis").click();
+  await expect(dialog).toContainText(
+    "Luis seguirá en el hogar como integrante.",
+  );
+  await submit(page, "Quitar administrador");
+  await expect(button(page, "Hacer administrador · Luis")).toBeVisible();
+  await expect(button(page, "Quitar administrador · Ana")).toHaveCount(0);
+  await page
+    .getByRole("link", { name: "Metas del hogar", exact: true })
+    .click();
+  await expect(page.locator(".home-goal")).toHaveCount(2);
+  await expect(
+    page
+      .locator(".home-goal-name")
+      .filter({ hasText: "Luis" })
+      .filter({ hasText: "Pendiente de aceptación" }),
+  ).toHaveCount(1);
+  await captureGoals(page, "goals");
+  const firstMember = page.locator(".home-goal details").first();
+  await firstMember.locator("summary").press("Enter");
+  await expect(firstMember.locator("time")).toBeVisible();
+  await firstMember.locator("summary").press("Enter");
+  await expect(firstMember.locator("time")).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await audit(page, "Metas a 320 px");
+  await open(partner);
+  await expect(partner.locator(".home-goal")).toHaveCount(2);
+  await captureGoals(partner, "member");
+  await button(partner, "Más acciones").click();
+  await expect(
+    partner.getByRole("menuitem", { name: "Retirar" }),
+  ).toBeVisible();
+  await expect(
+    partner.getByRole("menuitem", { name: /Editar|Archivar/ }),
+  ).toHaveCount(0);
+  await partner.keyboard.press("Escape");
+  await partner.goto("/app/household/inbox");
+  await button(partner, "Aceptar mi parte").click();
+  const form = partner.getByRole("dialog");
+  await expect(form.getByText(/Al aceptar se liberan .*400.00/)).toBeVisible();
+  await form
+    .getByLabel("Categoría propia")
+    .selectOption(participant.categoryId);
+  await submit(partner, "Aceptar mi parte");
+  expect((await account(partner, participant)).earmarked).toBe("300.00");
+  await partner.goto("/app/household/balances");
+  await expect(partner.getByText(/Le debes .*400\.00 a/)).toBeVisible();
+}

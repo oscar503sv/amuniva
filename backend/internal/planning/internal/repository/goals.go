@@ -20,3 +20,15 @@ type (
 	VoidGoalContribution   = dbgen.VoidGoalContributionParams
 	SaveGoalUseResponse    = dbgen.SaveGoalUseResponseParams
 )
+
+type (
+	HouseholdGoalHistoryScopeParams = dbgen.HouseholdGoalHistoryScopeParams
+	HouseholdGoalHistoryParams      = dbgen.HouseholdGoalHistoryParams
+	AddHouseholdLotParams           = dbgen.AddHouseholdLotParams
+	WithdrawHouseholdLotParams      = dbgen.WithdrawHouseholdLotParams
+	LockHouseholdGoalParams         = dbgen.LockHouseholdGoalParams
+	GetActiveHouseholdMemberParams  = dbgen.GetActiveHouseholdMemberParams
+	CreateHouseholdGoalParams       = dbgen.CreateHouseholdGoalParams
+	MyHouseholdEarmarksParams       = dbgen.MyHouseholdEarmarksParams
+	HouseholdGoalProgressFitsParams = dbgen.HouseholdGoalProgressFitsParams
+)

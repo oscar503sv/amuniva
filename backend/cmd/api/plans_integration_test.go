@@ -70,7 +70,7 @@ func TestPlanPersonalLimits(t *testing.T) {
 	}{
 		{"accounts", `{"name":"A%d","type":"BANK","openingBalance":"0"}`, 5, 200},
 		{"accounts", `{"name":"Card%d","type":"CREDIT_CARD","openingBalance":"0"}`, 5, 200},
-		{"goals", `{"name":"G%d","target":"8"}`, 3, 200},
+		{"goals", `{"name":"G%d","target":"8"}`, 4, 200},
 		{"obligations", `{"name":"O%d","expectedAmount":"15","recurrence":{"frequency":"WEEKLY","interval":1,"dayOfWeek":1},"startDate":"2026-11-30"}`, 10, 204},
 	} {
 		t.Run(tc.resource, func(t *testing.T) {
@@ -274,10 +274,10 @@ func TestPlanHouseholdLimits(t *testing.T) {
 	f.check(f.send("GET", "/api/v1/spaces/"+home.ID+"/plan", loser.token, "", ""), 404, "NOT_FOUND")
 	f.check(f.send("GET", admin.path()+"/plan", winner.token, "", ""), 404, "NOT_FOUND")
 	for _, server := range []supportFixture{f, beta} {
-		if p := server.plan(winner, home.ID); len(p.Usage) != 1 || p.Usage[0].Used != 2 {
+		if p := server.plan(winner, home.ID); len(p.Usage) != 2 || p.Usage[0].Used != 2 {
 			t.Error("member usage must not reveal pending invitations")
 		}
-		if p := server.plan(admin, home.ID); len(p.Usage) != 1 || p.Usage[0].Used != 3 {
+		if p := server.plan(admin, home.ID); len(p.Usage) != 2 || p.Usage[0].Used != 3 {
 			t.Error("admin usage must include the remaining pending invitation")
 		}
 	}
@@ -578,4 +578,57 @@ func TestConsolePlanDatabaseCheck(t *testing.T) {
 	if f.plan(u, u.space).Name != "FREE" {
 		t.Fatal("failed insert granted benefits")
 	}
+}
+
+func TestPlanHouseholdGoals(t *testing.T) {
+	f := newSupport(t).limits(true)
+	a, b := f.register(), f.register()
+	h := createHouseholdFixture(t, f.budgetFixture, a, "home", `{"name":"Home"}`)
+	addHouseholdFixtureMember(f.budgetFixture, h.ID, b.user, "MEMBER")
+	root := privacySpacePrefix + h.ID
+	path := root + "/household-goals"
+	create := func(server supportFixture, u budgetUser, i int) *httptest.ResponseRecorder {
+		return server.send("POST", path, u.token, fmt.Sprintf("h%d", i), fmt.Sprintf(`{"name":"H%d","target":"10"}`, i))
+	}
+	for i := range 4 {
+		f.check(f.send("POST", a.path()+"/goals", a.token, fmt.Sprintf("p%d", i), fmt.Sprintf(`{"name":"P%d","target":"10"}`, i)), 201, "")
+	}
+	for i := range 3 {
+		f.check(create(f, a, i), 201, "")
+	}
+	results := obligationRace(func() *httptest.ResponseRecorder { return create(f, a, 3) }, func() *httptest.ResponseRecorder { return create(f, b, 4) })
+	f.limited(planRace(t, results, 201), "goals", 4)
+	replay := create(f, a, 0)
+	f.check(replay, 201, "")
+	checkUsage := func(server supportFixture, used int64, limited bool) {
+		t.Helper()
+		p := server.plan(b, h.ID)
+		if len(p.Usage) != 2 || p.Usage[1].Resource != spaces.Goals || p.Usage[1].Used != used || (p.Usage[1].Limit != nil) != limited || (limited && *p.Usage[1].Limit != 4) {
+			t.Fatal("unexpected household goal count or limit")
+		}
+	}
+	checkUsage(f, 4, true)
+	f.limited(create(f, b, 5), "goals", 4)
+	beta := f.limits(false)
+	f.check(create(beta, b, 5), 201, "")
+	checkUsage(beta, 5, false)
+	checkUsage(f, 5, true)
+	bank := f.account(a, "BANK", "10")
+	g := commonGoal{budgetFixture: f.budgetFixture, home: root, path: path, a: a, b: b, bank: bank, goal: path + "/" + decodeBudgetFixture[struct{ ID string }](t, replay).ID}
+	g.pay = fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"description":"Trip","expenseDate":"2026-11-30","totalMinor":"100000"}`, bank, f.category(a, "EXPENSE", 0))
+	g.fund(a, bank, "CONTRIBUTION", "5", "fund", 201, "")
+	g.fund(a, bank, "WITHDRAWAL", "2", "withdraw", 201, "")
+	g.spend("300")
+	change := func(status string) *httptest.ResponseRecorder {
+		return f.send("PUT", g.goal, a.token, "", fmt.Sprintf(`{"name":"H0","target":"10","status":%q}`, status))
+	}
+	f.check(change("ARCHIVED"), 200, "")
+	checkUsage(f, 4, true)
+	f.limited(change("ACTIVE"), "goals", 4)
+	_, _, token := f.staff("Admin")
+	f.post(token, "households/"+h.ID+"/grant-plus", supportReason, 204)
+	f.check(change("ACTIVE"), 200, "")
+	f.check(create(f, b, 6), 201, "")
+	checkUsage(f, 6, false)
+	f.limited(f.send("POST", a.path()+"/goals", a.token, "p5", `{"name":"P5","target":"10"}`), "goals", 4)
 }

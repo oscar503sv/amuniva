@@ -49,6 +49,11 @@ SELECT coalesce((
             AND EXISTS (SELECT 1 FROM amuniva.space_memberships m WHERE m.space_id = expense.space_id
                 AND m.user_id = expense.payer_user_id AND m.status = 'ACTIVE')
             AND 'VOID' = ANY(expense.actions),
+        'goalName', (SELECT g.name FROM amuniva.household_goal_uses x
+            JOIN amuniva.household_goal_lots l ON l.id=x.lot_id
+            JOIN amuniva.goals g ON g.id=l.goal_id WHERE x.expense_id=expense.id LIMIT 1),
+        'goalHeldMinor', (SELECT sum(x.amount_minor)::text FROM amuniva.household_goal_uses x
+            WHERE x.expense_id=expense.id AND x.user_id=actor.user_id AND x.state='HELD'),
         'description', expense.description,
         'expenseDate', to_char(expense.expense_date, 'YYYY-MM-DD'),
         'totalMinor', expense.total_minor::text,

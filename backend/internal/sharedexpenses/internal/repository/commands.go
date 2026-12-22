@@ -36,3 +36,10 @@ type (
 )
 
 func New(db DB) *Queries { return dbgen.New(db) }
+
+type (
+	CommitHouseholdGoalShareParams = dbgen.CommitHouseholdGoalShareParams
+	LockHouseholdGoalParams        = dbgen.LockHouseholdGoalParams
+	HouseholdGoalWeightsParams     = dbgen.HouseholdGoalWeightsParams
+	HouseholdGoalFundingParams     = dbgen.HouseholdGoalFundingParams
+)

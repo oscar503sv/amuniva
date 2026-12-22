@@ -156,7 +156,7 @@ export function AppShell() {
 
   return (
     <I18n initial={locale}>
-      <RouteTitle />
+      <RouteTitle appTitle={appRouteTitle(pathname)} />
       <PrivacyProvider
         key={profile.email}
         defaultHidden={profile.hideAmountsByDefault ?? false}
@@ -234,4 +234,32 @@ export function AppShell() {
       </PrivacyProvider>
     </I18n>
   );
+}
+
+// Keep titles for signed-in pages in the lazy app shell.
+const appTitles = new Map<string, Message>([
+  ["/app", "personal"],
+  ["/app/accounts", "accounts"],
+  ["/app/activity", "activity"],
+  ["/app/budgets", "budgets"],
+  ["/app/goals", "goals"],
+  ["/app/household", "household"],
+  ["/app/household/budgets", "householdBudget"],
+  ["/app/household/goals", "householdGoals"],
+  ["/app/household/expenses", "sharedExpenses"],
+  ["/app/household/inbox", "sharedInbox"],
+  ["/app/household/balances", "balances"],
+  ["/app/inbox", "settlementInbox"],
+  ["/app/payments", "payments"],
+  ["/app/movements/new", "movementTitle"],
+  ["/app/settings/profile", "profileSettings"],
+]);
+function appRouteTitle(pathname: string): Message {
+  return pathname.startsWith("/app/accounts/")
+    ? "accounts"
+    : pathname.startsWith("/app/goals/")
+      ? "goals"
+      : pathname.startsWith("/app/household/expenses/")
+        ? "sharedExpenseDetail"
+        : (appTitles.get(pathname) ?? "notFound");
 }

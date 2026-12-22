@@ -38,7 +38,7 @@ export const copy = {
       "Ambos planes incluyen movimientos y presupuesto mensual sin límite.",
     free: [
       "Hasta 5 cuentas activas",
-      "Hasta 3 metas",
+      "Hasta 4 metas personales y 4 del hogar",
       "Hasta 10 obligaciones",
       "Hogar de 2 personas",
     ],
@@ -95,7 +95,7 @@ export const copy = {
       "Both plans include unlimited transactions and monthly budgeting.",
     free: [
       "Up to 5 active accounts",
-      "Up to 3 goals",
+      "Up to 4 personal and 4 household goals",
       "Up to 10 obligations",
       "2-person household",
     ],

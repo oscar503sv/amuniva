@@ -28,6 +28,7 @@ func RegisterGoals(mux httpx.Router, service *planning.Goals, authorizer spacesh
 	rateLimits := identityhttp.ResolveUserRateLimiters(limits, nil)
 	guard := rateLimits.Guard(identityhttp.UserRateLimitGroupGeneral, identityhttp.UserMutationLimit, logger)
 	wrap := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, guard)
+	h.registerHouseholdGoals(mux, wrap, spaceHandlers(authorizer, sessions, logger, origin, h.writeError, guard, spaces.KindHousehold))
 	const root = "/api/v1/spaces/{spaceId}/goals"
 	const item = root + "/{goalId}"
 	const contributions = item + "/contributions"

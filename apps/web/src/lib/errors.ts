@@ -51,6 +51,14 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
       return "transientConflict";
     case "ACCOUNT_HAS_EARMARKS":
       return "accountHasEarmarks";
+    case "SHARED_EXPENSE_STATE_CONFLICT":
+      return "sharedStateConflict";
+    case "GOAL_HAS_EARMARKS":
+      return "goalHasEarmarks";
+    case "GOAL_STATE_CONFLICT":
+      return "goalArchivedError";
+    case "GOAL_PROGRESS_OVERFLOW":
+      return "goalOverflow";
     case "PLAN_LIMIT_REACHED":
       return "planLimit";
     case "INVITATION_UNAVAILABLE":
@@ -98,12 +106,9 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
     case "OBLIGATION_STATE_CONFLICT":
     case "OBLIGATION_PAYMENT_TYPE_MISMATCH":
     case "NO_EARMARK":
-    case "GOAL_HAS_EARMARKS":
     case "GOAL_USE_REVERSAL_REQUIRED":
-    case "GOAL_STATE_CONFLICT":
     case "GOAL_FEATURE_CONFLICT":
     case "GOAL_PROGRESS_NEGATIVE":
-    case "GOAL_PROGRESS_OVERFLOW":
     case "PAYLOAD_TOO_LARGE":
     case "INSUFFICIENT_CASH":
     case "RATE_LIMITED":
@@ -114,7 +119,6 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
     case "PLAN_GRANT_CONFLICT":
     case "HOUSEHOLD_STATE_CONFLICT":
     case "TICKET_STATE_CONFLICT":
-    case "SHARED_EXPENSE_STATE_CONFLICT":
     case "SHARED_EXPENSE_REVERSAL_REQUIRED":
       return undefined;
     default:

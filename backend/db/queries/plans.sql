@@ -12,7 +12,7 @@ SELECT id FROM amuniva.spaces WHERE personal_owner_user_id=$1 AND kind='PERSONAL
 SELECT p.plan::text AS plan,p.version::integer AS version,
  (SELECT count(*) FROM amuniva.financial_accounts a WHERE a.space_id=p.space_id
    AND a.status='ACTIVE' AND a.kind IN ('CASH','BANK','OTHER_ASSET','CREDIT_CARD'))::bigint AS accounts,
- (SELECT count(*) FROM amuniva.goals g WHERE g.space_id=p.space_id AND g.status='ACTIVE')::bigint AS goals,
+ (SELECT count(*) FROM amuniva.goals g WHERE g.space_id=p.space_id AND g.space_kind=actor.space_kind AND g.status='ACTIVE')::bigint AS goals,
  (SELECT count(*) FROM amuniva.obligations o WHERE o.space_id=p.space_id AND o.status='ACTIVE')::bigint AS obligations,
  ((SELECT count(*) FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
    WHERE m.space_id=p.space_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE')
