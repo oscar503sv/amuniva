@@ -52,7 +52,7 @@ Revisión de `https://docs.wompi.sv` (2026-12-02). Lo que **sí** está document
 
 Lo que **no** está documentado y hay que confirmar con Wompi antes de AMU-078:
 
-1. **Periodicidad anual.** El recurrente es mensual. Para $66.99/año la alternativa es un pago único con enlace normal que otorga 12 meses, y renovación con un nuevo enlace y aviso previo (sin cobro automático).
+1. **Periodicidad anual.** El recurrente es mensual. Para $59.99/año la alternativa es un pago único con enlace normal que otorga 12 meses, y renovación con un nuevo enlace y aviso previo (sin cobro automático).
 2. **Eventos de suscripción:** cobro mensual fallido, cancelación por parte del cliente y tarjeta vencida. El webhook documentado solo notifica **transacciones exitosas**; un cobro fallido no avisa. Hace falta una conciliación periódica desde el worker (consultar suscripciones y transacciones) para pasar a `PAST_DUE`/período de gracia.
 3. **Reembolsos y anulaciones:** no hay endpoint documentado. La política de reembolsos se gestiona desde el panel o por soporte hasta confirmar.
 4. **Unicidad de `idExterno`/`identificadorEnlaceComercio`:** no se dice si Wompi rechaza duplicados. La idempotencia se garantiza de nuestro lado (por `IdTransaccion` y por nuestro ID de orden).
