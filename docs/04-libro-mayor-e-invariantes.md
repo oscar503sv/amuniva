@@ -306,3 +306,7 @@ El perdón debita el gasto propio del titular del adelanto y acredita su Por cob
 El cierre administrativo conserva el efecto contable que ya existe. Para una anulación interrumpida, la conciliación mantiene el saldo de las partidas personales aún sin reversión en la diferencia de exigibilidad.
 
 Los ajustes de gastos liquidados conservan los asientos originales. El signo del delta determina la dirección de la obligación. El cobro adicional aumenta gasto y Por cobrar para el pagador según el reparto. La devolución reduce gasto y genera Por pagar por los importes que el pagador debe distribuir. Los participantes registran su efecto al aceptar. El asiento se concilia dentro del espacio de su titular y el presupuesto incluye el crédito al gasto como consumo negativo.
+
+## Metas comunes (ADR-074)
+
+Por lote vigente, apartado = aporte − retirado − liberado por uso. Libre para otro uso = apartado − comprometido. Al salir ambos quedan en cero. El progreso suma apartados y usos USED, sin sumar dos veces los compromisos. Un uso revertido conserva la liberación original. Los apartados no generan partidas ni consumo. Para USD 1 000 aportados 600/400, si paga la primera persona, debita 600 a gasto y 400 a Por cobrar y acredita 1 000 al fondeo. Al aceptar, la segunda debita 400 a gasto y acredita 400 a Por pagar. Los presupuestos leen las mismas proyecciones de EP-08. La liquidación no suma gasto.

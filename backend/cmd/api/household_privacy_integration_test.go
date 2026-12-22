@@ -110,7 +110,7 @@ func privacyBody(route string) string {
 		return `{"role":"MEMBER"}`
 	case "PUT /shared-expenses/default-split":
 		return `{"splitMethod":"EQUAL","weights":[]}`
-	case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments", "POST /shared-expenses/{expenseId}/replacements":
+	case "POST /household-goals", "PUT /household-goals/{goalId}", "POST /household-goals/{goalId}/uses", "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments", "POST /shared-expenses/{expenseId}/replacements":
 		return `{}`
 	case "POST /reimbursements/{reimbursementId}/commands":
 		return `{"action":"DISPUTE","reason":"NOT_RECEIVED","counterpartyId":"` + privacyMissingID + `"}`
@@ -124,6 +124,8 @@ func privacyBody(route string) string {
 		return `{"type":"BANK","name":"Denied account","openingBalance":"123"}`
 	case "POST /budgets":
 		return `{"period":"2027-01","totalLimit":"123"}`
+	case "POST /household-goals/{goalId}/contributions":
+		return `{}`
 	case "POST /goals":
 		return `{"name":"Denied goal","target":"123"}`
 	case "POST /obligations":
@@ -273,7 +275,7 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					denied(a.user, a.user.space)
 				}
 				switch route {
-				case "GET /plan", "GET /household-budgets":
+				case "GET /household-goals", "GET /plan", "GET /household-budgets":
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)
@@ -293,9 +295,9 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)
-				case "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments", "POST /shared-expenses/{expenseId}/replacements":
+				case "POST /household-goals", "PUT /household-goals/{goalId}", "POST /household-goals/{goalId}/uses", "POST /shared-expenses", "POST /reimbursements", "POST /shared-expenses/{expenseId}/adjustments", "POST /shared-expenses/{expenseId}/replacements":
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
-				case "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands", "POST /shared-expenses/{expenseId}/gift":
+				case "POST /household-goals/{goalId}/contributions", "POST /shared-expenses/{expenseId}/commands", "GET /shared-expenses/{expenseId}", "POST /reimbursements/{reimbursementId}/commands", "POST /shared-expenses/{expenseId}/gift":
 					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
 				default:
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 403, "FORBIDDEN")

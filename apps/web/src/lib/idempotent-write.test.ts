@@ -14,7 +14,7 @@ const body = {
 function submit(userId = "owner", spaceId = "personal", payload = body) {
   const client = new QueryClient();
   client.setQueryData(sessionIdentityQuery.queryKey, {
-    legalVersion: "2026-12-21",
+    legalVersion: "2026-12-22",
     legalAcceptanceRequired: false,
     userId,
     expiresAt: "2027-01-01T00:00:00Z",
@@ -86,7 +86,7 @@ it("adopts an unresolved goal use from before the user-scoped upgrade only once"
   );
   const client = new QueryClient();
   client.setQueryData(sessionIdentityQuery.queryKey, {
-    legalVersion: "2026-12-21",
+    legalVersion: "2026-12-22",
     legalAcceptanceRequired: false,
     userId: "owner",
     expiresAt: "2027-01-01T00:00:00Z",

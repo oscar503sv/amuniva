@@ -81,7 +81,7 @@ export const es = {
     [
       "households",
       "Qué ve el hogar",
-      "Los integrantes activos ven identidad visible, rol, fecha de ingreso y los datos compartidos según sus permisos, como conceptos, importes, reparto, pagos, saldos entre integrantes y presupuesto del hogar. Quien administra ve los correos usados en invitaciones.",
+      "Los integrantes activos ven identidad visible, rol, fecha de ingreso y los datos compartidos según sus permisos, como conceptos, importes, reparto, pagos, saldos entre integrantes y presupuesto del hogar. En las metas comunes ven el objetivo, el progreso y los importes y fechas de los aportes de cada persona. La cuenta de origen sigue siendo privada. Quien administra ve los correos usados en invitaciones.",
       "Pertenecer al hogar nunca da acceso a cuentas, saldos, movimientos, ingresos, presupuestos personales ni a la cuenta que financia un gasto. Evita incluir detalles privados en textos compartidos. Al salir pierdes el acceso al hogar, pero pueden seguir pendientes liquidaciones propias.",
     ],
     [

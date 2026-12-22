@@ -306,5 +306,13 @@ export async function revokeHousehold(client: QueryClient, spaceId: string) {
   // The aggregate inbox spans spaces. Reset its snapshot and refetch any
   // active observer so the tab immediately drops stale task summaries.
   void client.resetQueries(inbox);
+  void client.resetQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === "finance" && queryKey[2] === "household-earmarks",
+  });
+  void client.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[0] === "finance" && queryKey[2] === "accounts",
+  });
   void client.invalidateQueries({ queryKey: personalBalancesKey });
 }

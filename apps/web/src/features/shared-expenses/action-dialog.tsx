@@ -1,3 +1,4 @@
+import { householdGoalsCopy } from "../../lib/catalogs/household-goals";
 import { type DialogHandle, Alert, Button } from "@amuniva/ui";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -208,6 +209,19 @@ export function ExpenseActionDialog({
             <strong>{expense.data.description}</strong>
           </p>
           <p>{body}</p>
+          {expense.data.goalName && (
+            <p>
+              {t.householdGoals} · {expense.data.goalName}
+            </p>
+          )}
+          {accepting && expense.data.goalHeldMinor && (
+            <p>
+              {householdGoalsCopy[locale].release.replace(
+                "{amount}",
+                moneyText(expense.data.goalHeldMinor, locale),
+              )}
+            </p>
+          )}
           {needsFunding && personalSpaceId && (
             <FundingFields
               personalSpaceId={personalSpaceId}

@@ -214,6 +214,7 @@ type AmunivaGoal struct {
 	UpdatedAt    pgtype.Timestamptz
 	ArchivedAt   pgtype.Timestamptz
 	Featured     bool
+	CreatorID    pgtype.UUID
 }
 
 type AmunivaGoalContribution struct {
@@ -230,6 +231,7 @@ type AmunivaGoalContribution struct {
 	VoidedBy               pgtype.UUID
 	FinancialAccountID     pgtype.UUID
 	FinancialTransactionID pgtype.Int8
+	SpaceKind              string
 }
 
 type AmunivaGoalEarmark struct {
@@ -279,6 +281,32 @@ type AmunivaHouseholdExpenseCategory struct {
 	ExpenseID  int64
 	SpaceID    pgtype.UUID
 	CategoryID pgtype.UUID
+}
+
+type AmunivaHouseholdGoalLot struct {
+	ID               int64
+	PublicID         pgtype.UUID
+	GoalID           int64
+	SpaceID          pgtype.UUID
+	SpaceKind        string
+	UserID           pgtype.UUID
+	PersonalID       pgtype.UUID
+	AccountID        pgtype.UUID
+	ContributionDate pgtype.Date
+	AmountMinor      int64
+	Withdrawn        int64
+	Committed        int64
+	Spent            int64
+	ReleasedAt       pgtype.Timestamptz
+}
+
+type AmunivaHouseholdGoalUse struct {
+	ExpenseID   int64
+	LotID       int64
+	SpaceID     pgtype.UUID
+	UserID      pgtype.UUID
+	AmountMinor int64
+	State       string
 }
 
 type AmunivaHouseholdInvitation struct {

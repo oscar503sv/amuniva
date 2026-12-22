@@ -544,7 +544,7 @@ it.each([
         body: JSON.stringify({
           email: "user@example.test",
           password,
-          acceptedLegalVersion: password ? "2026-12-21" : undefined,
+          acceptedLegalVersion: password ? "2026-12-22" : undefined,
         }),
       }),
     );
@@ -883,7 +883,7 @@ it("blocks a mismatched confirmation and omits it from the request payload", asy
     "/api/v1/auth/register",
     expect.objectContaining({
       method: "POST",
-      body: '{"email":"user@example.test","password":"valid password","acceptedLegalVersion":"2026-12-21"}',
+      body: '{"email":"user@example.test","password":"valid password","acceptedLegalVersion":"2026-12-22"}',
     }),
   );
 });
@@ -944,7 +944,7 @@ it("rejects a multibyte password over the limit and accepts the boundary", async
       body: JSON.stringify({
         email: "user@example.test",
         password: boundary,
-        acceptedLegalVersion: "2026-12-21",
+        acceptedLegalVersion: "2026-12-22",
       }),
     }),
   );
@@ -1270,7 +1270,7 @@ it("lets the per-tab privacy override take precedence over the profile after rem
     );
     const client = router.options.context.queryClient;
     client.setQueryData(sessionIdentityQuery.queryKey, {
-      legalVersion: "2026-12-21",
+      legalVersion: "2026-12-22",
       legalAcceptanceRequired: false,
       userId,
       expiresAt: "2030-01-01T00:00:00Z",
@@ -1493,7 +1493,7 @@ it.each([
     const fetch = vi.fn();
     await show(path, fetch);
     expect(await screen.findByRole("heading", { name: spanish })).toBeVisible();
-    expect(screen.getByText(/2026-12-21/)).toBeVisible();
+    expect(screen.getByText(/2026-12-22/)).toBeVisible();
     const contents = screen.getByRole("navigation", { name: "En esta página" });
     for (const a of within(contents).getAllByRole("link")) {
       expect(document.querySelector(a.getAttribute("href")!)).toHaveTextContent(
@@ -1519,7 +1519,7 @@ it("redirects a pending account without loading a private profile", async () => 
   setTestFetch(async () =>
     Response.json({
       userId: "owner",
-      legalVersion: "2026-12-21",
+      legalVersion: "2026-12-22",
       legalAcceptanceRequired: true,
       expiresAt: "2030-01-01T00:00:00Z",
     }),

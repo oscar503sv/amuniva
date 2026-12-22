@@ -12,6 +12,8 @@ import {
   sessionIdentityQuery,
   sessionRequestSignal,
 } from "./profile";
+import { homeGoalsKey } from "./queries/household-goals";
+import { accountsKey } from "./queries/accounts";
 import { sharedExpenseKeys } from "./queries/shared-expenses";
 import { spacePlanKey } from "./queries/plan";
 import { spacesKey } from "./queries/spaces";
@@ -20,7 +22,7 @@ const actor = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a2";
 const home = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
 const session = (userId = actor) => ({
   userId,
-  legalVersion: "2026-12-21" as const,
+  legalVersion: "2026-12-22" as const,
   legalAcceptanceRequired: false,
   expiresAt: "2027-01-01T00:00:00Z",
 });
@@ -77,6 +79,23 @@ function fixture(seedSession = true) {
 }
 
 describe("household access verification", () => {
+  it("drops shared goals and private sources and expires available balances on exit", async () => {
+    const client = new QueryClient();
+    const personal = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
+    const sources = ["finance", personal, "household-earmarks"];
+    client.setQueryData(spacesKey, [household]);
+    client.setQueryData(homeGoalsKey(home), [{ name: "Trip" }]);
+    client.setQueryData(sources, [{ accountId: "private" }]);
+    client.setQueryData(accountsKey(personal), [{ available: "1.00" }]);
+    await revokeHousehold(client, home);
+    expect(client.getQueryData(homeGoalsKey(home))).toBeUndefined();
+    expect(client.getQueryData(sources)).toBeUndefined();
+    expect(client.getQueryState(accountsKey(personal))?.isInvalidated).toBe(
+      true,
+    );
+    client.clear();
+  });
+
   it("drops only the household plan when leaving with cached plan data", async () => {
     const client = new QueryClient();
     const personal = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a1";
@@ -86,7 +105,9 @@ describe("household access verification", () => {
     await revokeHousehold(client, home);
     expect(client.getQueryData(spacesKey)).toEqual([]);
     expect(client.getQueryData(spacePlanKey(home))).toBeUndefined();
-    expect(client.getQueryData(spacePlanKey(personal))).toEqual({ name: "FREE" });
+    expect(client.getQueryData(spacePlanKey(personal))).toEqual({
+      name: "FREE",
+    });
   });
 
   it("revalidates the other tab without redirecting the tab confirming deletion", async () => {

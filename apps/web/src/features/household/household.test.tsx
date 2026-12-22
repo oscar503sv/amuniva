@@ -60,6 +60,7 @@ async function show(
     isSelf: member.id === (start?.role === "MEMBER" ? memberId : adminId),
   }));
   const writes: Write[] = [];
+  let goals: ApiSchemas["HouseholdGoal"][] = [];
   setTestFetch(async (input, init) => {
     const request =
       typeof input === "string" ? new Request(input, init) : (input as Request);
@@ -88,6 +89,12 @@ async function show(
           ]);
         case `/api/v1/spaces/${personalId}/reminders`:
           return Response.json({ reminders: [], count: 0, nextCursor: null });
+        case "/api/v1/auth/session":
+          return Response.json({ userId: adminId });
+        case root + "/household-goals":
+          return Response.json(goals);
+        case "/api/v1/spaces/" + personalId + "/household-earmarks":
+          return Response.json([]);
         case root + "/plan":
           if (loadPlan) return loadPlan();
           return Response.json({
@@ -110,6 +117,27 @@ async function show(
     }
     const key = request.headers.get("Idempotency-Key");
     switch (request.method + " " + pathname) {
+      case "POST " + root + "/household-goals": {
+        const body = (await request.json()) as ApiSchemas["HouseholdGoalInput"];
+        writes.push({ method: "POST", path: pathname, key, body });
+        goals = [
+          {
+            id: memberId,
+            name: body.name,
+            target: body.target,
+            targetDate: null,
+            canEdit: true,
+            status: "ACTIVE",
+            reserved: "0.00",
+            used: "0.00",
+            committed: "0.00",
+            progress: "0.00",
+            spendable: "0.00",
+            contributions: [],
+          },
+        ];
+        return Response.json({ id: memberId }, { status: 201 });
+      }
       case "POST /api/v1/households": {
         const body = (await request.json()) as { name: string };
         writes.push({ method: "POST", path: pathname, key, body });
@@ -369,4 +397,40 @@ it("labels member usage without exposing pending invitations", async () => {
   expect(await screen.findByText(/2 \/ 2/)).toBeVisible();
   expect(screen.getByText("Members", { selector: "dt" })).toBeVisible();
   expect(screen.queryByText("Members and pending invitations")).toBeNull();
+});
+
+it("creates shared savings lazily and masks the goal amount", async () => {
+  const { writes } = await show(household);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Household goals" }),
+  );
+  expect(await screen.findByText(/No shared goals yet/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Create goal" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Goal name"), {
+    target: { value: " Journey " },
+  });
+  fireEvent.change(dialog.getByLabelText("Target amount (USD)"), {
+    target: { value: "1234.5" },
+  });
+  const submit = dialog.getByRole("button", { name: "Create goal" });
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  expect(await screen.findByRole("heading", { name: "Journey" })).toBeVisible();
+  expect(writes).toEqual([
+    {
+      method: "POST",
+      path: root + "/household-goals",
+      key: expect.any(String),
+      body: {
+        name: "Journey",
+        target: "1234.50",
+        status: "ACTIVE",
+      },
+    },
+  ]);
+  expect(screen.getByText(/1,234.50/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(screen.queryByText(/1,234.50/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Pay with goal" })).toBeNull();
 });

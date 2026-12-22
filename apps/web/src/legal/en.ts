@@ -81,7 +81,7 @@ export const en = {
     [
       "households",
       "What your household sees",
-      "Active members see display identity, role, joining date and shared details according to permissions, including descriptions, amounts, shares, payments, balances between members and the household budget. Administrators see invitation email addresses.",
+      "Active members see display identity, role, joining date and shared details according to permissions, including descriptions, amounts, shares, payments, balances between members and the household budget. For shared goals they see the target, progress and the amounts and dates of each person’s contributions. The source account stays private. Administrators see invitation email addresses.",
       "Household membership never grants access to personal accounts, balances, transactions, income, budgets or the account funding an expense. Avoid private details in shared text. Leaving ends household access, though your own settlements may remain outstanding.",
     ],
     [

@@ -148,7 +148,7 @@ func (s *Goals) AddContribution(ctx context.Context, space spaces.AuthorizedSpac
 				return err
 			}
 			delta := goalDelta(values.Kind, values.AmountMinor)
-			if err := validateEarmarkChange(ctx, tx, space, row.ID, values.FinancialAccountID, account, delta); err != nil {
+			if err := validateEarmarkChange(ctx, tx, space.SpaceID(), row.ID, values.FinancialAccountID, account, delta); err != nil {
 				return err
 			}
 			if err := validateGoalDelta(row.ProgressMinor, delta); err != nil {
@@ -202,7 +202,7 @@ func (s *Goals) VoidContribution(ctx context.Context, space spaces.AuthorizedSpa
 			if account.Status != "ACTIVE" && delta < 0 {
 				return ErrGoalInsufficientEarmark
 			}
-			if err := validateEarmarkChange(ctx, tx, space, row.ID, contribution.FinancialAccountID, account, delta); err != nil {
+			if err := validateEarmarkChange(ctx, tx, space.SpaceID(), row.ID, contribution.FinancialAccountID, account, delta); err != nil {
 				return err
 			}
 		} else {
@@ -281,7 +281,7 @@ func (s *Goals) ListContributions(ctx context.Context, space spaces.AuthorizedSp
 
 // The account lock is shared with posting and account archival. Read the funds
 // in a separate statement so a waiter sees changes committed by the lock holder.
-func validateEarmarkChange(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, goalID int64, accountID pgtype.UUID, account repository.EarmarkAccount, delta int64) error {
+func validateEarmarkChange(ctx context.Context, tx pgx.Tx, spaceID pgtype.UUID, goalID int64, accountID pgtype.UUID, account repository.EarmarkAccount, delta int64) error {
 	switch account.Kind {
 	case "BANK", "CASH", "OTHER_ASSET":
 	default:
@@ -291,7 +291,7 @@ func validateEarmarkChange(ctx context.Context, tx pgx.Tx, space spaces.Authoriz
 		return ErrGoalAccountArchived
 	}
 	funds, err := repository.New(tx).GetGoalAccountFunds(ctx, repository.GetGoalAccountFunds{
-		SpaceID: space.SpaceID(), AccountID: accountID, GoalID: goalID, Delta: delta, CheckBalance: delta > 0,
+		SpaceID: spaceID, AccountID: accountID, GoalID: goalID, Delta: delta, CheckBalance: delta > 0,
 	})
 	if err != nil {
 		return notFound(err)
