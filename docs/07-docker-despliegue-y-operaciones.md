@@ -506,6 +506,8 @@ importa el servicio y mantiene el nombre del stack local.
 
 6. Para volver atrás, redesplegar el último SHA verificado del recurso y repetir las sondas. Si fue la primera publicación, restaurar en Namecheap los registros anteriores del host afectado o retirar el nuevo si antes no existía, esperar su TTL y retirar el dominio y el recurso. Mantener HTTPS si existe un destino anterior por la persistencia de HSTS. Conservar siempre la versión legal vigente según ADR-069. Si difiere, publicar una corrección hacia delante. El resto de servicios y la base quedan intactos.
 
+Durante la beta privada, `PrimaryLink` abre un correo a la dirección de contacto para
+pedir una invitación. La landing no recoge datos ni usa formularios.
 Cuando la app esté pública, cambiar solo el enlace de `PrimaryLink` en
 [page.tsx](../apps/landing/src/page.tsx) y su etiqueta localizada. Actualizar entonces las
 pruebas que hoy excluyen ese destino. Para una nueva versión legal reconstruir y

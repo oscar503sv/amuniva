@@ -194,8 +194,13 @@ header nav {
 .action:hover {
   text-decoration: underline;
 }
-.action svg {
-  transform: rotate(90deg);
+.fallback {
+  margin-block-start: 0.85rem;
+  font-size: 0.94rem;
+}
+.fallback span {
+  white-space: nowrap;
+  user-select: all;
 }
 .landscape {
   display: block;
