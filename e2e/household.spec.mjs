@@ -246,7 +246,21 @@ async function sharedGoal(page, partner, payer, participant, home) {
   await expect(page.locator(".home-goal-summary")).toContainText(
     "Renovar la cocina",
   );
+  await expect(button(page, "Hacer administrador · Luis")).toBeVisible();
+  await expect(button(page, "Quitar administrador · Ana")).toHaveCount(0);
   await captureGoals(page, "overview");
+  await button(page, "Hacer administrador · Luis").click();
+  await submit(page, "Hacer administrador");
+  await expect(button(page, "Quitar administrador · Luis")).toBeVisible();
+  await expect(button(page, "Quitar administrador · Ana")).toBeVisible();
+  await captureGoals(page, "members");
+  await button(page, "Quitar administrador · Luis").click();
+  await expect(dialog).toContainText(
+    "Luis seguirá en el hogar como integrante.",
+  );
+  await submit(page, "Quitar administrador");
+  await expect(button(page, "Hacer administrador · Luis")).toBeVisible();
+  await expect(button(page, "Quitar administrador · Ana")).toHaveCount(0);
   await page
     .getByRole("link", { name: "Metas del hogar", exact: true })
     .click();

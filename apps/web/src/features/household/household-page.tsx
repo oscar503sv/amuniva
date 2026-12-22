@@ -15,6 +15,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PageHeader } from "../../layout/page-header";
+import { householdMemberCopy } from "../../lib/catalogs/household-members";
 import { useI18n } from "../../lib/i18n";
 import { spacePlanKey, useSpacePlan } from "../../lib/queries/plan";
 import { spacesKey, useHouseholdSpace } from "../../lib/queries/spaces";
@@ -40,6 +41,7 @@ export function HouseholdPage({
   emailVerified: boolean;
 }) {
   const { t, locale } = useI18n();
+  const copy = householdMemberCopy[locale];
   const household = useHouseholdSpace();
   const [editor, setEditor] = useState<Editor>();
   const [leaving, setLeaving] = useState(false);
@@ -48,6 +50,8 @@ export function HouseholdPage({
   const members = useHouseholdMembers(space?.id);
   const plan = useSpacePlan(space?.id, space?.role);
   const admin = space?.role === "ADMIN";
+  const adminCount =
+    members.data?.filter((member) => member.role === "ADMIN").length ?? 0;
   const dates = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeZone,
@@ -58,7 +62,7 @@ export function HouseholdPage({
         actions={
           <div className="household-private">
             <span id="household-private-destination">
-              {t.householdPrivateAction}
+              {copy.householdPrivateAction}
             </span>
             <Link
               to="/app/movements/new"
@@ -108,11 +112,11 @@ export function HouseholdPage({
         <div className="household-grid">
           <Card className="household-roster">
             <div className="household-row">
-              <h3>{t.householdMembers}</h3>
+              <h3>{copy.householdMembers}</h3>
               {!space.planLimitsEnforced && !plan && members.isSuccess && (
                 <p className="shared-chip shared-chip--ok">
                   <Icon name="household" />
-                  {t.householdSlots.replace(
+                  {copy.householdSlots.replace(
                     "{used}",
                     String(members.data.length),
                   )}
@@ -143,11 +147,11 @@ export function HouseholdPage({
                               }
                             />
                             {member.role === "ADMIN"
-                              ? t.householdAdmin
-                              : t.householdMember}
+                              ? copy.householdAdmin
+                              : copy.householdMember}
                           </div>
                           <time dateTime={member.joinedAt}>
-                            {t.householdJoined.replace(
+                            {copy.householdJoined.replace(
                               "{date}",
                               dates.format(new Date(member.joinedAt)),
                             )}
@@ -156,23 +160,25 @@ export function HouseholdPage({
                       </div>
                       {admin && (
                         <div className="household-actions">
-                          <Button
-                            variant="secondary"
-                            aria-label={`${roleAction} · ${name}`}
-                            onClick={() =>
-                              setEditor({
-                                kind: "role",
-                                spaceId: space.id,
-                                member,
-                              })
-                            }
-                          >
-                            {roleAction}
-                          </Button>
+                          {(member.role !== "ADMIN" || adminCount > 1) && (
+                            <Button
+                              variant="secondary"
+                              aria-label={`${roleAction} · ${name}`}
+                              onClick={() =>
+                                setEditor({
+                                  kind: "role",
+                                  spaceId: space.id,
+                                  member,
+                                })
+                              }
+                            >
+                              {roleAction}
+                            </Button>
+                          )}
                           {!member.isSelf && (
                             <Button
                               variant="quiet"
-                              aria-label={`${t.householdRemove} · ${name}`}
+                              aria-label={`${copy.householdRemove} · ${name}`}
                               onClick={() =>
                                 setEditor({
                                   kind: "remove",
@@ -181,7 +187,7 @@ export function HouseholdPage({
                                 })
                               }
                             >
-                              {t.householdRemove}
+                              {copy.householdRemove}
                             </Button>
                           )}
                         </div>
@@ -203,8 +209,8 @@ export function HouseholdPage({
             {admin && <AdminInvitations spaceId={space.id} />}
             {members.isSuccess && (
               <Card className="household-exit">
-                <h3>{t.householdParticipation}</h3>
-                <p id="household-exit-hint">{t.householdExitHint}</p>
+                <h3>{copy.householdParticipation}</h3>
+                <p id="household-exit-hint">{copy.householdExitHint}</p>
                 <Button
                   icon="logout"
                   variant="secondary"
@@ -223,13 +229,7 @@ export function HouseholdPage({
           spaceId={space.id}
           householdName={space.name}
           lastMember={members.data.length === 1}
-          lastAdmin={
-            admin &&
-            members.data.length > 1 &&
-            !members.data.some(
-              ({ isSelf, role }) => !isSelf && role === "ADMIN",
-            )
-          }
+          lastAdmin={admin && members.data.length > 1 && adminCount === 1}
           onClose={() => setLeaving(false)}
         />
       )}
@@ -264,7 +264,8 @@ function HouseholdEditor({
   getCreateKey: (name: string) => string;
 }) {
   const dialogRef = useRef<DialogHandle>(null);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = householdMemberCopy[locale];
   const client = useQueryClient();
   const nameId = useId();
   const errorId = useId();
@@ -303,7 +304,7 @@ function HouseholdEditor({
       : editor.kind === "rename"
         ? t.householdRename
         : editor.kind === "remove"
-          ? t.householdRemoveTitle
+          ? copy.householdRemoveTitle
           : role === "ADMIN"
             ? t.householdPromote
             : t.householdDemote;
@@ -363,7 +364,7 @@ function HouseholdEditor({
       <form className="household-editor planning-form" onSubmit={submit}>
         {nameEditor && (
           <label className="household-editor" htmlFor={nameId}>
-            {t.householdName}
+            {copy.householdName}
             <input
               id={nameId}
               className="ui-control"
@@ -381,19 +382,26 @@ function HouseholdEditor({
         )}
         {invalidName && (
           <p id={errorId} role="alert">
-            {t.householdNameInvalid}
+            {copy.householdNameInvalid}
           </p>
         )}
         {editor.kind === "remove" && (
           <p>
-            {t.householdRemoveConfirm.replace(
+            {copy.householdRemoveConfirm.replace(
               "{name}",
               editor.member.displayName ?? t.householdUnnamedMember,
             )}
           </p>
         )}
         {editor.kind === "role" && (
-          <p>{editor.member.displayName ?? t.householdUnnamedMember}</p>
+          <p>
+            {role === "MEMBER"
+              ? copy.householdDemoteConfirm.replace(
+                  "{name}",
+                  editor.member.displayName ?? t.householdUnnamedMember,
+                )
+              : (editor.member.displayName ?? t.householdUnnamedMember)}
+          </p>
         )}
         {mutation.isError && (
           <RequestError
@@ -412,9 +420,9 @@ function HouseholdEditor({
             variant={editor.kind === "remove" ? "danger" : "primary"}
           >
             {editor.kind === "rename"
-              ? t.householdSave
+              ? copy.householdSave
               : editor.kind === "remove"
-                ? t.householdRemove
+                ? copy.householdRemove
                 : title}
           </Button>
         </FinanceDialogActions>

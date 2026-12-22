@@ -271,6 +271,7 @@ it("explains what leaving means before the only admin opens the dialog", async (
   expect(
     await screen.findByRole("heading", { name: "Your membership" }),
   ).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Remove as admin/ })).toBeNull();
   const leave = screen.getByRole("button", { name: "Leave household" });
   expect(leave).toHaveAccessibleDescription(
     "When you leave, you’ll no longer see household expenses and balances. Your personal accounts won’t change.",
@@ -312,7 +313,7 @@ it("lets admins rename, change a role and confirm removal", async () => {
   const role = within(screen.getByRole("dialog", { name: "Make admin" }));
   fireEvent.click(role.getByRole("button", { name: "Make admin" }));
   expect(
-    await screen.findByRole("button", { name: "Change to member · Sam" }),
+    await screen.findByRole("button", { name: "Remove as admin · Sam" }),
   ).toBeVisible();
   expect(screen.queryByRole("button", { name: "Remove · Alex" })).toBeNull();
 
@@ -590,4 +591,40 @@ it("explains insufficient cash when paying from a household goal", async () => {
     ),
   ).toBeVisible();
   expect(dialog.queryByText("PRIVATE")).toBeNull();
+});
+
+it("only offers demotion with a second admin and keeps the demoted person in the household", async () => {
+  const { writes } = await show(household);
+  const promote = await screen.findByRole("button", {
+    name: "Make admin · Sam",
+  });
+  expect(screen.queryByRole("button", { name: /Remove as admin/ })).toBeNull();
+  fireEvent.click(promote);
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Make admin",
+    }),
+  );
+  const demote = await screen.findByRole("button", {
+    name: "Remove as admin · Sam",
+  });
+  expect(
+    screen.getByRole("button", { name: "Remove as admin · Alex" }),
+  ).toBeVisible();
+  fireEvent.click(demote);
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Remove as admin" }),
+  );
+  expect(
+    dialog.getByText("Sam will stay in the household as a member."),
+  ).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", { name: "Remove as admin" }));
+  expect(
+    await screen.findByRole("button", { name: "Make admin · Sam" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Remove as admin/ })).toBeNull();
+  expect(writes.map((w) => w.body)).toEqual([
+    { role: "ADMIN" },
+    { role: "MEMBER" },
+  ]);
 });
