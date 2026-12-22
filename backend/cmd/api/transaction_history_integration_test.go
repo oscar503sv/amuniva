@@ -36,7 +36,7 @@ func TestTransactionHistoryFilters(t *testing.T) {
 		t.Helper()
 		const password = "fixture-long-passphrase"
 		email := "history-" + strings.ToLower(rand.Text()) + "@example.test"
-		if err := sessions.Register(t.Context(), email, password, identity.LegalVersion); err != nil {
+		if err := sessions.Register(t.Context(), email, password, identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 			t.Fatal(err)
 		}
 		session, err := sessions.Login(t.Context(), email, password)

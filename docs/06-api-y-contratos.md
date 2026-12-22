@@ -8,7 +8,8 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 
 | Método | Ruta | Operación |
 |---|---|---|
-| POST | `/auth/register` | Registro |
+| GET | `/auth/registration` | Política global y contacto de registro |
+| POST | `/auth/register` | Registro por invitación o público según ADR-073 |
 | POST | `/auth/login` | Inicio de sesión o emisión de desafío |
 | POST | `/auth/login/verify` | Completar el segundo paso |
 | GET | `/me/totp` | Estado y cantidad de códigos disponibles |
@@ -652,3 +653,18 @@ Listados e historial devuelven `next` cuando hay otra página. Enviar su valor c
 `GET /api/v1/spaces/{spaceId}/plan` requiere una membresía activa y devuelve nombre, versión, indicador de aplicación de límites y uso por recurso del espacio. Un límite nulo representa capacidad ilimitada. El uso personal omite movimientos. El uso del hogar para MEMBER solo cuenta integrantes activos. Para ADMIN suma también las invitaciones pendientes vigentes, incluso si los límites están desactivados. La validación de nuevas invitaciones siempre usa el recuento completo. En `GET /api/v1/spaces`, cada hogar con límites activos incluye `planLimitsEnforced: true` para ocultar el indicador de seis cupos durante la consulta del plan o si esta falla. El campo se omite en la beta y en espacios personales. Con el indicador desactivado la web oculta el plan y conserva el indicador estructural del hogar. Las altas y reactivaciones de recursos pueden devolver 409 `PLAN_LIMIT_REACHED` con `details.resource` y `details.limit`. Al aceptar con límites activos, el tope comercial y el estructural devuelven el mismo 409 `INVITATION_UNAVAILABLE` con detalles vacíos. Con límites desactivados se conserva `HOUSEHOLD_FULL`. La reactivación de un usuario por consola solo comprueba las reglas estructurales del hogar.
 
 En consola, las fichas incluyen `plan`, sin datos de uso personal. Las rutas POST bajo `/console/api/v1/users/{userId}` y `/console/api/v1/households/{householdId}` admiten `grant-plus` con motivo y vencimiento opcional hasta diez años en el futuro y `revoke-plus` con motivo y UUID de concesión. Responden 204 en éxito y 409 `PLAN_GRANT_CONFLICT` ante una concesión incompatible. Un vencimiento rechazado por Go o por la restricción de fecha de PostgreSQL devuelve 400 `VALIDATION_FAILED` con el campo `expiresAt` y deja el rechazo auditado. Véase ADR-071.
+
+## Registro durante la beta privada (ADR-073)
+
+`GET /api/v1/auth/registration` devuelve `invitationRequired` y `supportEmail` sin sesión y con `no-store`. No admite parámetros de consulta. `POST /api/v1/auth/register` admite el campo de texto opcional `invitationToken` junto a las credenciales y la aceptación legal. Solo se envía en el cuerpo. Para una solicitud bien formada, la ausencia de prueba, el correo distinto y los enlaces inexistentes, usados, cancelados o vencidos producen el mismo 202 vacío sin cookie que un duplicado o un alta correcta. No hay endpoint público de validación de invitaciones.
+
+Bajo `/console/api/v1/beta-invitations` se exige `beta.manage`. Las escrituras requieren Origin exacto.
+
+| Método y sufijo | Resultado |
+|---|---|
+| GET, opcional `?cursor=<uuid>` | `items` con hasta 25 filas por UUIDv7 descendente y `next` si hay más. Estados PENDING, ACCEPTED, EXPIRED y CANCELLED. |
+| POST | Recibe `email` y `locale` (es o en). 204 también para una cuenta existente o una invitación vigente. |
+| POST `/{invitationId}/resend` | 204. Sustituye un envío pendiente o vencido. |
+| POST `/{invitationId}/cancel` | 204. Invalida el enlace indicado. |
+
+Un UUID ya cancelado no vuelve a generar efectos. ACCEPTED indica que se creó la cuenta durante la vigencia de la invitación, incluso por registro abierto o enlace de hogar. Una invitación inexistente o aceptada rechaza los cambios con 404. Se aplican 401 por sesión inválida, 403 por origen o permiso y 429 con `Retry-After` por cuota. El ZIP añade `beta_invitations` con las fechas propias aún conservadas.

@@ -78,6 +78,13 @@ func (s *OutboxStore) PurgeUserTokens(ctx context.Context, limit int32) (int64, 
 }
 
 func (s *OutboxStore) IssueUserToken(ctx context.Context, eventID, userID pgtype.UUID, purpose string, hash []byte) (string, string, time.Time, bool, error) {
+	if purpose == "BETA_INVITATION" {
+		row, err := s.queries.IssueBetaInvitation(ctx, dbgen.IssueBetaInvitationParams{EventID: eventID, InvitationID: userID, TokenHash: hash})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", time.Time{}, false, nil
+		}
+		return row.Recipient, row.Locale, row.ExpiresAt.Time, err == nil, err
+	}
 	if purpose == "EMAIL_CHANGE" {
 		row, err := s.queries.IssueEmailChange(ctx, dbgen.IssueEmailChangeParams{EventID: eventID, UserID: userID, TokenHash: hash})
 		if errors.Is(err, pgx.ErrNoRows) {

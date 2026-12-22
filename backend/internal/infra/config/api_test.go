@@ -220,3 +220,19 @@ func TestPlanLimitsEnforced(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistrationPolicy(t *testing.T) {
+	values := map[string]string{"DB_RUNTIME_URL": sampleURL, "API_ALLOWED_ORIGIN": sampleOrigin}
+	cfg, err := LoadAPI(lookup(values))
+	if err != nil || cfg.OpenRegistration || cfg.EmailSupport != "support@amuniva.com" {
+		t.Fatal("expected private registration and support defaults", err)
+	}
+	values["EMAIL_SUPPORT"] = "help@example.test"
+	for _, v := range []string{"true", "false", "", "TRUE", "0", " true"} {
+		values["REGISTRATION_INVITE_REQUIRED"] = v
+		cfg, err = LoadAPI(lookup(values))
+		if (err == nil) != (v == "true" || v == "false") || err == nil && (cfg.OpenRegistration != (v == "false") || cfg.EmailSupport != "help@example.test") {
+			t.Errorf("policy %q: %v", v, err)
+		}
+	}
+}

@@ -81,3 +81,5 @@ func (tx Tx) CreateGrant(ctx context.Context, grant GrantPlus) (int64, error) {
 	}
 	return n, err
 }
+
+type BetaInput = dbgen.CreateBetaInvitationParams

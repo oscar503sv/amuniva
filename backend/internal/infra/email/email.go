@@ -31,6 +31,7 @@ const (
 	KindPasswordChanged     Kind = "password_changed"
 	KindVerifyEmail         Kind = "verify_email"
 	KindResetPassword       Kind = "reset_password"
+	KindBetaInvitation      Kind = "beta_invitation"
 	KindHouseholdInvitation Kind = "household_invitation"
 
 	LocaleES Locale = "es"
@@ -66,6 +67,10 @@ type ResetPasswordData struct {
 	ExpiresInMinutes int
 }
 
+type BetaInvitationData struct {
+	Action
+	ExpiresInDays int
+}
 type HouseholdInvitationData struct {
 	Action
 	InviterName   string
@@ -203,6 +208,11 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		}
 		action = value.Action
 		copyText = reset(locale, value.ExpiresInMinutes)
+	case BetaInvitationData:
+		if kind != KindBetaInvitation || value.ExpiresInDays <= 0 {
+			return Message{}, errors.New("invalid beta invitation")
+		}
+		action, copyText = value.Action, betaInvitation(locale, value.ExpiresInDays)
 	case HouseholdInvitationData:
 		if kind != KindHouseholdInvitation || value.ExpiresInDays <= 0 ||
 			strings.TrimSpace(value.InviterName) == "" || strings.TrimSpace(value.HouseholdName) == "" {

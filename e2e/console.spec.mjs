@@ -1,6 +1,12 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { send } from "./household-helpers.mjs";
+import { randomUUID } from "node:crypto";
+import {
+  send,
+  mailToken,
+  origin as appOrigin,
+  audit,
+} from "./household-helpers.mjs";
 import { authenticator } from "./authenticator.mjs";
 
 const origin = process.env.CONSOLE_ORIGIN;
@@ -60,6 +66,59 @@ test("console enrollment, access management, audit and logout", async ({
   await expect(page.getByText("Active users · 30 days")).toBeVisible();
   await expect(page.locator(".trend tbody tr")).toHaveCount(8);
   await check();
+  await test.step("private beta invitation through Mailpit", async () => {
+    const email = randomUUID() + "@example.test";
+    const guest = await page.context().newPage();
+    await guest.goto(appOrigin + "/register");
+    await expect(
+      guest.getByRole("heading", { name: "Amuniva is in private beta" }),
+    ).toBeVisible();
+    await expect(
+      guest.getByRole("link", { name: process.env.EMAIL_SUPPORT }),
+    ).toHaveAttribute("href", "mailto:" + process.env.EMAIL_SUPPORT);
+    await audit(guest, "private registration");
+    await page.getByRole("link", { name: "Invitations" }).click();
+    await page.getByLabel("Email address").fill(email);
+    await page.getByRole("button", { name: "Send invitation" }).click();
+    await expect(page.getByText("Pending", { exact: true })).toBeVisible();
+    await check();
+    const invitation = await mailToken(
+      email,
+      /register#token=([A-Za-z0-9_-]{43})/,
+    );
+    await guest.goto(appOrigin + "/register#token=" + invitation);
+    await expect(
+      guest.getByRole("heading", { name: "Create account" }),
+    ).toBeVisible();
+    expect(
+      await guest.evaluate(() => location.hash.length + location.search.length),
+    ).toBe(0);
+    const notice = guest.getByText(/Invitations last 7 days/);
+    const contact = guest.getByRole("link", {
+      name: process.env.EMAIL_SUPPORT,
+    });
+    await expect(notice).toBeVisible();
+    await expect(contact).toHaveAttribute(
+      "href",
+      "mailto:" + process.env.EMAIL_SUPPORT,
+    );
+    const password = randomUUID();
+    await guest.locator('[name="email"]').fill(email);
+    for (const field of ["password", "confirmPassword"])
+      await guest.locator('[name="' + field + '"]').fill(password);
+    await guest.getByRole("checkbox").check();
+    await guest.getByRole("button", { name: "Create account" }).click();
+    await expect(
+      guest.getByRole("heading", { name: "Check your email" }),
+    ).toBeVisible();
+    await expect(notice).toBeVisible();
+    await expect(contact).toBeVisible();
+    const token = await mailToken(email, /verify-email#token=([A-Za-z0-9_-]+)/);
+    await send(guest, "auth/email-verification/confirm", { token }, 204);
+    await guest.close();
+    await page.reload();
+    await expect(page.getByText("Accepted", { exact: true })).toBeVisible();
+  });
   await page.getByRole("link", { name: "Manage roles" }).click();
   const target = "viewer-console@example.test";
   await page.getByLabel("Account’s verified email").fill(target);

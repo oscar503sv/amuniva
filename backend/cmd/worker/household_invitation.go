@@ -27,9 +27,9 @@ type householdInvitationEmailHandler struct {
 	now            func() time.Time
 }
 
-func invitationEventIDs(event outbox.Event) (eventID, invitationID pgtype.UUID, valid bool) {
+func invitationEventIDs(event outbox.Event, aggregate string) (eventID, invitationID pgtype.UUID, valid bool) {
 	var payload map[string]string
-	if event.AggregateType != "household_invitation" || !jsontext.Value(event.Payload).IsValid() ||
+	if event.AggregateType != aggregate || !jsontext.Value(event.Payload).IsValid() ||
 		json.Unmarshal([]byte(event.Payload), &payload) != nil ||
 		len(payload) != 1 || payload["invitation_id"] != event.AggregateID {
 		return eventID, invitationID, false
@@ -44,7 +44,7 @@ func invitationEventIDs(event outbox.Event) (eventID, invitationID pgtype.UUID, 
 }
 
 func (h householdInvitationEmailHandler) Handle(ctx context.Context, event outbox.Event) error {
-	eventID, invitationID, valid := invitationEventIDs(event)
+	eventID, invitationID, valid := invitationEventIDs(event, "household_invitation")
 	if !valid {
 		return errors.New("invalid household invitation email event")
 	}

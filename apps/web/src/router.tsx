@@ -1,5 +1,8 @@
 import { ApiError as ClientError } from "@amuniva/api-client";
-import { saveInvitationToken } from "./lib/queries/household-invitations";
+import {
+  saveInvitationToken,
+  invitationRedirect,
+} from "./lib/queries/household-invitations";
 import { lazyPage, PageLoadError, RoutePending } from "./lib/lazy-page";
 import { validateEffectiveDate } from "./lib/effective-date";
 import { isCivilDate, validOccurrenceRange } from "./lib/obligation-dates";
@@ -84,13 +87,6 @@ const publicRoutes = createRoute({
     </PublicLayout>
   ),
 });
-
-function invitationRedirect(search: Record<string, unknown>): {
-  redirect?: "/household-invitations";
-} {
-  const { redirect } = search;
-  return redirect === "/household-invitations" ? { redirect } : {};
-}
 
 const login = createRoute({
   getParentRoute: () => publicRoutes,
@@ -177,7 +173,11 @@ const acceptance = createRoute({
 const register = createRoute({
   getParentRoute: () => publicRoutes,
   path: "/register",
-  component: () => <AuthPage key="register" mode="register" />,
+  validateSearch: invitationRedirect,
+  component: lazyPage(
+    () => import("./registration"),
+    ({ Registration }) => <Registration />,
+  ),
 });
 
 const forgot = createRoute({

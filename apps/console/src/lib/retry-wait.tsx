@@ -1,23 +1,41 @@
 import { ApiError } from "@amuniva/api-client";
 import { useEffect, useState } from "react";
 import { useI18n } from "./i18n";
+
 export function useRetryWait() {
-  const [seconds, setSeconds] = useState(0);
+  const [waits, setWaits] = useState(() => new Map<string, number>());
+  const [now, setNow] = useState(Date.now);
+  const active = waits.size > 0;
   useEffect(() => {
-    if (!seconds) return;
-    const handle = setTimeout(() => setSeconds(seconds - 1), 1000);
-    return () => clearTimeout(handle);
-  }, [seconds]);
+    if (!active) return;
+    const handle = setInterval(() => {
+      const tick = Date.now();
+      setNow(tick);
+      setWaits(
+        (current) =>
+          new Map([...current].filter(([, deadline]) => deadline > tick)),
+      );
+    }, 1000);
+    return () => clearInterval(handle);
+  }, [active]);
+  const secondsFor = (key: string) =>
+    Math.max(0, Math.ceil(((waits.get(key) ?? now) - now) / 1000));
+  const seconds = secondsFor("");
   return {
+    secondsFor,
     seconds,
     blocked: seconds > 0,
-    block(error: unknown) {
+    block(error: unknown, key = "") {
       if (
         error instanceof ApiError &&
         (error.status === 429 || error.status === 503) &&
         error.retryAfterSeconds
-      )
-        setSeconds(Math.min(3600, error.retryAfterSeconds));
+      ) {
+        const delay = Math.min(86400, error.retryAfterSeconds);
+        const start = Date.now();
+        setNow(start);
+        setWaits((current) => new Map(current).set(key, start + delay * 1000));
+      }
     },
   };
 }

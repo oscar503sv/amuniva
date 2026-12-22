@@ -10,9 +10,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
 )
 
 type API struct {
+	OpenRegistration                                          bool
+	EmailSupport                                              string
 	PlanLimitsEnforced                                        bool
 	TOTPKey, UnsubscribeKey                                   [32]byte
 	Addr, AllowedOrigin, ConsoleOrigin                        string
@@ -36,6 +40,20 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 	}
 
 	var cfg API
+	switch value("REGISTRATION_INVITE_REQUIRED", "true") {
+	case "true":
+	case "false":
+		cfg.OpenRegistration = true
+	default:
+		return API{}, errors.New("REGISTRATION_INVITE_REQUIRED must be true or false")
+	}
+	cfg.EmailSupport = value("EMAIL_SUPPORT", "")
+	if cfg.EmailSupport == "" {
+		cfg.EmailSupport = "support@amuniva.com"
+	}
+	if err := (email.Footer{Support: cfg.EmailSupport}).Validate(); err != nil {
+		return API{}, err
+	}
 	switch value("PLAN_LIMITS_ENFORCED", "false") {
 	case "true":
 		cfg.PlanLimitsEnforced = true

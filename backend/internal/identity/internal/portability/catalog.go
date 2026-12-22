@@ -17,6 +17,8 @@ var entities = []entity{
 	{"profile", "Perfil y preferencias / Profile and preferences", `
  SELECT id,email,email_verified_at,display_name,preferred_locale,time_zone,reminders_enabled,avatar_icon,avatar_color,
  week_start,hide_amounts_by_default,household_emails,marketing_emails,created_at,updated_at FROM amuniva.users WHERE id=$1`, true},
+	{"beta_invitations", "Invitaciones a la beta aceptadas / Accepted beta invitations", `
+ SELECT created_at,expires_at,accepted_at FROM amuniva.beta_invitations WHERE accepted_by=$1 ORDER BY created_at,id`, true},
 	{"legal_acceptances", "Aceptaciones de términos y privacidad / Terms and privacy acceptances", `
  SELECT text_version,recorded_at,source FROM amuniva.legal_acceptances WHERE user_id=$1 ORDER BY recorded_at,text_version`, true},
 	{"marketing_consent", "Historial de consentimiento / Consent history", `

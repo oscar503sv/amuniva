@@ -29,7 +29,7 @@ func InTx(ctx context.Context, db DB, fn func(Tx) error) error {
 
 // Register performs the same provisioning for both paths. The duplicate path
 // rolls back the throwaway identity and never touches the existing account.
-func Register(ctx context.Context, db DB, email, throwawayEmail, hash, version string) error {
+func Register(ctx context.Context, db DB, email, throwawayEmail, hash, version string, proof []byte, open bool) error {
 	raw, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
@@ -48,10 +48,47 @@ func Register(ctx context.Context, db DB, email, throwawayEmail, hash, version s
 	if err := tx.enqueueEmail(ctx, user.ID, verifyRequested); err != nil {
 		return err
 	}
-	if user.Duplicate {
+	household, err := tx.registerWithHousehold(ctx, email, proof)
+	if err != nil {
+		return err
+	}
+	// Use the console's recipient lock before looking up the current generation.
+	// Even a public or household registration must close a concurrent resend.
+	if err := tx.queries.LockBetaRecipient(ctx, email); err != nil {
+		return err
+	}
+	admitted := open || household
+	beta, err := tx.queries.AcceptBetaInvitation(ctx, dbgen.AcceptBetaInvitationParams{
+		Email: email, TokenHash: proof, AcceptedBy: user.ID, Admitted: admitted,
+	})
+	if err != nil {
+		return err
+	}
+	if user.Duplicate || (!admitted && beta != 1) {
 		return raw.Rollback(ctx)
 	}
 	return raw.Commit(ctx)
+}
+
+func (tx Tx) registerWithHousehold(ctx context.Context, email string, proof []byte) (bool, error) {
+	if proof == nil {
+		return false, nil
+	}
+	household, err := tx.queries.LockRegistrationSponsor(ctx, dbgen.LockRegistrationSponsorParams{Email: email, TokenHash: proof})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	locked, err := tx.queries.LockHousehold(ctx, household)
+	if err != nil || !locked.Valid {
+		return false, err
+	}
+	n, err := tx.queries.RegisterWithHouseholdInvitation(ctx, dbgen.RegisterWithHouseholdInvitationParams{
+		Email: email, TokenHash: proof, HouseholdSpaceID: household,
+	})
+	return n == 1, err
 }
 
 func (tx Tx) provisionPersonalSpace(ctx context.Context, id pgtype.UUID, hash, locale, version string) error {

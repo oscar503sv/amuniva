@@ -8,4 +8,4 @@ SELECT amuniva.restore_account(sqlc.arg(user_id)::uuid,sqlc.arg(operator_id)::te
 SELECT amuniva.purge_due_account()::text;
 
 -- name: PurgeRetention :one
-SELECT (amuniva.purge_retention()+amuniva.purge_console_data()+amuniva.purge_tickets())::bigint AS removed;
+SELECT (amuniva.purge_retention()+amuniva.purge_console_data()+amuniva.purge_tickets()+amuniva.purge_beta_invitations())::bigint AS removed;

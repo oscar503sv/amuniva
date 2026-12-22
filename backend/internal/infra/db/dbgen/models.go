@@ -48,6 +48,19 @@ type AmunivaAuthLoginThrottle struct {
 	UpdatedAt      pgtype.Timestamptz
 }
 
+type AmunivaBetaInvitation struct {
+	ID                 pgtype.UUID
+	Email              string
+	Locale             string
+	TokenHash          []byte
+	CreatedAt          pgtype.Timestamptz
+	ExpiresAt          pgtype.Timestamptz
+	CancelledAt        pgtype.Timestamptz
+	AcceptedAt         pgtype.Timestamptz
+	AcceptedBy         pgtype.UUID
+	AcceptedIndirectly bool
+}
+
 type AmunivaBudget struct {
 	ID           pgtype.UUID
 	SpaceID      pgtype.UUID
@@ -279,6 +292,7 @@ type AmunivaHouseholdInvitation struct {
 	ExpiresAt        pgtype.Timestamptz
 	RespondedAt      pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	RegisteredAt     pgtype.Timestamptz
 }
 
 type AmunivaHouseholdReimbursement struct {

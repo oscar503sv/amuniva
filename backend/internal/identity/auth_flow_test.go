@@ -73,6 +73,17 @@ func (db *observedDB) Rollback(context.Context) error {
 func (db *observedDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	db.t.Helper()
 	switch {
+	case strings.Contains(sql, "-- name: LockBetaRecipient"):
+		if args[0] != db.email {
+			db.t.Fatal("locked a different recipient")
+		}
+		db.statements = append(db.statements, "recipient")
+	case strings.Contains(sql, "-- name: AcceptBetaInvitation"):
+		if args[0] != fixtureUser || args[2] != db.email {
+			db.t.Fatal("wrong beta invitation owner or email")
+		}
+		db.statements = append(db.statements, "beta")
+		return pgconn.NewCommandTag("UPDATE 0"), nil
 	case strings.Contains(sql, "INSERT INTO amuniva.legal_acceptances"):
 		db.statements = append(db.statements, "legal")
 	case strings.Contains(sql, "INSERT INTO amuniva.user_credentials"):
@@ -105,6 +116,9 @@ func (db *observedDB) QueryRow(_ context.Context, sql string, args ...any) pgx.R
 	db.t.Helper()
 	return observedRow(func(dest ...any) error {
 		switch {
+		case strings.Contains(sql, "-- name: LockRegistrationSponsor"):
+			db.statements = append(db.statements, "sponsor")
+			return pgx.ErrNoRows
 		case strings.Contains(sql, "INSERT INTO amuniva.users"):
 			db.statements = append(db.statements, "user")
 			db.email, db.throwaway = args[0].(string), args[1].(string)
@@ -172,12 +186,14 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 	var throwaway string
 	for _, tc := range []struct {
 		name, finalize, locale string
-		duplicate              bool
+		duplicate, private     bool
 	}{
-		{"new", "commit", "es", false},
-		{"duplicate", "rollback", "es", true},
-		{"new-English", "commit", "en", false},
-		{"duplicate-English", "rollback", "en", true},
+		{"new", "commit", "es", false, false},
+		{"duplicate", "rollback", "es", true, false},
+		{"new-English", "commit", "en", false, false},
+		{"duplicate-English", "rollback", "en", true, false},
+		{"missing-proof", "rollback", "es", false, true},
+		{"duplicate-missing-proof", "rollback", "es", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := &observedDB{t: t, duplicate: tc.duplicate, locale: tc.locale}
@@ -198,10 +214,14 @@ func TestRegistrationWorkAndResponseFloor(t *testing.T) {
 				waited += delay
 				return ctx.Err()
 			}
-			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password", LegalVersion); err != nil {
+			if err := service.Register(t.Context(), "User@example.test", "fixture-long-password", LegalVersion, RegistrationAccess{Open: !tc.private}); err != nil {
 				t.Fatal(err)
 			}
 			want := []string{"begin", "user", "credential", "legal", "space", "owner", "ledger", "categories", "REGISTRATION_SUCCEEDED", "outbox"}
+			if tc.private {
+				want = append(want, "sponsor")
+			}
+			want = append(want, "recipient", "beta")
 			if !slices.Equal(db.statements, want) || db.finalized != tc.finalize {
 				t.Fatalf("provisioning: %v, finalized: %s", db.statements, db.finalized)
 			}

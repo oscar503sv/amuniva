@@ -14,8 +14,9 @@ const recipient = "private@example.com"
 func TestRender(t *testing.T) {
 	action := Action{To: recipient, ActionURL: actionURL}
 	for kind, data := range map[Kind]any{
-		KindVerifyEmail:   VerifyEmailData{Action: action, ExpiresInMinutes: 20},
-		KindResetPassword: ResetPasswordData{Action: action, ExpiresInMinutes: 30},
+		KindBetaInvitation: BetaInvitationData{Action: action, ExpiresInDays: 7},
+		KindVerifyEmail:    VerifyEmailData{Action: action, ExpiresInMinutes: 20},
+		KindResetPassword:  ResetPasswordData{Action: action, ExpiresInMinutes: 30},
 		KindHouseholdInvitation: HouseholdInvitationData{
 			Action: action, InviterName: "<script>inviter</script>",
 			HouseholdName: "<script>household</script>", ExpiresInDays: 7,

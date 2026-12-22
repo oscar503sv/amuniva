@@ -698,6 +698,137 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/beta-invitations:
+    get:
+      tags: [Consola]
+      operationId: consoleBetaInvitations
+      summary: Listar invitaciones con beta.manage.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Hasta 25 invitaciones, de la más reciente a la más antigua.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BetaPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Consola]
+      operationId: consoleCreateBetaInvitation
+      summary: Invitar por correo a la beta privada con beta.manage.
+      security: [{ consoleCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BetaInput'
+      responses:
+        '204':
+          description: Solicitud procesada. Repetir la operación no duplica el envío.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/beta-invitations/{invitationId}/resend:
+    post:
+      tags: [Consola]
+      operationId: consoleResendBetaInvitation
+      summary: Invalidar el enlace y enviar otra invitación con beta.manage.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: invitationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Solicitud procesada. Repetir la operación no duplica el envío.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/beta-invitations/{invitationId}/cancel:
+    post:
+      tags: [Consola]
+      operationId: consoleCancelBetaInvitation
+      summary: Cancelar el enlace con beta.manage.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: invitationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204':
+          description: Solicitud procesada. Repetir la operación no duplica el envío.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /console/api/v1/tickets:
     get:
       tags: [Consola]
@@ -1051,6 +1182,32 @@ paths:
               $ref: '#/components/headers/XRequestID'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/auth/registration:
+    get:
+      tags: [Autenticación]
+      operationId: registrationPolicy
+      summary: Consultar la política de registro y el contacto público.
+      security: []
+      responses:
+        '200':
+          description: Política global sin información sobre destinatarios.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invitationRequired, supportEmail]
+                properties:
+                  invitationRequired: { type: boolean }
+                  supportEmail: { type: string, format: email }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/auth/register:
     post:
       tags: [Autenticación]
@@ -1058,7 +1215,7 @@ paths:
       summary: Registro de usuario
       description: |
         Devuelve 202 sin cuerpo ni cookie tanto para un alta nueva como para un
-        email duplicado. El email se normaliza (trim, minúsculas, NFC en la
+        email duplicado o una invitación ausente, inválida o de otro correo. El email se normaliza (trim, minúsculas, NFC en la
         parte local) y admite hasta 254 caracteres; la contraseña exige de 12 a
         128 caracteres y hasta 512 bytes. Cuota por IP y cuota global.
       security: []
@@ -8253,7 +8410,7 @@ components:
         role: { $ref: '#/components/schemas/ConsoleRole' }
         permissions:
           type: array
-          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate, plans.manage, operations.read, tickets.read, tickets.manage] }
+          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate, plans.manage, beta.manage, operations.read, tickets.read, tickets.manage] }
     ConsoleEvent:
       type: object
       required: [at, actor, action, success]
@@ -8261,7 +8418,7 @@ components:
         at: { type: string, format: date-time }
         actor: { type: string, description: UUID o CLI o UNKNOWN }
         target: { type: string, format: uuid }
-        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, USER_PLUS_GRANT, USER_PLUS_REVOKE, HOUSEHOLD_PLUS_GRANT, HOUSEHOLD_PLUS_REVOKE, SELF_USER_PLUS_GRANT, SELF_USER_PLUS_REVOKE, SELF_HOUSEHOLD_PLUS_GRANT, SELF_HOUSEHOLD_PLUS_REVOKE, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
+        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, USER_PLUS_GRANT, USER_PLUS_REVOKE, HOUSEHOLD_PLUS_GRANT, HOUSEHOLD_PLUS_REVOKE, SELF_USER_PLUS_GRANT, SELF_USER_PLUS_REVOKE, SELF_HOUSEHOLD_PLUS_GRANT, SELF_HOUSEHOLD_PLUS_REVOKE, BETA_LIST, BETA_CREATE, BETA_RESEND, BETA_CANCEL, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
         reason: { type: string, maxLength: 120 }
         role: { $ref: '#/components/schemas/ConsoleRole' }
         success: { type: boolean }
@@ -8954,11 +9111,40 @@ components:
       properties:
         acceptedLegalVersion:
           $ref: '#/components/schemas/LegalVersion'
+    BetaInput:
+      type: object
+      additionalProperties: false
+      required: [email, locale]
+      properties:
+        email: { type: string, maxLength: 254 }
+        locale: { type: string, enum: [es, en] }
+    BetaPage:
+      type: object
+      required: [items]
+      properties:
+        next: { type: string, format: uuid }
+        items:
+          type: array
+          maxItems: 25
+          items:
+            type: object
+            required: [id, email, locale, status, createdAt, expiresAt]
+            properties:
+              id: { type: string, format: uuid }
+              email: { type: string }
+              locale: { type: string, enum: [es, en] }
+              status: { type: string, enum: [PENDING, ACCEPTED, EXPIRED, CANCELLED] }
+              createdAt: { type: string, format: date-time }
+              expiresAt: { type: string, format: date-time }
     RegisterRequest:
       type: object
       additionalProperties: false
       required: [email, password, acceptedLegalVersion]
       properties:
+        invitationToken:
+          type: string
+          writeOnly: true
+          description: Enlace personal de beta o de hogar, recibido por fragmento. Nunca en la URL de la API.
         acceptedLegalVersion:
           $ref: '#/components/schemas/LegalVersion'
         email:

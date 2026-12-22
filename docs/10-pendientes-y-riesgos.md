@@ -233,3 +233,9 @@ La capacidad por pareja usa un plan personalizado para conservar la selectividad
 - Medir duración, contención del pool y rechazos por tamaño sin registrar el contenido. Si 25 s o 64 MiB sin comprimir dejan titulares sin acceso completo, evaluar el trabajo asíncrono privado descrito en ADR-068. La autorización consume cuota y puede consumir un código incluso si se corta la conexión.
 - Antes de escalar horizontalmente, coordinar la exclusión simultánea entre procesos. Las ventanas de 3/h y 10/24 h dependen de conservar al menos 24 h de auditoría. Mantener el worker compatible mientras queden avisos por enviar.
 - Revisar cada tabla nueva en `TestExportInventory` y cada columna sensible en las proyecciones v1. Aplicar 00070 antes de 00071. La acción `DATA_EXPORTED` sigue en la restricción de auditoría y su registro se elimina a los 365 días o al purgar la cuenta, lo que ocurra antes. El archivo ya entregado queda bajo control del titular. Un alias no impide deducir una identidad por el contexto de una operación.
+
+## Beta privada (AMUNI-160, ADR-073)
+
+Antes de publicar la app confirmar con producto el permiso `beta.manage` para Owner y Admin, las cuotas y la retención propuesta de 30 días. Revisar la política con asesoría jurídica y volver a desplegar la landing. La revisión independiente del alta pidió cambios sin hallazgos críticos ni altos. Confirmar las correcciones antes de publicar. Comprobar el cierre del acceso de arranque del primer Owner y la configuración uniforme en todas las instancias.
+
+El buzón puede reenviar enlaces. Se mantiene la verificación independiente. Un administrador de hogar puede facilitar el registro de invitados sin pasar por consola, según la decisión de producto. Siguen vigentes las cuotas de hogar. Un mensaje en tránsito puede quedar obsoleto y una parada del worker retrasa entregas y purgas. La espera mínima reduce diferencias de latencia sin garantizar tiempos idénticos bajo carga.

@@ -115,7 +115,13 @@ func validate(email, secret string, minRunes int) (string, error) {
 // LegalVersion identifies the bilingual terms and privacy policy as a pair.
 const LegalVersion = "2026-12-21"
 
-func (s *Service) Register(ctx context.Context, email, secret, acceptedVersion string) error {
+// RegistrationAccess comes from server policy and a bearer link. Its zero value denies admission.
+type RegistrationAccess struct {
+	Open  bool
+	Token string
+}
+
+func (s *Service) Register(ctx context.Context, email, secret, acceptedVersion string, access RegistrationAccess) error {
 	if acceptedVersion != LegalVersion {
 		return &ValidationError{Fields: []string{"acceptedLegalVersion"}}
 	}
@@ -129,7 +135,12 @@ func (s *Service) Register(ctx context.Context, email, secret, acceptedVersion s
 		var random [16]byte
 		rand.Read(random[:]) // Go 1.27 fills the buffer or terminates the process.
 		throwawayEmail := hex.EncodeToString(random[:]) + "@registration.invalid"
-		err = repository.Register(ctx, s.db, email, throwawayEmail, hash, acceptedVersion)
+		var proof []byte
+		if !access.Open || access.Token != "" {
+			digest := sha256.Sum256([]byte(access.Token))
+			proof = digest[:]
+		}
+		err = repository.Register(ctx, s.db, email, throwawayEmail, hash, acceptedVersion, proof, access.Open)
 	}
 	// Wait after releasing the database connection and Argon2 slot.
 	if waitErr := s.wait(ctx, start.Add(s.registerMinDuration).Sub(s.now())); waitErr != nil {

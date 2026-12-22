@@ -44,6 +44,8 @@ func TestExportSecurity(t *testing.T) {
 func TestExportData(t *testing.T) {
 	h := newProjectionHousehold(t, "export")
 	f, a, b := h.f, h.payer, h.participant
+	f.exec(`INSERT INTO amuniva.beta_invitations(email,locale,token_hash,accepted_by,accepted_at)
+ SELECT email,'es',sha256(uuid_send(uuidv7())),id,statement_timestamp() FROM amuniva.users WHERE id IN ($1,$2)`, a.user, b.user)
 	f.exec("INSERT INTO amuniva.plan_grants(space_id,version,granted_by) VALUES ($1,1,$2),($3,1,$2)", a.space, b.user, b.space)
 	f.exec("INSERT INTO amuniva.console_events(actor_id,target_id,action,success,reason) VALUES ($1,$2,'USER_PLUS_GRANT',true,'FOREIGN-REASON')", b.user, a.user)
 	f.check(f.send("PATCH", "/api/v1/me/profile", a.token, "", `{"marketingEmails":true,"displayName":"=1+1"}`), 200, "")
@@ -153,7 +155,11 @@ func TestExportData(t *testing.T) {
 			}
 		}
 	}
-	if len(rows) != 36 || len(files) != len(rows)+2 {
+	if len(rows["beta_invitations"]) != 1 {
+		t.Fatal("expected only the user's own invitation")
+	}
+	supportKeys(t, rows["beta_invitations"][0], "created_at", "expires_at", "accepted_at")
+	if len(rows) != 37 || len(files) != len(rows)+2 {
 		t.Fatal("unexpected entity count", len(rows))
 	}
 	if len(rows["personal_plan"]) != 1 || rows["personal_plan"][0]["plan"] != "PLUS" || len(rows["plan_grants"]) != 1 {

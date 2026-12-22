@@ -63,14 +63,14 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 	service := identity.New(pool, 250*time.Millisecond)
 	email := authEmail()
 	for _, err := range runAuthAttempts(4, func() error {
-		return service.Register(t.Context(), " "+strings.ToUpper(email)+" ", authFixture, identity.LegalVersion)
+		return service.Register(t.Context(), " "+strings.ToUpper(email)+" ", authFixture, identity.LegalVersion, identity.RegistrationAccess{Open: true})
 	}) {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	secondEmail := authEmail()
-	if err := service.Register(t.Context(), secondEmail, authFixture, identity.LegalVersion); err != nil {
+	if err := service.Register(t.Context(), secondEmail, authFixture, identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 		t.Fatal(err)
 	}
 	var firstSpace pgtype.UUID
@@ -111,7 +111,7 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 			firstSpace, firstAccountIDs, firstCategories = space, ids, categories
 		}
 	}
-	if err := service.Register(t.Context(), email, "another-fixture-passphrase", identity.LegalVersion); err != nil {
+	if err := service.Register(t.Context(), email, "another-fixture-passphrase", identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 		t.Fatal(err)
 	}
 	if ids := assertDefaultSystemAccounts(t, dbgen.New(pool), firstSpace, "USD"); !slices.Equal(ids, firstAccountIDs) {
@@ -140,7 +140,7 @@ func TestRegistrationAtomicAndConcurrent(t *testing.T) {
 
 	failure := &failMembershipDB{Pool: pool}
 	rejectedEmail := authEmail()
-	if err := identity.New(failure, 250*time.Millisecond).Register(t.Context(), rejectedEmail, authFixture, identity.LegalVersion); sqlState(err) != "23514" {
+	if err := identity.New(failure, 250*time.Millisecond).Register(t.Context(), rejectedEmail, authFixture, identity.LegalVersion, identity.RegistrationAccess{Open: true}); sqlState(err) != "23514" {
 		t.Fatalf("expected a PostgreSQL membership constraint failure, got %v", err)
 	}
 	if !failure.userID.Valid || scalar[int64](t, pool, `SELECT
@@ -186,7 +186,7 @@ func TestLoginSessionThrottleAndEvents(t *testing.T) {
 	pool := authPool(t)
 	service := identity.New(pool, 250*time.Millisecond)
 	email := authEmail()
-	if err := service.Register(t.Context(), email, authFixture, identity.LegalVersion); err != nil {
+	if err := service.Register(t.Context(), email, authFixture, identity.LegalVersion, identity.RegistrationAccess{Open: true}); err != nil {
 		t.Fatal(err)
 	}
 	id := scalar[pgtype.UUID](t, pool, "SELECT id FROM amuniva.users WHERE email = $1", email)

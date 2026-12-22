@@ -359,3 +359,32 @@ func (s *tokenStoreFixture) FactorNotice(ctx context.Context, id, user pgtype.UU
 	to, locale, err := s.AccountEmail(ctx, id, user, kind)
 	return to, locale, 9, err
 }
+
+func TestBetaInvitationDelivery(t *testing.T) {
+	store := &tokenStoreFixture{sends: true, expiresAt: time.Now().Add(7 * 24 * time.Hour)}
+	sender := &tokenSenderFixture{}
+	const kind = "beta.invitation.requested"
+	cfg := workerConfig{webBaseURL: "https://app.example.test", emailTokenKey: [32]byte{1}}
+	var logs bytes.Buffer
+	handler := buildRegistry(store, sender, cfg, slog.New(slog.NewJSONHandler(&logs, nil)))[kind]
+	event := tokenEmailEvent(kind)
+	if handler.Handle(t.Context(), event) == nil || store.calls != 0 {
+		t.Fatal("accepted a user payload")
+	}
+	event.AggregateType = "beta_invitation"
+	event.Payload = fmt.Sprintf(`{"invitation_id":%q}`, event.AggregateID)
+	for range 2 {
+		if err := handler.Handle(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	token := deriveEmailToken(cfg.emailTokenKey, "BETA_INVITATION", event.EventID)
+	if len(sender.messages) != 2 || sender.keys[0] != sender.keys[1] || strings.Contains(logs.String(), token) {
+		t.Fatal("unsafe invitation retry")
+	}
+	for _, msg := range sender.messages {
+		if !strings.Contains(msg.Text, cfg.webBaseURL+"/register#token="+token) || !strings.Contains(msg.Text, "Plus") || strings.Contains(msg.HTML, "?token=") || strings.Contains(logs.String(), msg.To) {
+			t.Fatal("unexpected invitation content")
+		}
+	}
+}

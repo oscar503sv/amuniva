@@ -414,3 +414,116 @@ for (const role of ["Owner", "Admin"] as const) {
     });
   }
 }
+
+it("limits beta invitations to staff with beta.manage and locks duplicate submissions", async () => {
+  let sent = 0;
+  const recipient = "guest@example.test";
+  await show("/invitations", (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        userId: "staff",
+        permissions: ["self", "beta.manage"],
+      });
+    if (!path.endsWith("/beta-invitations")) throw Error("unexpected request");
+    if (req.method === "POST") {
+      sent++;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      items: sent
+        ? [
+            {
+              id: "invitation",
+              email: recipient,
+              locale: "en",
+              status: "PENDING",
+              expiresAt: "2026-12-31T00:00:00Z",
+            },
+          ]
+        : [],
+    });
+  });
+  const input = await screen.findByLabelText("Email address");
+  fireEvent.change(input, { target: { value: recipient } });
+  for (let n = 0; n < 2; n++) fireEvent.submit(input.closest("form")!);
+  expect(await screen.findByText(recipient)).toBeVisible();
+  expect(sent).toBe(1);
+  expect(
+    screen.getByRole("button", { name: "Cancel invitation " + recipient }),
+  ).toBeVisible();
+});
+
+it("denies the invitation page to support without loading any addresses", async () => {
+  const paths: string[] = [];
+  await show("/invitations", (req) => {
+    paths.push(new URL(req.url).pathname);
+    return Response.json({
+      role: "Support",
+      userId: "staff",
+      permissions: ["self", "directory.read"],
+    });
+  });
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("link", { name: "Invitations" })).toBeNull();
+  expect(paths).toEqual(["/console/api/v1/me"]);
+});
+
+it("keeps recipient waits separate from other sends and cancellations", async () => {
+  const limited = "limited@example.test";
+  const other = "other@example.test";
+  let cancelled = false;
+  await show("/invitations", (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        userId: "staff",
+        permissions: ["self", "beta.manage"],
+      });
+    if (req.method === "GET")
+      return Response.json({
+        items: [limited, other].map((email, id) => ({
+          id: String(id),
+          email,
+          locale: "en",
+          status: cancelled && id === 0 ? "CANCELLED" : "PENDING",
+          expiresAt: "2026-12-31T00:00:00Z",
+        })),
+      });
+    if (path.endsWith("/0/cancel")) {
+      cancelled = true;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({}, { status: 429, headers: { "Retry-After": "60" } });
+  });
+  const resend = (email: string) =>
+    screen.getByRole("button", { name: "Resend " + email });
+  const cancel = (email: string) =>
+    screen.getByRole("button", { name: "Cancel invitation " + email });
+  const send = await screen.findByRole("button", { name: "Send invitation" });
+  await screen.findByText(limited);
+  fireEvent.click(resend(limited));
+  await screen.findByText(/Try again in/);
+  expect(resend(limited)).toBeDisabled();
+  expect(resend(other)).toBeEnabled();
+  expect(cancel(limited)).toBeEnabled();
+  expect(cancel(other)).toBeEnabled();
+  expect(send).toBeEnabled();
+  const input = screen.getByLabelText("Email address");
+  fireEvent.change(input, { target: { value: "new@example.test" } });
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(screen.getAllByText(/Try again in/)).toHaveLength(2),
+  );
+  expect(send).toBeDisabled();
+  fireEvent.change(input, { target: { value: "next@example.test" } });
+  expect(send).toBeEnabled();
+  fireEvent.change(input, { target: { value: "NEW@example.test" } });
+  expect(send).toBeDisabled();
+  expect(resend(limited)).toBeDisabled();
+  expect(cancel(limited)).toBeEnabled();
+  fireEvent.click(cancel(limited));
+  expect(await screen.findByText("Cancelled")).toBeVisible();
+});

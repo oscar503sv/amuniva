@@ -23,6 +23,16 @@ export function useMyHouseholdInvitations(emailVerified: boolean) {
   });
 }
 
+export function storedInvitationToken() {
+  try {
+    return (
+      window.sessionStorage.getItem(invitationTokenStorageKey) ?? undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 export function consumeInvitationToken() {
   try {
     const stored = window.sessionStorage.getItem(invitationTokenStorageKey);
@@ -52,4 +62,11 @@ export async function listInvitations(spaceId: string, signal: AbortSignal) {
       signal,
     }),
   );
+}
+
+export function invitationRedirect(search: Record<string, unknown>): {
+  redirect?: "/household-invitations";
+} {
+  const { redirect } = search;
+  return redirect === "/household-invitations" ? { redirect } : {};
 }

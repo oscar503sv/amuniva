@@ -1,3 +1,4 @@
+import { useResendCountdown } from "./lib/use-resend-countdown";
 import { verificationResendKey } from "./lib/queries/session";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,8 +10,8 @@ import {
   LoadingState,
   PasswordField,
 } from "@amuniva/ui";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { hasSession, postAuth } from "./lib/api";
 import { RequestError } from "./lib/request-error";
 import { errorMessage } from "./lib/errors";
@@ -106,12 +107,16 @@ export function AuthPage({
   mode,
   getToken,
   clearToken,
+  invitationHint,
+  registerAccount,
   redirectTo,
   onSignedIn,
 }: {
   mode: Mode;
   getToken?: () => string | undefined;
   clearToken?: () => void;
+  invitationHint?: ReactNode;
+  registerAccount?: (payload: Record<string, string>) => Promise<number>;
   redirectTo?: "/household-invitations";
   onSignedIn?: () => void;
 }) {
@@ -190,6 +195,7 @@ export function AuthPage({
     setFieldErrors(errors);
     setFailure(undefined);
     if (mode === "register") {
+      if (token) payload.invitationToken = token;
       const checkbox = fields.namedItem("acceptedLegalVersion");
       if (!(checkbox instanceof HTMLInputElement)) return firstInvalid?.focus();
       setLegalInvalid(!checkbox.checked);
@@ -204,7 +210,9 @@ export function AuthPage({
     submitting.current = true;
     setBusy(true);
     try {
-      const status = await postAuth(form.endpoint, payload);
+      const status = registerAccount
+        ? await registerAccount(payload)
+        : await postAuth(form.endpoint, payload);
       element.reset();
       if (mode === "login" && status === 202) {
         setChallengeEmail(payload.email);
@@ -257,9 +265,9 @@ export function AuthPage({
   return (
     <>
       <PageHeader key={title}>{t[title]}</PageHeader>
-      {!done && !missingLink && (
+      {(!done || invitationHint) && !missingLink && (
         <p className="page-description">
-          {redirectTo ? t.invitationSignIn : t[form.intro]}
+          {redirectTo ? t.invitationSignIn : (invitationHint ?? t[form.intro])}
         </p>
       )}
       <Alert>{error && !retryWait.wait ? t[error] : undefined}</Alert>
@@ -365,7 +373,9 @@ export function AuthPage({
             </Link>
             <div className="auth-register">
               {t.newHere}
-              <Link to="/register">{t.register}</Link>
+              <Link to="/register" search={{ redirect: redirectTo }}>
+                {t.register}
+              </Link>
             </div>
           </>
         ) : (
@@ -374,31 +384,6 @@ export function AuthPage({
       </div>
     </>
   );
-}
-
-function useResendCountdown(durationMs: number) {
-  const [deadline, setDeadline] = useState(() => Date.now() + durationMs);
-  const [remaining, setRemaining] = useState(() =>
-    Math.ceil(durationMs / 1000),
-  );
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    function tick(until: number) {
-      const milliseconds = Math.max(0, until - Date.now());
-      const next = Math.ceil(milliseconds / 1000);
-      setRemaining(next);
-      if (next > 0)
-        timer = setTimeout(() => tick(until), milliseconds - (next - 1) * 1000);
-    }
-    tick(deadline);
-    return () => clearTimeout(timer);
-  }, [deadline]);
-
-  function restart() {
-    setDeadline(Date.now() + durationMs);
-    setRemaining(Math.ceil(durationMs / 1000));
-  }
-  return { remaining, blocked: remaining > 0, restart };
 }
 
 function RegisteredVerificationResend({ email }: { email: string }) {

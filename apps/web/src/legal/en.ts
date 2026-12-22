@@ -107,6 +107,7 @@ export const en = {
       "retention",
       "How long we keep information",
       "We keep your personal space, credentials and records of acceptance and marketing choices through account life and the grace period. We clear sessions seven days after expiry or revocation, authentication events after 90 days and expired throttles after 30 days without updates. Audit and closure events last 365 days. Purging removes linked records earlier and leaves an event without an account holder.",
+      "The Amuniva team uses your email address to send a personal beta invitation. The link expires after seven days. We delete each invitation record, including the address, 30 days after creation even if you do not accept it, or earlier if you close the linked account.",
       "Pending deliveries remain until resolved and are cleared 30 days after processing or exhausting attempts. Reauthentication fingerprints expire in one hour. We plan to keep Owlee events for 14 days and backups for up to seven additional days.",
       "Our encrypted backup plan retains 14 daily copies, eight weekly copies and upgrade backups until rollback is no longer needed. Data leaves those copies when they expire and are pruned. Providers have their own schedules and technical processes may be delayed.",
     ],

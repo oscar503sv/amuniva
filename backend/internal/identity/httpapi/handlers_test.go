@@ -23,7 +23,7 @@ type fakeService struct {
 	Service
 }
 
-func (s *fakeService) Register(_ context.Context, _, _, _ string) error {
+func (s *fakeService) Register(_ context.Context, _, _, _ string, _ identity.RegistrationAccess) error {
 	if s.internalErr != nil {
 		return s.internalErr
 	}
@@ -336,6 +336,7 @@ func TestAuthRoutesDoNotLogCredentials(t *testing.T) {
 		}
 	}
 	request("register", registrationInput, "registration-success", 202)
+	request("register", strings.TrimSuffix(registrationInput, "}")+`,"invitationToken":"fixture-invitation"}`, "invitation-success", 202)
 	request("login", input, "login-success", 204)
 	request("login", `{"email":"active@example.test","password":"fixture-incorrect-password"}`, "login-rejected", 401)
 
@@ -345,7 +346,7 @@ func TestAuthRoutesDoNotLogCredentials(t *testing.T) {
 	request("register", registrationInput, "registration-failed", 500)
 	request("login", input, "login-failed", 500)
 
-	for _, marker := range []string{"active@example.test", "fixture-password", "fixture-incorrect-password", "fixture-token"} {
+	for _, marker := range []string{"active@example.test", "fixture-password", "fixture-incorrect-password", "fixture-token", "fixture-invitation"} {
 		if strings.Contains(logs.String(), marker) {
 			t.Fatal("authentication logs contained a credential marker")
 		}

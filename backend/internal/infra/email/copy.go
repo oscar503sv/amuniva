@@ -103,3 +103,9 @@ func emailChanged(locale Locale, masked string) content {
 		content{"Tu correo cambió", "El correo de tu cuenta de Amuniva se cambió a " + masked + ".", "", "Si no fuiste tú, contacta con soporte de inmediato.", "Recibes este aviso de seguridad en tu dirección anterior porque cambió el correo de tu cuenta."},
 		content{"Your email changed", "Your Amuniva account email was changed to " + masked + ".", "", "If this wasn’t you, contact support immediately.", "You received this security notice at your previous address because your account email changed."})
 }
+
+func betaInvitation(locale Locale, days int) content {
+	return localized(locale,
+		content{"Te invitamos a la beta privada de Amuniva", "Durante la beta, todo es gratis y sin límites de plan. Más adelante habrá un plan gratuito con topes y un plan Plus.", "Crear mi cuenta", fmt.Sprintf("Usa este correo para registrarte. El enlace es personal, de un solo uso y vence en %d días. Si no esperabas esta invitación, ignórala.", days), "Recibes este mensaje porque el equipo de Amuniva invitó a esta dirección."},
+		content{"You’re invited to Amuniva’s private beta", "During the beta, everything is free with no plan limits. Later, there will be a free plan with limits and a Plus plan.", "Create my account", fmt.Sprintf("Register with this email address. Your personal link works once and expires in %d days. If you weren’t expecting this invitation, ignore it.", days), "You received this message because the Amuniva team invited this address."})
+}
