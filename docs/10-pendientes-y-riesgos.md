@@ -236,6 +236,6 @@ La capacidad por pareja usa un plan personalizado para conservar la selectividad
 
 ## Beta privada (AMUNI-160, ADR-073)
 
-Antes de publicar la app confirmar con producto el permiso `beta.manage` para Owner y Admin, las cuotas y la retención propuesta de 30 días. Revisar la política con asesoría jurídica y volver a desplegar la landing. La revisión de seguridad independiente del alta sigue pendiente. Comprobar el cierre del acceso de arranque del primer Owner y la configuración uniforme en todas las instancias.
+Antes de publicar la app confirmar con producto el permiso `beta.manage` para Owner y Admin, las cuotas y la retención propuesta de 30 días. Revisar la política con asesoría jurídica y volver a desplegar la landing. La revisión independiente del alta pidió cambios sin hallazgos críticos ni altos. Confirmar las correcciones antes de publicar. Comprobar el cierre del acceso de arranque del primer Owner y la configuración uniforme en todas las instancias.
 
 El buzón puede reenviar enlaces. Se mantiene la verificación independiente. Un administrador de hogar puede facilitar el registro de invitados sin pasar por consola, según la decisión de producto. Siguen vigentes las cuotas de hogar. Un mensaje en tránsito puede quedar obsoleto y una parada del worker retrasa entregas y purgas. La espera mínima reduce diferencias de latencia sin garantizar tiempos idénticos bajo carga.

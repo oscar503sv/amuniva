@@ -93,6 +93,15 @@ test("console enrollment, access management, audit and logout", async ({
     expect(
       await guest.evaluate(() => location.hash.length + location.search.length),
     ).toBe(0);
+    const notice = guest.getByText(/Invitations last 7 days/);
+    const contact = guest.getByRole("link", {
+      name: process.env.EMAIL_SUPPORT,
+    });
+    await expect(notice).toBeVisible();
+    await expect(contact).toHaveAttribute(
+      "href",
+      "mailto:" + process.env.EMAIL_SUPPORT,
+    );
     const password = randomUUID();
     await guest.locator('[name="email"]').fill(email);
     for (const field of ["password", "confirmPassword"])
@@ -102,6 +111,8 @@ test("console enrollment, access management, audit and logout", async ({
     await expect(
       guest.getByRole("heading", { name: "Check your email" }),
     ).toBeVisible();
+    await expect(notice).toBeVisible();
+    await expect(contact).toBeVisible();
     const token = await mailToken(email, /verify-email#token=([A-Za-z0-9_-]+)/);
     await send(guest, "auth/email-verification/confirm", { token }, 204);
     await guest.close();

@@ -97,7 +97,7 @@ func TestSchemaGrants(t *testing.T) {
 		want[grant{grantee: "app_runtime", table: "outbox_events", column: column, privilege: "SELECT"}] = true
 	}
 	for table, columns := range map[string][]string{
-		"beta_invitations":       {"accepted_at", "accepted_by", "cancelled_at"},
+		"beta_invitations":       {"accepted_at", "accepted_by", "accepted_indirectly", "cancelled_at"},
 		"goals":                  {"name", "target_minor", "target_date", "note", "status", "updated_at", "archived_at", "featured"},
 		"goal_contributions":     {"voided_at", "voided_by"},
 		"budgets":                {"total_limit", "updated_at"},

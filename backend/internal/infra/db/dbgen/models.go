@@ -49,15 +49,16 @@ type AmunivaAuthLoginThrottle struct {
 }
 
 type AmunivaBetaInvitation struct {
-	ID          pgtype.UUID
-	Email       string
-	Locale      string
-	TokenHash   []byte
-	CreatedAt   pgtype.Timestamptz
-	ExpiresAt   pgtype.Timestamptz
-	CancelledAt pgtype.Timestamptz
-	AcceptedAt  pgtype.Timestamptz
-	AcceptedBy  pgtype.UUID
+	ID                 pgtype.UUID
+	Email              string
+	Locale             string
+	TokenHash          []byte
+	CreatedAt          pgtype.Timestamptz
+	ExpiresAt          pgtype.Timestamptz
+	CancelledAt        pgtype.Timestamptz
+	AcceptedAt         pgtype.Timestamptz
+	AcceptedBy         pgtype.UUID
+	AcceptedIndirectly bool
 }
 
 type AmunivaBudget struct {

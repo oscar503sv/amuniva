@@ -667,4 +667,4 @@ Bajo `/console/api/v1/beta-invitations` se exige `beta.manage`. Las escrituras r
 | POST `/{invitationId}/resend` | 204. Sustituye un envío pendiente o vencido. |
 | POST `/{invitationId}/cancel` | 204. Invalida el enlace indicado. |
 
-Un UUID ya cancelado no vuelve a generar efectos. Una invitación inexistente o aceptada rechaza los cambios con 404. Se aplican 401 por sesión inválida, 403 por origen o permiso y 429 con `Retry-After` por cuota. El ZIP añade `beta_invitations` con las fechas propias aún conservadas.
+Un UUID ya cancelado no vuelve a generar efectos. ACCEPTED indica que se creó la cuenta durante la vigencia de la invitación, incluso por registro abierto o enlace de hogar. Una invitación inexistente o aceptada rechaza los cambios con 404. Se aplican 401 por sesión inválida, 403 por origen o permiso y 429 con `Retry-After` por cuota. El ZIP añade `beta_invitations` con las fechas propias aún conservadas.

@@ -1,13 +1,26 @@
 -- name: AcceptBetaInvitation :execrows
 UPDATE amuniva.beta_invitations
-SET accepted_at=statement_timestamp(), accepted_by=$1
-WHERE email=$2 AND token_hash=$3 AND cancelled_at IS NULL AND accepted_at IS NULL
-  AND expires_at>clock_timestamp();
+SET accepted_at=statement_timestamp(), accepted_by=sqlc.arg(accepted_by),
+    accepted_indirectly=NOT coalesce(token_hash=sqlc.arg(token_hash)::bytea,false)
+WHERE email=sqlc.arg(email) AND (token_hash=sqlc.arg(token_hash)::bytea OR sqlc.arg(admitted)::boolean)
+  AND cancelled_at IS NULL AND accepted_at IS NULL AND expires_at>clock_timestamp();
+
+-- name: LockRegistrationSponsor :one
+-- Lock the user before the household, never the invitation first.
+SELECT i.household_space_id
+FROM amuniva.household_invitations i JOIN amuniva.users u ON u.id=i.invited_by_user_id
+WHERE i.email=$1 AND i.token_hash=$2 AND i.status='PENDING' AND i.registered_at IS NULL
+  AND i.expires_at>clock_timestamp() AND u.status='ACTIVE'
+FOR SHARE OF u;
 
 -- name: RegisterWithHouseholdInvitation :execrows
-UPDATE amuniva.household_invitations SET registered_at=statement_timestamp()
-WHERE email=$1 AND token_hash=$2 AND status='PENDING' AND registered_at IS NULL
-  AND expires_at>clock_timestamp();
+-- Fresh snapshot after locking the household, which serializes membership changes.
+UPDATE amuniva.household_invitations i SET registered_at=statement_timestamp()
+FROM amuniva.households h JOIN amuniva.space_memberships m ON m.space_id=h.space_id
+WHERE i.email=$1 AND i.token_hash=$2 AND i.household_space_id=$3
+  AND i.status='PENDING' AND i.registered_at IS NULL AND i.expires_at>clock_timestamp()
+  AND h.space_id=i.household_space_id AND h.archived_at IS NULL
+  AND m.user_id=i.invited_by_user_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE';
 
 -- name: IssueBetaInvitation :one
 SELECT recipient::text,locale::text,expires_at::timestamptz FROM amuniva.issue_beta_invitation(

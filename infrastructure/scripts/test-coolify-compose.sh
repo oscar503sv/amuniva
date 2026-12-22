@@ -11,7 +11,7 @@ export CONSOLE_ORIGIN=https://console.amuniva.example
 export API_ALLOWED_ORIGIN=https://amuniva.example WEB_BASE_URL=https://amuniva.example
 export API_TRUSTED_PROXY_CIDRS=172.31.154.0/24,172.31.155.0/24
 export PROXY_TRUSTED_PROXY_CIDRS=172.31.155.0/24 PROXY_API_SUBNET=172.31.154.0/24
-unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE
+unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE REGISTRATION_INVITE_REQUIRED
 export EMAIL_FROM=ops@amuniva.example
 # La ruta de ejemplo queda fuera del contexto de build. config no lee sus archivos.
 export AMUNIVA_SECRETS_DIR=/data/amuniva/validation-secrets
@@ -31,6 +31,7 @@ validate() {
    (.networks.egress.internal // false) == false) and
   (.services.api.networks | keys == ["amuniva", "proxy_api"]) and
   (.services.api.environment.CONSOLE_ORIGIN == "https://console.amuniva.example") and
+  (.services.api.environment.REGISTRATION_INVITE_REQUIRED == "true") and
   (.services.api.environment.SENTRY_API_TUNNEL == "1") and
   (.services.proxy.networks.proxy_api.aliases == ["sentry-proxy"]) and
   (.services.proxy.environment.PROXY_API_SUBNET == .networks.proxy_api.ipam.config[0].subnet) and
@@ -115,6 +116,7 @@ rejected_mutation() {
   fi
 }
 
+rejected_mutation public_registration 's/REGISTRATION_INVITE_REQUIRED-true/REGISTRATION_INVITE_REQUIRED-false/'
 rejected_mutation ports '/^  api:$/a\    ports: ["8080:8080"]'
 rejected_mutation bind 's|caddy_data:/data|./host:/data|'
 rejected_mutation ipv4_address 's/^      proxy_api:$/      proxy_api:\n        ipv4_address: 172.31.154.20/'

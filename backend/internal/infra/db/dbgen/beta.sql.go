@@ -13,19 +13,26 @@ import (
 
 const acceptBetaInvitation = `-- name: AcceptBetaInvitation :execrows
 UPDATE amuniva.beta_invitations
-SET accepted_at=statement_timestamp(), accepted_by=$1
-WHERE email=$2 AND token_hash=$3 AND cancelled_at IS NULL AND accepted_at IS NULL
-  AND expires_at>clock_timestamp()
+SET accepted_at=statement_timestamp(), accepted_by=$1,
+    accepted_indirectly=NOT coalesce(token_hash=$2::bytea,false)
+WHERE email=$3 AND (token_hash=$2::bytea OR $4::boolean)
+  AND cancelled_at IS NULL AND accepted_at IS NULL AND expires_at>clock_timestamp()
 `
 
 type AcceptBetaInvitationParams struct {
 	AcceptedBy pgtype.UUID
-	Email      string
 	TokenHash  []byte
+	Email      string
+	Admitted   bool
 }
 
 func (q *Queries) AcceptBetaInvitation(ctx context.Context, arg AcceptBetaInvitationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, acceptBetaInvitation, arg.AcceptedBy, arg.Email, arg.TokenHash)
+	result, err := q.db.Exec(ctx, acceptBetaInvitation,
+		arg.AcceptedBy,
+		arg.TokenHash,
+		arg.Email,
+		arg.Admitted,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -221,6 +228,27 @@ func (q *Queries) LockBetaRecipient(ctx context.Context, email string) error {
 	return err
 }
 
+const lockRegistrationSponsor = `-- name: LockRegistrationSponsor :one
+SELECT i.household_space_id
+FROM amuniva.household_invitations i JOIN amuniva.users u ON u.id=i.invited_by_user_id
+WHERE i.email=$1 AND i.token_hash=$2 AND i.status='PENDING' AND i.registered_at IS NULL
+  AND i.expires_at>clock_timestamp() AND u.status='ACTIVE'
+FOR SHARE OF u
+`
+
+type LockRegistrationSponsorParams struct {
+	Email     string
+	TokenHash []byte
+}
+
+// Lock the user before the household, never the invitation first.
+func (q *Queries) LockRegistrationSponsor(ctx context.Context, arg LockRegistrationSponsorParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockRegistrationSponsor, arg.Email, arg.TokenHash)
+	var household_space_id pgtype.UUID
+	err := row.Scan(&household_space_id)
+	return household_space_id, err
+}
+
 const openBetaInvitation = `-- name: OpenBetaInvitation :one
 SELECT id,expires_at>statement_timestamp() AS live FROM amuniva.beta_invitations
 WHERE email=$1 AND accepted_at IS NULL AND cancelled_at IS NULL FOR NO KEY UPDATE
@@ -239,18 +267,23 @@ func (q *Queries) OpenBetaInvitation(ctx context.Context, email string) (OpenBet
 }
 
 const registerWithHouseholdInvitation = `-- name: RegisterWithHouseholdInvitation :execrows
-UPDATE amuniva.household_invitations SET registered_at=statement_timestamp()
-WHERE email=$1 AND token_hash=$2 AND status='PENDING' AND registered_at IS NULL
-  AND expires_at>clock_timestamp()
+UPDATE amuniva.household_invitations i SET registered_at=statement_timestamp()
+FROM amuniva.households h JOIN amuniva.space_memberships m ON m.space_id=h.space_id
+WHERE i.email=$1 AND i.token_hash=$2 AND i.household_space_id=$3
+  AND i.status='PENDING' AND i.registered_at IS NULL AND i.expires_at>clock_timestamp()
+  AND h.space_id=i.household_space_id AND h.archived_at IS NULL
+  AND m.user_id=i.invited_by_user_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE'
 `
 
 type RegisterWithHouseholdInvitationParams struct {
-	Email     string
-	TokenHash []byte
+	Email            string
+	TokenHash        []byte
+	HouseholdSpaceID pgtype.UUID
 }
 
+// Fresh snapshot after locking the household, which serializes membership changes.
 func (q *Queries) RegisterWithHouseholdInvitation(ctx context.Context, arg RegisterWithHouseholdInvitationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, registerWithHouseholdInvitation, arg.Email, arg.TokenHash)
+	result, err := q.db.Exec(ctx, registerWithHouseholdInvitation, arg.Email, arg.TokenHash, arg.HouseholdSpaceID)
 	if err != nil {
 		return 0, err
 	}

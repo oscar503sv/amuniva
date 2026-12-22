@@ -15,6 +15,7 @@ export function Invitations() {
   const copy = beta[locale];
   const client = useQueryClient();
   const form = useRef<HTMLFormElement>(null);
+  const [recipient, setRecipient] = useState("");
   const [cursor, setCursor] = useState<string>();
   const list = useQuery(invitations(cursor));
   const readWait = useRetryWait();
@@ -22,12 +23,23 @@ export function Invitations() {
   useEffect(() => {
     if (list.error) blockRead(list.error);
   }, [list.error]);
-  const update = useCommand(changeInvitation, async (action) => {
-    if (action === "invite") form.current?.reset();
-    if (action !== "cancel") setCursor(undefined);
-    await client.invalidateQueries({ queryKey: betaKey });
-  });
-  const disabled = update.isPending || update.wait.blocked || readWait.blocked;
+  const update = useCommand(
+    changeInvitation,
+    async (action) => {
+      if (action === "invite") {
+        form.current?.reset();
+        setRecipient("");
+      }
+      if (action !== "cancel") setCursor(undefined);
+      await client.invalidateQueries({ queryKey: betaKey });
+    },
+    (input) =>
+      input.action === "invite"
+        ? input.body.email.toLowerCase()
+        : input.action + ":" + input.invitationId,
+  );
+  const sendWait = update.wait.secondsFor(recipient);
+  const disabled = update.isPending || sendWait > 0;
   const date = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -59,6 +71,10 @@ export function Invitations() {
             type="email"
             name="email"
             autoComplete="off"
+            onChange={(event) => {
+              setRecipient(event.currentTarget.value.trim().toLowerCase());
+              if (update.isError) update.reset();
+            }}
             required
           />
           <label>
@@ -73,7 +89,7 @@ export function Invitations() {
           </Button>
         </form>
         <RequestError error={update.error} />
-        <RetryWait seconds={update.wait.seconds} />
+        <RetryWait seconds={sendWait} />
         {update.isSuccess && (
           <p role="status">
             {update.data === "cancel" ? copy.cancelled : copy.sent}
@@ -95,44 +111,51 @@ export function Invitations() {
         <p>{copy.empty}</p>
       ) : (
         <ul className="members">
-          {list.data.items.map((item) => (
-            <li key={item.id}>
-              <div>
-                <strong>{item.email}</strong>
+          {list.data.items.map((item) => {
+            const resendWait = update.wait.secondsFor("resend:" + item.id);
+            const cancelWait = update.wait.secondsFor("cancel:" + item.id);
+            return (
+              <li key={item.id}>
                 <div>
-                  {copy[item.locale]} · {copy.expires}{" "}
-                  <time dateTime={item.expiresAt}>
-                    {date.format(new Date(item.expiresAt))}
-                  </time>
+                  <strong>{item.email}</strong>
+                  <div>
+                    {copy[item.locale]} · {copy.expires}{" "}
+                    <time dateTime={item.expiresAt}>
+                      {date.format(new Date(item.expiresAt))}
+                    </time>
+                  </div>
                 </div>
-              </div>
-              <span className="badge">{copy[item.status]}</span>
-              {(item.status === "PENDING" || item.status === "EXPIRED") && (
-                <Button
-                  disabled={disabled}
-                  variant="secondary"
-                  aria-label={copy.resend + " " + item.email}
-                  onClick={() =>
-                    update.mutate({ action: "resend", invitationId: item.id })
-                  }
-                >
-                  {copy.resend}
-                </Button>
-              )}
-              {item.status === "PENDING" && (
-                <Button
-                  disabled={disabled}
-                  variant="quiet"
-                  aria-label={copy.cancel + " " + item.email}
-                  onClick={() =>
-                    update.mutate({ action: "cancel", invitationId: item.id })
-                  }
-                >
-                  {copy.cancel}
-                </Button>
-              )}
-            </li>
-          ))}
+                <span className="badge">{copy[item.status]}</span>
+                {(item.status === "PENDING" || item.status === "EXPIRED") && (
+                  <Button
+                    disabled={update.isPending || resendWait > 0}
+                    variant="secondary"
+                    aria-label={copy.resend + " " + item.email}
+                    onClick={() =>
+                      update.mutate({ action: "resend", invitationId: item.id })
+                    }
+                  >
+                    {copy.resend}
+                  </Button>
+                )}
+                {item.status === "PENDING" && (
+                  <Button
+                    disabled={update.isPending || cancelWait > 0}
+                    variant="quiet"
+                    aria-label={copy.cancel + " " + item.email}
+                    onClick={() =>
+                      update.mutate({ action: "cancel", invitationId: item.id })
+                    }
+                  >
+                    {copy.cancel}
+                  </Button>
+                )}
+                {(item.status === "PENDING" || item.status === "EXPIRED") && (
+                  <RetryWait seconds={Math.max(resendWait, cancelWait)} />
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
       {cursor && (

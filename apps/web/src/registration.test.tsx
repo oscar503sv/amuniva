@@ -68,6 +68,13 @@ it.each(["beta", "household"])(
         await screen.findByRole("link", { name: "Crear cuenta" }),
       );
     await screen.findByRole("heading", { name: "Crear cuenta" });
+    const checkNotice = () => {
+      expect(screen.getByText(/invitaciones duran 7 días/)).toBeVisible();
+      expect(
+        screen.getByRole("link", { name: "beta@example.test" }),
+      ).toHaveAttribute("href", "mailto:beta@example.test");
+    };
+    checkNotice();
     fireEvent.change(await screen.findByLabelText("Correo electrónico"), {
       target: { value: "invited@example.test" },
     });
@@ -78,6 +85,8 @@ it.each(["beta", "household"])(
     fireEvent.click(await screen.findByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Crear cuenta" }));
     await screen.findByRole("heading", { name: "Revisa tu correo" });
+    checkNotice();
+    expect(screen.queryByLabelText("Contraseña")).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(
       "/api/v1/auth/register",

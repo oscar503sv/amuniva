@@ -11,7 +11,7 @@ import {
   PasswordField,
 } from "@amuniva/ui";
 import { lazy, Suspense, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { hasSession, postAuth } from "./lib/api";
 import { RequestError } from "./lib/request-error";
 import { errorMessage } from "./lib/errors";
@@ -115,7 +115,7 @@ export function AuthPage({
   mode: Mode;
   getToken?: () => string | undefined;
   clearToken?: () => void;
-  invitationHint?: string;
+  invitationHint?: ReactNode;
   registerAccount?: (payload: Record<string, string>) => Promise<number>;
   redirectTo?: "/household-invitations";
   onSignedIn?: () => void;
@@ -265,7 +265,7 @@ export function AuthPage({
   return (
     <>
       <PageHeader key={title}>{t[title]}</PageHeader>
-      {!done && !missingLink && (
+      {(!done || invitationHint) && !missingLink && (
         <p className="page-description">
           {redirectTo ? t.invitationSignIn : (invitationHint ?? t[form.intro])}
         </p>

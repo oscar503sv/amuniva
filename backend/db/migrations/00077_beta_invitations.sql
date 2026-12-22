@@ -20,9 +20,11 @@ CREATE TABLE amuniva.beta_invitations (
     cancelled_at timestamptz CHECK (cancelled_at>=created_at),
     accepted_at timestamptz,
     accepted_by uuid REFERENCES amuniva.users(id),
+    -- A different admission route can beat issuance by the worker.
+    accepted_indirectly boolean NOT NULL DEFAULT false CHECK (NOT accepted_indirectly OR accepted_at IS NOT NULL),
     CHECK (expires_at=created_at+interval '168 hours'),
     CHECK ((accepted_by IS NULL)=(accepted_at IS NULL)),
-    CHECK (accepted_at IS NULL OR (token_hash IS NOT NULL AND cancelled_at IS NULL
+    CHECK (accepted_at IS NULL OR ((token_hash IS NOT NULL OR accepted_indirectly) AND cancelled_at IS NULL
         AND accepted_at>=created_at AND accepted_at<expires_at))
 );
 CREATE UNIQUE INDEX beta_open ON amuniva.beta_invitations(email) WHERE accepted_at IS NULL AND cancelled_at IS NULL;
@@ -30,7 +32,7 @@ CREATE INDEX beta_recipient ON amuniva.beta_invitations(email,created_at DESC);
 CREATE INDEX beta_retention ON amuniva.beta_invitations(created_at);
 CREATE INDEX beta_registered ON amuniva.beta_invitations(accepted_by) WHERE accepted_by IS NOT NULL;
 GRANT SELECT(id,email,locale,token_hash,created_at,expires_at,cancelled_at,accepted_at,accepted_by),
-    INSERT(email,locale), UPDATE(cancelled_at,accepted_at,accepted_by) ON amuniva.beta_invitations TO app_runtime;
+    INSERT(email,locale), UPDATE(cancelled_at,accepted_at,accepted_by,accepted_indirectly) ON amuniva.beta_invitations TO app_runtime;
 
 CREATE TRIGGER beta_terminal BEFORE UPDATE ON amuniva.beta_invitations
 FOR EACH ROW WHEN (OLD.accepted_at IS NOT NULL OR OLD.cancelled_at IS NOT NULL)
