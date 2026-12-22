@@ -44,6 +44,23 @@ for (const lang of ["es", "en"] as const) {
         "mailto:" + legalContact,
       );
       if (!page) {
+        const action = new URL(
+          doc.querySelector(".action")!.getAttribute("href")!,
+        );
+        expect(action.protocol + action.pathname).toBe(
+          "mailto:" + legalContact,
+        );
+        // Mail clients do not decode "+" as a space.
+        expect(action.search).not.toContain("+");
+        expect(action.searchParams.get("subject")).toBe(
+          lang === "es"
+            ? "Invitación a la beta de Amuniva"
+            : "Invitation to the Amuniva beta",
+        );
+        expect(action.searchParams.get("body")).toBeTruthy();
+        expect(doc.querySelector(".fallback")?.textContent).toContain(
+          legalContact,
+        );
         const text = doc.body.textContent;
         for (const price of ["$0", "$7.99", "$66.99"])
           expect(text).toContain(price);
