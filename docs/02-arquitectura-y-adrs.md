@@ -1141,3 +1141,19 @@ La salida, expulsión o cierre cancela los compromisos pendientes del saliente y
 Se respeta el orden de ADR-048 y 067. Los flujos que bloquean usuario, como cierre, lo hacen antes del hogar. Las escrituras de la meta toman el bloqueo del hogar, revalidan membresía, bloquean la meta y, para el aporte o retiro, la cuenta propia. El registro del uso obtiene el bloqueo del hogar y de meta antes de delegar en el gasto, cuenta y saldos del libro en orden de ID. Las respuestas de EP-08 y las salidas, bajo el mismo bloqueo del hogar, actualizan lotes sin bloquear cuentas ajenas. No necesitan volver a bloquear la meta. Los cambios se confirman con la orden original. La lectura de progreso usa una instantánea repetible. La idempotencia de alta, aporte, retiro y pago vincula actor, operación, hogar, recurso y campos canónicos. El pago reserva antes de derivar el reparto para repetir el resultado original aunque los aportes hayan cambiado. PUT expresa el estado deseado.
 
 El aviso de privacidad ES/EN explicita los aportes compartidos. La revisión 2026-12-22 requiere coordinar API, SPA y landing y renovar la aceptación según ADR-069.
+
+## ADR-075 — Cloudflare delante de Traefik (AMUNI-164)
+
+**Estado** Dirección pedida por el usuario el 2026-12-23. Validación en Coolify real pendiente. Amplía ADR-033 y ADR-072.
+
+Mover la zona DNS de Namecheap a Cloudflare y activar su proxy en los hosts web. Mitiga ataques de saturación y evita publicar la IP del origen en consultas nuevas. La IP ya fue pública, así que no se trata como secreta: el origen debe resistir el acceso directo.
+
+- Cloudflare termina TLS y ve el tráfico descifrado, incluidos datos financieros y credenciales en tránsito. El aviso de privacidad ES/EN lo declara desde la versión 2026-12-23. No activar el proxy antes de publicarla.
+- TLS **Full (strict)** entre Cloudflare y Traefik.
+- La IP del cliente se sigue obteniendo de `X-Forwarded-For` con CIDR de confianza explícitos. No se usa `CF-Connecting-IP` y no hay cambios de código.
+- La consola de staging pasa a `console-staging.amuniva.com`. El certificado gratuito cubre un solo nivel de subdominio.
+- Se descartan las funciones que insertan scripts o cookies.
+
+**Riesgos abiertos** Dependencia de un tercero adicional, transferencia internacional por revisar con asesoría jurídica y rangos de IP que cambian. El origen todavía acepta conexiones directas en 80 y 443. Valorar restringirlas en el cortafuegos o autenticar al origen cuando se confirme que ningún otro sitio del servidor depende de ese acceso.
+
+**Reversión** Volver a **DNS only** en Cloudflare y mantener los certificados de Traefik.

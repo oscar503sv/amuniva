@@ -3930,7 +3930,7 @@ export interface components {
          * @description Versión conjunta de los Términos y la Política de privacidad.
          * @constant
          */
-        LegalVersion: "2026-12-22";
+        LegalVersion: "2026-12-23";
         LegalAcceptanceRequest: {
             acceptedLegalVersion: components["schemas"]["LegalVersion"];
         };

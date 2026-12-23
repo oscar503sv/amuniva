@@ -93,13 +93,14 @@ export const en = {
     [
       "cookies",
       "Cookies and storage",
-      "We use only essential first-party cookies for your session and two-step sign-in challenge. Sessions last up to 14 days and expire after about 24 hours of inactivity. Challenges last five minutes. We use no third-party cookies, advertising or browsing analytics. There are no optional cookies to manage through a banner.",
+      "Our own cookies are essential and used only for your session and two-step sign-in challenge. Sessions last up to 14 days and expire after about 24 hours of inactivity. Challenges last five minutes. Cloudflare may add a technical security cookie if it needs to check that a visit is legitimate. We use no advertising cookies or browsing analytics. There are no optional cookies to manage through a banner.",
       "Your browser may also remember navigation and privacy preferences, a pending invitation and retry references, and communicate sign-out between tabs.",
     ],
     [
       "providers",
       "Hosting and transfers",
       "Application data is hosted in Germany by Hetzner Online GmbH, Germany (EU). To deliver emails, Resend receives the recipient address and message contents, which involves an international transfer to the United States.",
+      "Your connection to Amuniva passes through the network of Cloudflare, Inc., United States, which protects us from attacks. To filter them, it decrypts traffic in transit and encrypts it again on the way to our server. It may process your IP address, technical connection details and the content you send or receive, in data centers in different countries.",
       "If you write to the contact address, Zoho Mail receives and stores your address, message contents and attachments in the United States. We use that data to reply and handle your request.",
       "When monitoring is enabled, Owlee runs on the same server. Reports contain technical details such as time, error type, release and route template. Personal data, visitor IP, cookies, financial content and original messages are excluded. Sentry Cloud would only be an alternative if activated and this notice updated.",
     ],

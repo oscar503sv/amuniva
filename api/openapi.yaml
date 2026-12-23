@@ -9431,7 +9431,7 @@ components:
           const: ok
     LegalVersion:
       type: string
-      const: '2026-12-22'
+      const: '2026-12-23'
       description: Versión conjunta de los Términos y la Política de privacidad.
     LegalAcceptanceRequest:
       type: object
