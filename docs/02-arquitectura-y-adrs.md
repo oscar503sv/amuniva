@@ -1157,3 +1157,20 @@ Mover la zona DNS de Namecheap a Cloudflare y activar su proxy en los hosts web.
 **Riesgos abiertos** Dependencia de un tercero adicional, transferencia internacional por revisar con asesoría jurídica y rangos de IP que cambian. El origen todavía acepta conexiones directas en 80 y 443. Valorar restringirlas en el cortafuegos o autenticar al origen cuando se confirme que ningún otro sitio del servidor depende de ese acceso.
 
 **Reversión** Volver a **DNS only** en Cloudflare y mantener los certificados de Traefik.
+
+## ADR-076 — Imágenes compiladas en GitHub y VPS de 4 GB (AMUNI-164)
+
+**Estado** Propuesta 2026-12-23. Sustituye el build en el servidor de ADR-046.
+
+El VPS real tiene 2 vCPU y 4 GB, compartidos con otros servicios. El plan suponía 4 vCPU y 8 GB. Compilar Go y las SPA allí puede agotar la memoria y afectar al resto.
+
+- `images.yml` compila y publica en GHCR las cinco imágenes de cada commit de `main`, solo cuando su ejecución de CI termina bien. El permiso `packages: write` existe solo en ese job. Los PR nunca publican.
+- Cada imagen lleva como etiqueta el SHA completo. No hay `latest`. `AMUNIVA_IMAGE_TAG` es obligatoria, y producción usa la misma imagen que se probó en staging.
+- El repositorio es público y las imágenes no contienen secretos: el servidor las descarga sin credenciales.
+- Todos los servicios tienen `mem_limit` y `pids_limit`. PostgreSQL arranca con `shared_buffers=256MB`, ajustable por variable. Go recibe `GOMEMLIMIT` por debajo de su tope.
+
+**Medición local (2026-12-23)** Con los límites aplicados, el conjunto usó unos 70 MiB en reposo. Con 60 inicios de sesión simultáneos (20 procesados y 40 rechazados por cuota) los picos fueron API 379 MiB, PostgreSQL 157 MiB y worker 9 MiB, sin procesos terminados por memoria. Falta medir en el VPS con datos reales.
+
+**Riesgos abiertos** Dependencia de GHCR para desplegar. Las etiquetas pueden sobrescribirse si se repite el workflow. Valorar fijar por digest y firmar las imágenes.
+
+**Reversión** Volver a desplegar un SHA anterior compatible con el esquema.

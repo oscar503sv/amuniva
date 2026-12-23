@@ -1,0 +1,58 @@
+# Imágenes de producción (ADR-076). El VPS las descarga y no compila.
+#
+# - Solo publica commits de `main` cuya ejecución completa de CI terminó bien.
+# - El token de publicación existe solo en este workflow, nunca en los de PR.
+# - Cada imagen lleva como etiqueta el SHA completo del commit. No hay `latest`.
+
+name: Imágenes
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: images-${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  publish:
+    name: publish
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Compilar
+        run: |
+          for target in api worker migrate proxy postgres; do
+            docker build --pull --target "$target" --build-arg "SENTRY_RELEASE=$SHA" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$SHA" \
+              --tag "$IMAGE/$target:$SHA" .
+          done
+      - name: Publicar
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for target in api worker migrate proxy postgres; do
+            docker push "$IMAGE/$target:$SHA"
+          done
+          printf 'AMUNIVA_IMAGE_TAG=%s\n' "$SHA" >> "$GITHUB_STEP_SUMMARY"

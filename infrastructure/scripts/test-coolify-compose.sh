@@ -11,9 +11,10 @@ export CONSOLE_ORIGIN=https://console.amuniva.example
 export API_ALLOWED_ORIGIN=https://amuniva.example WEB_BASE_URL=https://amuniva.example
 export API_TRUSTED_PROXY_CIDRS=172.31.154.0/24,172.31.155.0/24
 export PROXY_TRUSTED_PROXY_CIDRS=172.31.155.0/24 PROXY_API_SUBNET=172.31.154.0/24
-unset SENTRY_DSN SENTRY_ENVIRONMENT SENTRY_RELEASE REGISTRATION_INVITE_REQUIRED EMAIL_SUPPORT
+unset AMUNIVA_IMAGE_REPOSITORY POSTGRES_SHARED_BUFFERS SENTRY_DSN SENTRY_ENVIRONMENT REGISTRATION_INVITE_REQUIRED EMAIL_SUPPORT
 export EMAIL_FROM=ops@amuniva.example
-# La ruta de ejemplo queda fuera del contexto de build. config no lee sus archivos.
+export AMUNIVA_IMAGE_TAG=0123456789abcdef0123456789abcdef01234567
+# La ruta de ejemplo queda fuera del repositorio. config no lee sus archivos.
 export AMUNIVA_SECRETS_DIR=/data/amuniva/validation-secrets
 
 compose=(docker compose -p "${COMPOSE_PROJECT_NAME:-coolify-validation-$$}" --env-file /dev/null)
@@ -23,7 +24,7 @@ validate() {
   sed -n '/^  migrate:$/,/^  postgres:$/p' "$1" |
     grep -Ex '    restart: "no"([[:space:]]*#.*|[[:space:]]*)' > /dev/null || return 1
   model=$("${compose[@]}" -f "$1" config --format json) || return 2
-  jq -e --arg secrets_dir "$AMUNIVA_SECRETS_DIR" '
+  jq -e --arg secrets_dir "$AMUNIVA_SECRETS_DIR" --arg image_tag "$AMUNIVA_IMAGE_TAG" '
   (.services | keys == ["api", "migrate", "postgres", "proxy", "worker"]) and
   (.networks | keys == ["amuniva", "egress", "proxy_api"]) and
   (.networks.amuniva.internal == true and
@@ -44,10 +45,14 @@ validate() {
     (.user // "" | test("^[1-9][0-9]*(:[0-9]+)?$"))
   ) and
   all(.services.api, .services.worker, .services.proxy;
-    .environment.SENTRY_DSN == "" and .environment.SENTRY_ENVIRONMENT == "production" and
-    .build.args.SENTRY_RELEASE == "local"
+    .environment.SENTRY_DSN == "" and .environment.SENTRY_ENVIRONMENT == "production"
   ) and
-  (.services.proxy | has("mem_limit") and has("pids_limit")) and
+  all(.services[]; has("mem_limit") and has("pids_limit")) and
+  all(.services | to_entries[];
+    .value.image == ("ghcr.io/oscar503sv/amuniva/" + .key + ":" + $image_tag) and
+    (.value | has("build") | not)
+  ) and
+  (.services.postgres.command | index("shared_buffers=256MB") != null) and
   ((.configs // {}) | length == 0) and
   all(.services[];
     (has("ports") or has("profiles") or has("env_file") or
@@ -85,18 +90,17 @@ if ! validate compose.coolify.yaml; then
   exit 1
 fi
 
-SENTRY_DSN=https://public@collector.invalid/42 SENTRY_ENVIRONMENT=staging SENTRY_RELEASE=abc123 \
+SENTRY_DSN=https://public@collector.invalid/42 SENTRY_ENVIRONMENT=staging \
   "${compose[@]}" -f compose.coolify.yaml config --format json |
   jq -e '
     all(.services.api, .services.worker, .services.proxy;
       .environment.SENTRY_DSN == "https://public@collector.invalid/42" and
-      .environment.SENTRY_ENVIRONMENT == "staging" and .build.args.SENTRY_RELEASE == "abc123" and
-      (.build.args | has("SENTRY_DSN") | not)
+      .environment.SENTRY_ENVIRONMENT == "staging"
     ) and
     all(.services.postgres, .services.migrate; .environment | has("SENTRY_DSN") | not)
   ' >/dev/null
 
-for key in CONSOLE_ORIGIN API_ALLOWED_ORIGIN API_TRUSTED_PROXY_CIDRS PROXY_TRUSTED_PROXY_CIDRS WEB_BASE_URL EMAIL_FROM AMUNIVA_SECRETS_DIR; do
+for key in CONSOLE_ORIGIN API_ALLOWED_ORIGIN API_TRUSTED_PROXY_CIDRS PROXY_TRUSTED_PROXY_CIDRS WEB_BASE_URL EMAIL_FROM AMUNIVA_SECRETS_DIR AMUNIVA_IMAGE_TAG; do
   if env -u "$key" "${compose[@]}" -f compose.coolify.yaml config --quiet 2>/dev/null; then
     echo "Compose aceptó la ausencia de $key." >&2
     exit 1
@@ -118,6 +122,8 @@ rejected_mutation() {
 }
 
 rejected_mutation public_registration 's/REGISTRATION_INVITE_REQUIRED-true/REGISTRATION_INVITE_REQUIRED-false/'
+rejected_mutation image_tag 's|/api:${AMUNIVA_IMAGE_TAG:?[^}]*}|/api:latest|'
+rejected_mutation build '/^  api:$/a\    build: .'
 rejected_mutation ports '/^  api:$/a\    ports: ["8080:8080"]'
 rejected_mutation bind 's|caddy_data:/data|./host:/data|'
 rejected_mutation ipv4_address 's/^      proxy_api:$/      proxy_api:\n        ipv4_address: 172.31.154.20/'

@@ -12,7 +12,17 @@ x-app: &app
 
 x-postgres: &postgres
   restart: unless-stopped
-  command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+  # Memoria para un VPS de 4 GB compartido (ADR-076). Subir con métricas.
+  command:
+    - postgres
+    - -c
+    - config_file=/etc/postgresql/postgresql.conf
+    - -c
+    - shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}
+    - -c
+    - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-768MB}
+    - -c
+    - maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-64MB}
   environment:
     POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
     POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
@@ -41,11 +51,9 @@ services:
   api:
     <<: *app
     user: "65532:65532"
-    build:
-      context: .
-      target: api
-      args:
-        SENTRY_RELEASE: "${SENTRY_RELEASE:-local}"
+    image: "${AMUNIVA_IMAGE_REPOSITORY:-ghcr.io/oscar503sv/amuniva}/api:${AMUNIVA_IMAGE_TAG:?indica el SHA completo del commit publicado}"
+    mem_limit: 512m
+    pids_limit: 256
     restart: unless-stopped
     stop_grace_period: 15s
     depends_on:
@@ -58,6 +66,7 @@ services:
       SENTRY_DSN: "${SENTRY_DSN:-}"
       SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-production}"
       API_LISTEN_ADDR: "0.0.0.0:8080"
+      GOMEMLIMIT: 400MiB
       REGISTRATION_INVITE_REQUIRED: "${REGISTRATION_INVITE_REQUIRED-true}"
       EMAIL_SUPPORT: "${EMAIL_SUPPORT:-support@amuniva.com}"
       PLAN_LIMITS_ENFORCED: "${PLAN_LIMITS_ENFORCED-false}"
@@ -92,11 +101,7 @@ services:
 
   # Caddy sirve la SPA y reenvía /api/* detrás de Traefik.
   proxy:
-    build:
-      context: .
-      target: proxy
-      args:
-        SENTRY_RELEASE: "${SENTRY_RELEASE:-local}"
+    image: "${AMUNIVA_IMAGE_REPOSITORY:-ghcr.io/oscar503sv/amuniva}/proxy:${AMUNIVA_IMAGE_TAG:?indica el SHA completo del commit publicado}"
     restart: unless-stopped
     user: "1000:1000"
     read_only: true
@@ -136,11 +141,9 @@ services:
   worker:
     <<: *app
     user: "${WORKER_UID:-65532}:${WORKER_GID:-65532}"
-    build:
-      context: .
-      target: worker
-      args:
-        SENTRY_RELEASE: "${SENTRY_RELEASE:-local}"
+    image: "${AMUNIVA_IMAGE_REPOSITORY:-ghcr.io/oscar503sv/amuniva}/worker:${AMUNIVA_IMAGE_TAG:?indica el SHA completo del commit publicado}"
+    mem_limit: 256m
+    pids_limit: 256
     restart: unless-stopped
     stop_grace_period: "${WORKER_STOP_GRACE_PERIOD:-40s}"
     networks:
@@ -157,6 +160,7 @@ services:
       SENTRY_DSN: "${SENTRY_DSN:-}"
       SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-production}"
       APP_ENV: "${APP_ENV:-production}"
+      GOMEMLIMIT: 200MiB
       WEB_BASE_URL: "${WEB_BASE_URL:?indica la URL pública HTTPS}"
       EMAIL_UNSUBSCRIBE_KEY_FILE: /run/secrets/email_unsubscribe_key
       EMAIL_TOKEN_KEY_FILE: /run/secrets/email_token_key
@@ -198,9 +202,9 @@ services:
     user: "65532:65532"
     # Las comillas conservan la cadena "no" que Coolify compara al excluir el job.
     restart: "no"
-    build:
-      context: .
-      target: migrate
+    image: "${AMUNIVA_IMAGE_REPOSITORY:-ghcr.io/oscar503sv/amuniva}/migrate:${AMUNIVA_IMAGE_TAG:?indica el SHA completo del commit publicado}"
+    mem_limit: 256m
+    pids_limit: 256
     environment:
       DB_MIGRATE_URL: "postgres://app_migrator@postgres:5432/amuniva?sslmode=disable"
       DB_MIGRATE_PASSWORD_FILE: /run/secrets/app_migrator_password
@@ -209,9 +213,9 @@ services:
 
   postgres:
     <<: *postgres
-    build:
-      context: .
-      target: postgres
+    image: "${AMUNIVA_IMAGE_REPOSITORY:-ghcr.io/oscar503sv/amuniva}/postgres:${AMUNIVA_IMAGE_TAG:?indica el SHA completo del commit publicado}"
+    mem_limit: 1g
+    pids_limit: 256
     volumes:
       # PG18+: el volumen se monta en /var/lib/postgresql (PGDATA = /var/lib/postgresql/19/docker).
       - pgdata:/var/lib/postgresql
