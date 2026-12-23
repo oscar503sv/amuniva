@@ -113,7 +113,7 @@ func validate(email, secret string, minRunes int) (string, error) {
 }
 
 // LegalVersion identifies the bilingual terms and privacy policy as a pair.
-const LegalVersion = "2026-12-22"
+const LegalVersion = "2026-12-23"
 
 // RegistrationAccess carries the server policy, bearer link and initial profile locale.
 // Its zero value denies admission.

@@ -446,6 +446,34 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://localhost:8448/api/v1/ping
 
 Seguir el [runbook de Owlee en Coolify](07-owlee.md) para las variables de API, worker y web, las sondas, el monitor externo y las copias. Sin DSN la CSP mantiene solo el origen propio en `connect-src`.
 
+### DNS en Cloudflare (ADR-075)
+
+Registrador: Namecheap. Zona DNS y proxy: Cloudflare, plan Free. La sección
+[DNS en Namecheap](#dns-en-namecheap) queda como referencia de los hosts y de la
+vuelta atrás. Los registros nuevos se crean en Cloudflare.
+
+1. Añadir la zona y comparar los registros importados con los anteriores. La importación automática puede omitir subdominios: revisar los MX, SPF, DKIM y DMARC de Zoho y los tres registros de Resend (`resend._domainkey.mail`, y MX y TXT de `send.mail`).
+2. Empezar con todos los registros en **DNS only**. Elegir **SSL/TLS → Full (strict)**. Cambiar los servidores de nombres en Namecheap y comprobar web y correo.
+3. Emitir los certificados de Traefik y validar cada host sin proxy.
+4. Activar **Proxied** solo cuando estén publicados el aviso de privacidad vigente y la cadena de confianza de abajo. Empezar por staging. Los registros de correo permanecen en **DNS only**.
+5. Dejar desactivado lo que inserta scripts o cookies: Rocket Loader, Email Address Obfuscation, Web Analytics automático y Bot Fight Mode. La CSP los bloquearía y contradicen el aviso de cookies. No crear reglas de caché para `/api/*` ni `/console/api/*`.
+
+**Cadena de confianza.** Con el proxy activo el recorrido es cliente → Cloudflare →
+Traefik → Caddy → API. Cada salto debe confiar en el anterior:
+
+| Salto | Configuración |
+|---|---|
+| Traefik | `forwardedHeaders.trustedIPs` del entrypoint HTTPS con los rangos IPv4 de Cloudflare. Nunca `insecure` |
+| Caddy | `PROXY_TRUSTED_PROXY_CIDRS` = red del recurso + rangos IPv4 de Cloudflare, separados por espacios |
+| API | `API_TRUSTED_PROXY_CIDRS` = `proxy_api` + red del recurso + rangos IPv4 de Cloudflare, separados por comas |
+
+El origen publica solo IPv4. No añadir los rangos IPv6: la API rechaza prefijos más
+amplios que `/32` y Cloudflare publica un `/29`. Obtener los rangos de
+<https://www.cloudflare.com/ips-v4> y revisarlos periódicamente. Si falta un rango, los
+visitantes comparten cuota por IP y pueden quedar bloqueados. Verificar en staging, desde
+dos conexiones distintas, que cada una conserva su propia cuota y que un
+`X-Forwarded-For` falsificado no la cambia, tanto por Cloudflare como directo al origen.
+
 ### DNS en Namecheap
 
 La zona de `amuniva.com` está delegada en `dns1.registrar-servers.com` y
@@ -463,7 +491,7 @@ hosts del recurso que se vaya a publicar.
 | Web y API | `app` | `app.amuniva.com` |
 | Consola | `console` | `console.amuniva.com` |
 | Staging bajo demanda (ADR-033) | `staging` | `staging.amuniva.com` |
-| Consola de staging bajo demanda (propuesta) | `console.staging` | `console.staging.amuniva.com` |
+| Consola de staging bajo demanda (propuesta) | `console-staging` | `console-staging.amuniva.com` |
 
 ### Publicar solo la landing en Coolify (ADR-072, pendiente de ejecución)
 
@@ -473,7 +501,7 @@ hosts del recurso que se vaya a publicar.
 | `app.amuniva.com` | Web, API y sondas, `proxy:8080` |
 | `console.amuniva.com` | Consola y API administrativa, `proxy:8081` |
 | `staging.amuniva.com` | Staging de la app bajo demanda según ADR-033 |
-| `console.staging.amuniva.com` | Consola de staging bajo demanda (propuesta), `proxy:8081` del entorno de pruebas |
+| `console-staging.amuniva.com` | Consola de staging bajo demanda (propuesta), `proxy:8081` del entorno de pruebas |
 
 `mail.amuniva.com` sigue reservado para envío y `monitor.amuniva.com` para Owlee.
 La landing se puede publicar antes de la app. No ejecutar la migración ni crear
@@ -631,10 +659,10 @@ Environment Variables y Applications see the Docker gateway IP.
    **Noindex** en el dominio de Coolify (`X-Robots-Tag: noindex, nofollow`) y
    restringir el acceso con Basic Auth o allowlist (Coolify/Traefik o proxy).
    **Propuesta para la consola de staging.** Al levantar el entorno bajo demanda,
-   crear en Namecheap los registros A `staging` y `console.staging` hacia la IPv4
+   crear en Namecheap los registros A `staging` y `console-staging` hacia la IPv4
    del VPS de pruebas. Asignar en Coolify `https://staging.amuniva.com:8080` y
-   `https://console.staging.amuniva.com:8081` al proxy de staging. Configurar
-   `CONSOLE_ORIGIN=https://console.staging.amuniva.com`, verificar el certificado
+   `https://console-staging.amuniva.com:8081` al proxy de staging. Configurar
+   `CONSOLE_ORIGIN=https://console-staging.amuniva.com`, verificar el certificado
    de cada host y aplicar las restricciones y el bloqueo de indexación a ambos.
    Si comparte VPS con producción, usar otra `PROXY_API_SUBNET` y otros CIDR de
    confianza (red del recurso de staging) para no chocar ni mezclar redes. No
@@ -663,7 +691,7 @@ requieren configuración.
 | `AMUNIVA_SECRETS_DIR` | Sí | No | — | Ruta absoluta fuera del checkout, p. ej. `/data/amuniva/secrets` | Compose |
 | `PROXY_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de la red del recurso, separadas por espacios | proxy |
 | `API_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de `proxy_api` y del recurso, separadas por comas | api |
-| `CONSOLE_ORIGIN` | Sí | No | — | `https://console.amuniva.com` en producción y `https://console.staging.amuniva.com` en staging bajo demanda (propuesta), sin ruta ni puerto interno | api |
+| `CONSOLE_ORIGIN` | Sí | No | — | `https://console.amuniva.com` en producción y `https://console-staging.amuniva.com` en staging bajo demanda (propuesta), sin ruta ni puerto interno | api |
 | `API_ALLOWED_ORIGIN`, `WEB_BASE_URL` | Sí | No | — | `https://app.amuniva.com` en producción, `https://staging.amuniva.com` en staging, sin puerto interno | api, worker respectivamente |
 | `EMAIL_SUPPORT` | No | No | `support@amuniva.com` | Buzón real atendido | api, worker |
 | `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL`, `EMAIL_POSTAL_ADDRESS` | No | No | — | Pie legal opcional | worker |
@@ -985,7 +1013,7 @@ La política documentada de copias cifradas mantiene 14 diarias y ocho semanales
 
 1. Aplicar goose hasta 00073 y desplegar API, worker y proxy de la misma versión antes de habilitar la consola. Evitar instancias antiguas que consulten códigos sin distinguir propósito. Conservar la clave TOTP externa y respaldarla de forma cifrada.
 2. En local abrir `http://console.localhost:8449`. Compose publica el segundo listener Caddy en loopback y deriva el origen del puerto `CONSOLE_HOST_PORT`. Se probó en Chromium. Si el navegador rechaza Secure en HTTP local, usar HTTPS local sin relajar las cookies.
-3. En [Namecheap](#dns-en-namecheap) crear o comprobar el registro A con Host `console`. Verificar que `console.amuniva.com` resuelve a la IPv4 pública del VPS. En Coolify asignar `https://console.amuniva.com:8081` al servicio `proxy` y comprobar el certificado de Traefik. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.amuniva.com` en la API sin ruta ni barra final. En staging bajo demanda se propone usar el registro A `console.staging` y `CONSOLE_ORIGIN=https://console.staging.amuniva.com` (ADR-033). El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
+3. En [Namecheap](#dns-en-namecheap) crear o comprobar el registro A con Host `console`. Verificar que `console.amuniva.com` resuelve a la IPv4 pública del VPS. En Coolify asignar `https://console.amuniva.com:8081` al servicio `proxy` y comprobar el certificado de Traefik. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.amuniva.com` en la API sin ruta ni barra final. En staging bajo demanda se propone usar el registro A `console-staging` y `CONSOLE_ORIGIN=https://console-staging.amuniva.com` (ADR-033). El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
 4. Verificar que el host administrativo entrega la CSP con `default-src 'none'`, solo sirve recursos propios y rechaza `/api/v1/ping`. Comprobar 401 sin sesión en `/console/api/v1/me` y que el host web no reenvía rutas administrativas. Revisar TLS y la cadena de proxies en staging antes de producción.
 5. Con una cuenta existente, activa y de correo verificado, ejecutar desde el servidor el job de migración con un único correo por stdin. En una terminal del proyecto Compose seleccionado, usar el nombre explícito de ese entorno.
 

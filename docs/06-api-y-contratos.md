@@ -102,7 +102,7 @@ La regla por defecto se consulta con membresía activa y solo un ADMIN puede ree
 Ambas rutas reciben un único objeto JSON de hasta 8 KiB y exigen `Content-Type: application/json` y el control de origen del doc 05. El login admite únicamente `email` y `password`. El registro exige además `acceptedLegalVersion` con la fecha exacta de los textos aceptados. Todos son strings sin claves duplicadas. Ejemplo de registro
 
 ```json
-{"email":"persona@example.test","password":"frase de ejemplo","acceptedLegalVersion":"2026-12-22"}
+{"email":"persona@example.test","password":"frase de ejemplo","acceptedLegalVersion":"2026-12-23"}
 ```
 
 El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC. Admite hasta 254 caracteres, una sola arroba, ambas partes presentes y ningún espacio en el valor normalizado. La parte local excluye caracteres Unicode de control (`Cc`), de formato (`Cf`, incluidos los controles bidireccionales), sin asignar (`Cn`), de uso privado (`Co`) y sustitutos (`Cs`). En ambas partes se rechazan puntos iniciales, finales o consecutivos. El dominio debe contener al menos un punto. Sus etiquetas ASCII tienen de 1 a 63 caracteres entre `a-z`, `0-9` y guiones, con letras o dígitos en ambos extremos. Por ahora se admiten dominios ASCII sin conversión de nombres internacionalizados. El registro exige de 12 a 128 caracteres de contraseña. El inicio de sesión acepta entre 1 y 128 caracteres para contrastar credenciales existentes. Ambos limitan la contraseña a 512 bytes.
@@ -123,7 +123,7 @@ Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Contro
 
 ## Aceptación legal (AMU-101)
 
-`POST /me/legal-acceptance` exige sesión, mismo origen y el único campo `{"acceptedLegalVersion":"2026-12-22"}`. Devuelve 204, incluso al repetir. No usa `Idempotency-Key`. Aplica la cuota general de escrituras por usuario. Un valor ausente, desconocido, antiguo o de tipo incorrecto da 400 `VALIDATION_FAILED`, también en registro. El cliente conserva la fecha de los documentos que mostró y no sustituye la versión al reintentar.
+`POST /me/legal-acceptance` exige sesión, mismo origen y el único campo `{"acceptedLegalVersion":"2026-12-23"}`. Devuelve 204, incluso al repetir. No usa `Idempotency-Key`. Aplica la cuota general de escrituras por usuario. Un valor ausente, desconocido, antiguo o de tipo incorrecto da 400 `VALIDATION_FAILED`, también en registro. El cliente conserva la fecha de los documentos que mostró y no sustituye la versión al reintentar.
 
 Si falta la evidencia vigente, la API devuelve 403 `LEGAL_ACCEPTANCE_REQUIRED` para toda operación autenticada salvo las siguientes, relativas a `/api/v1`. Los patrones GET también cubren HEAD según el router.
 

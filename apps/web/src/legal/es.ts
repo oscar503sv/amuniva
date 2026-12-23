@@ -93,13 +93,14 @@ export const es = {
     [
       "cookies",
       "Cookies y almacenamiento",
-      "Solo usamos cookies propias esenciales para la sesión y el desafío de acceso en dos pasos. La sesión dura como máximo 14 días y caduca tras unas 24 horas de inactividad. El desafío dura cinco minutos. No usamos cookies de terceros, publicidad ni analítica de navegación. No hay cookies opcionales que elegir en un banner.",
+      "Las cookies propias son esenciales y se usan solo para la sesión y el desafío de acceso en dos pasos. La sesión dura como máximo 14 días y caduca tras unas 24 horas de inactividad. El desafío dura cinco minutos. Cloudflare puede añadir una cookie técnica de seguridad si necesita comprobar que una visita es legítima. No usamos cookies de publicidad ni analítica de navegación. No hay cookies opcionales que elegir en un banner.",
       "El navegador también puede recordar preferencias de navegación y privacidad, una invitación pendiente y referencias de reintentos, y comunicar el cierre de sesión entre pestañas.",
     ],
     [
       "providers",
       "Alojamiento y transferencias",
       "El proveedor de alojamiento es Hetzner Online GmbH, Alemania (UE). Los datos de la aplicación se alojan allí. Para entregar correos, Resend recibe la dirección y el contenido del mensaje, lo que implica una transferencia internacional a Estados Unidos.",
+      "Tu conexión con Amuniva pasa por la red de Cloudflare, Inc., Estados Unidos, que nos protege de ataques. Para filtrarlos descifra el tráfico de paso y vuelve a cifrarlo hasta nuestro servidor. Puede tratar tu IP, datos técnicos de la conexión y el contenido que envías o recibes, en centros de datos de distintos países.",
       "Si escribes al correo de contacto, Zoho Mail recibe y almacena en Estados Unidos tu dirección, el contenido del mensaje y los archivos adjuntos. Usamos esos datos para responderte y tramitar tu solicitud.",
       "Cuando activamos el monitoreo, Owlee funciona en el mismo servidor. Los informes se limitan a información técnica como hora, tipo de error, versión y plantilla de ruta. Se excluyen datos personales, IP del visitante, cookies, contenido financiero y mensajes originales. Sentry Cloud solo se usaría como alternativa si se activa y se actualiza esta información.",
     ],
