@@ -34,7 +34,7 @@ En el recurso Git de Amuniva con `compose.coolify.yaml`, establecer las variable
 | --- | --- |
 | `SENTRY_DSN` | En ejecución. Copiar el DSN HTTPS de **Apps**, con clave pública alfanumérica, host, puerto opcional entre 1 y 65535 y proyecto numérico, sin parámetros. Vacío desactiva los tres emisores |
 | `SENTRY_ENVIRONMENT` | En ejecución. `staging` o `production`. Predeterminado `production` en Coolify y `development` en local |
-| `SENTRY_RELEASE` | Argumento de build para las tres imágenes. Asignar el SHA del commit antes de construir. Predeterminado `local`. Tanto release como entorno admiten 1–64 letras ASCII, dígitos, puntos, guiones y guiones bajos |
+| `SENTRY_RELEASE` | Fijado en las imágenes por el workflow «Imágenes» con el SHA del commit (ADR-076). No se configura en Coolify. En local, `local`. Tanto release como entorno admiten 1–64 letras ASCII, dígitos, puntos, guiones y guiones bajos |
 
 Construir las imágenes la primera vez y en cada nueva release. Para cambiar de destino o entorno basta recrear API, worker y proxy con las mismas imágenes. El proxy prepara el HTML de arranque en tmpfs y deriva el destino de la CSP del DSN. El proxy y Go rechazan configuraciones inválidas al arrancar. La web omite la carga si la validación del meta falla. Retirarlo y recrear los tres servicios para recuperar el modo desactivado. No imprimir la configuración interpolada, los envelopes ni los DSN completos.
 

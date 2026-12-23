@@ -688,6 +688,8 @@ requieren configuración.
 
 | Variable | Requerida | Secreta | Por defecto | Cómo elegirla | Servicio |
 |---|---|---|---|---|---|
+| `AMUNIVA_IMAGE_TAG` | Sí | No | — | SHA completo del commit publicado por el workflow «Imágenes» (ADR-076). El mismo valor probado en staging pasa a producción | todos |
+| `POSTGRES_SHARED_BUFFERS`, `POSTGRES_EFFECTIVE_CACHE_SIZE`, `POSTGRES_MAINTENANCE_WORK_MEM` | No | No | `256MB`, `768MB`, `64MB` | Memoria de PostgreSQL para un VPS de 4 GB. Subir con métricas y dentro de su `mem_limit` | postgres |
 | `AMUNIVA_SECRETS_DIR` | Sí | No | — | Ruta absoluta fuera del checkout, p. ej. `/data/amuniva/secrets` | Compose |
 | `PROXY_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de la red del recurso, separadas por espacios | proxy |
 | `API_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de `proxy_api` y del recurso, separadas por comas | api |
@@ -817,6 +819,7 @@ expiración de enlaces y la cola de correo pendiente.
   migraciones hacia delante con expand/contract: añadir cambios compatibles,
   desplegar lectores y escritores nuevos y hacer el backfill antes de retirar
   el contrato anterior en otro despliegue.
+- Desplegar cambiando `AMUNIVA_IMAGE_TAG` al SHA que publicó el workflow «Imágenes» y usando ese mismo commit de `compose.coolify.yaml`. El servidor descarga las imágenes y no compila (ADR-076).
 - Coolify debe recrear o ejecutar `migrate` para el commit objetivo. Compose
   espera PostgreSQL saludable y luego código `0` antes de iniciar la nueva API
   y el nuevo worker. `restart: "no"` excluye el job del estado agregado en el
@@ -951,6 +954,7 @@ SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
 - Backups **cifrados antes de salir del VPS** (por ejemplo con `age` o el cifrado del propio gestor de WAL), con la clave guardada fuera del VPS. El destino externo solo recibe datos cifrados. Disco del VPS cifrado si el proveedor lo permite.
 - Configuración de PostgreSQL que evita filtrar datos financieros a los logs: `log_parameter_max_length = 0` y `log_parameter_max_length_on_error = 0` (por defecto PG escribe los valores de los parámetros en logs de consultas lentas y errores), `log_statement = 'ddl'`, `log_min_duration_statement` solo con esos límites activos. `pg_stat_statements` sí puede usarse: guarda consultas normalizadas sin valores.
 - Conexiones: `max_connections` bajo (≈50); `pgxpool` de la API y del worker dimensionados en función de los vCPU (empezar con 10 y 5) y medidos. Timeouts por rol definidos en doc 03.
+- El VPS actual tiene 4 GB: aplican los valores de `compose.coolify.yaml` (ADR-076). Lo siguiente corresponde a uno mayor.
 - Memoria en un VPS de 8 GB compartido con API y worker: punto de partida `shared_buffers` ≈ 1,5–2 GB, `effective_cache_size` ≈ 4 GB, `work_mem` moderado; ajustar con métricas, no a ciegas.
 - Tablas de alta rotación (`outbox_events`, `user_sessions`, `idempotency_records`): purga por lotes y autovacuum vigilado.
 - RTO objetivo 4 h; establecer solo tras ensayo. Pruebas periódicas de restore; restaurar en entorno aislado.
