@@ -30,3 +30,78 @@ func (q *Queries) InsertDefaultCategories(ctx context.Context, arg InsertDefault
 	_, err := q.db.Exec(ctx, insertDefaultCategories, arg.SpaceID, arg.Kinds, arg.Names)
 	return err
 }
+
+const lockDefaultCategoryTranslations = `-- name: LockDefaultCategoryTranslations :many
+SELECT c.id, c.space_id, catalog.target_name::text AS target_name
+FROM amuniva.spaces s
+JOIN amuniva.space_memberships m ON m.space_id = s.id AND m.space_kind = s.kind
+JOIN amuniva.transaction_categories c ON c.space_id = s.id
+JOIN ROWS FROM (
+    unnest($1::text[]),
+    unnest($2::text[]),
+    unnest($3::text[])
+) AS catalog(kind, source_name, target_name)
+    ON c.kind = catalog.kind AND c.name = catalog.source_name
+WHERE s.kind = 'PERSONAL' AND s.personal_owner_user_id = $4
+  AND m.user_id = $4 AND m.role = 'OWNER' AND m.status = 'ACTIVE'
+  AND NOT EXISTS (
+      SELECT 1 FROM amuniva.transaction_categories other
+      WHERE other.space_id = c.space_id AND other.kind = c.kind
+        AND lower(other.name) = lower(catalog.target_name)
+  )
+ORDER BY c.id
+FOR NO KEY UPDATE OF c
+`
+
+type LockDefaultCategoryTranslationsParams struct {
+	Kinds       []string
+	SourceNames []string
+	TargetNames []string
+	Actor       pgtype.UUID
+}
+
+type LockDefaultCategoryTranslationsRow struct {
+	ID         int64
+	SpaceID    pgtype.UUID
+	TargetName string
+}
+
+func (q *Queries) LockDefaultCategoryTranslations(ctx context.Context, arg LockDefaultCategoryTranslationsParams) ([]LockDefaultCategoryTranslationsRow, error) {
+	rows, err := q.db.Query(ctx, lockDefaultCategoryTranslations,
+		arg.Kinds,
+		arg.SourceNames,
+		arg.TargetNames,
+		arg.Actor,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockDefaultCategoryTranslationsRow
+	for rows.Next() {
+		var i LockDefaultCategoryTranslationsRow
+		if err := rows.Scan(&i.ID, &i.SpaceID, &i.TargetName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const translateDefaultCategory = `-- name: TranslateDefaultCategory :exec
+UPDATE amuniva.transaction_categories SET name = $3 WHERE space_id = $1 AND id = $2
+`
+
+type TranslateDefaultCategoryParams struct {
+	SpaceID pgtype.UUID
+	ID      int64
+	Name    string
+}
+
+func (q *Queries) TranslateDefaultCategory(ctx context.Context, arg TranslateDefaultCategoryParams) error {
+	_, err := q.db.Exec(ctx, translateDefaultCategory, arg.SpaceID, arg.ID, arg.Name)
+	return err
+}

@@ -251,7 +251,7 @@ func (q *Queries) EmailVerificationWait(ctx context.Context, arg EmailVerificati
 }
 
 const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one
-SELECT s.id, s.user_id, s.absolute_expires_at,
+SELECT s.id, s.user_id, s.absolute_expires_at, u.preferred_locale,
        (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due,
        EXISTS (SELECT 1 FROM amuniva.legal_acceptances a
                WHERE a.user_id = s.user_id AND a.text_version = $3) AS legal_accepted
@@ -273,6 +273,7 @@ type GetActiveSessionByTokenHashRow struct {
 	ID                int64
 	UserID            pgtype.UUID
 	AbsoluteExpiresAt pgtype.Timestamptz
+	PreferredLocale   string
 	RefreshDue        bool
 	LegalAccepted     bool
 }
@@ -284,6 +285,7 @@ func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, arg GetActive
 		&i.ID,
 		&i.UserID,
 		&i.AbsoluteExpiresAt,
+		&i.PreferredLocale,
 		&i.RefreshDue,
 		&i.LegalAccepted,
 	)

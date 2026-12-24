@@ -2,9 +2,13 @@ package repository
 
 import (
 	"context"
+	"errors"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/audit"
+	"github.com/oscar503sv/amuniva/backend/internal/identity/internal/categorycatalog"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/dbgen"
 )
 
@@ -65,6 +69,11 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, patch ProfileP
 		if err != nil {
 			return err
 		}
+		if old.PreferredLocale != row.PreferredLocale {
+			if err := tx.translateDefaults(ctx, actor, old.PreferredLocale, row.PreferredLocale); err != nil {
+				return err
+			}
+		}
 		if old.MarketingEmails != row.MarketingEmails {
 			if err := tx.queries.RecordMarketingConsent(ctx, dbgen.RecordMarketingConsentParams{UserID: actor, Granted: row.MarketingEmails}); err != nil {
 				return err
@@ -86,6 +95,36 @@ func UpdateProfile(ctx context.Context, db DB, actor pgtype.UUID, patch ProfileP
 		return nil
 	})
 	return result, err
+}
+
+func (tx Tx) translateDefaults(ctx context.Context, actor pgtype.UUID, from, to string) error {
+	params := dbgen.LockDefaultCategoryTranslationsParams{Actor: actor}
+	for _, c := range categorycatalog.Defaults {
+		params.Kinds = append(params.Kinds, string(c.Kind))
+		params.SourceNames = append(params.SourceNames, c.Name(from))
+		params.TargetNames = append(params.TargetNames, c.Name(to))
+	}
+	// Lock all sources in id order before changing any unique index entries.
+	rows, err := tx.queries.LockDefaultCategoryTranslations(ctx, params)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		// An insert or rename can still claim a missing target. A nested pgx
+		// transaction rolls back only that rename to its savepoint.
+		err := pgx.BeginFunc(ctx, tx.raw, func(sp pgx.Tx) error {
+			return dbgen.New(sp).TranslateDefaultCategory(ctx, dbgen.TranslateDefaultCategoryParams{
+				SpaceID: row.SpaceID, ID: row.ID, Name: row.TargetName,
+			})
+		})
+		if err != nil {
+			var conflict *pgconn.PgError
+			if !errors.As(err, &conflict) || conflict.Code != "23505" || conflict.ConstraintName != "transaction_categories_name_key" {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func profile(row dbgen.GetUserProfileRow) Profile {

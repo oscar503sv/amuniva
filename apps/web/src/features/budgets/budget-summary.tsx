@@ -96,6 +96,16 @@ export function BudgetSummary({ budget, disabled, onEdit }: BudgetProps) {
             </div>
           </section>
           <p className="budget-hint">{t.budgetUnbudgetedHint}</p>
+          <div className="budget-month-actions">
+            <Button
+              variant="quiet"
+              icon="trash"
+              onClick={() => onEdit({ kind: "delete", budgetId })}
+              disabled={disabled}
+            >
+              {t.budgetDelete}
+            </Button>
+          </div>
         </div>
       </div>
     </Card>
@@ -229,14 +239,6 @@ export function BudgetCategories({
           })}
         </ul>
       )}
-      <Button
-        variant="quiet"
-        className="budget-remove"
-        onClick={() => onEdit({ kind: "delete", budgetId })}
-        disabled={disabled}
-      >
-        {t.budgetDelete}
-      </Button>
     </section>
   );
 }

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Landscape } from "../landscape";
 import { useI18n } from "../lib/i18n";
 import { Brand } from "./brand";
+import { RouteTitle } from "./route-title";
 import { SiteFooter } from "./site-footer";
 import "./public-layout.css";
 
@@ -35,5 +36,14 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         <LegalLinks />
       </SiteFooter>
     </div>
+  );
+}
+
+export function TitledPublicLayout({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <RouteTitle />
+      <PublicLayout>{children}</PublicLayout>
+    </>
   );
 }

@@ -18,6 +18,7 @@ import {
   publishRevocation,
   revokeHousehold,
 } from "../lib/household-revocation";
+import { refreshCategoryNames } from "../lib/queries/finance";
 import { sharedExpenseKeys } from "../lib/queries/shared-expenses";
 import { spacesKey, useHouseholdSpace } from "../lib/queries/spaces";
 import { PrivacyProvider } from "../lib/privacy";
@@ -25,7 +26,7 @@ import { postAuth } from "../lib/api";
 import { updatePreferredLocale } from "../lib/commands/profile";
 import { errorMessage } from "../lib/errors";
 import { I18n } from "../lib/i18n";
-import { browserLocale, messages } from "../lib/messages";
+import { normalizeLocale, messages } from "../lib/messages";
 import type { Locale, Message } from "../lib/messages";
 import { RetryWait, useRetryWait } from "../lib/retry-wait";
 import { isUnauthenticated, profileKey, profileEditKey } from "../lib/profile";
@@ -98,7 +99,7 @@ export function AppShell() {
   const locale =
     localeUpdate.isPending && localeUpdate.variables
       ? localeUpdate.variables
-      : browserLocale(profile.preferredLocale);
+      : normalizeLocale(profile.preferredLocale);
   const t = messages[locale];
 
   function changeLocale(next: Locale) {
@@ -113,6 +114,7 @@ export function AppShell() {
     localeWait.clear();
     localeUpdate.mutate(next, {
       onSuccess(updated) {
+        refreshCategoryNames(queryClient);
         void queryClient.cancelQueries({ queryKey: profileKey, exact: true });
         queryClient.setQueryData<Profile>(profileKey, (current) =>
           current

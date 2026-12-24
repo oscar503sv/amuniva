@@ -136,6 +136,9 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await page.locator('a[href^="/app/movements/new?accountId="]').click();
   await expect(page.getByLabel("Cuenta", { exact: true })).toHaveValue(/.+/);
   await page.getByLabel("Importe", { exact: true }).fill("1.25");
+  await page
+    .getByLabel("Categoría", { exact: true })
+    .selectOption({ label: "Comida" });
   await audit("Movimiento");
   const saved = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/transactions"),
@@ -181,6 +184,9 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
     expect((await response.json()).preferredLocale).toBe(locale);
     await expect(language(name)).toBeEnabled();
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(
+      page.locator(".activity-day .ui-row").filter({ hasText: "Caja" }),
+    ).toContainText(locale === "en" ? "Food" : "Comida");
   }
   const menu = page.getByRole("button", { name: /Menú de cuenta/ });
   const profile = page.getByRole("menuitem", { name: "Perfil y preferencias" });
@@ -374,12 +380,24 @@ test("household budget allocation and stale edit under Caddy CSP", async ({
     page.getByText(/Otra persona actualizó el presupuesto/),
   ).toBeVisible();
   await expect(page.getByText(/135[.,]50/)).toHaveCount(2);
+  const remove = page.locator(".budget-summary").getByRole("button", {
+    name: "Eliminar presupuesto",
+  });
+  await expect(remove).toBeVisible();
+  expect((await remove.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await button("Editar tope").focus();
+  await page.keyboard.press("Tab");
+  await expect(remove).toBeFocused();
+  await expect(remove).not.toHaveCSS("outline-style", "none");
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(
     violations
       .filter((v) => ["serious", "critical"].includes(v.impact))
       .map((v) => v.id),
   ).toEqual([]);
+  await remove.click();
+  await dialog.getByRole("button", { name: "Eliminar presupuesto" }).click();
+  await expect(button("Crear presupuesto")).toBeVisible();
 });
 
 test("shared expense edit and reacceptance under Caddy CSP", async ({

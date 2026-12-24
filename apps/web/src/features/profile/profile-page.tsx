@@ -3,7 +3,7 @@ import { useSpacePlan } from "../../lib/queries/plan";
 import { usePersonalSpace } from "../../lib/queries/spaces";
 import { LegalLinks } from "../../layout/legal-links";
 import { SecuritySection } from "./security-section";
-import { financeKey } from "../../lib/queries/finance";
+import { financeKey, refreshCategoryNames } from "../../lib/queries/finance";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { PageChrome, PageHeader } from "../../layout/page-header";
 import {
@@ -235,12 +235,17 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
         );
       }
     },
-    onSuccess(updated, patch) {
+    onSuccess(updated, patch, previous) {
       queryClient.setQueryData<Profile>(
         profileKey,
         (stored) => stored && { ...stored, ...changedValues(updated, patch) },
       );
-      if (patch.timeZone !== undefined) {
+      if (
+        patch.preferredLocale &&
+        previous?.preferredLocale !== updated.preferredLocale
+      ) {
+        refreshCategoryNames(queryClient);
+      } else if (patch.timeZone !== undefined) {
         void queryClient.invalidateQueries({ queryKey: financeKey });
       }
       setDraft({});

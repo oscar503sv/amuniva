@@ -29,6 +29,7 @@ const paths = {
   clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 7v5l3 2",
   pause: "M9 5v14m6-14v14",
   resume: "m8 5 11 7-11 7z",
+  trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   archive: "M4 5h16v4H4zM6 9v10h12V9M10 13h4",
   link: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1",
   unlink:

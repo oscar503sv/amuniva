@@ -56,7 +56,8 @@ func (db *sessionTestDB) QueryRow(_ context.Context, _ string, args ...any) pgx.
 		*dest[0].(*int64) = 42
 		*dest[1].(*pgtype.UUID) = fixtureUser
 		*dest[2].(*pgtype.Timestamptz) = pgtype.Timestamptz{Time: sessionTestExpiry, Valid: true}
-		*dest[3].(*bool) = db.due && db.lookup == 1
+		*dest[3].(*string) = "en"
+		*dest[4].(*bool) = db.due && db.lookup == 1
 		return nil
 	})
 }
@@ -96,7 +97,7 @@ func TestSessionValidationRefresh(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || actor.UserID() != fixtureUser.String() || actor.SessionID() != 42 || !actor.ExpiresAt().Equal(sessionTestExpiry) {
+			if err != nil || actor.UserID() != fixtureUser.String() || actor.SessionID() != 42 || actor.PreferredLocale() != "en" || !actor.ExpiresAt().Equal(sessionTestExpiry) {
 				t.Fatalf("invalid principal: %v", err)
 			}
 		})

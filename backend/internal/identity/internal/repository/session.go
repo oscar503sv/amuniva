@@ -10,16 +10,20 @@ import (
 )
 
 type UserSession struct {
-	ID            int64
-	UserID        pgtype.UUID
-	ExpiresAt     time.Time
-	RefreshDue    bool
-	LegalAccepted bool
+	ID              int64
+	UserID          pgtype.UUID
+	ExpiresAt       time.Time
+	RefreshDue      bool
+	LegalAccepted   bool
+	PreferredLocale string
 }
 
 func FindUserSession(ctx context.Context, db DB, hash []byte, version string) (UserSession, error) {
 	row, err := dbgen.New(db).GetActiveSessionByTokenHash(ctx, dbgen.GetActiveSessionByTokenHashParams{TokenHash: hash, Kind: "USER", TextVersion: version})
-	return UserSession{ID: row.ID, UserID: row.UserID, ExpiresAt: row.AbsoluteExpiresAt.Time, RefreshDue: row.RefreshDue, LegalAccepted: row.LegalAccepted}, err
+	return UserSession{
+		ID: row.ID, UserID: row.UserID, ExpiresAt: row.AbsoluteExpiresAt.Time,
+		RefreshDue: row.RefreshDue, LegalAccepted: row.LegalAccepted, PreferredLocale: row.PreferredLocale,
+	}, err
 }
 
 func (tx Tx) RecordAcceptance(ctx context.Context, user pgtype.UUID, version, source string) error {

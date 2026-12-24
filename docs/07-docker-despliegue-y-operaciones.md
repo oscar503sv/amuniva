@@ -551,6 +551,10 @@ Cuando la app esté pública, cambiar solo el enlace de `PrimaryLink` en
 pruebas que hoy excluyen ese destino. Para una nueva versión legal reconstruir y
 publicar también la landing con los mismos catálogos de la web y verificar la fecha en las cuatro rutas.
 
+### Compatibilidad del idioma de cuenta
+
+Publicar la API que devuelve `preferredLocale` en `GET /api/v1/auth/session` antes de la web que lo consume. El cambio no requiere migración ni una nueva versión legal. Comprobar la renovación con una cuenta de prueba cuyo idioma difiera del navegador. No hay traducción masiva al desplegar. Si una cuenta ya tenía las categorías en el otro idioma, cambiar a ese idioma y volver al deseado permite actualizar las coincidencias del catálogo. Revertir el binario conserva los nombres guardados.
+
 ### Runbook: desplegar la app con Coolify (PENDIENTE DE EJECUCIÓN)
 
 No se ha accedido a ningún VPS ni se ha modificado DNS. Fuentes oficiales de

@@ -121,9 +121,10 @@ func registerSessionRoutes(mux httpx.Router, service Service, logger *slog.Logge
 		_ = json.NewEncoder(w).Encode(struct {
 			UserID                  string    `json:"userId"`
 			ExpiresAt               time.Time `json:"expiresAt"`
+			PreferredLocale         string    `json:"preferredLocale"`
 			LegalVersion            string    `json:"legalVersion"`
 			LegalAcceptanceRequired bool      `json:"legalAcceptanceRequired"`
-		}{actor.UserID(), actor.ExpiresAt().UTC(), identity.LegalVersion, actor.LegalRequired()})
+		}{actor.UserID(), actor.ExpiresAt().UTC(), actor.PreferredLocale(), identity.LegalVersion, actor.LegalRequired()})
 	})))
 
 	accept := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

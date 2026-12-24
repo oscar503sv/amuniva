@@ -557,7 +557,10 @@ it("validates amounts, maps API field errors, edits and clears the limit, then d
     { totalLimit: null },
   ]);
 
-  fireEvent.click(screen.getByRole("button", { name: "Delete budget" }));
+  const remove = screen.getByRole("button", { name: "Delete budget" });
+  expect(remove.closest(".budget-summary")).toBeInTheDocument();
+  fireEvent.click(remove);
+  expect(calls.some((call) => call.method === "DELETE")).toBe(false);
   const confirm = within(screen.getByRole("dialog", { name: "Delete budget" }));
   expect(
     confirm.getByText(/Your transactions and balances are kept/),
@@ -1114,4 +1117,17 @@ it("copies an empty household month in Spanish and preserves the key on retry", 
   });
   expect(posts[0]?.key).toBeTruthy();
   expect(posts[1]?.key).toBe(posts[0]?.key);
+});
+
+it("disables month deletion while a write is rate limited", async () => {
+  await show({
+    budget: sample(),
+    write: () => failure(429, "RATE_LIMITED", [], { "Retry-After": "30" }),
+  });
+  const remove = await screen.findByRole("button", { name: "Delete budget" });
+  expect(remove).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Edit limit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove limit" }));
+  await screen.findByRole("group", { name: /Too many attempts/ });
+  expect(remove).toBeDisabled();
 });
