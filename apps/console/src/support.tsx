@@ -2,20 +2,22 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { Button, Field, LoadingState, Select } from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { BackLink } from "./administration";
-import { lookup } from "./lib/commands";
+import { BackLink, State, Priority } from "./common";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { useRecord } from "./linked";
+import { uuid, ticketFilters } from "./lib/filters";
 import {
   createTicket,
   updateTicket,
   type Update,
 } from "./lib/commands/tickets";
-import { useI18n } from "./lib/i18n";
+import { useI18n, useTitle } from "./lib/i18n";
 import { me } from "./lib/queries";
-import { tickets, ticket, type Filters } from "./lib/queries/tickets";
-import { RequestError } from "./lib/request-error";
+import { TicketList } from "./ticket-list";
+import { ticket, team, type Filters } from "./lib/queries/tickets";
+import { RequestError, ReadError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
 import { useCommand } from "./lib/use-command";
-import { Users } from "./users";
 
 type Status = ApiSchemas["TicketStatus"];
 type Case = ApiSchemas["TicketDetail"];
@@ -25,7 +27,6 @@ const transitions: Record<Status, Status[]> = {
   RESOLVED: ["OPEN", "CLOSED"],
   CLOSED: [],
 };
-const states: Status[] = ["OPEN", "PENDING", "RESOLVED", "CLOSED"];
 
 function value(data: FormData, key: string) {
   return String(data.get(key) ?? "").trim();
@@ -33,6 +34,7 @@ function value(data: FormData, key: string) {
 
 function Create({ open }: { open: (id: string) => void }) {
   const { t } = useI18n();
+  useTitle(t.newTicket);
   const command = useCommand(createTicket, ({ id }) => open(id));
   const blocked = command.isPending || command.wait.blocked;
   return (
@@ -107,6 +109,7 @@ function Editor({
   refresh: () => Promise<void>;
 }) {
   const { t } = useI18n();
+  const staff = useQuery(team(meId, manage));
   const note = useRef<HTMLFormElement>(null);
   const command = useCommand(
     async (input: Update) => {
@@ -181,16 +184,31 @@ function Editor({
               if (id) send({ assignee: id });
             }}
           >
-            <Field
-              name="assignee"
-              label={t.assignee}
-              required
-              maxLength={36}
-              autoComplete="off"
-              spellCheck={false}
-            />
+            <label>
+              {t.assignee}
+              <Select
+                name="assignee"
+                required
+                key={staff.data ? data.assignee : "loading"}
+                defaultValue={data.assignee ?? ""}
+                disabled={!staff.data}
+              >
+                <option value="">{t.choose}</option>
+                {staff.data?.map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.email} · {m.role}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            {staff.isPending && (
+              <LoadingState label={t.loading} layout="list" />
+            )}
+            {staff.error && (
+              <ReadError error={staff.error} retry={staff.refetch} />
+            )}
             <div className="choices">
-              <Button type="submit" disabled={blocked}>
+              <Button type="submit" disabled={blocked || !staff.data}>
                 {t.assign}
               </Button>
               {data.assignee !== meId && (
@@ -236,32 +254,21 @@ function Detail({
   const { t, locale } = useI18n();
   const [cursor, setCursor] = useState<string>();
   const query = useQuery(ticket(id, cursor));
-  const [record, setRecord] = useState<
-    ApiSchemas["ConsoleUser"] | ApiSchemas["ConsoleHousehold"]
-  >();
-  const search = useCommand<
-    Awaited<ReturnType<typeof lookup>>,
-    Parameters<typeof lookup>[0]
-  >(lookup, (result) => setRecord(result));
+  const { search, view } = useRecord(t.backTicket);
+  const directory = useQueryClient()
+    .getQueryData(me.queryKey)
+    ?.permissions.includes("directory.read");
   const data = query.data;
   const refresh = async () => {
     if (cursor) setCursor(undefined);
     else await query.refetch();
   };
-  if (record)
-    return (
-      <>
-        <Button variant="quiet" onClick={() => setRecord(undefined)}>
-          ← {t.backTicket}
-        </Button>
-        <Users initial={record} />
-      </>
-    );
+  if (view) return view;
   return (
     <>
       <div className="heading">
-        <Button variant="quiet" onClick={back}>
-          ← {t.backTickets}
+        <Button variant="quiet" icon="previous" onClick={back}>
+          {t.backTickets}
         </Button>
         <Button
           variant="secondary"
@@ -274,7 +281,7 @@ function Detail({
       {query.isPending ? (
         <LoadingState label={t.loading} layout="page" />
       ) : query.isError ? (
-        <RequestError error={query.error} retry={query.refetch} />
+        <ReadError error={query.error} retry={query.refetch} />
       ) : (
         data && (
           <>
@@ -287,18 +294,28 @@ function Detail({
                 </div>
                 <div>
                   <dt>{t.status}</dt>
-                  <dd className="badge">{t.ticketStates[data.status]}</dd>
+                  <dd>
+                    <State value={data.status}>
+                      {t.ticketStates[data.status]}
+                    </State>
+                  </dd>
                 </div>
                 <div>
                   <dt>{t.priority}</dt>
-                  <dd>{data.priority === "HIGH" ? t.high : t.normal}</dd>
+                  <dd>
+                    <Priority value={data.priority} />
+                  </dd>
                 </div>
                 <div>
                   <dt>{t.staff}</dt>
-                  <dd>{data.assignee ?? t.unassigned}</dd>
+                  <dd>
+                    {data.assignee
+                      ? (data.assigneeEmail ?? t.former)
+                      : t.unassigned}
+                  </dd>
                 </div>
               </dl>
-              {(data.userId || data.householdId) && (
+              {directory && (data.userId || data.householdId) && (
                 <>
                   <h2>{t.linked}</h2>
                   <div className="choices">
@@ -341,15 +358,19 @@ function Detail({
                       {new Date(entry.at).toLocaleString(locale)}
                     </time>
                     <p>
-                      {t.actor} · {entry.actor}
+                      {t.actor} · {entry.actorEmail ?? t.former}
                     </p>
                     {entry.status && (
-                      <span className="badge">
+                      <State value={entry.status}>
                         {t.ticketStates[entry.status]}
-                      </span>
+                      </State>
                     )}
                     {entry.action === "TICKET_ASSIGN" && (
-                      <p>{entry.assignee ?? t.unassigned}</p>
+                      <p>
+                        {entry.assignee
+                          ? (entry.assigneeEmail ?? t.former)
+                          : t.unassigned}
+                      </p>
                     )}
                     {entry.note && <p>{entry.note}</p>}
                   </li>
@@ -381,134 +402,31 @@ function Detail({
   );
 }
 
-function List({
-  open,
-  meId,
-  filters,
-  setFilters,
-}: {
-  open: (id: string) => void;
-  meId: string;
-  filters: Filters;
-  setFilters: (filters: Filters) => void;
-}) {
-  const { t, locale } = useI18n();
-  const [staff, setStaff] = useState(
-    filters.assignee &&
-      filters.assignee !== meId &&
-      filters.assignee !== "unassigned"
-      ? "other"
-      : (filters.assignee ?? ""),
-  );
-  const query = useQuery(tickets(filters));
-  return (
-    <section>
-      <h2>{t.tickets}</h2>
-      <form
-        className="assignment"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const data = new FormData(e.currentTarget);
-          setFilters({
-            status: states.find((s) => s === data.get("status")),
-            assignee:
-              staff === "other" ? value(data, "assignee") : staff || undefined,
-          });
-        }}
-      >
-        <label>
-          {t.status}
-          <Select name="status" defaultValue={filters.status ?? ""}>
-            <option value="">{t.any}</option>
-            {states.map((s) => (
-              <option key={s} value={s}>
-                {t.ticketStates[s]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          {t.staff}
-          <Select value={staff} onChange={(e) => setStaff(e.target.value)}>
-            <option value="">{t.any}</option>
-            <option value={meId}>{t.mine}</option>
-            <option value="unassigned">{t.unassigned}</option>
-            <option value="other">{t.selectedStaff}</option>
-          </Select>
-        </label>
-        {staff === "other" && (
-          <Field
-            label={t.assignee}
-            name="assignee"
-            pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-            defaultValue={
-              filters.assignee === "unassigned" ? "" : filters.assignee
-            }
-            maxLength={36}
-            required
-            autoComplete="off"
-            spellCheck={false}
-          />
-        )}
-        <Button type="submit">{t.filter}</Button>
-      </form>
-      {query.isPending ? (
-        <LoadingState label={t.loading} layout="page" />
-      ) : query.isError ? (
-        <RequestError error={query.error} retry={query.refetch} />
-      ) : (
-        <>
-          {!query.data.items.length && <p>{t.emptyTickets}</p>}
-          <ul className="members">
-            {query.data.items.map((item) => (
-              <li key={item.id}>
-                <Button variant="secondary" onClick={() => open(item.id)}>
-                  {item.subject}
-                </Button>
-                <span className="badge">{t.ticketStates[item.status]}</span>
-                <span>{item.priority === "HIGH" ? t.high : t.normal}</span>
-                <span>{item.assignee ?? t.unassigned}</span>
-                <time dateTime={item.createdAt}>
-                  {new Date(item.createdAt).toLocaleDateString(locale)}
-                </time>
-              </li>
-            ))}
-          </ul>
-          <div className="choices">
-            {filters.cursor && (
-              <Button
-                variant="secondary"
-                onClick={() => setFilters({ ...filters, cursor: undefined })}
-              >
-                {t.first}
-              </Button>
-            )}
-            {query.data.next && (
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  setFilters({ ...filters, cursor: query.data.next })
-                }
-              >
-                {t.older}
-              </Button>
-            )}
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
 export function Support() {
   const { t } = useI18n();
   const actor = useQueryClient().getQueryData(me.queryKey);
-  const [id, open] = useState<string>();
-  const [filters, setFilters] = useState<Filters>({});
+  const navigate = useNavigate();
+  const { ticketId: id } = useParams({ strict: false });
+  const filters = ticketFilters(useSearch({ strict: false }));
+  const setFilters = (search: Filters) =>
+    void navigate({ to: "/support", search });
+  const open = (ticketId: string) =>
+    void navigate({
+      to: "/support/$ticketId",
+      params: { ticketId },
+      search: filters,
+    });
   const [create, setCreate] = useState(false);
   if (!actor?.permissions.includes("tickets.read"))
     return <p role="alert">{t.denied}</p>;
   const manage = actor.permissions.includes("tickets.manage");
+  if (id && !uuid.test(id))
+    return (
+      <>
+        <BackLink destination="/" />
+        <p role="alert">{t.bad}</p>
+      </>
+    );
   if (id)
     return (
       <Detail
@@ -516,7 +434,7 @@ export function Support() {
         id={id}
         meId={actor.userId}
         manage={manage}
-        back={() => open(undefined)}
+        back={() => setFilters(filters)}
       />
     );
   return (
@@ -541,7 +459,9 @@ export function Support() {
           }}
         />
       ) : (
-        <List
+        <TicketList
+          manage={manage}
+          key={JSON.stringify(filters)}
           open={open}
           meId={actor.userId}
           filters={filters}

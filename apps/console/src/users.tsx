@@ -2,9 +2,9 @@ import type { ApiSchemas } from "@amuniva/api-client";
 import { Button, Field, LoadingState, Select } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
-import { BackLink } from "./administration";
+import { BackLink, State } from "./common";
 import { lookup, manageUser, type AccountAction } from "./lib/commands";
-import { useI18n } from "./lib/i18n";
+import { useI18n, useTitle } from "./lib/i18n";
 import { me } from "./lib/queries";
 import { RequestError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
@@ -28,7 +28,15 @@ function DateValue({ value }: { value?: string }) {
   );
 }
 
-function Household({ home }: { home: Home }) {
+function Household({
+  home,
+  open,
+  busy,
+}: {
+  home: Home;
+  open?: (id: string) => void;
+  busy: boolean;
+}) {
   const { t } = useI18n();
   return (
     <section>
@@ -63,9 +71,22 @@ function Household({ home }: { home: Home }) {
           </tr>
         </thead>
         <tbody>
-          {home.members.map((member, i) => (
-            <tr key={member.userId ?? i}>
-              <td data-label={t.userId}>{member.userId ?? t.deleted}</td>
+          {home.members.map(({ userId, ...member }, i) => (
+            <tr key={userId ?? i}>
+              <td className="member-id" data-label={t.userId}>
+                <span>{userId ?? t.deleted}</span>
+                {userId && open && (
+                  <Button
+                    variant="quiet"
+                    icon="profile"
+                    disabled={busy}
+                    aria-label={t.openUser + " · " + userId}
+                    onClick={() => open(userId)}
+                  >
+                    {t.openUser}
+                  </Button>
+                )}
+              </td>
               <td data-label={t.role}>{t.states[member.role]}</td>
               <td data-label={t.joined}>
                 <DateValue value={member.joinedAt} />
@@ -140,6 +161,7 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
     search.mutate({ query, household: byHousehold });
   }
   const record = home ?? user;
+  useTitle(home ? t.household : t.users);
   const plan = record && (
     <Suspense fallback={<LoadingState label={t.loading} layout="list" />}>
       <Plan
@@ -153,7 +175,7 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
   return (
     <>
       {!initial && <BackLink destination="/" />}
-      <h1>{initial && "householdId" in initial ? t.household : t.users}</h1>
+      <h1>{home ? t.household : t.users}</h1>
       <section>
         <form
           className="assignment"
@@ -197,7 +219,15 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
               ← {t.returnUser}
             </Button>
           )}
-          <Household home={home} />
+          <Household
+            home={home}
+            busy={searching}
+            open={
+              profile?.permissions.includes("directory.read")
+                ? (id) => find(id, false)
+                : undefined
+            }
+          />
           <section>{plan}</section>
         </>
       ) : (
@@ -213,13 +243,7 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
               <div>
                 <dt>{t.status}</dt>
                 <dd>
-                  <span
-                    className={
-                      user.status === "ACTIVE" ? "badge" : "badge failure"
-                    }
-                  >
-                    {t.states[user.status]}
-                  </span>
+                  <State value={user.status}>{t.states[user.status]}</State>
                 </dd>
               </div>
               <div>

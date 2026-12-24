@@ -154,7 +154,7 @@ export const messages = {
     optional: "Opcional",
     privacy:
       "Resume la consulta sin copiar el correo. Omite datos personales, financieros y credenciales. Las notas son permanentes hasta la purga.",
-    assignee: "UUID del responsable",
+    assignee: "Responsable",
     unassigned: "Sin asignar",
     mine: "Mis tickets",
     any: "Todos",
@@ -176,7 +176,6 @@ export const messages = {
       "El estado del ticket cambió o no admite la acción. Actualiza la ficha.",
     ticketId: "UUID del ticket",
     staff: "Responsable",
-    selectedStaff: "Otro responsable",
     ticketStates: {
       OPEN: "Abierto",
       PENDING: "Pendiente",
@@ -374,7 +373,7 @@ export const messages = {
     optional: "Optional",
     privacy:
       "Summarize the request without copying the email. Omit personal data, financial details and credentials. Notes are permanent until purged.",
-    assignee: "Assignee UUID",
+    assignee: "Assignee",
     unassigned: "Unassigned",
     mine: "My tickets",
     any: "All",
@@ -396,7 +395,6 @@ export const messages = {
       "The ticket changed or its status prevents this action. Refresh the details.",
     ticketId: "Ticket UUID",
     staff: "Assignee",
-    selectedStaff: "Another assignee",
     ticketStates: {
       OPEN: "Open",
       PENDING: "Pending",
