@@ -1190,6 +1190,6 @@ El VPS real tiene 2 vCPU y 4 GB, compartidos con otros servicios. El plan supon�
 
 **Validación en producción (2026-12-24)** Instalado en el VPS con R2. Una copia real se descargó, se descifró con la identidad guardada fuera del VPS y se restauró en 5 segundos: esquema 78, 74 tablas y ledger sin diferencias. Pendiente comprobar la primera ejecución automática del temporizador.
 
-**Riesgos abiertos** Se puede perder hasta un día de datos. La misma identidad `age` abre las copias y las claves. Sin `HEARTBEAT_URL` un fallo solo consta en el registro del host. El aviso de privacidad debe declarar que Cloudflare guarda las copias cifradas antes de invitar a usuarios.
+**Riesgos abiertos** Se puede perder hasta un día de datos. La misma identidad `age` abre las copias y las claves. Sin `HEARTBEAT_URL` un fallo solo consta en el registro del host. El aviso de privacidad ES/EN declara desde la versión 2026-12-24 que Cloudflare guarda las copias cifradas.
 
 **Reversión** Desactivar el temporizador y borrar el token. Las copias existentes siguen siendo utilizables con la identidad.

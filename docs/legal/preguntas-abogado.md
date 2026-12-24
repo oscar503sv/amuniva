@@ -21,7 +21,7 @@ Oscar Aragón opera Amuniva como persona natural. El contacto es support@amuniva
 
 ## Encargados y consumidores
 
-10. ¿Qué contratos, garantías, autorizaciones y avisos requieren el alojamiento de Hetzner en Alemania, los respaldos externos y las transferencias internacionales a Resend, a Zoho Mail (buzón de contacto) y a Cloudflare (proxy que descifra el tráfico) en EE. UU.? ¿Cuánto tiempo conservar los mensajes recibidos en ese buzón y cómo informarlo? ¿Qué instrucciones deben recibir encargados, subencargados y destinatarios ante rectificación, eliminación o retirada del consentimiento? ¿Qué revisar antes de cambiar de Owlee a Sentry Cloud?
+10. ¿Qué contratos, garantías, autorizaciones y avisos requieren el alojamiento de Hetzner en Alemania, los respaldos externos y las transferencias internacionales a Resend, a Zoho Mail (buzón de contacto) y a Cloudflare (proxy que descifra el tráfico y almacén de los respaldos cifrados) en EE. UU.? ¿Cuánto tiempo conservar los mensajes recibidos en ese buzón y cómo informarlo? ¿Qué instrucciones deben recibir encargados, subencargados y destinatarios ante rectificación, eliminación o retirada del consentimiento? ¿Qué revisar antes de cambiar de Owlee a Sentry Cloud?
 11. ¿Cómo delimitar las obligaciones entre integrantes y la responsabilidad por errores, interrupciones o pérdida de datos durante la beta gratuita? ¿Son válidas las condiciones de disponibilidad, terminación, cambios y ley aplicable sin menoscabar derechos irrenunciables ni imponer cláusulas abusivas?
 
 ## Tickets internos de soporte
