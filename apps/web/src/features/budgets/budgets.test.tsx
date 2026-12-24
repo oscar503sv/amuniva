@@ -777,11 +777,41 @@ it("returns directly to the profile month with keyboard focus on its heading", a
   await show({ budget: sample() });
   await screen.findByRole("heading", { name: "Groceries" });
   fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
-  expect(await screen.findByText("A plan for this month")).toBeVisible();
+  expect(
+    await screen.findByText("This month has ended and had no budget"),
+  ).toBeVisible();
   expect(screen.queryByText("$68.25")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Current month" }));
   expect(screen.getByRole("heading", { name: "February 2028" })).toHaveFocus();
   expect(await screen.findByText("$68.25")).toBeVisible();
+});
+
+it("explains a past month without a budget and still allows creating one", async () => {
+  const { calls } = await show();
+  await screen.findByText("A plan for this month");
+  expect(
+    screen.queryByRole("button", { name: "Go to current month" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+  expect(await screen.findByText("A plan for this month")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Current month" }));
+  fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+  expect(
+    await screen.findByText("This month has ended and had no budget"),
+  ).toBeVisible();
+  expect(screen.queryByText("A plan for this month")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Go to current month" }));
+  expect(screen.getByRole("heading", { name: "February 2028" })).toHaveFocus();
+  expect(await screen.findByText("A plan for this month")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+  await screen.findByText("This month has ended and had no budget");
+  fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+      period: "2028-01",
+      copyFromPrevious: false,
+    }),
+  );
 });
 
 it("prioritizes over, at and near the limit, keeping the API order for ties", async () => {
