@@ -10,13 +10,19 @@ const LocaleContext = createContext<{
 
 export function I18n({
   initial,
+  onChange,
   children,
 }: {
   initial: Locale;
+  onChange?: (locale: Locale) => void;
   children: ReactNode;
 }) {
-  const [chosen, setLocale] = useState<Locale>();
+  const [chosen, setChosen] = useState<Locale>();
   const locale = chosen ?? initial;
+  function setLocale(next: Locale) {
+    setChosen(next);
+    onChange?.(next);
+  }
   return (
     <LocaleContext.Provider value={{ locale, setLocale }}>
       {children}

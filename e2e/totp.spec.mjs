@@ -98,7 +98,7 @@ for (const locale of ["es", "en"]) {
       async function signIn() {
         await page.goto("about:blank");
         await context.clearCookies();
-        await page.goto("/login");
+        await page.goto(`/login?lang=${locale}`);
         await page.locator('[name="email"]').fill(email);
         await page.locator('[name="password"]').fill(password);
         const result = page.waitForResponse((r) =>

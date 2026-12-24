@@ -35,7 +35,7 @@ import {
 import { RouteTitle } from "./layout/route-title";
 import { requiresLegal } from "./lib/errors";
 import { AuthPage } from "./auth";
-import { PublicLayout } from "./layout/public-layout";
+import { PublicLayout, TitledPublicLayout } from "./layout/public-layout";
 import type { Profile } from "./lib/api";
 import { I18n } from "./lib/i18n";
 import type { Locale } from "./lib/messages";
@@ -164,6 +164,16 @@ const privacy = createRoute({
 const acceptance = createRoute({
   getParentRoute: () => root,
   path: "/legal-acceptance",
+  pendingComponent: () => (
+    <TitledPublicLayout>
+      <RoutePending />
+    </TitledPublicLayout>
+  ),
+  errorComponent: ({ error }) => (
+    <TitledPublicLayout>
+      <PageLoadError error={error} />
+    </TitledPublicLayout>
+  ),
   validateSearch: invitationRedirect,
   component: lazyPage(
     () => import("./features/profile/legal-acceptance"),

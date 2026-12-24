@@ -1,14 +1,13 @@
 import { Button, LoadingState } from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useRouter } from "@tanstack/react-router";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import LegalCheckbox from "../../layout/legal-checkbox";
 import { PageHeader } from "../../layout/page-header";
 import { postAuth } from "../../lib/api";
 import { acceptLegal } from "../../lib/commands/security";
 import { publishRevocation } from "../../lib/household-revocation";
-import { PublicLayout } from "../../layout/public-layout";
-import { RouteTitle } from "../../layout/route-title";
+import { TitledPublicLayout } from "../../layout/public-layout";
 import { I18n, useI18n } from "../../lib/i18n";
 import { legalVersion } from "../../lib/legal";
 import { sessionIdentityQuery } from "../../lib/profile";
@@ -39,7 +38,8 @@ const copy = {
 type Destination = "/app" | "/household-invitations";
 
 export function LegalAcceptance({ destination }: { destination: Destination }) {
-  const { t } = useI18n();
+  const { t, setLocale } = useI18n();
+  const [confirmed, setConfirmed] = useState(false);
   const session = useQuery({
     ...sessionIdentityQuery,
     staleTime: 0,
@@ -48,25 +48,32 @@ export function LegalAcceptance({ destination }: { destination: Destination }) {
   });
   if (errorStatus(session.error) === 401)
     return <Navigate to="/login" replace />;
-  if (session.isError)
+  // A failed first fetch also counts as fetched, but cannot confirm cached data.
+  if (
+    session.isPending ||
+    !session.isFetchedAfterMount ||
+    (session.isError && (!session.data || !confirmed))
+  )
     return (
-      <PublicLayout>
-        <RequestError error={session.error} onRetry={session.refetch} />
-      </PublicLayout>
+      <TitledPublicLayout>
+        {session.isError && session.isFetchedAfterMount ? (
+          <RequestError error={session.error} onRetry={session.refetch} />
+        ) : (
+          <LoadingState layout="form" label={t.loading} />
+        )}
+      </TitledPublicLayout>
     );
-  if (session.isPending || !session.isFetchedAfterMount)
-    return <LoadingState layout="form" label={t.loading} />;
+  if (!confirmed) setConfirmed(true);
   if (!session.data.legalAcceptanceRequired)
     return <Navigate to={destination} replace />;
   return (
-    <I18n initial={session.data.preferredLocale}>
-      <RouteTitle />
-      <PublicLayout>
+    <I18n initial={session.data.preferredLocale} onChange={setLocale}>
+      <TitledPublicLayout>
         <AcceptanceForm
           destination={destination}
           version={session.data.legalVersion}
         />
-      </PublicLayout>
+      </TitledPublicLayout>
     </I18n>
   );
 }

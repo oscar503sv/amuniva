@@ -1,4 +1,5 @@
 import { setTestFetch } from "../movement-form/test-request";
+import { notifyManager } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
@@ -95,3 +96,117 @@ it.each([
     expect(fetch).toHaveBeenCalledTimes(1);
   },
 );
+
+const session = {
+  userId: "owner",
+  preferredLocale: "es",
+  legalVersion,
+  legalAcceptanceRequired: true,
+  expiresAt: "2030-01-01T00:00:00Z",
+} as const;
+
+function gate(locale: "es" | "en" = "en") {
+  return makeRouter(
+    locale,
+    createMemoryHistory({ initialEntries: ["/legal-acceptance"] }),
+  );
+}
+
+function failure(status = 500) {
+  return Response.json(
+    { error: { code: "UNEXPECTED_ERROR", message: "Failure" } },
+    { status },
+  );
+}
+
+function expectPublicGate() {
+  expect(screen.getByRole("main")).toBeVisible();
+  expect(screen.getByRole("contentinfo")).toBeVisible();
+  expect(document.title).toBe("Review the current documents · Amuniva");
+  expect(document.documentElement.lang).toBe("en");
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+}
+
+it.each([true, false])(
+  "waits for a confirmed session and preserves the public layout (cached: %s)",
+  async (cached) => {
+    const router = gate();
+    const client = router.options.context.queryClient;
+    if (cached) client.setQueryData(sessionIdentityQuery.queryKey, session);
+    let resolve!: (response: Response) => void;
+    const pending = new Promise<Response>((done) => {
+      resolve = done;
+    });
+    setTestFetch(() => pending);
+    document.title = "Previous page";
+    document.documentElement.lang = "es";
+    await renderRoute(router);
+    expectPublicGate();
+    resolve(failure());
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expectPublicGate();
+    setTestFetch(async () => Response.json(session));
+    fireEvent.click(retry);
+    expect(await screen.findByRole("checkbox")).toBeVisible();
+    expect(document.documentElement.lang).toBe("es");
+    expect(document.title).toBe("Revisa los textos vigentes · Amuniva");
+  },
+);
+
+it("preserves a confirmed gate on background failure and redirects on 401", async () => {
+  const router = gate();
+  setTestFetch(async () => Response.json(session));
+  await renderRoute(router);
+  const checkbox = await screen.findByRole("checkbox");
+  fireEvent.click(checkbox);
+  const client = router.options.context.queryClient;
+  const refetch = () =>
+    client.invalidateQueries({ queryKey: sessionIdentityQuery.queryKey });
+  setTestFetch(async () => failure());
+  await act(async () => {
+    await refetch();
+    // Let the query observer deliver the failed refresh to React.
+    await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+  });
+  expect(client.getQueryState(sessionIdentityQuery.queryKey)?.status).toBe(
+    "error",
+  );
+  expect(screen.getByRole("checkbox")).toBeChecked();
+  expect(screen.getByRole("main")).toBeVisible();
+  expect(screen.getByRole("contentinfo")).toBeVisible();
+  expect(document.documentElement.lang).toBe("es");
+  expect(document.title).toBe("Revisa los textos vigentes · Amuniva");
+  setTestFetch(async () => failure(401));
+  await act(refetch);
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/login");
+});
+
+it("carries a manual choice through logout without reloading", async () => {
+  setTestFetch(async () => Response.json(session));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(null, { status: 204 })),
+  );
+  const router = gate("es");
+  await renderRoute(router);
+  await screen.findByRole("checkbox");
+  fireEvent.click(screen.getByRole("radio", { name: "English" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/login");
+  expect(document.documentElement.lang).toBe("en");
+});
+
+it("redirects on an initial 401 even with a cached session", async () => {
+  const router = gate();
+  router.options.context.queryClient.setQueryData(
+    sessionIdentityQuery.queryKey,
+    session,
+  );
+  setTestFetch(async () => failure(401));
+  await renderRoute(router);
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(router.state.location.pathname).toBe("/login");
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+});

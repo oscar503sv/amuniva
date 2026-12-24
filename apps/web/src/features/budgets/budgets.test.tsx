@@ -1118,3 +1118,16 @@ it("copies an empty household month in Spanish and preserves the key on retry", 
   expect(posts[0]?.key).toBeTruthy();
   expect(posts[1]?.key).toBe(posts[0]?.key);
 });
+
+it("disables month deletion while a write is rate limited", async () => {
+  await show({
+    budget: sample(),
+    write: () => failure(429, "RATE_LIMITED", [], { "Retry-After": "30" }),
+  });
+  const remove = await screen.findByRole("button", { name: "Delete budget" });
+  expect(remove).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Edit limit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove limit" }));
+  await screen.findByRole("group", { name: /Too many attempts/ });
+  expect(remove).toBeDisabled();
+});
