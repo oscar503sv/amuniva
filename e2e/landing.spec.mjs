@@ -131,6 +131,25 @@ for (const [lang, source] of Object.entries({ es, en })) {
           "href",
           lang === "es" ? "/en/" : "/",
         );
+        const plans = page.locator("#plans");
+        await expect(plans).toContainText(
+          lang === "es"
+            ? "1 evento o proyecto personal y 1 del hogar"
+            : "1 personal and 1 household event or project",
+        );
+        await expect(plans).toContainText(
+          lang === "es"
+            ? "Eventos y proyectos ilimitados"
+            : "Unlimited events and projects",
+        );
+        const dir = process.env.AMUNIVA_EVENT_SCREENSHOTS;
+        if (dir)
+          for (const width of [1440, 360]) {
+            await page.setViewportSize({ width, height: 1400 });
+            await plans.screenshot({
+              path: dir + "/planes-" + lang + "-" + width + ".png",
+            });
+          }
         await expect(page.locator(".plus")).toContainText(
           lang === "es" ? "Próximamente" : "Coming soon",
         );
