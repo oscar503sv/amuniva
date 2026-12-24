@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { useI18n } from "../lib/i18n";
 import type { Message } from "../lib/messages";
@@ -7,7 +7,7 @@ export function RouteTitle({ appTitle }: { appTitle?: Message }) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.lang = locale;
     const titles = new Map<string, Message>([
       ["/login", "login"],

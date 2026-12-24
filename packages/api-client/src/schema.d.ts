@@ -4062,6 +4062,8 @@ export interface components {
             current: boolean;
         };
         SessionResponse: {
+            /** @enum {string} */
+            preferredLocale: "es" | "en";
             legalVersion: components["schemas"]["LegalVersion"];
             legalAcceptanceRequired: boolean;
             userId: components["schemas"]["Uuid"];

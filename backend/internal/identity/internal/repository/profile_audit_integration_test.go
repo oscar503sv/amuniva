@@ -63,6 +63,11 @@ func TestUpdateProfileRollsBackAuditWithChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := InTx(t.Context(), pool, func(tx Tx) error {
+		return tx.provisionPersonalSpace(t.Context(), actor, "$argon2id$fixture", "es", "2026-12-24")
+	}); err != nil {
+		t.Fatal(err)
+	}
 	name := "Rollback Name"
 	locale := "en"
 	_, err = UpdateProfile(t.Context(), failAuditDB{Pool: pool}, actor, ProfilePatch{SetDisplayName: true, DisplayName: &name, PreferredLocale: &locale})
@@ -79,6 +84,11 @@ func TestUpdateProfileRollsBackAuditWithChange(t *testing.T) {
 	}
 	if !nameUnchanged || !localeUnchanged {
 		t.Fatal("el cambio de perfil no revirtió")
+	}
+	var unchanged bool
+	if err := pool.QueryRow(t.Context(), `SELECT count(*)=1 FROM amuniva.transaction_categories c
+		JOIN amuniva.spaces s ON s.id=c.space_id WHERE s.personal_owner_user_id=$1 AND c.name='Comida'`, actor).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatalf("category rollback: %v", err)
 	}
 	if events != 0 {
 		t.Fatalf("audit_events persistidos = %d, want 0", events)

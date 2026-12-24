@@ -18,6 +18,7 @@ import {
   publishRevocation,
   revokeHousehold,
 } from "../lib/household-revocation";
+import { refreshCategoryNames } from "../lib/queries/finance";
 import { sharedExpenseKeys } from "../lib/queries/shared-expenses";
 import { spacesKey, useHouseholdSpace } from "../lib/queries/spaces";
 import { PrivacyProvider } from "../lib/privacy";
@@ -113,6 +114,7 @@ export function AppShell() {
     localeWait.clear();
     localeUpdate.mutate(next, {
       onSuccess(updated) {
+        refreshCategoryNames(queryClient);
         void queryClient.cancelQueries({ queryKey: profileKey, exact: true });
         queryClient.setQueryData<Profile>(profileKey, (current) =>
           current

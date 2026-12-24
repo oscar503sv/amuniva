@@ -117,6 +117,7 @@
   --dial-fill: var(--color-peach);
 }
 .budget-breakdown {
+  padding-block-end: var(--space-sm);
   display: grid;
   gap: var(--space-sm);
   align-content: center;
@@ -222,8 +223,19 @@
 .budget-tools .budget-link {
   margin-inline-end: auto;
 }
-.budget-categories > .budget-remove {
-  justify-self: end;
+.budget-month-actions {
+  border-block-start: 1px solid var(--color-divider);
+  margin-block-start: var(--space-sm);
+  padding-block-start: var(--space-sm);
+}
+.budget-month-actions .ui-button {
+  color: var(--color-muted);
+  font-weight: 600;
+  padding-inline: var(--space-sm);
+}
+.budget-month-actions .ui-button:enabled:is(:hover, :focus-visible) {
+  color: var(--color-danger);
+  border-color: currentColor;
 }
 .budget-progress {
   display: grid;

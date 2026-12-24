@@ -17,7 +17,7 @@ Rutas relativas a `/api/v1` (salvo las sondas operativas, que se indican con su 
 | POST | `/me/totp/confirm` | Activar y recibir códigos |
 | POST | `/me/totp/regenerate` | Sustituir los códigos |
 | POST | `/me/totp/disable` | Retirar el factor |
-| GET | `/auth/session` | Consultar sesión actual y estado legal |
+| GET | `/auth/session` | Consultar sesión actual, idioma y estado legal |
 | POST | `/me/legal-acceptance` | Aceptar los dos documentos vigentes (ADR-069) |
 | POST | `/auth/logout` | Cerrar sesión actual |
 | POST | `/auth/logout-all` | Cerrar todas las sesiones del usuario |
@@ -116,7 +116,7 @@ El email se recorta, pasa a minúsculas y normaliza la parte local a Unicode NFC
 
 Las tres rutas usan la cookie `__Host-amuniva_session` y devuelven `Cache-Control: no-store`. Los POST no requieren cuerpo y aplican el control de origen antes de validar la cookie.
 
-- `GET /auth/session` devuelve 200 con `userId` (UUID público), `expiresAt` (vencimiento absoluto en UTC, RFC 3339), `legalVersion` (fecha ISO) y `legalAcceptanceRequired` (booleano).
+- `GET /auth/session` devuelve 200 con `userId` (UUID público), `expiresAt` (vencimiento absoluto en UTC, RFC 3339), `preferredLocale` (obligatorio, `es` o `en`), `legalVersion` (fecha ISO) y `legalAcceptanceRequired` (booleano).
 - `POST /auth/logout` devuelve 204 y borra la cookie. Una cookie ausente o inválida recibe la misma respuesta.
 - `POST /auth/logout-all` requiere una sesión válida. Devuelve 204 y borra la cookie tras confirmar la revocación de todas las sesiones del usuario.
 - Una sesión ausente o inválida en una ruta que exige autenticación devuelve 401 `UNAUTHENTICATED`. Si llegó una cookie de sesión inválida, la respuesta la borra con `Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0` y una fecha vencida. Si falla el acceso a la base, la API devuelve 503 `AUTH_UNAVAILABLE` y conserva la cookie para permitir un reintento.
@@ -184,12 +184,12 @@ devuelve 401 `UNAUTHENTICATED`.
 
 ## Perfil, avatar y preferencias
 
-`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale`, `timeZone`, `remindersEnabled` (booleano, `true` por defecto), `avatarIcon`, `avatarColor`, `weekStart` y `hideAmountsByDefault`. Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al usuario y conservan los datos de sus espacios y membresías. Se registra un único `PROFILE_CHANGED` por PATCH efectivo, sin valores.
+`GET /api/v1/me/profile` y `PATCH /api/v1/me/profile` devuelven 200 con `email` y `emailVerified` (booleano), ambos de solo lectura, `displayName` (string o `null`), `preferredLocale`, `timeZone`, `remindersEnabled` (booleano, `true` por defecto), `avatarIcon`, `avatarColor`, `weekStart` y `hideAmountsByDefault`. Ambas rutas usan el actor de la sesión y responden con `Cache-Control: no-store`. Los cambios se aplican al titular y conservan sus espacios y membresías. Se registra un único `PROFILE_CHANGED` por PATCH efectivo, sin valores.
 
 El PATCH exige el mismo origen y un único objeto `application/json` de hasta 8 KiB, con al menos uno de los campos siguientes. Los campos omitidos conservan su valor.
 
 - `displayName` admite `null` para borrar el nombre. Los strings se normalizan a NFC y se recortan los espacios de los extremos. El nombre resultante admite de 1 a 60 caracteres Unicode y hasta 240 bytes. Se rechazan las categorías Cc, Cf, Cn, Co, Cs, Zl y Zp, incluso en los extremos. Un nombre compuesto solo por espacios es inválido.
-- `preferredLocale` admite exactamente `es` o `en`.
+- `preferredLocale` admite exactamente `es` o `en`. Solo un cambio efectivo traduce en la misma transacción las categorías personales, incluidas las archivadas, cuyo tipo y nombre coinciden exactamente con el catálogo del idioma anterior. Si el destino ya existe para ese tipo según `lower(name)`, se conserva el nombre de origen. Los demás nombres, los identificadores, las asignaciones, los movimientos y el catálogo independiente del hogar permanecen intactos.
 - `timeZone` admite nombres IANA ASCII de hasta 64 bytes que `time.LoadLocation` pueda resolver. Se excluye `Local`. La API incorpora `time/tzdata` para resolver zonas en la imagen distroless.
 - `remindersEnabled` es booleano; desactiva o activa los recordatorios in-app del usuario. No admite `null`.
 - `avatarIcon` y `avatarColor` usan los nombres enumerados en OpenAPI. Ambos admiten `null`. Con icono nulo se muestran iniciales sobre verde de marca. Con icono y color nulo se muestra el icono en verde de marca.
@@ -289,7 +289,7 @@ Los conflictos son 409 `ACCOUNT_ARCHIVED`, `BALANCE_ADJUSTMENT_UNAVAILABLE` si l
 
 El parámetro opcional `kind` acepta una sola aparición con valor `INCOME` o `EXPENSE`. Un valor inválido, vacío o repetido devuelve 400 `VALIDATION_FAILED`. La ruta exige sesión válida (401 `UNAUTHENTICATED`) y membresía activa como titular del espacio PERSONAL. Un ID malformado o un espacio inexistente, ajeno o HOUSEHOLD devuelve el mismo 404 `NOT_FOUND`. Todas las respuestas llevan `Cache-Control: no-store`.
 
-Cada nuevo espacio personal recibe diez categorías de gasto y cuatro de ingreso con nombres en el idioma preferido del titular. El registro empieza en español. Cambiar el idioma del perfil después conserva los nombres guardados.
+Cada nuevo espacio personal recibe diez categorías de gasto y cuatro de ingreso con nombres en el idioma preferido del titular. El registro usa español si se omite `locale`. Al cambiar `preferredLocale`, el PATCH del perfil traduce las coincidencias exactas del catálogo y omite los destinos ocupados.
 
 ## Ingresos, gastos, transferencias y reversiones (AMU-026, AMU-028 y AMU-030)
 

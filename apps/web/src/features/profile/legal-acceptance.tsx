@@ -7,7 +7,9 @@ import { PageHeader } from "../../layout/page-header";
 import { postAuth } from "../../lib/api";
 import { acceptLegal } from "../../lib/commands/security";
 import { publishRevocation } from "../../lib/household-revocation";
-import { useI18n } from "../../lib/i18n";
+import { PublicLayout } from "../../layout/public-layout";
+import { RouteTitle } from "../../layout/route-title";
+import { I18n, useI18n } from "../../lib/i18n";
 import { legalVersion } from "../../lib/legal";
 import { sessionIdentityQuery } from "../../lib/profile";
 import { errorStatus } from "../../lib/errors";
@@ -34,21 +36,52 @@ const copy = {
   },
 };
 
-export function LegalAcceptance({
-  destination,
-}: {
-  destination: "/app" | "/household-invitations";
-}) {
-  const { t, locale } = useI18n();
-  const labels = copy[locale];
-  const router = useRouter();
-  const client = useQueryClient();
+type Destination = "/app" | "/household-invitations";
+
+export function LegalAcceptance({ destination }: { destination: Destination }) {
+  const { t } = useI18n();
   const session = useQuery({
     ...sessionIdentityQuery,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: "always",
   });
+  if (errorStatus(session.error) === 401)
+    return <Navigate to="/login" replace />;
+  if (session.isError)
+    return (
+      <PublicLayout>
+        <RequestError error={session.error} onRetry={session.refetch} />
+      </PublicLayout>
+    );
+  if (session.isPending || !session.isFetchedAfterMount)
+    return <LoadingState layout="form" label={t.loading} />;
+  if (!session.data.legalAcceptanceRequired)
+    return <Navigate to={destination} replace />;
+  return (
+    <I18n initial={session.data.preferredLocale}>
+      <RouteTitle />
+      <PublicLayout>
+        <AcceptanceForm
+          destination={destination}
+          version={session.data.legalVersion}
+        />
+      </PublicLayout>
+    </I18n>
+  );
+}
+
+function AcceptanceForm({
+  destination,
+  version,
+}: {
+  destination: Destination;
+  version: string;
+}) {
+  const { t, locale } = useI18n();
+  const labels = copy[locale];
+  const router = useRouter();
+  const client = useQueryClient();
   const form = useRef<HTMLFormElement>(null);
   const retry = useRetryWait();
   const action = useWriteMutation({
@@ -68,20 +101,14 @@ export function LegalAcceptance({
       });
     },
   });
-  if (errorStatus(session.error) === 401 || errorStatus(action.error) === 401)
+  if (errorStatus(action.error) === 401)
     return <Navigate to="/login" replace />;
-  if (session.isError)
-    return <RequestError error={session.error} onRetry={session.refetch} />;
-  if (session.isPending)
-    return <LoadingState layout="form" label={t.loading} />;
-  if (!session.data.legalAcceptanceRequired)
-    return <Navigate to={destination} replace />;
-  const outdated = session.data.legalVersion !== legalVersion;
+  const outdated = version !== legalVersion;
   return (
     <>
       <PageHeader>{t.legalTitle}</PageHeader>
       <p>
-        {labels.intro} <time>{session.data.legalVersion}</time>.
+        {labels.intro} <time>{version}</time>.
       </p>
       <form
         className="auth-form"

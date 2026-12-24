@@ -59,6 +59,7 @@ function Root() {
   const { queryClient, initialLocale } = root.useRouteContext();
   const invitation = householdInvitation.useMatch({ shouldThrow: false });
   const invitationLocale = invitation?.loaderData?.preferredLocale;
+  const gate = acceptance.useMatch({ shouldThrow: false });
   const hasProfile = app.useMatch({
     shouldThrow: false,
     select: (match) => Boolean(match.loaderData),
@@ -66,7 +67,7 @@ function Root() {
   return (
     <QueryClientProvider client={queryClient}>
       <I18n key={invitationLocale} initial={invitationLocale ?? initialLocale}>
-        {!hasProfile && <RouteTitle />}
+        {!gate && !hasProfile && <RouteTitle />}
         <Outlet />
       </I18n>
     </QueryClientProvider>
@@ -161,7 +162,7 @@ const privacy = createRoute({
   ),
 });
 const acceptance = createRoute({
-  getParentRoute: () => publicRoutes,
+  getParentRoute: () => root,
   path: "/legal-acceptance",
   validateSearch: invitationRedirect,
   component: lazyPage(
@@ -612,9 +613,9 @@ const routeTree = root.addChildren([
   index,
   terms,
   privacy,
+  acceptance,
   publicRoutes.addChildren([
     login,
-    acceptance,
     register,
     forgot,
     verify,

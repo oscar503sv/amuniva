@@ -36,6 +36,8 @@ func TestLegalRegistration(t *testing.T) {
 func TestLegalGateRegisteredRoutes(t *testing.T) {
 	f := newBudgetFixture(t)
 	a, b := f.register(), f.register()
+	f.check(f.send("GET", "/api/v1/auth/session", "", "", ""), 401, "UNAUTHENTICATED")
+	f.check(f.send("PATCH", localePath, a.token, "", `{"preferredLocale":"en"}`), 200, "")
 	f.exec("UPDATE amuniva.legal_acceptances SET text_version='2000-01-01' WHERE user_id=$1", a.user)
 	f.exec("DELETE FROM amuniva.legal_acceptances WHERE user_id=$1", b.user)
 	mux := &recordingRouter{ServeMux: http.NewServeMux()}
@@ -75,14 +77,16 @@ func TestLegalGateRegisteredRoutes(t *testing.T) {
 	for _, bad := range []string{"{}", `{"acceptedLegalVersion":"2000-01-01"}`, strings.TrimSuffix(body, "}") + `,"userId":"` + b.user + `"}`} {
 		f.check(f.send("POST", path, a.token, "", bad), 400, "VALIDATION_FAILED")
 	}
-	session := func(u budgetUser, required bool) {
+	session := func(u budgetUser, required bool, locale string) {
 		w := f.send("GET", "/api/v1/auth/session", u.token, "", "")
 		f.check(w, 200, "")
-		if !strings.Contains(w.Body.String(), fmt.Sprintf(`"legalAcceptanceRequired":%t`, required)) || !strings.Contains(w.Body.String(), identity.LegalVersion) {
+		if !strings.Contains(w.Body.String(), fmt.Sprintf(`"preferredLocale":%q`, locale)) ||
+			!strings.Contains(w.Body.String(), fmt.Sprintf(`"legalAcceptanceRequired":%t`, required)) ||
+			!strings.Contains(w.Body.String(), identity.LegalVersion) {
 			t.Fatal("incorrect version state")
 		}
 	}
-	session(a, true)
+	session(a, true, "en")
 	results := make(chan int, 2)
 	for range 2 {
 		go func() { results <- f.send("POST", path, a.token, "", body).Code }()
@@ -92,8 +96,8 @@ func TestLegalGateRegisteredRoutes(t *testing.T) {
 			t.Errorf("concurrent acceptance returned %d", code)
 		}
 	}
-	session(a, false)
-	session(b, true)
+	session(a, false, "en")
+	session(b, true, "es")
 	f.check(f.send("GET", "/api/v1/me/profile", a.token, "", ""), 200, "")
 	f.check(f.send("GET", "/api/v1/me/profile", b.token, "", ""), 403, "LEGAL_ACCEPTANCE_REQUIRED")
 	deletionAssert(t, f, `SELECT count(*)=2 AND count(*) FILTER(WHERE text_version=$2 AND source='renewal')=1 FROM amuniva.legal_acceptances WHERE user_id=$1`, a.user, identity.LegalVersion)

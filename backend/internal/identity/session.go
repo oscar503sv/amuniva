@@ -35,14 +35,16 @@ var ErrUnauthenticated = errors.New("unauthenticated")
 
 // Principal identifies the actor and session without retaining a credential.
 type Principal struct {
-	userID        pgtype.UUID
-	sessionID     int64
-	retryKey      [32]byte
-	expiresAt     time.Time
-	legalRequired bool
+	userID          pgtype.UUID
+	sessionID       int64
+	retryKey        [32]byte
+	expiresAt       time.Time
+	legalRequired   bool
+	preferredLocale string
 }
 
-func (p Principal) LegalRequired() bool { return p.legalRequired }
+func (p Principal) PreferredLocale() string { return p.preferredLocale }
+func (p Principal) LegalRequired() bool     { return p.legalRequired }
 
 func (s *Service) AcceptLegal(ctx context.Context, actor Principal, version string) error {
 	if version != LegalVersion {
@@ -103,7 +105,10 @@ func (s *Service) ValidateSession(ctx context.Context, raw string) (Principal, e
 	}
 	// Domain-separated from the stored session hash. Never persist a fast password verifier.
 	retryKey := sha256.Sum256([]byte("amuniva/security-retry/v1|" + raw))
-	return Principal{legalRequired: !session.LegalAccepted, retryKey: retryKey, userID: session.UserID, sessionID: session.ID, expiresAt: session.ExpiresAt}, nil
+	return Principal{
+		userID: session.UserID, sessionID: session.ID, expiresAt: session.ExpiresAt,
+		preferredLocale: session.PreferredLocale, legalRequired: !session.LegalAccepted, retryKey: retryKey,
+	}, nil
 }
 
 func sessionError(err error) error {

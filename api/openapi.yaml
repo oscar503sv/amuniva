@@ -9646,8 +9646,11 @@ components:
     SessionResponse:
       type: object
       additionalProperties: false
-      required: [userId, expiresAt, legalVersion, legalAcceptanceRequired]
+      required: [userId, expiresAt, preferredLocale, legalVersion, legalAcceptanceRequired]
       properties:
+        preferredLocale:
+          type: string
+          enum: [es, en]
         legalVersion:
           $ref: '#/components/schemas/LegalVersion'
         legalAcceptanceRequired:

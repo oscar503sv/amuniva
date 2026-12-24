@@ -23,6 +23,7 @@ const home = "0193d88a-9e4b-7ade-9856-a9c7ba23e6a0";
 const session = (userId = actor) => ({
   userId,
   legalVersion: "2026-12-24" as const,
+  preferredLocale: "es" as const,
   legalAcceptanceRequired: false,
   expiresAt: "2027-01-01T00:00:00Z",
 });

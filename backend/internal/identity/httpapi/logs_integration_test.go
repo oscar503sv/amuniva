@@ -112,7 +112,7 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 	cookie := cookieName + "=" + sessionToken
 	w := sessionRequest(handler, http.MethodGet, sessionPath, false, cookie)
 	var payload map[string]any
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &payload) != nil || len(payload) != 4 || payload["legalVersion"] != identity.LegalVersion || payload["legalAcceptanceRequired"] != false || payload["userId"] == nil || payload["expiresAt"] == nil || payload["userId"] == "" || payload["expiresAt"] == "" {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &payload) != nil || len(payload) != 5 || payload["preferredLocale"] != "es" || payload["legalVersion"] != identity.LegalVersion || payload["legalAcceptanceRequired"] != false || payload["userId"] == nil || payload["expiresAt"] == nil || payload["userId"] == "" || payload["expiresAt"] == "" {
 		t.Fatalf("session returned an unexpected payload: %d", w.Code)
 	}
 	const profilePath = "/api/v1/me/profile"

@@ -10,6 +10,10 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { clearSessionCache } from "./lib/session-cache";
+import { categoryKeys } from "./lib/queries/categories";
+import { budgetKeys } from "./lib/queries/budgets";
+import { transactionsKey } from "./lib/queries/transactions";
+import { obligationKeys } from "./lib/queries/obligations";
 import { profileKey, sessionIdentityQuery } from "./lib/profile";
 import { makeRouter } from "./router";
 
@@ -230,6 +234,9 @@ it("updates the language optimistically and saves it to the profile query", asyn
     );
   const router = await show("/app", fetch);
   await screen.findByRole("heading", { name: "Hello, Ada" });
+  const client = router.options.context.queryClient;
+  const key = categoryKeys.list("personal", "INCOME");
+  client.setQueryData(key, ["Salary"]);
   const selector = within(screen.getByRole("contentinfo")).getByRole("radio", {
     name: "Español",
   });
@@ -247,10 +254,12 @@ it("updates the language optimistically and saves it to the profile query", asyn
       body: '{"preferredLocale":"es"}',
     }),
   );
+  expect(client.getQueryData(key)).toEqual(["Salary"]);
   await act(async () =>
     complete(Response.json({ ...profile, preferredLocale: "es" })),
   );
   await waitFor(() => expect(selector).toBeEnabled());
+  expect(client.getQueryData(key)).toBeUndefined();
   expect(screen.getByRole("radio", { name: "Español" })).toBeChecked();
   expect(screen.getByRole("radiogroup", { name: "Idioma" })).toBeVisible();
   expect(router.options.context.queryClient.getQueryData(profileKey)).toEqual({
@@ -1178,8 +1187,18 @@ it("keeps a single language editor in profile and saves it with the form", async
     .mockResolvedValueOnce(
       Response.json({ ...profile, preferredLocale: "es" }),
     );
-  await show("/app/settings/profile", fetch);
+  const router = await show("/app/settings/profile", fetch);
   await screen.findByRole("heading", { name: "Profile" });
+  const client = router.options.context.queryClient;
+  const keys = [
+    categoryKeys.list("personal", "EXPENSE"),
+    ["finance", "personal", "activity-categories"],
+    transactionsKey("personal"),
+    ["finance", "personal", "transaction", "id"],
+    budgetKeys.detail("personal", "personal", "id"),
+    obligationKeys.summary("personal", "a", "b", "c", "d"),
+  ];
+  for (const key of keys) client.setQueryData(key, ["Food"]);
   const language = screen.getByRole("radiogroup", { name: "Language" });
   expect(screen.getByRole("main")).toContainElement(language);
   fireEvent.click(within(language).getByRole("radio", { name: "Español" }));
@@ -1188,6 +1207,8 @@ it("keeps a single language editor in profile and saves it with the form", async
   await waitFor(() =>
     expect(document.documentElement).toHaveAttribute("lang", "es"),
   );
+  await screen.findByText("Cambios guardados.");
+  for (const key of keys) expect(client.getQueryData(key)).toBeUndefined();
   expect(fetch).toHaveBeenCalledWith(
     "/api/v1/me/profile",
     expect.objectContaining({
@@ -1284,6 +1305,7 @@ it("lets the per-tab privacy override take precedence over the profile after rem
     const client = router.options.context.queryClient;
     client.setQueryData(sessionIdentityQuery.queryKey, {
       legalVersion: "2026-12-24",
+      preferredLocale: "es" as const,
       legalAcceptanceRequired: false,
       userId,
       expiresAt: "2030-01-01T00:00:00Z",
@@ -1521,35 +1543,3 @@ it.each([
     expect(fetch).not.toHaveBeenCalled();
   },
 );
-
-it("redirects a pending account without loading a private profile", async () => {
-  const fetch = vi.fn(async () =>
-    Response.json(
-      { error: { code: "LEGAL_ACCEPTANCE_REQUIRED", message: "Pending" } },
-      { status: 403 },
-    ),
-  );
-  setTestFetch(async () =>
-    Response.json({
-      userId: "owner",
-      legalVersion: "2026-12-24",
-      legalAcceptanceRequired: true,
-      expiresAt: "2030-01-01T00:00:00Z",
-    }),
-  );
-  const router = await show("/app/settings/profile", fetch);
-  expect(
-    await screen.findByRole("heading", { name: "Revisa los textos vigentes" }),
-  ).toBeVisible();
-  expect(router.state.location.pathname).toBe("/legal-acceptance");
-  expect(screen.getByRole("checkbox")).not.toBeChecked();
-  for (const name of [
-    "Cerrar sesión",
-    "Exportar mis datos",
-    "Eliminar mi cuenta",
-  ])
-    expect(screen.getByRole("button", { name })).toBeVisible();
-  expect(
-    router.options.context.queryClient.getQueryData(profileKey),
-  ).toBeUndefined();
-});

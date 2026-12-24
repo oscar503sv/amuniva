@@ -24,7 +24,7 @@ VALUES ($1, $2, $3, $4, $5, coalesce(nullif(sqlc.arg(browser)::text, ''), 'Other
 RETURNING id, user_id, kind, created_at, last_seen_at, idle_expires_at, absolute_expires_at, mfa_verified_at, revoked_at;
 
 -- name: GetActiveSessionByTokenHash :one
-SELECT s.id, s.user_id, s.absolute_expires_at,
+SELECT s.id, s.user_id, s.absolute_expires_at, u.preferred_locale,
        (s.last_seen_at < statement_timestamp() - interval '5 minutes')::boolean AS refresh_due,
        EXISTS (SELECT 1 FROM amuniva.legal_acceptances a
                WHERE a.user_id = s.user_id AND a.text_version = $3) AS legal_accepted
