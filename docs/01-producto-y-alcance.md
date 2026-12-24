@@ -15,7 +15,7 @@
 - Free cuesta $0. Los precios de referencia de Plus son **$6.99/mes** o **$59.99/año** en USD. La beta es gratuita, sin cobros ni límites comerciales.
 - Una suscripción pagada por espacio beneficiario, con titular de facturación separado.
 - Con límites activos, Free permite 5 cuentas activas (incluidas tarjetas de crédito), 4 metas activas por espacio (4 personales y 4 por hogar, con cupos independientes), 10 obligaciones activas y 2 integrantes del hogar. Plus elimina los tres primeros límites y admite hasta 6 integrantes. Préstamos y cuentas por cobrar quedan fuera de las 5 cuentas.
-- El presupuesto mensual personal y del hogar es gratuito, uno por espacio y período, sin límite de meses por plan. El futuro presupuesto de proyecto o evento se reserva para Plus (ADR-059).
+- El presupuesto mensual personal y del hogar es gratuito, uno por espacio y período, sin límite de meses por plan. En Presupuestos, «Eventos y proyectos» permite elegir los gastos de un viaje, boda o remodelación. Free admite un evento activo por espacio y Plus, tantos como se necesiten. Archivar libera el cupo. Disponible en el espacio personal (AMUNI-167, ADR-059).
 - Cada espacio tiene su propio plan. El personal autorizado puede regalar Plus indefinidamente o hasta una fecha, también después de activar el cobro. Al pasar a Free todo lo existente sigue visible y utilizable. Solo se impiden altas, reactivaciones o desarchivos de recursos que agotaron su cupo. La recuperación de una cuenta suspendida mantiene su membresía previa con las reglas estructurales del hogar.
 - La landing anuncia estos planes, con Plus como próximo (ADR-072).
 - Transacciones manuales ilimitadas; downgrades no eliminan datos históricos.

@@ -46,6 +46,8 @@ Las rutas de la tabla son relativas a `/api/v1/spaces/{spaceId}`. El inventario 
 | PERSONAL | `POST /transactions/{transactionId}/reversal` |
 | HOUSEHOLD | `GET/POST /household-budgets`, `GET/PATCH/DELETE /household-budgets/{budgetId}` |
 | HOUSEHOLD | `PUT/DELETE /household-budgets/{budgetId}/allocations/{categoryId}`, `PUT /household-budgets/{budgetId}/expenses/{expenseId}` |
+| PERSONAL | `GET/POST /event-budgets`, `GET/PUT/DELETE /event-budgets/{budgetId}` |
+| PERSONAL | `GET /event-budgets/{budgetId}/movements`, `PUT/DELETE /event-budgets/{budgetId}/movements/{transactionId}` |
 | PERSONAL | `GET/POST /budgets` |
 | PERSONAL | `GET/PATCH/DELETE /budgets/{budgetId}` |
 | PERSONAL | `PUT/DELETE /budgets/{budgetId}/allocations/{categoryId}` |

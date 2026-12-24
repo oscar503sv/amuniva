@@ -47,6 +47,8 @@ func seedPrivacyData(t *testing.T, f budgetFixture, user budgetUser, label, amou
 	data.ids["transactionId"] = create("/transactions", "private-expense", fmt.Sprintf(
 		`{"type":"EXPENSE","accountId":%q,"categoryId":%q,"amount":%q,"effectiveDate":"2026-11-30","description":%q}`,
 		data.ids["accountId"], data.ids["categoryId"], amount, note))
+	data.ids["eventId"] = create("/event-budgets", "private-event", strings.Replace(eventBody, "Viaje", "Private event "+label, 1))
+	data.private = append(data.private, "Private event "+label)
 	data.ids["budgetId"] = f.create(user, "private-budget", `{"period":"2026-11","totalLimit":"990000"}`).ID
 	data.ids["goalId"] = create("/goals", "private-goal", fmt.Sprintf(`{"name":%q,"target":"100","note":%q}`, "Private goal "+label, "Private goal note "+label))
 	data.ids["contributionId"] = create("/goals/"+data.ids["goalId"]+"/contributions", "private-contribution", goalContributionBody(data.ids["accountId"], "CONTRIBUTION", "7"))
@@ -64,6 +66,9 @@ func seedPrivacyData(t *testing.T, f budgetFixture, user budgetUser, label, amou
 }
 
 func privacySuffix(path string, ids map[string]string) string {
+	if strings.HasPrefix(path, "/event-budgets/") {
+		path = strings.ReplaceAll(path, "{budgetId}", ids["eventId"])
+	}
 	account := ids["accountId"]
 	switch {
 	case strings.Contains(path, "/loan"):
@@ -122,6 +127,10 @@ func privacyBody(route string) string {
 		return `{"email":"invitations-privacy@example.test"}`
 	case "POST /accounts":
 		return `{"type":"BANK","name":"Denied account","openingBalance":"123"}`
+	case "POST /event-budgets":
+		return eventBody
+	case "PUT /event-budgets/{budgetId}":
+		return eventUpdate("ACTIVE")
 	case "POST /budgets":
 		return `{"period":"2027-01","totalLimit":"123"}`
 	case "POST /household-goals/{goalId}/contributions":
@@ -377,6 +386,8 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 			UNION ALL SELECT 'journal', to_jsonb(r) FROM amuniva.journal_entries r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'posting', to_jsonb(r) FROM amuniva.journal_postings r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'balance', to_jsonb(r) FROM amuniva.ledger_account_balances r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'event', to_jsonb(r) FROM amuniva.event_budgets r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'event-link', to_jsonb(r) FROM amuniva.event_budget_movements r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'budget', to_jsonb(r) FROM amuniva.budgets r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'goal', to_jsonb(r) FROM amuniva.goals r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'obligation', to_jsonb(r) FROM amuniva.obligations r WHERE space_id = ANY($1::uuid[])

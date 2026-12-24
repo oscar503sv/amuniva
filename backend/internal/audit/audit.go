@@ -55,6 +55,11 @@ const (
 	ActionOccurrenceUnlinkedByReversal                      Action = "OCCURRENCE_UNLINKED_BY_REVERSAL"
 	ActionOccurrenceReminderDismissed                       Action = "OCCURRENCE_REMINDER_DISMISSED"
 	ActionOccurrenceReminderSnoozed                         Action = "OCCURRENCE_REMINDER_SNOOZED"
+	ActionEventBudgetCreated                                Action = "EVENT_BUDGET_CREATED"
+	ActionEventBudgetUpdated                                Action = "EVENT_BUDGET_UPDATED"
+	ActionEventBudgetDeleted                                Action = "EVENT_BUDGET_DELETED"
+	ActionEventBudgetAssigned                               Action = "EVENT_BUDGET_ASSIGNED"
+	ActionEventBudgetUnassigned                             Action = "EVENT_BUDGET_UNASSIGNED"
 	ActionBudgetExpenseClassified                           Action = "BUDGET_EXPENSE_CLASSIFIED"
 	ActionBudgetCreated                                     Action = "BUDGET_CREATED"
 	ActionBudgetLimitUpdated                                Action = "BUDGET_LIMIT_UPDATED"
@@ -92,6 +97,7 @@ const (
 	ResourceGoalContribution     ResourceType = "GOAL_CONTRIBUTION"
 	ResourceObligation           ResourceType = "OBLIGATION"
 	ResourceObligationOccurrence ResourceType = "OBLIGATION_OCCURRENCE"
+	ResourceEventBudget          ResourceType = "EVENT_BUDGET"
 	ResourceBudget               ResourceType = "BUDGET"
 	ResourceUser                 ResourceType = "USER"
 	ResourceFinancialAccount     ResourceType = "FINANCIAL_ACCOUNT"
@@ -140,12 +146,13 @@ func (e Event) validate() error {
 		ActionFinancialTransactionRecorded, ActionFinancialTransactionReversed, ActionFinancialTransactionBalanceAdjusted,
 		ActionFinancialTransactionCategoryUpdated, ActionFinancialTransactionDescriptionUpdated,
 		ActionFinancialTransactionCategoryAndDescriptionUpdated,
+		ActionEventBudgetCreated, ActionEventBudgetUpdated, ActionEventBudgetDeleted, ActionEventBudgetAssigned, ActionEventBudgetUnassigned,
 		ActionBudgetExpenseClassified, ActionBudgetCreated, ActionBudgetLimitUpdated, ActionBudgetDeleted, ActionBudgetAllocationUpserted, ActionBudgetAllocationDeleted:
 	default:
 		return fmt.Errorf("audit: acción no soportada %q", e.Action)
 	}
 	switch e.ResourceType {
-	case ResourceSharedExpense, ResourceHousehold, ResourceHouseholdMember, ResourceHouseholdInvitation, ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
+	case ResourceSharedExpense, ResourceHousehold, ResourceHouseholdMember, ResourceHouseholdInvitation, ResourceGoal, ResourceGoalContribution, ResourceUser, ResourceFinancialAccount, ResourceFinancialTransaction, ResourceEventBudget, ResourceBudget, ResourceObligation, ResourceObligationOccurrence:
 	default:
 		return fmt.Errorf("audit: tipo de recurso no soportado %q", e.ResourceType)
 	}

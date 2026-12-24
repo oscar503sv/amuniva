@@ -120,7 +120,7 @@ func TestPlanPersonalLimits(t *testing.T) {
 			beta.check(change(beta, ids[0], true), tc.updated, "")
 			beta.check(create(beta, 78), 201, "")
 			p := beta.plan(u, u.space)
-			if p.Enforced || p.Name != "FREE" || len(p.Usage) != 3 {
+			if p.Enforced || p.Name != "FREE" || len(p.Usage) != 4 || p.Usage[3].Resource != spaces.EventBudgets {
 				t.Fatal("wrong beta plan")
 			}
 			for _, usage := range p.Usage {

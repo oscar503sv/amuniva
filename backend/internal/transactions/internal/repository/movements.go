@@ -72,6 +72,7 @@ type NewMovement struct {
 	Kind              string
 	Account, Category pgtype.UUID
 	CounterAccount    pgtype.UUID `json:",omitzero"`
+	EventBudget       pgtype.UUID `json:",omitzero"`
 	Amount            int64
 	Description       pgtype.Text
 	Date              pgtype.Date
