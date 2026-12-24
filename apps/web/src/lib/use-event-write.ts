@@ -9,7 +9,7 @@ import { spacePlanKey } from "./queries/plan";
 import { useRetryWait } from "./retry-wait";
 import { useWriteMutation } from "./use-write-mutation";
 
-export function useEventWrite(spaceId: string) {
+export function useEventWrite(spaceId: string, household = false) {
   const client = useQueryClient();
   const { locale, t } = useI18n();
   const labels = eventLabels[locale];
@@ -41,7 +41,9 @@ export function useEventWrite(spaceId: string) {
     PLAN_LIMIT_REACHED: labels.limit,
     EVENT_BUDGET_ARCHIVED: labels.locked,
     EVENT_EXPENSE_SHARED: labels.shared,
-    EVENT_EXPENSE_INELIGIBLE: labels.ineligible,
+    EVENT_EXPENSE_INELIGIBLE: household
+      ? labels.sharedIneligible
+      : labels.ineligible,
     BUDGET_VERSION_CONFLICT: labels.conflict,
   };
   return {

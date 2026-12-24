@@ -449,6 +449,12 @@ Aplicar con goose. Down se limita a desarrollo sin metas de hogar y bloquea la t
 
 `event_budgets` usa UUIDv7 de recurso y versión. La FK compuesta de espacio, tipo y moneda y el CHECK PERSONAL impiden presupuestos de hogar. El índice por espacio, estado, inicio e identificador ordena el listado y acota el recuento. El gasto y el disponible se derivan al leer.
 
-`event_budget_movements` usa el BIGINT interno del movimiento como PK. Ambas FK incluyen el espacio. El índice inverso por evento y espacio cubre el detalle y la eliminación. Las cascadas operan hacia los vínculos. Durante la purga 00071, eliminar los movimientos retira sus vínculos y eliminar el espacio retira los eventos. El orden no exige cambiar ninguna fachada contable. La futura asociación de gastos del hogar requerirá su propia referencia al recurso compartido.
+`event_budget_movements` usa el BIGINT interno del movimiento como PK. Ambas FK incluyen el espacio. El índice inverso por evento y espacio cubre el detalle y la eliminación. Las cascadas operan hacia los vínculos. Durante la purga 00071, eliminar los movimientos retira sus vínculos y eliminar el espacio retira los eventos. El orden no exige cambiar ninguna fachada contable.
 
 `app_runtime` solo inserta los datos del plan y actualiza nombre, fechas, objetivo, estado y versión. En los vínculos solo puede cambiar el evento. Los SELECT se restringen a las columnas de lectura y el DELETE a las dos tablas nuevas. No se añaden permisos para lectura operativa, worker ni PUBLIC.
+
+## Eventos y proyectos del hogar (00080, ADR-059)
+
+`household_event_budgets` referencia al hogar y al espacio HOUSEHOLD con su moneda. Mantiene UUIDv7 de recurso y versión e índice por espacio, estado, inicio e ID. Las restricciones PERSONAL de 00079 siguen vigentes. La PK de `household_event_expenses` es el ID interno del gasto compartido. Dos FK compuestas con el espacio impiden cruzar hogares. El índice inverso empieza por evento y espacio. Las cascadas eliminan los vínculos al desaparecer su gasto o evento. Ninguna tabla referencia cuentas, asientos ni usuarios.
+
+El gasto se calcula al leer con SUM de pagos bigint en numeric y conversión comprobada a bigint. Una devolución resta y puede dejar consumo negativo. Los permisos por columna de runtime siguen 00079. El trigger de archivo del hogar se ejecuta con los permisos del invocador y no concede ejecución pública. La reversión segura se describe en ADR-059.

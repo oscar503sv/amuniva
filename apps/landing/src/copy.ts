@@ -39,12 +39,14 @@ export const copy = {
     free: [
       "Hasta 5 cuentas activas",
       "Hasta 4 metas personales y 4 del hogar",
+      "1 evento o proyecto personal y 1 del hogar",
       "Hasta 10 obligaciones",
       "Hogar de 2 personas",
     ],
     plus: [
       "Cuentas activas ilimitadas",
       "Metas ilimitadas",
+      "Eventos y proyectos ilimitados",
       "Obligaciones ilimitadas",
       "Hogar de hasta 6 personas",
     ],
@@ -96,12 +98,14 @@ export const copy = {
     free: [
       "Up to 5 active accounts",
       "Up to 4 personal and 4 household goals",
+      "1 personal and 1 household event or project",
       "Up to 10 obligations",
       "2-person household",
     ],
     plus: [
       "Unlimited active accounts",
       "Unlimited goals",
+      "Unlimited events and projects",
       "Unlimited obligations",
       "Up to 6 people per household",
     ],

@@ -296,6 +296,25 @@ type AmunivaHouseholdCategory struct {
 	Code    string
 }
 
+type AmunivaHouseholdEventBudget struct {
+	ID           pgtype.UUID
+	SpaceID      pgtype.UUID
+	SpaceKind    string
+	CurrencyCode string
+	Name         string
+	StartDate    pgtype.Date
+	EndDate      pgtype.Date
+	TargetMinor  int64
+	Status       string
+	Version      pgtype.UUID
+}
+
+type AmunivaHouseholdEventExpense struct {
+	ExpenseID int64
+	SpaceID   pgtype.UUID
+	BudgetID  pgtype.UUID
+}
+
 type AmunivaHouseholdExpenseCategory struct {
 	ExpenseID  int64
 	SpaceID    pgtype.UUID

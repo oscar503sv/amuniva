@@ -3646,7 +3646,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SharedExpenseRegistration'
+              allOf:
+                - $ref: '#/components/schemas/SharedExpenseRegistration'
+                - not: { properties: { eventBudgetId: {} }, required: [eventBudgetId] }
       responses:
         '201':
           description: Identificador del reemplazo.
@@ -5382,7 +5384,7 @@ paths:
     get:
       tags: [Presupuestos]
       operationId: listEventBudgets
-      summary: Listar eventos personales por fecha de inicio
+      summary: Listar eventos personales o del hogar por fecha de inicio
       security:
         - sessionCookie: []
       parameters:
@@ -5391,7 +5393,7 @@ paths:
           schema: { type: string, enum: [ACTIVE, ARCHIVED], default: ACTIVE }
       responses:
         '200':
-          description: Listar eventos personales por fecha de inicio.
+          description: Listar eventos personales o del hogar por fecha de inicio.
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
@@ -5418,7 +5420,7 @@ paths:
     post:
       tags: [Presupuestos]
       operationId: createEventBudget
-      summary: Crear presupuesto personal de evento o proyecto
+      summary: Crear presupuesto personal o del hogar para un evento o proyecto
       security:
         - sessionCookie: []
       parameters:
@@ -5433,7 +5435,7 @@ paths:
               $ref: '#/components/schemas/EventBudgetInput'
       responses:
         '201':
-          description: Crear presupuesto personal de evento o proyecto.
+          description: Crear presupuesto personal o del hogar para un evento o proyecto.
           headers:
             Location: { description: Ruta del evento creado, schema: { type: string } }
             Cache-Control:
@@ -5503,7 +5505,7 @@ paths:
     put:
       tags: [Presupuestos]
       operationId: updateEventBudget
-      summary: Reemplazar el plan y estado del evento personal
+      summary: Reemplazar el plan y estado del evento
       security:
         - sessionCookie: []
       parameters:
@@ -5518,7 +5520,7 @@ paths:
               $ref: '#/components/schemas/EventBudgetUpdate'
       responses:
         '204':
-          description: Reemplazar el plan y estado del evento personal.
+          description: Reemplazar el plan y estado del evento.
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
@@ -5587,10 +5589,14 @@ paths:
     get:
       tags: [Presupuestos]
       operationId: listEventMovements
-      summary: Listar gastos por fecha descendente con aporte cero si están revertidos
+      summary: Listar gastos por fecha descendente con aporte cero si no están vigentes
       security:
         - sessionCookie: []
       parameters:
+        - name: candidates
+          in: query
+          description: Solo para el hogar. Devuelve gastos asignables, incluidos los pendientes y los vinculados a otros eventos del hogar.
+          schema: { type: boolean }
         - name: cursor
           in: query
           schema: { $ref: '#/components/schemas/Uuid' }
@@ -5599,7 +5605,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
       responses:
         '200':
-          description: Listar gastos por fecha descendente con aporte cero si están revertidos.
+          description: Listar gastos por fecha descendente con aporte cero si no están vigentes.
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
@@ -5630,6 +5636,7 @@ paths:
       - $ref: '#/components/parameters/TransactionId'
     put:
       tags: [Presupuestos]
+      description: En el hogar, transactionId identifica el gasto compartido público. Se admite PENDING_PAYER con aporte cero hasta que se confirme.
       operationId: assignEventMovement
       summary: Asignar o mover un gasto vigente al evento activo sin restricción de fechas
       security:
@@ -8870,7 +8877,7 @@ components:
       properties:
         query: { type: string, maxLength: 254, description: UUID o correo exacto (solo usuarios). }
     SpacePlan:
-      description: El uso personal incluye cuentas, metas, obligaciones y presupuestos de evento activos. En el hogar se cuentan las metas y los integrantes activos. Solo para ADMIN se suman las invitaciones pendientes vigentes.
+      description: El uso personal incluye cuentas, metas, obligaciones y presupuestos de evento activos. En el hogar se cuentan las metas, los eventos y los integrantes activos. Solo para ADMIN se suman las invitaciones pendientes vigentes.
       type: object
       additionalProperties: false
       required: [name, version, enforced, usage]
@@ -9625,6 +9632,18 @@ components:
         description: { type: [string, 'null'] }
         effectiveDate: { $ref: '#/components/schemas/DateOnly' }
         contribution: { $ref: '#/components/schemas/Money' }
+        sharedStatus:
+          type: string
+          enum: [PENDING_PAYER, CONFIRMED, DISPUTED, REJECTED, VOIDING, VOIDED]
+        eventBudgetId: { $ref: '#/components/schemas/Uuid' }
+        payer:
+          type: object
+          additionalProperties: false
+          required: [former]
+          properties:
+            former: { type: boolean }
+            memberKey: { type: string, pattern: '^[0-9a-f]{64}$' }
+            displayName: { type: string }
         reversed: { type: boolean }
     EventMovementPage:
       type: object
@@ -10628,6 +10647,9 @@ components:
       additionalProperties: false
       required: [payerId, description, expenseDate, totalMinor, splitMethod, members]
       properties:
+        eventBudgetId:
+          $ref: '#/components/schemas/Uuid'
+          description: Evento activo del hogar. Solo al registrar. Las ediciones trasladan automáticamente el vínculo.
         payerId:
           $ref: '#/components/schemas/Uuid'
         accountId:

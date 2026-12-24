@@ -88,7 +88,7 @@ func (h handlers) eventMovements(w http.ResponseWriter, r *http.Request, space s
 		return planning.ValidationError("query")
 	}
 	for k, v := range q {
-		if (k != "limit" && k != "cursor") || len(v) != 1 {
+		if (k != "limit" && k != "cursor" && k != "candidates") || len(v) != 1 {
 			return planning.ValidationError("query")
 		}
 	}
@@ -103,7 +103,11 @@ func (h handlers) eventMovements(w http.ResponseWriter, r *http.Request, space s
 	if q.Has("cursor") && !cursor.Valid {
 		return planning.ValidationError("cursor")
 	}
-	page, err := h.service.EventMovements(r.Context(), space, planning.ParseID(r.PathValue("budgetId")), cursor, int32(limit))
+	candidates := q.Get("candidates") == "true"
+	if q.Has("candidates") && (space.Kind() != spaces.KindHousehold || (!candidates && q.Get("candidates") != "false")) {
+		return planning.ValidationError("candidates")
+	}
+	page, err := h.service.EventMovements(r.Context(), space, planning.ParseID(r.PathValue("budgetId")), cursor, int32(limit), candidates)
 	if err != nil {
 		return err
 	}

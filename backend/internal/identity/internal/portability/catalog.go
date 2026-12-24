@@ -127,6 +127,17 @@ var entities = []entity{
  SELECT m.space_id AS household_id,CASE WHEN w.user_id IS NULL THEN 'EQUAL' ELSE 'PERCENT' END AS method,w.basis_points
  FROM amuniva.space_memberships m LEFT JOIN amuniva.household_split_rule_weights w ON w.space_id=m.space_id AND w.user_id=m.user_id
  WHERE m.user_id=$1 AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE' ORDER BY 1`, true},
+	{"household_event_budgets", "Eventos del hogar / Household events", `
+ SELECT b.id,b.space_id AS household_id,b.name,b.start_date,b.end_date,b.target_minor,b.currency_code,b.status
+ FROM amuniva.household_event_budgets b JOIN amuniva.space_memberships m ON m.space_id=b.space_id
+ WHERE m.user_id=$1 AND m.status='ACTIVE' AND m.role IN ('ADMIN','MEMBER') ORDER BY b.id`, true},
+	{"household_event_expenses", "Gastos propios por evento del hogar / Your household event expenses", `
+ SELECT l.budget_id,e.public_id AS expense_id FROM amuniva.household_event_expenses l
+ JOIN amuniva.space_memberships m ON m.space_id=l.space_id
+ JOIN amuniva.shared_expenses e ON e.id=l.expense_id AND e.space_id=l.space_id
+ WHERE m.user_id=$1 AND m.status='ACTIVE' AND m.role IN ('ADMIN','MEMBER')
+ AND (e.payer_user_id=$1 OR EXISTS (SELECT 1 FROM amuniva.shared_expense_allocations a
+ WHERE a.expense_id=e.id AND a.user_id=$1)) ORDER BY l.budget_id,e.public_id`, true},
 	{"shared_expenses", "Gastos y ajustes propios / Your shared expenses and adjustments", `
  WITH involved AS (
  SELECT id FROM amuniva.shared_expenses WHERE payer_user_id=$1

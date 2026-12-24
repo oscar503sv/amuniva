@@ -1,3 +1,7 @@
+import { ApiError } from "@amuniva/api-client";
+import { eventLabels } from "../../lib/catalogs/events";
+import { useEvents } from "../../lib/queries/events";
+import { isTransientWriteError } from "../../lib/errors";
 import { SplitParticipants, evenPercentages } from "./split-participants";
 import {
   type DialogHandle,
@@ -17,7 +21,7 @@ import { useMoneyFormat } from "../../lib/privacy";
 import type { HouseholdMember } from "../../lib/queries/household-members";
 import type { DefaultSplitRule } from "../../lib/queries/shared-expenses";
 import { RetryWait, useRetryWait } from "../../lib/retry-wait";
-import { FinanceDialogActions, FinanceDialog } from "../finance";
+import { FinanceDialogActions, FinanceDialog, QueryState } from "../finance";
 import { todayInTimeZone } from "../../lib/effective-date";
 import {
   invalidateSharedExpenses,
@@ -64,6 +68,9 @@ export function RegisterExpenseDialog({
   const client = useQueryClient();
   const retry = useRetryWait();
   const formId = useId();
+  const labels = eventLabels[locale];
+  const events = useEvents(spaceId, "ACTIVE", !edit);
+  const [eventBudgetId, setEventBudgetId] = useState("");
   const today = todayInTimeZone(timeZone);
   const self = members.find(({ isSelf }) => isSelf);
   const selfId = self?.id ?? "";
@@ -104,11 +111,28 @@ export function RegisterExpenseDialog({
       onRegistered?.(id);
       dialogRef.current?.close();
     },
-    onError: (error) => {
+    onError: (error, body) => {
+      if (
+        body.eventBudgetId &&
+        error instanceof ApiError &&
+        (error.status === 404 || error.code === "EVENT_BUDGET_ARCHIVED")
+      )
+        void events.refetch();
       retry.block(error);
       if (edit) void invalidateSharedExpenses(client, spaceId, "ledger");
     },
   });
+
+  const unavailable =
+    !!eventBudgetId &&
+    (!events.data?.some((item) => item.id === eventBudgetId) ||
+      (mutation.error instanceof ApiError &&
+        mutation.error.code === "EVENT_BUDGET_ARCHIVED"));
+  const retryable =
+    mutation.isError &&
+    (!(mutation.error instanceof ApiError) ||
+      isTransientWriteError(mutation.error));
+  const mustChoose = unavailable && !retryable;
 
   function update(change: Partial<FormState>) {
     setState((current) => ({ ...current, ...change }));
@@ -128,10 +152,18 @@ export function RegisterExpenseDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitted(true);
-    if (mutation.isPending || retry.blocked || noAccounts || !evaluation.body)
+    if (
+      mutation.isPending ||
+      retry.blocked ||
+      noAccounts ||
+      mustChoose ||
+      !evaluation.body
+    )
       return;
     retry.clear();
-    mutation.mutate(evaluation.body);
+    mutation.mutate(
+      eventBudgetId ? { ...evaluation.body, eventBudgetId } : evaluation.body,
+    );
   }
 
   const show = <T,>(value: T | undefined) => (submitted ? value : undefined);
@@ -234,6 +266,41 @@ export function RegisterExpenseDialog({
           </div>
         </div>
 
+        {!edit && <QueryState query={events} />}
+        {!edit && (!!events.data?.length || !!eventBudgetId) && (
+          <div className="ui-field">
+            <label htmlFor={formId + "-event"}>{labels.optional}</label>
+            <Select
+              id={formId + "-event"}
+              value={eventBudgetId}
+              disabled={busy}
+              aria-invalid={mustChoose || undefined}
+              onChange={(e) => {
+                setEventBudgetId(e.target.value);
+                mutation.reset();
+              }}
+            >
+              <option value="">{labels.without}</option>
+              {unavailable && (
+                <option disabled value={eventBudgetId}>
+                  {labels.event}
+                </option>
+              )}
+              {events.data
+                ?.filter((item) => !unavailable || item.id !== eventBudgetId)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+            </Select>
+            <Alert>
+              {unavailable &&
+                (retryable ? labels.retryUnavailable : labels.unavailable)}
+            </Alert>
+          </div>
+        )}
+
         <SegmentedControl<SplitMethod>
           label={t.sharedFormSplit}
           value={state.method}
@@ -329,13 +396,13 @@ export function RegisterExpenseDialog({
           />
         )}
 
-        <Alert>{apiError && t[apiError]}</Alert>
+        <Alert>{!mustChoose && apiError && t[apiError]}</Alert>
         <RetryWait wait={retry.wait} />
         <FinanceDialogActions>
           <Button
             type="submit"
             busy={busy}
-            disabled={retry.blocked || noAccounts}
+            disabled={retry.blocked || noAccounts || mustChoose}
           >
             {edit ? t.sharedEditSave : t.sharedFormSubmit}
           </Button>

@@ -284,13 +284,16 @@ func TestHouseholdPrivacyMatrix(t *testing.T) {
 					denied(a.user, a.user.space)
 				}
 				switch route {
-				case "GET /household-goals", "GET /plan", "GET /household-budgets":
+				case "GET /event-budgets", "GET /household-goals", "GET /plan", "GET /household-budgets":
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
 					f.check(w, 200, "")
 					checkPrivacySentinels(t, w, private)
 				case "POST /household-budgets", "PATCH /household-budgets/{budgetId}", "PUT /household-budgets/{budgetId}/allocations/{categoryId}", "PUT /household-budgets/{budgetId}/expenses/{expenseId}":
 					f.check(send(b.user, home.ID, privacySuffix(path, a.ids)), 400, "VALIDATION_FAILED")
-				case "GET /household-budgets/{budgetId}", "DELETE /household-budgets/{budgetId}", "DELETE /household-budgets/{budgetId}/allocations/{categoryId}":
+				case "POST /event-budgets":
+					f.check(f.send(method, privacySpacePrefix+home.ID+path, b.user.token, "privacy-denied", `{}`), 400, "VALIDATION_FAILED")
+				case "GET /event-budgets/{budgetId}", "PUT /event-budgets/{budgetId}", "DELETE /event-budgets/{budgetId}", "GET /event-budgets/{budgetId}/movements", "PUT /event-budgets/{budgetId}/movements/{transactionId}", "DELETE /event-budgets/{budgetId}/movements/{transactionId}",
+					"GET /household-budgets/{budgetId}", "DELETE /household-budgets/{budgetId}", "DELETE /household-budgets/{budgetId}/allocations/{categoryId}":
 					checkPrivacy404(t, f, send(b.user, home.ID, privacySuffix(path, a.ids)), send(b.user, privacyMissingID, privacySuffix(path, a.ids)))
 				case "GET ", "GET /members":
 					w := send(b.user, home.ID, privacySuffix(path, a.ids))
@@ -386,7 +389,9 @@ func privacyDBSnapshot(t *testing.T, f budgetFixture, actors []budgetUser, homes
 			UNION ALL SELECT 'journal', to_jsonb(r) FROM amuniva.journal_entries r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'posting', to_jsonb(r) FROM amuniva.journal_postings r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'balance', to_jsonb(r) FROM amuniva.ledger_account_balances r WHERE space_id = ANY($1::uuid[])
-			UNION ALL SELECT 'event', to_jsonb(r) FROM amuniva.event_budgets r WHERE space_id = ANY($1::uuid[])
+			UNION ALL SELECT 'home-event', to_jsonb(r) FROM amuniva.household_event_budgets r WHERE space_id = ANY($1::uuid[])
+            UNION ALL SELECT 'home-event-link', to_jsonb(r) FROM amuniva.household_event_expenses r WHERE space_id = ANY($1::uuid[])
+            UNION ALL SELECT 'event', to_jsonb(r) FROM amuniva.event_budgets r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'event-link', to_jsonb(r) FROM amuniva.event_budget_movements r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'budget', to_jsonb(r) FROM amuniva.budgets r WHERE space_id = ANY($1::uuid[])
 			UNION ALL SELECT 'goal', to_jsonb(r) FROM amuniva.goals r WHERE space_id = ANY($1::uuid[])

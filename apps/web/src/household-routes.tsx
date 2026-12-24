@@ -1,3 +1,4 @@
+import { budgetSearch } from "./lib/budget-search";
 import { createRoute } from "@tanstack/react-router";
 import type { app } from "./router";
 import type { Profile } from "./lib/api";
@@ -10,11 +11,17 @@ export function createHouseholdRoutes(
   const householdBudgets = createRoute({
     getParentRoute: () => parent,
     path: "household/budgets",
+    validateSearch: budgetSearch,
     component: lazyPage(
       () => import("./features/budgets/budgets"),
       function HouseholdBudgetsRoute({ HouseholdBudgetsPage }) {
         const { timeZone } = useProfile();
-        return <HouseholdBudgetsPage timeZone={timeZone} />;
+        return (
+          <HouseholdBudgetsPage
+            timeZone={timeZone}
+            events={householdBudgets.useSearch().events}
+          />
+        );
       },
     ),
   });

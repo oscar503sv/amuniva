@@ -142,7 +142,7 @@ func TestBetaExpiryCancellationAndRetention(t *testing.T) {
 	expired, cancelled := betaEmail(), betaEmail()
 	f.post(admin, betaPath, betaBody(expired), 204)
 	id, token := f.issueBeta(expired)
-	f.exec("UPDATE amuniva.beta_invitations SET created_at=created_at-interval '31 days',expires_at=expires_at-interval '31 days' WHERE id=$1", id)
+	f.exec("UPDATE amuniva.beta_invitations SET created_at=created_at-interval '20 days',expires_at=expires_at-interval '20 days' WHERE id=$1", id)
 	f.post(admin, betaPath, betaBody(cancelled), 204)
 	id2, token2 := f.issueBeta(cancelled)
 	for range 2 {
@@ -160,6 +160,8 @@ func TestBetaExpiryCancellationAndRetention(t *testing.T) {
 	if len(page.Items) < 2 || page.Items[0].ID != id2 || page.Items[0].Status != "CANCELLED" || page.Items[1].ID != id || page.Items[1].Status != "EXPIRED" {
 		t.Fatal("unexpected second page")
 	}
+	// Dispatchers in parallel packages also purge, so cross the threshold only now.
+	f.exec("UPDATE amuniva.beta_invitations SET created_at=created_at-interval '11 days',expires_at=expires_at-interval '11 days' WHERE id=$1", id)
 	worker := spaceTestPool(t, "DB_TEST_WORKER_URL")
 	if _, err := worker.Exec(t.Context(), "SELECT amuniva.purge_beta_invitations()"); err != nil {
 		t.Fatal(err)

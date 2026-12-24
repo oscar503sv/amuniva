@@ -310,6 +310,10 @@ La exportación incluye en `earmarks` los apartados de ambas clases de meta, fil
 
 ## Eventos y proyectos (ADR-059)
 
-Las ocho operaciones son personales. La sesión y el titular activo se comprueban antes de operar y la transacción revalida la pertenencia. Los recursos se buscan por espacio y UUID. Un integrante del hogar, un recurso ajeno o uno ausente reciben el mismo 404. El error de proyección compartida requiere comprobar que el asiento pertenece al titular. Las escrituras usan mismo origen y cuota general, salvo el alta contable, que mantiene la cuota del libro.
+Las ocho operaciones exigen sesión y titular activo en PERSONAL o membresía ADMIN o MEMBER activa en HOUSEHOLD. La transacción revalida el acceso. Los recursos se buscan por espacio y UUID. Un tercero, un exintegrante, un recurso de otro espacio y uno ausente reciben el mismo 404. El error de proyección compartida requiere comprobar que el asiento pertenece al titular. Las escrituras usan mismo origen y cuota general, salvo el alta contable, que mantiene la cuota del libro.
 
 El ZIP del titular incluye `event_budgets` y `event_budget_movements` en JSON y CSV, con importes decimales e identificadores públicos. La gracia de cierre conserva los datos y la purga elimina los personales por las cascadas de 00079. La auditoría y los logs no contienen nombres de evento, importes ni descripciones. El modo privado oculta cifras y barras de progreso también para tecnologías de asistencia.
+
+El detalle y los candidatos del hogar leen solo gastos compartidos. El pagador activo se representa mediante nombre visible y clave local de ADR-064. Quien salió carece de ambos y se indica como antiguo integrante. No se exponen UUID globales de usuario ni datos de financiación o clasificación personal. La revocación descarta la caché financiera del hogar.
+
+El ZIP incluye `household_event_budgets` para las membresías activas y `household_event_expenses` solo para gastos en los que el titular paga o participa. Los vínculos solo llevan UUID públicos de evento y gasto. Tras salir se conserva la exportación de la parte propia histórica, sin eventos del hogar. El cierre del último integrante archiva los planes. La purga personal mantiene los hechos compartidos anonimizados conforme a ADR-067.

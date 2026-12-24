@@ -1,6 +1,6 @@
 import { apiClient, unwrap, type ApiSchemas } from "@amuniva/api-client";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { spaceFinanceKey } from "./finance";
+import { eventKey } from "./finance";
 export type EventBudget = ApiSchemas["EventBudget"];
 export const eventsPath = "/api/v1/spaces/{spaceId}/event-budgets";
 export const eventPath = "/api/v1/spaces/{spaceId}/event-budgets/{budgetId}";
@@ -9,7 +9,6 @@ const movementsPath =
 export const eventLinkPath =
   "/api/v1/spaces/{spaceId}/event-budgets/{budgetId}/movements/{transactionId}";
 
-const eventKey = (id: string) => [...spaceFinanceKey(id), "events"] as const;
 export const eventListKey = (spaceId: string, status: EventBudget["status"]) =>
   [...eventKey(spaceId), "list", status] as const;
 export function useEvents(
@@ -45,15 +44,28 @@ export function useEvent(spaceId: string, budgetId?: string) {
       ),
   });
 }
-export function useEventMovements(spaceId: string, budgetId: string) {
+export function useEventMovements(
+  spaceId: string,
+  budgetId: string,
+  candidates = false,
+  enabled = true,
+) {
   return useInfiniteQuery({
-    queryKey: [...eventKey(spaceId), budgetId, "movements"],
+    queryKey: [
+      ...eventKey(spaceId),
+      budgetId,
+      candidates ? "candidates" : "movements",
+    ],
+    enabled,
     initialPageParam: undefined as string | undefined,
     retry: false,
     queryFn: async ({ signal, pageParam }) =>
       unwrap(
         await apiClient.GET(movementsPath, {
-          params: { path: { spaceId, budgetId }, query: { cursor: pageParam } },
+          params: {
+            path: { spaceId, budgetId },
+            query: { cursor: pageParam, candidates: candidates || undefined },
+          },
           signal,
         }),
       ),

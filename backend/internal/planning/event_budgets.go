@@ -77,7 +77,7 @@ func eventBudget(r repository.ReadEventBudgetsRow) (EventBudget, error) {
 	}, nil
 }
 
-func readEvent(ctx context.Context, q *repository.Queries, space, id pgtype.UUID) (EventBudget, error) {
+func readEvent(ctx context.Context, q repository.Events, space, id pgtype.UUID) (EventBudget, error) {
 	if !id.Valid {
 		return EventBudget{}, spaces.ErrSpaceNotFound
 	}
@@ -93,11 +93,11 @@ func readEvent(ctx context.Context, q *repository.Queries, space, id pgtype.UUID
 
 func (s *Budgets) ListEvents(ctx context.Context, space spaces.AuthorizedSpace, status string) ([]EventBudget, error) {
 	result := []EventBudget{}
-	err := withOwner(ctx, s.db, space, pgx.RepeatableRead, func(tx pgx.Tx, _ string) error {
+	err := withBudgetSpace(ctx, s.db, space, false, func(tx pgx.Tx, _ string) error {
 		if status != "ACTIVE" && status != "ARCHIVED" {
 			return ValidationError("status")
 		}
-		rows, err := repository.New(tx).ReadEventBudgets(ctx, repository.ReadEventBudgetsParams{SpaceID: space.SpaceID(), Status: pgtype.Text{Valid: true, String: status}})
+		rows, err := repository.NewEvents(tx, isHouseholdMember(space)).ReadEventBudgets(ctx, repository.ReadEventBudgetsParams{SpaceID: space.SpaceID(), Status: pgtype.Text{Valid: true, String: status}})
 		if err != nil {
 			return err
 		}
@@ -115,9 +115,9 @@ func (s *Budgets) ListEvents(ctx context.Context, space spaces.AuthorizedSpace, 
 
 func (s *Budgets) GetEvent(ctx context.Context, space spaces.AuthorizedSpace, id pgtype.UUID) (EventBudget, error) {
 	var item EventBudget
-	err := withOwner(ctx, s.db, space, pgx.RepeatableRead, func(tx pgx.Tx, _ string) error {
+	err := withBudgetSpace(ctx, s.db, space, false, func(tx pgx.Tx, _ string) error {
 		var err error
-		item, err = readEvent(ctx, repository.New(tx), space.SpaceID(), id)
+		item, err = readEvent(ctx, repository.NewEvents(tx, isHouseholdMember(space)), space.SpaceID(), id)
 		return err
 	})
 	return item, err
@@ -136,9 +136,9 @@ func (s *Budgets) CreateEvent(ctx context.Context, space spaces.AuthorizedSpace,
 	}
 	var result EventBudget
 	for {
-		err := withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
-			q := repository.New(tx)
-			values, err := eventValues(ctx, q, space.SpaceID(), currency, input)
+		err := withBudgetSpace(ctx, s.db, space, true, func(tx pgx.Tx, currency string) error {
+			q := repository.NewEvents(tx, isHouseholdMember(space))
+			values, err := eventValues(ctx, q.Queries, space.SpaceID(), currency, input)
 			if err != nil {
 				return err
 			}
@@ -180,8 +180,8 @@ func (s *Budgets) CreateEvent(ctx context.Context, space spaces.AuthorizedSpace,
 
 // A nil replacement means DELETE. The version covers the plan, not spending.
 func (s *Budgets) ChangeEvent(ctx context.Context, space spaces.AuthorizedSpace, id, version pgtype.UUID, replacement *EventUpdate) error {
-	return withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, currency string) error {
-		q := repository.New(tx)
+	return withBudgetSpace(ctx, s.db, space, true, func(tx pgx.Tx, currency string) error {
+		q := repository.NewEvents(tx, isHouseholdMember(space))
 		row, err := q.LockEventBudget(ctx, repository.LockEventBudgetParams{SpaceID: space.SpaceID(), ID: id})
 		if err != nil {
 			return notFound(err)
@@ -195,7 +195,7 @@ func (s *Budgets) ChangeEvent(ctx context.Context, space spaces.AuthorizedSpace,
 			}
 			return auditEventBudget(ctx, tx, space, id, audit.ActionEventBudgetDeleted)
 		}
-		v, err := eventValues(ctx, q, space.SpaceID(), currency, replacement.EventInput)
+		v, err := eventValues(ctx, q.Queries, space.SpaceID(), currency, replacement.EventInput)
 		if err != nil {
 			return err
 		}
@@ -216,13 +216,22 @@ func (s *Budgets) ChangeEvent(ctx context.Context, space spaces.AuthorizedSpace,
 	})
 }
 
+type EventPayer struct {
+	MemberKey   string `json:"memberKey,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	Former      bool   `json:"former"`
+}
+
 type EventMovement struct {
-	ID            string  `json:"id"`
-	Type          string  `json:"type"`
-	EffectiveDate string  `json:"effectiveDate"`
-	Description   *string `json:"description"`
-	Contribution  string  `json:"contribution"`
-	Reversed      bool    `json:"reversed"`
+	Payer         *EventPayer `json:"payer,omitempty"`
+	SharedStatus  string      `json:"sharedStatus,omitempty"`
+	EventBudgetID string      `json:"eventBudgetId,omitempty"`
+	ID            string      `json:"id"`
+	Type          string      `json:"type"`
+	EffectiveDate string      `json:"effectiveDate"`
+	Description   *string     `json:"description"`
+	Contribution  string      `json:"contribution"`
+	Reversed      bool        `json:"reversed"`
 }
 
 type EventPage struct {
@@ -230,13 +239,16 @@ type EventPage struct {
 	NextCursor *string         `json:"nextCursor"`
 }
 
-func (s *Budgets) EventMovements(ctx context.Context, space spaces.AuthorizedSpace, id, cursor pgtype.UUID, limit int32) (EventPage, error) {
+func (s *Budgets) EventMovements(ctx context.Context, space spaces.AuthorizedSpace, id, cursor pgtype.UUID, limit int32, candidates bool) (EventPage, error) {
 	page := EventPage{Movements: []EventMovement{}}
-	err := withOwner(ctx, s.db, space, pgx.RepeatableRead, func(tx pgx.Tx, _ string) error {
+	err := withBudgetSpace(ctx, s.db, space, false, func(tx pgx.Tx, _ string) error {
 		if limit < 1 || limit > 100 {
 			return ValidationError("limit")
 		}
 		q := repository.New(tx)
+		if isHouseholdMember(space) {
+			return page.householdExpenses(ctx, q, space.SpaceID(), id, cursor, limit, candidates)
+		}
 		if _, err := q.CheckEventBudget(ctx, repository.CheckEventBudgetParams{SpaceID: space.SpaceID(), ID: id}); err != nil {
 			return notFound(err)
 		}
@@ -265,7 +277,73 @@ func (s *Budgets) EventMovements(ctx context.Context, space spaces.AuthorizedSpa
 }
 
 func (s *Budgets) SetEventMovement(ctx context.Context, space spaces.AuthorizedSpace, id, movement pgtype.UUID, assign bool) error {
-	return withOwner(ctx, s.db, space, pgx.ReadCommitted, func(tx pgx.Tx, _ string) error {
+	return withBudgetSpace(ctx, s.db, space, true, func(tx pgx.Tx, _ string) error {
+		if isHouseholdMember(space) {
+			return setHouseholdEventExpense(ctx, tx, space, id, movement, assign)
+		}
 		return transactions.SetEventBudget(ctx, tx, space, id, movement, assign)
 	})
+}
+
+func (page *EventPage) householdExpenses(ctx context.Context, q *repository.Queries, home, id, cursor pgtype.UUID, limit int32, candidates bool) error {
+	if _, err := q.CheckHouseholdEventBudget(ctx, repository.CheckHouseholdEventBudgetParams{SpaceID: home, ID: id}); err != nil {
+		return notFound(err)
+	}
+	rows, err := q.ListHouseholdEventExpenses(ctx, repository.ListHouseholdEventExpensesParams{SpaceID: home, BudgetID: id, CursorID: cursor, PageSize: limit + 1, Candidates: candidates})
+	if err != nil {
+		return err
+	}
+	for i, r := range rows {
+		if i == int(limit) {
+			page.NextCursor = &page.Movements[i-1].ID
+			break
+		}
+		item := EventMovement{
+			ID: r.PublicID.String(), Type: "EXPENSE", EffectiveDate: r.ExpenseDate.Time.Format(time.DateOnly),
+			Description: &r.Description, Contribution: money.Format(r.Contribution, int(r.MinorUnits)),
+			SharedStatus: r.Status, Reversed: r.Status == "VOIDING" || r.Status == "VOIDED",
+			Payer: &EventPayer{MemberKey: r.MemberKey, DisplayName: r.DisplayName, Former: r.MemberKey == ""},
+		}
+		if r.BudgetID.Valid {
+			item.EventBudgetID = r.BudgetID.String()
+		}
+		page.Movements = append(page.Movements, item)
+	}
+	return nil
+}
+
+// lock_household serializes all changes to the expense, its link and both
+// budgets. No personal account, movement or balance lock is needed here.
+func setHouseholdEventExpense(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, id, expense pgtype.UUID, assign bool) error {
+	q := repository.New(tx)
+	home := space.SpaceID()
+	budget, err := q.LockHouseholdEventBudget(ctx, repository.LockHouseholdEventBudgetParams{SpaceID: home, ID: id})
+	if err != nil {
+		return notFound(err)
+	}
+	row, err := q.HouseholdEventExpense(ctx, repository.HouseholdEventExpenseParams{SpaceID: home, PublicID: expense})
+	if err != nil {
+		return notFound(err)
+	}
+	var n int64
+	action := audit.ActionEventBudgetUnassigned
+	if assign {
+		if row.BudgetID == id {
+			return nil
+		}
+		if row.Status != "CONFIRMED" && row.Status != "DISPUTED" && row.Status != "PENDING_PAYER" {
+			return transactions.ErrEventIneligible
+		}
+		if budget.Status != "ACTIVE" {
+			return transactions.ErrEventArchived
+		}
+		action = audit.ActionEventBudgetAssigned
+		n, err = q.AssignHouseholdEventExpense(ctx, repository.AssignHouseholdEventExpenseParams{SpaceID: home, BudgetID: id, ExpenseID: expense})
+	} else {
+		n, err = q.RemoveHouseholdEventExpense(ctx, repository.RemoveHouseholdEventExpenseParams{SpaceID: home, BudgetID: id, PublicID: expense})
+	}
+	if err != nil || n == 0 {
+		return err
+	}
+	return auditEventBudget(ctx, tx, space, id, action)
 }

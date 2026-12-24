@@ -67,18 +67,19 @@ type MemberParameter struct {
 }
 
 type Command struct {
-	GoalID      *pgtype.UUID `json:",omitempty"`
-	Negative    bool         `json:",omitempty"`
-	Action      Action
-	ExpenseID   pgtype.UUID
-	AccountID   pgtype.UUID
-	CategoryID  pgtype.UUID
-	PayerID     pgtype.UUID
-	Description string
-	Date        string
-	TotalMinor  int64
-	Method      split.Method
-	Members     []MemberParameter
+	EventBudgetID *pgtype.UUID `json:",omitempty"`
+	GoalID        *pgtype.UUID `json:",omitempty"`
+	Negative      bool         `json:",omitempty"`
+	Action        Action
+	ExpenseID     pgtype.UUID
+	AccountID     pgtype.UUID
+	CategoryID    pgtype.UUID
+	PayerID       pgtype.UUID
+	Description   string
+	Date          string
+	TotalMinor    int64
+	Method        split.Method
+	Members       []MemberParameter
 }
 
 type DB interface {
@@ -116,6 +117,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 	}
 	if command.Action == AdminClose && scope.Role() != spaces.RoleAdmin {
 		return pgtype.UUID{}, spaces.ErrHouseholdForbidden
+	}
+	if command.EventBudgetID != nil && (command.Action != Register || !command.EventBudgetID.Valid) {
+		return pgtype.UUID{}, ErrCommand
 	}
 	if command.GoalID != nil && (!command.GoalID.Valid || command.Action != Register || command.PayerID != scope.ActorUserID() || len(command.Members) != 0 || command.Method != "") {
 		return pgtype.UUID{}, ErrCommand
@@ -217,6 +221,11 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		return replay, tx.Commit(ctx)
 	}
 
+	event, err := command.eventForExpense(ctx, q, scope.SpaceID())
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+
 	// A registrar can replay a successful void or edit after the state changes. For
 	// a new command, check the exception under the household lock.
 	if mayBeRegistrar {
@@ -284,6 +293,9 @@ func (s *Service) execute(ctx context.Context, scope spaces.AuthorizedSpace, key
 		return pgtype.UUID{}, err
 	}
 
+	if err := command.linkEvent(ctx, tx, scope, event, id); err != nil {
+		return pgtype.UUID{}, err
+	}
 	if err := use.commit(ctx, q, id); err != nil {
 		return pgtype.UUID{}, err
 	}

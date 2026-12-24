@@ -1,20 +1,15 @@
+import { useSpacePlan } from "../../lib/queries/plan";
+import { SpacePlan } from "../space-plan";
+import { statusLabel } from "../shared-expenses";
 import { useExpenseFocus } from "./use-expense-focus";
-import { type ApiSchemas } from "@amuniva/api-client";
-import {
-  Alert,
-  Button,
-  Card,
-  DateInput,
-  EmptyState,
-  Field,
-  type DialogHandle,
-} from "@amuniva/ui";
+import { ApiError, type ApiSchemas } from "@amuniva/api-client";
+import { Alert, Button, Card, EmptyState } from "@amuniva/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { eventLabels } from "../../lib/catalogs/events";
 import { eventContribution } from "../../lib/event-expenses";
 import { useI18n } from "../../lib/i18n";
-import { moneyStringToMinor, parseAmountToMinor } from "../../lib/money";
+import { moneyStringToMinor } from "../../lib/money";
 import { formatCivilDate } from "../../lib/obligation-dates";
 import { useMoneyFormat } from "../../lib/privacy";
 import {
@@ -24,31 +19,20 @@ import {
   type EventBudget,
 } from "../../lib/queries/events";
 import { useTransactions } from "../../lib/queries/transactions";
-import { RetryWait } from "../../lib/retry-wait";
+import { Editor, Feedback, type Edit, type Write } from "./event-editor";
 import { useEventWrite } from "../../lib/use-event-write";
-import { FinanceDialog, FinanceDialogActions, QueryState } from "../finance";
+import { FinanceDialog, QueryState } from "../finance";
 import { budgetUsage, BudgetProgress } from "./budget-progress";
 import "./event-budgets.css";
-
-type Write = ReturnType<typeof useEventWrite>;
-type Edit =
-  { kind: "create" } | { kind: "update" | "delete"; event: EventBudget };
-
-function Feedback({ write }: { write: Write }) {
-  return (
-    <>
-      <Alert>{write.message}</Alert>
-      <RetryWait wait={write.wait} />
-    </>
-  );
-}
 
 function EventSummary({
   event,
   detail = false,
+  household = false,
 }: {
   event: EventBudget;
   detail?: boolean;
+  household?: boolean;
 }) {
   const { locale, t } = useI18n();
   const l = eventLabels[locale];
@@ -66,7 +50,10 @@ function EventSummary({
         {detail ? (
           event.name
         ) : (
-          <Link to="/app/budgets" search={{ events: event.id }}>
+          <Link
+            to={household ? "/app/household/budgets" : "/app/budgets"}
+            search={{ events: event.id }}
+          >
             {event.name}
           </Link>
         )}
@@ -108,162 +95,30 @@ function EventSummary({
   );
 }
 
-function Editor({
-  edit,
-  write,
-  onClose,
-  afterSave,
-}: {
-  edit: Edit;
-  write: Write;
-  onClose: () => void;
-  afterSave: (id?: string) => void;
-}) {
-  const { locale, t } = useI18n();
-  const l = eventLabels[locale];
-  const { hidden } = useMoneyFormat();
-  const dialog = useRef<DialogHandle>(null);
-  const event = edit.kind === "create" ? undefined : edit.event;
-  const [target, setTarget] = useState(hidden ? "" : (event?.target ?? ""));
-  const [invalid, setInvalid] = useState(false);
-  const [start, setStart] = useState(event?.startDate ?? "");
-  const id = useId();
-  const title =
-    edit.kind === "delete" ? t.budgetDelete : event ? l.edit : t.budgetCreate;
-  const confirm = edit.kind === "delete";
-  const done = (item?: EventBudget) =>
-    dialog.current?.close(() => afterSave(item?.id));
-  return (
-    <FinanceDialog
-      title={title}
-      ref={dialog}
-      closeDisabled={write.isPending}
-      onClose={onClose}
-      focusKey={title}
-    >
-      <form
-        className="finance-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (write.isPending || write.blocked || write.conflict) return;
-          if (edit.kind === "delete") {
-            write.mutate(
-              { kind: "delete", event: edit.event },
-              { onSuccess: () => done() },
-            );
-            return;
-          }
-          const data = new FormData(e.currentTarget);
-          const amount = parseAmountToMinor(
-            (hidden && event && !target ? event.target : target).trim(),
-          );
-          if (!amount.ok) {
-            setInvalid(true);
-            e.currentTarget
-              .querySelector<HTMLInputElement>('[name="target"]')
-              ?.focus();
-            return;
-          }
-          const body = {
-            name: String(data.get("name")).trim(),
-            startDate: start,
-            endDate: String(data.get("endDate")),
-            target: amount.canonical,
-          };
-          write.mutate(
-            event
-              ? {
-                  kind: "update",
-                  event,
-                  body: { ...body, status: event.status },
-                }
-              : { kind: "create", body },
-            { onSuccess: done },
-          );
-        }}
-      >
-        {confirm ? (
-          <>
-            <strong>{event?.name}</strong>
-            <p>{l.confirm}</p>
-          </>
-        ) : (
-          <>
-            <Field
-              label={l.name}
-              name="name"
-              required
-              maxLength={60}
-              pattern=".*\S.*"
-              defaultValue={event?.name}
-            />
-            <div className="ui-field">
-              <label htmlFor={id + "start"}>{l.start}</label>
-              <DateInput
-                id={id + "start"}
-                required
-                min="1900-01-01"
-                max="9999-12-31"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-              />
-            </div>
-            <div className="ui-field">
-              <label htmlFor={id + "end"}>{l.end}</label>
-              <DateInput
-                id={id + "end"}
-                name="endDate"
-                required
-                min={start || "1900-01-01"}
-                max="9999-12-31"
-                defaultValue={event?.endDate}
-              />
-            </div>
-            <p className="budget-hint">{l.dates}</p>
-            <Field
-              label={l.target}
-              name="target"
-              inputMode="decimal"
-              required={!hidden || !event}
-              hint={hidden && event ? t.budgetReplace : undefined}
-              value={target}
-              error={invalid ? t.budgetInvalidAmount : undefined}
-              onChange={(e) => {
-                setTarget(e.target.value);
-                setInvalid(false);
-              }}
-            />
-          </>
-        )}
-        <Feedback write={write} />
-        <FinanceDialogActions>
-          <Button
-            type="submit"
-            variant={confirm ? "danger" : "primary"}
-            busy={write.isPending}
-            disabled={write.blocked || write.conflict}
-          >
-            {edit.kind === "update" ? t.save : title}
-          </Button>
-        </FinanceDialogActions>
-      </form>
-    </FinanceDialog>
-  );
-}
-
 function EventList({
   spaceId,
   create,
+  householdRole,
 }: {
+  householdRole?: ApiSchemas["Space"]["role"];
   spaceId: string;
   create: () => void;
 }) {
   const { locale, t } = useI18n();
   const l = eventLabels[locale];
+  const plan = useSpacePlan(householdRole ? spaceId : undefined, householdRole);
   const active = useEvents(spaceId);
   const archived = useEvents(spaceId, "ARCHIVED");
   return (
     <>
+      {plan && (
+        <SpacePlan
+          plan={{
+            ...plan,
+            usage: plan.usage.filter((row) => row.resource === "eventBudgets"),
+          }}
+        />
+      )}
       <div className="budget-section-heading">
         <h2>{l.active}</h2>
         <Button icon="plus" onClick={create}>
@@ -283,7 +138,7 @@ function EventList({
       <div className="event-grid">
         {active.data?.map((event) => (
           <Card key={event.id}>
-            <EventSummary event={event} />
+            <EventSummary event={event} household={!!householdRole} />
           </Card>
         ))}
       </div>
@@ -294,7 +149,7 @@ function EventList({
           <div className="event-grid">
             {archived.data.map((event) => (
               <Card key={event.id}>
-                <EventSummary event={event} />
+                <EventSummary event={event} household={!!householdRole} />
               </Card>
             ))}
           </div>
@@ -315,7 +170,10 @@ function ExpenseRow({
   expense: Pick<
     ApiSchemas["Movement"],
     "effectiveDate" | "type" | "description"
-  > & { reversed?: boolean };
+  > &
+    Partial<
+      Pick<ApiSchemas["EventMovement"], "reversed" | "payer" | "sharedStatus">
+    >;
   currency: string;
   minor: string;
   action: string;
@@ -333,7 +191,24 @@ function ExpenseRow({
         <strong>{(!hidden && expense.description) || label}</strong>
         <p className="budget-hint">
           {formatCivilDate(expense.effectiveDate, locale)} ·{" "}
-          {expense.reversed ? t.reversed : renderMoney(minor, locale, currency)}
+          {expense.sharedStatus && expense.sharedStatus !== "CONFIRMED" && (
+            <>{t[statusLabel[expense.sharedStatus]]} · </>
+          )}
+          {expense.reversed && !expense.sharedStatus
+            ? t.reversed
+            : renderMoney(minor, locale, currency)}
+          {expense.payer && (
+            <>
+              {" "}
+              ·{" "}
+              {l.payer.replace(
+                "{name}",
+                expense.payer.former
+                  ? t.budgetFormer
+                  : (expense.payer.displayName ?? t.householdUnnamedMember),
+              )}
+            </>
+          )}
         </p>
       </div>
       <Button
@@ -353,7 +228,11 @@ function AddExpenses({
   id,
   write,
   close,
+  household,
+  currency,
 }: {
+  household: boolean;
+  currency: string;
   spaceId: string;
   id: string;
   write: Write;
@@ -362,13 +241,25 @@ function AddExpenses({
   const { locale, t } = useI18n();
   const l = eventLabels[locale];
   const { remember } = useExpenseFocus(write);
-  const recent = useTransactions(spaceId, {
-    type: "EXPENSE,LOAN_PAYMENT",
-    limit: 30,
-  });
-  const rows = recent.data?.pages
-    .flatMap((p) => p.transactions)
-    .filter((m) => m.eventBudgetId !== id && eventContribution(m) > 0n);
+  const personal = useTransactions(
+    spaceId,
+    { type: "EXPENSE,LOAN_PAYMENT", limit: 30 },
+    !household,
+  );
+  const shared = useEventMovements(spaceId, id, true, household);
+  const recent = household ? shared : personal;
+  const rows = household
+    ? shared.data?.pages
+        .flatMap((p) => p.movements)
+        .map((m) => ({
+          ...m,
+          currency,
+          minor: moneyStringToMinor(m.contribution, currency),
+        }))
+    : personal.data?.pages
+        .flatMap((p) => p.transactions)
+        .filter((m) => m.eventBudgetId !== id && eventContribution(m) > 0n)
+        .map((m) => ({ ...m, minor: eventContribution(m).toString() }));
   return (
     <FinanceDialog
       title={l.recent}
@@ -387,7 +278,7 @@ function AddExpenses({
             key={m.id}
             expense={m}
             currency={m.currency}
-            minor={eventContribution(m).toString()}
+            minor={m.minor}
             action={m.eventBudgetId ? l.move : l.assign}
             disabled={write.blocked || write.isPending}
             onClick={(button) => {
@@ -419,7 +310,9 @@ function EventDetail({
   edit,
   write,
   editing,
+  household,
 }: {
+  household: boolean;
   event: EventBudget;
   spaceId: string;
   edit: (e: Edit) => void;
@@ -449,8 +342,9 @@ function EventDetail({
           </Button>
           <Button
             variant="quiet"
-            disabled={disabled}
+            aria-disabled={disabled}
             onClick={() =>
+              !disabled &&
               write.mutate({
                 kind: "update",
                 event,
@@ -532,6 +426,8 @@ function EventDetail({
       )}
       {adding && (
         <AddExpenses
+          household={household}
+          currency={event.currency}
           spaceId={spaceId}
           id={event.id}
           write={write}
@@ -545,11 +441,23 @@ function EventDetail({
   );
 }
 
-export function EventBudgets({ spaceId, id }: { spaceId: string; id: string }) {
+export function EventBudgets({
+  spaceId,
+  id,
+  householdRole,
+}: {
+  spaceId: string;
+  id: string;
+  householdRole?: ApiSchemas["Space"]["role"];
+}) {
   const [edit, setEdit] = useState<Edit>();
-  const write = useEventWrite(spaceId);
+  const write = useEventWrite(spaceId, !!householdRole);
   const navigate = useNavigate();
+  const { t } = useI18n();
   const detail = useEvent(spaceId, id === "all" ? undefined : id);
+  // Another member may delete the event while it is open. Drop the stale copy.
+  const missing =
+    detail.error instanceof ApiError && detail.error.status === 404;
   function open(next: Edit) {
     write.reset();
     setEdit(next);
@@ -561,12 +469,19 @@ export function EventBudgets({ spaceId, id }: { spaceId: string; id: string }) {
   return (
     <div className="event-page">
       {id === "all" ? (
-        <EventList spaceId={spaceId} create={() => open({ kind: "create" })} />
+        <EventList
+          householdRole={householdRole}
+          spaceId={spaceId}
+          create={() => open({ kind: "create" })}
+        />
+      ) : missing ? (
+        <Alert>{t.budgetMissing}</Alert>
       ) : (
         <>
           <QueryState query={detail} layout="page" />
           {detail.data && (
             <EventDetail
+              household={!!householdRole}
               event={detail.data}
               spaceId={spaceId}
               write={write}
@@ -585,7 +500,7 @@ export function EventBudgets({ spaceId, id }: { spaceId: string; id: string }) {
             close();
             if (edit.kind === "delete" || created)
               void navigate({
-                to: "/app/budgets",
+                to: householdRole ? "/app/household/budgets" : "/app/budgets",
                 search: { events: created ?? "all" },
                 replace: edit.kind === "delete",
               }).then(() => {

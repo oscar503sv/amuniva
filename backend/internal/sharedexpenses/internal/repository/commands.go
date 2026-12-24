@@ -43,3 +43,10 @@ type (
 	HouseholdGoalWeightsParams     = dbgen.HouseholdGoalWeightsParams
 	HouseholdGoalFundingParams     = dbgen.HouseholdGoalFundingParams
 )
+
+type (
+	LockHouseholdEventBudgetParams    = dbgen.LockHouseholdEventBudgetParams
+	HouseholdEventExpenseParams       = dbgen.HouseholdEventExpenseParams
+	AssignHouseholdEventExpenseParams = dbgen.AssignHouseholdEventExpenseParams
+	RemoveHouseholdEventExpenseParams = dbgen.RemoveHouseholdEventExpenseParams
+)

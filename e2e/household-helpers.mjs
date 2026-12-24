@@ -32,7 +32,10 @@ export async function member(actor, password = randomUUID()) {
     { ...credentials, acceptedLegalVersion: legalVersion },
     202,
   );
-  const token = await mailToken(email, /verify-email\?lang=es#token=([A-Za-z0-9_-]+)/);
+  const token = await mailToken(
+    email,
+    /verify-email\?lang=es#token=([A-Za-z0-9_-]+)/,
+  );
   await send(actor, "auth/email-verification/confirm", { token }, 204);
   await send(actor, "auth/login", credentials, 204);
   const space = (await get(actor, "spaces")).find((s) => s.kind === "PERSONAL");
@@ -42,6 +45,22 @@ export async function member(actor, password = randomUUID()) {
   );
   return { email, space: space.id, categoryId: categories[0].id };
 }
+export async function waitForAnimations(actor) {
+  await actor.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter(
+          (a) =>
+            a.playState === "running" &&
+            Number.isFinite(a.effect?.getComputedTiming().endTime),
+        )
+        .map((a) => a.finished),
+    );
+  });
+}
+
 export async function audit(actor, stage, animated) {
   if (animated) {
     await expect
@@ -52,6 +71,8 @@ export async function audit(actor, stage, animated) {
       )
       .toBe(true);
   }
+  // Retain explicit midpoint checks. All other transitions must have settled.
+  await waitForAnimations(actor);
   const { violations } = await new AxeBuilder({ page: actor }).analyze();
   expect(
     violations

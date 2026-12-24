@@ -1,3 +1,4 @@
+import { activityId, budgetSearch } from "./lib/budget-search";
 import { createHouseholdRoutes } from "./household-routes";
 import { ApiError as ClientError } from "@amuniva/api-client";
 import {
@@ -341,12 +342,6 @@ const account = createRoute({
   ),
 });
 
-const uuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function activityId(id: unknown) {
-  return typeof id === "string" && uuidPattern.test(id) ? id : undefined;
-}
-
 const activity = createRoute({
   getParentRoute: () => app,
   path: "activity",
@@ -391,12 +386,7 @@ const activity = createRoute({
 const budgets = createRoute({
   getParentRoute: () => app,
   path: "budgets",
-  validateSearch: (search: Record<string, unknown>): { events?: string } => ({
-    events:
-      search.events === "all"
-        ? "all"
-        : activityId(search.events)?.toLowerCase(),
-  }),
+  validateSearch: budgetSearch,
   component: lazyPage(
     () => import("./features/budgets/budgets"),
     function BudgetsRoute({ BudgetsPage }) {
@@ -431,7 +421,7 @@ const sharedExpenseDetail = createRoute({
     }): React.ReactElement {
       const { expenseId } = sharedExpenseDetail.useParams();
       const { timeZone } = useCurrentProfile();
-      return uuidPattern.test(expenseId) ? (
+      return activityId(expenseId) ? (
         <SharedExpenseDetailPage expenseId={expenseId} timeZone={timeZone} />
       ) : (
         <InvalidSharedExpense />

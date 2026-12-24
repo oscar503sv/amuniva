@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	identityhttp "github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
@@ -33,7 +34,7 @@ func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp
 	generalGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupGeneral, identityhttp.UserMutationLimit, logger)
 	personal := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard)
 	h.register(mux, path, personal)
-	h.registerEvents(mux, personal)
+	h.registerEvents(mux, spaceHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard, spaces.KindPersonal, spaces.KindHousehold))
 	const householdPath = "/api/v1/spaces/{spaceId}/household-budgets"
 	wrap := spaceHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard, spaces.KindHousehold)
 	h.register(mux, householdPath, wrap)
@@ -58,11 +59,11 @@ func ownerHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.Sessi
 }
 
 func spaceHandlers(authorizer spaceshttp.Authorizer, sessions identityhttp.SessionValidator, logger *slog.Logger, origin string,
-	writeError func(http.ResponseWriter, *http.Request, error), guard func(http.Handler) http.Handler, kind spaces.Kind) func(ownerHandler, bool) http.Handler {
+	writeError func(http.ResponseWriter, *http.Request, error), guard func(http.Handler) http.Handler, kinds ...spaces.Kind) func(ownerHandler, bool) http.Handler {
 	return func(fn ownerHandler, write bool) http.Handler {
 		var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			space, ok := spaceshttp.AuthorizedSpaceFromContext(r.Context())
-			if !ok || space.Kind() != kind || (kind == spaces.KindPersonal && !space.IsPersonalOwner()) {
+			if !ok || !slices.Contains(kinds, space.Kind()) || (space.Kind() == spaces.KindPersonal && !space.IsPersonalOwner()) {
 				writeError(w, r, spaces.ErrSpaceNotFound)
 				return
 			}

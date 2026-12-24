@@ -203,6 +203,8 @@ func TestHouseholdGoalBoundaries(t *testing.T) {
 
 func TestHouseholdGoalClosureAndPurge(t *testing.T) {
 	g := newCommonGoal(t)
+	home := inHome(g.b, strings.TrimPrefix(g.home, privacySpacePrefix))
+	event := g.createEvent(home, "before-close")
 	g.check(g.send("POST", deletePath, g.b.token, "close", deleteBody), 202, "")
 	g.exec("UPDATE amuniva.users SET deletion_scheduled_at=now()-interval '1 day' WHERE id=$1", g.b.user)
 	for _, path := range []string{g.path, g.goal + "/contributions"} {
@@ -217,7 +219,11 @@ func TestHouseholdGoalClosureAndPurge(t *testing.T) {
 		t.Fatalf("purge: %v %v", ok, err)
 	}
 	deletionAssert(t, g.budgetFixture, `SELECT account_id IS NULL AND personal_id IS NULL AND released_at IS NOT NULL FROM amuniva.household_goal_lots WHERE user_id=$1`, g.b.user)
+	if g.event(inHome(g.a, home.space), event.ID).Status != "ACTIVE" {
+		t.Fatal("personal purge lost shared event")
+	}
 	g.check(g.send("DELETE", g.home+"/membership", g.a.token, "", ""), 204, "")
+	deletionAssert(t, g.budgetFixture, `SELECT status='ARCHIVED' AND version<>$2 FROM amuniva.household_event_budgets WHERE id=$1`, event.ID, event.Version)
 	g.funds(g.a, g.bank, "1200.00", "0.00", "1200.00")
 }
 

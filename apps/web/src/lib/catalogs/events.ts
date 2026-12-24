@@ -7,6 +7,8 @@ export const eventLabels = {
     empty:
       "Planifica un viaje, una boda o una remodelación y elige qué gastos sumar, aunque sean de otros meses.",
     noActive: "Aún no tienes eventos activos",
+    payer: "Pagó {name}",
+    sharedIneligible: "Este gasto ya no se puede asignar.",
     name: "Nombre",
     start: "Fecha de inicio",
     end: "Fecha de fin",
@@ -50,6 +52,8 @@ export const eventLabels = {
     empty:
       "Plan a trip, wedding or renovation and choose which expenses to include, even across months.",
     noActive: "You have no active events yet",
+    payer: "Paid by {name}",
+    sharedIneligible: "This expense can no longer be assigned.",
     name: "Name",
     start: "Start date",
     end: "End date",
