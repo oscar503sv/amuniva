@@ -1,6 +1,6 @@
 import { setTestFetch } from "./test-request";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -12,9 +12,21 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { me } from "./lib/queries";
+import { invitations } from "./lib/queries/beta";
 import { makeRouter } from "./app";
 import { LanguageProvider } from "./lib/i18n";
 
+beforeAll(() => {
+  // jsdom has no native dialog top layer. Playwright exercises real focus and Escape.
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -473,15 +485,6 @@ it("denies the invitation page to support without loading any addresses", async 
 it("keeps recipient waits separate from other sends and cancellations", async () => {
   const limited = "limited@example.test";
   const other = "other@example.test";
-  // jsdom has no native dialog top layer. Playwright exercises real focus and Escape.
-  Object.assign(HTMLDialogElement.prototype, {
-    showModal(this: HTMLDialogElement) {
-      this.open = true;
-    },
-    close(this: HTMLDialogElement) {
-      this.open = false;
-    },
-  });
   let cancelled = false;
   await show("/invitations", (req) => {
     const path = new URL(req.url).pathname;
@@ -536,10 +539,16 @@ it("keeps recipient waits separate from other sends and cancellations", async ()
   fireEvent.click(cancel(limited));
   expect(cancelled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Keep invitation" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(cancelled).toBe(false);
   fireEvent.click(cancel(limited));
   fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
-  expect(await screen.findByText("Cancelled")).toBeVisible();
+  expect(await screen.findByText("Invitation cancelled.")).toBeVisible();
+  expect(screen.getByText("Cancelled", { selector: ".badge" })).toBeVisible();
+  expect(cancelled).toBe(true);
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Last 30 days" })).toHaveFocus(),
+  );
 });
 
 const counts = {
@@ -776,6 +785,7 @@ it("only looks up accepted invitations on demand, with the exact ID in a POST", 
   for (let i = 0; i < 2; i++) {
     await show("/invitations?status=ACCEPTED", handler);
     await screen.findByRole("button", { name: "View account" });
+    expect(document.body).toHaveFocus();
     expect(post).toHaveLength(0);
     if (i === 0) cleanup();
   }
@@ -784,6 +794,12 @@ it("only looks up accepted invitations on demand, with the exact ID in a POST", 
   expect(post).toHaveLength(1);
   expect(post[0]?.url).toMatch(/users\/search$/);
   expect(await post[0]?.json()).toEqual({ query: staffId });
+  expect(screen.getByRole("heading", { name: account.email })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Back to invitations" }));
+  expect(
+    await screen.findByRole("button", { name: "View account" }),
+  ).toHaveFocus();
+  expect(post).toHaveLength(1);
 });
 
 it("distinguishes the oldest wait from the number of pending emails", async () => {
@@ -830,4 +846,199 @@ it("explains an expired staff alias and waits for an explicit reset", async () =
   await screen.findByText(/No tickets match/);
   expect(calls).toHaveLength(1);
   expect(calls[0]).toMatch(/tickets$/);
+});
+
+it("clears an open record on same-section navigation without another search", async () => {
+  let searches = 0;
+  await show("/invitations?status=ACCEPTED", (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        permissions: ["beta.manage", "directory.read"],
+      });
+    if (req.method === "POST") {
+      searches++;
+      return Response.json(account);
+    }
+    return Response.json({
+      items: [
+        {
+          id: "invitation",
+          userId: staffId,
+          email: account.email,
+          status: "ACCEPTED",
+          locale: "en",
+          expiresAt: account.createdAt,
+        },
+      ],
+    });
+  });
+  for (let i = 1; i <= 2; i++) {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "View account" }),
+    );
+    await screen.findByRole("heading", { name: account.email });
+    fireEvent.click(screen.getByRole("link", { name: "Invitations" }));
+    await screen.findByRole("button", { name: "View account" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Status")).toHaveValue(""),
+    );
+    expect(searches).toBe(i);
+  }
+});
+
+it("removes the expired invitation alert after confirmed cancellation and fresh counts", async () => {
+  let cancelled = false;
+  await show("/", (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        permissions: ["operations.read", "beta.manage"],
+      });
+    if (req.url.endsWith("/operations"))
+      return Response.json({ ...counts, expired: cancelled ? 0 : 1 });
+    if (
+      req.url.endsWith("/beta-invitations/old/cancel") &&
+      req.method === "POST"
+    ) {
+      cancelled = true;
+      return new Response(null, { status: 204 });
+    }
+    expect(req.url).toMatch(/beta-invitations\?status=EXPIRED$/);
+    return Response.json({
+      items: cancelled
+        ? []
+        : [
+            {
+              id: "old",
+              email: account.email,
+              status: "EXPIRED",
+              locale: "en",
+              expiresAt: account.createdAt,
+            },
+          ],
+    });
+  });
+  const alert = await screen.findByText(
+    "Expired invitations without acceptance",
+  );
+  fireEvent.click(alert.querySelector("a")!);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Cancel invitation " + account.email,
+    }),
+  );
+  expect(await screen.findByText(/This will cancel the expired/)).toBeVisible();
+  expect(cancelled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+  await screen.findByText("No invitations yet.");
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Last 30 days" })).toHaveFocus(),
+  );
+  expect(cancelled).toBe(true);
+  fireEvent.click(screen.getByRole("link", { name: "Home" }));
+  await screen.findByText("All clear");
+  expect(
+    screen.queryByText("Expired invitations without acceptance"),
+  ).toBeNull();
+});
+
+it.each([404, 429, 200])(
+  "preserves the household across a member lookup returning %s",
+  async (status) => {
+    let searches = 0;
+    await show("/users", (req) => {
+      if (req.url.endsWith("/me"))
+        return Response.json({
+          role: "Billing",
+          permissions: ["directory.read"],
+        });
+      searches++;
+      if (req.url.endsWith("/households/search"))
+        return Response.json({
+          householdId: "home",
+          name: "Casa",
+          plan: account.plan,
+          createdAt: account.createdAt,
+          members: [
+            {
+              userId: account.userId,
+              joinedAt: account.createdAt,
+              role: "MEMBER",
+              status: "ACTIVE",
+            },
+          ],
+        });
+      if (searches === 1 || status === 200) return Response.json(account);
+      return Response.json({}, { status, headers: { "Retry-After": "60" } });
+    });
+    await searchUser();
+    fireEvent.click(screen.getByRole("button", { name: "Casa" }));
+    const member = () => screen.findByRole("button", { name: /View account/ });
+    fireEvent.click(await member());
+    if (status === 200) {
+      expect(
+        await screen.findByRole("heading", { name: account.email }),
+      ).toHaveFocus();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Back to household" }),
+      );
+      expect(await member()).toHaveFocus();
+    } else {
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        status === 429 ? "Request limit reached" : "No match found",
+      );
+      if (status === 404) expect(await member()).toHaveFocus();
+      if (status === 429) {
+        expect(screen.getByRole("heading", { name: "Casa" })).toHaveFocus();
+        expect(await member()).toBeDisabled();
+        expect(screen.getByText(/Try again in/)).toBeVisible();
+      }
+    }
+    expect(await screen.findByRole("heading", { name: "Casa" })).toBeVisible();
+    expect(searches).toBe(3);
+  },
+);
+
+it("falls back to the list heading when the originating invitation disappears", async () => {
+  const client = await show("/invitations", (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        permissions: ["beta.manage", "directory.read"],
+      });
+    if (req.method === "POST") return Response.json(account);
+    return Response.json({
+      items: [
+        {
+          id: "old",
+          userId: staffId,
+          email: account.email,
+          status: "ACCEPTED",
+          locale: "en",
+          expiresAt: account.createdAt,
+        },
+      ],
+    });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "View account" }));
+  await screen.findByRole("heading", { name: account.email });
+  act(() => {
+    client.setQueryData(invitations().queryKey, { items: [] });
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Back to invitations" }));
+  expect(
+    await screen.findByRole("heading", { name: "Last 30 days" }),
+  ).toHaveFocus();
+});
+
+it("clears direct user details when selecting Users again", async () => {
+  const requests: Request[] = [];
+  await showDirectory(["directory.read"], requests);
+  await searchUser();
+  fireEvent.click(screen.getByRole("link", { name: "Users" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: account.email })).toBeNull(),
+  );
+  expect(requests).toHaveLength(1);
 });

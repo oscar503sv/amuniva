@@ -174,14 +174,24 @@ test("console enrollment, access management, audit and logout", async ({
     await page.reload();
     const view = page.getByRole("button", { name: "View account" });
     await expect(view).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "Skip to content" }),
+    ).toBeFocused();
     expect(searches).toBe(0);
     await view.click();
     await expect(page.getByRole("heading", { name: email })).toBeVisible();
     expect(searches).toBe(1);
+    await expect(page.getByRole("heading", { name: email })).toBeFocused();
     expect(page.url()).toBe(origin + "/invitations?status=ACCEPTED");
     await page.reload();
     await expect(view).toBeVisible();
     expect(searches).toBe(1);
+    await view.click();
+    await expect(page.getByRole("heading", { name: email })).toBeFocused();
+    await page.getByRole("button", { name: "Back to invitations" }).click();
+    await expect(view).toBeFocused();
+    expect(searches).toBe(2);
     await page.getByLabel("Status").selectOption("PENDING");
     const another = randomUUID() + "@example.test";
     await page.getByLabel("Email address").fill(another);
@@ -198,6 +208,9 @@ test("console enrollment, access management, audit and logout", async ({
     await page.getByRole("button", { name: "Confirm cancellation" }).click();
     await expect(page.getByText("Invitation cancelled.")).toBeVisible();
     await expect(cancel).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Last 30 days" }),
+    ).toBeFocused();
   });
   await page.getByRole("link", { name: "Manage roles" }).click();
   const target = "viewer-console@example.test";
@@ -242,6 +255,7 @@ test("console enrollment, access management, audit and logout", async ({
   await checkManualPlus();
   await check();
   await page.getByRole("button", { name: /Back to user details/ }).click();
+  await expect(page.getByRole("button", { name: home.name })).toBeFocused();
   await page.getByRole("button", { name: home.name }).click();
   await page.getByRole("button", { name: /View account/ }).click();
   await expect(page.getByRole("heading", { name: target })).toBeVisible();
@@ -293,10 +307,16 @@ test("console enrollment, access management, audit and logout", async ({
   await check();
   await page.getByRole("button", { name: /User UUID/ }).click();
   await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  await expect(page.getByRole("heading", { name: target })).toBeFocused();
   await page.getByRole("button", { name: /Back to ticket/ }).click();
+  await expect(page.getByRole("button", { name: /User UUID/ })).toBeFocused();
   await page.getByRole("button", { name: /Household UUID/ }).click();
   await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+  await expect(page.getByRole("heading", { name: home.name })).toBeFocused();
   await page.getByRole("button", { name: /Back to ticket/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Household UUID/ }),
+  ).toBeFocused();
   await page.getByLabel("Status").selectOption("RESOLVED");
   await page.getByRole("button", { name: "Change status" }).click();
   await expect(page.getByText("Status change")).toBeVisible();
