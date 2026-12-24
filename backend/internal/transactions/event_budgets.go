@@ -24,11 +24,7 @@ func SetEventBudget(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace
 	if !space.IsPersonalOwner() || !id.Valid || !budget.Valid {
 		return spaces.ErrSpaceNotFound
 	}
-	q := repository.New(tx)
-	event, err := q.LockEventBudget(ctx, repository.LockEventBudgetParams{SpaceID: space.SpaceID(), ID: budget})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.ErrSpaceNotFound
-	}
+	active, err := lockEvent(ctx, tx, space, budget)
 	if err != nil {
 		return err
 	}
@@ -46,8 +42,6 @@ func SetEventBudget(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace
 	if err != nil {
 		return err
 	}
-	var changed int64
-	action := audit.ActionEventBudgetUnassigned
 	if assign {
 		row, err := getMovement(ctx, tx, space, id)
 		if err != nil {
@@ -61,22 +55,55 @@ func SetEventBudget(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace
 		if row.EventBudgetID == budget {
 			return nil
 		}
-		if event.Status != "ACTIVE" {
+		if !active {
 			return ErrEventArchived
 		}
+	}
+	return writeEventLink(ctx, tx, space, budget, id, assign)
+}
+
+// Only called inside a new expense command, after idempotency resolution.
+// Never reach for an event lock while holding account or balance locks.
+func postWithEvent(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, budget pgtype.UUID, post func() (pgtype.UUID, error)) (pgtype.UUID, error) {
+	if !budget.Valid {
+		return post()
+	}
+	active, err := lockEvent(ctx, tx, space, budget)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	if !active {
+		return pgtype.UUID{}, ErrEventArchived
+	}
+	id, err := post()
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	// The new expense belongs to this transaction and cannot be reversed yet.
+	return id, writeEventLink(ctx, tx, space, budget, id, true)
+}
+
+func lockEvent(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, budget pgtype.UUID) (bool, error) {
+	event, err := repository.New(tx).LockEventBudget(ctx, repository.LockEventBudgetParams{SpaceID: space.SpaceID(), ID: budget})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, spaces.ErrSpaceNotFound
+	}
+	return event.Status == "ACTIVE", err
+}
+
+func writeEventLink(ctx context.Context, tx pgx.Tx, space spaces.AuthorizedSpace, budget, id pgtype.UUID, assign bool) error {
+	q := repository.New(tx)
+	var changed int64
+	var err error
+	action := audit.ActionEventBudgetUnassigned
+	if assign {
 		changed, err = q.AssignEventMovement(ctx, repository.AssignEventMovementParams{SpaceID: space.SpaceID(), BudgetID: budget, MovementID: id})
-		if err != nil {
-			return err
-		}
 		action = audit.ActionEventBudgetAssigned
 	} else {
 		changed, err = q.RemoveEventMovement(ctx, repository.RemoveEventMovementParams{SpaceID: space.SpaceID(), BudgetID: budget, PublicID: id})
-		if err != nil {
-			return err
-		}
 	}
-	if changed == 0 {
-		return nil
+	if err != nil || changed == 0 {
+		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{ActorUserID: space.ActorUserID(), SpaceID: space.SpaceID(), ResourceID: budget, ResourceType: audit.ResourceEventBudget, Action: action})
 }

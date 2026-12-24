@@ -3,11 +3,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -216,7 +218,7 @@ func TestEventBudgetLimit(t *testing.T) {
 
 // Exercise the aggregate boundary with real PostgreSQL numeric accumulation
 // without manufacturing an invalid ledger or disabling immutability triggers.
-func TestEventBudgetAggregateOverflow(t *testing.T) {
+func TestPostgresNumericSumToBigintOverflow(t *testing.T) {
 	db := spaceTestPool(t, "DB_TEST_RUNTIME_URL")
 	var amount int64
 	err := db.QueryRow(t.Context(), `SELECT COALESCE(SUM(contribution),0)::bigint
@@ -262,6 +264,115 @@ func TestEventBudgetInstallmentAndConcurrentMove(t *testing.T) {
 		}
 		if f.event(u, id).Spent != want {
 			t.Fatal("multiple events counted the same purchase")
+		}
+	}
+}
+
+// Queue the reversal first on the original movement. The event writer then
+// owns the event while waiting for that same movement. Posting before locking
+// the event would now hold the card balance needed by the reversal.
+func TestEventBudgetPostingLockOrder(t *testing.T) {
+	for _, first := range []string{"regular", "installments"} {
+		t.Run(first, func(t *testing.T) {
+			f := newBudgetFixture(t)
+			u := f.register()
+			card := f.installmentCard(u, "card", "20")
+			category := f.category(u, "EXPENSE", 0)
+			event, other := f.createEvent(u, "event"), f.createEvent(u, "other")
+			path := eventPath(u, event.ID) + "/movements/"
+			txs := u.path() + "/transactions"
+			for i := range 4 {
+				key := fmt.Sprint(i)
+				original := f.movement(u, "original"+key, "EXPENSE", card.ID, "", category, "10", "2026-11-30")
+				move := f.movement(u, "move"+key, "EXPENSE", card.ID, "", category, "1", "2026-11-30")
+				f.check(f.send("PUT", path+original.ID, u.token, "", ""), 204, "")
+				f.check(f.send("PUT", eventPath(u, other.ID)+"/movements/"+move.ID, u.token, "", ""), 204, "")
+				regular := func() *httptest.ResponseRecorder {
+					return f.send("POST", txs, u.token, "buy"+key, fmt.Sprintf(`{"type":"EXPENSE","accountId":%q,"amount":"2","eventBudgetId":%q,"effectiveDate":"2026-11-30"}`, card.ID, event.ID))
+				}
+				installments := func() *httptest.ResponseRecorder {
+					return f.installmentPost(u, card.ID, "plan"+key, fmt.Sprintf(`{"amount":"30","installments":3,"categoryId":%q,"effectiveDate":"2026-11-30","eventBudgetId":%q}`, category, event.ID))
+				}
+				if first == "installments" {
+					regular, installments = installments, regular
+				}
+				requests := []func() *httptest.ResponseRecorder{
+					func() *httptest.ResponseRecorder {
+						return f.send("POST", txs+"/"+original.ID+"/reversal", u.token, "reverse"+key, "")
+					},
+					func() *httptest.ResponseRecorder { return f.send("DELETE", path+original.ID, u.token, "", "") },
+					regular, installments,
+					func() *httptest.ResponseRecorder { return f.send("PUT", path+move.ID, u.token, "", "") },
+				}
+				runEventRace(t, f, original.ID, requests)
+			}
+			if f.event(u, event.ID).Spent != "132.00" || f.event(u, other.ID).Spent != "0.00" {
+				t.Fatal("unexpected spend after concurrent writes")
+			}
+		})
+	}
+}
+
+func runEventRace(t *testing.T, f budgetFixture, original string, requests []func() *httptest.ResponseRecorder) {
+	t.Helper()
+	blocker, err := f.owner.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	defer func() { _ = blocker.Rollback(context.Background()); wg.Wait() }()
+	if _, err := blocker.Exec(t.Context(), `SELECT 1 FROM amuniva.financial_transactions WHERE public_id=$1 FOR NO KEY UPDATE`, original); err != nil {
+		t.Fatal(err)
+	}
+	results := make([]*httptest.ResponseRecorder, len(requests))
+	for i, request := range requests {
+		wg.Go(func() { results[i] = request() })
+		// pgx defaults to four connections on small CI machines. Additional
+		// requests queue in the pool until a connection is released.
+		if i < int(f.runtime.Config().MaxConns) {
+			waitForEarmarkBlockers(t, blocker, i+1)
+		}
+	}
+	if err := blocker.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	for i, want := range []int{201, 204, 201, 201, 204} {
+		f.check(results[i], want, "")
+	}
+}
+
+func TestEventBudgetReplayAfterArchiveAndDelete(t *testing.T) {
+	f := newBudgetFixture(t)
+	u := f.register()
+	card := f.installmentCard(u, "card", "20")
+	category := f.category(u, "EXPENSE", 0)
+	event := f.createEvent(u, "plan")
+	path := eventPath(u, event.ID)
+	buy := func(id string) *httptest.ResponseRecorder {
+		return f.send("POST", u.path()+"/transactions", u.token, "buy", fmt.Sprintf(`{"type":"EXPENSE","accountId":%q,"amount":"2","eventBudgetId":%q,"effectiveDate":"2026-11-30"}`, card.ID, id))
+	}
+	installments := func(id string) *httptest.ResponseRecorder {
+		return f.installmentPost(u, card.ID, "installments", fmt.Sprintf(`{"amount":"30","installments":3,"categoryId":%q,"effectiveDate":"2026-11-30","eventBudgetId":%q}`, category, id))
+	}
+	var ids [2]string
+	for stage := range 3 {
+		switch stage {
+		case 1:
+			f.check(f.editHomeBudget(u, "PUT", path, event.Version, eventUpdate("ARCHIVED")), 204, "")
+		case 2:
+			f.check(f.editHomeBudget(u, "DELETE", path, f.event(u, event.ID).Version, ""), 204, "")
+		}
+		for i, post := range []func(string) *httptest.ResponseRecorder{buy, installments} {
+			r := post(event.ID)
+			f.check(r, 201, "")
+			id := decodeBudgetFixture[transactions.Movement](t, r).ID
+			if stage == 0 {
+				ids[i] = id
+			} else if ids[i] != id {
+				t.Fatal("replay created another movement")
+			}
+			f.check(post(card.ID), 409, "IDEMPOTENCY_KEY_REUSED")
 		}
 	}
 }

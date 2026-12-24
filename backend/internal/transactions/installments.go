@@ -294,11 +294,9 @@ func (s *Movements) CreateInstallmentPurchase(ctx context.Context, space spaces.
 				}
 			}
 			return writeCommand{canonical: command.Canonical, run: func() (pgtype.UUID, error) {
-				id, err := command.run(ctx, tx, space)
-				if err == nil && command.Canonical.EventBudgetID.Valid {
-					err = SetEventBudget(ctx, tx, space, command.Canonical.EventBudgetID, id, true)
-				}
-				return id, err
+				return postWithEvent(ctx, tx, space, command.Canonical.EventBudgetID, func() (pgtype.UUID, error) {
+					return command.run(ctx, tx, space)
+				})
 			}}, nil
 		})
 }

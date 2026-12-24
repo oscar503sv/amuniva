@@ -366,11 +366,9 @@ func (s *Movements) Create(ctx context.Context, space spaces.AuthorizedSpace, ke
 				return writeCommand{}, err
 			}
 			return writeCommand{canonical: validated, run: func() (pgtype.UUID, error) {
-				id, err := runCreate(ctx, tx, space, validated, input.EffectiveDate, today)
-				if err == nil && validated.EventBudget.Valid {
-					err = SetEventBudget(ctx, tx, space, validated.EventBudget, id, true)
-				}
-				return id, err
+				return postWithEvent(ctx, tx, space, validated.EventBudget, func() (pgtype.UUID, error) {
+					return runCreate(ctx, tx, space, validated, input.EffectiveDate, today)
+				})
 			}}, nil
 		})
 }
