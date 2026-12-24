@@ -1183,9 +1183,12 @@ El VPS real tiene 2 vCPU y 4 GB, compartidos con otros servicios. El plan supon�
 - R2 porque queda fuera de Hetzner y ya se usa Cloudflare. El script admite otro destino compatible con S3.
 - `pg_dump` se ejecuta dentro del contenedor con el administrador y una sesión de solo lectura. Se descarta el rol `backup_reader` previsto antes: `root` del host ya controla Docker, y otro rol con `pg_read_all_data` añadiría una contraseña con acceso a toda la base sin reducir el riesgo.
 - La caducidad la aplican las reglas del bucket. Un bloqueo de siete días impide borrar las copias recientes con la credencial del VPS.
+- Clave X25519 clásica: el `age` de Ubuntu 24.04 no admite las poscuánticas. Revisarlo al actualizar el sistema.
 - Las claves de aplicación se guardan cifradas en un prefijo separado. Sin `totp_key` nadie con 2FA podría entrar a una base restaurada.
 
-**Validación local** Respaldo, subida y restauración completos con un servidor S3 desechable y una base vacía migrada a la versión 78. Se rechazan una copia truncada, otra identidad, credenciales erróneas, un proyecto inexistente y una configuración con permisos abiertos. Pendiente en el VPS con R2 y datos reales.
+**Validación local** Respaldo, subida y restauración completos con un servidor S3 desechable y una base vacía migrada a la versión 78. Se rechazan una copia truncada, otra identidad, credenciales erróneas, un proyecto inexistente y una configuración con permisos abiertos.
+
+**Validación en producción (2026-12-24)** Instalado en el VPS con R2. Una copia real se descargó, se descifró con la identidad guardada fuera del VPS y se restauró en 5 segundos: esquema 78, 74 tablas y ledger sin diferencias. Pendiente comprobar la primera ejecución automática del temporizador.
 
 **Riesgos abiertos** Se puede perder hasta un día de datos. La misma identidad `age` abre las copias y las claves. Sin `HEARTBEAT_URL` un fallo solo consta en el registro del host. El aviso de privacidad debe declarar que Cloudflare guarda las copias cifradas antes de invitar a usuarios.
 

@@ -849,7 +849,7 @@ instala en el host y un temporizador de systemd lo ejecuta cada día a las 08:00
 el resultado a R2. El volcado nunca se escribe sin cifrar. Comprueba el tamaño remoto
 antes de darlo por bueno. Los domingos guarda además una copia semanal.
 
-| Prefijo del bucket `amuniva-backups` | Contenido | Caducidad (regla de ciclo de vida) |
+| Prefijo del bucket `amuniva-backup` | Contenido | Caducidad (regla de ciclo de vida) |
 |---|---|---|
 | `daily/` | Copia diaria | 14 días |
 | `weekly/` | Copia del domingo | 56 días |
@@ -860,9 +860,11 @@ reglas de caducidad y una regla de bloqueo (**Bucket lock**) de siete días sobr
 el bucket, para que una credencial robada en el VPS no pueda borrar ni sobrescribir las
 copias recientes. Usar un token «Object Read & Write» limitado a este bucket.
 
-**Instalación.** Generar la identidad con `age-keygen` en un equipo de confianza, nunca
-en el VPS. Guardar la clave privada en el gestor de claves y otra copia fuera de línea:
-sin ella las copias no se pueden abrir. Descargar el script de un commit revisado y
+**Instalación.** Generar la identidad con `age-keygen -pq=false` en un equipo de
+confianza, nunca en el VPS. Las versiones recientes (visto en age 1.4) crean por
+defecto una clave poscuántica (`age1pq1…`) que el age 1.1.1 de Ubuntu 24.04 no admite.
+Guardar la clave privada en el gestor de claves y otra copia fuera de línea: sin ella
+las copias no se pueden abrir. Descargar el script de un commit revisado y
 ejecutar `sudo bash amuniva-backup.sh install`. Pregunta el UUID del recurso, la clave
 pública y los datos de R2, sin mostrar las credenciales. Las guarda en
 `/etc/amuniva/backup.env` (`root`, `0600`). Hace un respaldo real y solo entonces activa
@@ -889,6 +891,9 @@ commit que figura en el nombre de la copia. Restaura en una transacción, muestr
 versión del esquema y ejecuta `ledger-verify`. Al terminar borra el contenedor y sus
 datos. Repetirlo cada mes, antes de una migración de riesgo y cuando cambie el proceso.
 Registrar la duración y la antigüedad de la copia.
+
+Primer ensayo con una copia real de producción descargada de R2 (2026-12-24): esquema
+78, 74 tablas, ledger sin diferencias, 5 segundos.
 
 **Recuperación real.** Provisionar secretos nuevos, recuperar las tres claves de `keys/`
 en `AMUNIVA_SECRETS_DIR` y arrancar solo PostgreSQL con un volumen vacío. Ejecutar
