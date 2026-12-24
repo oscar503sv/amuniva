@@ -55,7 +55,7 @@ export const en = {
     [
       "contact",
       "Contact",
-      "For questions, complaints or review requests, email Oscar Aragón.",
+      "For questions, complaints or review requests, email the Amuniva support team.",
     ],
   ],
   privacy: [

@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { clearSessionCache } from "./lib/session-cache";
+import { publicLocale, rememberPublicLocale } from "./lib/public-locale";
 import { categoryKeys } from "./lib/queries/categories";
 import { budgetKeys } from "./lib/queries/budgets";
 import { transactionsKey } from "./lib/queries/transactions";
@@ -61,7 +62,7 @@ async function show(
 ) {
   vi.stubGlobal("fetch", fetch);
   const router = makeRouter(
-    "es",
+    publicLocale(new URL(path, "http://localhost").search),
     createMemoryHistory({ initialEntries: [path] }),
     token ? { path, token } : undefined,
   );
@@ -167,6 +168,7 @@ it.each([
     screen.getByRole("radiogroup", { name: "Idioma" }),
   );
   fireEvent.click(within(footer).getByRole("radio", { name: "English" }));
+  expect(publicLocale("")).toBe("en");
   expect(
     within(footer).getByRole("radiogroup", { name: "Language" }),
   ).toBeVisible();
@@ -197,12 +199,24 @@ it("applies the profile locale even after a guest language choice", async () => 
   fireEvent.click(screen.getByRole("radio", { name: "English" }));
   expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
+  expect(publicLocale("")).toBe("en");
   expect(fetch).not.toHaveBeenCalled();
   await act(() => router.navigate({ to: "/app" }));
   expect(
     await screen.findByRole("heading", { name: "Hola, Ada" }),
   ).toBeVisible();
   expect(document.documentElement).toHaveAttribute("lang", "es");
+});
+
+it("keeps an English account independent of remembered Spanish", async () => {
+  rememberPublicLocale("es");
+  await show(
+    "/app",
+    vi.fn(async () => Response.json(profile)),
+  );
+  await screen.findByRole("heading", { name: "Hello, Ada" });
+  expect(document.documentElement.lang).toBe("en");
+  expect(publicLocale("")).toBe("es");
 });
 
 it.each(["fr-FR", null])(

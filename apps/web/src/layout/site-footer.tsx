@@ -1,6 +1,7 @@
 import { Icon, SegmentedControl, type SegmentedOption } from "@amuniva/ui";
 import type { ReactNode } from "react";
 import { useI18n } from "../lib/i18n";
+import { rememberPublicLocale } from "../lib/public-locale";
 import type { Locale } from "../lib/messages";
 import "./site-footer.css";
 
@@ -14,6 +15,10 @@ export function SiteFooter({
   children?: ReactNode;
 }) {
   const { locale, setLocale, t } = useI18n();
+  function choosePublicLocale(next: Locale) {
+    rememberPublicLocale(next);
+    setLocale(next);
+  }
   const options: readonly SegmentedOption<Locale>[] = [
     { value: "es", label: t.spanishShort, ariaLabel: t.spanish },
     { value: "en", label: t.englishShort, ariaLabel: t.english },
@@ -31,7 +36,7 @@ export function SiteFooter({
           value={locale}
           options={options}
           disabled={disabled}
-          onChange={onChange ?? setLocale}
+          onChange={onChange ?? choosePublicLocale}
         />
       </div>
     </footer>

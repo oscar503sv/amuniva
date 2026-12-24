@@ -124,3 +124,30 @@ it("removes and handles a pasted fragment in an open registration tab", async ()
     window.history.replaceState(null, "", "/");
   }
 });
+
+it("sends the language visible after a manual switch at registration", async () => {
+  setTestFetch(async () =>
+    Response.json({
+      invitationRequired: false,
+      supportEmail: "help@example.test",
+    }),
+  );
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+  await show("/register", fetch);
+  fireEvent.click(await screen.findByRole("radio", { name: "English" }));
+  fireEvent.change(await screen.findByLabelText("Email address"), {
+    target: { value: "test@example.test" },
+  });
+  for (const name of ["Password", "Confirm password"]) {
+    fireEvent.change(screen.getByLabelText(name), {
+      target: { value: "valid password" },
+    });
+  }
+  fireEvent.click(await screen.findByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  await screen.findByRole("heading", { name: "Check your email" });
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/auth/register",
+    expect.objectContaining({ body: expect.stringContaining('"locale":"en"') }),
+  );
+});

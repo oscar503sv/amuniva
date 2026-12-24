@@ -55,7 +55,7 @@ export const es = {
     [
       "contact",
       "Contacto",
-      "Para consultas, reclamos o solicitudes de revisión, escribe a Oscar Aragón.",
+      "Para consultas, reclamos o solicitudes de revisión, escribe al equipo de soporte de Amuniva.",
     ],
   ],
   privacy: [

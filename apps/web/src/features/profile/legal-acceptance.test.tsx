@@ -2,6 +2,7 @@ import { setTestFetch } from "../movement-form/test-request";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { publicLocale, rememberPublicLocale } from "../../lib/public-locale";
 import { legalVersion } from "../../lib/legal";
 import { profileKey, sessionIdentityQuery } from "../../lib/profile";
 import { renderRoute } from "../../render-route.test-support";
@@ -9,7 +10,7 @@ import { makeRouter } from "../../router";
 
 it.each([
   {
-    browser: "en",
+    stored: "en",
     account: "es",
     title: "Revisa los textos vigentes",
     checkbox: "Acepto los Términos y la Política de privacidad",
@@ -19,7 +20,7 @@ it.each([
     actions: ["Cerrar sesión", "Exportar mis datos", "Eliminar mi cuenta"],
   },
   {
-    browser: "es",
+    stored: "es",
     account: "en",
     title: "Review the current documents",
     checkbox: "I accept the Terms and the Privacy Policy",
@@ -29,9 +30,9 @@ it.each([
     actions: ["Sign out", "Export my data", "Delete my account"],
   },
 ] as const)(
-  "uses $account on the legal gate with a $browser browser and honors manual changes",
+  "uses $account on the legal gate with a $stored device preference and honors manual changes",
   async ({
-    browser,
+    stored,
     account,
     title,
     checkbox,
@@ -59,8 +60,9 @@ it.each([
         expiresAt: "2030-01-01T00:00:00Z",
       });
     });
+    rememberPublicLocale(stored);
     const router = makeRouter(
-      browser,
+      publicLocale(""),
       createMemoryHistory({ initialEntries: ["/app/settings/profile"] }),
     );
     await renderRoute(router);
@@ -86,8 +88,10 @@ it.each([
     await act(() =>
       client.invalidateQueries({ queryKey: sessionIdentityQuery.queryKey }),
     );
-    expect(document.documentElement.lang).toBe(browser);
+    expect(document.documentElement.lang).toBe(stored);
     expect(footer.getByRole("radio", { name: alternate })).toBeChecked();
+    fireEvent.click(footer.getByRole("radio", { name: language }));
+    expect(publicLocale("")).toBe(account);
     expect(fetch).toHaveBeenCalledTimes(1);
   },
 );

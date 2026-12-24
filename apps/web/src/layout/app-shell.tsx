@@ -26,7 +26,7 @@ import { postAuth } from "../lib/api";
 import { updatePreferredLocale } from "../lib/commands/profile";
 import { errorMessage } from "../lib/errors";
 import { I18n } from "../lib/i18n";
-import { browserLocale, messages } from "../lib/messages";
+import { normalizeLocale, messages } from "../lib/messages";
 import type { Locale, Message } from "../lib/messages";
 import { RetryWait, useRetryWait } from "../lib/retry-wait";
 import { isUnauthenticated, profileKey, profileEditKey } from "../lib/profile";
@@ -99,7 +99,7 @@ export function AppShell() {
   const locale =
     localeUpdate.isPending && localeUpdate.variables
       ? localeUpdate.variables
-      : browserLocale(profile.preferredLocale);
+      : normalizeLocale(profile.preferredLocale);
   const t = messages[locale];
 
   function changeLocale(next: Locale) {

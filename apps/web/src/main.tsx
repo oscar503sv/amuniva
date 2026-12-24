@@ -11,7 +11,7 @@ import { makeRouter } from "./router";
 function start() {
   const token = takeLinkToken(window.location, window.history);
   const path = window.location.pathname;
-  const locale = publicLocale(window.location.search, navigator.language);
+  const locale = publicLocale(window.location.search);
   document.documentElement.lang = locale;
   const router = makeRouter(
     locale,

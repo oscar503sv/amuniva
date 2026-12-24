@@ -68,7 +68,9 @@ test("registration requires a separate acceptance and preserves input when readi
     r.url().endsWith("/auth/register"),
   );
   await create.click();
-  expect((await response).status()).toBe(202);
+  const registration = await response;
+  expect(registration.status()).toBe(202);
+  expect(registration.request().postDataJSON().locale).toBe("es");
   await expect(page.getByText(/Si el registro/)).toBeVisible();
 });
 
@@ -91,6 +93,30 @@ for (const [path, spanish, english] of [
 
 test.describe("account language", () => {
   test.use({ locale: "en-US" });
+  test("Spanish default, explicit links and persistent public choices", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/login");
+    await expect(page.locator("h1")).toHaveText("Iniciar sesión");
+    await page.goto("/register?lang=en");
+    await expect(page.locator("h1")).toHaveText("Create account");
+    await page.getByRole("radio", { name: "Español" }).check();
+    await page.goto("/login");
+    await expect(page.locator("h1")).toHaveText("Iniciar sesión");
+    await page.getByRole("radio", { name: "English" }).check();
+    await page.reload();
+    await expect(page.locator("h1")).toHaveText("Sign in");
+    const other = await context.newPage();
+    await other.goto("/login");
+    await expect(other.locator("h1")).toHaveText("Sign in");
+    await other.goto("/terms?lang=es");
+    await expect(other.locator("h1")).toHaveText("Términos");
+    await other.close();
+    await page.goto("/terms");
+    await expect(page.locator("h1")).toHaveText("Terms");
+  });
+
   test("a prior version blocks access until renewed", async ({ page }) => {
     const password = process.env.AMUNIVA_E2E_LEGACY_PASSWORD;
     if (!password)
@@ -113,6 +139,8 @@ test.describe("account language", () => {
       }).observe(document, { childList: true, subtree: true });
     });
     await page.goto("/login");
+    await page.getByRole("radio", { name: "English" }).check();
+    await page.reload();
     await page.locator('[name="email"]').fill("legacy-legal@example.test");
     await page.locator('[name="password"]').fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -142,6 +170,10 @@ test.describe("account language", () => {
       footer.getByRole("link", { name: "Privacy Policy" }),
     ).toHaveAttribute("href", "/privacy?lang=en");
     await footer.getByRole("radio", { name: "Español" }).check();
+    const publicPage = await page.context().newPage();
+    await publicPage.goto("/terms");
+    await expect(publicPage.locator("h1")).toHaveText("Términos");
+    await publicPage.close();
     expect((await page.request.get("/api/v1/spaces")).status()).toBe(403);
     await page.getByRole("button", { name: "Exportar mis datos" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
