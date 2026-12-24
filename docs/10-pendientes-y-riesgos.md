@@ -240,6 +240,12 @@ Antes de publicar la app confirmar con producto el permiso `beta.manage` para Ow
 
 El buzón puede reenviar enlaces. Se mantiene la verificación independiente. Un administrador de hogar puede facilitar el registro de invitados sin pasar por consola, según la decisión de producto. Siguen vigentes las cuotas de hogar. Un mensaje en tránsito puede quedar obsoleto y una parada del worker retrasa entregas y purgas. La espera mínima reduce diferencias de latencia sin garantizar tiempos idénticos bajo carga.
 
+### Despliegue de la consola (ADR-070)
+
+Publicar primero las lecturas compatibles de API y después el proxy con la SPA y la ruta de detalle de tickets. Una instancia anterior puede ignorar el filtro de invitaciones o carecer de la lista de responsables. Para revertir, retirar primero esa versión de la SPA. No hay cambios de esquema. Un marcador con filtro de otra persona requiere volver a elegirla al cambiar de sesión.
+
+Revisar el umbral de 15 minutos con latencias reales de entrega y el de 48 horas con el equipo de beta. La purga y las cancelaciones cambian los recuentos. No usarlos como prueba de entrega ni como tasas de conversión.
+
 ## AMUNI-161 · Antes de abrir la beta
 
 - Confirmar ADR-074, en especial el reparto del excedente, el desbloqueo sin reapartado automático al revertir y el reemplazo como gasto ordinario. El cupo Free aprobado es de cuatro metas activas por espacio. No activar límites.
