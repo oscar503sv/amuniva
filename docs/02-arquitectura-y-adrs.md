@@ -652,19 +652,19 @@ El Down de 00059 se admite cuando aún no existe historial de usos. Falla atómi
 
 Hoy ningún consumidor procesa eventos de movimientos personales. Se difiere su emisión, incluidas las reversiones, hasta incorporar el primer consumidor. El asiento, el movimiento, la auditoría y la referencia idempotente se confirman juntos. Al incorporar el consumidor, el evento se insertará en esa misma transacción con identificadores mínimos y entrega idempotente. La decisión mantiene las garantías de las operaciones que ya emiten eventos.
 
-## ADR-059 — Eventos y proyectos (AMUNI-151 y AMUNI-167)
+## ADR-059 — Eventos y proyectos (AMUNI-151, AMUNI-167 y AMUNI-168)
 
-**Estado** Aprobado por el usuario el 2026-12-24 para el espacio personal. Amplía ADR-034 y ADR-071.
+**Estado** Aprobado por el usuario el 2026-12-24 para el espacio personal y el hogar. Amplía ADR-034, ADR-064 y ADR-071.
 
 ### Producto y consumo
 
-Presupuestos conserva el mensual y añade «Eventos y proyectos» / “Events and projects”. Cada evento tiene nombre, inicio, fin igual o posterior al inicio y objetivo positivo en la moneda del espacio. Las fechas civiles orientan la ordenación y las sugerencias. Admitimos anticipos y pagos fuera del intervalo. El estado cambia solo por decisión del titular, incluso después del último día.
+Presupuestos conserva el mensual y añade «Eventos y proyectos» / “Events and projects”. Cada evento tiene nombre, inicio, fin igual o posterior al inicio y objetivo positivo en la moneda del espacio. Las fechas civiles orientan la ordenación y las sugerencias. Admitimos anticipos y pagos fuera del intervalo. La fecha de fin no archiva el evento. Pueden archivarlo o reactivarlo el titular personal o los integrantes activos del hogar, según el espacio.
 
-Un movimiento pertenece a lo sumo a un evento por asignación explícita. Conserva su categoría y consumo mensual. Los dos presupuestos son vistas independientes, sin traspaso de sobrante. Cuenta el importe completo de `EXPENSE`, incluidas tarjetas, compras a cuotas y condonaciones registradas como gasto. En `LOAN_PAYMENT` se suman únicamente intereses y cargos positivos. Se excluyen capital puro, desembolsos, cobros, ingresos, transferencias, pagos de tarjeta, aperturas, ajustes, reembolsos y reversiones. Una reversión conserva el vínculo histórico con aporte cero e impide volver a asignar el original. El disponible puede ser negativo. La suma SQL usa numeric y conversión comprobada a bigint. Go comprueba la resta int64 y entrega importes decimales como texto.
+En el espacio personal, un movimiento pertenece a lo sumo a un evento por asignación explícita. Conserva su categoría y consumo mensual. Los dos presupuestos son vistas independientes, sin traspaso de sobrante. Cuenta el importe completo de `EXPENSE`, incluidas tarjetas, compras a cuotas y condonaciones registradas como gasto. En `LOAN_PAYMENT` se suman únicamente intereses y cargos positivos. Se excluyen capital puro, desembolsos, cobros, ingresos, transferencias, pagos de tarjeta, aperturas, ajustes, reembolsos y reversiones. Una reversión conserva el vínculo histórico con aporte cero e impide volver a asignar el original. El disponible puede ser negativo. La suma SQL usa numeric y conversión comprobada a bigint. Go comprueba la resta int64 y entrega importes decimales como texto.
 
-Las proyecciones personales de EP-08 (00044, 00047 y 00055) identifican asientos, no filas de `financial_transactions`. El consumo propio procede de la partida EXPENSE con signo, según `get_shared_expense_budget_consumption`. La financiación completa del pagador puede diferir de esa parte y los ajustes pueden devolver dinero. Se rechazan estas proyecciones con `EVENT_EXPENSE_SHARED`. El presupuesto personal mensual mantiene ADR-050. AMUNI-168 tratará el gasto del hogar según ADR-064 sin compartir vínculos personales.
+Las proyecciones personales de EP-08 (00044, 00047 y 00055) identifican asientos, no filas de `financial_transactions`. El consumo propio procede de la partida EXPENSE con signo, según `get_shared_expense_budget_consumption`. La financiación completa del pagador puede diferir de esa parte y los ajustes pueden devolver dinero. Se rechazan estas proyecciones con `EVENT_EXPENSE_SHARED`. El presupuesto personal mensual mantiene ADR-050. El hogar usa el gasto compartido de ADR-064, con un vínculo independiente.
 
-### Escrituras, plan y privacidad
+### Escrituras personales, plan y privacidad
 
 Solo el titular activo tiene acceso. Se revalida en cada transacción. El alta reserva la clave idempotente antes del control de plan y devuelve el evento vigente en una repetición, o 404 tras su eliminación. El alta de un gasto ordinario o a cuotas admite `eventBudgetId` en la misma transacción. El UUID forma parte de la huella solo cuando se envía. El replay no reasigna un gasto ya movido. El contrato y los cursores se detallan en el documento 06.
 
@@ -672,9 +672,19 @@ En altas ordinarias y compras a cuotas, una vez resuelta la idempotencia se bloq
 
 Para asignar, trasladar o quitar un gasto existente se bloquea el evento de destino y después el movimiento. Una lectura posterior en READ COMMITTED comprueba la reversión y el vínculo. Un único UPSERT por movimiento hace atómico el traslado. Quitar comprueba también el evento para que un reintento antiguo no borre un vínculo nuevo. Un evento archivado conserva los gastos, admite quitarlos y rechaza nuevas asignaciones. Eliminarlo borra solo el plan y sus vínculos. Los cambios efectivos de nombre, fechas, objetivo o estado rotan la versión UUIDv7 y se exige `Budget-Version` también al eliminar. El consumo cambia independientemente de esa versión. La auditoría guarda identificadores y acción, sin nombres, descripciones ni importes.
 
-Free admite un evento ACTIVE por espacio y Plus no impone tope. Solo crear y reactivar consumen cupo bajo el bloqueo de ADR-071. La beta mantiene `PLAN_LIMITS_ENFORCED=false`. Al volver a Free se conservan edición, asignación, lectura y archivo de todos los eventos existentes. El uso se entrega únicamente en el plan personal. La portada y los eventos del hogar se aplazan a AMUNI-168.
+Free admite un evento ACTIVE por espacio y Plus no impone tope. Solo crear y reactivar consumen cupo bajo el bloqueo de ADR-071. La beta mantiene `PLAN_LIMITS_ENFORCED=false`. Al volver a Free se conservan edición, asignación, lectura y archivo de todos los eventos existentes. El plan de cada espacio informa de su uso independiente.
 
-### Migración y reversión
+### Eventos del hogar (AMUNI-168)
+
+**Decisión de producto aprobada.** ADMIN y MEMBER activos tienen las mismas facultades que en el presupuesto mensual del hogar. Se puede añadir, mover o quitar un gasto desde el detalle y elegir un evento activo al registrar el gasto. La fecha no limita la elección. Cada pago confirmado o en disputa aporta su importe completo con el signo de ADR-064, también en el presupuesto mensual correspondiente. El reparto, las aceptaciones individuales y los reembolsos entre integrantes no añaden importes al evento.
+
+**Criterios de implementación propuestos.** Un gasto en PENDING_PAYER puede asignarse y figura pendiente con aporte cero. Confirmarlo activa su aporte. Rechazarlo o iniciar su anulación lo deja a cero con vínculo histórico que puede quitarse. Una edición de ADR-065 traslada el vínculo al reemplazo en la misma transacción. Cada ajuste hereda al crearse el evento del original, incluso archivado, y desde entonces se clasifica por separado. Cambiar el vínculo del original después no mueve sus ajustes. Estas correcciones mantienen la historia económica aunque el archivo impida nuevas asignaciones manuales. Borrar el evento retira sus vínculos y conserva gastos y libro.
+
+Cada escritura toma primero `lock_household` y revalida la membresía. Una creación resuelve el reintento antes del cupo. El registro del gasto resuelve la clave antes de validar y bloquear el evento y antes de financiarlo. Una repetición devuelve el identificador guardado aunque se haya archivado o borrado el evento. Asignar desde el detalle ya está serializado por el hogar y solo bloquea el evento de destino. La salida, el cambio de plan, las ediciones y las anulaciones participan en ese orden. La versión protege los datos y el estado del plan, independientemente del consumo. La auditoría reutiliza las acciones de 00079.
+
+Desplegar 00080 antes de la API. El cierre del hogar archiva los eventos y conserva los vínculos comunes. La purga personal no afecta a la historia del hogar. El Down toma bloqueo exclusivo sobre las dos tablas y aborta con eventos o auditoría del hogar. Solo se admite en desarrollo o CI vacío. Con datos, conservar el esquema y corregir hacia delante.
+
+### Migración y reversión del espacio personal
 
 Aplicar 00079 con goose antes del backend. Las tablas nuevas no reescriben el libro. Reemplazar los CHECK de auditoría exige ACCESS EXCLUSIVE sobre `audit_events` durante la validación de las filas existentes. Programar con poca carga y medir en una copia representativa. El límite de espera de cinco segundos acota la adquisición del bloqueo, no la duración del escaneo. El catálogo conserva 00057, 00067 y DATA_EXPORTED de 00070. El Down se limita a desarrollo o CI, bloquea las tablas y falla atómicamente con eventos o auditoría de eventos. Con datos, conservar el esquema al revertir el código y corregir hacia delante. La purga y la exportación se describen en 03 y 05.
 
@@ -1055,14 +1065,14 @@ El panel separa OPEN, PENDING y RESOLVED. La salud del correo usa solo los tipos
 
 La beta es gratuita y tiene los límites comerciales desactivados. Plus tiene como referencia USD 6.99 al mes o USD 59.99 al año. Este incremento no procesa pagos ni necesita importes en el catálogo de capacidades. Las concesiones de cortesía seguirán disponibles cuando haya cobros.
 
-Con los límites apagados, Perfil y Hogar omiten el nombre del plan, su uso y los avisos comerciales. El hogar conserva el indicador estructural de integrantes activos sobre seis de la beta. La carga o el fallo de la consulta de plan no añade esqueletos ni errores a esas pantallas. Con límites activos, el listado de espacios marca los hogares con `planLimitsEnforced` para ocultar el indicador estructural desde la primera carga y si falla una actualización del plan. La web separa la caché de uso por rol. En ambos modos, la API informa a MEMBER y ADMIN del número de metas activas del hogar. El recuento de integrantes para MEMBER incluye solo a los activos. Para ADMIN suma también las invitaciones pendientes vigentes para decidir si puede invitar. El plan personal incluye cuentas, metas, obligaciones y eventos activos. Los movimientos son ilimitados y se omite su recuento.
+Con los límites apagados, Perfil y Hogar omiten el nombre del plan, su uso y los avisos comerciales. El hogar conserva el indicador estructural de integrantes activos sobre seis de la beta. La carga o el fallo de la consulta de plan no añade esqueletos ni errores a esas pantallas. Con límites activos, el listado de espacios marca los hogares con `planLimitsEnforced` para ocultar el indicador estructural desde la primera carga y si falla una actualización del plan. La web separa la caché de uso por rol. En ambos modos, la API informa a MEMBER y ADMIN del número de metas y eventos activos del hogar. El recuento de integrantes para MEMBER incluye solo a los activos. Para ADMIN suma también las invitaciones pendientes vigentes para decidir si puede invitar. El plan personal incluye cuentas, metas, obligaciones y eventos activos. Los movimientos son ilimitados y se omite su recuento.
 
 | Recurso | Free | Plus |
 |---|---:|---:|
 | Cuentas activas, incluidas tarjetas de crédito, excluidos préstamos y cuentas por cobrar | 5 | Sin límite |
 | Metas activas por espacio | 4 | Sin límite |
 | Obligaciones activas | 10 | Sin límite |
-| Eventos y proyectos activos por espacio (personal, ADR-059) | 1 | Sin límite |
+| Eventos y proyectos activos por espacio (personal y hogar, ADR-059) | 1 | Sin límite |
 | Integrantes del hogar | 2 | 6 |
 | Movimientos | Sin límite | Sin límite |
 
@@ -1084,7 +1094,7 @@ Cada concesión tiene su propio UUID, autor, inicio, vencimiento opcional y, si 
 
 - Solo cuentan financial_accounts ACTIVE de tipo CASH, BANK, OTHER_ASSET y CREDIT_CARD. Se comprueba al crear y al reactivar. Se excluyen LOAN, INFORMAL_DEBT, OTHER_LIABILITY, RECEIVABLE y todas las cuentas técnicas del mayor.
 - Las metas cuentan en ACTIVE dentro de su espacio. Free admite cuatro en el personal y otras cuatro en cada hogar. Plus permite metas ilimitadas en el espacio beneficiario. Alcanzar el objetivo es un cálculo de progreso que puede cambiar, sin estado terminal. Se comprueban el alta y el cambio de ARCHIVED a ACTIVE.
-- Los eventos cuentan en ACTIVE, sin filtro por fecha. El alta y la reactivación aplican CheckIncrease bajo el mismo candado personal que una concesión o revocación. Un replay resuelto no consume otro cupo. Archivar o eliminar libera cupo.
+- Los eventos cuentan en ACTIVE, sin filtro por fecha. El alta y la reactivación aplican CheckIncrease bajo el bloqueo de concesiones y revocaciones del espacio, asesor en el personal y `lock_household` en el hogar. Un replay resuelto no consume otro cupo. Archivar o eliminar libera cupo.
 - Las obligaciones cuentan en ACTIVE, incluso las vinculadas a tarjetas y préstamos. No hay estado de terminación automático por fecha. PAUSED no consume cupo y ARCHIVED es definitivo. Se comprueban el alta activa y el cambio de PAUSED a ACTIVE.
 - En el hogar cuentan las membresías ACTIVE con usuario ACTIVE, incluido el ADMIN inicial. La creación del hogar siempre empieza con uno. Invitar y reenviar comprueban activos más pendientes vigentes, descontando la invitación sustituida. Aceptar por enlace o UUID, incluso al volver, comprueba solo activos. Go aplica el máximo estructural de seis integrantes bajo lock_household.
 - Reactivar una cuenta suspendida en consola restablece una membresía existente y conserva el acceso al espacio personal. Se comprueban el estado del hogar, el máximo estructural de seis activos y la presencia de ADMIN. El límite comercial no se aplica a esta recuperación, incluso cuando otra persona ocupó el cupo durante la suspensión o el hogar volvió a Free. Los integrantes excedentes conservan acceso.

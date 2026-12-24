@@ -46,8 +46,8 @@ Las rutas de la tabla son relativas a `/api/v1/spaces/{spaceId}`. El inventario 
 | PERSONAL | `POST /transactions/{transactionId}/reversal` |
 | HOUSEHOLD | `GET/POST /household-budgets`, `GET/PATCH/DELETE /household-budgets/{budgetId}` |
 | HOUSEHOLD | `PUT/DELETE /household-budgets/{budgetId}/allocations/{categoryId}`, `PUT /household-budgets/{budgetId}/expenses/{expenseId}` |
-| PERSONAL | `GET/POST /event-budgets`, `GET/PUT/DELETE /event-budgets/{budgetId}` |
-| PERSONAL | `GET /event-budgets/{budgetId}/movements`, `PUT/DELETE /event-budgets/{budgetId}/movements/{transactionId}` |
+| PERSONAL/HOUSEHOLD | `GET/POST /event-budgets`, `GET/PUT/DELETE /event-budgets/{budgetId}` |
+| PERSONAL/HOUSEHOLD | `GET /event-budgets/{budgetId}/movements`, `PUT/DELETE /event-budgets/{budgetId}/movements/{transactionId}` |
 | PERSONAL | `GET/POST /budgets` |
 | PERSONAL | `GET/PATCH/DELETE /budgets/{budgetId}` |
 | PERSONAL | `PUT/DELETE /budgets/{budgetId}/allocations/{categoryId}` |
@@ -333,3 +333,9 @@ Vitest comprueba los permisos efectivos, la protección de Owner, envíos duplic
 ## Planes por espacio (ADR-071)
 
 Las pruebas de integración TestPlan* y TestConsolePlan* comprueban límites, privilegios de base, reintentos, carreras, vencimiento, errores de serialización y preservación del libro. Cubren la recuperación tras suspensión con el cupo ocupado, la exclusión de invitaciones pendientes para MEMBER y su cómputo para ADMIN en ambos modos, la respuesta opaca en ambos topes y la auditoría de operaciones propias de Owner y denegaciones a Admin. TestConsolePlanDatabaseCheck fuerza rechazos reales de PostgreSQL y comprueba que solo la restricción de vencimiento produce un error de validación. TestConsolePlanInvalidSelfReason comprueba la clasificación de acciones propias rechazadas. TestConsolePlanSerializationFailure verifica el registro del error sin contenido privado. TestHouseholdPrivacyMatrix incluye la ruta de plan. Vitest comprueba las etiquetas por rol y que una carga pendiente o una recarga fallida no muestre el máximo estructural con límites comerciales activos. TestExportInventory y TestExportData cubren la portabilidad personal y TestConsoleSupportPrivacy verifica la purga. La prueba de consola de la suite web concede y revoca Plus en ambas fichas con la sesión existente.
+
+## Eventos del hogar (AMUNI-168)
+
+La integración sobre PostgreSQL 19 comprueba las FK por hogar, privilegios exactos, reintentos y versiones, límites independientes, traslados, pendientes, rechazo, disputa, reemplazo, ajustes, anulación, exportación, purga y archivo al cerrar. Ejecutar `TestHouseholdEventLockOrder` con el detector de carreras. En cada ronda coinciden registro, asignación, archivo, eliminación, anulación y salida. Ningún bloqueo debe terminar en error del servidor. La matriz de privacidad incluye las ocho rutas y prueba la revocación.
+
+El recorrido web reutiliza las dos sesiones del hogar. Comprueba la fecha única, la asignación al registrar, el pagador visible, el foco tras quitar y reasignar y el ancho de 360 px. Esperar las animaciones finitas antes de medir contraste y conservar las comprobaciones explícitas a mitad de la transición. `AMUNIVA_EVENT_SCREENSHOTS` permite guardar fuera del repositorio la lista, el detalle y el registro en español y los planes de la landing en ES/EN, a 360 y 1440 px.
