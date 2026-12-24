@@ -375,11 +375,12 @@ function MovementFormContent({
   });
 
   const unavailableEvent =
-    selectedEvent &&
+    !!selectedEvent &&
     (!events.data?.some((e) => e.id === selectedEvent) ||
-      (formError &&
-        mutation.error instanceof ApiError &&
-        mutation.error.code === "EVENT_BUDGET_ARCHIVED"));
+      (mutation.error instanceof ApiError &&
+        mutation.error.code === "EVENT_BUDGET_ARCHIVED" &&
+        mutation.variables?.payload.eventBudgetId === selectedEvent));
+  const needsEventChoice = unavailableEvent && !retryable;
   const today = todayInTimeZone(profile.timeZone);
   const activeAccounts = accounts.filter(
     (account) => account.status === "ACTIVE",
@@ -816,7 +817,7 @@ function MovementFormContent({
     };
   }
 
-  function handleError(error: unknown) {
+  async function handleError(error: unknown) {
     if (error instanceof ApiError) {
       if (error.status === 400 && error.code === "VALIDATION_FAILED") {
         const nextErrors: FieldErrors = {};
@@ -857,6 +858,22 @@ function MovementFormContent({
         setRetryable(false);
         return;
       }
+      if (selectedEvent && (error.status === 404 || error.status === 409)) {
+        const active = await events.refetch();
+        // A 404 may also refer to the account or category.
+        if (
+          error.code === "EVENT_BUDGET_ARCHIVED" ||
+          (active.isSuccess && !active.data.some((e) => e.id === selectedEvent))
+        ) {
+          setRetryable(false);
+          return;
+        }
+        if (error.status === 404 && active.isError) {
+          setFormError("movementSaveFailed");
+          setRetryable(false);
+          return;
+        }
+      }
       if (error.status === 404) {
         setFormError("notFoundError");
       } else if (error.status === 409 || error.status === 422) {
@@ -875,7 +892,7 @@ function MovementFormContent({
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (inFlight.current || retryWait.blocked) return;
+    if (inFlight.current || retryWait.blocked || needsEventChoice) return;
     retryWait.clear();
     const result = validate();
     if (!result.ok) {
@@ -897,7 +914,7 @@ function MovementFormContent({
       setStatus("success");
       void invalidateSpaceFinance(queryClient, space.id);
     } catch (error) {
-      handleError(error);
+      await handleError(error);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -1094,25 +1111,14 @@ function MovementFormContent({
               </FieldFrame>
             )}
             {unavailableEvent && (
-              <div>
-                <Alert>{eventLabels[locale].unavailable}</Alert>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    setEventBudgetId("");
-                    setFormError(undefined);
-                    setRetryable(false);
-                    void events.refetch();
-                  }}
-                >
-                  {eventLabels[locale].without}
-                </Button>
-              </div>
+              <Alert>
+                {retryable
+                  ? eventLabels[locale].retryUnavailable
+                  : eventLabels[locale].unavailable}
+              </Alert>
             )}
             {values.type === "EXPENSE" &&
-              !unavailableEvent &&
-              !!events.data?.length && (
+              (unavailableEvent || !!events.data?.length) && (
                 <FieldFrame
                   id={baseId + "-event"}
                   label={eventLabels[locale].optional}
@@ -1128,12 +1134,22 @@ function MovementFormContent({
                         setRetryable(false);
                       }}
                     >
-                      <option value="">{eventLabels[locale].without}</option>
-                      {events.data.map((event) => (
-                        <option key={event.id} value={event.id}>
-                          {event.name}
+                      {unavailableEvent && (
+                        <option value={selectedEvent} disabled>
+                          —
                         </option>
-                      ))}
+                      )}
+                      <option value="">{eventLabels[locale].without}</option>
+                      {events.data
+                        ?.filter(
+                          (event) =>
+                            !unavailableEvent || event.id !== selectedEvent,
+                        )
+                        .map((event) => (
+                          <option key={event.id} value={event.id}>
+                            {event.name}
+                          </option>
+                        ))}
                     </Select>
                   )}
                 </FieldFrame>
@@ -1430,7 +1446,11 @@ function MovementFormContent({
             icon="check"
             className="movement-submit"
             busy={busy}
-            disabled={activeAccounts.length === 0 || retryWait.blocked}
+            disabled={
+              activeAccounts.length === 0 ||
+              retryWait.blocked ||
+              needsEventChoice
+            }
           >
             {busy ? t.savingMovement : t.saveMovement}
           </Button>

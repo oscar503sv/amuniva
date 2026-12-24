@@ -28,6 +28,8 @@ export const eventLabels = {
     optional: "Evento o proyecto (opcional)",
     without: "Sin evento",
     unavailable:
+      "El evento ya no está activo. Elige otro o selecciona «Sin evento».",
+    retryUnavailable:
       "El evento elegido ya no está activo. La selección se conserva para reintentar el mismo envío.",
     event: "Evento o proyecto",
     limit: "Archiva un evento activo para crear o reactivar otro.",
@@ -68,6 +70,8 @@ export const eventLabels = {
     optional: "Event or project (optional)",
     without: "No event",
     unavailable:
+      "This event is no longer active. Choose another or select “No event”.",
+    retryUnavailable:
       "The selected event is no longer active. Your selection is kept so you can retry the same request.",
     event: "Event or project",
     limit: "Archive an active event to create or reactivate another.",
