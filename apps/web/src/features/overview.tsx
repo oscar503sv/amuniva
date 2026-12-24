@@ -106,10 +106,10 @@ function OverviewContent({
   return (
     <div
       className="overview-grid"
-      data-first-steps={waiting || !!steps || undefined}
+      data-first-steps={(!!steps && !result.data?.length) || undefined}
     >
       <QueryState query={result} layout="summary" />
-      {waiting && !result.isPending && loading}
+      {compact && waiting && !result.isPending && loading}
       {steps && result.data && (
         <Suspense fallback={loading}>
           <FirstSteps

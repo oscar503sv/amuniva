@@ -16,7 +16,7 @@ La lista guía a cada persona para agregar una cuenta, registrar un gasto o ingr
 
 Cuentan también las cuentas archivadas o excluidas del Resumen. El historial personal se consulta por gasto o ingreso con un solo resultado, sin contar aperturas ni ajustes. Para que el cambio de mes no reinicie la lista, se busca un presupuesto personal en tramos de hasta 24 meses, desde los meses actuales y futuros hasta el primero que se pudo crear al abrir el espacio. Los presupuestos de eventos y del hogar quedan fuera.
 
-La lista desaparece al cumplir los tres pasos personales. También se puede ocultar en ese navegador. Solo se guarda la decisión bajo una huella del espacio personal permanente. Si el navegador bloquea el almacenamiento, la acción sigue disponible en la vista actual. Sin cuentas, la lista reemplaza las tarjetas vacías y conserva los avisos y la planificación existente. Si falla la comprobación del progreso, se muestra el Resumen habitual.
+La lista desaparece al cumplir los tres pasos personales. También se puede ocultar en ese navegador. Al terminarla u ocultarla, solo se guarda que ya no debe mostrarse, bajo una huella del espacio personal permanente. Si el navegador bloquea el almacenamiento, la acción sigue disponible en la vista actual. Sin cuentas, la lista reemplaza las tarjetas vacías y conserva los avisos y la planificación existente. Si falla la comprobación del progreso, se muestra el Resumen habitual.
 
 ## Free / Plus (ADR-071)
 

@@ -1,7 +1,10 @@
 import { apiClient, unwrap } from "@amuniva/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { todayInTimeZone } from "../effective-date";
-import { firstStepsPreference } from "../first-steps-preference";
+import {
+  firstStepsPreference,
+  hideFirstSteps,
+} from "../first-steps-preference";
 import { budgetsPath } from "./budgets";
 import { spaceFinanceKey } from "./finance";
 
@@ -79,6 +82,11 @@ export function useFirstSteps(
         hasMovement(spaceId, signal),
         findBudget(spaceId, period, signal),
       ]);
+      if (movement && budget.any) {
+        // Finished for good: later visits need no progress requests.
+        hideFirstSteps(key);
+        return null;
+      }
       return { key, movement, budget };
     },
   });

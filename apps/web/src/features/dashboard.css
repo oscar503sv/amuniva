@@ -1,6 +1,5 @@
-/* While onboarding, offer a movement only through its eligible step. */
-.dashboard:has(.overview-grid[data-first-steps]) .page-header__new,
-.overview-grid[data-first-steps] .overview-history .ui-empty a {
+/* Without accounts, the first step replaces the shortcut to a new movement. */
+.dashboard:has(.overview-grid[data-first-steps]) .page-header__new {
   display: none;
 }
 .overview-grid {

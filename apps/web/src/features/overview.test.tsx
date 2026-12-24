@@ -329,3 +329,36 @@ it.each(["transactions", "budgets"])(
     expect(screen.queryByRole("region", region)).toBeNull();
   },
 );
+
+it("remembers a finished guide and skips its progress reads on return", async () => {
+  const finished = {
+    accounts: [wallet],
+    transactions: ["EXPENSE"],
+    periods: ["2026-12"],
+  };
+  const first = await show(finished);
+  await waitFor(() =>
+    expect(first.calls.some((u) => u.searchParams.has("type"))).toBe(true),
+  );
+  await waitFor(() => expect(localStorage).toHaveLength(1));
+  expect(screen.queryByRole("region", region)).toBeNull();
+  cleanup();
+  const { calls } = await show(finished);
+  expect(
+    await screen.findByRole("heading", { name: "Recent transactions" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("region", region)).toBeNull();
+  expect(calls.some((u) => u.searchParams.has("type"))).toBe(false);
+});
+
+it.each([
+  { accounts: [], replaced: true },
+  { accounts: [wallet], replaced: false },
+])(
+  "replaces the new-movement shortcut only without accounts",
+  async ({ accounts, replaced }) => {
+    await show({ accounts });
+    await list();
+    expect(!!document.querySelector("[data-first-steps]")).toBe(replaced);
+  },
+);
