@@ -19,6 +19,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../lib/i18n";
+import { pastBudgetLabels } from "../../lib/catalogs/past-budget";
 import { budgetKeys, useBudgetMonth } from "../../lib/queries/budgets";
 import { useHouseholdSpace } from "../../lib/queries/spaces";
 import { HouseholdSpending } from "./household-spending";
@@ -184,6 +185,7 @@ function BudgetMonth({
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(period + "-01T00:00:00Z"));
+  const past = period < current ? pastBudgetLabels[locale] : undefined;
   const scope = household ? "household" : "personal";
   const { month, detail } = useBudgetMonth(spaceId, period, scope);
   const categories = useCategories(
@@ -348,11 +350,21 @@ function BudgetMonth({
       {month.isSuccess && month.data === null && (
         <Card className="budget-empty">
           <EmptyState icon="budget">
-            <h3>{t.budgetEmpty}</h3>
-            <p>{t.budgetEmptyHint}</p>
+            <h3>{past?.title ?? t.budgetEmpty}</h3>
+            <p>{past?.hint ?? t.budgetEmptyHint}</p>
             <div className="budget-actions">
+              {past && (
+                <Button
+                  icon="calendar"
+                  onClick={() => changeMonth()}
+                  disabled={mutation.isPending}
+                >
+                  {past.goCurrent}
+                </Button>
+              )}
               <Button
                 icon="plus"
+                variant={past ? "secondary" : "primary"}
                 onClick={() => submit({ kind: "create", period, copy: false })}
                 disabled={retry.blocked || mutation.isPending}
               >
