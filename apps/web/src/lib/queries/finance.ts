@@ -15,3 +15,6 @@ export function refreshCategoryNames(client: QueryClient) {
 export const financeKey = ["finance"] as const;
 export const spaceFinanceKey = (spaceId: string) =>
   [...financeKey, spaceId] as const;
+
+export const eventKey = (id: string) =>
+  [...spaceFinanceKey(id), "events"] as const;

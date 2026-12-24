@@ -1,6 +1,7 @@
 const es = {
   budgets: "Presupuestos",
   householdBudget: "Presupuesto del hogar",
+  backHouseholdEvents: "Volver a eventos del hogar",
   budgetConflict:
     "Otra persona actualizó el presupuesto. Revisa los cambios antes de volver a editar.",
   budgetPaidBy: "Pagado por integrante",
@@ -82,6 +83,7 @@ const es = {
 const en: Record<keyof typeof es, string> = {
   budgets: "Budgets",
   householdBudget: "Household budget",
+  backHouseholdEvents: "Back to household events",
   budgetConflict:
     "Someone updated the budget. Review the changes before editing again.",
   budgetPaidBy: "Paid by member",

@@ -10,3 +10,4 @@ export { SplitParticipants, evenPercentages } from "./split-participants";
 export { evaluateSplit } from "./register-form";
 export { memberOrder, allocateShares } from "./split";
 export { ExpenseLinks } from "./expense-links";
+export { statusLabel } from "./expense-actions";

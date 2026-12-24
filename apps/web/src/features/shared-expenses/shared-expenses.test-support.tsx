@@ -94,6 +94,7 @@ type Options = {
   balances?: ApiSchemas["HouseholdPairBalance"][];
   payments?: ApiSchemas["HouseholdReimbursement"][];
   expenses?: Expense[];
+  events?: Pick<ApiSchemas["EventBudget"], "id" | "name">[];
   inbox?: ApiSchemas["SharedExpenseInbox"]["items"];
   inboxPage?: (before: string | null) => Response | Promise<Response>;
   rule?: ApiSchemas["HouseholdDefaultSplitRule"];
@@ -249,6 +250,8 @@ export async function show(options: Options) {
           );
         case root + "/invitations":
           return Response.json([]);
+        case root + "/event-budgets":
+          return Response.json({ budgets: options.events ?? [] });
         case root + "/shared-expenses":
           return Response.json({
             items: expenses.map((item) => ({

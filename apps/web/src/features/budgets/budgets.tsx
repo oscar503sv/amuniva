@@ -33,6 +33,37 @@ import type { BudgetCommand } from "../../lib/commands/budgets";
 import { currentPeriod, shiftPeriod } from "./period";
 import "./budgets.css";
 
+function BudgetNav({
+  events,
+  household = false,
+}: {
+  events?: string;
+  household?: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const labels = eventLabels[locale];
+  const to = household ? "/app/household/budgets" : "/app/budgets";
+  return (
+    <nav className="event-nav" aria-label={t.budgets}>
+      <Link
+        to={to}
+        search={{}}
+        activeOptions={{ exact: true }}
+        aria-current={!events ? "page" : undefined}
+      >
+        {labels.monthly}
+      </Link>
+      <Link
+        to={to}
+        search={{ events: "all" }}
+        aria-current={events ? "page" : undefined}
+      >
+        {labels.title}
+      </Link>
+    </nav>
+  );
+}
+
 export function BudgetsPage({
   timeZone,
   events,
@@ -48,25 +79,7 @@ export function BudgetsPage({
       <PageHeader key={events} back={detail ? "events" : undefined}>
         {detail ? labels.title : t.budgets}
       </PageHeader>
-      {!detail && (
-        <nav className="event-nav" aria-label={t.budgets}>
-          <Link
-            to="/app/budgets"
-            search={{}}
-            activeOptions={{ exact: true }}
-            aria-current={!events ? "page" : undefined}
-          >
-            {labels.monthly}
-          </Link>
-          <Link
-            to="/app/budgets"
-            search={{ events: "all" }}
-            aria-current={events ? "page" : undefined}
-          >
-            {labels.title}
-          </Link>
-        </nav>
-      )}
+      {!detail && <BudgetNav events={events} />}
       <PersonalSpace>
         {(spaceId, currency) =>
           events ? (
@@ -89,24 +102,47 @@ export function BudgetsPage({
   );
 }
 
-export function HouseholdBudgetsPage({ timeZone }: { timeZone: string }) {
-  const { t } = useI18n();
+export function HouseholdBudgetsPage({
+  timeZone,
+  events,
+}: {
+  timeZone: string;
+  events?: string;
+}) {
+  const detail = events && events !== "all";
+  const { t, locale } = useI18n();
   const home = useHouseholdSpace({ revalidate: true });
   return (
     <div className="budget-page household-budget">
-      <PageHeader back="household" actions={null}>
-        {t.householdBudget}
+      <PageHeader
+        key={events}
+        back={detail ? "householdEvents" : "household"}
+        actions={null}
+      >
+        {detail ? eventLabels[locale].title : t.householdBudget}
       </PageHeader>
       <QueryState query={home} layout="page" />
       {home.isSuccess &&
         (home.data ? (
-          <BudgetMonth
-            key={home.data.id}
-            spaceId={home.data.id}
-            currency={home.data.currencyCode}
-            timeZone={timeZone}
-            household
-          />
+          <>
+            {!detail && <BudgetNav events={events} household />}
+            {events ? (
+              <EventBudgets
+                key={events + home.data.id}
+                id={events}
+                spaceId={home.data.id}
+                householdRole={home.data.role}
+              />
+            ) : (
+              <BudgetMonth
+                key={home.data.id}
+                spaceId={home.data.id}
+                currency={home.data.currencyCode}
+                timeZone={timeZone}
+                household
+              />
+            )}
+          </>
         ) : (
           <EmptyState icon="household" title={t.householdEmpty} />
         ))}

@@ -67,6 +67,7 @@ it("prefills the stored split and retries the same edit key after a lost respons
   await form.findByText(/couldn’t reach|connection|network/i);
   fireEvent.click(save);
   await form.findByText(/A reimbursement has been applied/);
+  expect(reads).not.toContain(root + "/event-budgets");
   expect(writes).toHaveLength(2);
   expect(writes[0]?.key).toBeTruthy();
   expect(writes[0]).toEqual(writes[1]);
@@ -126,4 +127,50 @@ it("shows only the combined response and rejects without a category", async () =
   );
   await waitFor(() => expect(writes).toHaveLength(1));
   expect(writes[0]?.body).toEqual({ action: "REJECT_EDIT" });
+});
+
+it("retries a pending payment with the same event and requires a new choice if archived", async () => {
+  const id = "0193d88a-9e4b-7ade-9856-a9c7ba23e6ff";
+  const writes = await show({
+    path: "/app/household/expenses",
+    events: [{ id, name: "Trip" }],
+    respond: (_, attempt) => {
+      if (attempt === 1) throw new TypeError("connection lost");
+      if (attempt === 2) return failure(409, "EVENT_BUDGET_ARCHIVED");
+    },
+  });
+  const open = await screen.findByRole("button", { name: "Add expense" });
+  await waitFor(() => expect(open).toBeEnabled());
+  fireEvent.click(open);
+  const form = within(
+    await screen.findByRole("dialog", { name: "Add expense" }),
+  );
+  fireEvent.change(form.getByLabelText("Description"), {
+    target: { value: "Dinner" },
+  });
+  fireEvent.change(form.getByLabelText("Amount (USD)"), {
+    target: { value: "10.00" },
+  });
+  fireEvent.change(form.getByLabelText("Who paid?"), {
+    target: { value: sam },
+  });
+  const select = await form.findByRole("combobox", {
+    name: "Event or project (optional)",
+  });
+  fireEvent.change(select, { target: { value: id } });
+  const submit = form.getByRole("button", { name: "Add expense" });
+  fireEvent.click(submit);
+  await form.findByText(/couldn’t reach|connection|network/i);
+  fireEvent.click(submit);
+  await form.findByText(/event is no longer active/i);
+  expect(submit).toBeDisabled();
+  expect(writes[0]?.key).toBeTruthy();
+  expect(writes[0]?.body).toMatchObject({ eventBudgetId: id, payerId: sam });
+  expect(writes[0]).toEqual(writes[1]);
+  fireEvent.change(select, { target: { value: "" } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(writes).toHaveLength(3));
+  expect(writes[2]?.body).not.toHaveProperty("eventBudgetId");
+  expect(writes[2]?.body).not.toHaveProperty("accountId");
+  expect(writes[2]?.key).not.toEqual(writes[0]?.key);
 });

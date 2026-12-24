@@ -1375,3 +1375,82 @@ it.each([true, false])(
     );
   },
 );
+
+it("keeps event navigation, plan usage and expense candidates in the household", async () => {
+  const root = "/api/v1/spaces/household";
+  const events = root + "/event-budgets";
+  const path = events + "/" + id;
+  const item = { ...trip, endDate: trip.startDate };
+  const expense = {
+    id: food,
+    description: "Dinner",
+    type: "EXPENSE",
+    effectiveDate: "2028-03-28",
+    sharedStatus: "PENDING_PAYER",
+    payer: { former: false, displayName: "Taylor" },
+    contribution: "0.00",
+    reversed: false,
+  };
+  let assigned = false;
+  const { router, calls } = await show({
+    path: homeRoute + "?events=all",
+    read: (c) => {
+      if (c.path === root + "/plan")
+        return Response.json({
+          name: "FREE",
+          version: 1,
+          enforced: true,
+          usage: [
+            { resource: "members", used: 2, limit: 2 },
+            { resource: "eventBudgets", used: 1, limit: 1 },
+          ],
+        });
+      if (c.path === events)
+        return Response.json({
+          budgets: c.query.status === "ACTIVE" ? [item] : [],
+        });
+      if (c.path === path) return Response.json(item);
+      if (c.path === path + "/movements")
+        return Response.json({
+          movements:
+            assigned !== (c.query.candidates === "true") ? [expense] : [],
+          nextCursor: null,
+        });
+    },
+    write: (c) => {
+      if (c.path === path + "/movements/" + food && c.method === "PUT") {
+        assigned = true;
+        return new Response(null, { status: 204 });
+      }
+    },
+  });
+  expect(await screen.findByText("Active events and projects")).toBeVisible();
+  expect(screen.queryByText("Members")).toBeNull();
+  fireEvent.click(await screen.findByRole("link", { name: "Trip" }));
+  const add = await screen.findByRole("button", { name: "Add expenses" });
+  expect(router.state.location.pathname).toBe(homeRoute);
+  expect(document.querySelectorAll(".event-summary time")).toHaveLength(1);
+  fireEvent.click(add);
+  const dialog = within(await screen.findByRole("dialog"));
+  const assign = await dialog.findByRole("button", { name: "Assign" });
+  expect(dialog.getByText(/Paid by Taylor/)).toHaveTextContent(
+    "Waiting for payer",
+  );
+  fireEvent.click(assign);
+  await waitFor(() => expect(dialog.getByRole("heading")).toHaveFocus());
+  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  expect(await screen.findByRole("button", { name: "Remove" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(screen.queryByText("Dinner")).toBeNull();
+  expect(document.body).not.toHaveTextContent(/23\.25|0\.00/);
+  expect(
+    calls.some((c) => c.path === eventBase || c.path.endsWith("/transactions")),
+  ).toBe(false);
+  fireEvent.click(
+    screen.getByRole("link", {
+      name: messages.en.backHouseholdEvents,
+    }),
+  );
+  await waitFor(() => expect(router.state.location.search.events).toBe("all"));
+  expect(router.state.location.pathname).toBe(homeRoute);
+});

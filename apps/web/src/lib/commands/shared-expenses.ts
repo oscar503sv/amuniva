@@ -6,7 +6,7 @@ import type {
   SharedExpenseCommand,
   SharedExpenseRegistration,
 } from "../queries/shared-expenses";
-import { financeKey, spaceFinanceKey } from "../queries/finance";
+import { eventKey, financeKey, spaceFinanceKey } from "../queries/finance";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { ApiError, apiClient, unwrap } from "@amuniva/api-client";
 import { useQueryClient } from "@tanstack/react-query";
@@ -88,6 +88,7 @@ export function invalidateSharedExpenses(
   impact: Impact,
 ) {
   const keys: (readonly string[])[] = [
+    eventKey(spaceId),
     [...spaceFinanceKey(spaceId), "household-goals"],
     sharedExpenseKeys.list(spaceId),
     [...sharedExpenseKeys.household(spaceId), "detail"],

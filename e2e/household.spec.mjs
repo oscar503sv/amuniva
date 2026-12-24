@@ -6,6 +6,7 @@ import {
   member,
   origin,
   pauseHouseholdAnimations,
+  waitForAnimations,
   send,
 } from "./household-helpers.mjs";
 
@@ -19,8 +20,10 @@ const button = (scope, name) =>
   scope.getByRole("button", { name, exact: true });
 async function submit(page, name) {
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toHaveCSS("opacity", "1");
   await audit(page, name + " (animación)", true);
+  await waitForAnimations(page);
+  await expect(dialog).toHaveCSS("opacity", "1");
+  if (name === "Registrar gasto") await captureEvent(page, "registro");
   await button(dialog, name).click();
   await expect(dialog).toBeHidden();
 }
@@ -86,15 +89,51 @@ test("two members share an expense, settle their balance and leave", async ({
     await button(partner, "Aceptar invitación").click();
     await expect(partner.getByText("Te uniste al hogar.")).toBeVisible();
 
+    await page.goto("/app/household/budgets");
+    await page.getByRole("link", { name: "Eventos y proyectos" }).click();
+    await button(page, "Crear presupuesto").click();
+    await dialog
+      .getByLabel("Nombre", { exact: true })
+      .fill("Fin de semana en la playa");
+    await dialog.getByLabel("Fecha de inicio").fill("2027-03-07");
+    await dialog.getByLabel("Fecha de fin").fill("2027-03-07");
+    await dialog.getByLabel("Objetivo", { exact: true }).fill("180");
+    await submit(page, "Crear presupuesto");
+    await expect(page.locator(".event-summary time")).toHaveCount(1);
+    const eventURL = page.url();
     await page.goto("/app/household/expenses");
     await button(page, "Registrar gasto").click();
     await dialog.getByLabel("Descripción").fill("Cena compartida");
     await dialog.getByLabel("Importe (USD)").fill("20");
     await dialog.getByLabel("Cuenta o tarjeta").selectOption(payer.accountId);
     await dialog.getByLabel("Categoría propia").selectOption(payer.categoryId);
+    await dialog
+      .getByLabel("Evento o proyecto (opcional)")
+      .selectOption({ label: "Fin de semana en la playa" });
     await submit(page, "Registrar gasto");
     await expect(page.getByText("Cena compartida")).toBeVisible();
     await audit(page, "Gastos", true);
+
+    await partner.goto(eventURL);
+    const row = partner.locator(".event-row");
+    await expect(row).toContainText("Pagó Ana");
+    await expect(partner.locator(".event-values")).toContainText("160.00");
+    await captureEvent(partner, "detalle");
+    await button(partner, "Quitar").click();
+    await expect(
+      partner.getByRole("heading", { name: "Gastos asignados" }),
+    ).toBeFocused();
+    await button(partner, "Agregar gastos").click();
+    await audit(partner, "Gastos disponibles", true);
+    await button(otherDialog, "Asignar").click();
+    await expect(otherDialog.getByRole("heading")).toBeFocused();
+    await partner.keyboard.press("Escape");
+    await expect(row).toContainText("Cena compartida");
+    await partner.locator(".page-header .back-link").click();
+    await expect(
+      partner.getByRole("link", { name: "Fin de semana en la playa" }),
+    ).toBeVisible();
+    await captureEvent(partner, "lista");
 
     await partner.goto("/app/household/inbox");
     await expect(button(partner, "Aceptar mi parte")).toBeVisible();
@@ -139,6 +178,28 @@ test("two members share an expense, settle their balance and leave", async ({
     await context.close();
   }
 });
+
+async function captureEvent(page, state) {
+  const viewport = page.viewportSize();
+  const dir = process.env.AMUNIVA_EVENT_SCREENSHOTS;
+  for (const width of [1440, 360]) {
+    await page.setViewportSize({
+      width,
+      height: state === "registro" ? 1200 : 940,
+    });
+    await waitForAnimations(page);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    if (width === 360) await audit(page, "Evento del hogar · " + state);
+    if (dir)
+      await page.screenshot({
+        path: dir + "/" + state + "-" + width + ".png",
+        fullPage: state !== "registro",
+      });
+  }
+  await page.setViewportSize(viewport);
+}
 
 async function captureGoals(page, state) {
   for (const width of [320, 390, 1440]) {
