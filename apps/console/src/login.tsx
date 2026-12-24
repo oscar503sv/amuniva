@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useQueryClient } from "@tanstack/react-query";
 import { login, verify } from "./lib/commands";
-import { useI18n } from "./lib/i18n";
+import { useI18n, useTitle } from "./lib/i18n";
 import { me } from "./lib/queries";
 import { RequestError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
@@ -14,6 +14,15 @@ export function Login() {
   const { t } = useI18n();
   const client = useQueryClient();
   const [step, setStep] = useState<{ secret?: string; email: string }>();
+  useTitle(
+    codes.length
+      ? t.codes
+      : step
+        ? step.secret
+          ? t.enroll
+          : t.factor
+        : t.login,
+  );
   const form = useRef<HTMLFormElement>(null);
   const submit = useCommand(
     async () => {

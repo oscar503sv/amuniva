@@ -7,31 +7,36 @@ import {
 } from "react";
 import { messages } from "./catalogs/messages";
 type Locale = keyof typeof messages;
-const Language = createContext<Locale>("es");
+const Language = createContext<{ locale: Locale; toggle: () => void }>({
+  locale: "es",
+  toggle: () => {},
+});
 export function useI18n() {
-  const locale = useContext(Language);
-  return { locale, t: messages[locale] };
+  const { locale, toggle } = useContext(Language);
+  return { locale, toggle, t: messages[locale] };
 }
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [locale, setLocale] = useState<Locale>(
     navigator.language.startsWith("es") ? "es" : "en",
   );
-  const t = messages[locale];
   useEffect(() => {
     document.documentElement.lang = locale;
-    document.title = t.brand + " · " + t.console;
-  }, [locale, t]);
-  const next = locale === "es" ? "en" : "es";
+  }, [locale]);
   return (
-    <Language.Provider value={locale}>
-      <header>
-        <strong>{t.brand}</strong>
-        <span>{t.console}</span>
-        <button type="button" lang={next} onClick={() => setLocale(next)}>
-          {t.lang}
-        </button>
-      </header>
+    <Language.Provider
+      value={{ locale, toggle: () => setLocale(locale === "es" ? "en" : "es") }}
+    >
       {children}
     </Language.Provider>
   );
+}
+export function useTitle(title: string) {
+  const { t } = useI18n();
+  useEffect(() => {
+    const previous = document.title;
+    document.title = title + " · " + t.brand;
+    return () => {
+      document.title = previous;
+    };
+  }, [title, t]);
 }

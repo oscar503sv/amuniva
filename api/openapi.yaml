@@ -705,6 +705,9 @@ paths:
       summary: Listar invitaciones con beta.manage.
       security: [{ consoleCookie: [] }]
       parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING, ACCEPTED, EXPIRED, CANCELLED] }
         - name: cursor
           in: query
           schema: { type: string, format: uuid }
@@ -825,6 +828,39 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/ticket-staff:
+    get:
+      tags: [Consola]
+      operationId: consoleTicketStaff
+      summary: Listar responsables elegibles con tickets.manage.
+      security: [{ consoleCookie: [] }]
+      responses:
+        '200':
+          description: Listar responsables elegibles con tickets.manage.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: '#/components/schemas/ConsoleAssignment'
+                    - type: object
+                      required: [filter]
+                      properties:
+                        filter: { type: string, pattern: '^[a-f0-9]{32}$', description: Alias de filtro limitado a la sesión actual. }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
         '503':
@@ -8990,6 +9026,7 @@ components:
         status: { $ref: '#/components/schemas/TicketStatus' }
         priority: { type: string, enum: [NORMAL, HIGH] }
         assignee: { type: string, format: uuid }
+        assigneeEmail: { type: string, format: email, description: Solo personal con acceso actual a Soporte. }
         createdAt: { type: string, format: date-time }
     TicketPage:
       type: object
@@ -9018,16 +9055,30 @@ components:
                 properties:
                   id: { type: string, format: uuid }
                   actor: { type: string, format: uuid }
+                  actorEmail: { type: string, format: email, description: Solo personal con acceso actual a Soporte. }
                   at: { type: string, format: date-time }
                   action: { type: string, enum: [TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
                   status: { $ref: '#/components/schemas/TicketStatus' }
                   assignee: { type: string, format: uuid }
+                  assigneeEmail: { type: string, format: email, description: Solo personal con acceso actual a Soporte. }
                   note: { type: string, maxLength: 1000 }
     ConsoleOperations:
       type: object
       additionalProperties: false
       required: [activeUsers, activeHouseholds, exports, open, pending, resolved, mailPending, oldestSeconds, mailFailed, purgesPending, purgesFailed, weeks]
       properties:
+        unassigned: { type: integer, minimum: 0, description: Abiertos sin responsable. }
+        expiring: { type: integer, minimum: 0, description: Pendientes que vencen en las próximas 48 horas. }
+        expired: { type: integer, minimum: 0, description: Vencidas sin aceptar ni cancelar aún conservadas. }
+        beta:
+          type: object
+          additionalProperties: false
+          required: [sent, registered, verified, active]
+          properties:
+            sent: { type: integer, minimum: 0, description: Destinatarios distintos encolados en las últimas 720 horas aún conservados. }
+            registered: { type: integer, minimum: 0, description: Cuentas distintas vinculadas sin cerrar. }
+            verified: { type: integer, minimum: 0, description: Registrados con correo verificado. }
+            active: { type: integer, minimum: 0, description: Verificados ACTIVE con uso USER en 168 horas. }
         manualPlus: { type: integer, minimum: 0 }
         activeUsers: { type: integer, minimum: 0 }
         activeHouseholds: { type: integer, minimum: 0 }
@@ -9840,6 +9891,7 @@ components:
             required: [id, email, locale, status, createdAt, expiresAt]
             properties:
               id: { type: string, format: uuid }
+              userId: { type: string, format: uuid, description: Solo para una invitación aceptada. }
               email: { type: string }
               locale: { type: string, enum: [es, en] }
               status: { type: string, enum: [PENDING, ACCEPTED, EXPIRED, CANCELLED] }

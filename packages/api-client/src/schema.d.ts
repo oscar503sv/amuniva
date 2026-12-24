@@ -358,6 +358,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console/api/v1/ticket-staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar responsables elegibles con tickets.manage. */
+        get: operations["consoleTicketStaff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/console/api/v1/tickets": {
         parameters: {
             query?: never;
@@ -3629,6 +3646,11 @@ export interface components {
             priority: "NORMAL" | "HIGH";
             /** Format: uuid */
             assignee?: string;
+            /**
+             * Format: email
+             * @description Solo personal con acceso actual a Soporte.
+             */
+            assigneeEmail?: string;
             /** Format: date-time */
             createdAt: string;
         };
@@ -3649,6 +3671,11 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 actor: string;
+                /**
+                 * Format: email
+                 * @description Solo personal con acceso actual a Soporte.
+                 */
+                actorEmail?: string;
                 /** Format: date-time */
                 at: string;
                 /** @enum {string} */
@@ -3656,10 +3683,31 @@ export interface components {
                 status?: components["schemas"]["TicketStatus"];
                 /** Format: uuid */
                 assignee?: string;
+                /**
+                 * Format: email
+                 * @description Solo personal con acceso actual a Soporte.
+                 */
+                assigneeEmail?: string;
                 note?: string;
             }[];
         };
         ConsoleOperations: {
+            /** @description Abiertos sin responsable. */
+            unassigned?: number;
+            /** @description Pendientes que vencen en las próximas 48 horas. */
+            expiring?: number;
+            /** @description Vencidas sin aceptar ni cancelar aún conservadas. */
+            expired?: number;
+            beta?: {
+                /** @description Destinatarios distintos encolados en las últimas 720 horas aún conservados. */
+                sent: number;
+                /** @description Cuentas distintas vinculadas sin cerrar. */
+                registered: number;
+                /** @description Registrados con correo verificado. */
+                verified: number;
+                /** @description Verificados ACTIVE con uso USER en 168 horas. */
+                active: number;
+            };
             manualPlus?: number;
             activeUsers: number;
             activeHouseholds: number;
@@ -4078,6 +4126,11 @@ export interface components {
             items: {
                 /** Format: uuid */
                 id: string;
+                /**
+                 * Format: uuid
+                 * @description Solo para una invitación aceptada.
+                 */
+                userId?: string;
                 email: string;
                 /** @enum {string} */
                 locale: "es" | "en";
@@ -6074,6 +6127,7 @@ export interface operations {
     consoleBetaInvitations: {
         parameters: {
             query?: {
+                status?: "PENDING" | "ACCEPTED" | "EXPIRED" | "CANCELLED";
                 cursor?: string;
             };
             header?: never;
@@ -6185,6 +6239,35 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["PayloadTooLarge"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleTicketStaff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Listar responsables elegibles con tickets.manage. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": (components["schemas"]["ConsoleAssignment"] & {
+                        /** @description Alias de filtro limitado a la sesión actual. */
+                        filter: string;
+                    })[];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

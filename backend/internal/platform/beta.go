@@ -12,6 +12,7 @@ import (
 )
 
 type BetaInvitation struct {
+	UserID    string    `json:"userId,omitempty"`
 	ID        string    `json:"id"`
 	Email     string    `json:"email"`
 	Locale    string    `json:"locale"`
@@ -24,7 +25,7 @@ type BetaPage struct {
 	Next  string           `json:"next,omitempty"`
 }
 
-func (s *Service) ListBeta(ctx context.Context, a Actor, cursor string) (BetaPage, error) {
+func (s *Service) ListBeta(ctx context.Context, a Actor, cursor, status string) (BetaPage, error) {
 	var page BetaPage
 	err := s.run(ctx, a, operation{permission: ManageBeta, action: "BETA_LIST"}, func(tx repository.Tx, op *operation) error {
 		op.target = a.user
@@ -32,7 +33,12 @@ func (s *Service) ListBeta(ctx context.Context, a Actor, cursor string) (BetaPag
 		if cursor != "" && !id.Valid {
 			return invalid("cursor")
 		}
-		rows, err := tx.BetaPage(ctx, id)
+		switch status {
+		case "", "PENDING", "ACCEPTED", "EXPIRED", "CANCELLED":
+		default:
+			return invalid("status")
+		}
+		rows, err := tx.BetaPage(ctx, repository.BetaFilter{CursorID: id, State: status})
 		if err != nil {
 			return err
 		}
@@ -42,7 +48,7 @@ func (s *Service) ListBeta(ctx context.Context, a Actor, cursor string) (BetaPag
 				page.Next = rows[i-1].ID.String()
 				break
 			}
-			page.Items = append(page.Items, BetaInvitation{r.ID.String(), r.Email, r.Locale, r.Status, r.CreatedAt.Time.UTC(), r.ExpiresAt.Time.UTC()})
+			page.Items = append(page.Items, BetaInvitation{r.AcceptedBy.String(), r.ID.String(), r.Email, r.Locale, r.Status, r.CreatedAt.Time.UTC(), r.ExpiresAt.Time.UTC()})
 		}
 		return nil
 	})

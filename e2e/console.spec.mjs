@@ -33,11 +33,24 @@ test("console enrollment, access management, audit and logout", async ({
     "default-src 'none'",
   );
   async function check() {
+    // Entrance animations lower the contrast axe measures until they finish.
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+          .map((a) => a.finished),
+      );
+    });
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(
       violations
         .filter((v) => ["critical", "serious"].includes(v.impact))
-        .map((v) => v.id),
+        .map((v) => ({
+          id: v.id,
+          targets: v.nodes.map((n) => [n.target, n.failureSummary]),
+        })),
     ).toEqual([]);
     expect(errors).toEqual([]);
     expect(
@@ -65,6 +78,15 @@ test("console enrollment, access management, audit and logout", async ({
     page.getByRole("heading", { name: "Operations dashboard" }),
   ).toBeVisible();
   await expect(page.getByText("Active users · 30 days")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Needs your attention" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Beta progress" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation").getByRole("link", { name: "Home" }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".trend tbody tr")).toHaveCount(8);
   await check();
   await test.step("private beta invitation through Mailpit", async () => {
@@ -83,7 +105,9 @@ test("console enrollment, access management, audit and logout", async ({
     await page.getByLabel("Email address").fill(email);
     await expect(page.locator('[name="locale"]')).toHaveValue("en");
     await page.getByRole("button", { name: "Send invitation" }).click();
-    await expect(page.getByText("Pending", { exact: true })).toBeVisible();
+    await expect(
+      page.locator(".members").getByText("Pending", { exact: true }),
+    ).toBeVisible();
     await check();
     const invitation = await mailToken(
       email,
@@ -150,8 +174,56 @@ test("console enrollment, access management, audit and logout", async ({
     ).toBeVisible();
     await expect(guest.locator("html")).toHaveAttribute("lang", "en");
     await guestContext.close();
+    let searches = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/users/search")) searches++;
+    });
     await page.reload();
-    await expect(page.getByText("Accepted", { exact: true })).toBeVisible();
+    await expect(
+      page.locator(".members").getByText("Accepted", { exact: true }),
+    ).toBeVisible();
+    await page.getByLabel("Status").selectOption("ACCEPTED");
+    await expect(page).toHaveURL(/status=ACCEPTED/);
+    await page.reload();
+    const view = page.getByRole("button", { name: "View account" });
+    await expect(view).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "Skip to content" }),
+    ).toBeFocused();
+    expect(searches).toBe(0);
+    await view.click();
+    await expect(page.getByRole("heading", { name: email })).toBeVisible();
+    expect(searches).toBe(1);
+    await expect(page.getByRole("heading", { name: email })).toBeFocused();
+    expect(page.url()).toBe(origin + "/invitations?status=ACCEPTED");
+    await page.reload();
+    await expect(view).toBeVisible();
+    expect(searches).toBe(1);
+    await view.click();
+    await expect(page.getByRole("heading", { name: email })).toBeFocused();
+    await page.getByRole("button", { name: "Back to invitations" }).click();
+    await expect(view).toBeFocused();
+    expect(searches).toBe(2);
+    await page.getByLabel("Status").selectOption("PENDING");
+    const another = randomUUID() + "@example.test";
+    await page.getByLabel("Email address").fill(another);
+    await page.getByRole("button", { name: "Send invitation" }).click();
+    const cancel = page.getByRole("button", {
+      name: "Cancel invitation " + another,
+    });
+    await cancel.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await check();
+    await page.keyboard.press("Escape");
+    await expect(cancel).toBeFocused();
+    await cancel.click();
+    await page.getByRole("button", { name: "Confirm cancellation" }).click();
+    await expect(page.getByText("Invitation cancelled.")).toBeVisible();
+    await expect(cancel).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Last 30 days" }),
+    ).toBeFocused();
   });
   await page.getByRole("link", { name: "Manage roles" }).click();
   const target = "viewer-console@example.test";
@@ -196,6 +268,11 @@ test("console enrollment, access management, audit and logout", async ({
   await checkManualPlus();
   await check();
   await page.getByRole("button", { name: /Back to user details/ }).click();
+  await expect(page.getByRole("button", { name: home.name })).toBeFocused();
+  await page.getByRole("button", { name: home.name }).click();
+  await page.getByRole("button", { name: /View account/ }).click();
+  await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  expect(page.url()).toBe(origin + "/users");
   await page.getByRole("button", { name: "Close personal sessions" }).click();
   await page.getByRole("button", { name: "Confirm action" }).click();
   await expect(
@@ -213,6 +290,14 @@ test("console enrollment, access management, audit and logout", async ({
     await expect(page.getByText(status, { exact: true })).toBeVisible();
   }
   const userId = await page.locator(".facts dd").first().textContent();
+  await page.setViewportSize({ width: 360, height: 800 });
+  const menu = page.getByRole("button", { name: "Menu" });
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
   await page.getByRole("link", { name: "Support" }).click();
   await page.getByRole("button", { name: "New ticket" }).waitFor();
   await page.reload();
@@ -222,6 +307,11 @@ test("console enrollment, access management, audit and logout", async ({
   await page.getByLabel("Household UUID", { exact: true }).fill(home.id);
   await check();
   await page.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page).toHaveURL(/\/support\/[a-f0-9-]{36}$/);
+  await page.reload();
+  await expect(page.getByLabel("Assignee")).toContainText(
+    "admin-console@example.test · Owner",
+  );
   await page.getByRole("button", { name: "Assign to me" }).click();
   await expect(page.getByText("Ticket assignment")).toBeVisible();
   await page.getByLabel("Internal note").fill("Reviewed");
@@ -230,10 +320,16 @@ test("console enrollment, access management, audit and logout", async ({
   await check();
   await page.getByRole("button", { name: /User UUID/ }).click();
   await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  await expect(page.getByRole("heading", { name: target })).toBeFocused();
   await page.getByRole("button", { name: /Back to ticket/ }).click();
+  await expect(page.getByRole("button", { name: /User UUID/ })).toBeFocused();
   await page.getByRole("button", { name: /Household UUID/ }).click();
   await expect(page.getByRole("heading", { name: home.name })).toBeVisible();
+  await expect(page.getByRole("heading", { name: home.name })).toBeFocused();
   await page.getByRole("button", { name: /Back to ticket/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Household UUID/ }),
+  ).toBeFocused();
   await page.getByLabel("Status").selectOption("RESOLVED");
   await page.getByRole("button", { name: "Change status" }).click();
   await expect(page.getByText("Status change")).toBeVisible();
@@ -249,6 +345,18 @@ test("console enrollment, access management, audit and logout", async ({
     page.getByRole("button", { name: "Access review" }),
   ).toBeVisible();
   await check();
+  await expect(page).toHaveURL(/status=CLOSED.*assignee=mine/);
+  await page.getByRole("button", { name: "Access review" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Access review" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel("Status")).toHaveValue("CLOSED");
+  await page.reload();
+  await expect(page.getByLabel("Assignee")).toHaveValue("mine");
+  await expect(
+    page.getByRole("button", { name: "Access review" }),
+  ).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByText("Security review")).toHaveCount(2);

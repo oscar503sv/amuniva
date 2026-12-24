@@ -15,7 +15,18 @@ type Week struct {
 	Signups  int64  `json:"signups"`
 	Closures int64  `json:"closures"`
 }
+type BetaProgress struct {
+	Sent       int64 `json:"sent"`
+	Registered int64 `json:"registered"`
+	Verified   int64 `json:"verified"`
+	Active     int64 `json:"active"`
+}
 type Operations struct {
+	Beta       BetaProgress `json:"beta"`
+	Expiring   int64        `json:"expiring"`
+	Expired    int64        `json:"expired"`
+	Unassigned int64        `json:"unassigned"`
+
 	ManualPlus       *int64    `json:"manualPlus,omitempty"`
 	ActiveUsers      int64     `json:"activeUsers"`
 	ActiveHouseholds int64     `json:"activeHouseholds"`
@@ -86,7 +97,10 @@ func readOperations(ctx context.Context, tx repository.Tx) (Operations, error) {
 	if err != nil {
 		return Operations{}, err
 	}
-	result := Operations{ManualPlus: &r.ManualPlus, ActiveUsers: r.ActiveUsers, ActiveHouseholds: r.ActiveHomes, Exports: r.Exports,
+	result := Operations{
+		Beta:     BetaProgress{r.Sent, r.Registered, r.Verified, r.Active},
+		Expiring: r.Expiring, Expired: r.Expired, Unassigned: r.Unassigned,
+		ManualPlus: &r.ManualPlus, ActiveUsers: r.ActiveUsers, ActiveHouseholds: r.ActiveHomes, Exports: r.Exports,
 		Open: r.Opened, Pending: r.Waiting, Resolved: r.Resolved, MailPending: r.Pending, OldestSeconds: r.AgeSeconds,
 		MailFailed: r.Failed, LastFailure: r.LastFailure.Time.UTC(), PurgesPending: r.Scheduled, PurgesFailed: r.Retrying}
 	for _, w := range rows {

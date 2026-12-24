@@ -6,7 +6,7 @@ import { useRetryWait } from "./retry-wait";
 
 export function useCommand<T, V = void>(
   mutationFn: (input: V) => Promise<T>,
-  onSuccess: (data: T) => void | Promise<void>,
+  onSuccess?: (data: T) => void | Promise<void>,
   retryKey?: (input: V) => string,
 ) {
   const wait = useRetryWait();

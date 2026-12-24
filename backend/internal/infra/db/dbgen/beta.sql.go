@@ -76,25 +76,35 @@ func (q *Queries) BetaAddress(ctx context.Context, id pgtype.UUID) (string, erro
 }
 
 const betaPage = `-- name: BetaPage :many
-SELECT id,email,locale,created_at,expires_at,
-    (CASE WHEN accepted_at IS NOT NULL THEN 'ACCEPTED'
-          WHEN cancelled_at IS NOT NULL THEN 'CANCELLED'
-          WHEN expires_at<=statement_timestamp() THEN 'EXPIRED' ELSE 'PENDING' END)::text AS status
-FROM amuniva.beta_invitations WHERE $1::uuid IS NULL OR id<$1::uuid
+WITH invitations AS (
+    SELECT id,email,locale,created_at,expires_at,accepted_by,
+        (CASE WHEN accepted_at IS NOT NULL THEN 'ACCEPTED'
+              WHEN cancelled_at IS NOT NULL THEN 'CANCELLED'
+              WHEN expires_at<=statement_timestamp() THEN 'EXPIRED' ELSE 'PENDING' END)::text AS status
+    FROM amuniva.beta_invitations
+    WHERE $2::uuid IS NULL OR id<$2::uuid
+)
+SELECT id, email, locale, created_at, expires_at, accepted_by, status FROM invitations WHERE $1::text='' OR status=$1
 ORDER BY id DESC LIMIT 26
 `
 
-type BetaPageRow struct {
-	ID        pgtype.UUID
-	Email     string
-	Locale    string
-	CreatedAt pgtype.Timestamptz
-	ExpiresAt pgtype.Timestamptz
-	Status    string
+type BetaPageParams struct {
+	State    string
+	CursorID pgtype.UUID
 }
 
-func (q *Queries) BetaPage(ctx context.Context, cursorID pgtype.UUID) ([]BetaPageRow, error) {
-	rows, err := q.db.Query(ctx, betaPage, cursorID)
+type BetaPageRow struct {
+	ID         pgtype.UUID
+	Email      string
+	Locale     string
+	CreatedAt  pgtype.Timestamptz
+	ExpiresAt  pgtype.Timestamptz
+	AcceptedBy pgtype.UUID
+	Status     string
+}
+
+func (q *Queries) BetaPage(ctx context.Context, arg BetaPageParams) ([]BetaPageRow, error) {
+	rows, err := q.db.Query(ctx, betaPage, arg.State, arg.CursorID)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +118,7 @@ func (q *Queries) BetaPage(ctx context.Context, cursorID pgtype.UUID) ([]BetaPag
 			&i.Locale,
 			&i.CreatedAt,
 			&i.ExpiresAt,
+			&i.AcceptedBy,
 			&i.Status,
 		); err != nil {
 			return nil, err

@@ -1,5 +1,10 @@
 export const beta = {
   es: {
+    confirm: "Confirmar cancelación",
+    keep: "Conservar invitación",
+    back: "Volver a invitaciones",
+    expiredWarning: "Se cancelará la invitación vencida de",
+    warning: "El enlace dejará de funcionar para",
     intro:
       "El enlace es personal y vence en siete días. Reenviar invalida el enlace anterior.",
     language: "Idioma del correo",
@@ -19,6 +24,11 @@ export const beta = {
     cancelled: "Invitación cancelada.",
   },
   en: {
+    confirm: "Confirm cancellation",
+    keep: "Keep invitation",
+    back: "Back to invitations",
+    expiredWarning: "This will cancel the expired invitation for",
+    warning: "The link will stop working for",
     intro:
       "Each personal link expires in seven days. Resending invalidates the previous link.",
     language: "Email language",

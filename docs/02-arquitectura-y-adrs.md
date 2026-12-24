@@ -1047,6 +1047,24 @@ ADR-068 excluye ambas tablas del ZIP automático por su finalidad interna, por l
 
 El panel separa OPEN, PENDING y RESOLVED. La salud del correo usa solo los tipos de entrega del registro del worker, con pendientes, antigüedad en segundos, agotados y último agotamiento retenido. Las purgas fallidas son cuentas en reintento. No hay histórico consultable de 5xx ni de pánicos en la aplicación. Se indica dónde consultar Owlee cuando se ha configurado (ADR-062). Suscriptores queda sin cifra hasta Planes y Wompi. El servidor limita las consultas a dos segundos por petición. Cada proceso de la API conserva una única copia de los agregados durante 30 segundos y serializa las recargas simultáneas. El plazo se cuenta desde la última carga correcta. Un acierto no prolonga el plazo y un fallo no permite reutilizar valores caducados. La comprobación de cuenta, sesión CONSOLE y rol bajo bloqueo precede a cada consulta de la caché. La respuesta HTTP mantiene `no-store`. Actualizar el panel puede devolver los mismos contadores durante ese intervalo.
 
+### Enmienda de ADR-070 — Atención operativa y navegación de soporte
+
+**Estado** Alcance aprobado el 2026-12-24. Umbrales y definiciones operativas propuestos. Complementa ADR-071 y ADR-073.
+
+El panel conserva la revalidación de actor antes de consultar la caché de 30 segundos, el límite de dos segundos, los ocho lunes UTC y las restricciones de Plus manual. No hay sondeo. Se oculta la cifra de suscripciones mientras no exista una fuente. Viewer solo recibe agregados.
+
+| Aviso | Condición | Destino |
+|---|---|---|
+| Envíos agotados | Al menos uno conservado en el outbox | Correo y purgas |
+| Cola atrasada | Al menos un pendiente y antigüedad máxima de 900 segundos o más. Se muestra el total pendiente | Correo y purgas |
+| Soporte | Al menos un OPEN sin responsable | Lista con ambos filtros si posee `tickets.read` |
+| Beta | Una o más invitaciones conservadas sin aceptar ni cancelar por grupo. Próximas si faltan más de cero y hasta 48 horas inclusive, vencidas desde el instante de expiración | Pendientes o vencidas con `beta.manage` |
+| Purgas | Al menos una cuenta en reintento | Correo y purgas |
+
+El avance usa generaciones conservadas creadas hace menos de 720 horas. «Enviadas» cuenta direcciones normalizadas distintas encoladas, incluso si después se cancelaron o reenviaron. No acredita entrega SMTP. «Registrados» cuenta UUID de cuentas distintas vinculadas por aceptación directa o indirecta, excluidas las cerradas y purgadas. «Con correo verificado» exige además verificación actual. «Activos en 7 días» restringe ese grupo a ACTIVE con último uso de sesión USER o login correcto en las últimas 168 horas, incluido el límite inferior. La unión deduplica sesiones y eventos. El worker puede purgar sesiones siete días después de vencer por inactividad o revocarse y eventos de autenticación a los 90 días. El cierre retira antes las invitaciones según ADR-073. Una dirección puede cambiar de titular. Se muestran recuentos independientes sin porcentajes ni históricos reconstruidos.
+
+La lista de responsables requiere `tickets.manage`. Incluye Owner, Admin, Support y Billing activos porque todos pueden atender casos y añadir notas. Billing filtra por asignación propia o vacante sin descargar el equipo. Las fichas y cronologías identifican por correo actual únicamente a participantes elegibles. Al perder acceso se conserva la atribución interna y la interfaz usa una etiqueta neutra. La búsqueda de una cuenta desde una invitación aceptada o una membresía requiere una acción explícita y sigue el mismo POST auditado del directorio.
+
 ## ADR-071 — Catálogo, límites por espacio y Plus manual (AMU-076, AMU-077 y AMU-082)
 
 **Estado** Propuesta del 2026-12-21. Decisiones de producto confirmadas y detalles técnicos propuestos. Amplía ADR-009, 030, 034, 036, 047, 048, 059, 064 y 066 a 070.
