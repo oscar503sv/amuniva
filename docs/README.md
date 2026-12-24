@@ -9,7 +9,7 @@
 **Equipo:** una sola persona desarrolladora. Los sprints y la secuencia deben leerse con esa capacidad (ver `10-pendientes-y-riesgos.md`).  
 **Gestión de tareas:** Orbit, proyecto `AMUNI`.
 
-**Dominios (ADR-072, propuesta).** [Publicar la landing independiente](07-docker-despliegue-y-operaciones.md#publicar-solo-la-landing-en-coolify-adr-072-pendiente-de-ejecución) en `amuniva.com`. Web y API en `app.amuniva.com`, consola en `console.amuniva.com` y staging bajo demanda en `staging.amuniva.com`.
+**Dominios (ADR-072), publicados detrás de Cloudflare (ADR-075).** [Publicar la landing independiente](07-docker-despliegue-y-operaciones.md#publicar-solo-la-landing-en-coolify-adr-072) en `amuniva.com`. Web y API en `app.amuniva.com`, consola en `console.amuniva.com` y staging en `staging.amuniva.com`.
 
 ## Orden de lectura / ejecución
 
