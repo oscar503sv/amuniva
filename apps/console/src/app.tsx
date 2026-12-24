@@ -99,7 +99,10 @@ function Workspace({ profile }: { profile: ApiSchemas["ConsoleProfile"] }) {
           : t[current[1]],
   );
   const main = useRef<HTMLElement>(null);
+  const previousPath = useRef(path);
   useEffect(() => {
+    if (path === previousPath.current) return;
+    previousPath.current = path;
     main.current?.focus({ preventScroll: true });
   }, [path]);
   return (

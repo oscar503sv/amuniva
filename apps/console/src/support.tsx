@@ -254,7 +254,7 @@ function Detail({
   const { t, locale } = useI18n();
   const [cursor, setCursor] = useState<string>();
   const query = useQuery(ticket(id, cursor));
-  const { search, view } = useRecord(t.backTicket);
+  const { search, view, open, heading } = useRecord(t.backTicket);
   const directory = useQueryClient()
     .getQueryData(me.queryKey)
     ?.permissions.includes("directory.read");
@@ -286,7 +286,9 @@ function Detail({
         data && (
           <>
             <section>
-              <h1>{data.subject}</h1>
+              <h1 tabIndex={-1} ref={heading}>
+                {data.subject}
+              </h1>
               <dl className="facts">
                 <div>
                   <dt>{t.ticketId}</dt>
@@ -326,8 +328,9 @@ function Detail({
                             key={i}
                             variant="secondary"
                             disabled={search.wait.blocked || search.isPending}
-                            onClick={() =>
-                              search.mutate({ query: key, household: i === 1 })
+                            id={"ticket-record-" + i}
+                            onClick={(event) =>
+                              open(event.currentTarget.id, key, i === 1)
                             }
                           >
                             {i === 0 ? t.userId : t.homeId} · {key}
