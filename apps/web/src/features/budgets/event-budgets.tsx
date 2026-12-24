@@ -74,11 +74,16 @@ function EventSummary({
       <p className="budget-hint">
         <time dateTime={event.startDate}>
           {formatCivilDate(event.startDate, locale)}
-        </time>{" "}
-        –{" "}
-        <time dateTime={event.endDate}>
-          {formatCivilDate(event.endDate, locale)}
         </time>
+        {event.endDate !== event.startDate && (
+          <>
+            {" "}
+            –{" "}
+            <time dateTime={event.endDate}>
+              {formatCivilDate(event.endDate, locale)}
+            </time>
+          </>
+        )}
       </p>
       <dl className="event-values">
         <div>
@@ -284,7 +289,7 @@ function EventList({
       </div>
       <QueryState query={archived} />
       {!!archived.data?.length && (
-        <section>
+        <section className="event-archive">
           <h2>{l.archived}</h2>
           <div className="event-grid">
             {archived.data.map((event) => (

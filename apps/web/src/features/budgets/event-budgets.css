@@ -23,6 +23,7 @@
   background: var(--color-surface);
 }
 .event-page,
+.event-archive,
 .event-grid,
 .event-summary,
 .event-panel.ui-card {
@@ -30,6 +31,12 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
   overflow-wrap: anywhere;
+}
+.event-archive {
+  margin-block-start: var(--space-lg);
+}
+.event-archive h2 {
+  margin: 0;
 }
 .event-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
