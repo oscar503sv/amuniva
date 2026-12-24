@@ -35,7 +35,9 @@ load_config() {
 
 upload() { # archivo destino
   local size remote
-  rclone copyto --s3-no-head=false --retries 5 "$1" "remote:$S3_BUCKET/$2"
+  # rclone 1.60 (Ubuntu 24.04) comprueba la subida con versionId y R2 responde 501.
+  # Se omite esa comprobación; el tamaño remoto se verifica a continuación.
+  rclone copyto --s3-no-head --retries 5 "$1" "remote:$S3_BUCKET/$2"
   size=$(stat -c %s "$1")
   remote=$(rclone lsjson "remote:$S3_BUCKET/$2" | jq -r '.[0].Size // empty')
   [[ "$remote" == "$size" ]] || die "la copia remota $2 no coincide en tamaño"
@@ -113,14 +115,14 @@ install_backup() {
   ask PROJECT 'Código de producción en Coolify'
   [[ "$PROJECT" =~ ^[a-z0-9]{20,30}$ ]] || die 'código no válido'
   ask AGE_RECIPIENT 'Clave PÚBLICA de respaldo (empieza por age1)'
-  [[ "$AGE_RECIPIENT" =~ ^age1[a-z0-9]{58}$ ]] || die 'la clave pública debe empezar por age1'
+  [[ "$AGE_RECIPIENT" =~ ^age1[a-z0-9]{58}$ ]] || die 'clave pública no válida: age1 y 58 caracteres. Si empieza por age1pq1, crea otra con: age-keygen -pq=false'
   ask S3_ENDPOINT 'Dirección S3 de R2 (https://...r2.cloudflarestorage.com)'
   S3_ENDPOINT=${S3_ENDPOINT%/}
   [[ "$S3_ENDPOINT" =~ ^https://[a-z0-9.]+\.r2\.cloudflarestorage\.com$ ]] || die 'dirección no válida: sin el nombre del bucket'
   ask S3_ACCESS_KEY_ID 'Access Key ID' secreto
   ask S3_SECRET_ACCESS_KEY 'Secret Access Key' secreto
   # shellcheck disable=SC2034
-  local ENVIRONMENT=production SECRETS_DIR=/data/amuniva/production/secrets S3_BUCKET=amuniva-backups
+  local ENVIRONMENT=production SECRETS_DIR=/data/amuniva/production/secrets S3_BUCKET=amuniva-backup
 
   install -d -m 0700 "$(dirname "$config")"
   tmp=$(mktemp "$(dirname "$config")/backup.XXXXXX")
