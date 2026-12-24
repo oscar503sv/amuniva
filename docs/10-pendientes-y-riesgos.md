@@ -142,7 +142,7 @@ AMU-113 permite editar categoría y descripción con auditoría. Los cambios con
 
 ## Ideas posteriores al MVP
 
-- **Presupuestos de proyecto o evento (AMUNI-151, ADR-059 propuesto).** Conviven con el presupuesto mensual mediante asignación explícita de movimientos. Candidatos al plan de pago. Antes conviene mejorar el mensual: copiar el mes anterior, arrastrar el sobrante y avisar cerca del límite.
+- **Eventos y proyectos del hogar (AMUNI-168).** AMUNI-167 cubre el espacio personal con un evento activo en Free y sin límite en Plus (ADR-059). Falta sumar gastos compartidos según ADR-064, mantener la separación de referencias personales y actualizar la landing. Medir el coste de los agregados en espacios con muchos eventos.
 - **Grupos y viajes compartidos (AMUNI-152).** Espacio compartido temporal para repartir gastos de un viaje y liquidar quién debe a quién, reutilizando el motor de gastos compartidos de EP-08/EP-09. Quedan abiertos los invitados sin cuenta, varias monedas, la simplificación de deudas, el cierre y el plan.
 
 ## Despliegue de proyecciones de EP-09

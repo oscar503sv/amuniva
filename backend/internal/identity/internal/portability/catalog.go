@@ -67,6 +67,13 @@ var entities = []entity{
 	{"budget_allocations", "Asignaciones / Budget allocations", `
  SELECT a.budget_id,c.public_id AS category_id,a.amount AS amount_minor FROM amuniva.budget_allocations a
  JOIN amuniva.transaction_categories c ON c.id=a.category_id AND c.space_id=a.space_id WHERE a.space_id=$1 ORDER BY 1,2`, false},
+	{"event_budgets", "Eventos y proyectos / Events and projects", `
+ SELECT id,name,start_date,end_date,target_minor,currency_code,status FROM amuniva.event_budgets
+ WHERE space_id=$1 ORDER BY start_date,id`, false},
+	{"event_budget_movements", "Gastos por evento / Event expenses", `
+ SELECT l.budget_id,t.public_id AS movement_id FROM amuniva.event_budget_movements l
+ JOIN amuniva.financial_transactions t ON t.id=l.transaction_id AND t.space_id=l.space_id
+ WHERE l.space_id=$1 ORDER BY 1,2`, false},
 	{"goals", "Metas / Goals", `
  SELECT public_id AS id,name,target_minor,target_date,note,status,featured,created_at,updated_at,archived_at
  FROM amuniva.goals WHERE space_id=$1 ORDER BY 1`, false},

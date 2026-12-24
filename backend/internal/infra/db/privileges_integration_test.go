@@ -56,7 +56,7 @@ func TestSchemaGrants(t *testing.T) {
 	for _, table := range []string{"currencies", "spaces", "households", "space_memberships", "space_membership_events"} {
 		want[grant{grantee: "app_readonly", table: table, privilege: "SELECT"}] = true
 	}
-	for _, table := range []string{"user_sessions", "user_tokens", "mfa_login_challenges", "mfa_totp_factors", "mfa_recovery_codes", "budgets", "budget_allocations", "household_budgets", "household_budget_allocations", "household_expense_categories", "obligation_occurrences"} {
+	for _, table := range []string{"user_sessions", "user_tokens", "mfa_login_challenges", "mfa_totp_factors", "mfa_recovery_codes", "event_budgets", "event_budget_movements", "budgets", "budget_allocations", "household_budgets", "household_budget_allocations", "household_expense_categories", "obligation_occurrences"} {
 		want[grant{grantee: "app_runtime", table: table, privilege: "DELETE"}] = true
 	}
 	for table, columns := range map[string][]string{
@@ -74,6 +74,8 @@ func TestSchemaGrants(t *testing.T) {
 		"budgets":                  {"space_id", "currency_code", "period", "total_limit"},
 		"obligation_occurrences":   {"obligation_id", "space_id", "currency_code", "due_date", "expected_minor"},
 		"obligations":              {"space_id", "currency_code", "name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled"},
+		"event_budgets":            {"space_id", "currency_code", "name", "start_date", "end_date", "target_minor"},
+		"event_budget_movements":   {"space_id", "budget_id", "transaction_id"},
 		"budget_allocations":       {"budget_id", "space_id", "category_id", "amount"},
 		"auth_login_throttles":     {"user_id", "failed_attempts", "lock_level", "locked_until"},
 		"transaction_categories":   {"space_id", "kind", "name"},
@@ -108,6 +110,8 @@ func TestSchemaGrants(t *testing.T) {
 		"obligations":            {"name", "category_id", "suggested_account_id", "loan_account_id", "card_account_id", "expected_minor", "frequency", "frequency_interval", "day_of_month", "day_of_week", "month_of_year", "start_date", "end_date", "status", "reminder_days", "reminder_enabled", "materialized_through", "updated_at"},
 		"loan_details":           {"creditor", "original_minor", "annual_rate_e4", "term_months", "installment_minor", "payment_day", "start_date", "updated_at"},
 		"receivable_details":     {"debtor", "original_minor", "expected_date", "note", "updated_at"},
+		"event_budgets":          {"name", "start_date", "end_date", "target_minor", "status", "version"},
+		"event_budget_movements": {"budget_id"},
 		"budget_allocations":     {"amount"},
 		"auth_login_throttles":   {"failed_attempts", "lock_level", "locked_until", "updated_at"},
 		"transaction_categories": {"name", "active"},
@@ -147,6 +151,8 @@ func TestSchemaGrants(t *testing.T) {
 		"goals":                  {"id", "public_id", "space_id", "space_kind", "creator_id", "name", "target_minor", "target_date", "note", "status", "created_at", "updated_at", "archived_at", "featured"},
 		"goal_contributions":     {"public_id", "goal_id", "space_id", "kind", "amount_minor", "contribution_date", "note", "created_at", "voided_at", "financial_account_id", "financial_transaction_id"},
 		"budgets":                {"id", "space_id", "currency_code", "period", "total_limit", "created_at", "updated_at"},
+		"event_budgets":          {"id", "space_id", "currency_code", "name", "start_date", "end_date", "target_minor", "status", "version"},
+		"event_budget_movements": {"space_id", "budget_id", "transaction_id"},
 		"budget_allocations":     {"budget_id", "space_id", "category_id", "amount"},
 		"console_tickets":        {"id", "subject", "priority", "status", "user_id", "household_id", "assignee_id", "created_at"},
 		"plan_grants":            {"id", "space_id", "origin", "plan", "version", "starts_at", "expires_at", "revoked_at", "expired"},
@@ -206,7 +212,7 @@ func TestSchemaGrants(t *testing.T) {
 		"mfa_recovery_codes", "auth_events", "audit_events", "beta_invitations", "household_invitations", "auth_login_throttles",
 		"ledger_accounts", "financial_accounts", "credit_card_details",
 		"journal_entries", "journal_postings", "ledger_account_balances",
-		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "budgets", "budget_allocations", "household_budgets", "household_budget_allocations", "household_expense_categories", "obligations", "obligation_occurrences", "goals", "goal_contributions", "goal_use_responses", "household_goal_lots", "household_goal_uses",
+		"financial_transactions", "transaction_categories", "idempotency_records", "outbox_events", "event_budgets", "event_budget_movements", "budgets", "budget_allocations", "household_budgets", "household_budget_allocations", "household_expense_categories", "obligations", "obligation_occurrences", "goals", "goal_contributions", "goal_use_responses", "household_goal_lots", "household_goal_uses",
 		"loan_details", "loan_payment_details", "receivable_details", "receivable_collection_details", "card_installment_plans",
 		"ledger_balance_repairs", "household_categories",
 	} {

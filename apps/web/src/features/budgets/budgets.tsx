@@ -1,3 +1,6 @@
+import { Link } from "@tanstack/react-router";
+import { eventLabels } from "../../lib/catalogs/events";
+import { EventBudgets } from "./event-budgets";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { invalidateSpaceFinance } from "../../lib/queries/finance";
 
@@ -30,20 +33,57 @@ import type { BudgetCommand } from "../../lib/commands/budgets";
 import { currentPeriod, shiftPeriod } from "./period";
 import "./budgets.css";
 
-export function BudgetsPage({ timeZone }: { timeZone: string }) {
-  const { t } = useI18n();
+export function BudgetsPage({
+  timeZone,
+  events,
+}: {
+  timeZone: string;
+  events?: string;
+}) {
+  const { t, locale } = useI18n();
+  const labels = eventLabels[locale];
+  const detail = events && events !== "all";
   return (
     <div className="budget-page">
-      <PageHeader>{t.budgets}</PageHeader>
+      <PageHeader key={events} back={detail ? "events" : undefined}>
+        {detail ? labels.title : t.budgets}
+      </PageHeader>
+      {!detail && (
+        <nav className="event-nav" aria-label={t.budgets}>
+          <Link
+            to="/app/budgets"
+            search={{}}
+            activeOptions={{ exact: true }}
+            aria-current={!events ? "page" : undefined}
+          >
+            {labels.monthly}
+          </Link>
+          <Link
+            to="/app/budgets"
+            search={{ events: "all" }}
+            aria-current={events ? "page" : undefined}
+          >
+            {labels.title}
+          </Link>
+        </nav>
+      )}
       <PersonalSpace>
-        {(spaceId, currency) => (
-          <BudgetMonth
-            key={spaceId}
-            spaceId={spaceId}
-            currency={currency}
-            timeZone={timeZone}
-          />
-        )}
+        {(spaceId, currency) =>
+          events ? (
+            <EventBudgets
+              key={events + spaceId}
+              spaceId={spaceId}
+              id={events}
+            />
+          ) : (
+            <BudgetMonth
+              key={spaceId}
+              spaceId={spaceId}
+              currency={currency}
+              timeZone={timeZone}
+            />
+          )
+        }
       </PersonalSpace>
     </div>
   );

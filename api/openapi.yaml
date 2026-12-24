@@ -5376,6 +5376,328 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/v1/spaces/{spaceId}/event-budgets:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+    get:
+      tags: [Presupuestos]
+      operationId: listEventBudgets
+      summary: Listar eventos personales por fecha de inicio
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [ACTIVE, ARCHIVED], default: ACTIVE }
+      responses:
+        '200':
+          description: Listar eventos personales por fecha de inicio.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventBudgetList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      tags: [Presupuestos]
+      operationId: createEventBudget
+      summary: Crear presupuesto personal de evento o proyecto
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventBudgetInput'
+      responses:
+        '201':
+          description: Crear presupuesto personal de evento o proyecto.
+          headers:
+            Location: { description: Ruta del evento creado, schema: { type: string } }
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventBudget'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/event-budgets/{budgetId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/BudgetId'
+    get:
+      tags: [Presupuestos]
+      operationId: getEventBudget
+      summary: Consultar objetivo, gasto y disponible de un evento
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Consultar objetivo, gasto y disponible de un evento.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventBudget'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      tags: [Presupuestos]
+      operationId: updateEventBudget
+      summary: Reemplazar el plan y estado del evento personal
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/BudgetVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventBudgetUpdate'
+      responses:
+        '204':
+          description: Reemplazar el plan y estado del evento personal.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Presupuestos]
+      operationId: deleteEventBudget
+      summary: Eliminar el evento y sus vínculos conservando los movimientos
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+        - $ref: '#/components/parameters/BudgetVersion'
+      responses:
+        '204':
+          description: Eliminar el evento y sus vínculos conservando los movimientos.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/event-budgets/{budgetId}/movements:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/BudgetId'
+    get:
+      tags: [Presupuestos]
+      operationId: listEventMovements
+      summary: Listar gastos por fecha descendente con aporte cero si están revertidos
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: cursor
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        '200':
+          description: Listar gastos por fecha descendente con aporte cero si están revertidos.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventMovementPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/spaces/{spaceId}/event-budgets/{budgetId}/movements/{transactionId}:
+    parameters:
+      - $ref: '#/components/parameters/SpaceId'
+      - $ref: '#/components/parameters/BudgetId'
+      - $ref: '#/components/parameters/TransactionId'
+    put:
+      tags: [Presupuestos]
+      operationId: assignEventMovement
+      summary: Asignar o mover un gasto vigente al evento activo sin restricción de fechas
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      responses:
+        '204':
+          description: Asignar o mover un gasto vigente al evento activo sin restricción de fechas.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [Presupuestos]
+      operationId: removeEventMovement
+      summary: Quitar el vínculo solo si pertenece a este evento, incluso archivado
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/OriginHeader'
+        - $ref: '#/components/parameters/SecFetchSiteHeader'
+      responses:
+        '204':
+          description: Quitar el vínculo solo si pertenece a este evento, incluso archivado.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/spaces/{spaceId}/budgets:
     parameters:
       - $ref: '#/components/parameters/SpaceId'
@@ -8431,7 +8753,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`HOUSEHOLD_STATE_CONFLICT`, `TICKET_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
+      description: '`HOUSEHOLD_STATE_CONFLICT`, `TICKET_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `EVENT_BUDGET_ARCHIVED`, `EVENT_EXPENSE_SHARED`, `EVENT_EXPENSE_INELIGIBLE`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -8548,7 +8870,7 @@ components:
       properties:
         query: { type: string, maxLength: 254, description: UUID o correo exacto (solo usuarios). }
     SpacePlan:
-      description: El uso personal incluye cuentas, metas y obligaciones activas. En el hogar se cuentan las metas y los integrantes activos. Solo para ADMIN se suman las invitaciones pendientes vigentes.
+      description: El uso personal incluye cuentas, metas, obligaciones y presupuestos de evento activos. En el hogar se cuentan las metas y los integrantes activos. Solo para ADMIN se suman las invitaciones pendientes vigentes.
       type: object
       additionalProperties: false
       required: [name, version, enforced, usage]
@@ -8563,7 +8885,7 @@ components:
             additionalProperties: false
             required: [resource, used, limit]
             properties:
-              resource: { type: string, enum: [accounts, goals, obligations, members] }
+              resource: { type: string, enum: [accounts, goals, obligations, eventBudgets, members] }
               used: { type: integer, minimum: 0 }
               limit: { type: [integer, 'null'], minimum: 1 }
     ConsolePlan:
@@ -9259,6 +9581,64 @@ components:
           maxItems: 24
           items:
             $ref: '#/components/schemas/Budget'
+    EventBudgetInput:
+      type: object
+      additionalProperties: false
+      required: [name, startDate, endDate, target]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        startDate: { $ref: '#/components/schemas/DateOnly' }
+        endDate: { $ref: '#/components/schemas/DateOnly' }
+        target: { $ref: '#/components/schemas/MoneyInputPositive' }
+    EventBudgetUpdate:
+      type: object
+      additionalProperties: false
+      required: [name, startDate, endDate, target, status]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        startDate: { $ref: '#/components/schemas/DateOnly' }
+        endDate: { $ref: '#/components/schemas/DateOnly' }
+        target: { $ref: '#/components/schemas/MoneyInputPositive' }
+        status: { type: string, enum: [ACTIVE, ARCHIVED] }
+    EventBudget:
+      type: object
+      additionalProperties: false
+      required: [id, name, startDate, endDate, target, status, currency, version, spent, available]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        startDate: { $ref: '#/components/schemas/DateOnly' }
+        endDate: { $ref: '#/components/schemas/DateOnly' }
+        target: { $ref: '#/components/schemas/Money' }
+        status: { type: string, enum: [ACTIVE, ARCHIVED] }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        version: { $ref: '#/components/schemas/Uuid' }
+        spent: { $ref: '#/components/schemas/Money' }
+        available: { $ref: '#/components/schemas/Money' }
+    EventMovement:
+      type: object
+      additionalProperties: false
+      required: [id, type, description, effectiveDate, contribution, reversed]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        type: { type: string, enum: [EXPENSE, LOAN_PAYMENT] }
+        description: { type: [string, 'null'] }
+        effectiveDate: { $ref: '#/components/schemas/DateOnly' }
+        contribution: { $ref: '#/components/schemas/Money' }
+        reversed: { type: boolean }
+    EventMovementPage:
+      type: object
+      additionalProperties: false
+      required: [movements, nextCursor]
+      properties:
+        movements: { type: array, items: { $ref: '#/components/schemas/EventMovement' } }
+        nextCursor: { type: [string, 'null'], format: uuid }
+    EventBudgetList:
+      type: object
+      additionalProperties: false
+      required: [budgets]
+      properties:
+        budgets: { type: array, items: { $ref: '#/components/schemas/EventBudget' } }
     Budget:
       type: object
       additionalProperties: false
@@ -11217,6 +11597,9 @@ components:
       additionalProperties: false
       required: [amount, installments]
       properties:
+        eventBudgetId:
+          $ref: '#/components/schemas/Uuid'
+          description: Evento personal opcional para el importe completo de la compra.
         amount:
           $ref: '#/components/schemas/MoneyInputPositive'
         installments:
@@ -11349,6 +11732,9 @@ components:
         - installmentPlan
         - createdAt
       properties:
+        eventBudgetId:
+          $ref: '#/components/schemas/Uuid'
+          description: Evento personal del gasto. En el alta solo se admite en EXPENSE y forma parte de la huella idempotente.
         id:
           $ref: '#/components/schemas/Uuid'
         type:
@@ -11460,6 +11846,9 @@ components:
       additionalProperties: false
       required: [type, accountId, amount, effectiveDate]
       properties:
+        eventBudgetId:
+          $ref: '#/components/schemas/Uuid'
+          description: Evento personal del gasto. En el alta solo se admite en EXPENSE y forma parte de la huella idempotente.
         type:
           type: string
           enum: [INCOME, EXPENSE, TRANSFER, CARD_PAYMENT]
@@ -11838,6 +12227,9 @@ components:
         - BALANCE_UNCHANGED
         - BALANCE_ADJUSTMENT_UNAVAILABLE
         - BUDGET_PERIOD_EXISTS
+        - EVENT_BUDGET_ARCHIVED
+        - EVENT_EXPENSE_SHARED
+        - EVENT_EXPENSE_INELIGIBLE
         - BUDGET_VERSION_CONFLICT
         - OBLIGATION_STATE_CONFLICT
         - OBLIGATION_PAYMENT_TYPE_MISMATCH
@@ -11872,14 +12264,14 @@ components:
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,
-        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
+        `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `EVENT_BUDGET_ARCHIVED`, `EVENT_EXPENSE_SHARED`, `EVENT_EXPENSE_INELIGIBLE`, `OBLIGATION_STATE_CONFLICT`, `GOAL_STATE_CONFLICT`, `GOAL_FEATURE_CONFLICT`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT`, `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_HAS_EARMARKS`, `GOAL_USE_REVERSAL_REQUIRED`, `ACCOUNT_HAS_EARMARKS`; 413 `PAYLOAD_TOO_LARGE`; 422
         `OBLIGATION_PAYMENT_TYPE_MISMATCH`, `INSUFFICIENT_CASH`, `INSUFFICIENT_AVAILABLE`, `INSUFFICIENT_EARMARK`, `NO_EARMARK`, `RECEIVABLE_OVERPAYMENT`, `GOAL_PROGRESS_NEGATIVE`, `GOAL_PROGRESS_OVERFLOW`; 429 `RATE_LIMITED`; 500 `INTERNAL_ERROR`; 503
         `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
     ErrorDetails:
       type: object
       additionalProperties: false
       properties:
-        resource: { type: string, enum: [accounts, goals, obligations, members] }
+        resource: { type: string, enum: [accounts, goals, obligations, eventBudgets, members] }
         limit: { type: integer, minimum: 1 }
         blockers:
           type: array

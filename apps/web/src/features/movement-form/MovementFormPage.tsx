@@ -1,3 +1,5 @@
+import { useEvents } from "../../lib/queries/events";
+import { eventLabels } from "../../lib/catalogs/events";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { errorMessage, isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
@@ -320,6 +322,9 @@ function MovementFormContent({
   const categoriesQuery = useCategories(space.id, categoryKind);
 
   const [errors, setErrors] = useState<FieldErrors>({});
+  const events = useEvents(space.id, "ACTIVE", values.type === "EXPENSE");
+  // A refetch must never change the canonical payload of a lost-response retry.
+  const [selectedEvent, setEventBudgetId] = useState("");
   const [formError, setFormError] = useState<Message | undefined>();
   const retryWait = useRetryWait();
   const [retryable, setRetryable] = useState(false);
@@ -369,6 +374,13 @@ function MovementFormContent({
       ),
   });
 
+  const unavailableEvent =
+    !!selectedEvent &&
+    (!events.data?.some((e) => e.id === selectedEvent) ||
+      (mutation.error instanceof ApiError &&
+        mutation.error.code === "EVENT_BUDGET_ARCHIVED" &&
+        mutation.variables?.payload.eventBudgetId === selectedEvent));
+  const needsEventChoice = unavailableEvent && !retryable;
   const today = todayInTimeZone(profile.timeZone);
   const activeAccounts = accounts.filter(
     (account) => account.status === "ACTIVE",
@@ -626,6 +638,7 @@ function MovementFormContent({
   function changeType(nextType: MovementType) {
     if (inFlight.current) return;
     if (nextType !== "EXPENSE") {
+      setEventBudgetId("");
       setInstallmentsEnabled(false);
       setInstallmentTouched(false);
       clearInstallmentErrors();
@@ -768,6 +781,7 @@ function MovementFormContent({
             ...(installmentRaw !== ""
               ? { installment: formatMinorToDecimal(preview.installment) }
               : {}),
+            ...(selectedEvent ? { eventBudgetId: selectedEvent } : {}),
             ...(values.categoryId ? { categoryId: values.categoryId } : {}),
             ...(description !== "" ? { description } : {}),
           };
@@ -793,12 +807,17 @@ function MovementFormContent({
       ok: true,
       submission: {
         kind: "movement",
-        payload: buildMovementPayload(values, parsed.canonical),
+        payload: {
+          ...buildMovementPayload(values, parsed.canonical),
+          ...(values.type === "EXPENSE" && selectedEvent
+            ? { eventBudgetId: selectedEvent }
+            : {}),
+        },
       },
     };
   }
 
-  function handleError(error: unknown) {
+  async function handleError(error: unknown) {
     if (error instanceof ApiError) {
       if (error.status === 400 && error.code === "VALIDATION_FAILED") {
         const nextErrors: FieldErrors = {};
@@ -839,6 +858,22 @@ function MovementFormContent({
         setRetryable(false);
         return;
       }
+      if (selectedEvent && (error.status === 404 || error.status === 409)) {
+        const active = await events.refetch();
+        // A 404 may also refer to the account or category.
+        if (
+          error.code === "EVENT_BUDGET_ARCHIVED" ||
+          (active.isSuccess && !active.data.some((e) => e.id === selectedEvent))
+        ) {
+          setRetryable(false);
+          return;
+        }
+        if (error.status === 404 && active.isError) {
+          setFormError("movementSaveFailed");
+          setRetryable(false);
+          return;
+        }
+      }
       if (error.status === 404) {
         setFormError("notFoundError");
       } else if (error.status === 409 || error.status === 422) {
@@ -857,7 +892,7 @@ function MovementFormContent({
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (inFlight.current || retryWait.blocked) return;
+    if (inFlight.current || retryWait.blocked || needsEventChoice) return;
     retryWait.clear();
     const result = validate();
     if (!result.ok) {
@@ -879,7 +914,7 @@ function MovementFormContent({
       setStatus("success");
       void invalidateSpaceFinance(queryClient, space.id);
     } catch (error) {
-      handleError(error);
+      await handleError(error);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -887,6 +922,7 @@ function MovementFormContent({
   }
 
   function recordAnother() {
+    setEventBudgetId("");
     resetInstallmentState();
     setValues((previous) => ({
       ...previous,
@@ -1074,6 +1110,50 @@ function MovementFormContent({
                 )}
               </FieldFrame>
             )}
+            {unavailableEvent && (
+              <Alert>
+                {retryable
+                  ? eventLabels[locale].retryUnavailable
+                  : eventLabels[locale].unavailable}
+              </Alert>
+            )}
+            {values.type === "EXPENSE" &&
+              (unavailableEvent || !!events.data?.length) && (
+                <FieldFrame
+                  id={baseId + "-event"}
+                  label={eventLabels[locale].optional}
+                >
+                  {() => (
+                    <Select
+                      id={baseId + "-event"}
+                      value={selectedEvent}
+                      disabled={busy}
+                      onChange={(e) => {
+                        setEventBudgetId(e.target.value);
+                        setFormError(undefined);
+                        setRetryable(false);
+                      }}
+                    >
+                      {unavailableEvent && (
+                        <option value={selectedEvent} disabled>
+                          —
+                        </option>
+                      )}
+                      <option value="">{eventLabels[locale].without}</option>
+                      {events.data
+                        ?.filter(
+                          (event) =>
+                            !unavailableEvent || event.id !== selectedEvent,
+                        )
+                        .map((event) => (
+                          <option key={event.id} value={event.id}>
+                            {event.name}
+                          </option>
+                        ))}
+                    </Select>
+                  )}
+                </FieldFrame>
+              )}
           </div>
 
           <div className="movement-value">
@@ -1366,7 +1446,11 @@ function MovementFormContent({
             icon="check"
             className="movement-submit"
             busy={busy}
-            disabled={activeAccounts.length === 0 || retryWait.blocked}
+            disabled={
+              activeAccounts.length === 0 ||
+              retryWait.blocked ||
+              needsEventChoice
+            }
           >
             {busy ? t.savingMovement : t.saveMovement}
           </Button>

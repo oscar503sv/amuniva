@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useI18n } from "../lib/i18n";
 
 const destinations = {
+  events: { to: "/app/budgets", search: { events: "all" } },
   accounts: { to: "/app/accounts", search: { status: undefined } },
   archivedAccounts: { to: "/app/accounts", search: { status: "ARCHIVED" } },
   goals: { to: "/app/goals", search: { create: undefined } },
@@ -18,6 +19,7 @@ export type BackDestination = keyof typeof destinations;
 export function BackLink({ destination }: { destination: BackDestination }) {
   const { t } = useI18n();
   const labels = {
+    events: t.budgets,
     accounts: t.backAccounts,
     archivedAccounts: t.backAccounts,
     goals: t.goalBack,

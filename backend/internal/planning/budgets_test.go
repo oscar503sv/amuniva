@@ -106,3 +106,15 @@ func TestHouseholdBudgetPayerRangeAndPrivacy(t *testing.T) {
 		}
 	}
 }
+
+func TestEventBudgetMonetaryRange(t *testing.T) {
+	row := repository.ReadEventBudgetsRow{CurrencyCode: "USD", MinorUnits: 2, TargetMinor: 1, Spent: math.MaxInt64}
+	result, err := eventBudget(row)
+	if err != nil || result.Available != "-92233720368547758.06" || result.Spent != "92233720368547758.07" {
+		t.Fatal("lost precision", err)
+	}
+	row.Spent = math.MinInt64
+	if _, err = eventBudget(row); !errors.Is(err, errSummaryOverflow) {
+		t.Fatal("unchecked subtraction", err)
+	}
+}

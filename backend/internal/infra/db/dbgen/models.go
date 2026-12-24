@@ -167,6 +167,25 @@ type AmunivaEmailChangeNotice struct {
 	Locale      string
 }
 
+type AmunivaEventBudget struct {
+	ID           pgtype.UUID
+	SpaceID      pgtype.UUID
+	SpaceKind    string
+	CurrencyCode string
+	Name         string
+	StartDate    pgtype.Date
+	EndDate      pgtype.Date
+	TargetMinor  int64
+	Status       string
+	Version      pgtype.UUID
+}
+
+type AmunivaEventBudgetMovement struct {
+	TransactionID int64
+	SpaceID       pgtype.UUID
+	BudgetID      pgtype.UUID
+}
+
 type AmunivaFinancialAccount struct {
 	ID                pgtype.UUID
 	SpaceID           pgtype.UUID

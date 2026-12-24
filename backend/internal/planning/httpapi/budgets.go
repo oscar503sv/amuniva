@@ -17,6 +17,7 @@ import (
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 	"github.com/oscar503sv/amuniva/backend/internal/spaces"
 	spaceshttp "github.com/oscar503sv/amuniva/backend/internal/spaces/httpapi"
+	"github.com/oscar503sv/amuniva/backend/internal/transactions"
 )
 
 const path = "/api/v1/spaces/{spaceId}/budgets"
@@ -30,7 +31,9 @@ func Register(mux httpx.Router, service *planning.Budgets, authorizer spaceshttp
 	h := handlers{service: service, logger: logger}
 	rateLimits := identityhttp.ResolveUserRateLimiters(limits, nil)
 	generalGuard := rateLimits.Guard(identityhttp.UserRateLimitGroupGeneral, identityhttp.UserMutationLimit, logger)
-	h.register(mux, path, ownerHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard))
+	personal := ownerHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard)
+	h.register(mux, path, personal)
+	h.registerEvents(mux, personal)
 	const householdPath = "/api/v1/spaces/{spaceId}/household-budgets"
 	wrap := spaceHandlers(authorizer, sessions, logger, origin, h.writeError, generalGuard, spaces.KindHousehold)
 	h.register(mux, householdPath, wrap)
@@ -182,10 +185,15 @@ func (h handlers) deleteAllocation(w http.ResponseWriter, r *http.Request, space
 
 func householdEdit(r *http.Request) planning.HouseholdEdit {
 	edit := planning.HouseholdEdit{ID: planning.ParseID(r.PathValue("budgetId"))}
-	if versions := r.Header.Values("Budget-Version"); len(versions) == 1 {
-		edit.Version = planning.ParseID(versions[0])
-	}
+	edit.Version = planning.ParseID(budgetVersion(r))
 	return edit
+}
+
+func budgetVersion(r *http.Request) string {
+	if versions := r.Header.Values("Budget-Version"); len(versions) == 1 {
+		return versions[0]
+	}
+	return ""
 }
 
 func (h handlers) classify(w http.ResponseWriter, r *http.Request, space spaces.AuthorizedSpace) error {
@@ -217,6 +225,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func (h handlers) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	var planLimit *spaces.PlanLimit
 	var invalid planning.ValidationError
 	var tooLarge *http.MaxBytesError
 	switch {
@@ -227,6 +236,14 @@ func (h handlers) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, posting.ErrTransientConflict):
 		w.Header().Set("Retry-After", "1")
 		httpx.WriteError(w, http.StatusServiceUnavailable, "TRANSIENT_CONFLICT", "Intenta de nuevo en un momento.", nil)
+	case errors.As(err, &planLimit):
+		httpx.WriteError(w, http.StatusConflict, "PLAN_LIMIT_REACHED", "El espacio alcanzó el límite del plan.", planLimit)
+	case errors.Is(err, transactions.ErrEventArchived):
+		httpx.WriteError(w, http.StatusConflict, "EVENT_BUDGET_ARCHIVED", "Reactiva el evento antes de asignar gastos.", nil)
+	case errors.Is(err, transactions.ErrEventIneligible):
+		httpx.WriteError(w, http.StatusConflict, "EVENT_EXPENSE_INELIGIBLE", "Solo se admiten gastos vigentes e intereses o cargos de préstamos.", nil)
+	case errors.Is(err, transactions.ErrEventShared):
+		httpx.WriteError(w, http.StatusConflict, "EVENT_EXPENSE_SHARED", "Los gastos compartidos no se pueden asignar a eventos personales.", nil)
 	case errors.Is(err, planning.ErrBudgetVersion):
 		httpx.WriteError(w, http.StatusConflict, "BUDGET_VERSION_CONFLICT", "Actualiza el presupuesto antes de editarlo.", nil)
 	case errors.Is(err, planning.ErrPeriodExists):

@@ -1,3 +1,4 @@
+import { MovementEvent } from "./movement-event";
 import { ExpenseLinks } from "../shared-expenses";
 import { useSharedExpense } from "../../lib/queries/shared-expenses";
 import { reverseMovement } from "../../lib/commands/movements";
@@ -182,6 +183,13 @@ export default function MovementDetail({
               </dd>
             </div>
           </dl>
+          {!editing && !confirming && (
+            <MovementEvent
+              key={movement.id}
+              spaceId={spaceId}
+              movement={movement}
+            />
+          )}
           {movement.obligationPayment && <p>{obligationPayment(movement)}</p>}
           {movement.sharedExpense && <p>{t.sharedExpenseNote}</p>}
           {movement.sharedExpense &&
