@@ -33,11 +33,24 @@ test("console enrollment, access management, audit and logout", async ({
     "default-src 'none'",
   );
   async function check() {
+    // Entrance animations lower the contrast axe measures until they finish.
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+          .map((a) => a.finished),
+      );
+    });
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(
       violations
         .filter((v) => ["critical", "serious"].includes(v.impact))
-        .map((v) => v.id),
+        .map((v) => ({
+          id: v.id,
+          targets: v.nodes.map((n) => [n.target, n.failureSummary]),
+        })),
     ).toEqual([]);
     expect(errors).toEqual([]);
     expect(
