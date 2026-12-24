@@ -1,3 +1,4 @@
+import { useExpenseFocus } from "./use-expense-focus";
 import { type ApiSchemas } from "@amuniva/api-client";
 import {
   Alert,
@@ -13,11 +14,7 @@ import { useId, useRef, useState } from "react";
 import { eventLabels } from "../../lib/catalogs/events";
 import { eventContribution } from "../../lib/event-expenses";
 import { useI18n } from "../../lib/i18n";
-import {
-  moneyStringToMinor,
-  parseAmountToMinor,
-  formatMinorToDecimal,
-} from "../../lib/money";
+import { moneyStringToMinor, parseAmountToMinor } from "../../lib/money";
 import { formatCivilDate } from "../../lib/obligation-dates";
 import { useMoneyFormat } from "../../lib/privacy";
 import {
@@ -304,6 +301,8 @@ function EventList({
 
 function ExpenseRow({
   expense,
+  currency,
+  minor,
   action,
   onClick,
   disabled,
@@ -311,9 +310,11 @@ function ExpenseRow({
   expense: Pick<
     ApiSchemas["Movement"],
     "effectiveDate" | "type" | "description"
-  > & { contribution: string; reversed?: boolean };
+  > & { reversed?: boolean };
+  currency: string;
+  minor: string;
   action: string;
-  onClick: () => void;
+  onClick: (button: HTMLButtonElement) => void;
   disabled: boolean;
 }) {
   const { locale, t } = useI18n();
@@ -327,16 +328,14 @@ function ExpenseRow({
         <strong>{(!hidden && expense.description) || label}</strong>
         <p className="budget-hint">
           {formatCivilDate(expense.effectiveDate, locale)} ·{" "}
-          {expense.reversed
-            ? t.reversed
-            : renderMoney(moneyStringToMinor(expense.contribution), locale)}
+          {expense.reversed ? t.reversed : renderMoney(minor, locale, currency)}
         </p>
       </div>
       <Button
         variant="secondary"
         aria-describedby={description}
         disabled={disabled}
-        onClick={onClick}
+        onClick={(e) => onClick(e.currentTarget)}
       >
         {action}
       </Button>
@@ -357,6 +356,7 @@ function AddExpenses({
 }) {
   const { locale, t } = useI18n();
   const l = eventLabels[locale];
+  const { remember } = useExpenseFocus(write);
   const recent = useTransactions(spaceId, {
     type: "EXPENSE,LOAN_PAYMENT",
     limit: 30,
@@ -380,19 +380,19 @@ function AddExpenses({
         {rows?.map((m) => (
           <ExpenseRow
             key={m.id}
-            expense={{
-              ...m,
-              contribution: formatMinorToDecimal(eventContribution(m)),
-            }}
+            expense={m}
+            currency={m.currency}
+            minor={eventContribution(m).toString()}
             action={m.eventBudgetId ? l.move : l.assign}
             disabled={write.blocked || write.isPending}
-            onClick={() =>
+            onClick={(button) => {
+              remember(button);
               write.mutate({
                 kind: "assign",
                 budgetId: id,
                 transactionId: m.id,
-              })
-            }
+              });
+            }}
           />
         ))}
       </ul>
@@ -424,6 +424,7 @@ function EventDetail({
   const { t, locale } = useI18n();
   const l = eventLabels[locale];
   const [adding, setAdding] = useState(false);
+  const { heading, remember } = useExpenseFocus(write);
   const expenses = useEventMovements(spaceId, event.id);
   const archived = event.status === "ARCHIVED";
   const disabled = write.blocked || write.isPending;
@@ -474,7 +475,9 @@ function EventDetail({
       </Card>
       {!editing && !adding && <Feedback write={write} />}
       <div className="budget-section-heading">
-        <h2>{l.assigned}</h2>
+        <h2 ref={heading} tabIndex={-1}>
+          {l.assigned}
+        </h2>
         {!archived && (
           <Button
             icon="plus"
@@ -499,15 +502,18 @@ function EventDetail({
             <ExpenseRow
               key={m.id}
               expense={m}
+              currency={event.currency}
+              minor={moneyStringToMinor(m.contribution, event.currency)}
               action={t.budgetRemove}
               disabled={disabled}
-              onClick={() =>
+              onClick={(button) => {
+                remember(button);
                 write.mutate({
                   kind: "remove",
                   budgetId: event.id,
                   transactionId: m.id,
-                })
-              }
+                });
+              }}
             />
           ))}
       </ul>

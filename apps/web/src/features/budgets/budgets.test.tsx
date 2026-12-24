@@ -1310,3 +1310,68 @@ it("shows only eligible costs, moves a loan payment and hides event amounts acce
     path + "/movements/" + travel,
   );
 });
+
+it.each([true, false])(
+  "moves focus after changing event links and uses the row currency (assign=%s)",
+  async (assign) => {
+    const path = eventBase + "/" + id;
+    const costs = [food, travel].map((key) => ({
+      id: key,
+      description: key === food ? "Deposit" : "Lunch",
+      amount: "123",
+      contribution: "123",
+      currency: "JPY",
+      type: "EXPENSE",
+      effectiveDate: "2028-04-03",
+    }));
+    await show({
+      path: "/app/budgets?events=" + id,
+      read: (c) => {
+        if (c.path === path)
+          return Response.json({
+            ...trip,
+            currency: "JPY",
+            target: "300",
+            spent: "246",
+            available: "54",
+          });
+        if (c.path === path + "/movements")
+          return Response.json({
+            movements: assign ? [] : costs,
+            nextCursor: null,
+          });
+        if (c.path === base + "/transactions")
+          return Response.json({ transactions: costs, nextCursor: null });
+      },
+      write: (c) => {
+        if (c.method !== (assign ? "PUT" : "DELETE")) return;
+        const index = costs.findIndex((cost) => c.path.endsWith("/" + cost.id));
+        if (index < 0) return;
+        costs.splice(index, 1);
+        return new Response(null, { status: 204 });
+      },
+    });
+    if (assign)
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Add expenses" }),
+      );
+    const container = assign
+      ? within(await screen.findByRole("dialog"))
+      : screen;
+    const [first, next] = await container.findAllByRole("button", {
+      name: assign ? "Assign" : "Remove",
+    });
+    expect(first).toHaveAccessibleDescription(/Deposit.*¥123/);
+    first!.focus();
+    fireEvent.click(first!);
+    await waitFor(() => expect(next).toHaveFocus());
+    fireEvent.click(next!);
+    await waitFor(() =>
+      expect(
+        container.getByRole("heading", {
+          name: assign ? "Recent expenses" : "Assigned expenses",
+        }),
+      ).toHaveFocus(),
+    );
+  },
+);
