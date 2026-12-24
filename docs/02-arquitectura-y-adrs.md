@@ -166,7 +166,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 
 ## ADR-033 — Proxy TLS, mismo origen, CSP y despliegue con Coolify (AMU-110)
 
-**Estado:** Aprobado para la parte local y para la decisión de staging (2026-12-18, por el usuario); El Compose de producción está definido en ADR-046. Sigue Propuesto lo que depende de validar en un Coolify real (despliegue en VPS, CIDR de la red del recurso/Traefik, red `proxy_api`, TLS/ACME de Coolify y verificación externa con `testssl.sh`). La petición original se llamó ADR-032, pero ese número pasó a AMU-113; este ADR usa el 033.
+**Estado:** Aprobado para la parte local y para la decisión de staging (2026-12-18, por el usuario); El Compose de producción está definido en ADR-046. El despliegue en VPS, la CIDR de la red del recurso, la red `proxy_api` y el TLS de Coolify se validaron en staging y producción el 2026-12-24 (detalle en doc 07). Falta la verificación externa con `testssl.sh`. La petición original se llamó ADR-032, pero ese número pasó a AMU-113; este ADR usa el 033.
 
 - **Proxy elegido: Caddy 2.11.9.** Imagen oficial fijada por tag y digest (`caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`). Se elige Caddy para servir la SPA, aplicar CSP/cabeceras y hacer de reverse proxy de `/api/*`; en producción queda detrás de Coolify/Traefik, que termina TLS y ACME. Alternativas consideradas: nginx (requiere más configuración y no aporta nada sobre Caddy aquí) y Traefik como proxy de aplicación (duplicaría el proxy de Coolify y complicaría la política de cabeceras/errores). No se necesita DNS-01 ni ACME en Caddy para producción.
 - **Mismo origen y topología local.** El proxy sirve la SPA compilada de `apps/web` y hace de reverse proxy de `/api/*` hacia `api-internal:8080` (alias de `api` solo en la red interna `amuniva`, para que el peer directo de la API sea la IP de confianza del proxy). `/health/*` no se publica en Internet: el catch-all de la SPA no reenvía esas rutas a la API. En local, `proxy` pertenece al perfil por defecto, escucha HTTP en el puerto 8080 del contenedor y Compose lo publica solo en `127.0.0.1:${PROXY_HOST_PORT:-8448}`; no activa TLS ni HSTS para no emitir HSTS sobre HTTP local. El puerto 8080 de la API sigue publicado solo en loopback por el flujo de desarrollo actual (`task web:dev` usa Vite en `localhost:5173` con proxy hacia `127.0.0.1:8080`); en producción no debe publicarse. `API_ALLOWED_ORIGIN` y `WEB_BASE_URL` de desarrollo conservan `http://localhost:5173`; para el origen local del proxy (`http://localhost:8448`) la comprobación de mismo origen del navegador (`Sec-Fetch-Site: same-origin`) es suficiente, y en producción ambos deben fijarse al origen público HTTPS.
@@ -326,7 +326,7 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
 
 ## ADR-046 — Compose de producción para Coolify (AMUNI-148)
 
-**Estado:** Propuesto 2026-12-19.
+**Estado:** Propuesto 2026-12-19. En uso en staging y producción desde el 2026-12-24, con la topología, los secretos y la migración previa comprobados.
 
 - Coolify toma un archivo por aplicación Git mediante Docker Compose Location.
   Se usa `compose.coolify.yaml` independiente con API, worker, proxy, PostgreSQL
@@ -357,8 +357,8 @@ PostgreSQL aplica la regla a todo asiento que afecte una cuenta CASH o RECEIVABL
   Compose verifica el código de salida. El código de Coolify excluye del
   estado agregado servicios con `restart: "no"` o `exclude_from_hc: true`.
   Se usa `restart: "no"`, válido directamente para Docker Compose.
-  Validar en Coolify real que el job finalizado con 0 queda excluido y
-  vuelve a ejecutarse al desplegar.
+  Comprobado en Coolify real el 2026-12-24: el job finalizado con 0 queda
+  excluido y vuelve a ejecutarse al desplegar. Falta ensayar un código distinto de 0.
   [Orden de arranque en Docker Compose](https://docs.docker.com/compose/how-tos/startup-order/)
   [Health checks en Coolify](https://coolify.io/docs/applications/builds/docker-compose#health-checks)
   [Cálculo del estado en Coolify](https://github.com/coollabsio/coolify/blob/cd400c4d1364390b203de10fed508b63a067990b/app/Traits/CalculatesExcludedStatus.php)
@@ -503,7 +503,7 @@ La tarea compara los cuerpos SQL bajo un plan personalizado y falla si el plan n
 | 030 | Ciclo de vida de cuentas financieras personales | Aprobado |
 | 031 | Sandbox local de correo con Mailpit y driver SMTP fail-closed solo en desarrollo | Aprobado 2026-12-18 |
 | 032 | Edición auditada de categoría y descripción de movimientos confirmados | Aprobado 2026-12-18 por el usuario |
-| 033 | Proxy Caddy con SPA y API en el mismo origen, CSP restrictiva, HSTS, IP de cliente desde proxies de confianza y despliegue con Coolify; staging aprobado 2026-12-18 | Aprobado 2026-12-18 para la parte local y staging; Propuesto para validación en Coolify real; Compose definido en ADR-046 |
+| 033 | Proxy Caddy con SPA y API en el mismo origen, CSP restrictiva, HSTS, IP de cliente desde proxies de confianza y despliegue con Coolify; staging aprobado 2026-12-18 | Aprobado 2026-12-18 para la parte local y staging; validado en Coolify real el 2026-12-24, falta `testssl.sh`; Compose definido en ADR-046 |
 | 034 | Presupuestos mensuales, asignaciones por categoría y gasto neto del mes del original | Aprobado 2026-12-18 por el usuario |
 | 035 | Corrección auditada del saldo inicial de cuentas activas sin movimientos | Aprobado 2026-12-18 |
 | 036 | Obligaciones recurrentes y vínculo con movimientos | Aprobado 2026-12-18 |
@@ -516,7 +516,7 @@ La tarea compara los cuerpos SQL bajo un plan personalizado y falla si el plan n
 | 043 | Compras a cuotas en tarjeta de crédito (AMUNI-143): gasto total al comprar, plan inmutable en tabla propia y derivados sin ledger | Aprobado 2026-12-19 |
 | 044 | Verificación periódica de saldos desde `journal_postings` en el worker y reconstrucción operativa auditada con dry-run, bloqueo ordenado y tabla `ledger_balance_repairs` append-only (AMU-024) | Aprobado 2026-12-19 |
 | 045 | Materialización periódica de vencimientos por espacio con privilegios mínimos y respaldo perezoso (AMUNI-146) | Aprobado 2026-12-19 |
-| 046 | Compose de producción para Coolify con secretos persistentes y migración previa al arranque (AMUNI-148) | Propuesto 2026-12-19 |
+| 046 | Compose de producción para Coolify con secretos persistentes y migración previa al arranque (AMUNI-148) | Propuesto 2026-12-19; en uso desde 2026-12-24 |
 | 047 | Metas financieras con progreso declarado, aportes, retiros y anulaciones (AMU-042/043) | Aprobado 2026-12-19 |
 | 048 | Un hogar activo por usuario y al menos un ADMIN activo por hogar (AMU-051/054/056) | Propuesto 2026-12-19 |
 | 049 | Registro compartido y aceptación individual (EP-08) | Propuesto |
@@ -1081,13 +1081,13 @@ ADR-067 conserva la concesión personal durante la gracia. La purga del espacio 
 
 ## ADR-072 — Landing estática y separación de dominios
 
-**Estado** Propuesta del 2026-12-21. Complementa ADR-005, ADR-012, ADR-033, ADR-069 y ADR-070. Despliegue pendiente.
+**Estado** Propuesta del 2026-12-21. Complementa ADR-005, ADR-012, ADR-033, ADR-069 y ADR-070. Desplegada.
 
 Publicar la presentación en `amuniva.com` como recurso Compose independiente en Coolify. La SPA y su API comparten `app.amuniva.com`, la consola usa `console.amuniva.com` y staging bajo demanda conserva `staging.amuniva.com`. No cambia el correo de envío ni el monitor. Sesiones y desafíos siguen limitados al host que los emite. La API acepta el origen de la web y verifica por separado el de consola. Configurar el worker con el origen de la web para los enlaces de correo.
 
 Vite compila CSS y genera HTML en español e inglés con componentes de React solo durante la compilación. Reutiliza paisaje, iconos, tokens, fuente y los catálogos de ADR-069 directamente. El sitio no ejecuta scripts, recoge correos ni necesita la API. La beta es gratuita y los planes anunciados en el documento 01 no activan cobros ni cuotas. Las cuatro páginas legales se publican junto con la landing y deben reconstruirse al versionar los textos de la web.
 
-La imagen sirve los archivos mediante Caddy sin privilegios, sin secretos ni red de la API. Traefik gestiona TLS. El recurso se puede publicar o retirar por separado según el [procedimiento de operaciones](07-docker-despliegue-y-operaciones.md#publicar-solo-la-landing-en-coolify-adr-072-pendiente-de-ejecución). El coste es coordinar la publicación de las revisiones legales en dos recursos. Vitest y Playwright comprueban que ambas lenguas coincidan con la fuente compartida.
+La imagen sirve los archivos mediante Caddy sin privilegios, sin secretos ni red de la API. Traefik gestiona TLS. El recurso se puede publicar o retirar por separado según el [procedimiento de operaciones](07-docker-despliegue-y-operaciones.md#publicar-solo-la-landing-en-coolify-adr-072). El coste es coordinar la publicación de las revisiones legales en dos recursos. Vitest y Playwright comprueban que ambas lenguas coincidan con la fuente compartida.
 
 ## ADR-073 — Registro por invitación en la beta privada (AMUNI-160)
 
@@ -1148,7 +1148,7 @@ El aviso de privacidad ES/EN explicita los aportes compartidos. La revisión 202
 
 ## ADR-075 — Cloudflare delante de Traefik (AMUNI-164)
 
-**Estado** Dirección pedida por el usuario el 2026-12-23. Validación en Coolify real pendiente. Amplía ADR-033 y ADR-072.
+**Estado** Dirección pedida por el usuario el 2026-12-23. Activo y validado en staging, producción y landing desde el 2026-12-24. Amplía ADR-033 y ADR-072.
 
 Mover la zona DNS de Namecheap a Cloudflare y activar su proxy en los hosts web. Mitiga ataques de saturación y evita publicar la IP del origen en consultas nuevas. La IP ya fue pública, así que no se trata como secreta: el origen debe resistir el acceso directo.
 
@@ -1158,22 +1158,24 @@ Mover la zona DNS de Namecheap a Cloudflare y activar su proxy en los hosts web.
 - La consola de staging pasa a `console-staging.amuniva.com`. El certificado gratuito cubre un solo nivel de subdominio.
 - Se descartan las funciones que insertan scripts o cookies.
 
-**Riesgos abiertos** Dependencia de un tercero adicional, transferencia internacional por revisar con asesoría jurídica y rangos de IP que cambian. El origen todavía acepta conexiones directas en 80 y 443. Valorar restringirlas en el cortafuegos o autenticar al origen cuando se confirme que ningún otro sitio del servidor depende de ese acceso.
+**Validación (2026-12-24)** Desde fuera: la cuota por IP se aplica a la dirección real por Cloudflare y directo al origen, y un `X-Forwarded-For` falsificado no la evita. Los registros de correo no cambiaron. Durante la activación, una errata en `trustedIPs` detuvo Traefik y dejó sin servicio todos los sitios unos 15 minutos, sin pérdida de datos. El procedimiento corregido está en doc 07.
+
+**Riesgos abiertos** Un cambio en la configuración estática de Traefik afecta a todo el servidor. Falta comprobar una renovación real de certificados con el proxy activo. Dependencia de un tercero adicional, transferencia internacional por revisar con asesoría jurídica y rangos de IP que cambian. El origen todavía acepta conexiones directas en 80 y 443. Valorar restringirlas en el cortafuegos o autenticar al origen cuando se confirme que ningún otro sitio del servidor depende de ese acceso.
 
 **Reversión** Volver a **DNS only** en Cloudflare y mantener los certificados de Traefik.
 
 ## ADR-076 — Imágenes compiladas en GitHub y VPS de 4 GB (AMUNI-164)
 
-**Estado** Propuesta 2026-12-23. Sustituye el build en el servidor de ADR-046.
+**Estado** Propuesta 2026-12-23. En uso en staging y producción desde el 2026-12-24. Sustituye el build en el servidor de ADR-046.
 
-El VPS real tiene 2 vCPU y 4 GB, compartidos con otros servicios. El plan suponía 4 vCPU y 8 GB. Compilar Go y las SPA allí puede agotar la memoria y afectar al resto.
+Al decidirlo, el VPS tenía 2 vCPU y 4 GB, compartidos con otros servicios. Compilar Go y las SPA allí puede agotar la memoria y afectar al resto. Después se amplió a 4 vCPU y 8 GB. Se mantienen las imágenes compiladas y los límites, porque el servidor sigue siendo compartido y staging y producción conviven en él.
 
 - `images.yml` compila y publica en GHCR las cinco imágenes de cada commit de `main`, solo cuando su ejecución de CI termina bien. El permiso `packages: write` existe solo en ese job. Los PR nunca publican.
 - Cada imagen lleva como etiqueta el SHA completo. No hay `latest`. `AMUNIVA_IMAGE_TAG` es obligatoria, y producción usa la misma imagen que se probó en staging.
 - El repositorio es público y las imágenes no contienen secretos: el servidor las descarga sin credenciales.
 - Todos los servicios tienen `mem_limit` y `pids_limit`. PostgreSQL arranca con `shared_buffers=256MB`, ajustable por variable. Go recibe `GOMEMLIMIT` por debajo de su tope.
 
-**Medición local (2026-12-23)** Con los límites aplicados, el conjunto usó unos 70 MiB en reposo. Con 60 inicios de sesión simultáneos (20 procesados y 40 rechazados por cuota) los picos fueron API 379 MiB, PostgreSQL 157 MiB y worker 9 MiB, sin procesos terminados por memoria. Falta medir en el VPS con datos reales.
+**Medición local (2026-12-23)** Con los límites aplicados, el conjunto usó unos 70 MiB en reposo. Con 60 inicios de sesión simultáneos (20 procesados y 40 rechazados por cuota) los picos fueron API 379 MiB, PostgreSQL 157 MiB y worker 9 MiB, sin procesos terminados por memoria. En el VPS, los cuatro contenedores de staging usaron unos 63 MiB en reposo. Falta medir con uso real.
 
 **Riesgos abiertos** Dependencia de GHCR para desplegar. Las etiquetas pueden sobrescribirse si se repite el workflow. Valorar fijar por digest y firmar las imágenes.
 
@@ -1194,6 +1196,6 @@ El VPS real tiene 2 vCPU y 4 GB, compartidos con otros servicios. El plan supon�
 
 **Validación en producción (2026-12-24)** Instalado en el VPS con R2. Una copia real se descargó, se descifró con la identidad guardada fuera del VPS y se restauró en 5 segundos: esquema 78, 74 tablas y ledger sin diferencias. Pendiente comprobar la primera ejecución automática del temporizador.
 
-**Riesgos abiertos** Se puede perder hasta un día de datos. La misma identidad `age` abre las copias y las claves. Sin `HEARTBEAT_URL` un fallo solo consta en el registro del host. El aviso de privacidad ES/EN declara desde la versión 2026-12-24 que Cloudflare guarda las copias cifradas.
+**Riesgos abiertos** Se puede perder hasta un día de datos. La misma identidad `age` abre las copias y las claves. Un fallo se detecta por la falta de aviso a `HEARTBEAT_URL`, configurada en producción. Falta ensayar esa alerta. El aviso de privacidad ES/EN declara desde la versión 2026-12-24 que Cloudflare guarda las copias cifradas.
 
 **Reversión** Desactivar el temporizador y borrar el token. Las copias existentes siguen siendo utilizables con la identidad.

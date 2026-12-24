@@ -317,11 +317,11 @@ clave de idempotencia.
 
 ## Proxy local y despliegue con Coolify (AMU-110, ADR-033)
 
-**Estado:** parte local implementada y aprobada; staging aprobado por el usuario
-el 2026-12-18. AMUNI-148 añade `compose.coolify.yaml` (ADR-046). El despliegue
-en VPS con Coolify, DNS, TLS/ACME real de Traefik,
-provisión de secretos, validación de CIDR, `testssl.sh` y la ejecución del
-staging quedan pendientes. No se ha accedido a ningún VPS ni se ha modificado DNS.
+**Estado (2026-12-24):** landing, staging y producción están publicados en un VPS con
+Coolify 4 y Traefik 3, detrás del proxy de Cloudflare. Se validaron en el servidor las
+redes, la cadena de confianza de IP, los certificados y la migración previa al arranque.
+Siguen pendientes `testssl.sh`, una renovación real de certificados con el proxy activo
+y el ensayo de reversión.
 
 ### Proxy local con Caddy
 
@@ -456,7 +456,7 @@ vuelta atrás. Los registros nuevos se crean en Cloudflare.
 2. Empezar con todos los registros en **DNS only**. Elegir **SSL/TLS → Full (strict)**. Cambiar los servidores de nombres en Namecheap y comprobar web y correo.
 3. Emitir los certificados de Traefik y validar cada host sin proxy.
 4. Activar **Proxied** solo cuando estén publicados el aviso de privacidad vigente y la cadena de confianza de abajo. Empezar por staging. Los registros de correo permanecen en **DNS only**.
-5. Dejar desactivado lo que inserta scripts o cookies: Rocket Loader, Email Address Obfuscation, Web Analytics automático y Bot Fight Mode. La CSP los bloquearía y contradicen el aviso de cookies. No crear reglas de caché para `/api/*` ni `/console/api/*`.
+5. Dejar desactivado lo que inserta scripts o cookies: Rocket Loader, Email Address Obfuscation, Web Analytics automático y Bot Fight Mode. La CSP los bloquearía y contradicen el aviso de cookies. Email Address Obfuscation venía activa en la zona: reescribió los enlaces `mailto:` de la landing y, con su script bloqueado por la CSP, dejaron de funcionar. No crear reglas de caché para `/api/*` ni `/console/api/*`.
 
 **Cadena de confianza.** Con el proxy activo el recorrido es cliente → Cloudflare →
 Traefik → Caddy → API. Cada salto debe confiar en el anterior:
@@ -474,6 +474,47 @@ visitantes comparten cuota por IP y pueden quedar bloqueados. Verificar en stagi
 dos conexiones distintas, que cada una conserva su propia cuota y que un
 `X-Forwarded-For` falsificado no la cambia, tanto por Cloudflare como directo al origen.
 
+**Estado (2026-12-24).** Activo en la landing, `www`, la app, la consola y los dos hosts de
+staging. Comprobado desde fuera: la cuota por IP se aplica a la dirección real, un
+`X-Forwarded-For` falsificado no la evita, y las respuestas no llevan código añadido.
+Comprobar esto último después de cambiar opciones de la zona. Ambos comandos deben mostrar
+`0` y un número mayor que `0`, respectivamente:
+
+```bash
+curl -s https://amuniva.com/ | grep -cE 'cdn-cgi|__cf_email__'
+curl -s https://amuniva.com/ | grep -c 'mailto:'
+```
+
+**Orden para activar o cambiar rangos.** Primero Traefik, después las variables de Caddy y
+API con **Redeploy**, y al final la nube naranja. Al revés, todos los visitantes
+comparten las cuotas de las direcciones de Cloudflare.
+
+#### Cambiar la configuración de Traefik
+
+Un error en la configuración estática impide que el proxy arranque y deja sin servicio
+**todos** los sitios del servidor. Ocurrió el 2026-12-24 durante unos 15 minutos: el editor partió la
+línea de `trustedIPs` y quedó un espacio dentro de un rango.
+
+1. Guardar una copia de `/data/coolify/proxy/docker-compose.yml` fuera de ese directorio.
+2. Cambiar la línea con un script que valide cada CIDR. No pegar listas largas en el editor web de Coolify.
+3. Reiniciar el proxy **desde Coolify**, que también lo reconecta a la red de cada recurso.
+4. Comprobar enseguida `docker logs --tail 20 coolify-proxy` y una respuesta 200 de cada sitio.
+
+**Si el proxy no arranca:** restaurar la copia y levantarlo con
+`docker compose -f /data/coolify/proxy/docker-compose.yml up -d`. Levantado a mano, Traefik
+no vuelve a unirse a las redes de los recursos y los sitios responden `504`. Reconectarlo
+como root, con el mismo procedimiento que usa Coolify:
+
+```bash
+docker ps -aq --filter label=coolify.managed=true |
+  xargs docker inspect --format '{{range $k, $_ := .NetworkSettings.Networks}}{{println $k}}{{end}}' |
+  sort -u |
+  while read -r net; do
+    case "$net" in ''|bridge|host|none|default) continue ;; esac
+    docker network connect --gw-priority -1 "$net" coolify-proxy 2>/dev/null || true
+  done
+```
+
 ### DNS en Namecheap
 
 La zona de `amuniva.com` está delegada en `dns1.registrar-servers.com` y
@@ -490,18 +531,18 @@ hosts del recurso que se vaya a publicar.
 | Landing | `@` | `amuniva.com` |
 | Web y API | `app` | `app.amuniva.com` |
 | Consola | `console` | `console.amuniva.com` |
-| Staging bajo demanda (ADR-033) | `staging` | `staging.amuniva.com` |
-| Consola de staging bajo demanda (propuesta) | `console-staging` | `console-staging.amuniva.com` |
+| Staging (ADR-033) | `staging` | `staging.amuniva.com` |
+| Consola de staging | `console-staging` | `console-staging.amuniva.com` |
 
-### Publicar solo la landing en Coolify (ADR-072, pendiente de ejecución)
+### Publicar solo la landing en Coolify (ADR-072)
 
 | Host | Destino |
 |---|---|
 | `amuniva.com` | Recurso estático independiente, `landing:8080` |
 | `app.amuniva.com` | Web, API y sondas, `proxy:8080` |
 | `console.amuniva.com` | Consola y API administrativa, `proxy:8081` |
-| `staging.amuniva.com` | Staging de la app bajo demanda según ADR-033 |
-| `console-staging.amuniva.com` | Consola de staging bajo demanda (propuesta), `proxy:8081` del entorno de pruebas |
+| `staging.amuniva.com` | Staging de la app según ADR-033 |
+| `console-staging.amuniva.com` | Consola de staging, `proxy:8081` del entorno de pruebas |
 
 `mail.amuniva.com` sigue reservado para envío y `monitor.amuniva.com` para Owlee.
 La landing se puede publicar antes de la app. No ejecutar la migración ni crear
@@ -555,14 +596,15 @@ publicar también la landing con los mismos catálogos de la web y verificar la 
 
 Publicar la API que devuelve `preferredLocale` en `GET /api/v1/auth/session` antes de la web que lo consume. El cambio no requiere migración ni una nueva versión legal. Comprobar la renovación con una cuenta de prueba cuyo idioma difiera del navegador. No hay traducción masiva al desplegar. Si una cuenta ya tenía las categorías en el otro idioma, cambiar a ese idioma y volver al deseado permite actualizar las coincidencias del catálogo. Revertir el binario conserva los nombres guardados.
 
-### Runbook: desplegar la app con Coolify (PENDIENTE DE EJECUCIÓN)
+### Runbook: desplegar la app con Coolify
 
-No se ha accedido a ningún VPS ni se ha modificado DNS. Fuentes oficiales de
-Coolify consultadas en ADR-033: Docker Compose, Networking in Coolify,
+Ejecutado en staging y en producción el 2026-12-24. Lo que se aprendió en el servidor
+está en [Comportamiento comprobado de Coolify](#comportamiento-comprobado-de-coolify).
+Fuentes oficiales de Coolify consultadas en ADR-033: Docker Compose, Networking in Coolify,
 Destinations, Services networking, Traefik overview, Caddy overview, Domains,
 Environment Variables y Applications see the Docker gateway IP.
 
-1. **DNS en Namecheap.** Seguir el [procedimiento de la zona](#dns-en-namecheap)
+1. **DNS en Cloudflare.** Seguir el [procedimiento de la zona](#dns-en-cloudflare-adr-075)
    para `app` y, cuando se publique la consola, para `console`. Mantener intacto
    el registro `@` de la landing. Comprobar cada nombre antes de asignarlo en Coolify.
 
@@ -654,7 +696,7 @@ Environment Variables y Applications see the Docker gateway IP.
    debe haber hallazgos HIGH/CRITICAL en `testssl.sh`; guardar la salida en
    `docs/evidence/amu-110/testssl-<AAAAMMDD>.txt` (crear el directorio al
    ejecutar, incluir fecha y commit desplegado; revisar antes de commitear).
-   **Pendiente de ejecución:** aún no existe evidencia real.
+   **Pendiente:** falta ejecutar `testssl.sh` contra producción.
 7. **Staging (aprobado por el usuario el 2026-12-18).** Crear otro proyecto o
    entorno en Coolify para `staging.amuniva.com` con su propio recurso Compose,
    base PostgreSQL, volúmenes, directorio de secretos, correo y dominio. Usar
@@ -662,23 +704,44 @@ Environment Variables y Applications see the Docker gateway IP.
    secretos ni volumen con producción. Usar datos sintéticos, activar
    **Noindex** en el dominio de Coolify (`X-Robots-Tag: noindex, nofollow`) y
    restringir el acceso con Basic Auth o allowlist (Coolify/Traefik o proxy).
-   **Propuesta para la consola de staging.** Al levantar el entorno bajo demanda,
-   crear en Namecheap los registros A `staging` y `console-staging` hacia la IPv4
+   **Consola de staging.** Crear en Cloudflare los registros A `staging` y `console-staging` hacia la IPv4
    del VPS de pruebas. Asignar en Coolify `https://staging.amuniva.com:8080` y
    `https://console-staging.amuniva.com:8081` al proxy de staging. Configurar
    `CONSOLE_ORIGIN=https://console-staging.amuniva.com`, verificar el certificado
    de cada host y aplicar las restricciones y el bloqueo de indexación a ambos.
    Si comparte VPS con producción, usar otra `PROXY_API_SUBNET` y otros CIDR de
-   confianza (red del recurso de staging) para no chocar ni mezclar redes. No
-   desplegado todavía.
+   confianza (red del recurso de staging) para no chocar ni mezclar redes.
+   Desplegado el 2026-12-24 en el mismo VPS que producción, con redes, base,
+   secretos y contraseña de acceso propios.
 
-**Riesgos abiertos:** la cadena de IPs de producción (Traefik/Coolify → Caddy →
-API) y la subred de `proxy_api` están pendientes de validar en un Coolify real;
-`PROXY_TRUSTED_PROXY_CIDRS` y `API_TRUSTED_PROXY_CIDRS` deben obtenerse de la
-red del recurso real (nunca de la red compartida `coolify` si el stack está
-conectado a ella) y no hay subred universal de Coolify. Si se añade otro proxy delante de Traefik,
-revisar los pares de confianza y la obtención de la IP del cliente. El aprovisionamiento en Coolify, el despliegue VPS, DNS, ACME/TLS real,
-`testssl.sh` y la ejecución de staging quedan pendientes.
+#### Comportamiento comprobado de Coolify
+
+Validado con Coolify 4.7 y Traefik 3.8 el 2026-12-24. Revisarlo al actualizar Coolify.
+
+- **Red del recurso.** Se llama como el UUID del recurso (el código que sigue a
+  `/application/` en la URL). Crearla antes del primer despliegue con una subred libre
+  fija su CIDR, y Coolify la reutiliza:
+  `docker network create --attachable --subnet <cidr> <uuid>`. Usar subredes distintas en
+  staging y producción, también para `PROXY_API_SUBNET`.
+- **Dominios.** Coolify puede añadir variantes `www.` al guardar. Borrarlas y dejar
+  primero la web (`:8080`) y después la consola (`:8081`).
+- **Nombres en Traefik.** Los servicios se llaman `https-0-<uuid>-proxy-4313@docker` (web)
+  y `https-1-<uuid>-proxy-4313@docker` (consola). El sufijo no cambió entre despliegues.
+- **Contraseña de acceso.** Se define en un archivo por entorno dentro de
+  `/data/coolify/proxy/dynamic/`, con `basicAuth`, `removeHeader: true` y un router de
+  prioridad alta por host. **Falla abierto:** si el router apunta a un servicio que no
+  existe, se usa el router de Coolify y el sitio queda sin contraseña. Comprobar siempre
+  desde fuera que responde `401`. Staging la lleva en ambos hosts y producción solo en
+  la consola. Repetir la comprobación si se recrea el recurso, porque cambia el UUID.
+- **Migración.** `migrate` se ejecuta en cada despliegue antes de API y worker y, al
+  terminar con código 0, no altera el estado del recurso.
+- **Despliegue.** Manual. Cambiar `AMUNIVA_IMAGE_TAG` y pulsar **Redeploy**, primero en
+  staging. La landing es otro recurso y se compila en el servidor: requiere su propio
+  **Redeploy** cuando cambian sus textos o los documentos legales.
+
+**Riesgos abiertos:** `testssl.sh`, la renovación real de certificados con Cloudflare
+activo (antes de marzo de 2027) y el ensayo de reversión en staging quedan pendientes.
+El origen acepta conexiones directas en 80 y 443 (ADR-075).
 
 #### Variables y archivos de secretos
 
@@ -697,7 +760,7 @@ requieren configuración.
 | `AMUNIVA_SECRETS_DIR` | Sí | No | — | Ruta absoluta fuera del checkout, p. ej. `/data/amuniva/secrets` | Compose |
 | `PROXY_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de la red del recurso, separadas por espacios | proxy |
 | `API_TRUSTED_PROXY_CIDRS` | Sí | No | — | CIDR de `proxy_api` y del recurso, separadas por comas | api |
-| `CONSOLE_ORIGIN` | Sí | No | — | `https://console.amuniva.com` en producción y `https://console-staging.amuniva.com` en staging bajo demanda (propuesta), sin ruta ni puerto interno | api |
+| `CONSOLE_ORIGIN` | Sí | No | — | `https://console.amuniva.com` en producción y `https://console-staging.amuniva.com` en staging, sin ruta ni puerto interno | api |
 | `API_ALLOWED_ORIGIN`, `WEB_BASE_URL` | Sí | No | — | `https://app.amuniva.com` en producción, `https://staging.amuniva.com` en staging, sin puerto interno | api, worker respectivamente |
 | `EMAIL_SUPPORT` | No | No | `support@amuniva.com` | Buzón real atendido | api, worker |
 | `EMAIL_PRIVACY_URL`, `EMAIL_TERMS_URL`, `EMAIL_POSTAL_ADDRESS` | No | No | — | Pie legal opcional | worker |
@@ -881,7 +944,13 @@ journalctl -u amuniva-backup.service -n 20       # último resultado
 ```
 
 `HEARTBEAT_URL` es opcional en `backup.env`. Se visita al terminar bien, para que un
-monitor externo avise si falta un respaldo. Pendiente de configurar.
+monitor externo avise si falta un respaldo. Configurado en producción el 2026-12-24 con
+una hora de margen. La URL permite falsear el aviso: tratarla como credencial. Falta
+comprobar la primera ejecución automática y que la alerta llegue cuando no hay aviso.
+
+**Disponibilidad.** Un monitor externo consulta cada cinco minutos
+`https://app.amuniva.com/readyz` y `https://amuniva.com/`, y avisa por correo. Los avisos
+de caída y de recuperación se comprobaron en el incidente del 2026-12-24.
 
 **Ensayo de restauración.** En un equipo con Docker y `age`, descargar una copia y
 ejecutar:
@@ -971,7 +1040,7 @@ SIGINT y SIGTERM cierran el listener, esperan las peticiones en curso hasta
 - Backups **cifrados antes de salir del VPS** (por ejemplo con `age` o el cifrado del propio gestor de WAL), con la clave guardada fuera del VPS. El destino externo solo recibe datos cifrados. Disco del VPS cifrado si el proveedor lo permite.
 - Configuración de PostgreSQL que evita filtrar datos financieros a los logs: `log_parameter_max_length = 0` y `log_parameter_max_length_on_error = 0` (por defecto PG escribe los valores de los parámetros en logs de consultas lentas y errores), `log_statement = 'ddl'`, `log_min_duration_statement` solo con esos límites activos. `pg_stat_statements` sí puede usarse: guarda consultas normalizadas sin valores.
 - Conexiones: `max_connections` bajo (≈50); `pgxpool` de la API y del worker dimensionados en función de los vCPU (empezar con 10 y 5) y medidos. Timeouts por rol definidos en doc 03.
-- El VPS actual tiene 4 GB: aplican los valores de `compose.coolify.yaml` (ADR-076). Lo siguiente corresponde a uno mayor.
+- El VPS se amplió de 4 a 8 GB y se comparte con otros servicios. Siguen aplicando los límites de `compose.coolify.yaml` (ADR-076). Subirlos solo con métricas.
 - Memoria en un VPS de 8 GB compartido con API y worker: punto de partida `shared_buffers` ≈ 1,5–2 GB, `effective_cache_size` ≈ 4 GB, `work_mem` moderado; ajustar con métricas, no a ciegas.
 - Tablas de alta rotación (`outbox_events`, `user_sessions`, `idempotency_records`): purga por lotes y autovacuum vigilado.
 - RTO objetivo 4 h; establecer solo tras ensayo. Pruebas periódicas de restore; restaurar en entorno aislado.
@@ -1034,7 +1103,7 @@ Las copias diarias caducan a los 14 días y las semanales a los 56 por reglas de
 
 1. Aplicar goose hasta 00073 y desplegar API, worker y proxy de la misma versión antes de habilitar la consola. Evitar instancias antiguas que consulten códigos sin distinguir propósito. Conservar la clave TOTP externa y respaldarla de forma cifrada.
 2. En local abrir `http://console.localhost:8449`. Compose publica el segundo listener Caddy en loopback y deriva el origen del puerto `CONSOLE_HOST_PORT`. Se probó en Chromium. Si el navegador rechaza Secure en HTTP local, usar HTTPS local sin relajar las cookies.
-3. En [Namecheap](#dns-en-namecheap) crear o comprobar el registro A con Host `console`. Verificar que `console.amuniva.com` resuelve a la IPv4 pública del VPS. En Coolify asignar `https://console.amuniva.com:8081` al servicio `proxy` y comprobar el certificado de Traefik. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.amuniva.com` en la API sin ruta ni barra final. En staging bajo demanda se propone usar el registro A `console-staging` y `CONSOLE_ORIGIN=https://console-staging.amuniva.com` (ADR-033). El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
+3. En [Cloudflare](#dns-en-cloudflare-adr-075) crear o comprobar el registro A con Host `console`. Sin proxy, `console.amuniva.com` debe resolver a la IPv4 pública del VPS. Con el proxy activo resuelve a Cloudflare. En Coolify asignar `https://console.amuniva.com:8081` al servicio `proxy` y comprobar el certificado de Traefik. Dirigir el dominio web a `proxy:8080` y exclusivamente el de consola a `proxy:8081`. Conservar el Host original. Configurar `CONSOLE_ORIGIN=https://console.amuniva.com` en la API sin ruta ni barra final. En staging se usa el registro A `console-staging` y `CONSOLE_ORIGIN=https://console-staging.amuniva.com` (ADR-033). El binario sin esta variable rechaza las rutas de consola. El Compose de producción la exige. Mantener privados API, PostgreSQL y el listener 8090 del túnel.
 4. Verificar que el host administrativo entrega la CSP con `default-src 'none'`, solo sirve recursos propios y rechaza `/api/v1/ping`. Comprobar 401 sin sesión en `/console/api/v1/me` y que el host web no reenvía rutas administrativas. Revisar TLS y la cadena de proxies en staging antes de producción.
 5. Con una cuenta existente, activa y de correo verificado, ejecutar desde el servidor el job de migración con un único correo por stdin. En una terminal del proyecto Compose seleccionado, usar el nombre explícito de ese entorno.
 
