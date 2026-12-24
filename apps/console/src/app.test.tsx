@@ -343,7 +343,7 @@ it("shows the aggregate dashboard for Viewer and denies direct support navigatio
 
 it("lets Billing read and comment once, without assignment or state actions", async () => {
   const item = {
-    id: "ticket",
+    id: "19abcdef-0000-7000-8000-000000000001",
     subject: "Case",
     createdAt: account.createdAt,
     status: "OPEN",
@@ -359,7 +359,7 @@ it("lets Billing read and comment once, without assignment or state actions", as
         permissions: ["self", "tickets.read"],
       });
     if (path.endsWith("/tickets")) return Response.json({ items: [item] });
-    if (path.endsWith("/tickets/ticket"))
+    if (path.endsWith("/tickets/19abcdef-0000-7000-8000-000000000001"))
       return Response.json({ ...item, history: [] });
     if (path.endsWith("/note")) {
       notes++;
@@ -473,6 +473,15 @@ it("denies the invitation page to support without loading any addresses", async 
 it("keeps recipient waits separate from other sends and cancellations", async () => {
   const limited = "limited@example.test";
   const other = "other@example.test";
+  // jsdom has no native dialog top layer. Playwright exercises real focus and Escape.
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
   let cancelled = false;
   await show("/invitations", (req) => {
     const path = new URL(req.url).pathname;
@@ -525,5 +534,254 @@ it("keeps recipient waits separate from other sends and cancellations", async ()
   expect(resend(limited)).toBeDisabled();
   expect(cancel(limited)).toBeEnabled();
   fireEvent.click(cancel(limited));
+  expect(cancelled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Keep invitation" }));
+  expect(cancelled).toBe(false);
+  fireEvent.click(cancel(limited));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
   expect(await screen.findByText("Cancelled")).toBeVisible();
+});
+
+const counts = {
+  activeUsers: 20,
+  activeHouseholds: 3,
+  open: 2,
+  pending: 1,
+  resolved: 4,
+  mailPending: 1,
+  mailFailed: 0,
+  oldestSeconds: 899,
+  purgesFailed: 0,
+  purgesPending: 2,
+  exports: 0,
+  weeks: [],
+  beta: { sent: 60, registered: 40, verified: 30, active: 15 },
+  unassigned: 0,
+  expiring: 0,
+  expired: 0,
+};
+it.each([
+  [
+    "Owner",
+    [
+      "tickets.read",
+      "tickets.manage",
+      "directory.read",
+      "beta.manage",
+      "roles.manage",
+      "audit.read",
+    ],
+    6,
+  ],
+  [
+    "Admin",
+    [
+      "tickets.read",
+      "tickets.manage",
+      "directory.read",
+      "beta.manage",
+      "audit.read",
+    ],
+    5,
+  ],
+  ["Support", ["tickets.read", "tickets.manage", "directory.read"], 3],
+  ["Billing", ["tickets.read", "directory.read"], 3],
+  ["Viewer", [], 1],
+] as const)(
+  "limits navigation and actionable alerts for %s",
+  async (role, permissions, total) => {
+    await show("/", (req) =>
+      Response.json(
+        req.url.endsWith("/me")
+          ? {
+              userId: "actor",
+              role,
+              permissions: ["operations.read", ...permissions],
+            }
+          : {
+              ...counts,
+              oldestSeconds: 900,
+              unassigned: 2,
+              expired: 1,
+              expiring: 3,
+              mailFailed: 1,
+              purgesFailed: 1,
+            },
+      ),
+    );
+    await screen.findByText("Beta progress");
+    const nav = screen.getByRole("navigation");
+    expect(nav.querySelectorAll("a")).toHaveLength(total);
+    expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent(
+      "Home",
+    );
+    expect(document.title).toMatch(/Operations dashboard/);
+    expect(document.querySelectorAll(".issues li")).toHaveLength(6);
+    expect(
+      document.querySelectorAll('.issues a[href*="support"]'),
+    ).toHaveLength(role === "Viewer" ? 0 : 1);
+    expect(
+      document.querySelectorAll('.issues a[href*="invitations"]'),
+    ).toHaveLength(role === "Owner" || role === "Admin" ? 2 : 0);
+    expect(screen.queryByText("Subscribers")).toBeNull();
+  },
+);
+it("shows all clear one second before the mail threshold", async () => {
+  await show("/", (req) =>
+    Response.json(
+      req.url.endsWith("/me")
+        ? { role: "Viewer", permissions: ["operations.read"] }
+        : counts,
+    ),
+  );
+  expect(await screen.findByText("All clear")).toBeVisible();
+  expect(screen.getByText(/14 min/)).toBeVisible();
+});
+
+const ticketId = "019abcde-1234-7000-8000-0123456789ab";
+const staffId = "019abcde-1234-7000-8000-0123456789ac";
+const alias = "ab".repeat(16);
+it("restores a staff filter and a case from clean direct URLs without searching for customers", async () => {
+  const paths: string[] = [];
+  const writes: Request[] = [];
+  const handler = (req: Request) => {
+    const url = new URL(req.url);
+    paths.push(url.pathname + url.search);
+    if (url.pathname.endsWith("/me"))
+      return Response.json({
+        userId: "operator",
+        role: "Support",
+        permissions: ["tickets.read", "tickets.manage", "directory.read"],
+      });
+    if (url.pathname.endsWith("/assignee")) {
+      writes.push(req);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith("/ticket-staff"))
+      return Response.json([
+        {
+          userId: staffId,
+          email: "team@example.test",
+          role: "Billing",
+          filter: alias,
+        },
+        {
+          userId: "second",
+          email: "second@example.test",
+          role: "Admin",
+          filter: "cd".repeat(16),
+        },
+      ]);
+    const item = {
+      id: ticketId,
+      userId: account.userId,
+      subject: "Case",
+      status: "OPEN",
+      priority: "HIGH",
+      createdAt: account.createdAt,
+      assignee: staffId,
+      assigneeEmail: "team@example.test",
+    };
+    if (url.pathname.endsWith("/tickets"))
+      return Response.json({ items: [item] });
+    return Response.json({
+      ...item,
+      history: [
+        {
+          id: "h",
+          actor: "previous",
+          action: "TICKET_CREATE",
+          at: item.createdAt,
+        },
+      ],
+    });
+  };
+  const search = "?status=OPEN&assignee=" + alias;
+  await show("/support" + search, handler);
+  fireEvent.click(await screen.findByRole("button", { name: "Case" }));
+  expect(
+    await screen.findByText("Former staff", { exact: false }),
+  ).toBeVisible();
+  expect(
+    paths.some((p) => p.includes("status=OPEN") && p.includes(staffId)),
+  ).toBe(true);
+  cleanup();
+  await show("/support/" + ticketId + search, handler);
+  await screen.findByRole("heading", { name: "Case" });
+  await screen.findByRole("option", { name: "team@example.test · Billing" });
+  const select = screen.getByLabelText("Assignee");
+  expect(select).toHaveValue(staffId);
+  fireEvent.change(select, { target: { value: "second" } });
+  fireEvent.click(screen.getByRole("button", { name: "Assign" }));
+  await screen.findByText("Action completed.");
+  expect(writes).toHaveLength(1);
+  expect(await writes[0]?.json()).toEqual({ assignee: "second" });
+  expect(screen.getByRole("link", { name: "Support" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Back to tickets" }));
+  await screen.findByRole("button", { name: "Case" });
+  expect(screen.getByLabelText("Assignee")).toHaveValue(alias);
+  expect(screen.getByLabelText("Status")).toHaveValue("OPEN");
+  expect(paths.some((p) => p.includes("search"))).toBe(false);
+});
+it("rejects invalid case IDs and discards untrusted filter values", async () => {
+  const calls: string[] = [];
+  const handler = (req: Request) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({ role: "Billing", permissions: ["tickets.read"] });
+    calls.push(req.url);
+    return Response.json({ items: [] });
+  };
+  await show("/support/bad", handler);
+  await screen.findByRole("alert");
+  expect(calls).toHaveLength(0);
+  cleanup();
+  await show(
+    "/support?status=bad&assignee=" + staffId + "&cursor=bad",
+    handler,
+  );
+  await screen.findByText(/No tickets match/);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatch(/tickets$/);
+});
+it("only looks up accepted invitations on demand, with the exact ID in a POST", async () => {
+  const post: Request[] = [];
+  const handler = (req: Request) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        userId: "actor",
+        permissions: ["beta.manage", "directory.read"],
+      });
+    if (req.method === "POST") {
+      post.push(req);
+      return Response.json(account);
+    }
+    expect(req.url).toMatch(/beta-invitations\?status=ACCEPTED$/);
+    return Response.json({
+      items: [
+        {
+          id: "i",
+          userId: staffId,
+          email: account.email,
+          status: "ACCEPTED",
+          locale: "en",
+          expiresAt: account.createdAt,
+        },
+      ],
+    });
+  };
+  for (let i = 0; i < 2; i++) {
+    await show("/invitations?status=ACCEPTED", handler);
+    await screen.findByRole("button", { name: "View account" });
+    expect(post).toHaveLength(0);
+    if (i === 0) cleanup();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "View account" }));
+  await screen.findByRole("heading", { name: account.email });
+  expect(post).toHaveLength(1);
+  expect(post[0]?.url).toMatch(/users\/search$/);
+  expect(await post[0]?.json()).toEqual({ query: staffId });
 });
