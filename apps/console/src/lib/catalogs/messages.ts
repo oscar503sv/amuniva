@@ -111,6 +111,7 @@ export const messages = {
       "Se cerrarán todas las sesiones y se retirará el acceso a la consola. Reactivar la cuenta no restaura ese acceso.",
     limited: "Se alcanzó el límite de solicitudes.",
     userId: "UUID de usuario",
+    returnHome: "Volver al hogar",
     returnUser: "Volver a la ficha de usuario",
     states: {
       ACTIVE: "Activa",
@@ -311,6 +312,7 @@ export const messages = {
       "This closes all sessions and removes console access. Reactivating the account will not restore that access.",
     limited: "Request limit reached.",
     userId: "User UUID",
+    returnHome: "Back to household",
     returnUser: "Back to user details",
     states: {
       ACTIVE: "Active",

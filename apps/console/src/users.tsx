@@ -1,7 +1,15 @@
 import type { ApiSchemas } from "@amuniva/api-client";
 import { Button, Field, LoadingState, Select } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { BackLink, State } from "./common";
 import { lookup, manageUser, type AccountAction } from "./lib/commands";
 import { useI18n, useTitle } from "./lib/i18n";
@@ -34,13 +42,15 @@ function Household({
   busy,
 }: {
   home: Home;
-  open?: (id: string) => void;
+  open?: (id: string, origin: string) => void;
   busy: boolean;
 }) {
   const { t } = useI18n();
   return (
     <section>
-      <h2>{home.name}</h2>
+      <h2 id="record-title" tabIndex={-1}>
+        {home.name}
+      </h2>
       <dl className="facts">
         <div>
           <dt>{t.homeId}</dt>
@@ -81,7 +91,8 @@ function Household({
                     icon="profile"
                     disabled={busy}
                     aria-label={t.openUser + " · " + userId}
-                    onClick={() => open(userId)}
+                    id={"member-" + i}
+                    onClick={(event) => open(userId, event.currentTarget.id)}
                   >
                     {t.openUser}
                   </Button>
@@ -104,25 +115,32 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
   const { t } = useI18n();
   const profile = useQueryClient().getQueryData(me.queryKey);
   const [household, setHousehold] = useState(false);
-  const [user, setUser] = useState<User | undefined>(
-    initial && "userId" in initial ? initial : undefined,
-  );
-  const [home, setHome] = useState<Home | undefined>(
-    initial && "householdId" in initial ? initial : undefined,
-  );
+  const [record, setRecord] = useState<User | Home | undefined>(initial);
+  const [previous, setPrevious] = useState<{
+    record: User | Home;
+    origin: string;
+  }>();
+  const home = record && "householdId" in record ? record : undefined;
+  const user = record && "userId" in record ? record : undefined;
   const [action, setAction] = useState<AccountAction>();
-  const search = useCommand<User | Home, { query: string; household: boolean }>(
-    lookup,
-    (result) => {
-      if ("userId" in result) setUser(result);
-      else setHome(result);
-    },
-  );
+  const search = useCommand(lookup);
+  const focus = useRef(initial ? "record-title" : "");
+  useEffect(() => {
+    if (!search.isPending && focus.current) {
+      const target = document.getElementById(focus.current);
+      const destination =
+        target && !target.matches(":disabled")
+          ? target
+          : document.getElementById("record-title");
+      destination?.focus();
+      focus.current = "";
+    }
+  }, [record, search.isPending]);
   const resend = useCommand(manageUser, () => setAction(undefined));
   const change = useCommand(manageUser, (done) => {
     setAction(undefined);
-    setUser((u) => {
-      if (!u) return u;
+    setRecord((u) => {
+      if (!u || !("userId" in u)) return u;
       return {
         ...u,
         sessions: 0,
@@ -151,16 +169,53 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
     )
       actions.push(user.status === "ACTIVE" ? "SUSPEND" : "REACTIVATE");
   }
-  function find(query: string, byHousehold: boolean, keepUser = false) {
-    if (searching) return;
-    setHome(undefined);
-    if (!keepUser) setUser(undefined);
+  function resetActions() {
     setAction(undefined);
     resend.reset();
     change.reset();
-    search.mutate({ query, household: byHousehold });
   }
-  const record = home ?? user;
+  const router = useRouter();
+  const clear = useEffectEvent(() => {
+    search.reset();
+    resetActions();
+    setPrevious(undefined);
+    setRecord(undefined);
+  });
+  useEffect(() => {
+    if (!initial) return router.subscribe("onBeforeNavigate", () => clear());
+  }, [router, initial]);
+
+  function find(
+    query: string,
+    byHousehold: boolean,
+    options?: { origin: string } | { refresh: true },
+  ) {
+    if (searching) return;
+    resetActions();
+    search.mutate(
+      { query, household: byHousehold },
+      {
+        onSuccess(result) {
+          if (!options) setPrevious(undefined);
+          else if ("origin" in options && record)
+            setPrevious({ record, origin: options.origin });
+          focus.current = "record-title";
+          setRecord(result);
+        },
+        onError() {
+          if (options && "origin" in options) focus.current = options.origin;
+        },
+      },
+    );
+  }
+  function back() {
+    if (!previous) return;
+    resetActions();
+    search.reset();
+    focus.current = previous.origin;
+    setRecord(previous.record);
+    setPrevious(undefined);
+  }
   useTitle(home ? t.household : t.users);
   const plan = record && (
     <Suspense fallback={<LoadingState label={t.loading} layout="list" />}>
@@ -168,7 +223,7 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
         key={home?.householdId ?? user?.userId}
         record={record}
         profile={profile}
-        refresh={(id, byHome) => find(id, byHome, byHome)}
+        refresh={(id, byHome) => find(id, byHome, { refresh: true })}
       />
     </Suspense>
   );
@@ -210,21 +265,26 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
         <RequestError error={search.error} />
         <RetryWait seconds={search.wait.seconds} />
       </section>
+      {previous && (
+        <Button
+          variant="quiet"
+          disabled={search.isPending || command.isPending}
+          icon="previous"
+          onClick={back}
+        >
+          {"userId" in previous.record ? t.returnUser : t.returnHome}
+        </Button>
+      )}
       {search.isPending ? (
         <LoadingState label={t.loading} layout="page" />
       ) : home ? (
         <>
-          {user && (
-            <Button variant="quiet" onClick={() => setHome(undefined)}>
-              ← {t.returnUser}
-            </Button>
-          )}
           <Household
             home={home}
             busy={searching}
             open={
               profile?.permissions.includes("directory.read")
-                ? (id) => find(id, false)
+                ? (id, origin) => find(id, false, { origin })
                 : undefined
             }
           />
@@ -233,7 +293,9 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
       ) : (
         user && (
           <section>
-            <h2>{user.email}</h2>
+            <h2 id="record-title" tabIndex={-1}>
+              {user.email}
+            </h2>
             {plan}
             <dl className="facts">
               <div>
@@ -291,12 +353,17 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
               {t.households} ({user.households.length})
             </h3>
             <div className="choices">
-              {user.households.map((h) => (
+              {user.households.map((h, i) => (
                 <Button
                   key={h.householdId}
                   disabled={searching}
                   variant="secondary"
-                  onClick={() => find(h.householdId, true, true)}
+                  id={"home-" + i}
+                  onClick={(event) =>
+                    find(h.householdId, true, {
+                      origin: event.currentTarget.id,
+                    })
+                  }
                 >
                   {h.name}
                 </Button>
