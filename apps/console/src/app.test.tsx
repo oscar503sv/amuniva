@@ -785,3 +785,49 @@ it("only looks up accepted invitations on demand, with the exact ID in a POST", 
   expect(post[0]?.url).toMatch(/users\/search$/);
   expect(await post[0]?.json()).toEqual({ query: staffId });
 });
+
+it("distinguishes the oldest wait from the number of pending emails", async () => {
+  await show("/", (req) =>
+    Response.json(
+      req.url.endsWith("/me")
+        ? { role: "Viewer", permissions: ["operations.read"] }
+        : { ...counts, mailPending: 4, oldestSeconds: 1200 },
+    ),
+  );
+  expect(await screen.findByText("20 min")).toBeVisible();
+  expect(
+    screen.getByText(/pending emails\. The oldest/).closest("li"),
+  ).toHaveTextContent(
+    "4 pending emails. The oldest has been waiting at least 15 min.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Español" }));
+  expect(
+    screen.getByText(/correos pendientes\. El más antiguo/).closest("li"),
+  ).toHaveTextContent(
+    "4 correos pendientes. El más antiguo lleva al menos 15 min en cola.",
+  );
+  expect(screen.getByText("20 min")).toBeVisible();
+});
+
+it("explains an expired staff alias and waits for an explicit reset", async () => {
+  const calls: string[] = [];
+  await show("/support?assignee=" + alias, (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        userId: "actor",
+        role: "Admin",
+        permissions: ["tickets.read", "tickets.manage"],
+      });
+    if (req.url.endsWith("/ticket-staff")) return Response.json([]);
+    calls.push(req.url);
+    return Response.json({ items: [] });
+  });
+  expect(
+    await screen.findByText("This assignee filter is no longer available."),
+  ).toBeVisible();
+  expect(calls).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  await screen.findByText(/No tickets match/);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatch(/tickets$/);
+});

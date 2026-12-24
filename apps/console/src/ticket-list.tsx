@@ -77,7 +77,10 @@ export function TicketList({
       </form>
       {staff.error && <ReadError error={staff.error} retry={staff.refetch} />}
       {unresolved && (!manage || !staff.isPending) ? (
-        <Button onClick={() => setFilters({})}>{t.reset}</Button>
+        <>
+          <p role="status">{t.unavailableFilter}</p>
+          <Button onClick={() => setFilters({})}>{t.reset}</Button>
+        </>
       ) : query.isPending ? (
         <LoadingState label={t.loading} layout="page" />
       ) : query.isError ? (

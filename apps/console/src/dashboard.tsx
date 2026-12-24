@@ -26,14 +26,14 @@ function Attention({ data }: { data: ApiSchemas["ConsoleOperations"] }) {
   const can = useQueryClient().getQueryData(me.queryKey)?.permissions;
   const alerts = [
     {
-      label: t.mailFailed,
+      label: copy.mailFailed,
       value: data.mailFailed,
-      link: <a href="#queue">{t.queue}</a>,
+      link: <a href="#queue">{copy.queue}</a>,
     },
     {
-      label: copy.late,
+      label: data.mailPending === 1 ? copy.lateOne : copy.late,
       value: data.oldestSeconds >= 900 ? data.mailPending : 0,
-      link: <a href="#queue">{t.queue}</a>,
+      link: <a href="#queue">{copy.queue}</a>,
     },
     {
       label: copy.open,
@@ -63,9 +63,9 @@ function Attention({ data }: { data: ApiSchemas["ConsoleOperations"] }) {
       ),
     },
     {
-      label: t.purgesFailed,
+      label: copy.purgesFailed,
       value: data.purgesFailed,
-      link: <a href="#queue">{t.queue}</a>,
+      link: <a href="#queue">{copy.queue}</a>,
     },
   ].filter((a) => a.value);
   return (
@@ -79,8 +79,7 @@ function Attention({ data }: { data: ApiSchemas["ConsoleOperations"] }) {
           {alerts.map((a) => (
             <li key={a.label}>
               <Icon name="alert" />
-              <strong>{a.value}</strong>
-              {a.label}
+              <strong>{a.value}</strong> {a.label}
               {a.link}
             </li>
           ))}
@@ -110,13 +109,17 @@ export function Dashboard() {
     timeZone: "UTC",
   });
   const format = new Intl.RelativeTimeFormat(locale, { style: "short" });
-  function ago(seconds: number) {
-    if (seconds < 60) return copy.now;
-    if (seconds < 3600)
-      return format.format(-Math.floor(seconds / 60), "minute");
-    if (seconds < 86400)
-      return format.format(-Math.floor(seconds / 3600), "hour");
-    return format.format(-Math.floor(seconds / 86400), "day");
+  function elapsed(seconds: number, relative = false) {
+    if (seconds < 60) return relative ? copy.now : "<1 min";
+    const [value, unit] =
+      seconds < 3600
+        ? ([Math.floor(seconds / 60), "minute"] as const)
+        : seconds < 86400
+          ? ([Math.floor(seconds / 3600), "hour"] as const)
+          : ([Math.floor(seconds / 86400), "day"] as const);
+    return relative
+      ? format.format(-value, unit)
+      : new Intl.NumberFormat(locale, { style: "unit", unit }).format(value);
   }
   const max = Math.max(
     1,
@@ -155,13 +158,13 @@ export function Dashboard() {
       <section>
         <h2>
           <Icon name="activity" />
-          {t.activity}
+          {copy.activity}
         </h2>
         <Metrics
           items={[
-            [t.activeUsers, data.activeUsers],
-            [t.activeHomes, data.activeHouseholds],
-            [t.exports, data.exports],
+            [copy.activeUsers, data.activeUsers],
+            [copy.activeHomes, data.activeHouseholds],
+            [copy.exports, data.exports],
             ...(data.manualPlus === undefined
               ? []
               : [[t.manualPlus, data.manualPlus] as [string, number]]),
@@ -171,26 +174,26 @@ export function Dashboard() {
       <section>
         <h2>
           <Icon name="calendar" />
-          {t.weeks}
+          {copy.weeks}
         </h2>
-        <p>{t.weekInfo}</p>
+        <p>{copy.weekInfo}</p>
         <table className="trend">
           <thead>
             <tr>
-              <th scope="col">{t.week}</th>
-              <th scope="col">{t.signups}</th>
-              <th scope="col">{t.closures}</th>
+              <th scope="col">{copy.week}</th>
+              <th scope="col">{copy.signups}</th>
+              <th scope="col">{copy.closures}</th>
             </tr>
           </thead>
           <tbody>
             {data.weeks.map((w) => (
               <tr key={w.week}>
-                <td data-label={t.week}>
+                <td data-label={copy.week}>
                   <time dateTime={w.week} title={w.week}>
                     {date.format(new Date(w.week))}
                   </time>
                 </td>
-                {[t.signups, t.closures].map((label, i) => {
+                {[copy.signups, copy.closures].map((label, i) => {
                   const value = i === 0 ? w.signups : w.closures;
                   return (
                     <td key={label} data-label={label}>
@@ -215,7 +218,7 @@ export function Dashboard() {
       <section>
         <h2>
           <Icon name="inbox" />
-          {t.backlog}
+          {copy.backlog}
         </h2>
         <Metrics
           items={[
@@ -228,26 +231,27 @@ export function Dashboard() {
       <section id="queue" tabIndex={-1}>
         <h2>
           <Icon name="mail" />
-          {t.queue}
+          {copy.queue}
         </h2>
         <Metrics
           items={[
-            [t.mailPending, data.mailPending],
-            [t.oldest, data.mailPending ? ago(data.oldestSeconds) : "—"],
-            [t.mailFailed, data.mailFailed],
+            [copy.mailPending, data.mailPending],
+            [copy.oldest, data.mailPending ? elapsed(data.oldestSeconds) : "—"],
+            [copy.mailFailed, data.mailFailed],
             [
-              t.lastFailure,
+              copy.lastFailure,
               data.lastFailure
-                ? ago(
+                ? elapsed(
                     (query.dataUpdatedAt - Date.parse(data.lastFailure)) / 1000,
+                    true,
                   )
                 : "—",
             ],
-            [t.purgesPending, data.purgesPending],
-            [t.purgesFailed, data.purgesFailed],
+            [copy.purgesPending, data.purgesPending],
+            [copy.purgesFailed, data.purgesFailed],
           ]}
         />
-        <p>{t.monitor}</p>
+        <p>{copy.monitor}</p>
       </section>
     </>
   );
