@@ -301,3 +301,9 @@ La proyección del hogar contiene fechas, importes e identidad visible del aport
 La suspensión no altera el nombre visible ni aparece como atributo en los totales o en el historial. Una cuenta cerrada se muestra sin nombre y con `accountDeleted`. El cursor está vinculado a la meta y se comprueba contra un aporte real tras autorizar el hogar.
 
 La exportación incluye en `earmarks` los apartados de ambas clases de meta, filtrados por el espacio personal de la cuenta de origen. Añade `household_goal_lots` con el nombre de la meta y `household_goal_uses`, filtradas por el espacio personal del titular, incluso para aportes históricos tras salir. La purga borra los identificadores privados. La política ES/EN 2026-12-22 hace explícitas las fechas y cantidades visibles.
+
+## Eventos y proyectos (ADR-059)
+
+Las ocho operaciones son personales. La sesión y el titular activo se comprueban antes de operar y la transacción revalida la pertenencia. Los recursos se buscan por espacio y UUID. Un integrante del hogar, un recurso ajeno o uno ausente reciben el mismo 404. El error de proyección compartida requiere comprobar que el asiento pertenece al titular. Las escrituras usan mismo origen y cuota general, salvo el alta contable, que mantiene la cuota del libro.
+
+El ZIP del titular incluye `event_budgets` y `event_budget_movements` en JSON y CSV, con importes decimales e identificadores públicos. La gracia de cierre conserva los datos y la purga elimina los personales por las cascadas de 00079. La auditoría y los logs no contienen nombres de evento, importes ni descripciones. El modo privado oculta cifras y barras de progreso también para tecnologías de asistencia.
