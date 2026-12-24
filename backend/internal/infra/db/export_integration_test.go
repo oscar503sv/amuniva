@@ -31,7 +31,7 @@ func TestExportInventory(t *testing.T) {
 		"membership and own weights":           "spaces households space_memberships space_membership_events household_split_rule_weights",
 		"personal ledger":                      "ledger_accounts ledger_account_balances journal_entries journal_postings",
 		"accounts and transactions":            "financial_accounts financial_transactions credit_card_details card_installment_plans loan_details loan_payment_details receivable_details receivable_collection_details transaction_categories",
-		"planning":                             "budgets budget_allocations event_budgets event_budget_movements goals goal_contributions household_goal_lots household_goal_uses obligations obligation_occurrences",
+		"planning":                             "budgets budget_allocations event_budgets event_budget_movements household_event_budgets household_event_expenses goals goal_contributions household_goal_lots household_goal_uses obligations obligation_occurrences",
 		"own shares, payments and adjustments": "shared_expenses shared_expense_allocations shared_expense_adjustments shared_expense_replacements shared_expense_admin_reversals shared_expense_gifts shared_expense_payments shared_expense_postings",
 		"settlements":                          "household_reimbursements household_reimbursement_applications household_reimbursement_events",
 		"exclude authentication secrets and session security":       "user_credentials user_sessions user_tokens mfa_totp_factors mfa_recovery_codes mfa_login_challenges auth_login_throttles",

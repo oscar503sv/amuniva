@@ -32,6 +32,7 @@ type expenseMemberInput struct {
 }
 
 type registerSharedExpense struct {
+	EventBudgetID *pgtype.UUID `json:"eventBudgetId"`
 	sharedExpenseFunding
 	PayerID     pgtype.UUID          `json:"payerId"`
 	Description string               `json:"description"`
@@ -128,7 +129,7 @@ func parseSharedExpenseRegistration(w http.ResponseWriter, r *http.Request) (sha
 		return sharedexpenses.Command{}, err
 	}
 	return sharedexpenses.Command{
-		Action: sharedexpenses.Register, PayerID: input.PayerID, AccountID: input.AccountID, CategoryID: input.CategoryID,
+		EventBudgetID: input.EventBudgetID, Action: sharedexpenses.Register, PayerID: input.PayerID, AccountID: input.AccountID, CategoryID: input.CategoryID,
 		Description: input.Description, Date: input.ExpenseDate,
 		TotalMinor: total, Method: input.Method, Members: members,
 	}, nil
@@ -223,6 +224,8 @@ func writeSharedExpenseError(w http.ResponseWriter, r *http.Request, logger *slo
 	switch {
 	case errors.Is(err, sharedexpenses.ErrUnavailable):
 		writeNotFound(w)
+	case errors.Is(err, sharedexpenses.ErrEventArchived):
+		httpx.WriteError(w, http.StatusConflict, "EVENT_BUDGET_ARCHIVED", "Reactiva el evento antes de asignar gastos.", nil)
 	case errors.Is(err, sharedexpenses.ErrFundingAccountArchived):
 		httpx.WriteError(w, http.StatusConflict, "FUNDING_ACCOUNT_ARCHIVED", "Reactiva la cuenta de fondeo para anular el gasto.", nil)
 	case errors.Is(err, posting.ErrInsufficientCash):

@@ -88,6 +88,7 @@ func (space AuthorizedSpace) plan(ctx context.Context, db repository.DB) (Plan, 
 	} else if space.Kind() == KindHousehold {
 		add(Members, r.Members)
 		add(Goals, r.Goals)
+		add(EventBudgets, r.EventBudgets)
 	} else {
 		return Plan{}, ErrSpaceNotFound
 	}
@@ -97,16 +98,16 @@ func (space AuthorizedSpace) plan(ctx context.Context, db repository.DB) (Plan, 
 // Call after membership revalidation and replay resolution, in the write
 // transaction. READ COMMITTED takes a fresh snapshot after the lock wait.
 func (space AuthorizedSpace) CheckIncrease(ctx context.Context, tx pgx.Tx, resource Resource) error {
-	// Household goal writers already hold lock_household, also used by grants.
-	homeGoal := resource == Goals && space.Kind() == KindHousehold && space.SpaceID().Valid &&
+	// Household goal and event writers already hold lock_household, also used by grants.
+	homePlan := (resource == Goals || resource == EventBudgets) && space.Kind() == KindHousehold && space.SpaceID().Valid &&
 		space.ActorUserID().Valid && (space.Role() == RoleMember || space.Role() == RoleAdmin)
-	if !space.IsPersonalOwner() && !homeGoal {
+	if !space.IsPersonalOwner() && !homePlan {
 		return ErrSpaceNotFound
 	}
 	if !space.policy.Enforced {
 		return nil
 	}
-	if !homeGoal {
+	if !homePlan {
 		if err := repository.New(tx).LockPersonalPlan(ctx, space.SpaceID()); err != nil {
 			return err
 		}

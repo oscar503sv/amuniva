@@ -77,6 +77,9 @@ func TestExportData(t *testing.T) {
 	card := f.installmentCard(a, "second-card", "20")
 	f.check(f.installmentPost(a, card.ID, "installments", fmt.Sprintf(`{"amount":"30","installments":3,"categoryId":%q,"effectiveDate":"2026-11-30"}`, h.payerCat)), 201, "")
 	expense := h.share(t, "shared", day)
+	member := inHome(a, h.home.ID)
+	homeEvent := f.createEvent(member, "shared-event")
+	f.check(f.send("PUT", eventPath(member, homeEvent.ID)+"/movements/"+expense, b.token, "", ""), 204, "")
 	path := "/api/v1/spaces/" + h.home.ID + "/reimbursements"
 	w := f.send("POST", path, b.token, "reimburse", fmt.Sprintf(`{"counterpartyId":%q,"accountId":%q,"effectiveDate":"2026-11-30","amountMinor":"2000"}`, a.user, other))
 	f.check(w, 201, "")
@@ -85,6 +88,9 @@ func TestExportData(t *testing.T) {
 	adjustment := fmt.Sprintf(`{"accountId":%q,"categoryId":%q,"description":"Refund","expenseDate":"2026-11-30","deltaMinor":"-1000","splitMethod":"EQUAL","members":[{"userId":%q},{"userId":%q}]}`, bank, h.payerCat, a.user, b.user)
 	f.check(f.send("POST", h.path+"/"+expense+"/adjustments", a.token, "refund", adjustment), 201, "")
 
+	if f.event(member, homeEvent.ID).Spent != "90.00" {
+		t.Fatal("adjustment should inherit event and reimbursement should not count")
+	}
 	gift := h.share(t, "waived", day)
 	f.check(f.send("POST", h.path+"/"+gift+"/gift", a.token, "waive", fmt.Sprintf(`{"participantId":%q,"categoryId":%q}`, b.user, h.payerCat)), 204, "")
 	homeGoal := f.send("POST", privacySpacePrefix+h.home.ID+"/household-goals", a.token, "common", `{"name":"Home","target":"10"}`)
@@ -171,7 +177,7 @@ func TestExportData(t *testing.T) {
 	if len(rows["household_goal_lots"]) != 1 || rows["household_goal_lots"][0]["account_id"] != bank {
 		t.Fatal("missing own goal source")
 	}
-	if len(rows) != 41 || len(files) != len(rows)+2 {
+	if len(rows) != 43 || len(files) != len(rows)+2 {
 		t.Fatal("unexpected entity count", len(rows))
 	}
 	if len(rows["personal_plan"]) != 1 || rows["personal_plan"][0]["plan"] != "PLUS" || len(rows["plan_grants"]) != 1 {
@@ -205,6 +211,11 @@ func TestExportData(t *testing.T) {
 	check("categories", "id", h.payerCat)
 	check("movements", "category_id", h.payerCat)
 	check("installments", "installment", "10.00")
+	check("household_event_budgets", "id", homeEvent.ID)
+	check("household_event_expenses", "budget_id", homeEvent.ID)
+	if len(rows["household_event_expenses"]) != 2 {
+		t.Fatal("expected expense and adjustment")
+	}
 	check("event_budgets", "target", "10.00")
 	check("event_budget_movements", "movement_id", purchase.ID)
 	check("event_budget_movements", "budget_id", event.ID)
@@ -267,6 +278,9 @@ func TestExportFormerParticipant(t *testing.T) {
 	h := newProjectionHousehold(t, "export-former")
 	f, a, b := h.f, h.payer, h.participant
 	own := h.share(t, "past", "2026-11-30")
+	member := inHome(b, h.home.ID)
+	event := f.createEvent(member, "past-event")
+	f.check(f.send("PUT", eventPath(member, event.ID)+"/movements/"+own, b.token, "", ""), 204, "")
 	third := f.register()
 	addHouseholdFixtureMember(f, h.home.ID, third.user, "MEMBER")
 	other := h
@@ -289,7 +303,7 @@ func TestExportFormerParticipant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, forbidden := range []string{unrelated, third.user, a.user, a.space, h.payerCat, h.payerCard, "Compra past"} {
+	for _, forbidden := range []string{event.ID, unrelated, third.user, a.user, a.space, h.payerCat, h.payerCard, "Compra past"} {
 		if bytes.Contains(raw, []byte(forbidden)) {
 			t.Fatal("foreign data in former participant export")
 		}

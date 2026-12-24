@@ -2397,10 +2397,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Listar eventos personales por fecha de inicio */
+        /** Listar eventos personales o del hogar por fecha de inicio */
         get: operations["listEventBudgets"];
         put?: never;
-        /** Crear presupuesto personal de evento o proyecto */
+        /** Crear presupuesto personal o del hogar para un evento o proyecto */
         post: operations["createEventBudget"];
         delete?: never;
         options?: never;
@@ -2421,7 +2421,7 @@ export interface paths {
         };
         /** Consultar objetivo, gasto y disponible de un evento */
         get: operations["getEventBudget"];
-        /** Reemplazar el plan y estado del evento personal */
+        /** Reemplazar el plan y estado del evento */
         put: operations["updateEventBudget"];
         post?: never;
         /** Eliminar el evento y sus vínculos conservando los movimientos */
@@ -2442,7 +2442,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Listar gastos por fecha descendente con aporte cero si están revertidos */
+        /** Listar gastos por fecha descendente con aporte cero si no están vigentes */
         get: operations["listEventMovements"];
         put?: never;
         post?: never;
@@ -2466,7 +2466,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Asignar o mover un gasto vigente al evento activo sin restricción de fechas */
+        /**
+         * Asignar o mover un gasto vigente al evento activo sin restricción de fechas
+         * @description En el hogar, transactionId identifica el gasto compartido público. Se admite PENDING_PAYER con aporte cero hasta que se confirme.
+         */
         put: operations["assignEventMovement"];
         post?: never;
         /** Quitar el vínculo solo si pertenece a este evento, incluso archivado */
@@ -3489,7 +3492,7 @@ export interface components {
             /** @description UUID o correo exacto (solo usuarios). */
             query: string;
         };
-        /** @description El uso personal incluye cuentas, metas, obligaciones y presupuestos de evento activos. En el hogar se cuentan las metas y los integrantes activos. Solo para ADMIN se suman las invitaciones pendientes vigentes. */
+        /** @description El uso personal incluye cuentas, metas, obligaciones y presupuestos de evento activos. En el hogar se cuentan las metas, los eventos y los integrantes activos. Solo para ADMIN se suman las invitaciones pendientes vigentes. */
         SpacePlan: {
             /** @enum {string} */
             name: "FREE" | "PLUS";
@@ -3937,6 +3940,14 @@ export interface components {
             description: string | null;
             effectiveDate: components["schemas"]["DateOnly"];
             contribution: components["schemas"]["Money"];
+            /** @enum {string} */
+            sharedStatus?: "PENDING_PAYER" | "CONFIRMED" | "DISPUTED" | "REJECTED" | "VOIDING" | "VOIDED";
+            eventBudgetId?: components["schemas"]["Uuid"];
+            payer?: {
+                former: boolean;
+                memberKey?: string;
+                displayName?: string;
+            };
             reversed: boolean;
         };
         EventMovementPage: {
@@ -4473,6 +4484,8 @@ export interface components {
             }[];
         };
         SharedExpenseRegistration: {
+            /** @description Evento activo del hogar. Solo al registrar. Las ediciones trasladan automáticamente el vínculo. */
+            eventBudgetId?: components["schemas"]["Uuid"];
             payerId: components["schemas"]["Uuid"];
             /** @description Obligatorio si el actor registra como pagador. Se omite si registra para otro integrante. */
             accountId?: components["schemas"]["Uuid"];
@@ -9134,7 +9147,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SharedExpenseRegistration"];
+                "application/json": components["schemas"]["SharedExpenseRegistration"] & unknown;
             };
         };
         responses: {
@@ -10887,7 +10900,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Listar eventos personales por fecha de inicio. */
+            /** @description Listar eventos personales o del hogar por fecha de inicio. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -10939,7 +10952,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Crear presupuesto personal de evento o proyecto. */
+            /** @description Crear presupuesto personal o del hogar para un evento o proyecto. */
             201: {
                 headers: {
                     /** @description Ruta del evento creado */
@@ -11025,7 +11038,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Reemplazar el plan y estado del evento personal. */
+            /** @description Reemplazar el plan y estado del evento. */
             204: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -11093,6 +11106,8 @@ export interface operations {
     listEventMovements: {
         parameters: {
             query?: {
+                /** @description Solo para el hogar. Devuelve gastos asignables, incluidos los pendientes y los vinculados a otros eventos del hogar. */
+                candidates?: boolean;
                 cursor?: components["schemas"]["Uuid"];
                 limit?: number;
             };
@@ -11106,7 +11121,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Listar gastos por fecha descendente con aporte cero si están revertidos. */
+            /** @description Listar gastos por fecha descendente con aporte cero si no están vigentes. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];

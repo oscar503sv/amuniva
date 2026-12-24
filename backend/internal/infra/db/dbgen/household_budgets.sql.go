@@ -340,6 +340,8 @@ func (q *Queries) ListHouseholdBudgets(ctx context.Context, arg ListHouseholdBud
 const lockHouseholdBudgetMember = `-- name: LockHouseholdBudgetMember :one
 SELECT s.currency_code
 FROM amuniva.space_memberships m JOIN amuniva.spaces s ON s.id = m.space_id AND s.kind = m.space_kind
+JOIN amuniva.users actor ON actor.id=m.user_id AND actor.status='ACTIVE'
+JOIN amuniva.households h ON h.space_id=m.space_id AND h.archived_at IS NULL
 WHERE m.space_id = $1 AND m.user_id = $2 AND m.status = 'ACTIVE'
   AND m.space_kind = 'HOUSEHOLD' AND m.role IN ('ADMIN','MEMBER')
 FOR SHARE OF m

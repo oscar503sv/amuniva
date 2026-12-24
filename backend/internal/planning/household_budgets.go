@@ -47,10 +47,14 @@ func isHouseholdMember(s spaces.AuthorizedSpace) bool {
 	return s.Kind() == spaces.KindHousehold && s.SpaceID().Valid && s.ActorUserID().Valid && (s.Role() == spaces.RoleMember || s.Role() == spaces.RoleAdmin)
 }
 
-// Only List and Create accept both kinds. All other planning features keep withOwner.
+// Both monthly and event budgets support personal and household spaces.
 func withBudgetSpace(ctx context.Context, db DB, space spaces.AuthorizedSpace, write bool, run func(pgx.Tx, string) error) error {
 	if space.IsPersonalOwner() {
-		return withOwner(ctx, db, space, pgx.ReadCommitted, run)
+		isolation := pgx.RepeatableRead
+		if write {
+			isolation = pgx.ReadCommitted
+		}
+		return withOwner(ctx, db, space, isolation, run)
 	}
 	return withHousehold(ctx, db, space, write, run)
 }

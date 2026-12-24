@@ -274,10 +274,10 @@ func TestPlanHouseholdLimits(t *testing.T) {
 	f.check(f.send("GET", "/api/v1/spaces/"+home.ID+"/plan", loser.token, "", ""), 404, "NOT_FOUND")
 	f.check(f.send("GET", admin.path()+"/plan", winner.token, "", ""), 404, "NOT_FOUND")
 	for _, server := range []supportFixture{f, beta} {
-		if p := server.plan(winner, home.ID); len(p.Usage) != 2 || p.Usage[0].Used != 2 {
+		if p := server.plan(winner, home.ID); len(p.Usage) != 3 || p.Usage[0].Used != 2 {
 			t.Error("member usage must not reveal pending invitations")
 		}
-		if p := server.plan(admin, home.ID); len(p.Usage) != 2 || p.Usage[0].Used != 3 {
+		if p := server.plan(admin, home.ID); len(p.Usage) != 3 || p.Usage[0].Used != 3 {
 			t.Error("admin usage must include the remaining pending invitation")
 		}
 	}
@@ -603,7 +603,7 @@ func TestPlanHouseholdGoals(t *testing.T) {
 	checkUsage := func(server supportFixture, used int64, limited bool) {
 		t.Helper()
 		p := server.plan(b, h.ID)
-		if len(p.Usage) != 2 || p.Usage[1].Resource != spaces.Goals || p.Usage[1].Used != used || (p.Usage[1].Limit != nil) != limited || (limited && *p.Usage[1].Limit != 4) {
+		if len(p.Usage) != 3 || p.Usage[1].Resource != spaces.Goals || p.Usage[1].Used != used || (p.Usage[1].Limit != nil) != limited || (limited && *p.Usage[1].Limit != 4) {
 			t.Fatal("unexpected household goal count or limit")
 		}
 	}
