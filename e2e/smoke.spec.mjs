@@ -132,6 +132,22 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await audit("Detalle");
   await link("Volver a Cuentas").click();
   await expect(account).toBeVisible();
+  // Reuse the same authenticated session and purchase for the event flow.
+  await link("Presupuestos").click();
+  await link("Eventos y proyectos").click();
+  await expect(page).toHaveURL(/events=all/);
+  await button("Crear presupuesto").click();
+  await dialog.getByLabel("Nombre", { exact: true }).fill("Viaje");
+  await dialog.getByLabel("Fecha de inicio").fill("2028-03-01");
+  await dialog.getByLabel("Fecha de fin").fill("2028-03-10");
+  await dialog.getByLabel("Objetivo", { exact: true }).fill("20");
+  await dialog.getByRole("button", { name: "Crear presupuesto" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Viaje", level: 2 }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/events=[0-9a-f-]{36}$/);
+  const eventURL = page.url();
+  await link("Cuentas").click();
   await account.click();
   await page.locator('a[href^="/app/movements/new?accountId="]').click();
   await expect(page.getByLabel("Cuenta", { exact: true })).toHaveValue(/.+/);
@@ -139,6 +155,9 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await page
     .getByLabel("Categoría", { exact: true })
     .selectOption({ label: "Comida" });
+  await page
+    .getByLabel("Evento o proyecto (opcional)")
+    .selectOption({ label: "Viaje" });
   await audit("Movimiento");
   const saved = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/transactions"),
@@ -149,6 +168,23 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
     page.getByText("Movimiento registrado.", { exact: true }),
   ).toBeVisible();
   await audit("Confirmación");
+  await page.goto(eventURL);
+  const spent = page
+    .locator(".event-values div")
+    .filter({ hasText: "Gastado" });
+  await expect(spent).toContainText("1.25");
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await audit("Eventos y proyectos");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await button("Quitar").click();
+  await expect(spent).toContainText("0.00");
+  await expect(page.getByText("Aún no has asignado gastos.")).toBeVisible();
+  await button("Archivar").click();
+  await expect(button("Reactivar")).toBeVisible();
+  await page.setViewportSize(viewport);
   await link("Actividad").click();
   const expense = page.getByRole("button", { name: /Gasto.*Caja.*1\.25/ });
   await expect(expense).toBeVisible();

@@ -1,3 +1,5 @@
+import { useEvents } from "../../lib/queries/events";
+import { eventLabels } from "../../lib/catalogs/events";
 import { useWriteMutation } from "../../lib/use-write-mutation";
 import { errorMessage, isTransientWriteError } from "../../lib/errors";
 import { personalWrite } from "../../lib/idempotent-write";
@@ -320,6 +322,9 @@ function MovementFormContent({
   const categoriesQuery = useCategories(space.id, categoryKind);
 
   const [errors, setErrors] = useState<FieldErrors>({});
+  const events = useEvents(space.id, "ACTIVE", values.type === "EXPENSE");
+  // A refetch must never change the canonical payload of a lost-response retry.
+  const [selectedEvent, setEventBudgetId] = useState("");
   const [formError, setFormError] = useState<Message | undefined>();
   const retryWait = useRetryWait();
   const [retryable, setRetryable] = useState(false);
@@ -369,6 +374,12 @@ function MovementFormContent({
       ),
   });
 
+  const unavailableEvent =
+    selectedEvent &&
+    (!events.data?.some((e) => e.id === selectedEvent) ||
+      (formError &&
+        mutation.error instanceof ApiError &&
+        mutation.error.code === "EVENT_BUDGET_ARCHIVED"));
   const today = todayInTimeZone(profile.timeZone);
   const activeAccounts = accounts.filter(
     (account) => account.status === "ACTIVE",
@@ -626,6 +637,7 @@ function MovementFormContent({
   function changeType(nextType: MovementType) {
     if (inFlight.current) return;
     if (nextType !== "EXPENSE") {
+      setEventBudgetId("");
       setInstallmentsEnabled(false);
       setInstallmentTouched(false);
       clearInstallmentErrors();
@@ -768,6 +780,7 @@ function MovementFormContent({
             ...(installmentRaw !== ""
               ? { installment: formatMinorToDecimal(preview.installment) }
               : {}),
+            ...(selectedEvent ? { eventBudgetId: selectedEvent } : {}),
             ...(values.categoryId ? { categoryId: values.categoryId } : {}),
             ...(description !== "" ? { description } : {}),
           };
@@ -793,7 +806,12 @@ function MovementFormContent({
       ok: true,
       submission: {
         kind: "movement",
-        payload: buildMovementPayload(values, parsed.canonical),
+        payload: {
+          ...buildMovementPayload(values, parsed.canonical),
+          ...(values.type === "EXPENSE" && selectedEvent
+            ? { eventBudgetId: selectedEvent }
+            : {}),
+        },
       },
     };
   }
@@ -887,6 +905,7 @@ function MovementFormContent({
   }
 
   function recordAnother() {
+    setEventBudgetId("");
     resetInstallmentState();
     setValues((previous) => ({
       ...previous,
@@ -1074,6 +1093,51 @@ function MovementFormContent({
                 )}
               </FieldFrame>
             )}
+            {unavailableEvent && (
+              <div>
+                <Alert>{eventLabels[locale].unavailable}</Alert>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setEventBudgetId("");
+                    setFormError(undefined);
+                    setRetryable(false);
+                    void events.refetch();
+                  }}
+                >
+                  {eventLabels[locale].without}
+                </Button>
+              </div>
+            )}
+            {values.type === "EXPENSE" &&
+              !unavailableEvent &&
+              !!events.data?.length && (
+                <FieldFrame
+                  id={baseId + "-event"}
+                  label={eventLabels[locale].optional}
+                >
+                  {() => (
+                    <Select
+                      id={baseId + "-event"}
+                      value={selectedEvent}
+                      disabled={busy}
+                      onChange={(e) => {
+                        setEventBudgetId(e.target.value);
+                        setFormError(undefined);
+                        setRetryable(false);
+                      }}
+                    >
+                      <option value="">{eventLabels[locale].without}</option>
+                      {events.data.map((event) => (
+                        <option key={event.id} value={event.id}>
+                          {event.name}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </FieldFrame>
+              )}
           </div>
 
           <div className="movement-value">

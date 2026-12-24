@@ -55,6 +55,11 @@ export default defineConfig({
               minShareCount: 2,
             },
             {
+              // Event controls are shared by three lazy pages, never by the dashboard.
+              name: "event-budgets",
+              test: /[\\/]lib[\\/]((queries|commands|catalogs)[\\/]events|use-event-write|event-expenses)\./,
+            },
+            {
               // Coalesce small helpers shared by lazy screens, leaving entry dependencies in common.
               name: "finance-shared",
               test: /[\\/]src[\\/](features|lib)[\\/]/,

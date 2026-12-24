@@ -391,11 +391,19 @@ const activity = createRoute({
 const budgets = createRoute({
   getParentRoute: () => app,
   path: "budgets",
+  validateSearch: (search: Record<string, unknown>): { events?: string } => ({
+    events:
+      search.events === "all"
+        ? "all"
+        : activityId(search.events)?.toLowerCase(),
+  }),
   component: lazyPage(
     () => import("./features/budgets/budgets"),
     function BudgetsRoute({ BudgetsPage }) {
       const { timeZone } = useCurrentProfile();
-      return <BudgetsPage timeZone={timeZone} />;
+      return (
+        <BudgetsPage timeZone={timeZone} events={budgets.useSearch().events} />
+      );
     },
   ),
 });

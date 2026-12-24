@@ -102,6 +102,9 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
     case "OPENING_BALANCE_NOT_EDITABLE":
     case "BALANCE_UNCHANGED":
     case "BALANCE_ADJUSTMENT_UNAVAILABLE":
+    case "EVENT_BUDGET_ARCHIVED":
+    case "EVENT_EXPENSE_SHARED":
+    case "EVENT_EXPENSE_INELIGIBLE":
     case "BUDGET_PERIOD_EXISTS":
     case "OBLIGATION_STATE_CONFLICT":
     case "OBLIGATION_PAYMENT_TYPE_MISMATCH":

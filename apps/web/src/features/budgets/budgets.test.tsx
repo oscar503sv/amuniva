@@ -1131,3 +1131,182 @@ it("disables month deletion while a write is rate limited", async () => {
   await screen.findByRole("group", { name: /Too many attempts/ });
   expect(remove).toBeDisabled();
 });
+
+const eventBase = base + "/event-budgets";
+const trip: ApiSchemas["EventBudget"] = {
+  id,
+  version: travel,
+  status: "ACTIVE",
+  name: "Trip",
+  startDate: "2028-04-01",
+  endDate: "2028-04-10",
+  currency: "USD",
+  target: "20.00",
+  spent: "23.25",
+  available: "-3.25",
+};
+
+it("keeps the personal events view in the URL and separates archived plans", async () => {
+  const { router, calls } = await show({
+    read: ({ path, query }) =>
+      path === eventBase
+        ? Response.json({
+            budgets:
+              query.status === "ACTIVE"
+                ? [trip]
+                : [{ ...trip, id: food, status: "ARCHIVED", name: "Past" }],
+          })
+        : undefined,
+  });
+  fireEvent.click(
+    await screen.findByRole("link", { name: "Events and projects" }),
+  );
+  expect(await screen.findByRole("link", { name: "Trip" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: "Past" })).toBeVisible();
+  expect(router.state.location.search).toEqual({ events: "all" });
+  expect(screen.getByRole("progressbar", { name: "Trip" })).toHaveValue(100);
+  expect(
+    calls
+      .filter((c) => c.path === eventBase)
+      .map((c) => c.query.status)
+      .sort(),
+  ).toEqual(["ACTIVE", "ARCHIVED"]);
+  fireEvent.click(screen.getByRole("link", { name: "Monthly" }));
+  await waitFor(() =>
+    expect(router.state.location.search.events).toBeUndefined(),
+  );
+});
+
+it("requires confirmation and preserves the opening version on a conflicting deletion", async () => {
+  const path = eventBase + "/" + id;
+  let event = trip;
+  const { calls } = await show({
+    path: "/app/budgets?events=" + id,
+    read: (c) => {
+      if (c.path === path) return Response.json(event);
+      if (c.path === path + "/movements")
+        return Response.json({ movements: [], nextCursor: null });
+    },
+    write: (c) => {
+      if (c.method === "DELETE") {
+        event = { ...trip, version: food, name: "Updated" };
+        return failure(409, "BUDGET_VERSION_CONFLICT");
+      }
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Delete budget" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  fireEvent.click(dialog.getByRole("button", { name: "Delete budget" }));
+  expect(await dialog.findByText(/The budget changed/)).toBeVisible();
+  expect(calls.find((c) => c.method === "DELETE")?.version).toBe(travel);
+  expect(dialog.getByRole("button", { name: "Delete budget" })).toBeDisabled();
+  expect(await screen.findByText("Updated")).toBeInTheDocument();
+});
+
+it("reuses the canonical event creation key after a transient failure and explains the Free limit", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  let count = 0;
+  const { calls } = await show({
+    path: "/app/budgets?events=all",
+    read: (c) =>
+      c.path === eventBase ? Response.json({ budgets: [] }) : undefined,
+    write: (c) =>
+      c.path === eventBase
+        ? ++count === 1
+          ? failure(503, "TRANSIENT_CONFLICT")
+          : failure(409, "PLAN_LIMIT_REACHED")
+        : undefined,
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Create budget" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  for (const [label, value] of [
+    ["Name", " Trip "],
+    ["Target", "20"],
+    ["Start date", trip.startDate],
+    ["End date", trip.endDate],
+  ] as const)
+    fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+  const create = dialog.getByRole("button", { name: "Create budget" });
+  fireEvent.click(create);
+  await waitFor(() => expect(count).toBe(1));
+  await waitFor(() => expect(create).not.toHaveAttribute("aria-busy", "true"));
+  fireEvent.click(create);
+  await dialog.findByText(/Archive an active event/);
+  const writes = calls.filter((c) => c.method === "POST");
+  expect(writes[0]?.body).toEqual({
+    name: "Trip",
+    target: "20.00",
+    startDate: trip.startDate,
+    endDate: trip.endDate,
+  });
+  expect(writes[0]?.key).toBeTruthy();
+  expect(writes[1]?.key).toBe(writes[0]?.key);
+});
+
+it("shows only eligible costs, moves a loan payment and hides event amounts accessibly", async () => {
+  const path = eventBase + "/" + id;
+  const expense = {
+    id: food,
+    type: "EXPENSE",
+    effectiveDate: "2027-12-10",
+    description: "Deposit",
+    currency: "USD",
+    amount: "100.00",
+  };
+  const loan = {
+    ...expense,
+    id: travel,
+    type: "LOAN_PAYMENT",
+    description: "Loan",
+    eventBudgetId: food,
+    loanPayment: { interest: "1.10", fees: "0.15" },
+  };
+  const { calls } = await show({
+    path: "/app/budgets?events=" + id,
+    read: (c) => {
+      if (c.path === path) return Response.json(trip);
+      if (c.path === path + "/movements")
+        return Response.json({ movements: [], nextCursor: null });
+      if (c.path === base + "/transactions")
+        return Response.json({
+          transactions: [
+            expense,
+            loan,
+            { ...expense, id: "reversed", reversedBy: travel },
+            { ...expense, id: "assigned", eventBudgetId: id },
+            { ...expense, id: "shared", sharedExpense: {} },
+            {
+              ...loan,
+              id: "principal",
+              loanPayment: { interest: "0.00", fees: "0.00" },
+            },
+          ],
+          nextCursor: null,
+        });
+    },
+    write: (c) =>
+      c.method === "PUT" ? new Response(null, { status: 204 }) : undefined,
+  });
+  const add = await screen.findByRole("button", { name: "Add expenses" });
+  fireEvent.click(screen.getByRole("button", { name: "Hide amounts" }));
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.getAllByText("Amount hidden").length).toBeGreaterThanOrEqual(3);
+  expect(screen.queryByText(/23\.25/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show amounts" }));
+  fireEvent.click(add);
+  const dialog = within(await screen.findByRole("dialog"));
+  const move = await dialog.findByRole("button", {
+    name: "Move to this event",
+  });
+  expect(dialog.getAllByRole("listitem")).toHaveLength(2);
+  expect(move).toHaveAccessibleDescription(/Loan.*1\.25/);
+  expect(
+    dialog.getByRole("button", { name: "Assign" }),
+  ).toHaveAccessibleDescription(/Deposit/);
+  fireEvent.click(move);
+  await dialog.findByText("Assignment updated.");
+  expect(calls.find((c) => c.method === "PUT")?.path).toBe(
+    path + "/movements/" + travel,
+  );
+});

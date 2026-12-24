@@ -13,6 +13,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Profile } from "../../lib/api";
+import { eventListKey } from "../../lib/queries/events";
 import { accountsKey } from "../../lib/queries/accounts";
 import { transactionsKey } from "../../lib/queries/transactions";
 import { makeRouter } from "../../router";
@@ -107,7 +108,11 @@ type PostHandler = (
 ) => Response | Promise<Response>;
 
 function setupFetch(
-  options: { profile?: Partial<Profile>; post?: PostHandler } = {},
+  options: {
+    profile?: Partial<Profile>;
+    post?: PostHandler;
+    events?: boolean;
+  } = {},
 ) {
   const profile = { ...baseProfile, ...options.profile };
   const calls: RecordedCall[] = [];
@@ -138,6 +143,15 @@ function setupFetch(
         body,
       });
 
+      if (
+        method === "GET" &&
+        url.pathname.endsWith("/event-budgets") &&
+        options.events
+      ) {
+        return Response.json({
+          budgets: [{ id: CAT_FOOD, name: "Trip", status: "ACTIVE" }],
+        });
+      }
       if (method === "GET" && url.pathname === "/api/v1/auth/session") {
         return Response.json({ userId: "owner" });
       }
@@ -294,7 +308,11 @@ const postCalls = (calls: RecordedCall[]) =>
 
 async function renderAt(
   path: string,
-  options: { profile?: Partial<Profile>; post?: PostHandler } = {},
+  options: {
+    profile?: Partial<Profile>;
+    post?: PostHandler;
+    events?: boolean;
+  } = {},
 ) {
   const { calls, fetchMock } = setupFetch(options);
   const router = makeRouter(
@@ -1481,3 +1499,67 @@ it.each([
     );
   },
 );
+
+it.each([true, false])(
+  "allows an expense when event lookup succeeds or fails (success=%s)",
+  async (events) => {
+    const { calls } = await renderAt(
+      `/app/movements/new?accountId=${ACC_BANK}`,
+      { events },
+    );
+    await waitForForm();
+    if (events) {
+      fireEvent.change(
+        await screen.findByLabelText("Event or project (optional)"),
+        { target: { value: CAT_FOOD } },
+      );
+    } else {
+      await waitFor(() =>
+        expect(calls.some((c) => c.path.includes("/event-budgets"))).toBe(true),
+      );
+      expect(screen.queryByLabelText("Event or project (optional)")).toBeNull();
+    }
+    await fillAmountAndSubmit("1.25");
+    await waitFor(() => expect(postCalls(calls)).toHaveLength(1));
+    expect(JSON.parse(postCalls(calls)[0]!.body).eventBudgetId).toBe(
+      events ? CAT_FOOD : undefined,
+    );
+  },
+);
+
+it("keeps the selected event in a lost-response retry after it leaves the active list", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  let attempt = 0;
+  const { calls, router } = await renderAt(
+    `/app/movements/new?accountId=${ACC_BANK}`,
+    {
+      events: true,
+      post: (body) =>
+        ++attempt === 1
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : createdResponse(body),
+    },
+  );
+  await waitForForm();
+  fireEvent.change(
+    await screen.findByLabelText("Event or project (optional)"),
+    { target: { value: CAT_FOOD } },
+  );
+  await fillAmountAndSubmit("1.25");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  act(() => {
+    router.options.context.queryClient.setQueryData(
+      eventListKey(SPACE_ID, "ACTIVE"),
+      { budgets: [] },
+    );
+  });
+  await screen.findByText(/The selected event is no longer active/);
+  fireEvent.click(retry);
+  await screen.findByText("Movement saved.");
+  const [first, second] = postCalls(calls);
+  expect(JSON.parse(first!.body).eventBudgetId).toBe(CAT_FOOD);
+  expect(second!.body).toBe(first!.body);
+  expect(second!.headers.get("Idempotency-Key")).toBe(
+    first!.headers.get("Idempotency-Key"),
+  );
+});
