@@ -88,6 +88,8 @@ func TestSharedExpenseConsumptionInBudgetsAndHistory(t *testing.T) {
 	command(participant, expense, "accept-projection", fmt.Sprintf(`{"action":"ACCEPT","categoryId":%q}`, participantCategory))
 	assertBudget("40.00", "60.00")
 	payerMovement, participantMovement := find(payer, expense, "EXPENSE"), find(participant, expense, "EXPENSE")
+	event := f.createEvent(payer, "event")
+	f.check(f.send("PUT", eventPath(payer, event.ID)+"/movements/"+payerMovement.ID, payer.token, "", ""), 409, "EVENT_EXPENSE_SHARED")
 	if payerMovement.Amount != "40.00" || payerMovement.AccountID != card ||
 		participantMovement.Amount != "60.00" || participantMovement.AccountID != "" ||
 		participantMovement.CategoryID == nil || *participantMovement.CategoryID != participantCategory ||

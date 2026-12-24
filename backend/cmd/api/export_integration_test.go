@@ -66,6 +66,10 @@ func TestExportData(t *testing.T) {
 	o.createWeekly("weekly")
 	o.occurrences()
 	const day = "2026-11-30"
+	event := f.createEvent(a, "export-event")
+	purchase := f.movement(a, "event-purchase", "EXPENSE", bank, "", h.payerCat, "1", day)
+	f.check(f.send("PUT", eventPath(a, event.ID)+"/movements/"+purchase.ID, a.token, "", ""), 204, "")
+	f.check(f.send("POST", b.path()+"/event-budgets", b.token, "other-event", strings.Replace(eventBody, "Viaje", "FOREIGN-EVENT", 1)), 201, "")
 	loan := f.createLoanAccount(a, "loan", loanAccountBody("LOAN", "100", "Bank", "100", `"annualRate":"10","termMonths":12,"paymentDay":10,"startDate":"2026-11-01"`))
 	f.check(f.loanPayment(a, loan.ID, "payment", loanPaymentBody(bank, "10", "2", "1", h.payerCat, day, "Loan")), 201, "")
 	rec := f.createReceivable(a, "receivable", receivableBody("Receivable", "40", "Debtor", "40"))
@@ -167,7 +171,7 @@ func TestExportData(t *testing.T) {
 	if len(rows["household_goal_lots"]) != 1 || rows["household_goal_lots"][0]["account_id"] != bank {
 		t.Fatal("missing own goal source")
 	}
-	if len(rows) != 39 || len(files) != len(rows)+2 {
+	if len(rows) != 41 || len(files) != len(rows)+2 {
 		t.Fatal("unexpected entity count", len(rows))
 	}
 	if len(rows["personal_plan"]) != 1 || rows["personal_plan"][0]["plan"] != "PLUS" || len(rows["plan_grants"]) != 1 {
@@ -201,6 +205,9 @@ func TestExportData(t *testing.T) {
 	check("categories", "id", h.payerCat)
 	check("movements", "category_id", h.payerCat)
 	check("installments", "installment", "10.00")
+	check("event_budgets", "target", "10.00")
+	check("event_budget_movements", "movement_id", purchase.ID)
+	check("event_budget_movements", "budget_id", event.ID)
 	check("budgets", "total_limit", "20.00")
 	check("budget_allocations", "amount", "15.00")
 	check("goals", "target", "50.01")

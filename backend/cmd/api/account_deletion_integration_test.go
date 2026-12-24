@@ -187,12 +187,14 @@ func seedDeletionHistory(t *testing.T, f budgetFixture, user budgetUser, bank, c
 	}
 	card := f.account(user, "CREDIT_CARD", "0")
 	movement := f.movement(user, "purchase", "EXPENSE", card, "", category, "5", date)
+	event := f.createEvent(user, "purge-event")
+	f.check(f.send("PUT", eventPath(user, event.ID)+"/movements/"+movement.ID, user.token, "", ""), 204, "")
 	f.check(f.send("POST", user.path()+"/transactions/"+movement.ID+"/reversal", user.token, "reverse", ""), 201, "")
 	loan := f.createLoanAccount(user, "loan", loanAccountBody("LOAN", "10", "Banco", "10", `"annualRate":"1","termMonths":12,"paymentDay":15,"startDate":"2026-11-01"`))
 	f.check(f.loanPayment(user, loan.ID, "repay", loanPaymentBody(bank, "1", "0", "0", "", date, "")), 201, "")
 	receivable := f.createReceivable(user, "receivable", receivableBody("Cuenta", "10", "Persona", "10"))
 	f.check(f.receivableCollection(user, receivable.ID, "collect", collectionBody(bank, "1", "0", "", date, "")), 201, "")
-	return []string{budget.ID, goal.ID, obligation.ID, card, movement.ID, loan.ID, receivable.ID}
+	return []string{event.ID, budget.ID, goal.ID, obligation.ID, card, movement.ID, loan.ID, receivable.ID}
 }
 
 func scanPurgedData(t *testing.T, f budgetFixture, user budgetUser, markers ...string) {

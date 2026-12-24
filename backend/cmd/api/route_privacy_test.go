@@ -21,6 +21,15 @@ const (
 
 // Keep this inventory in sync with the contract and the matrix in docs/08.
 var privacyRoutes = map[string]privacyScope{
+	"GET /event-budgets":                                         personal,
+	"POST /event-budgets":                                        personal,
+	"GET /event-budgets/{budgetId}":                              personal,
+	"PUT /event-budgets/{budgetId}":                              personal,
+	"DELETE /event-budgets/{budgetId}":                           personal,
+	"GET /event-budgets/{budgetId}/movements":                    personal,
+	"PUT /event-budgets/{budgetId}/movements/{transactionId}":    personal,
+	"DELETE /event-budgets/{budgetId}/movements/{transactionId}": personal,
+
 	"GET /household-budgets":                                        household,
 	"POST /household-budgets":                                       household,
 	"GET /household-budgets/{budgetId}":                             household,

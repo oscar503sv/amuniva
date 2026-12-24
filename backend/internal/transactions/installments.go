@@ -41,6 +41,7 @@ type InstallmentPlan struct {
 }
 
 type CreateInstallmentPurchase struct {
+	EventBudgetID        *string `json:"eventBudgetId"`
 	Amount               string  `json:"amount"`
 	Installments         int     `json:"installments"`
 	FirstInstallmentDate *string `json:"firstInstallmentDate"`
@@ -77,6 +78,7 @@ type InstallmentPurchaseList struct {
 }
 
 type installmentPurchaseCanonical struct {
+	EventBudgetID        pgtype.UUID `json:",omitzero"`
 	CardID               string
 	Amount               int64
 	Installments         int
@@ -285,8 +287,18 @@ func (s *Movements) CreateInstallmentPurchase(ctx context.Context, space spaces.
 			if err != nil {
 				return writeCommand{}, err
 			}
+			if input.EventBudgetID != nil {
+				command.Canonical.EventBudgetID = ParseID(*input.EventBudgetID)
+				if !command.Canonical.EventBudgetID.Valid {
+					return writeCommand{}, ValidationError("eventBudgetId")
+				}
+			}
 			return writeCommand{canonical: command.Canonical, run: func() (pgtype.UUID, error) {
-				return command.run(ctx, tx, space)
+				id, err := command.run(ctx, tx, space)
+				if err == nil && command.Canonical.EventBudgetID.Valid {
+					err = SetEventBudget(ctx, tx, space, command.Canonical.EventBudgetID, id, true)
+				}
+				return id, err
 			}}, nil
 		})
 }

@@ -34,6 +34,7 @@ type ValidationError string
 func (e ValidationError) Error() string { return "invalid transaction field: " + string(e) }
 
 type Movement struct {
+	EventBudgetID        *string               `json:"eventBudgetId,omitempty"`
 	ID                   string                `json:"id"`
 	Type                 string                `json:"type"`
 	AccountID            string                `json:"accountId"`
@@ -125,6 +126,7 @@ func (kind MovementKind) hasCounterAccount() bool {
 }
 
 type CreateMovement struct {
+	EventBudgetID    *string      `json:"eventBudgetId"`
 	Type             MovementKind `json:"type"`
 	AccountID        string       `json:"accountId"`
 	CounterAccountID *string      `json:"counterAccountId"`
@@ -204,7 +206,7 @@ func movement(row repository.MovementRow, today time.Time) Movement {
 		}
 	}
 	return Movement{
-		ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
+		EventBudgetID: optionalID(row.EventBudgetID), ID: row.PublicID.String(), Type: row.Kind, AccountID: row.PrimaryAccountID.String(),
 		CounterAccountID: optionalID(row.OtherAccountID), CategoryID: optionalID(row.CategoryPublicID), Amount: money.Format(row.AmountMinor, int(row.MinorUnits)),
 		Currency: row.CurrencyCode, EffectiveDate: row.EffectiveDate.Time.Format(time.DateOnly),
 		Description: description, ReversalOf: optionalID(row.ReversalOfPublicID),
@@ -274,6 +276,12 @@ func validateCreate(input CreateMovement, exponent int) (repository.NewMovement,
 	var result repository.NewMovement
 	if !input.Type.Valid() {
 		return result, ValidationError("type")
+	}
+	if input.EventBudgetID != nil {
+		result.EventBudget = ParseID(*input.EventBudgetID)
+		if input.Type != MovementExpense || !result.EventBudget.Valid {
+			return result, ValidationError("eventBudgetId")
+		}
 	}
 	result.Kind = string(input.Type)
 	result.Account = ParseID(input.AccountID)
@@ -358,7 +366,11 @@ func (s *Movements) Create(ctx context.Context, space spaces.AuthorizedSpace, ke
 				return writeCommand{}, err
 			}
 			return writeCommand{canonical: validated, run: func() (pgtype.UUID, error) {
-				return runCreate(ctx, tx, space, validated, input.EffectiveDate, today)
+				id, err := runCreate(ctx, tx, space, validated, input.EffectiveDate, today)
+				if err == nil && validated.EventBudget.Valid {
+					err = SetEventBudget(ctx, tx, space, validated.EventBudget, id, true)
+				}
+				return id, err
 			}}, nil
 		})
 }

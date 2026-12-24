@@ -407,6 +407,8 @@ func (h movementHandlers) writeError(w http.ResponseWriter, r *http.Request, err
 		httpx.WriteError(w, http.StatusConflict, "BALANCE_UNCHANGED", "El saldo ya coincide.", nil)
 	case errors.Is(err, transactions.ErrBalanceAdjustmentUnavailable):
 		httpx.WriteError(w, http.StatusConflict, "BALANCE_ADJUSTMENT_UNAVAILABLE", "La cuenta aún no tiene movimientos.", nil)
+	case errors.Is(err, transactions.ErrEventArchived):
+		httpx.WriteError(w, http.StatusConflict, "EVENT_BUDGET_ARCHIVED", "Reactiva el evento antes de asignar gastos.", nil)
 	case errors.Is(err, transactions.ErrAlreadyReversed):
 		httpx.WriteError(w, http.StatusConflict, "ALREADY_REVERSED", "El movimiento ya fue revertido.", nil)
 	case errors.Is(err, transactions.ErrSharedExpenseReversal):
