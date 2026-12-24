@@ -1024,7 +1024,7 @@ Para medir el límite en PostgreSQL 19 de pruebas, desde backend con las conexio
 
 ### Caducidad de las copias
 
-La política documentada de copias cifradas mantiene 14 diarias y ocho semanales y conserva cada copia de actualización hasta cerrar su ventana de reversión. No se ha medido la caducidad efectiva del bucket. Verificar poda, versiones y copias extraordinarias en cada ensayo. La supresión llega a las copias por expiración. Tras restaurar una copia aislada, conciliar las solicitudes y cancelaciones posteriores con el registro restringido, impedir accesos y envíos, reaplicar los cierres y las purgas vencidas y verificar el resultado antes de reabrir. Si no es posible reconstruir las bajas de forma fiable, no reabrir y escalar a seguridad.
+Las copias diarias caducan a los 14 días y las semanales a los 56 por reglas del bucket (ADR-077). Una copia hecha antes de actualizar sigue la caducidad diaria. No se ha medido la caducidad efectiva del bucket. Verificar poda, versiones y copias extraordinarias en cada ensayo. La supresión llega a las copias por expiración. Tras restaurar una copia aislada, conciliar las solicitudes y cancelaciones posteriores con el registro restringido, impedir accesos y envíos, reaplicar los cierres y las purgas vencidas y verificar el resultado antes de reabrir. Si no es posible reconstruir las bajas de forma fiable, no reabrir y escalar a seguridad.
 
 ## Despliegue y primer Owner de consola (ADR-070)
 

@@ -101,6 +101,7 @@ export const en = {
       "Hosting and transfers",
       "Application data is hosted in Germany by Hetzner Online GmbH, Germany (EU). To deliver emails, Resend receives the recipient address and message contents, which involves an international transfer to the United States.",
       "Your connection to Amuniva passes through the network of Cloudflare, Inc., United States, which protects us from attacks. To filter them, it decrypts traffic in transit and encrypts it again on the way to our server. It may process your IP address, technical connection details and the content you send or receive, in data centers in different countries.",
+      "Cloudflare also stores database backups, which may be kept in data centers outside your country. We encrypt them on our server before sending them, and Cloudflare does not have the key to open them.",
       "If you write to the contact address, Zoho Mail receives and stores your address, message contents and attachments in the United States. We use that data to reply and handle your request.",
       "When monitoring is enabled, Owlee runs on the same server. Reports contain technical details such as time, error type, release and route template. Personal data, visitor IP, cookies, financial content and original messages are excluded. Sentry Cloud would only be an alternative if activated and this notice updated.",
     ],
@@ -110,7 +111,7 @@ export const en = {
       "We keep your personal space, credentials and records of acceptance and marketing choices through account life and the grace period. We clear sessions seven days after expiry or revocation, authentication events after 90 days and expired throttles after 30 days without updates. Audit and closure events last 365 days. Purging removes linked records earlier and leaves an event without an account holder.",
       "The Amuniva team uses your email address to send a personal beta invitation. The link expires after seven days. We delete each invitation record, including the address, 30 days after creation even if you do not accept it, or earlier if you close the linked account.",
       "Pending deliveries remain until resolved and are cleared 30 days after processing or exhausting attempts. Reauthentication fingerprints expire in one hour. We plan to keep Owlee events for 14 days and backups for up to seven additional days.",
-      "Our encrypted backup plan retains 14 daily copies, eight weekly copies and upgrade backups until rollback is no longer needed. Data leaves those copies when they expire and are pruned. Providers have their own schedules and technical processes may be delayed.",
+      "We make an encrypted backup every day. Daily copies are deleted after 14 days and weekly copies after 56. Information you delete may remain in those copies until they expire. If we restore one, we apply later deletions again. Providers have their own schedules and technical processes may be delayed.",
     ],
     [
       "delete",

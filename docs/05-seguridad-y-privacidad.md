@@ -256,7 +256,7 @@ No se crea un enlace público ni se persiste el ZIP en servidor. El archivo desc
 
 ## Aceptación y privacidad de la beta (AMU-101, ADR-069)
 
-Oscar Aragón, persona natural bajo la marca Amuniva, atiende solicitudes en support@amuniva.com. Configurar `EMAIL_SUPPORT` con ese correo. La edad mínima de uso es 18 años. El alojamiento es de Hetzner Online GmbH, Alemania (UE). El correo implica transferencia a Resend en Estados Unidos. El buzón de contacto está en Zoho Mail, con almacenamiento en Estados Unidos. El tráfico web pasa por Cloudflare (Estados Unidos), que lo descifra para filtrarlo (ADR-075). Revisar [las cuestiones legales abiertas](legal/preguntas-abogado.md) antes del lanzamiento.
+Oscar Aragón, persona natural bajo la marca Amuniva, atiende solicitudes en support@amuniva.com. Configurar `EMAIL_SUPPORT` con ese correo. La edad mínima de uso es 18 años. El alojamiento es de Hetzner Online GmbH, Alemania (UE). El correo implica transferencia a Resend en Estados Unidos. El buzón de contacto está en Zoho Mail, con almacenamiento en Estados Unidos. El tráfico web pasa por Cloudflare (Estados Unidos), que lo descifra para filtrarlo (ADR-075). Cloudflare R2 guarda los respaldos ya cifrados, sin la clave para abrirlos (ADR-077). Revisar [las cuestiones legales abiertas](legal/preguntas-abogado.md) antes del lanzamiento.
 
 Solo se emiten las cookies propias de sesión y desafío. La SPA utiliza almacenamiento web para navegación, privacidad, coordinación de sesiones, invitaciones y reintentos. No hay analítica de navegación ni cookies de terceros. No se presenta un selector de cookies porque no hay opciones no esenciales. Revalidar al cambiar la instrumentación, los scripts o la política de terceros.
 
