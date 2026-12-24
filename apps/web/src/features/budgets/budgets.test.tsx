@@ -719,8 +719,11 @@ it.each([
   },
 );
 
-it("uses the overview's own empty-budget text", async () => {
+it("uses the overview's own empty-budget text after dismissing first steps", async () => {
   await show({ path: "/app" });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Hide first steps" }),
+  );
   expect(
     await screen.findByText("You don't have a budget for this month yet."),
   ).toBeVisible();

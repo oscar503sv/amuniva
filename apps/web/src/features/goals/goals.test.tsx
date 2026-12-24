@@ -129,33 +129,32 @@ async function show({
         return Response.json({ reminders: [], count: 0, nextCursor: null });
       case `/api/v1/spaces/${spaceId}/accounts`:
         return Response.json({
-          accounts:
-            !dashboard && eligible
-              ? [
-                  {
-                    id: accountId,
-                    name: "Savings",
-                    status: "ACTIVE",
-                    type: "BANK",
-                    class: "ASSET",
-                    currency: "USD",
-                    balance: "250.00",
-                    available: "237.00",
-                    earmarked: "13.00",
-                  },
-                  {
-                    id: "other-account",
-                    name: "Checking",
-                    status: "ACTIVE",
-                    type: "BANK",
-                    class: "ASSET",
-                    currency: "USD",
-                    balance: "100.00",
-                    available: "100.00",
-                    earmarked: "0.00",
-                  },
-                ]
-              : [],
+          accounts: eligible
+            ? [
+                {
+                  id: accountId,
+                  name: "Savings",
+                  status: "ACTIVE",
+                  type: "BANK",
+                  class: "ASSET",
+                  currency: "USD",
+                  balance: "250.00",
+                  available: "237.00",
+                  earmarked: "13.00",
+                },
+                {
+                  id: "other-account",
+                  name: "Checking",
+                  status: "ACTIVE",
+                  type: "BANK",
+                  class: "ASSET",
+                  currency: "USD",
+                  balance: "100.00",
+                  available: "100.00",
+                  earmarked: "0.00",
+                },
+              ]
+            : [],
         });
       case `/api/v1/spaces/${spaceId}/categories`:
         return Response.json({
@@ -505,6 +504,9 @@ it.each([
     ).toBe(percentage);
     expect(screen.getByText(`${percentage}%`)).toBeVisible();
     if (percentage === "100") expect(screen.getByText("Achieved")).toBeTruthy();
+    await waitFor(() =>
+      expect(reads).toContain(`/api/v1/spaces/${spaceId}/categories`),
+    );
     expect(
       [
         ...new Set(reads.filter((path) => path.startsWith("/api/v1/spaces/"))),

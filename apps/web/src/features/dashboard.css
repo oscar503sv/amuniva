@@ -1,3 +1,8 @@
+/* While onboarding, offer a movement only through its eligible step. */
+.dashboard:has(.overview-grid[data-first-steps]) .page-header__new,
+.overview-grid[data-first-steps] .overview-history .ui-empty a {
+  display: none;
+}
 .overview-grid {
   display: grid;
   gap: var(--space-lg);
