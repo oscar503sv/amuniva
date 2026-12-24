@@ -197,6 +197,8 @@ jobs:
           persist-credentials: false
       - name: Validar Compose de producción
         run: bash infrastructure/scripts/test-coolify-compose.sh
+      - name: Revisar scripts de respaldo
+        run: shellcheck infrastructure/backup/*.sh
       - name: Configurar Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

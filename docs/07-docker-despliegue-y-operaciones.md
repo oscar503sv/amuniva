@@ -840,53 +840,61 @@ expiración de enlaces y la cola de correo pendiente.
 
 #### Respaldos y ensayo de restauración
 
-Crear un login dedicado `backup_reader` sin privilegios de administración.
-Conceder `CONNECT` en `amuniva` y lectura de todas las tablas y secuencias
-del respaldo, incluidas las futuras (en este clúster dedicado se puede usar
-`pg_read_all_data`). Probar el dump completo como ese rol. Crear su
-contraseña con `\password` bajo `SET log_statement = 'none'` y guardar una
-copia en un archivo del host `0600` para el cron. El rol `app_readonly`
-tiene permisos de consulta limitados y no reemplaza el rol de respaldo.
+Decisión en ADR-077. El programa es `infrastructure/backup/amuniva-backup.sh`. Se
+instala en el host y un temporizador de systemd lo ejecuta cada día a las 08:00 UTC
+(02:00 en El Salvador).
 
-Programar cron del host, por ejemplo a las 02:00 hora del VPS, con exclusión
-de ejecuciones simultáneas y alertas por fallo o ausencia de un respaldo
-reciente. Resolver el contenedor `postgres` del recurso correcto en cada
-ejecución. En un script Bash con `set -euo pipefail`, `set +x` y
-`umask 077`, escribir el resultado primero a un archivo temporal de un
-directorio privado. Configurar `AGE_RECIPIENT` con la clave pública y mantener
-la identidad privada fuera del VPS.
+**Qué hace.** Localiza el contenedor `postgres` del recurso de producción, ejecuta
+`pg_dump` dentro de él con una sesión de solo lectura, cifra el flujo con `age` y sube
+el resultado a R2. El volcado nunca se escribe sin cifrar. Comprueba el tamaño remoto
+antes de darlo por bueno. Los domingos guarda además una copia semanal.
+
+| Prefijo del bucket `amuniva-backups` | Contenido | Caducidad (regla de ciclo de vida) |
+|---|---|---|
+| `daily/` | Copia diaria | 14 días |
+| `weekly/` | Copia del domingo | 56 días |
+| `keys/` | `totp_key`, `email_token_key` y `email_unsubscribe_key`, cifradas | No caduca |
+
+**Preparación del bucket.** Privado, sin dominio ni acceso público. Crear las dos
+reglas de caducidad y una regla de bloqueo (**Bucket lock**) de siete días sobre todo
+el bucket, para que una credencial robada en el VPS no pueda borrar ni sobrescribir las
+copias recientes. Usar un token «Object Read & Write» limitado a este bucket.
+
+**Instalación.** Generar la identidad con `age-keygen` en un equipo de confianza, nunca
+en el VPS. Guardar la clave privada en el gestor de claves y otra copia fuera de línea:
+sin ella las copias no se pueden abrir. Descargar el script de un commit revisado y
+ejecutar `sudo bash amuniva-backup.sh install`. Pregunta el UUID del recurso, la clave
+pública y los datos de R2, sin mostrar las credenciales. Las guarda en
+`/etc/amuniva/backup.env` (`root`, `0600`). Hace un respaldo real y solo entonces activa
+el temporizador. Tras rotar una de las tres claves ejecutar `sudo amuniva-backup keys`.
 
 ```bash
-docker exec -i "$postgres_container" sh -ec '
-  IFS= read -r PGPASSWORD
-  export PGPASSWORD
-  exec pg_dump -w -h 127.0.0.1 -U backup_reader -d amuniva -Fc
-' < "$backup_password_file" | age -r "$AGE_RECIPIENT" > "$encrypted_tmp"
+sudo amuniva-backup run                          # respaldo inmediato, antes de actualizar
+systemctl list-timers amuniva-backup.timer       # próxima ejecución
+journalctl -u amuniva-backup.service -n 20       # último resultado
 ```
 
-Publicar solo archivos cifrados de ejecuciones exitosas a un bucket externo
-privado con credenciales dedicadas. Registrar fecha UTC, commit, versión de
-esquema y checksum del cifrado. Usar como política inicial 14 copias diarias
-y 8 semanales y conservar el respaldo de cada actualización hasta cerrar su
-ventana de reversión. Validar la subida antes de podar copias. Coolify ofrece
-**Scheduled Tasks** dentro de contenedores y backups de motores en recursos
-soportados. Validar en Coolify real si el PostgreSQL de esta *Application*
-Compose aparece como respaldable. El flujo documentado usa cron porque cifra
-en el VPS antes de enviar y mantiene la identidad privada fuera del VPS.
-[Scheduled Tasks](https://coolify.io/docs/core/automation/scheduled-tasks/overview)
-[Backups de Coolify](https://coolify.io/docs/databases/backups)
+`HEARTBEAT_URL` es opcional en `backup.env`. Se visita al terminar bien, para que un
+monitor externo avise si falta un respaldo. Pendiente de configurar.
 
-Ensayar la restauración periódicamente, antes de una migración de riesgo y
-cada vez que cambie el proceso. Descargar y verificar el archivo cifrado en
-un entorno aislado. Iniciar solo PostgreSQL 19 con volumen nuevo y secretos
-de ese entorno para crear los roles. El dump de una base no incluye roles.
-Retirar el schema `amuniva` de bootstrap con `DROP SCHEMA amuniva` **solo
-en esa base vacía de restauración**. Descifrar con `age -d -i "$identity"`
-y pasar el flujo a `pg_restore --exit-on-error --single-transaction` como
-administrador, conservando propietarios y ACL. Validar la versión de Goose,
-roles y grants, arranque del commit correspondiente, consultas de muestra
-y `ledger-verify`. Deshabilitar salidas a correo durante el ensayo y registrar
-el tiempo de recuperación y la antigüedad real de la copia.
+**Ensayo de restauración.** En un equipo con Docker y `age`, descargar una copia y
+ejecutar:
+
+```bash
+infrastructure/backup/restore-check.sh production-….dump.age identidad.txt
+```
+
+Crea un PostgreSQL desechable sin puertos ni salida a internet, con las imágenes del
+commit que figura en el nombre de la copia. Restaura en una transacción, muestra la
+versión del esquema y ejecuta `ledger-verify`. Al terminar borra el contenedor y sus
+datos. Repetirlo cada mes, antes de una migración de riesgo y cuando cambie el proceso.
+Registrar la duración y la antigüedad de la copia.
+
+**Recuperación real.** Provisionar secretos nuevos, recuperar las tres claves de `keys/`
+en `AMUNIVA_SECRETS_DIR` y arrancar solo PostgreSQL con un volumen vacío. Ejecutar
+`DROP SCHEMA amuniva` **solo en esa base vacía** y restaurar como administrador con
+`pg_restore --exit-on-error --single-transaction`, conservando propietarios y permisos.
+Conciliar las bajas posteriores a la copia antes de reabrir (ver «Caducidad de las copias»).
 
 #### Operaciones puntuales
 
