@@ -9,9 +9,11 @@ import { featuredGoal } from "./featured-goal";
 import "./goals.css";
 
 export function FeaturedGoalOverview({
+  hideEmpty,
   spaceId,
   timeZone,
 }: {
+  hideEmpty: boolean;
   spaceId: string;
   timeZone: string;
 }) {
@@ -19,6 +21,7 @@ export function FeaturedGoalOverview({
   const query = useGoals(spaceId, "ACTIVE");
   const today = todayInTimeZone(timeZone);
   const goal = query.isSuccess ? featuredGoal(query.data, today) : undefined;
+  if (hideEmpty && !goal && !query.isError) return null;
   return (
     <Card className="goal-card goal-overview">
       <h3>{t.goalFeatured}</h3>

@@ -1,15 +1,24 @@
 import { Link } from "@tanstack/react-router";
-import { Card, EmptyState, Icon } from "@amuniva/ui";
+import { lazy, Suspense, useState } from "react";
+import { Card, EmptyState, Icon, LoadingState } from "@amuniva/ui";
+import { chunkFailure } from "../lib/lazy-page";
 import { usdMinor } from "../lib/format";
 import { useI18n } from "../lib/i18n";
 import { useMoneyFormat } from "../lib/privacy";
 import { useAccounts } from "../lib/queries/accounts";
+import { useHouseholdSpace } from "../lib/queries/spaces";
+import { useFirstSteps } from "../lib/queries/first-steps";
+import { hideFirstSteps } from "../lib/first-steps-preference";
 import { accountTotal, AccountLink } from "./accounts";
 import { BudgetOverview } from "./budgets";
-import { History } from "./activity";
 import { FeaturedGoalOverview } from "./goals";
 import { PersonalSpace, QueryState } from "./finance";
 import { UpcomingPaymentsOverview } from "./obligations";
+
+const History = lazy(async () => ({
+  default: (await import("./activity").catch(chunkFailure)).History,
+}));
+const FirstSteps = lazy(() => import("./first-steps").catch(chunkFailure));
 
 export function Overview({
   timeZone,
@@ -22,6 +31,7 @@ export function Overview({
     <PersonalSpace>
       {(spaceId, currency) => (
         <OverviewContent
+          key={spaceId}
           spaceId={spaceId}
           currency={currency}
           timeZone={timeZone}
@@ -46,6 +56,34 @@ function OverviewContent({
   const { t, locale } = useI18n();
   const { renderMoney } = useMoneyFormat();
   const result = useAccounts(spaceId, "ALL");
+  const household = useHouseholdSpace();
+  const [dismissed, setDismissed] = useState(false);
+  const progress = useFirstSteps(
+    spaceId,
+    timeZone,
+    !dismissed && !result.isError,
+  );
+  const loading = <LoadingState layout="summary" label={t.loading} />;
+  const waiting =
+    !dismissed &&
+    !result.isError &&
+    (result.isPending ||
+      progress.isPending ||
+      (result.isFetching && !result.isFetchedAfterMount) ||
+      (household.isFetching && !household.isFetchedAfterMount));
+  const steps =
+    !waiting &&
+    !dismissed &&
+    result.isSuccess &&
+    household.isSuccess &&
+    progress.isSuccess &&
+    progress.data &&
+    (!result.data.length ||
+      !progress.data.movement ||
+      !progress.data.budget.any)
+      ? progress.data
+      : null;
+  const compact = !result.data?.length && (waiting || !!steps);
   const accounts = result.data?.filter(
     ({ status, includeInOverview }) => status === "ACTIVE" && includeInOverview,
   );
@@ -66,9 +104,28 @@ function OverviewContent({
   const money = (minor: bigint) =>
     renderMoney(minor.toString(), locale, currency);
   return (
-    <div className="overview-grid">
+    <div
+      className="overview-grid"
+      data-first-steps={(!!steps && !result.data?.length) || undefined}
+    >
       <QueryState query={result} layout="summary" />
-      {result.isSuccess && accounts?.length === 0 && (
+      {compact && waiting && !result.isPending && loading}
+      {steps && result.data && (
+        <Suspense fallback={loading}>
+          <FirstSteps
+            accounts={result.data}
+            movement={steps.movement}
+            budget={steps.budget.any}
+            household={!!household.data}
+            onHide={() => {
+              hideFirstSteps(steps.key);
+              setDismissed(true);
+              document.querySelector<HTMLElement>(".page-header h1")?.focus();
+            }}
+          />
+        </Suspense>
+      )}
+      {!compact && result.isSuccess && accounts?.length === 0 && (
         <Card className="overview-empty">
           <EmptyState
             icon="wallet"
@@ -142,29 +199,38 @@ function OverviewContent({
           </Card>
         </>
       )}
-      <Card>
-        <BudgetOverview spaceId={spaceId} timeZone={timeZone} />
-      </Card>
-      <Card>
-        <UpcomingPaymentsOverview
-          accounts={accounts ?? []}
-          spaceId={spaceId}
-          timeZone={timeZone}
-          currency={currency}
-          remindersEnabled={remindersEnabled}
-        />
-      </Card>
-      <Card className="overview-history">
-        <h3>{t.recent}</h3>
-        <History
-          spaceId={spaceId}
-          timeZone={timeZone}
-          limit={5}
-          showAccountError={false}
-          dateHeading="h4"
-        />
-      </Card>
-      <FeaturedGoalOverview spaceId={spaceId} timeZone={timeZone} />
+      {(!compact || steps?.budget.current) && (
+        <Card>
+          <BudgetOverview spaceId={spaceId} timeZone={timeZone} />
+        </Card>
+      )}
+      <UpcomingPaymentsOverview
+        hideEmpty={compact}
+        accounts={accounts ?? []}
+        spaceId={spaceId}
+        timeZone={timeZone}
+        currency={currency}
+        remindersEnabled={remindersEnabled}
+      />
+      {!compact && (
+        <Card className="overview-history">
+          <h3>{t.recent}</h3>
+          <Suspense fallback={loading}>
+            <History
+              spaceId={spaceId}
+              timeZone={timeZone}
+              limit={5}
+              overview
+              dateHeading="h4"
+            />
+          </Suspense>
+        </Card>
+      )}
+      <FeaturedGoalOverview
+        hideEmpty={compact}
+        spaceId={spaceId}
+        timeZone={timeZone}
+      />
     </div>
   );
 }

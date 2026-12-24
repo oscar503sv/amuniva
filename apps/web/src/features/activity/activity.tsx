@@ -80,7 +80,7 @@ export function History({
   timeZone,
   accountId,
   filterable = false,
-  showAccountError = true,
+  overview = false,
   initialFilters = {},
   initialMovementId,
   limit,
@@ -90,7 +90,7 @@ export function History({
   timeZone: string;
   accountId?: string;
   filterable?: boolean;
-  showAccountError?: boolean;
+  overview?: boolean;
   initialFilters?: TransactionFilters;
   initialMovementId?: string;
   limit?: number;
@@ -98,7 +98,8 @@ export function History({
 }) {
   const { t, locale } = useI18n();
   const { hidden, renderMoney } = useMoneyFormat();
-  const accounts = useAccounts(spaceId, "ALL");
+  // The overview already owns this query, including its error and retry.
+  const accounts = useAccounts(spaceId, "ALL", !overview);
   const categories = useActivityCategories(spaceId);
   const [filters, setFilters] = useState<TransactionFilters>(initialFilters);
   const [selected, setSelected] = useState(initialMovementId);
@@ -331,7 +332,7 @@ export function History({
           </div>
         </search>
       )}
-      {showAccountError && accounts.isError && <QueryState query={accounts} />}
+      {!overview && accounts.isError && <QueryState query={accounts} />}
       {categories.isError && <QueryState query={categories} />}
       <Alert tone="success">{success ? t.reversedSuccess : undefined}</Alert>
       {invalidRange ? (

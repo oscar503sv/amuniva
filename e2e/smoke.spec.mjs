@@ -39,7 +39,7 @@ test("Caddy preserves the script-free unsubscribe confirmation", async ({
   await expect(page.getByText(/Solicitud recibida/)).toBeVisible();
 });
 
-test("login, accounts, back and a personal transaction under Caddy CSP", async ({
+test("registration, first steps and personal activity under Caddy CSP", async ({
   page,
   request,
 }) => {
@@ -113,11 +113,31 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await expect(
     page.getByRole("heading", { name: "Mi espacio personal" }),
   ).toBeVisible();
+  const steps = page.getByRole("region", { name: "Primeros pasos" });
+  const home = page.locator('.space-selector a[href="/app"]');
+  async function checkSteps(action, done) {
+    await expect(steps.getByText("Hecho", { exact: true })).toHaveCount(done);
+    const primary = steps.locator("a.ui-button--primary");
+    await expect(primary).toHaveAccessibleName(action);
+    const viewport = page.viewportSize();
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await audit("Primeros pasos · " + action + " · " + width);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    }
+    await page.setViewportSize(viewport);
+    await primary.click();
+  }
+  await expect(steps).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Nuevo movimiento" }),
+  ).toHaveCount(0);
+  await expect(steps.locator('a[href*="/movements/new"]')).toHaveCount(0);
+  await expect(page.locator(".overview-grid > .ui-card")).toHaveCount(1);
   await audit("Inicio");
-  await page
-    .getByRole("navigation")
-    .getByRole("link", { name: "Cuentas", exact: true })
-    .click();
+  await checkSteps("Agregar cuenta", 0);
   await button("Crear cuenta").click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Nombre", { exact: true }).fill("Caja");
@@ -153,6 +173,11 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await account.click();
   await page.locator('a[href^="/app/movements/new?accountId="]').click();
   await expect(page.getByLabel("Cuenta", { exact: true })).toHaveValue(/.+/);
+  await link("Volver a Inicio").click();
+  await checkSteps("Registrar movimiento", 1);
+  const source = page.getByLabel("Cuenta", { exact: true });
+  await source.selectOption({ index: 1 });
+  await expect(source.locator("option:checked")).toContainText("Caja");
   await page.getByLabel("Importe", { exact: true }).fill("1.25");
   await page
     .getByLabel("Categoría", { exact: true })
@@ -170,6 +195,17 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
     page.getByText("Movimiento registrado.", { exact: true }),
   ).toBeVisible();
   await audit("Confirmación");
+  await home.click();
+  await checkSteps("Crear presupuesto", 2);
+  await button("Crear presupuesto").click();
+  await expect(page.getByText("Presupuesto actualizado.")).toBeVisible();
+  await home.click();
+  await expect(
+    page.getByRole("heading", { name: "Últimos movimientos" }),
+  ).toBeVisible();
+  await expect(page.locator(".overview-grid .ui-loading")).toHaveCount(0);
+  await expect(steps).toHaveCount(0);
+  await audit("Inicio con los tres pasos completos");
   await page.goto(eventURL);
   const spent = page
     .locator(".event-values div")

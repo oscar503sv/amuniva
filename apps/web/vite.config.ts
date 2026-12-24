@@ -65,6 +65,11 @@ export default defineConfig({
               test: /[\\/]lib[\\/]((queries|commands|catalogs)[\\/]events|use-event-write|event-expenses)\./,
             },
             {
+              // The overview only loads history when it has a recent activity card.
+              name: "activity",
+              test: /[\\/]features[\\/]activity[\\/](index\.ts|activity\.tsx)$/,
+            },
+            {
               // Coalesce small helpers shared by lazy screens, leaving entry dependencies in common.
               name: "finance-shared",
               test: /[\\/]src[\\/](features|lib)[\\/]/,
