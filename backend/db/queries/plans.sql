@@ -14,6 +14,7 @@ SELECT p.plan::text AS plan,p.version::integer AS version,
    AND a.status='ACTIVE' AND a.kind IN ('CASH','BANK','OTHER_ASSET','CREDIT_CARD'))::bigint AS accounts,
  (SELECT count(*) FROM amuniva.goals g WHERE g.space_id=p.space_id AND g.space_kind=actor.space_kind AND g.status='ACTIVE')::bigint AS goals,
  (SELECT count(*) FROM amuniva.obligations o WHERE o.space_id=p.space_id AND o.status='ACTIVE')::bigint AS obligations,
+ (SELECT count(*) FROM amuniva.event_budgets e WHERE e.space_id=p.space_id AND e.status='ACTIVE')::bigint AS event_budgets,
  ((SELECT count(*) FROM amuniva.space_memberships m JOIN amuniva.users u ON u.id=m.user_id AND u.status='ACTIVE'
    WHERE m.space_id=p.space_id AND m.space_kind='HOUSEHOLD' AND m.status='ACTIVE')
  + (SELECT count(*) FROM amuniva.household_invitations i WHERE actor.role='ADMIN' AND i.household_space_id=p.space_id

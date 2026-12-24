@@ -16,6 +16,7 @@ func (s *Service) PlanLimitsEnforced() bool { return s.policy.Enforced }
 type Resource string
 
 const (
+	EventBudgets       Resource = "eventBudgets"
 	Accounts           Resource = "accounts"
 	Goals              Resource = "goals"
 	Obligations        Resource = "obligations"
@@ -52,7 +53,7 @@ func (p PlanPolicy) limits(name string, version int32) (map[Resource]int64, erro
 	if !p.Enforced || name == "PLUS" {
 		return map[Resource]int64{Members: MaxActiveHouseholdMembers}, nil
 	}
-	return map[Resource]int64{Accounts: 5, Goals: 4, Obligations: 10, Members: 2}, nil
+	return map[Resource]int64{EventBudgets: 1, Accounts: 5, Goals: 4, Obligations: 10, Members: 2}, nil
 }
 
 func (s *Service) Plan(ctx context.Context, space AuthorizedSpace) (Plan, error) {
@@ -83,6 +84,7 @@ func (space AuthorizedSpace) plan(ctx context.Context, db repository.DB) (Plan, 
 		add(Accounts, r.Accounts)
 		add(Goals, r.Goals)
 		add(Obligations, r.Obligations)
+		add(EventBudgets, r.EventBudgets)
 	} else if space.Kind() == KindHousehold {
 		add(Members, r.Members)
 		add(Goals, r.Goals)

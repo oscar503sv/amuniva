@@ -102,6 +102,7 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
     cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
     reversal.public_id AS reversed_by_public_id,
+    event_link.budget_id AS event_budget_id,
     linked_occurrence.public_id AS obligation_occurrence_public_id,
     linked_obligation.public_id AS obligation_public_id,
     linked_obligation.name AS obligation_name,
@@ -126,6 +127,7 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     card_plan.first_installment_date AS first_installment_date,
     card_plan.annual_rate_e4 AS installment_annual_rate_e4
 FROM amuniva.financial_transactions AS t
+LEFT JOIN amuniva.event_budget_movements event_link ON event_link.transaction_id=t.id AND event_link.space_id=t.space_id
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
@@ -170,6 +172,7 @@ type GetFinancialTransactionByPublicIDRow struct {
 	CategoryPublicID             pgtype.UUID
 	ReversalOfPublicID           pgtype.UUID
 	ReversedByPublicID           pgtype.UUID
+	EventBudgetID                pgtype.UUID
 	ObligationOccurrencePublicID pgtype.UUID
 	ObligationPublicID           pgtype.UUID
 	ObligationName               pgtype.Text
@@ -212,6 +215,7 @@ func (q *Queries) GetFinancialTransactionByPublicID(ctx context.Context, arg Get
 		&i.CategoryPublicID,
 		&i.ReversalOfPublicID,
 		&i.ReversedByPublicID,
+		&i.EventBudgetID,
 		&i.ObligationOccurrencePublicID,
 		&i.ObligationPublicID,
 		&i.ObligationName,
@@ -340,6 +344,7 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     t.effective_date, t.reversal_of_transaction_id, t.created_at, c.minor_units,
     cat.public_id AS category_public_id, original.public_id AS reversal_of_public_id,
     reversal.public_id AS reversed_by_public_id,
+    event_link.budget_id AS event_budget_id,
     linked_occurrence.public_id AS obligation_occurrence_public_id,
     linked_obligation.public_id AS obligation_public_id,
     linked_obligation.name AS obligation_name,
@@ -364,6 +369,7 @@ SELECT t.public_id, t.space_id, t.currency_code, t.journal_entry_id, t.kind,
     card_plan.first_installment_date AS first_installment_date,
     card_plan.annual_rate_e4 AS installment_annual_rate_e4
 FROM amuniva.financial_transactions AS t
+LEFT JOIN amuniva.event_budget_movements event_link ON event_link.transaction_id=t.id AND event_link.space_id=t.space_id
 JOIN amuniva.currencies AS c ON c.code = t.currency_code
 LEFT JOIN amuniva.transaction_categories AS cat ON cat.id = t.category_id AND cat.space_id = t.space_id
 LEFT JOIN amuniva.financial_transactions AS original ON original.id = t.reversal_of_transaction_id AND original.space_id = t.space_id
@@ -463,6 +469,7 @@ type ListFinancialTransactionsBySpaceRow struct {
 	CategoryPublicID             pgtype.UUID
 	ReversalOfPublicID           pgtype.UUID
 	ReversedByPublicID           pgtype.UUID
+	EventBudgetID                pgtype.UUID
 	ObligationOccurrencePublicID pgtype.UUID
 	ObligationPublicID           pgtype.UUID
 	ObligationName               pgtype.Text
@@ -534,6 +541,7 @@ func (q *Queries) ListFinancialTransactionsBySpace(ctx context.Context, arg List
 			&i.CategoryPublicID,
 			&i.ReversalOfPublicID,
 			&i.ReversedByPublicID,
+			&i.EventBudgetID,
 			&i.ObligationOccurrencePublicID,
 			&i.ObligationPublicID,
 			&i.ObligationName,
