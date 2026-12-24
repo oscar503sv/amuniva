@@ -1177,6 +1177,31 @@ it("keeps the personal events view in the URL and separates archived plans", asy
   );
 });
 
+it("drops the stale detail when the event was deleted elsewhere", async () => {
+  const path = eventBase + "/" + id;
+  let deleted = false;
+  await show({
+    path: "/app/budgets?events=" + id,
+    read: (c) => {
+      if (deleted && c.path.startsWith(path)) return failure(404, "NOT_FOUND");
+      if (c.path === path) return Response.json(trip);
+      if (c.path === path + "/movements")
+        return Response.json({ movements: [], nextCursor: null });
+    },
+    write: () => {
+      deleted = true;
+      return failure(404, "NOT_FOUND");
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+  expect(
+    await screen.findByText(budgetMessages.en.budgetMissing),
+  ).toBeVisible();
+  expect(screen.queryByText("Trip")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit budget" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete budget" })).toBeNull();
+});
+
 it("requires confirmation and preserves the opening version on a conflicting deletion", async () => {
   const path = eventBase + "/" + id;
   let event = trip;

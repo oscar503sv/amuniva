@@ -2,7 +2,7 @@ import { useSpacePlan } from "../../lib/queries/plan";
 import { SpacePlan } from "../space-plan";
 import { statusLabel } from "../shared-expenses";
 import { useExpenseFocus } from "./use-expense-focus";
-import { type ApiSchemas } from "@amuniva/api-client";
+import { ApiError, type ApiSchemas } from "@amuniva/api-client";
 import { Alert, Button, Card, EmptyState } from "@amuniva/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -453,7 +453,11 @@ export function EventBudgets({
   const [edit, setEdit] = useState<Edit>();
   const write = useEventWrite(spaceId, !!householdRole);
   const navigate = useNavigate();
+  const { t } = useI18n();
   const detail = useEvent(spaceId, id === "all" ? undefined : id);
+  // Another member may delete the event while it is open. Drop the stale copy.
+  const missing =
+    detail.error instanceof ApiError && detail.error.status === 404;
   function open(next: Edit) {
     write.reset();
     setEdit(next);
@@ -470,6 +474,8 @@ export function EventBudgets({
           spaceId={spaceId}
           create={() => open({ kind: "create" })}
         />
+      ) : missing ? (
+        <Alert>{t.budgetMissing}</Alert>
       ) : (
         <>
           <QueryState query={detail} layout="page" />
