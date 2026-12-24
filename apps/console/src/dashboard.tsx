@@ -4,6 +4,7 @@ import { useI18n } from "./lib/i18n";
 import { Link } from "@tanstack/react-router";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { panel } from "./lib/catalogs/panel";
+import { elapsed } from "./lib/format";
 import { operations, me } from "./lib/queries";
 import { ReadError } from "./lib/request-error";
 
@@ -108,19 +109,6 @@ export function Dashboard() {
     month: "short",
     timeZone: "UTC",
   });
-  const format = new Intl.RelativeTimeFormat(locale, { style: "short" });
-  function elapsed(seconds: number, relative = false) {
-    if (seconds < 60) return relative ? copy.now : "<1 min";
-    const [value, unit] =
-      seconds < 3600
-        ? ([Math.floor(seconds / 60), "minute"] as const)
-        : seconds < 86400
-          ? ([Math.floor(seconds / 3600), "hour"] as const)
-          : ([Math.floor(seconds / 86400), "day"] as const);
-    return relative
-      ? format.format(-value, unit)
-      : new Intl.NumberFormat(locale, { style: "unit", unit }).format(value);
-  }
   const max = Math.max(
     1,
     ...data.weeks.flatMap((w) => [w.signups, w.closures]),
@@ -236,14 +224,20 @@ export function Dashboard() {
         <Metrics
           items={[
             [copy.mailPending, data.mailPending],
-            [copy.oldest, data.mailPending ? elapsed(data.oldestSeconds) : "—"],
+            [
+              copy.oldest,
+              data.mailPending
+                ? elapsed(locale, data.oldestSeconds, "duration")
+                : "—",
+            ],
             [copy.mailFailed, data.mailFailed],
             [
               copy.lastFailure,
               data.lastFailure
                 ? elapsed(
+                    locale,
                     (query.dataUpdatedAt - Date.parse(data.lastFailure)) / 1000,
-                    true,
+                    "ago",
                   )
                 : "—",
             ],
