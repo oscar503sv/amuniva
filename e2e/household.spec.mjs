@@ -97,7 +97,7 @@ test("two members share an expense, settle their balance and leave", async ({
       .fill("Fin de semana en la playa");
     await dialog.getByLabel("Fecha de inicio").fill("2027-03-07");
     await dialog.getByLabel("Fecha de fin").fill("2027-03-07");
-    await dialog.getByLabel("Objetivo", { exact: true }).fill("180");
+    await dialog.getByLabel("Importe previsto (USD)").fill("180");
     await submit(page, "Crear presupuesto");
     await expect(page.locator(".event-summary time")).toHaveCount(1);
     const eventURL = page.url();

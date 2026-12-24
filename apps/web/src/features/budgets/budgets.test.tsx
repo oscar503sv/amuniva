@@ -1247,7 +1247,7 @@ it("reuses the canonical event creation key after a transient failure and explai
   const dialog = within(await screen.findByRole("dialog"));
   for (const [label, value] of [
     ["Name", " Trip "],
-    ["Target", "20"],
+    ["Planned amount (USD)", "20"],
     ["Start date", trip.startDate],
     ["End date", trip.endDate],
   ] as const)

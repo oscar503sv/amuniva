@@ -5,6 +5,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { takeLinkToken } from "./lib/link-token";
 import { publicLocale } from "./lib/public-locale";
+import { rejectNonNumericTyping } from "./lib/numeric-input";
 import { monitoringConfig } from "./lib/monitoring-config";
 import { makeRouter } from "./router";
 
@@ -18,6 +19,7 @@ function start() {
     undefined,
     token ? { path, token } : undefined,
   );
+  document.addEventListener("beforeinput", rejectNonNumericTyping);
   const mount = document.getElementById("root");
   if (!mount) throw new Error("Missing React root");
   const meta = document.querySelector<HTMLMetaElement>(
