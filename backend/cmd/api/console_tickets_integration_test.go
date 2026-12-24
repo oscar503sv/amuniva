@@ -187,13 +187,14 @@ func TestConsoleOperations(t *testing.T) {
 		t.Fatal("private panel data")
 	}
 	row := decodeBudgetFixture[map[string]any](t, w)
-	supportKeys(t, row, "activeUsers", "activeHouseholds", "open", "pending", "resolved", "mailPending", "mailFailed", "lastFailure", "oldestSeconds", "exports", "purgesFailed", "purgesPending", "weeks")
+	supportKeys(t, row, "activeUsers", "activeHouseholds", "open", "pending", "resolved", "mailPending", "mailFailed", "lastFailure", "oldestSeconds", "exports", "purgesFailed", "purgesPending", "weeks", "beta", "expiring", "expired", "unassigned")
+	supportKeys(t, row["beta"], "sent", "registered", "verified", "active")
 	for _, week := range row["weeks"].([]any) {
 		supportKeys(t, week, "week", "signups", "closures")
 	}
 	after := read()
 	if len(after.Weeks) != 8 || after.Weeks[7].Signups <= before.Weeks[7].Signups || after.ActiveUsers <= before.ActiveUsers ||
-		after.ActiveHouseholds <= before.ActiveHouseholds || after.Open != before.Open+1 || after.MailPending <= before.MailPending ||
+		after.ActiveHouseholds <= before.ActiveHouseholds || after.Unassigned != before.Unassigned+1 || after.Open != before.Open+1 || after.MailPending <= before.MailPending ||
 		after.MailFailed <= before.MailFailed || after.OldestSeconds < 3600 || after.Exports <= before.Exports {
 		t.Fatal("incorrect operations counts")
 	}

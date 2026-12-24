@@ -25,7 +25,7 @@ export async function change(input: ApiSchemas["ConsoleGrant"] | string) {
     await unwrap(await apiClient.PUT("/console/api/v1/roles", { body: input }));
 }
 
-export function lookup({
+export async function lookup({
   query,
   household,
 }: {

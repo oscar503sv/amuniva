@@ -2,6 +2,9 @@ package platform
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"strings"
@@ -24,13 +27,54 @@ var transitions = map[string][]string{
 	"CLOSED":   {},
 }
 
+type StaffMember struct {
+	Assignment
+	Filter string `json:"filter"`
+}
+
+func (s *Service) TicketStaff(ctx context.Context, a Actor) ([]StaffMember, error) {
+	members := []StaffMember{}
+	err := s.consoleTx(ctx, a, ManageTickets, pgtype.UUID{}, func(tx repository.Tx) error {
+		rows, err := tx.TicketStaff(ctx, repository.StaffFilter{FullTeam: true})
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			// A bookmark survives reloads within this session without identifying a staff account.
+			mac := hmac.New(sha256.New, a.digest[:])
+			mac.Write([]byte("ticket-filter:"))
+			mac.Write(r.UserID.Bytes[:])
+			members = append(members, StaffMember{Assignment{r.UserID.String(), r.Role, r.Email}, hex.EncodeToString(mac.Sum(nil)[:16])})
+		}
+		return nil
+	})
+	return members, err
+}
+
+// Readers see only eligible participants on the requested page, never the roster.
+func participantEmails(ctx context.Context, tx repository.Tx, ids []pgtype.UUID) (map[pgtype.UUID]string, error) {
+	emails := make(map[pgtype.UUID]string)
+	if len(ids) == 0 {
+		return emails, nil
+	}
+	rows, err := tx.TicketStaff(ctx, repository.StaffFilter{Participants: ids})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		emails[r.UserID] = r.Email
+	}
+	return emails, nil
+}
+
 type Ticket struct {
-	ID        string    `json:"id"`
-	Subject   string    `json:"subject"`
-	Status    string    `json:"status"`
-	Priority  string    `json:"priority"`
-	Assignee  string    `json:"assignee,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
+	AssigneeEmail string    `json:"assigneeEmail,omitempty"`
+	ID            string    `json:"id"`
+	Subject       string    `json:"subject"`
+	Status        string    `json:"status"`
+	Priority      string    `json:"priority"`
+	Assignee      string    `json:"assignee,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
 }
 
 type TicketPage struct {
@@ -39,13 +83,15 @@ type TicketPage struct {
 }
 
 type Entry struct {
-	ID       string    `json:"id"`
-	Actor    string    `json:"actor"`
-	At       time.Time `json:"at"`
-	Action   string    `json:"action"`
-	Status   string    `json:"status,omitempty"`
-	Assignee string    `json:"assignee,omitempty"`
-	Note     string    `json:"note,omitempty"`
+	ActorEmail    string    `json:"actorEmail,omitempty"`
+	AssigneeEmail string    `json:"assigneeEmail,omitempty"`
+	ID            string    `json:"id"`
+	Actor         string    `json:"actor"`
+	At            time.Time `json:"at"`
+	Action        string    `json:"action"`
+	Status        string    `json:"status,omitempty"`
+	Assignee      string    `json:"assignee,omitempty"`
+	Note          string    `json:"note,omitempty"`
 }
 
 type Detail struct {
@@ -87,13 +133,23 @@ func (s *Service) ListTickets(ctx context.Context, a Actor, status, assignee, cu
 		if err != nil {
 			return err
 		}
+		ids := make([]pgtype.UUID, 0, len(rows))
+		for _, r := range rows {
+			if r.AssigneeID.Valid {
+				ids = append(ids, r.AssigneeID)
+			}
+		}
+		emails, err := participantEmails(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
 		result.Items = make([]Ticket, 0, len(rows))
 		for i, r := range rows {
 			if i == 50 {
 				result.Next = rows[i-1].ID.String()
 				break
 			}
-			result.Items = append(result.Items, Ticket{r.ID.String(), r.Subject, r.Status, r.Priority, r.AssigneeID.String(), r.CreatedAt.Time.UTC()})
+			result.Items = append(result.Items, Ticket{emails[r.AssigneeID], r.ID.String(), r.Subject, r.Status, r.Priority, r.AssigneeID.String(), r.CreatedAt.Time.UTC()})
 		}
 		return nil
 	})
@@ -121,14 +177,22 @@ func (s *Service) Ticket(ctx context.Context, a Actor, id, cursor string) (Detai
 		if err != nil {
 			return err
 		}
-		result = Detail{Ticket: Ticket{r.ID.String(), r.Subject, r.Status, r.Priority, r.AssigneeID.String(), r.CreatedAt.Time.UTC()},
+		ids := []pgtype.UUID{r.AssigneeID}
+		for _, h := range history {
+			ids = append(ids, h.ActorID, h.AssigneeID)
+		}
+		emails, err := participantEmails(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
+		result = Detail{Ticket: Ticket{emails[r.AssigneeID], r.ID.String(), r.Subject, r.Status, r.Priority, r.AssigneeID.String(), r.CreatedAt.Time.UTC()},
 			UserID: r.UserID.String(), HouseholdID: r.HouseholdID.String(), History: make([]Entry, 0, len(history))}
 		for i, h := range history {
 			if i == 50 {
 				result.Next = history[i-1].ID.String()
 				break
 			}
-			result.History = append(result.History, Entry{h.ID.String(), h.ActorID.String(), h.OccurredAt.Time.UTC(), h.Action, h.Status, h.AssigneeID.String(), h.Note})
+			result.History = append(result.History, Entry{emails[h.ActorID], emails[h.AssigneeID], h.ID.String(), h.ActorID.String(), h.OccurredAt.Time.UTC(), h.Action, h.Status, h.AssigneeID.String(), h.Note})
 		}
 		return nil
 	})

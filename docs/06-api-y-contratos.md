@@ -640,12 +640,15 @@ Rutas de consola bajo `/console/api/v1`. Los tipos completos, límites y respues
 | Método y ruta | Permiso | Contrato |
 |---|---|---|
 | GET /operations | operations.read | Contadores, última entrega agotada opcional y ocho semanas UTC según ADR-070. Los agregados pueden tener hasta 30 segundos de antigüedad. |
+| GET /ticket-staff | tickets.manage | Lista de responsables elegibles con `userId`, `email`, `role` y alias de sesión `filter`. |
 | GET /tickets | tickets.read | Filtros opcionales status y assignee (UUID o unassigned). Hasta 50 tickets, más recientes primero. |
 | GET /tickets/{ticketId} | tickets.read | Cabecera, enlaces opcionales e historial de hasta 50 entradas por página. |
 | POST /tickets | tickets.manage | subject obligatorio. priority, userId y householdId opcionales. Devuelve 200 con id. |
 | POST /tickets/{ticketId}/note | tickets.read | note de uso interno. |
 | POST /tickets/{ticketId}/status | tickets.manage | status según las transiciones de ADR-070. |
 | POST /tickets/{ticketId}/assignee | tickets.manage | assignee con UUID de personal o cadena vacía para desasignar. Repetir el estado de asignación vigente devuelve 204 sin duplicar historial ni auditoría. |
+
+Las respuestas de tickets añaden `assigneeEmail` opcional y las entradas de historial admiten también `actorEmail`. La ausencia de correo con UUID conserva la atribución sin identificar a personal que ya no tiene acceso. El panel añade `unassigned`, `expiring`, `expired` y `beta` con `sent`, `registered`, `verified` y `active`. Todos estos campos son opcionales durante la convivencia de versiones. Véanse las definiciones en ADR-070.
 
 Listados e historial devuelven `next` cuando hay otra página. Enviar su valor como `cursor` conservando filtros. Las actualizaciones devuelven 204. En asignaciones se comprueba primero la existencia del ticket (404) y que permanezca sin cerrar (409). Si se propone un responsable, debe conservar un rol habilitado (404) incluso al repetir su UUID. Sin sesión administrativa se devuelve 401, sin permiso 403, por formato 400, por ticket o referencia no disponible 404 y por estado incompatible 409 `TICKET_STATE_CONFLICT`. Ante 429 esperar `Retry-After`. No enviar asunto, notas o correo en una URL. No hay reintento automático de escrituras.
 
@@ -663,7 +666,7 @@ Bajo `/console/api/v1/beta-invitations` se exige `beta.manage`. Las escrituras r
 
 | Método y sufijo | Resultado |
 |---|---|
-| GET, opcional `?cursor=<uuid>` | `items` con hasta 25 filas por UUIDv7 descendente y `next` si hay más. Estados PENDING, ACCEPTED, EXPIRED y CANCELLED. |
+| GET, opcionales `cursor` (UUID) y `status` | Filtra PENDING, ACCEPTED, EXPIRED o CANCELLED antes de paginar. Devuelve hasta 25 filas por UUIDv7 descendente y `next` si hay más. Solo ACCEPTED admite `userId` para la búsqueda exacta. Un estado o cursor inválido devuelve 400. |
 | POST | Recibe `email` y `locale` (es o en). 204 también para una cuenta existente o una invitación vigente. |
 | POST `/{invitationId}/resend` | 204. Sustituye un envío pendiente o vencido. |
 | POST `/{invitationId}/cancel` | 204. Invalida el enlace indicado. |

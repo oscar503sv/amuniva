@@ -8,6 +8,13 @@ WHERE (sqlc.narg(user_id)::uuid IS NULL OR EXISTS (
 ))
 RETURNING id;
 
+-- name: TicketStaff :many
+SELECT r.user_id,r.role,u.email
+FROM amuniva.console_roles r JOIN amuniva.users u ON u.id=r.user_id
+WHERE r.role IN ('Owner','Admin','Support','Billing') AND u.status='ACTIVE'
+  AND (sqlc.arg(full_team)::boolean OR r.user_id=ANY(sqlc.arg(participants)::uuid[]))
+ORDER BY u.email;
+
 -- name: ListTickets :many
 SELECT id,subject,priority,status,assignee_id,created_at
 FROM amuniva.console_tickets
@@ -54,7 +61,31 @@ INSERT INTO amuniva.console_ticket_history(ticket_id,actor_id,action,status,assi
 VALUES ($1,$2,$3,nullif(sqlc.arg(state)::text,''),sqlc.narg(staff)::uuid,nullif(sqlc.arg(note)::text,''));
 
 -- name: ConsoleOperations :one
-SELECT
+WITH recent AS (
+    SELECT email,accepted_by FROM amuniva.beta_invitations
+    WHERE created_at>statement_timestamp()-interval '720 hours'
+), activity AS (
+    SELECT user_id FROM amuniva.user_sessions
+    WHERE kind='USER' AND last_seen_at>=statement_timestamp()-interval '168 hours'
+    UNION
+    SELECT user_id FROM amuniva.auth_events
+    WHERE event_type='LOGIN_SUCCEEDED' AND occurred_at>=statement_timestamp()-interval '168 hours'
+), beta AS (
+    SELECT count(DISTINCT i.email) AS sent,
+        count(DISTINCT u.id) AS registered,
+        count(DISTINCT u.id) FILTER (WHERE u.email_verified_at IS NOT NULL) AS verified,
+        count(DISTINCT u.id) FILTER (WHERE u.email_verified_at IS NOT NULL AND u.status='ACTIVE'
+            AND a.user_id IS NOT NULL) AS active
+    FROM recent i LEFT JOIN amuniva.users u ON u.id=i.accepted_by AND u.status<>'CLOSED' AND u.purged_at IS NULL
+    LEFT JOIN activity a ON a.user_id=u.id
+), deadlines AS (
+    SELECT count(*) FILTER (WHERE expires_at>statement_timestamp()) AS expiring,
+        count(*) FILTER (WHERE expires_at<=statement_timestamp()) AS expired
+    FROM amuniva.beta_invitations
+    WHERE cancelled_at IS NULL AND accepted_at IS NULL AND expires_at<=statement_timestamp()+interval '48 hours'
+)
+SELECT sent::bigint,registered::bigint,verified::bigint,active::bigint,expiring::bigint,expired::bigint,
+    (SELECT count(*) FROM amuniva.console_tickets WHERE status='OPEN' AND assignee_id IS NULL)::bigint AS unassigned,
     (SELECT count(*) FROM (
         SELECT user_id FROM amuniva.user_sessions WHERE kind='USER' AND last_seen_at>=statement_timestamp()-interval '30 days'
         UNION
@@ -67,7 +98,7 @@ SELECT
     (SELECT count(*) FROM amuniva.console_tickets WHERE status='PENDING')::bigint AS waiting,
     (SELECT count(*) FROM amuniva.console_tickets WHERE status='RESOLVED')::bigint AS resolved,
     pending::bigint,age_seconds::bigint,failed::bigint,last_failure::timestamptz,scheduled::bigint,retrying::bigint
-FROM amuniva.console_health();
+FROM amuniva.console_health() CROSS JOIN beta CROSS JOIN deadlines;
 
 -- name: ConsoleWeeks :many
 WITH weeks AS (

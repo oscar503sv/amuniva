@@ -161,6 +161,7 @@ var unscopedRoutes = map[string]privacyScope{
 	"POST /console/api/v1/users/{userId}/resend-verification":   consoleRoute,
 
 	"GET /console/api/v1/operations":                   consoleRoute,
+	"GET /console/api/v1/ticket-staff":                 consoleRoute,
 	"GET /console/api/v1/tickets":                      consoleRoute,
 	"POST /console/api/v1/tickets":                     consoleRoute,
 	"GET /console/api/v1/tickets/{ticketId}":           consoleRoute,

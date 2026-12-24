@@ -9,7 +9,8 @@ import (
 func registerBeta(bind func(string, platform.Permission, consoleAction), admin *platform.Service) {
 	const path = "/console/api/v1/beta-invitations"
 	bind("GET "+path, platform.ManageBeta, func(_ http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
-		return admin.ListBeta(r.Context(), a, r.URL.Query().Get("cursor"))
+		q := r.URL.Query()
+		return admin.ListBeta(r.Context(), a, q.Get("cursor"), q.Get("status"))
 	})
 	for suffix, action := range map[string]platform.BetaAction{"": platform.Invite, "/{invitationId}/resend": platform.ResendBeta, "/{invitationId}/cancel": platform.CancelBeta} {
 		bind("POST "+path+suffix, platform.Self, func(w http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {

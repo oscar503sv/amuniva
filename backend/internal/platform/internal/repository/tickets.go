@@ -8,3 +8,4 @@ type HistoryFilter = dbgen.TicketHistoryParams
 type TicketEntry = dbgen.RecordTicketParams
 type ChangeStatus = dbgen.ChangeTicketStatusParams
 type Assign = dbgen.AssignTicketParams
+type StaffFilter = dbgen.TicketStaffParams

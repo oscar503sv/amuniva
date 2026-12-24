@@ -1,6 +1,6 @@
 import { Button, Field, LoadingState, Select } from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { BackLink } from "./common";
 import { useRef, useState } from "react";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { change } from "./lib/commands";
@@ -10,10 +10,6 @@ import { RequestError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
 import { useCommand } from "./lib/use-command";
 
-export function BackLink({ destination }: { destination: "/" }) {
-  const { t } = useI18n();
-  return <Link to={destination}>← {t.back}</Link>;
-}
 const options: ApiSchemas["ConsoleRole"][] = [
   "Viewer",
   "Support",

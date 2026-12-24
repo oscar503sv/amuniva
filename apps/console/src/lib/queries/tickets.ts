@@ -34,3 +34,14 @@ export function ticket(ticketId: string, cursor?: string) {
     retry: false,
   });
 }
+
+export function team(userId: string, enabled: boolean) {
+  return queryOptions({
+    queryKey: ["console", "ticket-staff", userId],
+    queryFn: async ({ signal }) =>
+      unwrap(await apiClient.GET("/console/api/v1/ticket-staff", { signal })),
+    enabled,
+    retry: false,
+    gcTime: 0,
+  });
+}

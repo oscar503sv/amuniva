@@ -1,6 +1,6 @@
 import { setTestFetch } from "./test-request";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -12,9 +12,21 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { me } from "./lib/queries";
+import { invitations } from "./lib/queries/beta";
 import { makeRouter } from "./app";
 import { LanguageProvider } from "./lib/i18n";
 
+beforeAll(() => {
+  // jsdom has no native dialog top layer. Playwright exercises real focus and Escape.
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -343,7 +355,7 @@ it("shows the aggregate dashboard for Viewer and denies direct support navigatio
 
 it("lets Billing read and comment once, without assignment or state actions", async () => {
   const item = {
-    id: "ticket",
+    id: "19abcdef-0000-7000-8000-000000000001",
     subject: "Case",
     createdAt: account.createdAt,
     status: "OPEN",
@@ -359,7 +371,7 @@ it("lets Billing read and comment once, without assignment or state actions", as
         permissions: ["self", "tickets.read"],
       });
     if (path.endsWith("/tickets")) return Response.json({ items: [item] });
-    if (path.endsWith("/tickets/ticket"))
+    if (path.endsWith("/tickets/19abcdef-0000-7000-8000-000000000001"))
       return Response.json({ ...item, history: [] });
     if (path.endsWith("/note")) {
       notes++;
@@ -525,5 +537,508 @@ it("keeps recipient waits separate from other sends and cancellations", async ()
   expect(resend(limited)).toBeDisabled();
   expect(cancel(limited)).toBeEnabled();
   fireEvent.click(cancel(limited));
-  expect(await screen.findByText("Cancelled")).toBeVisible();
+  expect(cancelled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Keep invitation" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(cancelled).toBe(false);
+  fireEvent.click(cancel(limited));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+  expect(await screen.findByText("Invitation cancelled.")).toBeVisible();
+  expect(screen.getByText("Cancelled", { selector: ".badge" })).toBeVisible();
+  expect(cancelled).toBe(true);
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Last 30 days" })).toHaveFocus(),
+  );
+});
+
+const counts = {
+  activeUsers: 20,
+  activeHouseholds: 3,
+  open: 2,
+  pending: 1,
+  resolved: 4,
+  mailPending: 1,
+  mailFailed: 0,
+  oldestSeconds: 899,
+  purgesFailed: 0,
+  purgesPending: 2,
+  exports: 0,
+  weeks: [],
+  beta: { sent: 60, registered: 40, verified: 30, active: 15 },
+  unassigned: 0,
+  expiring: 0,
+  expired: 0,
+};
+it.each([
+  [
+    "Owner",
+    [
+      "tickets.read",
+      "tickets.manage",
+      "directory.read",
+      "beta.manage",
+      "roles.manage",
+      "audit.read",
+    ],
+    6,
+  ],
+  [
+    "Admin",
+    [
+      "tickets.read",
+      "tickets.manage",
+      "directory.read",
+      "beta.manage",
+      "audit.read",
+    ],
+    5,
+  ],
+  ["Support", ["tickets.read", "tickets.manage", "directory.read"], 3],
+  ["Billing", ["tickets.read", "directory.read"], 3],
+  ["Viewer", [], 1],
+] as const)(
+  "limits navigation and actionable alerts for %s",
+  async (role, permissions, total) => {
+    await show("/", (req) =>
+      Response.json(
+        req.url.endsWith("/me")
+          ? {
+              userId: "actor",
+              role,
+              permissions: ["operations.read", ...permissions],
+            }
+          : {
+              ...counts,
+              oldestSeconds: 900,
+              unassigned: 2,
+              expired: 1,
+              expiring: 3,
+              mailFailed: 1,
+              purgesFailed: 1,
+            },
+      ),
+    );
+    await screen.findByText("Beta progress");
+    const nav = screen.getByRole("navigation");
+    expect(nav.querySelectorAll("a")).toHaveLength(total);
+    expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent(
+      "Home",
+    );
+    expect(document.title).toMatch(/Operations dashboard/);
+    expect(document.querySelectorAll(".issues li")).toHaveLength(6);
+    expect(
+      document.querySelectorAll('.issues a[href*="support"]'),
+    ).toHaveLength(role === "Viewer" ? 0 : 1);
+    expect(
+      document.querySelectorAll('.issues a[href*="invitations"]'),
+    ).toHaveLength(role === "Owner" || role === "Admin" ? 2 : 0);
+    expect(screen.queryByText("Subscribers")).toBeNull();
+  },
+);
+it("shows all clear one second before the mail threshold", async () => {
+  await show("/", (req) =>
+    Response.json(
+      req.url.endsWith("/me")
+        ? { role: "Viewer", permissions: ["operations.read"] }
+        : counts,
+    ),
+  );
+  expect(await screen.findByText("All clear")).toBeVisible();
+  expect(screen.getByText(/14 min/)).toBeVisible();
+});
+
+const ticketId = "019abcde-1234-7000-8000-0123456789ab";
+const staffId = "019abcde-1234-7000-8000-0123456789ac";
+const alias = "ab".repeat(16);
+it("restores a staff filter and a case from clean direct URLs without searching for customers", async () => {
+  const paths: string[] = [];
+  const writes: Request[] = [];
+  const handler = (req: Request) => {
+    const url = new URL(req.url);
+    paths.push(url.pathname + url.search);
+    if (url.pathname.endsWith("/me"))
+      return Response.json({
+        userId: "operator",
+        role: "Support",
+        permissions: ["tickets.read", "tickets.manage", "directory.read"],
+      });
+    if (url.pathname.endsWith("/assignee")) {
+      writes.push(req);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith("/ticket-staff"))
+      return Response.json([
+        {
+          userId: staffId,
+          email: "team@example.test",
+          role: "Billing",
+          filter: alias,
+        },
+        {
+          userId: "second",
+          email: "second@example.test",
+          role: "Admin",
+          filter: "cd".repeat(16),
+        },
+      ]);
+    const item = {
+      id: ticketId,
+      userId: account.userId,
+      subject: "Case",
+      status: "OPEN",
+      priority: "HIGH",
+      createdAt: account.createdAt,
+      assignee: staffId,
+      assigneeEmail: "team@example.test",
+    };
+    if (url.pathname.endsWith("/tickets"))
+      return Response.json({ items: [item] });
+    return Response.json({
+      ...item,
+      history: [
+        {
+          id: "h",
+          actor: "previous",
+          action: "TICKET_CREATE",
+          at: item.createdAt,
+        },
+      ],
+    });
+  };
+  const search = "?status=OPEN&assignee=" + alias;
+  await show("/support" + search, handler);
+  fireEvent.click(await screen.findByRole("button", { name: "Case" }));
+  expect(
+    await screen.findByText("Former staff", { exact: false }),
+  ).toBeVisible();
+  expect(
+    paths.some((p) => p.includes("status=OPEN") && p.includes(staffId)),
+  ).toBe(true);
+  cleanup();
+  await show("/support/" + ticketId + search, handler);
+  await screen.findByRole("heading", { name: "Case" });
+  await screen.findByRole("option", { name: "team@example.test · Billing" });
+  const select = screen.getByLabelText("Assignee");
+  expect(select).toHaveValue(staffId);
+  fireEvent.change(select, { target: { value: "second" } });
+  fireEvent.click(screen.getByRole("button", { name: "Assign" }));
+  await screen.findByText("Action completed.");
+  expect(writes).toHaveLength(1);
+  expect(await writes[0]?.json()).toEqual({ assignee: "second" });
+  expect(screen.getByRole("link", { name: "Support" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Back to tickets" }));
+  await screen.findByRole("button", { name: "Case" });
+  expect(screen.getByLabelText("Assignee")).toHaveValue(alias);
+  expect(screen.getByLabelText("Status")).toHaveValue("OPEN");
+  expect(paths.some((p) => p.includes("search"))).toBe(false);
+});
+it("rejects invalid case IDs and discards untrusted filter values", async () => {
+  const calls: string[] = [];
+  const handler = (req: Request) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({ role: "Billing", permissions: ["tickets.read"] });
+    calls.push(req.url);
+    return Response.json({ items: [] });
+  };
+  await show("/support/bad", handler);
+  await screen.findByRole("alert");
+  expect(calls).toHaveLength(0);
+  cleanup();
+  await show(
+    "/support?status=bad&assignee=" + staffId + "&cursor=bad",
+    handler,
+  );
+  await screen.findByText(/No tickets match/);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatch(/tickets$/);
+});
+it("only looks up accepted invitations on demand, with the exact ID in a POST", async () => {
+  const post: Request[] = [];
+  const handler = (req: Request) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        userId: "actor",
+        permissions: ["beta.manage", "directory.read"],
+      });
+    if (req.method === "POST") {
+      post.push(req);
+      return Response.json(account);
+    }
+    expect(req.url).toMatch(/beta-invitations\?status=ACCEPTED$/);
+    return Response.json({
+      items: [
+        {
+          id: "i",
+          userId: staffId,
+          email: account.email,
+          status: "ACCEPTED",
+          locale: "en",
+          expiresAt: account.createdAt,
+        },
+      ],
+    });
+  };
+  for (let i = 0; i < 2; i++) {
+    await show("/invitations?status=ACCEPTED", handler);
+    await screen.findByRole("button", { name: "View account" });
+    expect(document.body).toHaveFocus();
+    expect(post).toHaveLength(0);
+    if (i === 0) cleanup();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "View account" }));
+  await screen.findByRole("heading", { name: account.email });
+  expect(post).toHaveLength(1);
+  expect(post[0]?.url).toMatch(/users\/search$/);
+  expect(await post[0]?.json()).toEqual({ query: staffId });
+  expect(screen.getByRole("heading", { name: account.email })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Back to invitations" }));
+  expect(
+    await screen.findByRole("button", { name: "View account" }),
+  ).toHaveFocus();
+  expect(post).toHaveLength(1);
+});
+
+it("distinguishes the oldest wait from the number of pending emails", async () => {
+  await show("/", (req) =>
+    Response.json(
+      req.url.endsWith("/me")
+        ? { role: "Viewer", permissions: ["operations.read"] }
+        : { ...counts, mailPending: 4, oldestSeconds: 1200 },
+    ),
+  );
+  expect(await screen.findByText("20 min")).toBeVisible();
+  expect(
+    screen.getByText(/pending emails\. The oldest/).closest("li"),
+  ).toHaveTextContent(
+    "4 pending emails. The oldest has been waiting at least 15 min.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Español" }));
+  expect(
+    screen.getByText(/correos pendientes\. El más antiguo/).closest("li"),
+  ).toHaveTextContent(
+    "4 correos pendientes. El más antiguo lleva al menos 15 min en cola.",
+  );
+  expect(screen.getByText("20 min")).toBeVisible();
+});
+
+it("explains an expired staff alias and waits for an explicit reset", async () => {
+  const calls: string[] = [];
+  await show("/support?assignee=" + alias, (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        userId: "actor",
+        role: "Admin",
+        permissions: ["tickets.read", "tickets.manage"],
+      });
+    if (req.url.endsWith("/ticket-staff")) return Response.json([]);
+    calls.push(req.url);
+    return Response.json({ items: [] });
+  });
+  expect(
+    await screen.findByText("This assignee filter is no longer available."),
+  ).toBeVisible();
+  expect(calls).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  await screen.findByText(/No tickets match/);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatch(/tickets$/);
+});
+
+it("clears an open record on same-section navigation without another search", async () => {
+  let searches = 0;
+  await show("/invitations?status=ACCEPTED", (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        permissions: ["beta.manage", "directory.read"],
+      });
+    if (req.method === "POST") {
+      searches++;
+      return Response.json(account);
+    }
+    return Response.json({
+      items: [
+        {
+          id: "invitation",
+          userId: staffId,
+          email: account.email,
+          status: "ACCEPTED",
+          locale: "en",
+          expiresAt: account.createdAt,
+        },
+      ],
+    });
+  });
+  for (let i = 1; i <= 2; i++) {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "View account" }),
+    );
+    await screen.findByRole("heading", { name: account.email });
+    fireEvent.click(screen.getByRole("link", { name: "Invitations" }));
+    await screen.findByRole("button", { name: "View account" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Status")).toHaveValue(""),
+    );
+    expect(searches).toBe(i);
+  }
+});
+
+it("removes the expired invitation alert after confirmed cancellation and fresh counts", async () => {
+  let cancelled = false;
+  await show("/", (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        permissions: ["operations.read", "beta.manage"],
+      });
+    if (req.url.endsWith("/operations"))
+      return Response.json({ ...counts, expired: cancelled ? 0 : 1 });
+    if (
+      req.url.endsWith("/beta-invitations/old/cancel") &&
+      req.method === "POST"
+    ) {
+      cancelled = true;
+      return new Response(null, { status: 204 });
+    }
+    expect(req.url).toMatch(/beta-invitations\?status=EXPIRED$/);
+    return Response.json({
+      items: cancelled
+        ? []
+        : [
+            {
+              id: "old",
+              email: account.email,
+              status: "EXPIRED",
+              locale: "en",
+              expiresAt: account.createdAt,
+            },
+          ],
+    });
+  });
+  const alert = await screen.findByText(
+    "Expired invitations without acceptance",
+  );
+  fireEvent.click(alert.querySelector("a")!);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Cancel invitation " + account.email,
+    }),
+  );
+  expect(await screen.findByText(/This will cancel the expired/)).toBeVisible();
+  expect(cancelled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancellation" }));
+  await screen.findByText("No invitations yet.");
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Last 30 days" })).toHaveFocus(),
+  );
+  expect(cancelled).toBe(true);
+  fireEvent.click(screen.getByRole("link", { name: "Home" }));
+  await screen.findByText("All clear");
+  expect(
+    screen.queryByText("Expired invitations without acceptance"),
+  ).toBeNull();
+});
+
+it.each([404, 429, 200])(
+  "preserves the household across a member lookup returning %s",
+  async (status) => {
+    let searches = 0;
+    await show("/users", (req) => {
+      if (req.url.endsWith("/me"))
+        return Response.json({
+          role: "Billing",
+          permissions: ["directory.read"],
+        });
+      searches++;
+      if (req.url.endsWith("/households/search"))
+        return Response.json({
+          householdId: "home",
+          name: "Casa",
+          plan: account.plan,
+          createdAt: account.createdAt,
+          members: [
+            {
+              userId: account.userId,
+              joinedAt: account.createdAt,
+              role: "MEMBER",
+              status: "ACTIVE",
+            },
+          ],
+        });
+      if (searches === 1 || status === 200) return Response.json(account);
+      return Response.json({}, { status, headers: { "Retry-After": "60" } });
+    });
+    await searchUser();
+    fireEvent.click(screen.getByRole("button", { name: "Casa" }));
+    const member = () => screen.findByRole("button", { name: /View account/ });
+    fireEvent.click(await member());
+    if (status === 200) {
+      expect(
+        await screen.findByRole("heading", { name: account.email }),
+      ).toHaveFocus();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Back to household" }),
+      );
+      expect(await member()).toHaveFocus();
+    } else {
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        status === 429 ? "Request limit reached" : "No match found",
+      );
+      if (status === 404) expect(await member()).toHaveFocus();
+      if (status === 429) {
+        expect(screen.getByRole("heading", { name: "Casa" })).toHaveFocus();
+        expect(await member()).toBeDisabled();
+        expect(screen.getByText(/Try again in/)).toBeVisible();
+      }
+    }
+    expect(await screen.findByRole("heading", { name: "Casa" })).toBeVisible();
+    expect(searches).toBe(3);
+  },
+);
+
+it("falls back to the list heading when the originating invitation disappears", async () => {
+  const client = await show("/invitations", (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        role: "Admin",
+        permissions: ["beta.manage", "directory.read"],
+      });
+    if (req.method === "POST") return Response.json(account);
+    return Response.json({
+      items: [
+        {
+          id: "old",
+          userId: staffId,
+          email: account.email,
+          status: "ACCEPTED",
+          locale: "en",
+          expiresAt: account.createdAt,
+        },
+      ],
+    });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "View account" }));
+  await screen.findByRole("heading", { name: account.email });
+  act(() => {
+    client.setQueryData(invitations().queryKey, { items: [] });
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Back to invitations" }));
+  expect(
+    await screen.findByRole("heading", { name: "Last 30 days" }),
+  ).toHaveFocus();
+});
+
+it("clears direct user details when selecting Users again", async () => {
+  const requests: Request[] = [];
+  await showDirectory(["directory.read"], requests);
+  await searchUser();
+  fireEvent.click(screen.getByRole("link", { name: "Users" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: account.email })).toBeNull(),
+  );
+  expect(requests).toHaveLength(1);
 });

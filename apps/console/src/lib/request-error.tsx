@@ -1,3 +1,5 @@
+import { useEffect, useEffectEvent } from "react";
+import { RetryWait, useRetryWait } from "./retry-wait";
 import { useI18n } from "./i18n";
 import { message } from "./errors";
 import { Button } from "@amuniva/ui";
@@ -19,4 +21,24 @@ export function RequestError({
       )}
     </div>
   ) : null;
+}
+
+export function ReadError({
+  error,
+  retry,
+}: {
+  error: unknown;
+  retry: () => void;
+}) {
+  const wait = useRetryWait();
+  const block = useEffectEvent(() => wait.block(error));
+  useEffect(() => {
+    block();
+  }, [error]);
+  return (
+    <>
+      <RequestError error={error} retry={wait.blocked ? undefined : retry} />
+      <RetryWait seconds={wait.seconds} />
+    </>
+  );
 }

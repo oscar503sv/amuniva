@@ -1,8 +1,12 @@
-import { Button, LoadingState } from "@amuniva/ui";
-import { useQuery } from "@tanstack/react-query";
+import { Button, Icon, LoadingState } from "@amuniva/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "./lib/i18n";
-import { operations } from "./lib/queries";
-import { RequestError } from "./lib/request-error";
+import { Link } from "@tanstack/react-router";
+import type { ApiSchemas } from "@amuniva/api-client";
+import { panel } from "./lib/catalogs/panel";
+import { elapsed } from "./lib/format";
+import { operations, me } from "./lib/queries";
+import { ReadError } from "./lib/request-error";
 
 function Metrics({ items }: { items: [string, string | number][] }) {
   return (
@@ -17,36 +21,138 @@ function Metrics({ items }: { items: [string, string | number][] }) {
   );
 }
 
+function Attention({ data }: { data: ApiSchemas["ConsoleOperations"] }) {
+  const { t, locale } = useI18n();
+  const copy = panel[locale];
+  const can = useQueryClient().getQueryData(me.queryKey)?.permissions;
+  const alerts = [
+    {
+      label: copy.mailFailed,
+      value: data.mailFailed,
+      link: <a href="#queue">{copy.queue}</a>,
+    },
+    {
+      label: data.mailPending === 1 ? copy.lateOne : copy.late,
+      value: data.oldestSeconds >= 900 ? data.mailPending : 0,
+      link: <a href="#queue">{copy.queue}</a>,
+    },
+    {
+      label: copy.open,
+      value: data.unassigned,
+      link: can?.includes("tickets.read") && (
+        <Link to="/support" search={{ status: "OPEN", assignee: "unassigned" }}>
+          {t.support}
+        </Link>
+      ),
+    },
+    {
+      label: copy.soon,
+      value: data.expiring,
+      link: can?.includes("beta.manage") && (
+        <Link to="/invitations" search={{ status: "PENDING" }}>
+          {t.invitations}
+        </Link>
+      ),
+    },
+    {
+      label: copy.expired,
+      value: data.expired,
+      link: can?.includes("beta.manage") && (
+        <Link to="/invitations" search={{ status: "EXPIRED" }}>
+          {t.invitations}
+        </Link>
+      ),
+    },
+    {
+      label: copy.purgesFailed,
+      value: data.purgesFailed,
+      link: <a href="#queue">{copy.queue}</a>,
+    },
+  ].filter((a) => a.value);
+  return (
+    <section className={"attention" + (alerts.length ? " issues" : "")}>
+      <h2>
+        <Icon name="bell" />
+        {copy.attention}
+      </h2>
+      {alerts.length > 0 ? (
+        <ul>
+          {alerts.map((a) => (
+            <li key={a.label}>
+              <Icon name="alert" />
+              <strong>{a.value}</strong> {a.label}
+              {a.link}
+            </li>
+          ))}
+        </ul>
+      ) : data.beta ? (
+        <p>
+          <Icon name="check" />
+          {copy.clear}
+        </p>
+      ) : null}
+      {!data.beta && <p>{copy.partial}</p>}
+    </section>
+  );
+}
+
 export function Dashboard() {
   const { t, locale } = useI18n();
   const query = useQuery(operations);
   if (query.isPending) return <LoadingState label={t.loading} layout="page" />;
   if (query.isError)
-    return <RequestError error={query.error} retry={query.refetch} />;
+    return <ReadError error={query.error} retry={query.refetch} />;
   const data = query.data;
+  const copy = panel[locale];
+  const date = new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
   const max = Math.max(
     1,
     ...data.weeks.flatMap((w) => [w.signups, w.closures]),
   );
   return (
     <>
+      <div className="heading">
+        <h1>{t.panel}</h1>
+        <Button
+          variant="secondary"
+          onClick={() => void query.refetch()}
+          busy={query.isFetching}
+        >
+          {t.refresh}
+        </Button>
+      </div>
+      <Attention data={data} />
+      {data.beta && (
+        <section className="progress">
+          <h2>
+            <Icon name="userPlus" />
+            {copy.progress}
+          </h2>
+          <Metrics
+            items={[
+              [copy.sent, data.beta.sent],
+              [copy.joined, data.beta.registered],
+              [copy.verified, data.beta.verified],
+              [copy.active, data.beta.active],
+            ]}
+          />
+          <p>{copy.scope}</p>
+        </section>
+      )}
       <section>
-        <div className="heading">
-          <h2>{t.activity}</h2>
-          <Button
-            variant="secondary"
-            onClick={() => void query.refetch()}
-            busy={query.isFetching}
-          >
-            {t.refresh}
-          </Button>
-        </div>
+        <h2>
+          <Icon name="activity" />
+          {copy.activity}
+        </h2>
         <Metrics
           items={[
-            [t.activeUsers, data.activeUsers],
-            [t.activeHomes, data.activeHouseholds],
-            [t.exports, data.exports],
-            [t.subscriptions, t.unavailable],
+            [copy.activeUsers, data.activeUsers],
+            [copy.activeHomes, data.activeHouseholds],
+            [copy.exports, data.exports],
             ...(data.manualPlus === undefined
               ? []
               : [[t.manualPlus, data.manualPlus] as [string, number]]),
@@ -54,23 +160,28 @@ export function Dashboard() {
         />
       </section>
       <section>
-        <h2>{t.weeks}</h2>
-        <p>{t.weekInfo}</p>
+        <h2>
+          <Icon name="calendar" />
+          {copy.weeks}
+        </h2>
+        <p>{copy.weekInfo}</p>
         <table className="trend">
           <thead>
             <tr>
-              <th scope="col">{t.week}</th>
-              <th scope="col">{t.signups}</th>
-              <th scope="col">{t.closures}</th>
+              <th scope="col">{copy.week}</th>
+              <th scope="col">{copy.signups}</th>
+              <th scope="col">{copy.closures}</th>
             </tr>
           </thead>
           <tbody>
             {data.weeks.map((w) => (
               <tr key={w.week}>
-                <td data-label={t.week}>
-                  <time dateTime={w.week}>{w.week}</time>
+                <td data-label={copy.week}>
+                  <time dateTime={w.week} title={w.week}>
+                    {date.format(new Date(w.week))}
+                  </time>
                 </td>
-                {[t.signups, t.closures].map((label, i) => {
+                {[copy.signups, copy.closures].map((label, i) => {
                   const value = i === 0 ? w.signups : w.closures;
                   return (
                     <td key={label} data-label={label}>
@@ -93,7 +204,10 @@ export function Dashboard() {
         </table>
       </section>
       <section>
-        <h2>{t.backlog}</h2>
+        <h2>
+          <Icon name="inbox" />
+          {copy.backlog}
+        </h2>
         <Metrics
           items={[
             [t.ticketStates.OPEN, data.open],
@@ -102,24 +216,36 @@ export function Dashboard() {
           ]}
         />
       </section>
-      <section>
-        <h2>{t.queue}</h2>
+      <section id="queue" tabIndex={-1}>
+        <h2>
+          <Icon name="mail" />
+          {copy.queue}
+        </h2>
         <Metrics
           items={[
-            [t.mailPending, data.mailPending],
-            [t.oldest, data.oldestSeconds],
-            [t.mailFailed, data.mailFailed],
+            [copy.mailPending, data.mailPending],
             [
-              t.lastFailure,
-              data.lastFailure
-                ? new Date(data.lastFailure).toLocaleString(locale)
+              copy.oldest,
+              data.mailPending
+                ? elapsed(locale, data.oldestSeconds, "duration")
                 : "—",
             ],
-            [t.purgesPending, data.purgesPending],
-            [t.purgesFailed, data.purgesFailed],
+            [copy.mailFailed, data.mailFailed],
+            [
+              copy.lastFailure,
+              data.lastFailure
+                ? elapsed(
+                    locale,
+                    (query.dataUpdatedAt - Date.parse(data.lastFailure)) / 1000,
+                    "ago",
+                  )
+                : "—",
+            ],
+            [copy.purgesPending, data.purgesPending],
+            [copy.purgesFailed, data.purgesFailed],
           ]}
         />
-        <p>{t.monitor}</p>
+        <p>{copy.monitor}</p>
       </section>
     </>
   );

@@ -10,6 +10,9 @@ func registerTickets(bind func(string, platform.Permission, consoleAction), admi
 	bind("GET /console/api/v1/operations", platform.Panel, func(_ http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
 		return admin.Operations(r.Context(), a)
 	})
+	bind("GET /console/api/v1/ticket-staff", platform.ManageTickets, func(_ http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
+		return admin.TicketStaff(r.Context(), a)
+	})
 	bind("GET /console/api/v1/tickets", platform.Tickets, func(_ http.ResponseWriter, r *http.Request, a platform.Actor) (any, error) {
 		q := r.URL.Query()
 		return admin.ListTickets(r.Context(), a, q.Get("status"), q.Get("assignee"), q.Get("cursor"))

@@ -27,11 +27,15 @@ SELECT recipient::text,locale::text,expires_at::timestamptz FROM amuniva.issue_b
     sqlc.arg(event_id)::uuid,sqlc.arg(invitation_id)::uuid,sqlc.arg(token_hash)::bytea);
 
 -- name: BetaPage :many
-SELECT id,email,locale,created_at,expires_at,
-    (CASE WHEN accepted_at IS NOT NULL THEN 'ACCEPTED'
-          WHEN cancelled_at IS NOT NULL THEN 'CANCELLED'
-          WHEN expires_at<=statement_timestamp() THEN 'EXPIRED' ELSE 'PENDING' END)::text AS status
-FROM amuniva.beta_invitations WHERE sqlc.narg(cursor_id)::uuid IS NULL OR id<sqlc.narg(cursor_id)::uuid
+WITH invitations AS (
+    SELECT id,email,locale,created_at,expires_at,accepted_by,
+        (CASE WHEN accepted_at IS NOT NULL THEN 'ACCEPTED'
+              WHEN cancelled_at IS NOT NULL THEN 'CANCELLED'
+              WHEN expires_at<=statement_timestamp() THEN 'EXPIRED' ELSE 'PENDING' END)::text AS status
+    FROM amuniva.beta_invitations
+    WHERE sqlc.narg(cursor_id)::uuid IS NULL OR id<sqlc.narg(cursor_id)::uuid
+)
+SELECT * FROM invitations WHERE sqlc.arg(state)::text='' OR status=sqlc.arg(state)
 ORDER BY id DESC LIMIT 26;
 
 -- name: BetaActorWait :one

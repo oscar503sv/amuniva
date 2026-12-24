@@ -60,7 +60,31 @@ func (q *Queries) ChangeTicketStatus(ctx context.Context, arg ChangeTicketStatus
 }
 
 const consoleOperations = `-- name: ConsoleOperations :one
-SELECT
+WITH recent AS (
+    SELECT email,accepted_by FROM amuniva.beta_invitations
+    WHERE created_at>statement_timestamp()-interval '720 hours'
+), activity AS (
+    SELECT user_id FROM amuniva.user_sessions
+    WHERE kind='USER' AND last_seen_at>=statement_timestamp()-interval '168 hours'
+    UNION
+    SELECT user_id FROM amuniva.auth_events
+    WHERE event_type='LOGIN_SUCCEEDED' AND occurred_at>=statement_timestamp()-interval '168 hours'
+), beta AS (
+    SELECT count(DISTINCT i.email) AS sent,
+        count(DISTINCT u.id) AS registered,
+        count(DISTINCT u.id) FILTER (WHERE u.email_verified_at IS NOT NULL) AS verified,
+        count(DISTINCT u.id) FILTER (WHERE u.email_verified_at IS NOT NULL AND u.status='ACTIVE'
+            AND a.user_id IS NOT NULL) AS active
+    FROM recent i LEFT JOIN amuniva.users u ON u.id=i.accepted_by AND u.status<>'CLOSED' AND u.purged_at IS NULL
+    LEFT JOIN activity a ON a.user_id=u.id
+), deadlines AS (
+    SELECT count(*) FILTER (WHERE expires_at>statement_timestamp()) AS expiring,
+        count(*) FILTER (WHERE expires_at<=statement_timestamp()) AS expired
+    FROM amuniva.beta_invitations
+    WHERE cancelled_at IS NULL AND accepted_at IS NULL AND expires_at<=statement_timestamp()+interval '48 hours'
+)
+SELECT sent::bigint,registered::bigint,verified::bigint,active::bigint,expiring::bigint,expired::bigint,
+    (SELECT count(*) FROM amuniva.console_tickets WHERE status='OPEN' AND assignee_id IS NULL)::bigint AS unassigned,
     (SELECT count(*) FROM (
         SELECT user_id FROM amuniva.user_sessions WHERE kind='USER' AND last_seen_at>=statement_timestamp()-interval '30 days'
         UNION
@@ -73,10 +97,17 @@ SELECT
     (SELECT count(*) FROM amuniva.console_tickets WHERE status='PENDING')::bigint AS waiting,
     (SELECT count(*) FROM amuniva.console_tickets WHERE status='RESOLVED')::bigint AS resolved,
     pending::bigint,age_seconds::bigint,failed::bigint,last_failure::timestamptz,scheduled::bigint,retrying::bigint
-FROM amuniva.console_health()
+FROM amuniva.console_health() CROSS JOIN beta CROSS JOIN deadlines
 `
 
 type ConsoleOperationsRow struct {
+	Sent        int64
+	Registered  int64
+	Verified    int64
+	Active      int64
+	Expiring    int64
+	Expired     int64
+	Unassigned  int64
 	ActiveUsers int64
 	ActiveHomes int64
 	ManualPlus  int64
@@ -96,6 +127,13 @@ func (q *Queries) ConsoleOperations(ctx context.Context) (ConsoleOperationsRow, 
 	row := q.db.QueryRow(ctx, consoleOperations)
 	var i ConsoleOperationsRow
 	err := row.Scan(
+		&i.Sent,
+		&i.Registered,
+		&i.Verified,
+		&i.Active,
+		&i.Expiring,
+		&i.Expired,
+		&i.Unassigned,
 		&i.ActiveUsers,
 		&i.ActiveHomes,
 		&i.ManualPlus,
@@ -349,6 +387,45 @@ func (q *Queries) TicketHistory(ctx context.Context, arg TicketHistoryParams) ([
 			&i.AssigneeID,
 			&i.Note,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ticketStaff = `-- name: TicketStaff :many
+SELECT r.user_id,r.role,u.email
+FROM amuniva.console_roles r JOIN amuniva.users u ON u.id=r.user_id
+WHERE r.role IN ('Owner','Admin','Support','Billing') AND u.status='ACTIVE'
+  AND ($1::boolean OR r.user_id=ANY($2::uuid[]))
+ORDER BY u.email
+`
+
+type TicketStaffParams struct {
+	FullTeam     bool
+	Participants []pgtype.UUID
+}
+
+type TicketStaffRow struct {
+	UserID pgtype.UUID
+	Role   string
+	Email  string
+}
+
+func (q *Queries) TicketStaff(ctx context.Context, arg TicketStaffParams) ([]TicketStaffRow, error) {
+	rows, err := q.db.Query(ctx, ticketStaff, arg.FullTeam, arg.Participants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TicketStaffRow
+	for rows.Next() {
+		var i TicketStaffRow
+		if err := rows.Scan(&i.UserID, &i.Role, &i.Email); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
