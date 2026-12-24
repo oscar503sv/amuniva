@@ -1174,3 +1174,19 @@ El VPS real tiene 2 vCPU y 4 GB, compartidos con otros servicios. El plan supon�
 **Riesgos abiertos** Dependencia de GHCR para desplegar. Las etiquetas pueden sobrescribirse si se repite el workflow. Valorar fijar por digest y firmar las imágenes.
 
 **Reversión** Volver a desplegar un SHA anterior compatible con el esquema.
+
+## ADR-077 — Respaldos cifrados en Cloudflare R2 (AMUNI-164)
+
+**Estado** Propuesta 2026-12-24.
+
+- Cifrado con `age` en el VPS antes de subir. El VPS tiene solo la clave pública, así que quien lo comprometa no puede leer las copias anteriores.
+- R2 porque queda fuera de Hetzner y ya se usa Cloudflare. El script admite otro destino compatible con S3.
+- `pg_dump` se ejecuta dentro del contenedor con el administrador y una sesión de solo lectura. Se descarta el rol `backup_reader` previsto antes: `root` del host ya controla Docker, y otro rol con `pg_read_all_data` añadiría una contraseña con acceso a toda la base sin reducir el riesgo.
+- La caducidad la aplican las reglas del bucket. Un bloqueo de siete días impide borrar las copias recientes con la credencial del VPS.
+- Las claves de aplicación se guardan cifradas en un prefijo separado. Sin `totp_key` nadie con 2FA podría entrar a una base restaurada.
+
+**Validación local** Respaldo, subida y restauración completos con un servidor S3 desechable y una base vacía migrada a la versión 78. Se rechazan una copia truncada, otra identidad, credenciales erróneas, un proyecto inexistente y una configuración con permisos abiertos. Pendiente en el VPS con R2 y datos reales.
+
+**Riesgos abiertos** Se puede perder hasta un día de datos. La misma identidad `age` abre las copias y las claves. Sin `HEARTBEAT_URL` un fallo solo consta en el registro del host. El aviso de privacidad debe declarar que Cloudflare guarda las copias cifradas antes de invitar a usuarios.
+
+**Reversión** Desactivar el temporizador y borrar el token. Las copias existentes siguen siendo utilizables con la identidad.
