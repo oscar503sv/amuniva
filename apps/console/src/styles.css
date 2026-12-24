@@ -8,67 +8,150 @@ body {
   font: var(--font-body)/1.55 var(--font-family);
   overflow-wrap: anywhere;
 }
-header,
-nav,
-.members li {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-lg);
-}
-header {
-  background: var(--color-green);
-  color: var(--color-surface);
-  padding: 1rem max(5%, (100vw - 70rem)/2);
-}
-header strong {
-  font-size: 1.25rem;
-}
+
 button,
 input,
 select {
   font: inherit;
   color: inherit;
 }
-header button {
-  margin-inline-start: auto;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  padding: 0.55rem 1rem;
+button {
   cursor: pointer;
 }
 :focus-visible {
   outline: 3px solid var(--color-green);
   outline-offset: 3px;
 }
-header button:focus-visible {
-  outline-color: var(--color-surface);
-}
-main {
-  width: min(90%, 70rem);
-  margin: var(--space-section) auto;
-}
-nav {
-  border-block-end: 1px solid var(--color-divider);
-  padding-block-end: 1rem;
-  margin-block-end: 1.5rem;
-}
-nav button {
-  margin-inline-start: auto;
+main:focus {
+  outline: none;
 }
 a {
   color: var(--color-green);
   font-weight: 700;
-  text-underline-offset: 0.3em;
+  text-underline-offset: 0.25em;
 }
-nav a {
-  padding-block: 0.65rem;
+.skip:not(:focus) {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.skip:focus {
+  display: inline-block;
+  margin: 1rem;
+}
+.topbar,
+.topbar div,
+.topbar button:not(.ui-button),
+.members li,
+.back,
+nav a,
+.menu,
+.attention li,
+.attention p,
+h2:has(.ui-icon) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+.topbar {
+  padding: 1rem max(4%, (100vw - 83rem)/2);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-divider);
+  flex-wrap: wrap;
+  font-size: var(--font-caption);
+}
+.topbar div {
+  margin-right: auto;
+  flex-wrap: wrap;
+  color: var(--color-muted);
+}
+.topbar strong {
+  color: var(--color-green);
+  font-size: 1.25rem;
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  letter-spacing: -0.04em;
+}
+.topbar strong::before {
+  content: "";
+  background: url("./icon.svg") center/cover;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+}
+.topbar button:not(.ui-button),
+.menu {
+  background: transparent;
+  border: none;
+  font-weight: 700;
+  color: var(--color-green);
+  min-height: 2.75rem;
+  gap: 0.45rem;
+}
+.workspace,
+#root > main {
+  width: min(92%, 83rem);
+  margin: var(--space-section) auto;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: clamp(1rem, 3vw, 3.25rem);
+  align-items: start;
+}
+nav {
+  position: sticky;
+  top: 1.25rem;
+}
+.menu {
+  display: none;
+}
+#sections {
+  display: grid;
+  gap: 0.4rem;
+}
+nav a,
+.back {
+  border-radius: var(--radius-control);
+  padding: 0.9rem 1rem;
   text-decoration: none;
 }
-nav a[aria-current],
-a:hover {
-  text-decoration: underline;
+nav a:hover,
+.back:hover {
+  background: var(--skin-sage-bg);
+}
+nav a[aria-current="page"] {
+  background: var(--color-green);
+  color: var(--color-surface);
+  box-shadow: var(--elevation-low);
+}
+nav a[aria-current="page"]::after {
+  content: "";
+  background: currentColor;
+  border-radius: 50%;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-left: auto;
+}
+.back {
+  width: fit-content;
+  padding: 0.5rem;
+  font-size: var(--font-caption);
+  gap: 0.2rem;
+  margin-bottom: 0.8rem;
+}
+.members li {
+  flex-wrap: wrap;
+}
+.members li > * {
+  max-width: 100%;
+  min-width: 0;
+}
+.members li > div:first-child,
+.members li > button:first-child {
+  margin-right: auto;
 }
 h1,
 h2 {
@@ -76,7 +159,8 @@ h2 {
   letter-spacing: -0.035em;
 }
 h1 {
-  font-size: var(--font-title);
+  font-size: clamp(1.8rem, 3vw, 2.5rem);
+  margin: 0 0 var(--space-xl);
 }
 h2 {
   font-size: var(--font-subtitle);
@@ -89,7 +173,7 @@ table {
   border-radius: var(--radius-card);
 }
 section {
-  padding: var(--space-panel);
+  padding: clamp(1.15rem, 2.4vw, 2rem);
 }
 section > :first-child {
   margin-top: 0;
@@ -128,13 +212,14 @@ form,
 label {
   display: grid;
   gap: 0.5rem;
+  min-width: 0;
 }
 form {
   gap: 1rem;
   grid-template-columns: minmax(0, 1fr);
 }
 .assignment {
-  grid-template-columns: minmax(0, 1fr) 10rem auto;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, auto) auto;
   align-items: end;
 }
 .assignment label {
@@ -147,7 +232,17 @@ form {
   font-size: var(--font-caption);
   border-radius: var(--radius-pill);
   font-weight: 700;
-  display: inline-block;
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.badge svg {
+  width: 1rem;
+  height: 1rem;
+}
+.waiting {
+  background: var(--skin-sand-bg);
+  color: var(--skin-sand-fg);
 }
 .failure {
   background: var(--skin-clay-bg);
@@ -189,48 +284,85 @@ td {
   padding: 1rem;
   vertical-align: top;
 }
+.filters {
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr) auto;
+}
+.history {
+  margin-top: var(--space-section);
+}
+.history label {
+  grid-template-columns: auto auto;
+  align-items: center;
+}
+@media (max-width: 60rem) {
+  .workspace {
+    display: block;
+    margin-top: 0.65rem;
+  }
+  nav {
+    position: static;
+    margin-bottom: 1rem;
+    background: var(--color-surface);
+    border-radius: var(--radius-control);
+    padding: 0.25rem 0.75rem;
+  }
+  .menu {
+    display: flex;
+    width: 100%;
+  }
+  .menu[aria-expanded="false"] + #sections {
+    display: none;
+  }
+  #sections {
+    padding-bottom: 0.6rem;
+  }
+}
 @media (max-width: 48rem) {
   .assignment {
     grid-template-columns: minmax(0, 1fr);
   }
-  header,
-  nav {
-    gap: 0.65rem;
-    font-size: 0.9rem;
+  .topbar div span {
+    display: none;
   }
-  header span {
-    order: 3;
-    flex-basis: 100%;
+  .topbar {
+    padding-block: 0.6rem;
+    gap: 0.4rem;
+  }
+  .topbar .ui-button {
+    padding-inline: 0.65rem;
+  }
+  .topbar div {
+    gap: 0;
   }
   .members li {
     align-items: start;
     flex-direction: column;
   }
-  table,
-  tbody,
-  td,
-  tr,
-  caption {
+  table:not(.trend),
+  table:not(.trend) tbody,
+  table:not(.trend) td,
+  table:not(.trend) tr,
+  table:not(.trend) caption {
     display: block;
   }
-  table {
+  table:not(.trend) {
     background: none;
     box-shadow: none;
   }
-  thead {
+  table:not(.trend) thead {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
     height: 1px;
     overflow: hidden;
   }
-  tr {
+  table:not(.trend) tr {
     background: var(--color-surface);
     border-radius: var(--radius-control);
     margin-block-end: 1rem;
     padding: 0.75rem;
   }
-  td {
+  table:not(.trend) td {
     display: grid;
     grid-template-columns: 30% minmax(0, 1fr);
     padding: 0.5rem;
@@ -238,7 +370,7 @@ td {
     justify-items: start;
     border: 0;
   }
-  td::before {
+  table:not(.trend) td::before {
     content: attr(data-label);
     font-weight: 700;
   }
@@ -285,7 +417,7 @@ section + section,
 .metric dd {
   font-weight: 700;
   color: var(--color-green);
-  font-size: 1.3rem;
+  font-size: 1.75rem;
 }
 .bar {
   display: flex;
@@ -301,7 +433,7 @@ section + section,
   background: var(--color-ivory);
 }
 .trend td:last-child svg {
-  fill: var(--color-ink);
+  fill: var(--skin-terracotta-bg);
 }
 .trend td {
   padding-block: 0.55rem;
@@ -323,4 +455,161 @@ section + section,
   border-top: 1px solid var(--color-divider);
   padding-top: 1.5rem;
   margin-top: 1.5rem;
+}
+.metric {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  font-variant-numeric: tabular-nums;
+}
+.metric > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-inline-start: 3px solid var(--color-sage);
+  padding-left: 0.85rem;
+}
+.progress {
+  background: var(--color-ink);
+  color: var(--color-surface);
+}
+.progress dd {
+  color: var(--color-surface);
+  font-size: 2rem;
+}
+.progress dt,
+.progress h2 svg {
+  color: var(--skin-sage-bg);
+}
+.progress p,
+#queue p,
+.trend,
+.attention li,
+.members li > div > div {
+  font-size: var(--font-caption);
+}
+.progress p {
+  color: var(--skin-sage-bg);
+  max-width: 80ch;
+}
+.attention {
+  background: var(--skin-sage-bg);
+  padding-block: 1.15rem;
+}
+.attention h2 {
+  margin-bottom: 0.65rem;
+}
+.attention ul {
+  list-style: none;
+  padding: 0;
+}
+.attention li {
+  padding-block: 0.6rem;
+  flex-wrap: wrap;
+}
+.attention li + li {
+  border-top: 1px solid var(--color-divider);
+}
+.attention li a {
+  margin-left: auto;
+}
+.attention p {
+  margin: 0;
+}
+.issues {
+  background: var(--skin-sand-bg);
+  color: var(--skin-sand-fg);
+}
+.issues a {
+  color: inherit;
+}
+.trend {
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+.trend td,
+.trend th {
+  vertical-align: middle;
+  padding-inline: 0.5rem;
+}
+.bar svg {
+  border-radius: var(--radius-pill);
+  min-width: 0;
+}
+#queue {
+  scroll-margin: 1rem;
+}
+@media (max-width: 36rem) {
+  .topbar div {
+    flex: 1 1 50%;
+  }
+  .topbar .badge {
+    margin-right: auto;
+  }
+  .metric {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem 0.5rem;
+  }
+  .metric > div {
+    padding-left: 0.5rem;
+  }
+  .metric dd {
+    font-size: 1.32rem;
+  }
+  .trend td,
+  .trend th {
+    padding-inline: 0.2rem;
+  }
+  .bar {
+    gap: 0.35rem;
+  }
+  .trend th:first-child {
+    width: 30%;
+  }
+  .attention li {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    gap: 0.5rem;
+  }
+  .attention li a {
+    grid-column: 3;
+    margin: 0;
+    width: fit-content;
+  }
+  .members li {
+    padding: 1rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  main > section,
+  main > .members {
+    animation: enter var(--motion-normal) var(--motion-enter);
+  }
+  nav a {
+    transition:
+      background-color var(--motion-fast),
+      color var(--motion-fast);
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance));
+  }
+}
+
+#queue .metric {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.member-id span:first-child {
+  display: block;
+}
+@media (max-width: 48rem) {
+  table:not(.trend) td.member-id {
+    grid-template-columns: minmax(0, 1fr);
+    background: var(--color-ivory);
+    border-radius: var(--radius-control);
+    padding: 1rem;
+  }
+  #queue .metric {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

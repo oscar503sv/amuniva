@@ -1,0 +1,36 @@
+export const panel = {
+  es: {
+    attention: "Necesita tu atención",
+    clear: "Todo en orden",
+    partial: "Algunos indicadores todavía no están disponibles.",
+    late: "Cola de correo con al menos 15 min de espera",
+    open: "Tickets abiertos sin asignar",
+    soon: "Invitaciones que vencen en las próximas 48 h",
+    expired: "Invitaciones vencidas sin aceptar",
+    progress: "Avance de la beta",
+    sent: "Invitaciones enviadas",
+    joined: "Registrados",
+    verified: "Con correo verificado",
+    active: "Activos en 7 días",
+    scope:
+      "Últimos 30 días · Cada destinatario en cola se cuenta una vez, incluso si se canceló el envío. Los demás indicadores incluyen solo cuentas vinculadas que se conservan. La actividad requiere correo verificado.",
+    now: "Ahora mismo",
+  },
+  en: {
+    attention: "Needs your attention",
+    clear: "All clear",
+    partial: "Some indicators are not available yet.",
+    late: "Mail queue waiting at least 15 min",
+    open: "Unassigned open tickets",
+    soon: "Invitations expiring within 48 h",
+    expired: "Expired invitations without acceptance",
+    progress: "Beta progress",
+    sent: "Invitations sent",
+    joined: "Registered",
+    verified: "Email verified",
+    active: "Active in 7 days",
+    scope:
+      "Last 30 days · Each queued recipient counts once, including cancelled sends. Other figures count retained linked accounts. Activity requires a verified email.",
+    now: "Just now",
+  },
+};
