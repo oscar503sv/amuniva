@@ -311,6 +311,7 @@ export function ExpenseSettlementDialog({
                 id={`${id}-amount`}
                 value={amount}
                 inputMode="text"
+                data-numeric
                 maxLength={24}
                 disabled={busy}
                 onChange={(event) => {

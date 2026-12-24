@@ -12,7 +12,7 @@ export const eventLabels = {
     name: "Nombre",
     start: "Fecha de inicio",
     end: "Fecha de fin",
-    target: "Objetivo",
+    target: "Importe previsto",
     dates:
       "Las fechas son orientativas. Puedes añadir gastos de cualquier fecha.",
     edit: "Editar presupuesto",
@@ -57,7 +57,7 @@ export const eventLabels = {
     name: "Name",
     start: "Start date",
     end: "End date",
-    target: "Target",
+    target: "Planned amount",
     dates: "Dates are for reference. You can add expenses from any date.",
     edit: "Edit budget",
     archive: "Archive",

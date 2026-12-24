@@ -141,7 +141,8 @@ export function Editor({
             </div>
             <p className="budget-hint">{l.dates}</p>
             <Field
-              label={l.target}
+              label={`${l.target} (${t.usdCurrency})`}
+              placeholder="$0.00"
               name="target"
               inputMode="decimal"
               required={!hidden || !event}

@@ -140,7 +140,9 @@ test("login, accounts, back and a personal transaction under Caddy CSP", async (
   await dialog.getByLabel("Nombre", { exact: true }).fill("Viaje");
   await dialog.getByLabel("Fecha de inicio").fill("2028-03-01");
   await dialog.getByLabel("Fecha de fin").fill("2028-03-10");
-  await dialog.getByLabel("Objetivo", { exact: true }).fill("20");
+  const planned = dialog.getByLabel("Importe previsto (USD)");
+  await planned.pressSequentially("a2b0$");
+  await expect(planned).toHaveValue("20");
   await dialog.getByRole("button", { name: "Crear presupuesto" }).click();
   await expect(
     page.getByRole("heading", { name: "Viaje", level: 2 }),
