@@ -298,7 +298,6 @@
 
 .movement-installments__table {
   inline-size: 100%;
-  min-inline-size: 18rem;
   border-collapse: collapse;
   font-size: var(--font-caption);
 }
@@ -308,12 +307,12 @@
   padding: var(--space-sm) var(--space-md);
   border-block-end: 1px solid var(--color-divider);
   text-align: start;
-  white-space: nowrap;
 }
 
 .movement-installments__table th:last-child,
 .movement-installments__table td:last-child {
   text-align: end;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -327,6 +326,17 @@
 
 .movement-installments__table tbody tr:last-child td {
   border-block-end: 0;
+}
+
+@container (width < 22rem) {
+  .movement-installments__preview {
+    padding: var(--space-sm);
+  }
+
+  .movement-installments__table th,
+  .movement-installments__table td {
+    padding-inline: var(--space-sm);
+  }
 }
 
 @container (min-width: 34rem) {

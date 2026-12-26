@@ -137,3 +137,11 @@
     inset-inline-end: anchor(right);
   }
 }
+
+/* On narrow screens the dialog is wider than the space left of the bell. */
+@media (width < 40rem) {
+  .reminders-bell-wrap > .ui-dialog {
+    inset-inline: var(--page-gutter, 1rem);
+    inline-size: auto;
+  }
+}

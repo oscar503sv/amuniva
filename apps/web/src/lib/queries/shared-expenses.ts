@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { apiClient, unwrap } from "@amuniva/api-client";
 import type { ApiSchemas } from "@amuniva/api-client";
+import { householdRevalidateMs } from "./spaces";
 import {
   skipToken,
   useInfiniteQuery,
@@ -136,9 +137,12 @@ function recoverInbox(client: QueryClient) {
 }
 
 // This personal inbox can include tasks from former households as well.
+// Other members add tasks at any time, so `revalidate` keeps a visible inbox
+// current instead of reusing what the menu badge loaded earlier.
 export function useSharedExpenseInbox(
   enabled = true,
   onRecovered?: () => void,
+  revalidate = false,
 ) {
   const client = useQueryClient();
   const query = useInfiniteQuery({
@@ -157,6 +161,13 @@ export function useSharedExpenseInbox(
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
     staleTime: 30_000,
+    ...(revalidate
+      ? {
+          refetchOnMount: "always" as const,
+          refetchInterval: householdRevalidateMs,
+          refetchOnWindowFocus: "always" as const,
+        }
+      : {}),
   });
   useEffect(() => {
     if (!onRecovered) return;
@@ -175,8 +186,11 @@ export function useSharedExpenseInbox(
 }
 
 // Counts only the loaded first page: the badge shows "50+" when more exist.
-export function useSharedExpenseInboxCount(enabled: boolean) {
-  const inbox = useSharedExpenseInbox(enabled);
+export function useSharedExpenseInboxCount(
+  enabled: boolean,
+  revalidate = false,
+) {
+  const inbox = useSharedExpenseInbox(enabled, undefined, revalidate);
   const first = inbox.data?.pages[0];
   return {
     count: first?.items.length ?? 0,
