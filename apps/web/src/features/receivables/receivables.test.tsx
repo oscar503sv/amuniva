@@ -577,7 +577,7 @@ it("treats an empty collection interest as zero", async () => {
     target: { value: bankId },
   });
   const interest = dialog.getByLabelText("Interest (optional)");
-  fireEvent.change(interest, { target: { value: "1.234" } });
+  fireEvent.change(interest, { target: { value: "abc" } });
   fireEvent.change(dialog.getByLabelText("Principal"), {
     target: { value: "20" },
   });
