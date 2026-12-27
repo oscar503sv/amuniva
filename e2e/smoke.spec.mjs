@@ -472,6 +472,17 @@ test("household budget allocation and stale edit under Caddy CSP", async ({
   await remove.click();
   await dialog.getByRole("button", { name: "Eliminar presupuesto" }).click();
   await expect(button("Crear presupuesto")).toBeVisible();
+  // Reuse this session: the suite already spends its whole login quota.
+  const spaces = await get(page, "spaces");
+  const personal = spaces.find(({ kind }) => kind === "PERSONAL");
+  const card = await send(page, "spaces/" + personal.id + "/accounts", {
+    type: "CREDIT_CARD",
+    name: "Tarjeta",
+    openingBalance: "0",
+    creditCard: { limit: "20000", statementDay: 15, paymentDueDay: 5 },
+  });
+  await checkRemindersFit(page);
+  await checkInstallmentsFit(page, card.id);
 });
 
 test("shared expense edit and reacceptance under Caddy CSP", async ({
@@ -580,3 +591,37 @@ test("shared expense edit and reacceptance under Caddy CSP", async ({
     await partnerContext.close();
   }
 });
+
+async function checkRemindersFit(page) {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/app");
+  await page.getByRole("button", { name: /^Recordatorios/ }).click();
+  const reminders = page.getByRole("dialog", { name: "Recordatorios" });
+  await expect(reminders).toBeVisible();
+  await audit(page, "Recordatorios a 320 px");
+  for (const width of [320, 360, 600]) {
+    await page.setViewportSize({ width, height: 800 });
+    const box = await reminders.boundingBox();
+    expect(box.x, "Recordatorios · " + width).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
+}
+
+async function checkInstallmentsFit(page, accountId) {
+  await page.goto("/app/movements/new?accountId=" + accountId);
+  await page.getByLabel("Importe", { exact: true }).fill("12345.67");
+  await page.getByLabel("Pagar en cuotas").check();
+  await page.getByLabel("Número de cuotas").fill("12");
+  const schedule = page.locator(".movement-installments__scroll");
+  await expect(schedule.getByRole("row")).toHaveCount(13);
+  for (const width of [320, 360, 600]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [content, visible] = await schedule.evaluate((node) => [
+      node.scrollWidth,
+      node.clientWidth,
+    ]);
+    expect(content, "Calendario de cuotas · " + width).toBeLessThanOrEqual(
+      visible,
+    );
+  }
+}

@@ -503,7 +503,7 @@ it("shows receivable summary, overdue notice, and records a collection with BigI
     ),
   ).toBe(true);
   expect(dialog.getByText("Enter a valid principal.")).toBeVisible();
-  expect(dialog.getByText("Enter valid interest.")).toBeVisible();
+  expect(dialog.queryByText("Enter valid interest.")).not.toBeInTheDocument();
 
   fireEvent.change(dialog.getByLabelText("Account receiving the collection"), {
     target: { value: bankId },
@@ -511,7 +511,7 @@ it("shows receivable summary, overdue notice, and records a collection with BigI
   fireEvent.change(dialog.getByLabelText("Principal"), {
     target: { value: "50" },
   });
-  fireEvent.change(dialog.getByLabelText("Interest"), {
+  fireEvent.change(dialog.getByLabelText("Interest (optional)"), {
     target: { value: "10" },
   });
   fireEvent.change(
@@ -548,6 +548,53 @@ it("shows receivable summary, overdue notice, and records a collection with BigI
     description: "December collection",
   });
   expect(collection?.key).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+it("treats an empty collection interest as zero", async () => {
+  const { calls } = await show({
+    path: `/app/accounts/${receivableId}`,
+    write: (call) =>
+      call.path.endsWith("/receivable/collections")
+        ? Response.json(
+            movement("collection-two", "RECEIVABLE_COLLECTION", "20.00", {
+              receivableCollection: {
+                principal: "20.00",
+                interest: "0.00",
+                categoryId: null,
+              },
+            }),
+            { status: 201 },
+          )
+        : undefined,
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record collection" }),
+  );
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Record collection" }),
+  );
+  fireEvent.change(dialog.getByLabelText("Account receiving the collection"), {
+    target: { value: bankId },
+  });
+  const interest = dialog.getByLabelText("Interest (optional)");
+  fireEvent.change(interest, { target: { value: "abc" } });
+  fireEvent.change(dialog.getByLabelText("Principal"), {
+    target: { value: "20" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Record collection" }));
+  expect(await dialog.findByText("Enter valid interest.")).toBeVisible();
+  expect(calls.some((call) => call.method === "POST")).toBe(false);
+
+  fireEvent.change(interest, { target: { value: "" } });
+  expect(dialog.getByText("$20.00")).toBeVisible();
+  fireEvent.click(dialog.getByRole("button", { name: "Record collection" }));
+  expect(await screen.findByText("Collection recorded.")).toBeVisible();
+  expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+    accountId: bankId,
+    principal: "20.00",
+    interest: "0.00",
+    effectiveDate: today,
+  });
 });
 
 it("lends more, forgives with an explicit expense confirmation, and edits details", async () => {

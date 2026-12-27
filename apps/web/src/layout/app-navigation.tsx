@@ -180,7 +180,10 @@ export function AppNavigation({
     revalidate: context === "household",
   });
   const invitations = useMyHouseholdInvitations(emailVerified);
-  const inbox = useSharedExpenseInboxCount(Boolean(household.data));
+  const inbox = useSharedExpenseInboxCount(
+    Boolean(household.data),
+    context === "household",
+  );
   const pendingInvitations = invitations.data?.length ?? 0;
   const { count, overdue } = useReminderSummary(
     space.data?.id,

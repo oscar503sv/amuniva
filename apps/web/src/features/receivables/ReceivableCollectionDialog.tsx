@@ -146,7 +146,10 @@ export function ReceivableCollectionDialog({
   const principalParsed = parseNonNegativeAmountToMinor(
     values.principal.trim(),
   );
-  const interestParsed = parseNonNegativeAmountToMinor(values.interest.trim());
+  // An empty interest means none was collected.
+  const interestParsed = parseNonNegativeAmountToMinor(
+    values.interest.trim() || "0",
+  );
   const breakdownValid = principalParsed.ok && interestParsed.ok;
   const totalMinor = breakdownValid
     ? principalParsed.minor + interestParsed.minor
@@ -406,6 +409,7 @@ export function ReceivableCollectionDialog({
             <Field
               id={`${baseId}-interest`}
               label={t.receivableCollectionInterest}
+              placeholder="0.00"
               inputMode="decimal"
               autoComplete="off"
               value={values.interest}

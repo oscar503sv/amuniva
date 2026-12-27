@@ -836,6 +836,21 @@ describe("personal inbox", () => {
     ).toBeVisible();
   });
 
+  it("asks again on entry instead of reusing the menu's recent copy", async () => {
+    let current: typeof items = [];
+    await show({
+      path: "/app/household",
+      inboxPage: () => Response.json({ items: current, nextCursor: null }),
+    });
+    const link = await screen.findByRole("link", { name: /My to-dos/ });
+    await waitFor(() =>
+      expect(reads).toContain("/api/v1/me/shared-expense-inbox"),
+    );
+    current = items.slice(0, 1);
+    fireEvent.click(link);
+    expect(await screen.findByText("Weekly groceries")).toBeVisible();
+  });
+
   it("answers from the inbox and refreshes the list", async () => {
     let remaining = items;
     const writes = await show({

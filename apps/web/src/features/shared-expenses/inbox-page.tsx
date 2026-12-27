@@ -49,7 +49,7 @@ export function SharedExpenseInboxPage({
     setRefreshedAt(Date.now());
     page.current.querySelector<HTMLElement>("h1")?.focus();
   }, []);
-  const query = useSharedExpenseInbox(true, onRecovered);
+  const query = useSharedExpenseInbox(true, onRecovered, true);
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   const [dialog, setDialog] = useState<{
     item: SharedExpenseInboxItem;
