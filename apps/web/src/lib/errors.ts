@@ -126,6 +126,7 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
     case "PLAN_GRANT_CONFLICT":
     case "HOUSEHOLD_STATE_CONFLICT":
     case "TICKET_STATE_CONFLICT":
+    case "PAYMENT_CONFLICT":
     case "SHARED_EXPENSE_REVERSAL_REQUIRED":
       return undefined;
     default:

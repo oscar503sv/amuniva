@@ -26,7 +26,7 @@ export function State({
     "SUSPENDED",
     "HIGH",
   ].includes(value);
-  const pending = ["OPEN", "PENDING"].includes(value);
+  const pending = ["OPEN", "PENDING", "REVIEW"].includes(value);
   return (
     <span
       className={"badge" + (issue ? " failure" : pending ? " waiting" : "")}

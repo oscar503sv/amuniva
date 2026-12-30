@@ -1042,3 +1042,134 @@ it("clears direct user details when selecting Users again", async () => {
   );
   expect(requests).toHaveLength(1);
 });
+
+const plusPayment = {
+  id: "19abcdef-0000-7000-8000-000000000005",
+  userId: "19abcdef-0000-7000-8000-000000000006",
+  term: "MONTH",
+  live: false,
+  status: "PAID",
+  recorded: account.createdAt,
+  start: account.createdAt,
+  end: "2026-02-02T00:00:00Z",
+};
+it("requires both confirmations on late requests and blocks duplicate writes", async () => {
+  const requests: Request[] = [];
+  await show("/payments/" + plusPayment.id, (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/me"))
+      return Response.json({
+        userId: "actor",
+        role: "Billing",
+        permissions: ["self", "payments.read", "payments.refund"],
+      });
+    if (path.endsWith("/refund")) {
+      requests.push(req);
+      return Response.json(
+        {},
+        { status: 429, headers: { "Retry-After": "60" } },
+      );
+    }
+    return Response.json({
+      ...plusPayment,
+      amount: "6.99",
+      preview: {
+        account: "ACTIVE",
+        gift: false,
+        late: true,
+        version: "v1",
+        moved: 0,
+      },
+    });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Hide amounts" }));
+  expect(screen.queryByText("USD 6.99")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Record refund" }));
+  expect(screen.getByText(/No paid coverage/)).toBeVisible();
+  const submit = screen.getByRole("button", { name: "Confirm record" });
+  fireEvent.click(screen.getByLabelText(/already issued/));
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "ERROR" },
+  });
+  expect(submit).toBeEnabled();
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "REQUEST" },
+  });
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/confirm an exception/));
+  fireEvent.submit(submit.closest("form")!);
+  fireEvent.submit(submit.closest("form")!);
+  expect(await screen.findByText(/Try again in/)).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(await requests[0]?.json()).toEqual({
+    reason: "REQUEST",
+    version: "v1",
+    confirmation: "WOMPI_REFUNDED_LATE",
+  });
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByText("Español"));
+  expect(screen.getByText(/irreversible/)).toBeVisible();
+});
+it.each(["Admin", "Billing", "Support", "Viewer"])(
+  "guards payment details and self refunds for %s",
+  async (role) => {
+    let reads = 0;
+    await show("/payments/" + plusPayment.id, (req) => {
+      if (new URL(req.url).pathname.endsWith("/me"))
+        return Response.json({
+          userId: plusPayment.userId,
+          role,
+          permissions:
+            role === "Viewer"
+              ? ["self"]
+              : role === "Support"
+                ? ["payments.read"]
+                : ["payments.read", "payments.refund"],
+        });
+      reads++;
+      return Response.json({
+        ...plusPayment,
+        preview: { late: false, moved: 0, gift: false, version: "v1" },
+      });
+    });
+    if (role === "Viewer") {
+      expect(await screen.findByRole("alert")).toHaveTextContent("permission");
+      expect(reads).toBe(0);
+    } else expect(await screen.findByText(/1 month/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Record refund" })).toBeNull();
+  },
+);
+it("loads only the requested buyer's payments and keeps searches out of the URL", async () => {
+  const requests: Request[] = [];
+  await show("/users", (req) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("/me"))
+      return Response.json({
+        userId: "actor",
+        role: "Support",
+        permissions: ["self", "directory.read", "payments.read"],
+      });
+    if (path.endsWith("/users/search"))
+      return Response.json({ ...account, userId: plusPayment.userId });
+    requests.push(req);
+    return Response.json({ items: [] });
+  });
+  await searchUser();
+  fireEvent.click(screen.getAllByRole("link", { name: "Payments" }).at(-1)!);
+  expect(await screen.findByText(/No payments match/)).toBeVisible();
+  expect(await requests[0]?.json()).toEqual({ userId: plusPayment.userId });
+  const input = screen.getByLabelText("Wompi transaction ID");
+  fireEvent.change(input, { target: { value: "partial" } });
+  fireEvent.submit(input.closest("form")!);
+  expect(screen.getByRole("alert")).toHaveTextContent("UUID");
+  expect(requests).toHaveLength(1);
+  fireEvent.change(input, { target: { value: plusPayment.id } });
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests[1]?.url).not.toContain(plusPayment.id);
+  expect(await requests[1]?.json()).toEqual({
+    userId: plusPayment.userId,
+    transaction: plusPayment.id,
+  });
+});

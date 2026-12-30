@@ -75,6 +75,20 @@ UPDATE amuniva.legal_acceptances SET text_version='2026-01-01'
 WHERE user_id=(SELECT id FROM amuniva.users WHERE email='legacy-legal@example.test');
 UPDATE amuniva.users SET email_verified_at=now()
 WHERE email IN ('admin-console@example.test','viewer-console@example.test');
+-- Verified synthetic charges with sales disabled. The console must never
+-- contact a gateway, even to register a completed full refund.
+DO $$
+DECLARE customer uuid; first_order uuid; next_order uuid;
+BEGIN
+  SELECT id INTO customer FROM amuniva.users WHERE email='admin-console@example.test';
+  INSERT INTO amuniva.plus_orders(buyer,term,amount_minor,live,next_check)
+    VALUES(customer,'MONTH',699,false,NULL) RETURNING id INTO first_order;
+  PERFORM amuniva.plus_confirm(first_order,uuidv7()::text,699,false,false,true,NULL);
+  INSERT INTO amuniva.plus_orders(buyer,term,amount_minor,live,next_check)
+    VALUES(customer,'YEAR',5999,false,NULL) RETURNING id INTO next_order;
+  PERFORM amuniva.plus_confirm(next_order,uuidv7()::text,5999,false,false,true,NULL);
+  PERFORM amuniva.plus_confirm(first_order,uuidv7()::text,699,false,false,true,NULL);
+END $$;
 SQL
 printf '%s\n' admin-console@example.test | compose run --rm -T migrate bootstrap-console
 # Exercise the private policy after bootstrapping the only initial Owner locally.

@@ -629,6 +629,25 @@ type AmunivaPlanGrant struct {
 	Expired   bool
 }
 
+type AmunivaPlusAdjustment struct {
+	PaymentID pgtype.UUID
+	RefundID  pgtype.UUID
+	Revision  int64
+	StartsAt  pgtype.Timestamptz
+	EndsAt    pgtype.Timestamptz
+}
+
+type AmunivaPlusEffective struct {
+	ID          pgtype.UUID
+	OrderID     pgtype.UUID
+	RecordedAt  pgtype.Timestamptz
+	AmountMinor int64
+	Currency    string
+	Review      pgtype.Text
+	StartsAt    pgtype.Timestamptz
+	EndsAt      pgtype.Timestamptz
+}
+
 type AmunivaPlusOrder struct {
 	ID          pgtype.UUID
 	Provider    string
@@ -672,6 +691,8 @@ type AmunivaPlusRefund struct {
 	PaymentID  pgtype.UUID
 	RefundedAt pgtype.Timestamptz
 	Reason     string
+	Note       pgtype.Text
+	ActorID    pgtype.UUID
 }
 
 type AmunivaPlusReviewCount struct {

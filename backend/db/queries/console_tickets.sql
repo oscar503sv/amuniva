@@ -93,6 +93,7 @@ SELECT sent::bigint,registered::bigint,verified::bigint,active::bigint,expiring:
     ) a JOIN amuniva.users u ON u.id=a.user_id WHERE u.status='ACTIVE')::bigint AS active_users,
     (SELECT count(*) FROM amuniva.households WHERE archived_at IS NULL)::bigint AS active_homes,
     (SELECT count(*) FROM amuniva.space_plans WHERE manual_grant_id IS NOT NULL)::bigint AS manual_plus,
+    (SELECT coalesce(sum(total),0)::bigint FROM amuniva.plus_review_counts)::bigint AS payment_reviews,
     (SELECT count(*) FROM amuniva.audit_events WHERE action='DATA_EXPORTED' AND occurred_at>=statement_timestamp()-interval '7 days')::bigint AS exports,
     (SELECT count(*) FROM amuniva.console_tickets WHERE status='OPEN')::bigint AS opened,
     (SELECT count(*) FROM amuniva.console_tickets WHERE status='PENDING')::bigint AS waiting,

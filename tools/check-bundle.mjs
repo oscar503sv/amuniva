@@ -33,6 +33,7 @@ for (const route of [
   "login",
   "users",
   "support",
+  "payments",
   "invitations",
   "dashboard",
   "administration",

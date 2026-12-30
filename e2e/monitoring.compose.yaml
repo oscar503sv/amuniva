@@ -24,5 +24,5 @@ services:
       context: .
       target: wompi-simulator
     networks: [amuniva, host_access]
-    ports: ["127.0.0.1:24729:8091"]
+    ports: ["127.0.0.1:24798:8091"]
     secrets: [wompi_secret]

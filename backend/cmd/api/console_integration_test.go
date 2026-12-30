@@ -243,6 +243,12 @@ func TestConsoleFoundation(t *testing.T) {
 		if role == "Admin" || role == "Support" {
 			expected = append(expected, platform.ManageTickets)
 		}
+		if role != "Viewer" {
+			expected = append(expected, platform.Payments)
+		}
+		if role == "Admin" || role == "Billing" {
+			expected = append(expected, platform.Refunds)
+		}
 		if me.Role != role || me.UserID != u.user || !slices.Equal(me.Permissions, expected) {
 			t.Fatal("incorrect permissions", role)
 		}

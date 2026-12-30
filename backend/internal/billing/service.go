@@ -302,8 +302,20 @@ type Summary struct {
 }
 
 func (s Service) Summary(ctx context.Context, user string) (Summary, error) {
+	// The plan, reminders and history must describe one snapshot even if a
+	// concurrent refund moves the expiration between the two reads.
+	var result Summary
+	err := pgx.BeginTxFunc(ctx, s.DB, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		result, err = readSummary(ctx, tx, user)
+		return err
+	})
+	return result, err
+}
+
+func readSummary(ctx context.Context, tx pgx.Tx, user string) (Summary, error) {
 	result := Summary{History: []Purchase{}, Monthly: money.Format(monthly, 2), Annual: money.Format(annual, 2)}
-	err := s.DB.QueryRow(ctx, `SELECT p.plan,p.manual_grant_id IS NOT NULL AND p.manual_expires_at IS NULL,p.manual_expires_at,
+	err := tx.QueryRow(ctx, `SELECT p.plan,p.manual_grant_id IS NOT NULL AND p.manual_expires_at IS NULL,p.manual_expires_at,
  paid,paid+interval '72 hours',CASE WHEN paid<=statement_timestamp() THEN 'GRACE'
  WHEN paid<=statement_timestamp()+interval '24 hours' THEN 'DAY'
  WHEN paid<=statement_timestamp()+interval '168 hours' THEN 'WEEK' ELSE '' END
@@ -315,9 +327,10 @@ func (s Service) Summary(ctx context.Context, user string) (Summary, error) {
 	if err != nil {
 		return result, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT o.term,p.amount_minor,
+	rows, err := tx.Query(ctx, `SELECT o.term,p.amount_minor,
  CASE WHEN r.refunded_at IS NOT NULL THEN 'REFUNDED' WHEN p.review IS NULL THEN 'PAID' ELSE 'REVIEW' END,
- p.recorded_at,p.starts_at,p.ends_at FROM amuniva.plus_orders o JOIN amuniva.plus_payments p ON p.order_id=o.id
+ p.recorded_at,CASE WHEN r.payment_id IS NULL THEN p.starts_at END,CASE WHEN r.payment_id IS NULL THEN p.ends_at END
+ FROM amuniva.plus_orders o JOIN amuniva.plus_effective p ON p.order_id=o.id
  LEFT JOIN amuniva.plus_refunds r ON r.payment_id=p.id
  WHERE o.buyer=$1 ORDER BY p.recorded_at DESC,p.id DESC`, user)
 	if err != nil {

@@ -27,6 +27,7 @@ type Operations struct {
 	Expired    int64        `json:"expired"`
 	Unassigned int64        `json:"unassigned"`
 
+	PaymentReviews   int64     `json:"paymentReviews"`
 	ManualPlus       *int64    `json:"manualPlus,omitempty"`
 	ActiveUsers      int64     `json:"activeUsers"`
 	ActiveHouseholds int64     `json:"activeHouseholds"`
@@ -98,8 +99,9 @@ func readOperations(ctx context.Context, tx repository.Tx) (Operations, error) {
 		return Operations{}, err
 	}
 	result := Operations{
-		Beta:     BetaProgress{r.Sent, r.Registered, r.Verified, r.Active},
-		Expiring: r.Expiring, Expired: r.Expired, Unassigned: r.Unassigned,
+		PaymentReviews: r.PaymentReviews,
+		Beta:           BetaProgress{r.Sent, r.Registered, r.Verified, r.Active},
+		Expiring:       r.Expiring, Expired: r.Expired, Unassigned: r.Unassigned,
 		ManualPlus: &r.ManualPlus, ActiveUsers: r.ActiveUsers, ActiveHouseholds: r.ActiveHomes, Exports: r.Exports,
 		Open: r.Opened, Pending: r.Waiting, Resolved: r.Resolved, MailPending: r.Pending, OldestSeconds: r.AgeSeconds,
 		MailFailed: r.Failed, LastFailure: r.LastFailure.Time.UTC(), PurgesPending: r.Scheduled, PurgesFailed: r.Retrying}

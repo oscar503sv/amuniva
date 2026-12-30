@@ -187,7 +187,7 @@ func TestConsoleOperations(t *testing.T) {
 		t.Fatal("private panel data")
 	}
 	row := decodeBudgetFixture[map[string]any](t, w)
-	supportKeys(t, row, "activeUsers", "activeHouseholds", "open", "pending", "resolved", "mailPending", "mailFailed", "lastFailure", "oldestSeconds", "exports", "purgesFailed", "purgesPending", "weeks", "beta", "expiring", "expired", "unassigned")
+	supportKeys(t, row, "paymentReviews", "activeUsers", "activeHouseholds", "open", "pending", "resolved", "mailPending", "mailFailed", "lastFailure", "oldestSeconds", "exports", "purgesFailed", "purgesPending", "weeks", "beta", "expiring", "expired", "unassigned")
 	supportKeys(t, row["beta"], "sent", "registered", "verified", "active")
 	for _, week := range row["weeks"].([]any) {
 		supportKeys(t, week, "week", "signups", "closures")

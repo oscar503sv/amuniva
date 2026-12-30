@@ -1,5 +1,7 @@
 export const panel = {
   es: {
+    paymentReview: "pago en revisión",
+    paymentReviews: "pagos en revisión",
     activity: "Actividad",
     activeUsers: "Usuarios activos · 30 días",
     activeHomes: "Hogares activos",
@@ -38,6 +40,8 @@ export const panel = {
     now: "Ahora mismo",
   },
   en: {
+    paymentReview: "payment under review",
+    paymentReviews: "payments under review",
     activity: "Activity",
     activeUsers: "Active users · 30 days",
     activeHomes: "Active households",
