@@ -95,7 +95,10 @@ pnpm test:e2e --output="$snapshot/test-results"
 # Reuse the accepted legal fixture. Never log in again or contact the real gateway.
 export BILLING_ENABLED=true WOMPI_MODE=test WOMPI_SIMULATOR=true PLAN_LIMITS_ENFORCED=true
 for secret in wompi_client_id wompi_secret; do
-  openssl rand -hex 24 | tr -d '\n' | install -m 0444 /dev/stdin "$snapshot/.env.secrets/$secret"
+  # Not `install /dev/stdin`: the runner's coreutils cannot copy from a pipe.
+  rm -f -- "$snapshot/.env.secrets/$secret"
+  printf '%s' "$(openssl rand -hex 24)" >"$snapshot/.env.secrets/$secret"
+  chmod 0444 "$snapshot/.env.secrets/$secret"
 done
 compose --profile '*' config --quiet
 compose up -d --wait wompi api worker
