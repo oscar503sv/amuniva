@@ -383,7 +383,7 @@ it("lets Billing read and comment once, without assignment or state actions", as
     }
     throw Error("unexpected request");
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Case" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Case" }));
   const note = await screen.findByLabelText("Internal note");
   expect(screen.queryByText("Assign to me")).toBeNull();
   expect(screen.queryByText("New ticket")).toBeNull();
@@ -708,7 +708,7 @@ it("restores a staff filter and a case from clean direct URLs without searching 
   };
   const search = "?status=OPEN&assignee=" + alias;
   await show("/support" + search, handler);
-  fireEvent.click(await screen.findByRole("button", { name: "Case" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Case" }));
   expect(
     await screen.findByText("Former staff", { exact: false }),
   ).toBeVisible();
@@ -731,7 +731,7 @@ it("restores a staff filter and a case from clean direct URLs without searching 
     "page",
   );
   fireEvent.click(screen.getByRole("button", { name: "Back to tickets" }));
-  await screen.findByRole("button", { name: "Case" });
+  await screen.findByRole("link", { name: "Case" });
   expect(screen.getByLabelText("Assignee")).toHaveValue(alias);
   expect(screen.getByLabelText("Status")).toHaveValue("OPEN");
   expect(paths.some((p) => p.includes("search"))).toBe(false);
@@ -1046,6 +1046,55 @@ it("groups the user record and links to payments only with permission", async ()
   expect(screen.queryByRole("heading", { name: "Account actions" })).toBeNull();
 });
 
+it("moves focus into inline forms and back to their origin", async () => {
+  await showDirectory(["directory.read", "plans.manage", "users.moderate"], []);
+  await searchUser();
+  fireEvent.click(await screen.findByRole("button", { name: "Grant Plus" }));
+  expect(
+    screen.getByRole("heading", { name: "Grant Plus · " + account.email }),
+  ).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("button", { name: "Grant Plus" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Suspend account" }));
+  expect(
+    screen.getByRole("heading", { name: "Suspend account · " + account.email }),
+  ).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(
+    screen.getByRole("heading", { name: "Account actions" }),
+  ).toHaveFocus();
+});
+
+it("sends a multiline note as the single line accepted by the API", async () => {
+  const sent: Promise<unknown>[] = [];
+  const item = {
+    id: "19abcdef-0000-7000-8000-000000000001",
+    subject: "Case",
+    createdAt: account.createdAt,
+    status: "OPEN",
+    priority: "NORMAL",
+    history: [],
+  };
+  await show("/support/" + item.id, (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        userId: "staff",
+        role: "Billing",
+        permissions: ["self", "tickets.read"],
+      });
+    if (req.url.endsWith("/note")) {
+      sent.push(req.json());
+      return new Response(null, { status: 204 });
+    }
+    return Response.json(item);
+  });
+  const note = await screen.findByLabelText("Internal note");
+  fireEvent.change(note, { target: { value: " First line\n\nSecond line " } });
+  fireEvent.submit(note.closest("form")!);
+  expect(await screen.findByText("Action completed.")).toBeVisible();
+  expect(await Promise.all(sent)).toEqual([{ note: "First line Second line" }]);
+});
+
 it("clears direct user details when selecting Users again", async () => {
   const requests: Request[] = [];
   await showDirectory(["directory.read"], requests);
@@ -1098,7 +1147,7 @@ it("requires both confirmations on late requests and blocks duplicate writes", a
   });
   fireEvent.click(await screen.findByRole("button", { name: "Hide amounts" }));
   expect(screen.queryByText("USD 6.99")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Record refund" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Record refund" }));
   expect(screen.getByText(/No paid coverage/)).toBeVisible();
   const submit = screen.getByRole("button", { name: "Confirm record" });
   fireEvent.click(screen.getByLabelText(/already issued/));

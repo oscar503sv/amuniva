@@ -223,6 +223,7 @@ test("console enrollment, access management, audit and logout", async ({
       page.locator(".members").getByText("Accepted", { exact: true }),
     ).toBeVisible();
     await page.getByLabel("Status").selectOption("ACCEPTED");
+    await page.getByRole("button", { name: "Filter" }).click();
     await expect(page).toHaveURL(/status=ACCEPTED/);
     await page.reload();
     const view = page.getByRole("button", { name: "View account" });
@@ -246,6 +247,7 @@ test("console enrollment, access management, audit and logout", async ({
     await expect(view).toBeFocused();
     expect(searches).toBe(2);
     await page.getByLabel("Status").selectOption("PENDING");
+    await page.getByRole("button", { name: "Filter" }).click();
     const another = randomUUID() + "@example.test";
     await page.getByLabel("Email address").fill(another);
     await page.getByRole("button", { name: "Send invitation" }).click();
@@ -381,12 +383,10 @@ test("console enrollment, access management, audit and logout", async ({
   await page.getByLabel("Status").selectOption("CLOSED");
   await page.getByLabel("Assignee").selectOption({ label: "My tickets" });
   await page.getByRole("button", { name: "Filter" }).click();
-  await expect(
-    page.getByRole("button", { name: "Access review" }),
-  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Access review" })).toBeVisible();
   await check();
   await expect(page).toHaveURL(/status=CLOSED.*assignee=mine/);
-  await page.getByRole("button", { name: "Access review" }).click();
+  await page.getByRole("link", { name: "Access review" }).click();
   await expect(
     page.getByRole("heading", { name: "Access review" }),
   ).toBeVisible();
@@ -394,9 +394,7 @@ test("console enrollment, access management, audit and logout", async ({
   await expect(page.getByLabel("Status")).toHaveValue("CLOSED");
   await page.reload();
   await expect(page.getByLabel("Assignee")).toHaveValue("mine");
-  await expect(
-    page.getByRole("button", { name: "Access review" }),
-  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Access review" })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByText("Security review")).toHaveCount(2);

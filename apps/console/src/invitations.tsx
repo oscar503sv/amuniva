@@ -13,7 +13,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { invitationStates, invitationFilters } from "./lib/filters";
 import { me } from "./lib/queries";
 import { useRecord } from "./linked";
-import { BackLink, State } from "./common";
+import { State } from "./common";
 import { beta } from "./lib/catalogs/beta";
 import { changeInvitation } from "./lib/commands/beta";
 import { useI18n } from "./lib/i18n";
@@ -79,7 +79,6 @@ export function Invitations() {
   if (view) return view;
   return (
     <>
-      <BackLink destination="/" />
       <h1>{t.invitations}</h1>
       <section>
         <p>{copy.intro}</p>
@@ -123,36 +122,47 @@ export function Invitations() {
         </form>
         {!confirm && <RequestError error={update.error} />}
         <RetryWait seconds={sendWait} />
-        {update.isSuccess && (
-          <p role="status">
-            {update.data === "cancel" ? copy.cancelled : copy.sent}
-          </p>
-        )}
+        <p role="status">
+          {update.isSuccess &&
+            (update.data === "cancel" ? copy.cancelled : copy.sent)}
+        </p>
       </section>
       <div className="heading history">
         <h2 ref={heading} tabIndex={-1}>
           {copy.history}
         </h2>
-        <label>
-          {t.status}
-          <Select
-            value={status ?? ""}
-            disabled={readWait.blocked || update.isPending}
-            onChange={(event) => {
+        <search>
+          <form
+            className="inline-filter"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
               void navigate({
                 to: "/invitations",
-                search: invitationFilters({ status: event.target.value }),
+                search: invitationFilters({ status: data.get("status") }),
               });
             }}
           >
-            <option value="">{t.any}</option>
-            {invitationStates.map((state) => (
-              <option key={state} value={state}>
-                {copy[state]}
-              </option>
-            ))}
-          </Select>
-        </label>
+            <label>
+              {t.status}
+              <Select key={status} name="status" defaultValue={status ?? ""}>
+                <option value="">{t.any}</option>
+                {invitationStates.map((state) => (
+                  <option key={state} value={state}>
+                    {copy[state]}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={readWait.blocked || update.isPending}
+            >
+              {t.filter}
+            </Button>
+          </form>
+        </search>
       </div>
       <RequestError error={search.error} />
       <RetryWait seconds={search.wait.seconds} />

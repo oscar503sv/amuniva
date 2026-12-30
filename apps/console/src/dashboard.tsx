@@ -81,10 +81,7 @@ function Attention({ data }: { data: ApiSchemas["ConsoleOperations"] }) {
   ].filter((a) => a.value);
   return (
     <section className={"attention" + (alerts.length ? " issues" : "")}>
-      <h2>
-        <Icon name="bell" />
-        {copy.attention}
-      </h2>
+      <h2>{copy.attention}</h2>
       {alerts.length > 0 ? (
         <ul>
           {alerts.map((a) => (
@@ -137,11 +134,8 @@ export function Dashboard() {
       </div>
       <Attention data={data} />
       {data.beta && (
-        <section className="progress">
-          <h2>
-            <Icon name="userPlus" />
-            {copy.progress}
-          </h2>
+        <section>
+          <h2>{copy.progress}</h2>
           <Metrics
             items={[
               [copy.sent, data.beta.sent],
@@ -154,10 +148,7 @@ export function Dashboard() {
         </section>
       )}
       <section>
-        <h2>
-          <Icon name="activity" />
-          {copy.activity}
-        </h2>
+        <h2>{copy.activity}</h2>
         <Metrics
           items={[
             [copy.activeUsers, data.activeUsers],
@@ -170,10 +161,7 @@ export function Dashboard() {
         />
       </section>
       <section>
-        <h2>
-          <Icon name="calendar" />
-          {copy.weeks}
-        </h2>
+        <h2>{copy.weeks}</h2>
         <p>{copy.weekInfo}</p>
         <table className="trend">
           <thead>
@@ -186,11 +174,11 @@ export function Dashboard() {
           <tbody>
             {data.weeks.map((w) => (
               <tr key={w.week}>
-                <td data-label={copy.week}>
+                <th scope="row">
                   <time dateTime={w.week} title={w.week}>
                     {date.format(new Date(w.week))}
                   </time>
-                </td>
+                </th>
                 {[copy.signups, copy.closures].map((label, i) => {
                   const value = i === 0 ? w.signups : w.closures;
                   return (
@@ -214,10 +202,7 @@ export function Dashboard() {
         </table>
       </section>
       <section>
-        <h2>
-          <Icon name="inbox" />
-          {copy.backlog}
-        </h2>
+        <h2>{copy.backlog}</h2>
         <Metrics
           items={[
             [t.ticketStates.OPEN, data.open],
@@ -227,10 +212,7 @@ export function Dashboard() {
         />
       </section>
       <section id="queue" tabIndex={-1}>
-        <h2>
-          <Icon name="mail" />
-          {copy.queue}
-        </h2>
+        <h2>{copy.queue}</h2>
         <Metrics
           items={[
             [copy.mailPending, data.mailPending],

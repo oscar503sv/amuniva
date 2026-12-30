@@ -1,5 +1,5 @@
 import type { ApiSchemas } from "@amuniva/api-client";
-import { Button, Field, Select } from "@amuniva/ui";
+import { Button, Select } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { refund } from "./lib/commands/payments";
@@ -9,6 +9,8 @@ import { payment } from "./lib/queries/payments";
 import { RequestError } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
 import { useCommand } from "./lib/use-command";
+import { useReveal } from "./common";
+import { NoteField, noteText } from "./note-field";
 import { DateValue, useCopy } from "./payment-format";
 
 type Item = ApiSchemas["ConsolePayment"];
@@ -85,6 +87,7 @@ export function RefundForm({
   const copy = useCopy();
   const client = useQueryClient();
   const [expanded, setExpanded] = useState(false);
+  const { panel, origin } = useReveal<HTMLButtonElement>(expanded);
   const [reason, setReason] =
     useState<ApiSchemas["ConsoleRefundReason"]>("REQUEST");
   const [done, setDone] = useState(false);
@@ -99,10 +102,16 @@ export function RefundForm({
   const blocked = command.isPending || command.wait.blocked;
   return (
     <section>
-      <h2>{copy.refund}</h2>
+      <h2 ref={panel} tabIndex={-1}>
+        {copy.refund}
+      </h2>
       <p>{copy.manual}</p>
       {!expanded ? (
-        <Button variant="secondary" onClick={() => setExpanded(true)}>
+        <Button
+          ref={origin}
+          variant="secondary"
+          onClick={() => setExpanded(true)}
+        >
           {copy.refund}
         </Button>
       ) : (
@@ -110,9 +119,7 @@ export function RefundForm({
           onSubmit={(e) => {
             e.preventDefault();
             if (!done || (late && !exception) || blocked) return;
-            const note =
-              String(new FormData(e.currentTarget).get("note") ?? "").trim() ||
-              undefined;
+            const note = noteText(new FormData(e.currentTarget)) || undefined;
             command.mutate({
               paymentId: item.id,
               body: {
@@ -160,14 +167,7 @@ export function RefundForm({
             </label>
           )}
           {item.userId && (
-            <Field
-              name="note"
-              label={copy.note}
-              hint={t.privacy}
-              maxLength={1000}
-              disabled={blocked}
-              autoComplete="off"
-            />
+            <NoteField label={copy.note} hint={t.privacy} disabled={blocked} />
           )}
           <strong>{copy.irreversible}</strong>
           <label className="refund-check">

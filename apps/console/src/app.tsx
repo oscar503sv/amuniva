@@ -61,24 +61,25 @@ function Navigation({
         <Icon name={expanded ? "close" : "menu"} />
         {t.menu}
       </button>
-      <div id="sections">
+      <ul id="sections">
         {sections.map(
           ([to, label, icon, permission]) =>
             profile.permissions.includes(permission) && (
-              <Link
-                key={to}
-                to={to}
-                onKeyDown={escape}
-                aria-current={path === to ? "page" : undefined}
-                activeOptions={{ exact: to === "/", includeSearch: false }}
-                onClick={() => show(false)}
-              >
-                <Icon name={icon} />
-                {t[label]}
-              </Link>
+              <li key={to}>
+                <Link
+                  to={to}
+                  onKeyDown={escape}
+                  aria-current={path === to ? "page" : undefined}
+                  activeOptions={{ exact: to === "/", includeSearch: false }}
+                  onClick={() => show(false)}
+                >
+                  <Icon name={icon} />
+                  {t[label]}
+                </Link>
+              </li>
             ),
         )}
-      </div>
+      </ul>
     </nav>
   );
 }

@@ -1,7 +1,7 @@
 import { Icon } from "@amuniva/ui";
 import { Link } from "@tanstack/react-router";
 import { useI18n } from "./lib/i18n";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export function BackLink({ destination }: { destination: "/" }) {
   const { t } = useI18n();
@@ -11,6 +11,19 @@ export function BackLink({ destination }: { destination: "/" }) {
       {t.back}
     </Link>
   );
+}
+// Opening an inline form removes its trigger, and closing it removes the form.
+// Keep keyboard and screen reader users at the place that replaced it.
+export function useReveal<T extends HTMLElement>(open: unknown) {
+  const panel = useRef<HTMLHeadingElement>(null);
+  const origin = useRef<T>(null);
+  const previous = useRef(open);
+  useEffect(() => {
+    if (previous.current === open) return;
+    previous.current = open;
+    (open ? panel : origin).current?.focus();
+  }, [open]);
+  return { panel, origin };
 }
 export function State({
   value,

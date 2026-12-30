@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BackLink, State } from "./common";
+import { State, useReveal } from "./common";
 import { usersCopy } from "./lib/catalogs/users";
 import { lookup, manageUser, type AccountAction } from "./lib/commands";
 import { useI18n, useTitle } from "./lib/i18n";
@@ -84,7 +84,7 @@ function Household({
         <tbody>
           {home.members.map(({ userId, ...member }, i) => (
             <tr key={userId ?? i}>
-              <td className="member-id" data-label={t.userId}>
+              <th scope="row" className="member-id" data-label={t.userId}>
                 <span>{userId ?? t.deleted}</span>
                 {userId && open && (
                   <Button
@@ -98,7 +98,7 @@ function Household({
                     {t.openUser}
                   </Button>
                 )}
-              </td>
+              </th>
               <td data-label={t.role}>{t.states[member.role]}</td>
               <td data-label={t.joined}>
                 <DateValue value={member.joinedAt} />
@@ -125,6 +125,7 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
   const home = record && "householdId" in record ? record : undefined;
   const user = record && "userId" in record ? record : undefined;
   const [action, setAction] = useState<AccountAction>();
+  const { panel, origin } = useReveal<HTMLHeadingElement>(action);
   const search = useCommand(lookup);
   const focus = useRef(initial ? "record-title" : "");
   useEffect(() => {
@@ -244,39 +245,44 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
   );
   return (
     <>
-      {!initial && <BackLink destination="/" />}
       <h1>{home ? t.household : t.users}</h1>
       <section>
-        <form
-          className="assignment"
-          onSubmit={(e) => {
-            e.preventDefault();
-            find(String(new FormData(e.currentTarget).get("query")), household);
-          }}
-        >
-          <Field
-            key={String(household)}
-            label={household ? t.homeId : t.lookup}
-            name="query"
-            required
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={254}
-          />
-          <label>
-            {t.by}
-            <Select
-              value={household ? "home" : "user"}
-              onChange={(e) => setHousehold(e.target.value === "home")}
-            >
-              <option value="user">{t.users}</option>
-              <option value="home">{t.household}</option>
-            </Select>
-          </label>
-          <Button type="submit" disabled={searching}>
-            {t.search}
-          </Button>
-        </form>
+        <search>
+          <form
+            className="assignment"
+            onSubmit={(e) => {
+              e.preventDefault();
+              find(
+                String(new FormData(e.currentTarget).get("query")),
+                household,
+              );
+            }}
+          >
+            <Field
+              key={String(household)}
+              label={household ? t.homeId : t.lookup}
+              name="query"
+              required
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={254}
+            />
+            <label>
+              {t.by}
+              <Select
+                value={household ? "home" : "user"}
+                onChange={(e) => setHousehold(e.target.value === "home")}
+              >
+                <option value="user">{t.users}</option>
+                <option value="home">{t.household}</option>
+              </Select>
+            </label>
+            <Button type="submit" disabled={searching}>
+              {t.search}
+            </Button>
+          </form>
+        </search>
         <RequestError error={search.error} />
         <RetryWait seconds={search.wait.seconds} />
       </section>
@@ -403,7 +409,9 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
             </section>
             {(actions.length > 0 || change.isSuccess || resend.isSuccess) && (
               <section>
-                <h2>{copy.actions}</h2>
+                <h2 ref={origin} tabIndex={-1}>
+                  {copy.actions}
+                </h2>
                 {action ? (
                   <form
                     onSubmit={(e) => {
@@ -418,7 +426,7 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
                         });
                     }}
                   >
-                    <h3>
+                    <h3 ref={panel} tabIndex={-1}>
                       {t.actions[action]} · {user.email}
                     </h3>
                     {action === "SUSPEND" && <p>{t.warning}</p>}
@@ -476,9 +484,9 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
                     ))}
                   </div>
                 )}
-                {(change.isSuccess || resend.isSuccess) && (
-                  <p role="status">{t.completed}</p>
-                )}
+                <p role="status">
+                  {(change.isSuccess || resend.isSuccess) && t.completed}
+                </p>
                 <RequestError error={command.error} />
                 <RetryWait
                   seconds={Math.max(resend.wait.seconds, change.wait.seconds)}

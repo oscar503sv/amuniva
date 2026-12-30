@@ -1,6 +1,7 @@
 import { Button, Field } from "@amuniva/ui";
 import { useState, type ReactNode } from "react";
 import type { ApiSchemas } from "@amuniva/api-client";
+import { useReveal } from "./common";
 import { useCommand } from "./lib/use-command";
 import { changePlan } from "./lib/commands/plans";
 import { useI18n } from "./lib/i18n";
@@ -20,6 +21,7 @@ export default function Plan({
 }) {
   const { t, locale } = useI18n();
   const [confirm, setConfirm] = useState(false);
+  const { panel, origin } = useReveal<HTMLButtonElement>(confirm);
   const household = "householdId" in record;
   const id = household ? record.householdId : record.userId;
   const { name, enforced, grantId, expiresAt } = record.plan;
@@ -64,7 +66,11 @@ export default function Plan({
         <div className="choices">
           {children}
           {canWrite && !confirm && (
-            <Button variant="secondary" onClick={() => setConfirm(true)}>
+            <Button
+              ref={origin}
+              variant="secondary"
+              onClick={() => setConfirm(true)}
+            >
               {action}
             </Button>
           )}
@@ -88,7 +94,7 @@ export default function Plan({
             });
           }}
         >
-          <h3>
+          <h3 ref={panel} tabIndex={-1}>
             {action} · {household ? record.name : record.email}
           </h3>
           <Field

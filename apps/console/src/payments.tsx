@@ -1,4 +1,11 @@
-import { Button, EmptyState, Field, LoadingState, Select } from "@amuniva/ui";
+import {
+  Button,
+  EmptyState,
+  Field,
+  Icon,
+  LoadingState,
+  Select,
+} from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
@@ -6,12 +13,11 @@ import {
   useParams,
   useSearch,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { ApiSchemas } from "@amuniva/api-client";
-import { BackLink, State } from "./common";
+import { State } from "./common";
 import { useRecord } from "./linked";
 import { DateValue, useCopy } from "./payment-format";
-import { RefundForm } from "./refund";
 import { uuid } from "./lib/filters";
 import { useI18n, useTitle } from "./lib/i18n";
 import { useMoneyFormat } from "./lib/money";
@@ -20,6 +26,9 @@ import { payment, payments } from "./lib/queries/payments";
 import { ReadError, RequestError, useReadWait } from "./lib/request-error";
 import { RetryWait } from "./lib/retry-wait";
 
+const RefundForm = lazy(async () => ({
+  default: (await import("./refund")).RefundForm,
+}));
 type Filter = ApiSchemas["ConsolePaymentFilter"];
 type Money = ReturnType<typeof useMoneyFormat>;
 const statuses = ["PAID", "REVIEW", "REFUNDED"] as const;
@@ -104,7 +113,6 @@ function PaymentList({
   const wait = useReadWait(query.error);
   return (
     <>
-      <BackLink destination="/" />
       <div className="heading">
         <h1>{copy.title}</h1>
         {full && <AmountToggle money={money} />}
@@ -119,96 +127,100 @@ function PaymentList({
             <Link to="/payments">{copy.all}</Link>
           </div>
         )}
-        <form
-          className="payment-filters"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (wait.blocked || query.isFetching) return;
-            const data = new FormData(e.currentTarget);
-            const transaction =
-              String(data.get("transaction") ?? "").trim() || undefined;
-            const from = String(data.get("from")) || undefined;
-            const to = String(data.get("to")) || undefined;
-            if (
-              transaction &&
-              (!uuid.test(transaction) || !/[1-9a-f]/i.test(transaction))
-            ) {
-              setProblem("invalid");
-              return;
-            }
-            if (from && to && from > to) {
-              setProblem("range");
-              return;
-            }
-            setProblem(undefined);
-            const next = {
-              userId: initial.userId,
-              status: statuses.find((s) => s === data.get("status")),
-              mode: modes.find((s) => s === data.get("mode")),
-              from,
-              to,
-              transaction,
-            };
-            if (
-              Object.entries(next).every(
-                ([key, value]) => filter[key as keyof Filter] === value,
-              ) &&
-              !filter.cursor
-            )
-              void query.refetch();
-            setFilter(next);
-          }}
-        >
-          <label>
-            {t.status}
-            <Select name="status" defaultValue={filter.status ?? ""}>
-              <option value="">{t.any}</option>
-              {statuses.map((s) => (
-                <option key={s} value={s}>
-                  {copy[s]}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label>
-            {copy.mode}
-            <Select name="mode" defaultValue={filter.mode ?? ""}>
-              <option value="">{t.any}</option>
-              {modes.map((s) => (
-                <option key={s} value={s}>
-                  {copy[s]}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <Field
-            name="from"
-            defaultValue={filter.from}
-            type="date"
-            label={copy.from}
-          />
-          <Field
-            name="to"
-            defaultValue={filter.to}
-            type="date"
-            label={copy.to}
-          />
-          {full && (
-            <div className="transaction-filter">
-              <Field
-                name="transaction"
-                defaultValue={filter.transaction}
-                autoComplete="off"
-                label={copy.tx}
-                aria-describedby="tx-help"
-              />
-            </div>
-          )}
-          <Button type="submit" disabled={query.isFetching || wait.blocked}>
-            {t.filter}
-          </Button>
-          {full && <p id="tx-help">{copy.hint}</p>}
-        </form>
+        <search>
+          <form
+            className="payment-filters"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (wait.blocked || query.isFetching) return;
+              const data = new FormData(e.currentTarget);
+              const transaction =
+                String(data.get("transaction") ?? "").trim() || undefined;
+              const from = String(data.get("from")) || undefined;
+              const to = String(data.get("to")) || undefined;
+              if (
+                transaction &&
+                (!uuid.test(transaction) || !/[1-9a-f]/i.test(transaction))
+              ) {
+                setProblem("invalid");
+                return;
+              }
+              if (from && to && from > to) {
+                setProblem("range");
+                return;
+              }
+              setProblem(undefined);
+              const next = {
+                userId: initial.userId,
+                status: statuses.find((s) => s === data.get("status")),
+                mode: modes.find((s) => s === data.get("mode")),
+                from,
+                to,
+                transaction,
+              };
+              if (
+                Object.entries(next).every(
+                  ([key, value]) => filter[key as keyof Filter] === value,
+                ) &&
+                !filter.cursor
+              )
+                void query.refetch();
+              setFilter(next);
+            }}
+          >
+            <label>
+              {t.status}
+              <Select name="status" defaultValue={filter.status ?? ""}>
+                <option value="">{t.any}</option>
+                {statuses.map((s) => (
+                  <option key={s} value={s}>
+                    {copy[s]}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label>
+              {copy.mode}
+              <Select name="mode" defaultValue={filter.mode ?? ""}>
+                <option value="">{t.any}</option>
+                {modes.map((s) => (
+                  <option key={s} value={s}>
+                    {copy[s]}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <Field
+              name="from"
+              defaultValue={filter.from}
+              type="date"
+              label={copy.from}
+            />
+            <Field
+              name="to"
+              defaultValue={filter.to}
+              type="date"
+              label={copy.to}
+            />
+            {full && (
+              <div className="transaction-filter">
+                <Field
+                  name="transaction"
+                  defaultValue={filter.transaction}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  label={copy.tx}
+                  aria-describedby="tx-help"
+                />
+              </div>
+            )}
+            <Button type="submit" disabled={query.isFetching || wait.blocked}>
+              {t.filter}
+            </Button>
+            {full && <p id="tx-help">{copy.hint}</p>}
+          </form>
+        </search>
         {problem && <p role="alert">{copy[problem]}</p>}
       </section>
       {query.isPending ? (
@@ -303,6 +315,7 @@ function PaymentDetail({
         search={{ status: initial.status }}
         state={{ paymentUser: initial.userId }}
       >
+        <Icon name="previous" />
         {copy.back}
       </Link>
       <div className="heading">
@@ -421,12 +434,16 @@ function PaymentDetail({
                 <p>{copy.own}</p>
               ) : (
                 p.preview && (
-                  <RefundForm
-                    key={p.preview.version + String(p.preview.late)}
-                    item={p}
-                    preview={p.preview}
-                    refresh={() => void query.refetch()}
-                  />
+                  <Suspense
+                    fallback={<LoadingState label={t.loading} layout="card" />}
+                  >
+                    <RefundForm
+                      key={p.preview.version + String(p.preview.late)}
+                      item={p}
+                      preview={p.preview}
+                      refresh={() => void query.refetch()}
+                    />
+                  </Suspense>
                 )
               ))
             )}
