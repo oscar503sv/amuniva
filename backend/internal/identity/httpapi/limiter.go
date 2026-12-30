@@ -16,13 +16,14 @@ const (
 )
 
 type keyedLimiter[K comparable] struct {
+	limit       int
 	mu          sync.Mutex
 	buckets     map[K]*ratelimit.Bucket[K]
 	expirations list.List
 }
 
 func newKeyedLimiter[K comparable]() *keyedLimiter[K] {
-	return &keyedLimiter[K]{buckets: make(map[K]*ratelimit.Bucket[K])}
+	return &keyedLimiter[K]{limit: ipLimit, buckets: make(map[K]*ratelimit.Bucket[K])}
 }
 
 type ipLimiter struct {
@@ -44,7 +45,7 @@ func (l *ipLimiter) attempt(ip netip.Addr, now time.Time) time.Duration {
 func (l *keyedLimiter[K]) attempt(key K, now time.Time) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return ratelimit.Attempt(l.buckets, &l.expirations, ipLimit, ipWindow, ipCapacity, key, now)
+	return ratelimit.Attempt(l.buckets, &l.expirations, l.limit, ipWindow, ipCapacity, key, now)
 }
 
 type globalLimiter struct {

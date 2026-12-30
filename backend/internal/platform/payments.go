@@ -93,6 +93,9 @@ func (s *Service) readPayments(ctx context.Context, a Actor, in PaymentSearch, t
 		op.action = "PAYMENT_VIEW"
 	}
 	err := s.run(ctx, a, op, func(tx repository.Tx, op *operation) error {
+		if in.Transaction != "" && !a.allows(Refunds) {
+			return identity.ErrConsoleDenied
+		}
 		f, err := in.filter()
 		if err != nil {
 			return err

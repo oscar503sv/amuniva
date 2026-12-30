@@ -384,7 +384,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Buscar pagos con payments.read por ID exacto de transacción o filtros inclusivos de fecha UTC. */
+        /** Buscar pagos con payments.read y fechas UTC inclusivas. Solo Owner, Admin y Billing pueden filtrar por ID exacto de transacción. */
         post: operations["consoleSearchPayments"];
         delete?: never;
         options?: never;
@@ -3823,7 +3823,7 @@ export interface components {
             to?: string;
             /**
              * Format: uuid
-             * @description ID de transacción de Wompi.
+             * @description ID de transacción de Wompi. Support recibe 403 aunque la operación no exista.
              */
             transaction?: string;
             /** Format: uuid */
@@ -3891,6 +3891,7 @@ export interface components {
              */
             confirmation: "WOMPI_REFUNDED" | "WOMPI_REFUNDED_LATE";
             version: string;
+            /** @description Solo si hay comprador. Se borra al disociar la orden. */
             note?: string;
         };
         ConsoleOperations: {
@@ -6559,7 +6560,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Buscar pagos con payments.read por ID exacto de transacción o filtros inclusivos de fecha UTC. */
+            /** @description Buscar pagos con payments.read y fechas UTC inclusivas. Solo Owner, Admin y Billing pueden filtrar por ID exacto de transacción. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["CacheControlNoStore"];

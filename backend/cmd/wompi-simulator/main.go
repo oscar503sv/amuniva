@@ -43,7 +43,7 @@ func main() {
 	var links, transactions, disabled sync.Map
 	detail := func(id string, in checkout) map[string]any {
 		_, off := disabled.Load(id)
-		url := "http://localhost:24798/pay/" + id
+		url := "http://localhost:24729/pay/" + id
 		return map[string]any{"idEnlace": json.Number(id), "nombreEnlace": in.Reference, "urlEnlace": url, "urlEnlaceLargo": url, "estaProductivo": false, "usable": !off, "transacciones": []string{}, "transaccionCompra": nil, "cantidadPagosExitosos": 0, "vigencia": in.Vigencia, "limitesDeUso": in.Limits}
 	}
 	mux := http.NewServeMux()
@@ -64,7 +64,7 @@ func main() {
 		}
 		id := time.Now().UnixNano()
 		links.Store(fmt.Sprint(id), in)
-		_ = json.NewEncoder(w).Encode(map[string]any{"idEnlace": id, "urlEnlace": fmt.Sprintf("http://localhost:24798/pay/%d", id), "estaProductivo": false})
+		_ = json.NewEncoder(w).Encode(map[string]any{"idEnlace": id, "urlEnlace": fmt.Sprintf("http://localhost:24729/pay/%d", id), "estaProductivo": false})
 	})
 	mux.HandleFunc("GET /EnlacePago", func(w http.ResponseWriter, r *http.Request) {
 		results := []map[string]any{}

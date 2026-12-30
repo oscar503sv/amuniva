@@ -6,6 +6,63 @@ ALTER TABLE amuniva.plus_refunds ADD COLUMN note text
  ADD COLUMN actor_id uuid;
 CREATE INDEX plus_chronology ON amuniva.plus_payments(recorded_at DESC,id DESC);
 
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION amuniva.plus_erase() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+    -- A detached order may also have duplicate approvals in review.
+    IF TG_TABLE_NAME='plus_orders' THEN
+        UPDATE amuniva.plus_refunds r SET note=NULL FROM amuniva.plus_payments p
+        WHERE r.payment_id=p.id AND p.order_id=NEW.id AND r.note IS NOT NULL;
+        RETURN NEW;
+    END IF;
+    DELETE FROM amuniva.outbox_events e USING amuniva.plus_orders o
+      WHERE o.buyer=NEW.id AND e.aggregate_type='plus_order' AND e.aggregate_public_id=o.id;
+    DELETE FROM amuniva.plus_orders o WHERE buyer=NEW.id AND retry_create AND link_id IS NULL
+      AND NOT EXISTS(SELECT FROM amuniva.plus_payments p WHERE p.order_id=o.id);
+    UPDATE amuniva.plus_orders SET buyer=NULL,link_url=NULL,next_check=statement_timestamp(),
+      erase_after=statement_timestamp()+interval '90 days' WHERE buyer=NEW.id;
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER plus_detach AFTER UPDATE OF buyer ON amuniva.plus_orders
+ FOR EACH ROW WHEN (OLD.buyer IS NOT NULL AND OLD.buyer IS DISTINCT FROM NEW.buyer) EXECUTE FUNCTION amuniva.plus_erase();
+
+-- Keep the pseudonymous actor only for the lifetime of its audit event.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION amuniva.purge_console_data() RETURNS bigint
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    WITH events AS (
+        DELETE FROM amuniva.console_events WHERE id IN (
+            SELECT id FROM amuniva.console_events WHERE occurred_at < now()-interval '365 days'
+            ORDER BY occurred_at LIMIT 1000 FOR UPDATE SKIP LOCKED) RETURNING target_id,action,success
+    ), actors AS (
+        UPDATE amuniva.plus_refunds r SET actor_id=NULL FROM events e
+        WHERE e.action='PAYMENT_REFUND' AND e.success AND r.payment_id=e.target_id
+    ), challenges AS (
+        DELETE FROM amuniva.console_challenges WHERE token_hash IN (
+            SELECT token_hash FROM amuniva.console_challenges WHERE expires_at <= statement_timestamp()
+            ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED) RETURNING 1
+    )
+    SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM challenges)
+$$;
+-- +goose StatementEnd
+
+-- NULL: no decision recorded (including legacy acknowledgements).
+-- TRUE: definitely skipped for a renewal. FALSE: potentially delivered.
+ALTER TABLE amuniva.outbox_events ADD COLUMN plus_skipped boolean;
+UPDATE amuniva.outbox_events SET plus_skipped=false
+ WHERE event_type IN ('plus.week','plus.day','plus.expiry') AND processed_at IS NULL
+ AND (claim_token IS NOT NULL OR attempts>0);
+
+-- +goose StatementBegin
+CREATE FUNCTION amuniva.plus_request_late(motive text,paid timestamptz,instant timestamptz)
+RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp AS $$
+ SELECT motive='REQUEST' AND paid<instant-interval '168 hours'
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.plus_request_late(text,timestamptz,timestamptz) FROM PUBLIC;
+
 -- Only the refund facade can append. No link back to the buyer survives erasure.
 CREATE TABLE amuniva.plus_adjustments (
     payment_id uuid NOT NULL REFERENCES amuniva.plus_payments(id),
@@ -50,10 +107,10 @@ CREATE INDEX console_payment_quota ON amuniva.console_events(actor_id,occurred_a
 -- +goose StatementBegin
 CREATE FUNCTION amuniva.plus_refund_plan(target uuid, instant timestamptz)
 RETURNS TABLE(version text, paid_until timestamptz, grace_until timestamptz, gift boolean,
- gift_until timestamptz, account text, shifts jsonb)
+ gift_until timestamptz, account text, shifts jsonb, last_order uuid)
 LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,pg_temp AS $$
  WITH RECURSIVE source AS (
-    SELECT o.buyer,p.starts_at,p.ends_at,u.status,g.id AS grant_id,g.expires_at
+    SELECT o.buyer,o.term,p.recorded_at,p.amount_minor,p.currency,p.review,p.starts_at,p.ends_at,u.status,g.id AS grant_id,g.expires_at
     FROM amuniva.plus_effective p JOIN amuniva.plus_orders o ON o.id=p.order_id
     LEFT JOIN amuniva.users u ON u.id=o.buyer
     LEFT JOIN amuniva.spaces s ON s.personal_owner_user_id=u.id AND s.kind='PERSONAL'
@@ -76,14 +133,15 @@ LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,pg_temp AS $$
     FROM chain c JOIN remaining p ON p.starts_at=c.old_end
  ), result AS (
     SELECT max(coalesce(c.last_at,p.ends_at)) AS deadline,
-      jsonb_agg(jsonb_build_array(p.id,p.starts_at,p.ends_at) ORDER BY p.id) AS snapshot,
+      (array_agg(p.order_id ORDER BY coalesce(c.last_at,p.ends_at) DESC))[1] AS final_order,
+      jsonb_agg(jsonb_build_array(p.id,p.starts_at,p.ends_at,p.duration) ORDER BY p.id) AS snapshot,
       coalesce(jsonb_agg(jsonb_build_object('id',c.id,'ref',c.order_id,'start',c.first_at,'finish',c.last_at)
          ORDER BY c.first_at) FILTER(WHERE c.id IS NOT NULL),'[]') AS moves
     FROM remaining p LEFT JOIN chain c ON c.id=p.id
  )
  SELECT encode(sha256(convert_to(jsonb_build_array(target,s, snapshot, s.starts_at>instant,s.ends_at>instant,
         (instant AT TIME ZONE 'UTC')::date)::text,'UTF8')),'hex'),
-        deadline,deadline+interval '72 hours',s.grant_id IS NOT NULL,s.expires_at,s.status,moves
+        deadline,deadline+interval '72 hours',s.grant_id IS NOT NULL,s.expires_at,s.status,moves,final_order
  FROM source s CROSS JOIN result
 $$;
 -- +goose StatementEnd
@@ -102,6 +160,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     WHERE s.token_hash=token AND s.kind='CONSOLE' AND s.mfa_verified_at IS NOT NULL AND s.revoked_at IS NULL
       AND least(s.absolute_expires_at,s.idle_expires_at)>statement_timestamp()
       AND r.role IN ('Owner','Admin','Billing','Support')
+      AND (external_id IS NULL OR r.role<>'Support')
  ), page AS MATERIALIZED (
     SELECT p.id,p.recorded_at,o.term,p.live,p.review,p.transaction_id,p.amount_minor,o.buyer,
            r.refunded_at,r.reason,r.note,st.role,st.user_id,
@@ -121,7 +180,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
     CASE WHEN q.role<>'Support' THEN q.transaction_id END,CASE WHEN q.role<>'Support' THEN q.amount_minor END,
     CASE WHEN target IS NOT NULL AND q.role<>'Support' THEN q.reason END,
     CASE WHEN target IS NOT NULL AND q.role<>'Support' AND q.buyer IS NOT NULL THEN q.note END,
-    q.recorded_at<statement_timestamp()-interval '168 hours',v.version,v.paid_until,v.grace_until,v.gift,v.gift_until,
+    amuniva.plus_request_late('REQUEST',q.recorded_at,statement_timestamp()),v.version,v.paid_until,v.grace_until,v.gift,v.gift_until,
     v.account,jsonb_array_length(v.shifts),(v.shifts->0->>'start')::timestamptz
  FROM page q JOIN amuniva.plus_effective e ON e.id=q.id
  LEFT JOIN LATERAL amuniva.plus_refund_plan(
@@ -169,7 +228,7 @@ BEGIN
     instant:=clock_timestamp();
     IF customer=actor AND staff<>'Owner' THEN
         result:='denied';
-    ELSIF confirmation IS NULL OR confirmation NOT IN ('WOMPI_REFUNDED','WOMPI_REFUNDED_LATE')
+    ELSIF (customer IS NULL AND memo IS NOT NULL) OR confirmation IS NULL OR confirmation NOT IN ('WOMPI_REFUNDED','WOMPI_REFUNDED_LATE')
       OR motive IS NULL OR motive NOT IN ('REQUEST','DUPLICATE','ERROR') THEN
         result:='invalid';
     ELSIF prior.payment_id IS NOT NULL THEN
@@ -177,7 +236,7 @@ BEGIN
             RETURN 'ok';
         END IF;
         result:='conflict';
-    ELSIF motive='REQUEST' AND payment.recorded_at<instant-interval '168 hours' AND confirmation<>'WOMPI_REFUNDED_LATE' THEN
+    ELSIF amuniva.plus_request_late(motive,payment.recorded_at,instant) AND confirmation<>'WOMPI_REFUNDED_LATE' THEN
         result:='late';
     END IF;
  END IF;
@@ -195,7 +254,9 @@ BEGIN
     FOR item IN
         SELECT e.claimed_until FROM amuniva.outbox_events e
         WHERE e.aggregate_type='plus_order' AND e.processed_at IS NULL
-          AND (e.aggregate_public_id=payment.order_id OR e.aggregate_public_id IN
+          AND (e.aggregate_public_id=payment.order_id
+            OR (e.aggregate_public_id=plan.last_order AND e.event_type IN ('plus.week','plus.day','plus.expiry'))
+            OR e.aggregate_public_id IN
               (SELECT ref FROM jsonb_to_recordset(plan.shifts) AS x(ref uuid)))
         ORDER BY e.id FOR UPDATE
     LOOP
@@ -215,16 +276,28 @@ BEGIN
     FOR item IN SELECT * FROM jsonb_to_recordset(plan.shifts) AS x(id uuid,ref uuid,"start" timestamptz,finish timestamptz) LOOP
         INSERT INTO amuniva.plus_adjustments(payment_id,refund_id,starts_at,ends_at)
             VALUES(item.id,target,item.start,item.finish);
-        -- Future periods cannot have reached their reminder window. Replace
-        -- outstanding events, keeping receipts and any completed deliveries.
-        DELETE FROM amuniva.outbox_events WHERE aggregate_type='plus_order' AND aggregate_public_id=item.ref
-            AND event_type IN ('plus.week','plus.day','plus.expiry') AND processed_at IS NULL;
+        -- Reschedule pending and skipped reminders even on intermediate
+        -- periods. They may become final after another refund. Never recreate
+        -- receipts, completed deliveries or events removed by retention.
+        WITH pending AS (
+            DELETE FROM amuniva.outbox_events WHERE aggregate_type='plus_order' AND aggregate_public_id=item.ref
+              AND event_type IN ('plus.week','plus.day','plus.expiry')
+              AND (processed_at IS NULL OR plus_skipped)
+            RETURNING event_type
+        )
         INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,available_at,plus_scheduled_at)
             SELECT kind,'plus_order',item.ref,'{}',due,due FROM (VALUES
                 ('plus.week',item.finish-interval '168 hours'),('plus.day',item.finish-interval '24 hours'),
-                ('plus.expiry',item.finish)) AS dates(kind,due)
-            ON CONFLICT (event_type,aggregate_public_id) WHERE event_type LIKE 'plus.%' DO NOTHING;
+                ('plus.expiry',item.finish)) AS dates(kind,due) JOIN pending ON event_type=kind;
     END LOOP;
+    -- Removing a renewal can make its predecessor the last period again.
+    -- A skipped event never reached the mailer, so keep its idempotency key.
+    IF payment.review IS NULL THEN
+        UPDATE amuniva.outbox_events SET processed_at=NULL,available_at=plus_scheduled_at,plus_skipped=NULL
+        WHERE aggregate_type='plus_order' AND aggregate_public_id=plan.last_order
+          AND event_type IN ('plus.week','plus.day','plus.expiry') AND plus_skipped AND processed_at IS NOT NULL
+          AND plus_scheduled_at+interval '24 hours'>instant;
+    END IF;
     result:='ok';
  END IF;
  INSERT INTO amuniva.console_events(actor_id,target_id,action,success) VALUES(actor,target,'PAYMENT_REFUND',result='ok');
@@ -241,35 +314,77 @@ GRANT EXECUTE ON FUNCTION amuniva.console_payments(bytea,uuid,uuid,text,text,boo
 CREATE OR REPLACE FUNCTION amuniva.plus_notice(ev uuid,ref uuid,kind text)
 RETURNS TABLE(recipient text,locale text,deadline timestamp) LANGUAGE sql SECURITY DEFINER
 SET search_path=pg_catalog,pg_temp AS $$
- SELECT u.email::text,u.preferred_locale,p.ends_at AT TIME ZONE u.time_zone FROM amuniva.outbox_events e
- JOIN amuniva.plus_orders o ON o.id=e.aggregate_public_id
- JOIN amuniva.users u ON u.id=o.buyer AND u.status='ACTIVE'
- JOIN amuniva.plus_effective p ON p.order_id=o.id AND p.review IS NULL
- WHERE e.event_id=ev AND o.id=ref AND e.event_type=kind AND e.aggregate_type='plus_order'
- AND e.claimed_until>statement_timestamp() AND e.available_at<=statement_timestamp()
- AND NOT EXISTS (SELECT FROM amuniva.plus_refunds WHERE payment_id=p.id)
- AND (kind='plus.receipt' OR (
-    statement_timestamp()>=p.ends_at-CASE kind WHEN 'plus.week' THEN interval '168 hours'
-      WHEN 'plus.day' THEN interval '24 hours' WHEN 'plus.expiry' THEN interval '0 hours' END AND
-    NOT EXISTS (SELECT FROM amuniva.plus_periods later WHERE later.buyer=o.buyer AND later.ends_at>p.ends_at)
-    AND statement_timestamp()<p.ends_at+CASE kind WHEN 'plus.week' THEN interval '-144 hours'
-      WHEN 'plus.day' THEN interval '0 hours' WHEN 'plus.expiry' THEN interval '24 hours' END))
+ WITH candidate AS MATERIALIZED (
+    SELECT e.id,u.email::text AS address,u.preferred_locale,p.ends_at AT TIME ZONE u.time_zone AS local_end,
+        kind<>'plus.receipt' AND EXISTS (
+            SELECT FROM amuniva.plus_periods later WHERE later.buyer=o.buyer AND later.ends_at>p.ends_at
+        ) AS superseded
+    FROM amuniva.outbox_events e
+    JOIN amuniva.plus_orders o ON o.id=e.aggregate_public_id
+    JOIN amuniva.users u ON u.id=o.buyer AND u.status='ACTIVE'
+    JOIN amuniva.plus_effective p ON p.order_id=o.id AND p.review IS NULL
+    WHERE e.event_id=ev AND o.id=ref AND e.event_type=kind AND e.aggregate_type='plus_order'
+    AND e.claimed_until>statement_timestamp() AND e.available_at<=statement_timestamp()
+    AND NOT EXISTS (SELECT FROM amuniva.plus_refunds WHERE payment_id=p.id)
+    AND (kind='plus.receipt' OR (
+       statement_timestamp()>=p.ends_at-CASE kind WHEN 'plus.week' THEN interval '168 hours'
+         WHEN 'plus.day' THEN interval '24 hours' WHEN 'plus.expiry' THEN interval '0 hours' END AND
+       statement_timestamp()<p.ends_at+CASE kind WHEN 'plus.week' THEN interval '-144 hours'
+         WHEN 'plus.day' THEN interval '0 hours' WHEN 'plus.expiry' THEN interval '24 hours' END))
+ ), marked AS (
+    -- Once offered to the transport, even a lost acknowledgement is ambiguous.
+    UPDATE amuniva.outbox_events e SET plus_skipped=c.superseded AND e.plus_skipped IS NOT FALSE
+    FROM candidate c WHERE e.id=c.id
+    RETURNING c.*
+ )
+ SELECT address,preferred_locale,local_end FROM marked WHERE NOT superseded
 $$;
 -- +goose StatementEnd
 
 -- +goose Down
 SET LOCAL lock_timeout = '5s';
-LOCK TABLE amuniva.plus_refunds,amuniva.plus_adjustments,amuniva.console_events IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE amuniva.plus_refunds,amuniva.plus_adjustments,amuniva.console_events,amuniva.outbox_events IN ACCESS EXCLUSIVE MODE;
 -- +goose StatementBegin
 DO $$ BEGIN
  IF EXISTS(SELECT FROM amuniva.plus_refunds) OR EXISTS(SELECT FROM amuniva.plus_adjustments)
-   OR EXISTS(SELECT FROM amuniva.console_events WHERE action LIKE 'PAYMENT_%') THEN
+   OR EXISTS(SELECT FROM amuniva.console_events WHERE action LIKE 'PAYMENT_%')
+   OR EXISTS(SELECT FROM amuniva.outbox_events WHERE plus_skipped) THEN
     RAISE EXCEPTION 'payment operations history exists';
  END IF;
 END $$;
 -- +goose StatementEnd
 DROP FUNCTION amuniva.console_payments(bytea,uuid,uuid,text,text,boolean,timestamptz,timestamptz,uuid),
  amuniva.console_refund(bytea,uuid,text,text,text,text),amuniva.plus_refund_plan(uuid,timestamptz);
+DROP FUNCTION amuniva.plus_request_late(text,timestamptz,timestamptz);
+DROP TRIGGER plus_detach ON amuniva.plus_orders;
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION amuniva.plus_erase() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+    DELETE FROM amuniva.outbox_events e USING amuniva.plus_orders o
+      WHERE o.buyer=NEW.id AND e.aggregate_type='plus_order' AND e.aggregate_public_id=o.id;
+    DELETE FROM amuniva.plus_orders o WHERE buyer=NEW.id AND retry_create AND link_id IS NULL
+      AND NOT EXISTS(SELECT FROM amuniva.plus_payments p WHERE p.order_id=o.id);
+    UPDATE amuniva.plus_orders SET buyer=NULL,link_url=NULL,next_check=statement_timestamp(),
+      erase_after=statement_timestamp()+interval '90 days' WHERE buyer=NEW.id;
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION amuniva.purge_console_data() RETURNS bigint
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    WITH events AS (
+        DELETE FROM amuniva.console_events WHERE id IN (
+            SELECT id FROM amuniva.console_events WHERE occurred_at < now()-interval '365 days'
+            ORDER BY occurred_at LIMIT 1000 FOR UPDATE SKIP LOCKED) RETURNING 1
+    ), challenges AS (
+        DELETE FROM amuniva.console_challenges WHERE token_hash IN (
+            SELECT token_hash FROM amuniva.console_challenges WHERE expires_at <= statement_timestamp()
+            ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED) RETURNING 1
+    )
+    SELECT (SELECT count(*) FROM events)+(SELECT count(*) FROM challenges)
+$$;
+-- +goose StatementEnd
 DROP INDEX amuniva.console_payment_quota;
 ALTER TABLE amuniva.console_events DROP CONSTRAINT console_events_action_check,
     DROP CONSTRAINT console_payment_actor,
@@ -304,6 +419,7 @@ JOIN amuniva.plus_payments p ON p.order_id=o.id AND p.review IS NULL
 WHERE o.buyer IS NOT NULL AND NOT EXISTS
  (SELECT FROM amuniva.plus_refunds r WHERE r.payment_id=p.id);
 
+ALTER TABLE amuniva.outbox_events DROP COLUMN plus_skipped;
 DROP VIEW amuniva.plus_effective;
 DROP TABLE amuniva.plus_adjustments;
 DROP INDEX amuniva.plus_chronology;

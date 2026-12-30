@@ -69,7 +69,7 @@ func (c *Client) ValidURL(raw string) bool {
 		return false
 	}
 	if c.cfg.Simulator {
-		return u.Scheme == "http" && u.Host == "localhost:24798"
+		return u.Scheme == "http" && u.Host == "localhost:24729"
 	}
 	return u.Scheme == "https" && (u.Host == "s.wompi.sv" || u.Host == "pagos.wompi.sv")
 }

@@ -212,9 +212,8 @@ const payments = createRoute({
   component: lazyRouteComponent(() => import("./payments"), "Payments"),
 });
 const payment = createRoute({
-  getParentRoute: () => root,
-  path: "/payments/$paymentId",
-  component: lazyRouteComponent(() => import("./payments"), "Payments"),
+  getParentRoute: () => payments,
+  path: "$paymentId",
 });
 const support = createRoute({
   getParentRoute: () => root,
@@ -251,8 +250,7 @@ export function makeRouter() {
       home,
       list,
       support,
-      payments,
-      payment,
+      payments.addChildren([payment]),
       users,
       invitations,
       assignments,

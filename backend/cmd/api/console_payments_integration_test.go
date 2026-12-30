@@ -63,6 +63,11 @@ func TestConsolePaymentPermissions(t *testing.T) {
 				}
 			}
 			if role == "Viewer" {
+				digest, _ := identity.SessionDigest(token)
+				var hidden bool
+				if err := f.runtime.QueryRow(t.Context(), `SELECT NOT EXISTS (SELECT FROM amuniva.console_payments($1,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL))`, digest[:], id).Scan(&hidden); err != nil || !hidden {
+					t.Fatal("viewer could read payment", err)
+				}
 				f.get(token, path, 403)
 				f.get(token, missing, 403)
 				f.post(token, list, "{}", 403)
@@ -76,7 +81,9 @@ func TestConsolePaymentPermissions(t *testing.T) {
 			if p.Status != "PAID" || p.UserID == nil || *p.UserID != buyer.user || p.Start == nil || p.End == nil {
 				t.Fatal("payment projection")
 			}
-			f.post(token, list, `{"transaction":"partial"}`, 400)
+			if role != "Support" {
+				f.post(token, list, `{"transaction":"partial"}`, 400)
+			}
 			page := decodeBudgetFixture[platform.PaymentPage](t, f.post(token, list, fmt.Sprintf(`{"userId":%q}`, buyer.user), 200))
 			if len(page.Items) != 1 || page.Items[0].ID != id || page.Items[0].UserID != nil || page.Items[0].Preview != nil {
 				t.Fatal("user search")
@@ -88,6 +95,21 @@ func TestConsolePaymentPermissions(t *testing.T) {
 					}
 				}
 				f.post(token, path+"/refund", "{}", 403)
+				_, _, admin := f.staff("Admin")
+				ref := *f.payment(admin, id).Transaction
+				digest, _ := identity.SessionDigest(token)
+				for _, external := range []string{ref, buyer.user, "partial"} {
+					f.post(token, list, fmt.Sprintf(`{"transaction":%q}`, external), 403)
+					var blocked bool
+					if err := f.runtime.QueryRow(t.Context(), `SELECT NOT EXISTS (SELECT FROM amuniva.console_payments($1,NULL,NULL,$2,NULL,NULL,NULL,NULL,NULL))`, digest[:], external).Scan(&blocked); err != nil || !blocked {
+						t.Fatal("direct transaction search", err)
+					}
+				}
+				f.refund(admin, id)
+				item := f.payment(token, id)
+				if item.Refunded == nil || item.Reason != nil || item.Note != nil {
+					t.Fatal("refund metadata exposed")
+				}
 				return
 			}
 			if p.Amount != "6.99" || p.Transaction == nil || p.Preview == nil {
@@ -117,6 +139,7 @@ func TestConsolePaymentPermissions(t *testing.T) {
 				t.Fatal("repeated refund changed the persisted fact")
 			}
 			f.post(token, path+"/refund", strings.Replace(refundBody(p), "REQUEST", "ERROR", 1), 409)
+			f.post(token, path+"/refund", strings.Replace(refundBody(p), "Case A", "Case B", 1), 409)
 			refunded := f.payment(token, id)
 			if refunded.Status != "REFUNDED" || refunded.Preview != nil || refunded.Note == nil || *refunded.Note != "Case A" {
 				t.Fatal("refund detail")
@@ -145,12 +168,24 @@ func TestConsolePaymentChain(t *testing.T) {
 	if preview.Moved != 1 || !preview.NextStart.Equal(*stale.End) {
 		t.Fatal("preview of intermediate period")
 	}
+	f.exec(`UPDATE amuniva.outbox_events SET claimed_until=now()+interval '1 minute',claim_token=uuidv7() WHERE event_id=$1`, obsolete)
+	f.post(token, "payments/"+b+"/refund", refundBody(f.payment(token, b)), 409)
+	f.exec(`UPDATE amuniva.outbox_events SET claimed_until=NULL,claim_token=NULL WHERE event_id=$1`, obsolete)
 	f.refund(token, b)
+	deletionAssert(t, f.budgetFixture, `SELECT NOT EXISTS(SELECT FROM amuniva.outbox_events WHERE aggregate_public_id=(SELECT order_id FROM amuniva.plus_payments WHERE id=$1))`, b)
+	deletionAssert(t, f.budgetFixture, `SELECT count(*)=1 FROM amuniva.outbox_events WHERE event_type='plus.receipt' AND aggregate_public_id=(SELECT order_id FROM amuniva.plus_payments WHERE id=$1)`, c)
 	f.post(token, "payments/"+a+"/refund", refundBody(stale), 409)
 	deletionAssert(t, f.budgetFixture, `SELECT b.starts_at=a.ends_at AND b.ends_at=((a.ends_at AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'
  FROM amuniva.plus_effective a,amuniva.plus_effective b WHERE a.id=$1 AND b.id=$2`, a, c)
 	deletionAssert(t, f.budgetFixture, `SELECT NOT EXISTS(SELECT FROM amuniva.outbox_events WHERE event_id=$1)`, obsolete)
 	d := f.purchase(u, "YEAR")
+	// A lease on a shifted *intermediate* order is not protected by
+	// the separate check on the final period's reminders.
+	f.exec(`UPDATE amuniva.outbox_events SET claimed_until=now()+interval '1 minute',claim_token=uuidv7()
+        WHERE aggregate_public_id=(SELECT order_id FROM amuniva.plus_payments WHERE id=$1) AND event_type='plus.day'`, c)
+	f.post(token, "payments/"+a+"/refund", refundBody(f.payment(token, a)), 409)
+	f.exec(`UPDATE amuniva.outbox_events SET claimed_until=NULL,claim_token=NULL
+        WHERE aggregate_public_id=(SELECT order_id FROM amuniva.plus_payments WHERE id=$1) AND event_type='plus.day'`, c)
 	f.refund(token, a)
 	deletionAssert(t, f.budgetFixture, `SELECT c.starts_at=r.refunded_at AND c.ends_at=((c.starts_at AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC'
  AND d.starts_at=c.ends_at AND d.ends_at=((d.starts_at AT TIME ZONE 'UTC')+interval '12 months') AT TIME ZONE 'UTC'
@@ -195,6 +230,10 @@ func TestConsolePaymentReview(t *testing.T) {
 	path := "payments/" + p.ID + "/refund"
 	f.post(token, path, refundBody(p), 409)
 	f.post(token, path, strings.Replace(refundBody(p), "WOMPI_REFUNDED", "WOMPI_REFUNDED_LATE", 1), 204)
+	if len(list(fmt.Sprintf(`{"transaction":%q,"to":%q}`, *p.Transaction, p.Recorded.UTC().Format(time.DateOnly))).Items) != 1 ||
+		len(list(fmt.Sprintf(`{"transaction":%q,"to":%q}`, *p.Transaction, p.Recorded.UTC().AddDate(0, 0, -1).Format(time.DateOnly))).Items) != 0 {
+		t.Fatal("inclusive end date")
+	}
 	if len(list(filter).Items) != 0 {
 		t.Fatal("review not closed")
 	}
@@ -265,6 +304,9 @@ func TestConsolePaymentGraceAndAccountStates(t *testing.T) {
 		}
 		f.refund(token, old)
 		after := f.payment(token, next)
+		if after.Preview.GraceUntil != nil || after.Preview.PaidUntil != nil {
+			t.Fatal("refunded period still in remaining")
+		}
 		if !after.Start.Equal(*period.Start) || !after.End.Equal(*period.End) {
 			t.Fatal("already started period changed")
 		}
@@ -292,7 +334,9 @@ func TestConsolePaymentPurgedAndPagination(t *testing.T) {
 	if len(last.Items) != 1 || last.Next != "" || last.Items[0].ID >= first.Next {
 		t.Fatal("cursor boundary")
 	}
+	f.refund(token, first.Items[0].ID)
 	f.exec(`UPDATE amuniva.plus_orders SET buyer=NULL WHERE buyer=$1`, u.user)
+	deletionAssert(t, f.budgetFixture, `SELECT note IS NULL FROM amuniva.plus_refunds WHERE payment_id=$1`, first.Items[0].ID)
 	var purged string
 	if err := f.owner.QueryRow(t.Context(), `INSERT INTO amuniva.plus_payments(transaction_id,order_id,amount_minor,live,review)
  SELECT uuidv7()::text,order_id,699,false,'PURGED' FROM amuniva.plus_payments WHERE id=$1 RETURNING id::text`, id).Scan(&purged); err != nil {
@@ -306,7 +350,9 @@ func TestConsolePaymentPurgedAndPagination(t *testing.T) {
 		if item.UserID != nil || item.Preview.Account != nil {
 			t.Fatal("purged account exposed")
 		}
-		f.refund(token, payment)
+		f.post(token, "payments/"+payment+"/refund", refundBody(item), 400)
+		f.post(token, "payments/"+payment+"/refund", strings.Replace(refundBody(item), `"note":"Case A",`, "", 1), 204)
+		deletionAssert(t, f.budgetFixture, `SELECT note IS NULL FROM amuniva.plus_refunds WHERE payment_id=$1`, payment)
 		if f.payment(token, payment).Note != nil {
 			t.Fatal("exposed note after purge")
 		}

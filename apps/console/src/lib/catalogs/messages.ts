@@ -47,7 +47,7 @@ export const messages = {
     saved: "Ya guardé los códigos",
     payments: "Pagos",
     paymentConflict:
-      "Actualiza el pago y revisa el efecto en Plus antes de confirmar de nuevo.",
+      "Puede que el pago haya cambiado o se esté enviando un correo. Espera un momento, actualiza y revisa el efecto en Plus.",
     role: "Rol",
     roles: "Gestión de roles",
     audit: "Auditoría",
@@ -254,7 +254,7 @@ export const messages = {
     saved: "I’ve saved my codes",
     payments: "Payments",
     paymentConflict:
-      "Refresh the payment and review the effect on Plus before confirming again.",
+      "The payment may have changed or an email may be on its way. Wait a moment, refresh and check the effect on Plus.",
     role: "Role",
     roles: "Manage roles",
     audit: "Audit log",

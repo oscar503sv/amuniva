@@ -38,6 +38,10 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 		var limiter *ipLimiter
 		if !strings.HasPrefix(pattern, "GET ") {
 			limiter = newIPLimiter()
+			if permission == platform.Payments {
+				// Read-only POST. Allow multiple operators behind one NAT.
+				limiter.limit = 300
+			}
 		}
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")

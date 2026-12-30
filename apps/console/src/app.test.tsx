@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { me } from "./lib/queries";
+import { me, operations } from "./lib/queries";
 import { invitations } from "./lib/queries/beta";
 import { makeRouter } from "./app";
 import { LanguageProvider } from "./lib/i18n";
@@ -1089,14 +1089,21 @@ it("requires both confirmations on late requests and blocks duplicate writes", a
   const submit = screen.getByRole("button", { name: "Confirm record" });
   fireEvent.click(screen.getByLabelText(/already issued/));
   expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/confirm an exception/));
+  expect(submit).toBeEnabled();
   fireEvent.change(screen.getByLabelText("Reason"), {
     target: { value: "ERROR" },
   });
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/already issued/));
   expect(submit).toBeEnabled();
   fireEvent.change(screen.getByLabelText("Reason"), {
     target: { value: "REQUEST" },
   });
   expect(submit).toBeDisabled();
+  expect(screen.getByLabelText(/already issued/)).not.toBeChecked();
+  expect(screen.getByLabelText(/confirm an exception/)).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText(/already issued/));
   fireEvent.click(screen.getByLabelText(/confirm an exception/));
   fireEvent.submit(submit.closest("form")!);
   fireEvent.submit(submit.closest("form")!);
@@ -1118,7 +1125,7 @@ it.each(["Admin", "Billing", "Support", "Viewer"])(
     await show("/payments/" + plusPayment.id, (req) => {
       if (new URL(req.url).pathname.endsWith("/me"))
         return Response.json({
-          userId: plusPayment.userId,
+          userId: role === "Support" ? "actor" : plusPayment.userId,
           role,
           permissions:
             role === "Viewer"
@@ -1147,8 +1154,13 @@ it("loads only the requested buyer's payments and keeps searches out of the URL"
     if (path.endsWith("/me"))
       return Response.json({
         userId: "actor",
-        role: "Support",
-        permissions: ["self", "directory.read", "payments.read"],
+        role: "Billing",
+        permissions: [
+          "self",
+          "directory.read",
+          "payments.read",
+          "payments.refund",
+        ],
       });
     if (path.endsWith("/users/search"))
       return Response.json({ ...account, userId: plusPayment.userId });
@@ -1164,6 +1176,12 @@ it("loads only the requested buyer's payments and keeps searches out of the URL"
   fireEvent.submit(input.closest("form")!);
   expect(screen.getByRole("alert")).toHaveTextContent("UUID");
   expect(requests).toHaveLength(1);
+  fireEvent.change(input, {
+    target: { value: "00000000-0000-0000-0000-000000000000" },
+  });
+  fireEvent.submit(input.closest("form")!);
+  expect(screen.getByRole("alert")).toHaveTextContent("UUID");
+  expect(requests).toHaveLength(1);
   fireEvent.change(input, { target: { value: plusPayment.id } });
   fireEvent.submit(input.closest("form")!);
   await waitFor(() => expect(requests).toHaveLength(2));
@@ -1172,4 +1190,105 @@ it("loads only the requested buyer's payments and keeps searches out of the URL"
     userId: plusPayment.userId,
     transaction: plusPayment.id,
   });
+});
+const paymentStaff = {
+  userId: "actor",
+  role: "Billing",
+  permissions: ["self", "payments.read", "payments.refund"],
+};
+it("keeps transaction filters out of Support and recovers from a failed search", async () => {
+  let count = 0;
+  await show("/payments", (req) => {
+    if (req.url.endsWith("/me"))
+      return Response.json({
+        userId: "actor",
+        role: "Support",
+        permissions: ["payments.read"],
+      });
+    if (!count++) return Response.json({}, { status: 500 });
+    return Response.json({ items: [] });
+  });
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.queryByLabelText("Wompi transaction ID")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "REVIEW" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  expect(await screen.findByText(/No payments match/)).toBeVisible();
+});
+it("returns to the same payments page and exact search in memory", async () => {
+  const requests: Request[] = [];
+  await show("/payments", (req) => {
+    if (req.url.endsWith("/me")) return Response.json(paymentStaff);
+    if (req.url.endsWith("/search")) {
+      requests.push(req);
+      return Response.json({ items: [plusPayment], next: plusPayment.id });
+    }
+    return Response.json(plusPayment);
+  });
+  const transaction = plusPayment.userId;
+  await screen.findByRole("button", { name: "Show older" });
+  for (const [label, value] of [
+    ["From (UTC)", "2026-01-01"],
+    ["To (UTC)", "2026-01-04"],
+    ["Mode", "TEST"],
+    ["Status", "PAID"],
+    ["Wompi transaction ID", transaction],
+  ] as const) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  fireEvent.click(await screen.findByRole("button", { name: "Show older" }));
+  await waitFor(() => expect(requests).toHaveLength(3));
+  fireEvent.click(await screen.findByRole("link", { name: /View payment/ }));
+  fireEvent.click(
+    await screen.findByRole("link", { name: "Back to payments" }),
+  );
+  await screen.findByRole("button", { name: "Show older" });
+  expect(screen.getByLabelText("Wompi transaction ID")).toHaveValue(
+    transaction,
+  );
+  expect(screen.getByLabelText("Mode")).toHaveValue("TEST");
+  expect(screen.getByLabelText("To (UTC)")).toHaveValue("2026-01-04");
+  expect(screen.getByLabelText("From (UTC)")).toHaveValue("2026-01-01");
+  expect(screen.getByLabelText("Status")).toHaveValue("PAID");
+  expect(await requests.at(-1)?.json()).toEqual({
+    mode: "TEST",
+    status: "PAID",
+    from: "2026-01-01",
+    to: "2026-01-04",
+    transaction,
+    cursor: plusPayment.id,
+  });
+  expect(requests.every((req) => !req.url.includes(transaction))).toBe(true);
+});
+it("omits notes on detached orders and invalidates the detail and panel after a refund", async () => {
+  let refunded = false;
+  let submitted: Request | undefined;
+  const client = await show("/payments/" + plusPayment.id, (req) => {
+    if (req.url.endsWith("/me")) return Response.json(paymentStaff);
+    if (req.url.endsWith("/refund")) {
+      submitted = req;
+      refunded = true;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({
+      ...plusPayment,
+      userId: undefined,
+      ...(refunded
+        ? { status: "REFUNDED", refunded: account.createdAt }
+        : { preview: { late: false, gift: false, moved: 0, version: "v1" } }),
+    });
+  });
+  client.setQueryData([...operations.queryKey], {});
+  fireEvent.click(await screen.findByRole("button", { name: "Record refund" }));
+  expect(screen.queryByLabelText(/Internal note/)).toBeNull();
+  fireEvent.click(screen.getByLabelText(/already issued/));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm record" }));
+  expect(
+    await screen.findByRole("heading", { name: "Refund recorded" }),
+  ).toBeVisible();
+  expect(await submitted?.json()).not.toHaveProperty("note");
+  expect(client.getQueryState(operations.queryKey)?.isInvalidated).toBe(true);
 });

@@ -607,6 +607,7 @@ type AmunivaOutboxEvent struct {
 	DeadAt            pgtype.Timestamptz
 	PlusScheduledAt   pgtype.Timestamptz
 	PlusExhaustedAt   pgtype.Timestamptz
+	PlusSkipped       pgtype.Bool
 }
 
 type AmunivaOutboxHealth struct {

@@ -869,7 +869,7 @@ paths:
     post:
       tags: [Consola]
       operationId: consoleSearchPayments
-      summary: Buscar pagos con payments.read por ID exacto de transacción o filtros inclusivos de fecha UTC.
+      summary: Buscar pagos con payments.read y fechas UTC inclusivas. Solo Owner, Admin y Billing pueden filtrar por ID exacto de transacción.
       security: [{ consoleCookie: [] }]
       requestBody:
         required: true
@@ -879,7 +879,7 @@ paths:
               $ref: '#/components/schemas/ConsolePaymentFilter'
       responses:
         '200':
-          description: Buscar pagos con payments.read por ID exacto de transacción o filtros inclusivos de fecha UTC.
+          description: Buscar pagos con payments.read y fechas UTC inclusivas. Solo Owner, Admin y Billing pueden filtrar por ID exacto de transacción.
           headers:
             Cache-Control:
               $ref: '#/components/headers/CacheControlNoStore'
@@ -9322,7 +9322,7 @@ components:
         mode: { type: string, enum: [LIVE, TEST] }
         from: { type: string, format: date }
         to: { type: string, format: date }
-        transaction: { type: string, format: uuid, description: ID de transacción de Wompi. }
+        transaction: { type: string, format: uuid, description: ID de transacción de Wompi. Support recibe 403 aunque la operación no exista. }
         userId: { type: string, format: uuid }
         cursor: { type: string, format: uuid }
     ConsolePaymentPage:
@@ -9383,7 +9383,7 @@ components:
         reason: { $ref: '#/components/schemas/ConsoleRefundReason' }
         confirmation: { type: string, enum: [WOMPI_REFUNDED, WOMPI_REFUNDED_LATE], description: Confirmación explícita de devolución manual y adicional para REQUEST después de 168 horas. }
         version: { type: string }
-        note: { type: string, maxLength: 1000 }
+        note: { type: string, maxLength: 1000, description: Solo si hay comprador. Se borra al disociar la orden. }
     ConsoleOperations:
       type: object
       additionalProperties: false
