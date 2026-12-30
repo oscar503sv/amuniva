@@ -14,7 +14,7 @@ CREATE TABLE amuniva.plus_adjustments (
     starts_at timestamptz NOT NULL,
     ends_at timestamptz NOT NULL,
     PRIMARY KEY(payment_id,revision),
-    UNIQUE(payment_id,refund_id),
+    UNIQUE(refund_id,payment_id),
     CHECK(payment_id<>refund_id AND ends_at>starts_at)
 );
 
