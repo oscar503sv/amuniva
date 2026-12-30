@@ -467,8 +467,9 @@ func TestOutboxHealthByDeliveryState(t *testing.T) {
 	add := func(kind string, created, available int64, attempts int) int64 {
 		t.Helper()
 		var id int64
-		err := tx.QueryRow(ctx, `INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,created_at,available_at,attempts)
- VALUES($1,'fixture',uuidv7(),'{}',now()-$2::bigint*interval '1 second',now()-$3::bigint*interval '1 second',$4) RETURNING id`, kind, created, available, attempts).Scan(&id)
+		err := tx.QueryRow(ctx, `INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,created_at,available_at,attempts,plus_scheduled_at)
+ VALUES($1,'fixture',uuidv7(),'{}',now()-$2::bigint*interval '1 second',now()-$3::bigint*interval '1 second',$4,
+ CASE WHEN $1='plus.day' THEN now()-$3::bigint*interval '1 second' END) RETURNING id`, kind, created, available, attempts).Scan(&id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -492,7 +493,7 @@ func TestOutboxHealthByDeliveryState(t *testing.T) {
 		check(kind, stats{pending: n, age: age + n*3600, mail: n, mailAge: age + n*3600})
 	}
 	notice := add("plus.day", age*4, age+6*3600, 0)
-	exec(`UPDATE amuniva.outbox_events SET plus_scheduled_at=available_at,attempts=1,available_at=now()+interval '1 hour' WHERE id=$1`, notice)
+	exec(`UPDATE amuniva.outbox_events SET attempts=1,available_at=now()+interval '1 hour' WHERE id=$1`, notice)
 	check("notice in backoff", stats{pending: 6, age: age + 6*3600, mail: 6, mailAge: age + 6*3600})
 	verify := add("plus.verify", age+7*3600, -3600, 1)
 	check("verification in backoff", stats{pending: 7, age: age + 7*3600, mail: 6, mailAge: age + 6*3600})

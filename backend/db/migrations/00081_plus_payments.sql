@@ -102,6 +102,11 @@ GRANT SELECT ON amuniva.plus_periods TO app_runtime;
 ALTER TABLE amuniva.outbox_events ADD COLUMN plus_scheduled_at timestamptz,
     ADD COLUMN plus_exhausted_at timestamptz;
 
+CREATE OR REPLACE TRIGGER outbox_events_prevent_immutable_columns BEFORE UPDATE ON amuniva.outbox_events
+    FOR EACH ROW EXECUTE FUNCTION amuniva.prevent_immutable_columns(
+        'id', 'event_id', 'event_type', 'aggregate_type', 'aggregate_public_id', 'payload', 'created_at', 'plus_scheduled_at'
+    );
+
 CREATE UNIQUE INDEX plus_events ON amuniva.outbox_events(event_type,aggregate_public_id)
  WHERE event_type LIKE 'plus.%';
 
@@ -404,6 +409,10 @@ $$;
 DROP VIEW amuniva.outbox_health;
 DROP FUNCTION amuniva.purge_plus_orders();
 DROP TRIGGER plus_retry ON amuniva.outbox_events;
+CREATE OR REPLACE TRIGGER outbox_events_prevent_immutable_columns BEFORE UPDATE ON amuniva.outbox_events
+    FOR EACH ROW EXECUTE FUNCTION amuniva.prevent_immutable_columns(
+        'id', 'event_id', 'event_type', 'aggregate_type', 'aggregate_public_id', 'payload', 'created_at'
+    );
 ALTER TABLE amuniva.outbox_events DROP COLUMN plus_scheduled_at, DROP COLUMN plus_exhausted_at;
 DROP FUNCTION amuniva.plus_external(uuid);
 DROP TABLE amuniva.plus_verifications;
