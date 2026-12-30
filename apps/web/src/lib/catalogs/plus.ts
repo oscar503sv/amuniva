@@ -21,7 +21,7 @@ export const plusLabels = {
     YEAR: "12 meses",
     renewal: "No se renueva solo",
     details:
-      "Un solo pago en USD con tarjeta de crédito o débito. Si renuevas antes de vencer, se suma el tiempo que te queda. Durante los tres días de gracia, el nuevo período empieza al pagar. Después vuelves a Free sin perder datos.",
+      "Un solo pago en USD con tarjeta de crédito o débito. Si renuevas antes de vencer o durante los tres días de gracia, el nuevo período cuenta desde el vencimiento. Si no renuevas, vuelves a Free sin perder datos.",
     pay: "Continuar a Wompi",
     history: "Mis compras",
     empty: "Todavía no tienes compras.",
@@ -62,7 +62,7 @@ export const plusLabels = {
     YEAR: "12 months",
     renewal: "No automatic renewal",
     details:
-      "One payment in USD by credit or debit card. Renew early to keep your remaining time. During the three-day grace period, your new period starts when you pay. Otherwise you return to Free without losing any data.",
+      "One payment in USD by credit or debit card. If you renew early or during the three-day grace period, your new period starts at the expiry date. Otherwise you return to Free without losing any data.",
     pay: "Continue to Wompi",
     history: "My purchases",
     empty: "No purchases yet.",

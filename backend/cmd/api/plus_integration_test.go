@@ -322,7 +322,8 @@ func TestPlusGraceAndParallelRenewal(t *testing.T) {
 		}
 		wg.Wait()
 		deletionAssert(t, f, `SELECT count(*)=2 AND min(ends_at)=max(starts_at) AND
- min(starts_at)=min(recorded_at) FROM amuniva.plus_payments WHERE order_id IN ($1,$2)`, first, second)
+ min(starts_at)=CASE WHEN $4 THEN (SELECT ends_at FROM amuniva.plus_payments WHERE order_id=$3) ELSE min(recorded_at) END
+ FROM amuniva.plus_payments WHERE order_id IN ($1,$2)`, first, second, prior, days == 2)
 	}
 }
 

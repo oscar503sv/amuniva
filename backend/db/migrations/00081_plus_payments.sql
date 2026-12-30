@@ -178,7 +178,8 @@ BEGIN
     IF reason IS NULL THEN
         SELECT max(ends_at) INTO last_end FROM amuniva.plus_periods
             WHERE buyer=o.buyer AND ends_at>instant-interval '72 hours';
-        beginning := greatest(last_end,instant);
+        -- Within the grace window a renewal continues from the expiry, even if it is already past.
+        beginning := coalesce(last_end,instant);
         ending := ((beginning AT TIME ZONE 'UTC') + CASE WHEN o.term='MONTH' THEN interval '1 month'
                     ELSE interval '12 months' END) AT TIME ZONE 'UTC';
     END IF;
