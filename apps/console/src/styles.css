@@ -225,8 +225,9 @@ form {
   grid-template-columns: minmax(0, 1fr) minmax(9rem, auto) auto;
   align-items: end;
 }
-.assignment label {
+:is(.assignment, .payment-filters) label {
   font-weight: 700;
+  font-size: var(--font-caption);
 }
 .badge {
   background: var(--skin-sage-bg);
@@ -414,7 +415,7 @@ section + section,
   gap: var(--space-md);
   margin-block-end: var(--space-lg);
 }
-.heading :is(h1, h2) {
+.heading :is(h1, h2, p) {
   margin: 0;
 }
 .metric dd {
@@ -602,7 +603,7 @@ section + section,
 #queue .metric {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.member-id span:first-child {
+.member-id > span:first-child {
   display: block;
 }
 @media (max-width: 48rem) {
@@ -681,4 +682,51 @@ section + section,
   .payments li > div:first-child {
     width: 100%;
   }
+}
+
+a.ui-button--secondary:hover {
+  background: var(--color-ivory);
+  border-color: var(--color-green);
+}
+.record-id {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+.record-plan {
+  background: var(--skin-sage-bg);
+  color: var(--skin-sage-fg);
+  padding: var(--space-lg);
+  border-radius: var(--radius-control);
+}
+.record-plan p {
+  font-size: var(--font-caption);
+}
+.record-plan strong {
+  display: block;
+  font-size: var(--font-body);
+}
+.record-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-xl) var(--space-section);
+  margin-block-start: var(--space-xl);
+}
+.record-groups :is(h3, dl, dd) {
+  margin: 0;
+}
+.record-groups dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: 0.75rem;
+}
+.record-groups dl > div + div {
+  border-block-start: 1px solid var(--color-divider);
+}
+.record-groups dt {
+  color: var(--color-muted);
+}
+.record-groups dd {
+  font-weight: 700;
+  text-align: end;
 }

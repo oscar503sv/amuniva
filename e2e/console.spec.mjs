@@ -329,7 +329,7 @@ test("console enrollment, access management, audit and logout", async ({
     await page.getByRole("button", { name: "Confirm action" }).click();
     await expect(page.getByText(status, { exact: true })).toBeVisible();
   }
-  const userId = await page.locator(".facts dd").first().textContent();
+  const userId = await page.locator(".record-id span").textContent();
   await page.setViewportSize({ width: 360, height: 800 });
   const menu = page.getByRole("button", { name: "Menu" });
   await menu.click();

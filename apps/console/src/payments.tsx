@@ -111,10 +111,13 @@ function PaymentList({
       </div>
       <section>
         {initial.userId && (
-          <p>
-            {copy.customer} · {initial.userId}{" "}
+          <div className="heading">
+            <div>
+              <strong>{copy.customer}</strong>
+              <p className="record-id">{initial.userId}</p>
+            </div>
             <Link to="/payments">{copy.all}</Link>
-          </p>
+          </div>
         )}
         <form
           className="payment-filters"

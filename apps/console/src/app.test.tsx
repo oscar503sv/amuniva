@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -1030,6 +1031,19 @@ it("falls back to the list heading when the originating invitation disappears", 
   expect(
     await screen.findByRole("heading", { name: "Last 30 days" }),
   ).toHaveFocus();
+});
+
+it("groups the user record and links to payments only with permission", async () => {
+  await showDirectory(["directory.read", "payments.read"], [], {
+    ...account,
+    households: [],
+  });
+  await searchUser();
+  const plan = (await screen.findByText("Plan · Free")).closest("div")!;
+  expect(within(plan).getByRole("link", { name: "Payments" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "App access" })).toBeVisible();
+  expect(screen.getByText("Not a member of any household.")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Account actions" })).toBeNull();
 });
 
 it("clears direct user details when selecting Users again", async () => {

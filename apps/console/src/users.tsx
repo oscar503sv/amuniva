@@ -1,5 +1,5 @@
 import type { ApiSchemas } from "@amuniva/api-client";
-import { Button, Field, LoadingState, Select } from "@amuniva/ui";
+import { Button, Field, Icon, LoadingState, Select } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import {
@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { BackLink, State } from "./common";
+import { usersCopy } from "./lib/catalogs/users";
 import { lookup, manageUser, type AccountAction } from "./lib/commands";
 import { useI18n, useTitle } from "./lib/i18n";
 import { me } from "./lib/queries";
@@ -112,7 +113,8 @@ function Household({
 }
 
 export function Users({ initial }: { initial?: User | Home } = {}) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = usersCopy[locale];
   const profile = useQueryClient().getQueryData(me.queryKey);
   const [household, setHousehold] = useState(false);
   const [record, setRecord] = useState<User | Home | undefined>(initial);
@@ -224,7 +226,20 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
         record={record}
         profile={profile}
         refresh={(id, byHome) => find(id, byHome, { refresh: true })}
-      />
+      >
+        {user && profile?.permissions.includes("payments.read") && (
+          <Link
+            className="ui-button ui-button--secondary"
+            to="/payments"
+            state={{ paymentUser: user.userId }}
+          >
+            <span className="ui-button__label">
+              <Icon name="card" />
+              {t.payments}
+            </span>
+          </Link>
+        )}
+      </Plan>
     </Suspense>
   );
   return (
@@ -292,168 +307,185 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
         </>
       ) : (
         user && (
-          <section>
-            <h2 id="record-title" tabIndex={-1}>
-              {user.email}
-            </h2>
-            {plan}
-            {profile?.permissions.includes("payments.read") && (
-              <Link to="/payments" state={{ paymentUser: user.userId }}>
-                {t.payments}
-              </Link>
-            )}
-            <dl className="facts">
-              <div>
-                <dt>{t.userId}</dt>
-                <dd>{user.userId}</dd>
-              </div>
-              <div>
-                <dt>{t.status}</dt>
-                <dd>
-                  <State value={user.status}>{t.states[user.status]}</State>
-                </dd>
-              </div>
-              <div>
-                <dt>{t.created}</dt>
-                <dd>
-                  <DateValue value={user.createdAt} />
-                </dd>
-              </div>
-              <div>
-                <dt>{t.deletion}</dt>
-                <dd>
-                  <DateValue value={user.deletionScheduledAt} />
-                </dd>
-              </div>
-              <div>
-                <dt>{t.verified}</dt>
-                <dd>{user.verified ? t.yes : t.no}</dd>
-              </div>
-              <div>
-                <dt>{t.totp}</dt>
-                <dd>{user.totp ? t.yes : t.no}</dd>
-              </div>
-              <div>
-                <dt>{t.lastLogin}</dt>
-                <dd>
-                  <DateValue value={user.lastLogin} />
-                </dd>
-              </div>
-              <div>
-                <dt>{t.sessions}</dt>
-                <dd>{user.sessions}</dd>
-              </div>
-              <div>
-                <dt>{t.legal}</dt>
-                <dd>{user.legalVersion ?? "—"}</dd>
-              </div>
-              <div>
-                <dt>{t.accepted}</dt>
-                <dd>
-                  <DateValue value={user.acceptedAt} />
-                </dd>
-              </div>
-            </dl>
-            <h3>
-              {t.households} ({user.households.length})
-            </h3>
-            <div className="choices">
-              {user.households.map((h, i) => (
-                <Button
-                  key={h.householdId}
-                  disabled={searching}
-                  variant="secondary"
-                  id={"home-" + i}
-                  onClick={(event) =>
-                    find(h.householdId, true, {
-                      origin: event.currentTarget.id,
-                    })
-                  }
-                >
-                  {h.name}
-                </Button>
-              ))}
-            </div>
-            {action ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!blocked)
-                    command.mutate({
-                      action,
-                      userId: user.userId,
-                      reason: String(
-                        new FormData(e.currentTarget).get("reason") ?? "",
-                      ).trim(),
-                    });
-                }}
-              >
-                <h3>
-                  {t.actions[action]} · {user.email}
-                </h3>
-                {action === "SUSPEND" && <p>{t.warning}</p>}
-                {(action === "SUSPEND" || action === "REACTIVATE") && (
-                  <Field
-                    label={t.reason}
-                    name="reason"
-                    hint={t.reasonHint}
-                    autoComplete="off"
-                    required
-                    minLength={3}
-                    maxLength={120}
-                    pattern="[^@]+"
-                  />
-                )}
-                <div className="choices">
-                  <Button
-                    type="submit"
-                    variant={action === "SUSPEND" ? "danger" : "primary"}
-                    disabled={blocked}
-                  >
-                    {t.confirmAction}
-                  </Button>
-                  <Button
-                    variant="quiet"
-                    disabled={command.isPending}
-                    onClick={() => {
-                      setAction(undefined);
-                      command.reset();
-                    }}
-                  >
-                    {t.cancel}
-                  </Button>
+          <>
+            <section>
+              <div className="heading">
+                <div>
+                  <h2 id="record-title" tabIndex={-1}>
+                    {user.email}
+                  </h2>
+                  <p className="record-id">
+                    {t.userId} · <span>{user.userId}</span>
+                  </p>
                 </div>
-              </form>
-            ) : (
-              <div className="choices">
-                {actions.map((key) => (
-                  <Button
-                    key={key}
-                    variant={key === "SUSPEND" ? "danger" : "secondary"}
-                    disabled={
-                      key === "RESEND_VERIFICATION"
-                        ? resend.wait.blocked
-                        : change.wait.blocked
-                    }
-                    onClick={() => {
-                      resend.reset();
-                      change.reset();
-                      setAction(key);
+                <State value={user.status}>{t.states[user.status]}</State>
+              </div>
+              {plan}
+              <div className="record-groups">
+                <div>
+                  <h3>{copy.account}</h3>
+                  <dl>
+                    <div>
+                      <dt>{t.created}</dt>
+                      <dd>
+                        <DateValue value={user.createdAt} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t.legal}</dt>
+                      <dd>{user.legalVersion ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt>{t.accepted}</dt>
+                      <dd>
+                        <DateValue value={user.acceptedAt} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t.deletion}</dt>
+                      <dd>
+                        <DateValue value={user.deletionScheduledAt} />
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+                <div>
+                  <h3>{copy.access}</h3>
+                  <dl>
+                    <div>
+                      <dt>{t.verified}</dt>
+                      <dd>{user.verified ? t.yes : t.no}</dd>
+                    </div>
+                    <div>
+                      <dt>{t.lastLogin}</dt>
+                      <dd>
+                        <DateValue value={user.lastLogin} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t.sessions}</dt>
+                      <dd>{user.sessions}</dd>
+                    </div>
+                    <div>
+                      <dt>{t.totp}</dt>
+                      <dd>{user.totp ? t.yes : t.no}</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+            </section>
+            <section>
+              <h2>
+                {t.households} ({user.households.length})
+              </h2>
+              {user.households.length ? (
+                <div className="choices">
+                  {user.households.map((h, i) => (
+                    <Button
+                      key={h.householdId}
+                      disabled={searching}
+                      variant="secondary"
+                      icon="household"
+                      id={"home-" + i}
+                      onClick={(event) =>
+                        find(h.householdId, true, {
+                          origin: event.currentTarget.id,
+                        })
+                      }
+                    >
+                      {h.name}
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <p>{copy.noHomes}</p>
+              )}
+            </section>
+            {(actions.length > 0 || change.isSuccess || resend.isSuccess) && (
+              <section>
+                <h2>{copy.actions}</h2>
+                {action ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!blocked)
+                        command.mutate({
+                          action,
+                          userId: user.userId,
+                          reason: String(
+                            new FormData(e.currentTarget).get("reason") ?? "",
+                          ).trim(),
+                        });
                     }}
                   >
-                    {t.actions[key]}
-                  </Button>
-                ))}
-              </div>
+                    <h3>
+                      {t.actions[action]} · {user.email}
+                    </h3>
+                    {action === "SUSPEND" && <p>{t.warning}</p>}
+                    {(action === "SUSPEND" || action === "REACTIVATE") && (
+                      <Field
+                        label={t.reason}
+                        name="reason"
+                        hint={t.reasonHint}
+                        autoComplete="off"
+                        required
+                        minLength={3}
+                        maxLength={120}
+                        pattern="[^@]+"
+                      />
+                    )}
+                    <div className="choices">
+                      <Button
+                        type="submit"
+                        variant={action === "SUSPEND" ? "danger" : "primary"}
+                        disabled={blocked}
+                      >
+                        {t.confirmAction}
+                      </Button>
+                      <Button
+                        variant="quiet"
+                        disabled={command.isPending}
+                        onClick={() => {
+                          setAction(undefined);
+                          command.reset();
+                        }}
+                      >
+                        {t.cancel}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="choices">
+                    {actions.map((key) => (
+                      <Button
+                        key={key}
+                        variant={key === "SUSPEND" ? "danger" : "secondary"}
+                        disabled={
+                          key === "RESEND_VERIFICATION"
+                            ? resend.wait.blocked
+                            : change.wait.blocked
+                        }
+                        onClick={() => {
+                          resend.reset();
+                          change.reset();
+                          setAction(key);
+                        }}
+                      >
+                        {t.actions[key]}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {(change.isSuccess || resend.isSuccess) && (
+                  <p role="status">{t.completed}</p>
+                )}
+                <RequestError error={command.error} />
+                <RetryWait
+                  seconds={Math.max(resend.wait.seconds, change.wait.seconds)}
+                />
+              </section>
             )}
-            {(change.isSuccess || resend.isSuccess) && (
-              <p role="status">{t.completed}</p>
-            )}
-            <RequestError error={command.error} />
-            <RetryWait
-              seconds={Math.max(resend.wait.seconds, change.wait.seconds)}
-            />
-          </section>
+          </>
         )
       )}
     </>
