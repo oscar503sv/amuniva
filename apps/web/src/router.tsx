@@ -581,6 +581,22 @@ export function useCurrentProfile() {
   return query.data ?? profile;
 }
 
+const plus = createRoute({
+  getParentRoute: () => app,
+  path: "plus",
+  component: lazyPage(
+    () => import("./features/plus"),
+    function PlusRoute({ PlusPage }) {
+      const { getToken } = plus.useRouteContext();
+      return useCurrentProfile().billingEnabled ? (
+        <PlusPage raw={getToken()} />
+      ) : (
+        <NotFound />
+      );
+    },
+  ),
+});
+
 const profileSettings = createRoute({
   getParentRoute: () => app,
   path: "settings/profile",
@@ -648,6 +664,7 @@ const routeTree = root.addChildren([
     personalInbox,
     payments,
     movementNew,
+    plus,
     profileSettings,
   ]),
 ]);

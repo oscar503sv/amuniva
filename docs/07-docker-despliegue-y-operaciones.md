@@ -153,7 +153,7 @@ deben leer la misma clave, distinta de la que usa el worker para verificar corre
 
 El worker usa `egress` para salir por HTTPS hacia Resend y la red interna
 `amuniva` para PostgreSQL. En Coolify el proxy también usa `egress`
-para monitoreo. La API se mantiene en redes internas y envía los eventos por
+para monitoreo. Con el cobro apagado la API se mantiene en redes internas. Envía los eventos por
 `proxy_api` al puerto privado 8090 del proxy (ADR-062). Los secretos
 `resend_api_key` y `email_token_key` se montan exclusivamente en el worker.
 
@@ -791,6 +791,8 @@ requieren configuración.
 | `email_unsubscribe_key` | Sí | Sí | — | `openssl rand -hex 32` | api, worker |
 | `email_token_key` | Sí | Sí | — | `openssl rand -hex 32` | worker |
 | `resend_api_key` | Sí | Sí | — | Token Resend con permiso de envío para ese dominio | worker |
+| `wompi_client_id` | Archivo siempre | Sí | Vacío | Identificador del aplicativo al activar ventas | api, worker |
+| `wompi_secret` | Archivo siempre | Sí | Vacío | API Secret del mismo aplicativo al activar ventas | api, worker |
 
 **Directorio persistente del VPS.** En una shell Bash administrativa, con
 trazas desactivadas, preparar los archivos antes del primer despliegue. El daemon
@@ -813,6 +815,11 @@ for name in postgres_admin_password app_migrator_password app_runtime_password \
     openssl rand -hex 32 | install -o root -g root -m 0444 /dev/stdin "$secret_dir/$name"
   fi
 done
+for name in wompi_client_id wompi_secret; do
+  if [[ ! -e "$secret_dir/$name" ]]; then
+    install -o root -g root -m 0444 /dev/null "$secret_dir/$name"
+  fi
+done
 if [[ ! -e "$secret_dir/resend_api_key" ]]; then
   read -rs -p 'Token de envío de Resend: ' resend_key
   printf '\n'
@@ -827,7 +834,7 @@ done
 ```
 
 **Alternativa con Persistent Storage de Coolify.** Validar en Coolify real si
-la versión instalada permite aprovisionar allí los nueve archivos con una ruta
+la versión instalada permite aprovisionar allí los once archivos con una ruta
 persistente absoluta del host compatible con `AMUNIVA_SECRETS_DIR` y preservar
 los modos anteriores. Revisar los mounts generados por servicio y la
 visibilidad de los valores en la UI. Mantener la provisión por directorio
@@ -1172,3 +1179,15 @@ Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilid
 5. Para abrir al público fijar `REGISTRATION_INVITE_REQUIRED=false`, recrear conjuntamente todas las API y verificar la política y el registro. Revisar entonces los textos de la landing y los correos de beta. El cambio no activa límites comerciales ni modifica cuentas existentes.
 
 **Reversión.** Solo en desarrollo vacío. El Down bloquea las tablas y aborta si quedan invitaciones de beta, consumos de registro de hogar, eventos de entrega de beta o acciones nuevas de auditoría. Restaura el catálogo y la función de salud anteriores. En un entorno compartido conservar el esquema y corregir hacia adelante. No volver a una API sin control de invitación con el registro expuesto.
+
+## Activación gradual de Wompi (ADR-078)
+
+1. Aplicar 00081 con goose. Antes de recrear servicios, preparar también en instalaciones anteriores los dos archivos de la tabla de secretos. El inicializador local crea ambos vacíos. Montarlos individualmente en API y worker como `/run/secrets/wompi_client_id` y `/run/secrets/wompi_secret`, referenciados por `WOMPI_CLIENT_ID_FILE` y `WOMPI_SECRET_FILE`. Con `BILLING_ENABLED=false` (predeterminado) no necesitan contenido y no hay llamadas a Wompi.
+2. Usar bases, secretos y aplicativos independientes. En staging cargar los valores de prueba por el canal de secretos, sin trazas ni argumentos de proceso. Fijar `WOMPI_MODE=test`, `PLAN_LIMITS_ENFORCED=true`, `BILLING_ENABLED=true` y el mismo origen público HTTPS en `API_ALLOWED_ORIGIN` y `WEB_BASE_URL`. En Coolify establecer también `WOMPI_NETWORK_INTERNAL=false` y recrear la red dedicada `billing_api` al cambiar su atributo interno. Por defecto es interna. Solo la API se conecta a ella. El worker conserva su salida por `egress`. Restringir en el perímetro las salidas de pago a HTTPS hacia `id.wompi.sv` y `api.wompi.sv`. `WOMPI_SIMULATOR` es exclusivo del stack de desarrollo local y no se expone en Coolify.
+3. Validar la configuración de Compose sin imprimir secretos, desplegar API y worker juntos y comprobar arranque, correo, una compra de prueba y el historial de la misma sesión. La API impide reutilizar una base con órdenes del modo contrario. La validación de configuración es local. La autenticación remota se realiza bajo demanda.
+4. Staging puede mantener Basic Auth en todo el sitio y confirmar por retorno autenticado. Para probar avisos externos es opcional excluir de Basic Auth únicamente el método POST y la ruta exacta `/api/v1/billing/wompi/webhook`. Mantener TLS, límite de tamaño y firma. Verificar que proxy, CDN y WAF entreguen los bytes intactos y preserven la cabecera con guion bajo `wompi_hash`. No eximir prefijos, retornos ni otras rutas. Desactivar registro de consultas de retorno, cuerpos y firmas en toda la cadena.
+5. Antes de producción resolver los pendientes de los documentos 10 y legal, habilitar el comercio, disponer de un procedimiento de atención de duplicados y validar entrega de webhooks y consultas de conciliación. Repetir el despliegue con credenciales de producción y `WOMPI_MODE=production`. Nunca promover la base de staging. La landing y los documentos publicados requieren su propio proceso de publicación.
+
+**Operación** Vigilar conteos por motivo de revisión, antigüedad de órdenes pendientes, fallos de conciliación y eventos agotados de `plus.verify` y correo. Evitar identificadores como etiquetas. Si falta una aprobación, contrastar en el portal autorizado y revisar el outbox antes de sugerir otro intento. En test los listados no permiten recuperar un pago si faltan retorno y webhook. La consola y las devoluciones no están habilitadas. No modificar cargos mediante SQL.
+
+**Interrupción y reversión** Para una pausa con cobros en curso bloquear primero el POST de checkout en el borde. Mantener retorno, webhook y worker operativos para liquidar pendientes. Desactivar la función en ambos servicios también detiene las verificaciones y avisos, por lo que hay que revisar eventos pendientes antes y después y reanudar con el mismo modo. Los períodos existentes siguen proyectándose hasta vencer. Si se rota el secreto coordinar el cambio de ambos servicios y conciliar los avisos firmados con la clave anterior. Conservar el esquema cuando existan órdenes o avisos. El Down vacío restaura la vista de 00076.

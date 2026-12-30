@@ -1,0 +1,62 @@
+.plus-page {
+  display: grid;
+  gap: var(--space-lg);
+  max-inline-size: 48rem;
+  margin-inline: auto;
+  line-height: 1.55;
+}
+.plus-current {
+  border-radius: var(--radius-card);
+  padding: var(--space-xl);
+  background: var(--color-green);
+  color: var(--color-surface);
+}
+.plus-page h2,
+.plus-page p:last-child {
+  margin: 0;
+}
+.plus-page fieldset,
+.plus-page ul {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.plus-page legend {
+  font-weight: 700;
+  font-size: 1.15rem;
+  margin-block-end: var(--space-md);
+}
+.plus-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-md);
+}
+.plus-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border: 2px solid var(--color-sage);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.plus-options label:has(:checked) {
+  border-color: var(--color-green);
+  background: var(--color-ivory);
+}
+.plus-options input {
+  accent-color: var(--color-green);
+}
+.plus-options strong {
+  margin-inline-start: auto;
+}
+.plus-page li {
+  display: grid;
+  gap: var(--space-xs);
+  padding-block: var(--space-md);
+  font-variant-numeric: tabular-nums;
+}
+.plus-page li + li {
+  border-block-start: 1px solid var(--color-sage);
+}

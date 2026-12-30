@@ -21,6 +21,7 @@ func TestExportInventory(t *testing.T) {
 	tables := scalar[[]string](t, db, `SELECT array_agg(relname::text ORDER BY relname) FROM pg_class
  WHERE relnamespace='amuniva'::regnamespace AND relkind IN ('r','p')`)
 	decisions := map[string]string{
+		"own Plus purchases without gateway identifiers":                      "plus_orders plus_payments plus_refunds",
 		"accepted beta invitations without tokens or actors":                  "beta_invitations",
 		"personal grants without staff or internal reasons":                   "plan_grants",
 		"exclude administrative access, challenges and audit":                 "console_roles console_challenges console_events",

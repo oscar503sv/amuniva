@@ -212,5 +212,9 @@ test.describe("account language", () => {
       false,
     );
     expect((await get(page, "me/profile")).marketingEmails).toBe(false);
+    if (process.env.AMUNIVA_E2E_PLUS_STATE)
+      await page
+        .context()
+        .storageState({ path: process.env.AMUNIVA_E2E_PLUS_STATE });
   });
 });

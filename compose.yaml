@@ -65,10 +65,16 @@ services:
       SENTRY_API_TUNNEL: "1"
       SENTRY_DSN: "${SENTRY_DSN:-}"
       SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-development}"
+      APP_ENV: "${APP_ENV:-production}"
       API_LISTEN_ADDR: "0.0.0.0:8080"
       REGISTRATION_INVITE_REQUIRED: "${REGISTRATION_INVITE_REQUIRED-true}"
       EMAIL_SUPPORT: "${EMAIL_SUPPORT:-support@amuniva.com}"
       PLAN_LIMITS_ENFORCED: "${PLAN_LIMITS_ENFORCED-false}"
+      BILLING_ENABLED: "${BILLING_ENABLED-false}"
+      WOMPI_MODE: "${WOMPI_MODE-}"
+      WOMPI_CLIENT_ID_FILE: /run/secrets/wompi_client_id
+      WOMPI_SECRET_FILE: /run/secrets/wompi_secret
+      WOMPI_SIMULATOR: "${WOMPI_SIMULATOR-false}"
       CONSOLE_ORIGIN: "${CONSOLE_ORIGIN:-http://console.localhost:${CONSOLE_HOST_PORT:-8449}}"
       API_ALLOWED_ORIGIN: "${API_ALLOWED_ORIGIN:-http://localhost:5173}"
       API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
@@ -86,6 +92,8 @@ services:
     secrets:
       - app_runtime_password
       - email_unsubscribe_key
+      - wompi_client_id
+      - wompi_secret
       - totp_key
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
@@ -185,6 +193,12 @@ services:
       EMAIL_POSTAL_ADDRESS: "${EMAIL_POSTAL_ADDRESS:-}"
       EMAIL_FROM: "${EMAIL_FROM:-}"
       SMTP_ADDR: "${SMTP_ADDR:-}"
+      PLAN_LIMITS_ENFORCED: "${PLAN_LIMITS_ENFORCED-false}"
+      BILLING_ENABLED: "${BILLING_ENABLED-false}"
+      WOMPI_MODE: "${WOMPI_MODE-}"
+      WOMPI_CLIENT_ID_FILE: /run/secrets/wompi_client_id
+      WOMPI_SECRET_FILE: /run/secrets/wompi_secret
+      WOMPI_SIMULATOR: "${WOMPI_SIMULATOR-false}"
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
       DB_WORKER_URL: "postgres://app_worker@postgres:5432/amuniva?sslmode=disable"
       DB_WORKER_PASSWORD_FILE: /run/secrets/app_worker_password
@@ -204,6 +218,8 @@ services:
       - resend_api_key
       - email_token_key
       - email_unsubscribe_key
+      - wompi_client_id
+      - wompi_secret
     healthcheck:
       test: ["CMD", "/worker", "healthcheck"]
       interval: 5s
@@ -278,6 +294,10 @@ secrets:
     environment: APP_READONLY_PASSWORD
   app_worker_password:
     file: ./.env.secrets/app_worker_password
+  wompi_client_id:
+    file: ./.env.secrets/wompi_client_id
+  wompi_secret:
+    file: ./.env.secrets/wompi_secret
   resend_api_key:
     file: ./.env.secrets/resend_api_key
   email_unsubscribe_key:

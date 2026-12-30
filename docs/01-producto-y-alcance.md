@@ -18,16 +18,18 @@ Cuentan también las cuentas archivadas o excluidas del Resumen. El historial pe
 
 La lista desaparece al cumplir los tres pasos personales. También se puede ocultar en ese navegador. Al terminarla u ocultarla, solo se guarda que ya no debe mostrarse, bajo una huella del espacio personal permanente. Si el navegador bloquea el almacenamiento, la acción sigue disponible en la vista actual. Sin cuentas, la lista reemplaza las tarjetas vacías y conserva los avisos y la planificación existente. Si falla la comprobación del progreso, se muestra el Resumen habitual.
 
-## Free / Plus (ADR-071)
+## Free / Plus (ADR-071 y ADR-078)
 
-- Free cuesta $0. Los precios de referencia de Plus son **$6.99/mes** o **$59.99/año** en USD. La beta es gratuita, sin cobros ni límites comerciales.
-- Una suscripción pagada por espacio beneficiario, con titular de facturación separado.
+- Free cuesta $0. En la beta el cobro está apagado. Al habilitarlo se compra un período de Plus por **USD 6.99 por un mes** o **USD 59.99 por doce meses** con tarjeta de crédito o débito en un enlace alojado por Wompi El Salvador. No se renueva solo.
+- La compra cubre al titular en su espacio personal y al hogar donde participa activamente. Si cambia de hogar, la cobertura se traslada. Los demás integrantes conservan su propio plan personal. El hogar mantiene Plus mientras haya al menos un pagador activo con cobertura o un regalo vigente al hogar.
+- La pantalla de Perfil muestra al comprador su historial, vencimiento y gracia. Se avisa por correo y en la app una semana antes, un día antes y al vencer. La renovación anticipada acumula tiempo. Durante las 72 horas de gracia se mantienen los beneficios y se renueva desde el vencimiento. Después se compra desde el momento de confirmación.
+- Se prevé devolución completa a petición durante siete días y por cobro doble en cualquier momento. El trámite es manual en Wompi. La gestión en consola queda para AMU-089 y su continuación.
 - Con límites activos, Free permite 5 cuentas activas (incluidas tarjetas de crédito), 4 metas activas por espacio (4 personales y 4 por hogar, con cupos independientes), 10 obligaciones activas y 2 integrantes del hogar. Plus elimina los tres primeros límites y admite hasta 6 integrantes. Préstamos y cuentas por cobrar quedan fuera de las 5 cuentas.
 - El presupuesto mensual personal y del hogar es gratuito, uno por espacio y período, sin límite de meses por plan. En Presupuestos, «Eventos y proyectos» permite elegir los gastos de un viaje, boda o remodelación. Free admite un evento activo por espacio y Plus, tantos como se necesiten. Archivar libera el cupo. El cupo del hogar es independiente del de cada integrante. Un gasto compartido puede vincularse al registrarlo o desde el evento y sigue contando en el mes de su fecha. Las fechas del evento son orientativas (AMUNI-167 y AMUNI-168, ADR-059).
 - Cada espacio tiene su propio plan. El personal autorizado puede regalar Plus indefinidamente o hasta una fecha, también después de activar el cobro. Al pasar a Free todo lo existente sigue visible y utilizable. Solo se impiden altas, reactivaciones o desarchivos de recursos que agotaron su cupo. La recuperación de una cuenta suspendida mantiene su membresía previa con las reglas estructurales del hogar.
 - La landing anuncia estos planes, con Plus como próximo (ADR-072).
 - Transacciones manuales ilimitadas; downgrades no eliminan datos históricos.
-- Proveedor de pagos: **Wompi El Salvador** (cobra en USD). Su enlace recurrente documentado es solo mensual: el plan anual requiere un flujo propio (ver doc 10). Confirmar requisitos de comercio y liquidación **antes de activar monetización**.
+- Antes de abrir ventas, revisar la [propuesta para el abogado](legal/propuesta-plus.md) y los [riesgos de cobro y liquidación](10-pendientes-y-riesgos.md).
 
 ## MVP dentro de alcance
 

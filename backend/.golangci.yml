@@ -35,7 +35,7 @@ linters:
               desc: "financialrules no accede a la base de datos (docs/02)"
             - pkg: github.com/oscar503sv/amuniva/backend/internal/infra
               desc: "financialrules no depende de infraestructura (docs/02)"
-        # net/http solo en el transporte y en el adaptador Resend (ADR-029).
+        # net/http solo en transporte y adaptadores de salida (ADR-029 y ADR-078).
         no-http-outside-transport:
           list-mode: lax
           files:
@@ -43,10 +43,11 @@ linters:
             - "!**/cmd/**"
             - "!**/internal/infra/httpx/**"
             - "!**/internal/infra/email/resend/**" # ADR-029
+            - "!**/internal/infra/wompi/**" # ADR-078
             - "!**/internal/*/httpapi/**"
           deny:
             - pkg: net/http
-              desc: "net/http solo se importa desde cmd/**, internal/infra/httpx/** internal/<modulo>/httpapi/** o internal/infra/email/resend/** (ADR-028, ADR-029)"
+              desc: "net/http solo se importa desde cmd/**, internal/infra/httpx/**, internal/<modulo>/httpapi/**, internal/infra/email/resend/** o internal/infra/wompi/** (ADR-028, ADR-029, ADR-078)"
         # sqlc + pgx son la única vía de acceso a datos (AGENTS.md).
         no-orm-or-legacy-drivers:
           list-mode: lax

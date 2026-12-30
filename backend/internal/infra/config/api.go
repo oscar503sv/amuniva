@@ -15,6 +15,7 @@ import (
 )
 
 type API struct {
+	Billing                                                   Billing
 	OpenRegistration                                          bool
 	EmailSupport                                              string
 	PlanLimitsEnforced                                        bool
@@ -75,6 +76,10 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		return API{}, errors.New("API_ALLOWED_ORIGIN must be a serialized HTTP or HTTPS origin")
 	}
 
+	cfg.Billing, err = LoadBilling(lookup, cfg.AllowedOrigin)
+	if err != nil {
+		return API{}, err
+	}
 	cfg.ConsoleOrigin = value("CONSOLE_ORIGIN", "")
 	if cfg.ConsoleOrigin != "" {
 		u, err := url.Parse(cfg.ConsoleOrigin)

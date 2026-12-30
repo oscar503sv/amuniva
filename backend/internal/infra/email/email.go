@@ -261,6 +261,16 @@ func Render(kind Kind, locale Locale, data any) (Message, error) {
 		}
 		prefs, unsubscribe = value.Preferences, value.UnsubscribeURL
 		action, copyText = value.Action, householdNotice(kind, locale, value)
+	case PlusData:
+		if kind != KindPlus {
+			return Message{}, errors.New("invalid billing notice")
+		}
+		var err error
+		action = value.Action
+		copyText, err = plusNotice(locale, value)
+		if err != nil {
+			return Message{}, err
+		}
 	case WelcomeData:
 		if kind != KindWelcome {
 			return Message{}, errors.New("invalid welcome data")

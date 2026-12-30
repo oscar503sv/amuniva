@@ -44,6 +44,8 @@ func TestExportSecurity(t *testing.T) {
 func TestExportData(t *testing.T) {
 	h := newProjectionHousehold(t, "export")
 	f, a, b := h.f, h.payer, h.participant
+	approvePlus(t, f, makePlusOrder(t, f, a, "MONTH"))
+	approvePlus(t, f, makePlusOrder(t, f, b, "YEAR"))
 	f.exec(`INSERT INTO amuniva.beta_invitations(email,locale,token_hash,accepted_by,accepted_at)
  SELECT email,'es',sha256(uuid_send(uuidv7())),id,statement_timestamp() FROM amuniva.users WHERE id IN ($1,$2)`, a.user, b.user)
 	f.exec("INSERT INTO amuniva.plan_grants(space_id,version,granted_by) VALUES ($1,1,$2),($3,1,$2)", a.space, b.user, b.space)
@@ -177,9 +179,13 @@ func TestExportData(t *testing.T) {
 	if len(rows["household_goal_lots"]) != 1 || rows["household_goal_lots"][0]["account_id"] != bank {
 		t.Fatal("missing own goal source")
 	}
-	if len(rows) != 43 || len(files) != len(rows)+2 {
+	if len(rows) != 44 || len(files) != len(rows)+2 {
 		t.Fatal("unexpected entity count", len(rows))
 	}
+	if len(rows["plus_purchases"]) != 1 || rows["plus_purchases"][0]["amount"] != "6.99" {
+		t.Fatal("wrong Plus purchases")
+	}
+	supportKeys(t, rows["plus_purchases"][0], "term", "recorded_at", "currency", "amount", "starts_at", "ends_at", "under_review", "refunded_at")
 	if len(rows["personal_plan"]) != 1 || rows["personal_plan"][0]["plan"] != "PLUS" || len(rows["plan_grants"]) != 1 {
 		t.Fatal("unexpected plan export")
 	}

@@ -40,32 +40,19 @@ Surgen de la revisión de seguridad de DB-04 (2026-12-08):
 - Los tipos `Row` de dbgen con columnas BIGINT internas (p. ej. `journal_entry_id`, `category_id`, `reversal_of_transaction_id` en `GetFinancialTransactionByPublicID`) son solo internos: la capa HTTP los traduce a IDs públicos y nunca los serializa.
 - La capa de servicios limita `page_size` del historial paginado (p. ej. 1–100). La API indica el fin con `nextCursor: null`. Un cursor inválido o ajeno devuelve 400.
 
-## Pagos con Wompi El Salvador (ADR-009)
+## Pagos con Wompi El Salvador (ADR-009 y ADR-078)
 
-Revisión de `https://docs.wompi.sv` (2026-12-02). Lo que **sí** está documentado:
+**Comprobaciones del comercio en modo de prueba, 2026-12-29**. Estos resultados proceden de la prueba de integración facilitada por el equipo. Las pruebas automatizadas del repositorio usan un simulador.
 
-- Autenticación OAuth 2.0 *client credentials* (`id.wompi.sv/connect/token`), token de 1 h; API en `api.wompi.sv`.
-- Enlaces de pago alojados por Wompi (el formulario de tarjeta no pasa por nuestros servidores) y **enlace de pago recurrente mensual** (`/EnlacePagoRecurrente`, día de cobro del mes), con afiliación aceptada manualmente por el cliente.
-- Webhook firmado: header `wompi_hash` = HMAC-SHA256 del body crudo con el API Secret. Wompi recomienda confirmar consultando la transacción por ID (`GET /TransaccionCompra/{id}`).
-- Referencias del comercio: `idExterno` en transacciones e `identificadorEnlaceComercio` en enlaces.
-- Modo desarrollo del negocio para transacciones de prueba; montos en dólares.
+- OAuth por POST a `https://id.wompi.sv/connect/token`, formulario `client_credentials`, identificador, secreto y audiencia `wompi_api`. Vigencia observada de 3600 segundos. API en `https://api.wompi.sv`. Evitar `GET /Aplicativo` porque devuelve también el secreto.
+- [Enlace de pago alojado](https://docs.wompi.sv/metodos-api/enlace-de-pago.md) mediante `POST /EnlacePago`. Se envían referencia de comercio, monto numérico en dólares, producto, pago con tarjeta, destinos de retorno y webhook, cantidad fija, precio no editable, vigencia, límites y `datosAdicionales.orden`. Respuesta 200 con ID entero, URL corta en `s.wompi.sv`, larga en `pagos.wompi.sv` y `estaProductivo`. Acepta referencias duplicadas. La búsqueda por `GET /EnlacePago?Nombre=` encuentra la referencia. `PUT /EnlacePago/{id}/desactivar` dejó el enlace sin uso.
+- Retorno firmado con HMAC-SHA256 hexadecimal y el API Secret sobre la concatenación sin separadores de `identificadorEnlaceComercio`, `idTransaccion`, `idEnlace` y `monto`, conservando el texto recibido.
+- `GET /TransaccionCompra/{id}` devuelve `ExitosaAprobada`, `esAprobada`, `esReal` falso en prueba, monto, `PagoNormal`, código de autorización e `idExterno` nulo. No incluye el ID de enlace. La referencia propia viene en `datosAdicionales.orden` junto con datos personales que se descartan. ID inexistente devuelve 404.
+- En prueba los contadores y transacciones del enlace y el listado general no reflejaron pagos. El límite de un éxito permitió volver a abrir el enlace. Se confirma por ID aunque el enlace haya caducado. Se revisan cobros adicionales y se evita cualquier renovación automática.
 
-Lo que **no** está documentado y hay que confirmar con Wompi antes de AMU-078:
+**Contrato documentado pendiente de verificar**. El webhook POST notificaría solo éxitos, con `wompi_hash` HMAC-SHA256 hexadecimal del cuerpo original y campos de transacción, monto, resultado, ambiente, enlace y cliente. Solo se extrae `IdTransaccion`. No se conoce la política de reintentos. No esperar un aviso de rechazo.
 
-1. **Periodicidad anual.** El recurrente es mensual. Para $59.99/año la alternativa es un pago único con enlace normal que otorga 12 meses, y renovación con un nuevo enlace y aviso previo (sin cobro automático).
-2. **Eventos de suscripción:** cobro mensual fallido, cancelación por parte del cliente y tarjeta vencida. El webhook documentado solo notifica **transacciones exitosas**; un cobro fallido no avisa. Hace falta una conciliación periódica desde el worker (consultar suscripciones y transacciones) para pasar a `PAST_DUE`/período de gracia.
-3. **Reembolsos y anulaciones:** no hay endpoint documentado. La política de reembolsos se gestiona desde el panel o por soporte hasta confirmar.
-4. **Unicidad de `idExterno`/`identificadorEnlaceComercio`:** no se dice si Wompi rechaza duplicados. La idempotencia se garantiza de nuestro lado (por `IdTransaccion` y por nuestro ID de orden).
-5. **Habilitación y liquidación.** Confirmar con Wompi los requisitos técnicos para habilitar cobros y liquidaciones en El Salvador, las monedas admitidas y las restricciones para tarjetas emitidas en otros países.
-6. **Tarjetas de prueba:** no se listan; solo CVV `111` simula rechazo (no aplica con 3DS).
-7. **Tokenización:** existe `/Tokenizacion`, pero no se documenta cómo cobrar con el token. No se usará para cobros recurrentes hasta confirmarlo.
-
-Consecuencias para el diseño:
-
-- No manejar datos de tarjeta: usar solo enlaces alojados por Wompi (evita alcance PCI).
-- El estado de la suscripción lo decide nuestro servidor a partir de webhooks verificados **y** conciliación periódica; nunca a partir del redirect del navegador.
-- AMU-079 incluye: verificar `wompi_hash` sobre el body crudo, deduplicar por `IdTransaccion`, confirmar contra la API y procesar en el worker vía outbox.
-- AMU-081 no puede depender de un webhook de fallo; depende de la conciliación.
+**Antes de vender**. Validar firma y entrega tras el proxy, forma y paginación de las consultas de enlaces productivos, visibilidad y demora de transacciones, requisitos de habilitación, tarjetas admitidas, liquidación, comisiones y soporte de devoluciones. Acordar el procedimiento para pagos sin avisos o en revisión. Revisar tratamiento contable, retención, propuesta legal y capacidad operativa para reembolsar duplicados. No habilitar devoluciones en consola hasta implementar el recálculo del ADR-078.
 
 ## Deben cerrarse antes de producción
 

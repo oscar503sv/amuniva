@@ -708,3 +708,16 @@ PUT y DELETE devuelven 204. Los conflictos 409 incluyen `BUDGET_VERSION_CONFLICT
 En HOUSEHOLD, `transactionId` y el cursor son UUID públicos de gasto compartido. El listado incluye `type=EXPENSE`, `sharedStatus`, `payer` y, si existe, `eventBudgetId`. El pagador lleva `former` y, solo si sigue activo, `memberKey` y el nombre visible disponible. `contribution` vale cero fuera de CONFIRMED y DISPUTED. `reversed` indica VOIDING o VOIDED. El parámetro opcional `candidates=true` del listado de gastos devuelve pendientes del pagador, confirmados o en disputa que no estén ya en este evento. En PERSONAL se rechaza ese parámetro.
 
 `POST /api/v1/spaces/{spaceId}/shared-expenses` admite `eventBudgetId` opcional en la misma transacción. El UUID integra la huella solo si se envía. La repetición devuelve el ID guardado sin reasignar el gasto. La sustitución no admite ese campo y traslada el vínculo. El ajuste lo hereda al registrarse. La lectura cruzada y la escritura sobre un identificador ajeno devuelven 404.
+
+## Plus prepago (ADR-078)
+
+El perfil expone `billingEnabled: true` solo al habilitar la compra. Con la función apagada las rutas de cobro devuelven 404 tras los controles aplicables. Las respuestas personales usan `Cache-Control: no-store`. Contrato en [OpenAPI](../api/openapi.yaml).
+
+| Método y ruta | Entrada y resultado |
+|---|---|
+| `GET /api/v1/me/plus` | Sesión personal. Plan, precios USD como cadenas decimales, regalo, fin pagado, gracia, aviso y compras propias con estado `PAID`, `REVIEW` o `REFUNDED`. Fechas RFC 3339. |
+| `POST /api/v1/me/plus/checkout` | Sesión, origen, `Idempotency-Key` y solo `term` (`MONTH` o `YEAR`). Devuelve `order` y `url`. Seis intentos por minuto por usuario. |
+| `POST /api/v1/me/plus/return` | Sesión y origen. Quince intentos por minuto por usuario. Recibe `order`, `transaction`, `link`, `amount`, `hash` como texto. Devuelve `CONFIRMED`, `PENDING` o `INCOMPLETE`. Una firma inválida o un pago ajeno tienen la misma respuesta incompleta. |
+| `POST /api/v1/billing/wompi/webhook` | Cuerpo original y cabecera `wompi_hash`. Diez intentos firmados por minuto por ID. Devuelve 202 una vez encolado o deduplicado, 400 por firma o ID inválido y 413 por exceso de tamaño. |
+
+El checkout responde 409 ante clave reutilizada con otro período u orden no disponible. Conservar la clave ante 429 o fallo transitorio y respetar `Retry-After`. Un retorno pendiente admite nueva consulta. Ni un 202 ni volver del sitio de pago prueban el cobro. El contrato del hogar sigue sin exponer comprador, fechas de pago o importes.

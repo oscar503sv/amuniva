@@ -9,7 +9,7 @@ info:
     decimales en unidades menores formateadas (nunca números JSON) y las
     fechas civiles usan `YYYY-MM-DD`.
 
-    Todos los cuerpos JSON exigen exactamente `Content-Type: application/json`
+    Salvo el webhook firmado de Wompi (32 KiB, sin Origin), todos los cuerpos JSON exigen exactamente `Content-Type: application/json`
     y un único objeto de hasta 8 KiB con claves desconocidas rechazadas
     (`additionalProperties: false` en cada esquema). Las escrituras JSON exigen
     control de origen: cabecera `Origin` igual a `API_ALLOWED_ORIGIN` o
@@ -2366,6 +2366,134 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/plus:
+    get:
+      tags: [Perfil]
+      operationId: getPlus
+      summary: Consultar el plan personal y las compras propias
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Consultar el plan personal y las compras propias.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlusSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/plus/checkout:
+    post:
+      tags: [Perfil]
+      operationId: startPlus
+      summary: Reservar una orden de Plus y abrir el pago único
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlusChoice'
+      responses:
+        '200':
+          description: Reservar una orden de Plus y abrir el pago único.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlusCheckout'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/plus/return:
+    post:
+      tags: [Perfil]
+      operationId: confirmPlus
+      summary: Comprobar el retorno firmado mediante consulta a Wompi
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlusReturn'
+      responses:
+        '200':
+          description: Comprobar el retorno firmado mediante consulta a Wompi.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlusConfirmation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/billing/wompi/webhook:
+    post:
+      tags: [Perfil]
+      operationId: notifyPlus
+      summary: Encolar el identificador de una notificación firmada
+      security: [{ wompiHash: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlusWebhook'
+      responses:
+        '202':
+          description: Encolar el identificador de una notificación firmada.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/me/profile:
@@ -8357,6 +8485,11 @@ paths:
           $ref: '#/components/responses/TransientConflict'
 components:
   securitySchemes:
+    wompiHash:
+      type: apiKey
+      in: header
+      name: wompi_hash
+      description: HMAC-SHA256 hexadecimal del cuerpo crudo con el secreto de Wompi.
     consoleCookie:
       type: apiKey
       in: cookie
@@ -10120,11 +10253,73 @@ components:
         List-Unsubscribe:
           type: string
           enum: [One-Click]
+    PlusChoice:
+      type: object
+      additionalProperties: false
+      required: [term]
+      properties:
+        term: { type: string, enum: [MONTH, YEAR] }
+    PlusCheckout:
+      type: object
+      additionalProperties: false
+      required: [order, url]
+      properties:
+        order: { type: string, format: uuid }
+        url: { type: string, format: uri }
+    PlusReturn:
+      type: object
+      additionalProperties: false
+      required: [order, transaction, link, amount, hash]
+      properties:
+        order: { type: string, format: uuid }
+        transaction: { type: string, format: uuid }
+        link: { type: string }
+        amount: { type: string, description: Texto original firmado en USD }
+        hash: { type: string }
+    PlusConfirmation:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [CONFIRMED, PENDING, INCOMPLETE] }
+    PlusWebhook:
+      type: object
+      description: Hasta 32 KiB. Se descarta todo excepto el UUID.
+      required: [IdTransaccion]
+      properties:
+        IdTransaccion: { type: string, format: uuid }
+    PlusSummary:
+      type: object
+      additionalProperties: false
+      required: [plan, indefinite, gift, paid, grace, notice, history, monthly, annual]
+      properties:
+        monthly: { type: string, enum: ['6.99'] }
+        annual: { type: string, enum: ['59.99'] }
+        plan: { type: string, enum: [FREE, PLUS] }
+        indefinite: { type: boolean }
+        gift: { type: [string, 'null'], format: date-time }
+        paid: { type: [string, 'null'], format: date-time }
+        grace: { type: [string, 'null'], format: date-time }
+        notice: { type: string, enum: ['', WEEK, DAY, GRACE] }
+        history:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [term, amount, state, recorded, start, end]
+            properties:
+              term: { type: string, enum: [MONTH, YEAR] }
+              amount: { type: string, pattern: '^[0-9]+[.][0-9]{2}$', description: USD }
+              state: { type: string, enum: [PAID, REVIEW, REFUNDED] }
+              recorded: { type: string, format: date-time }
+              start: { type: [string, 'null'], format: date-time }
+              end: { type: [string, 'null'], format: date-time }
     Profile:
       type: object
       additionalProperties: false
       required: [email, displayName, preferredLocale, timeZone, remindersEnabled, householdEmails, marketingEmails, emailVerified, avatarIcon, avatarColor, weekStart, hideAmountsByDefault]
       properties:
+        billingEnabled: { type: boolean, readOnly: true }
         email:
           type: string
           maxLength: 254
@@ -12225,6 +12420,7 @@ components:
         - IDEMPOTENCY_KEY_REUSED
         - HOUSEHOLD_LIMIT_REACHED
         - PLAN_LIMIT_REACHED
+        - ORDER_UNAVAILABLE
         - PLAN_GRANT_CONFLICT
         - INVITATION_UNAVAILABLE
         - HOUSEHOLD_FULL
@@ -12282,7 +12478,7 @@ components:
         Catálogo estable de códigos. Estados: 400 `INVALID_REQUEST`,
         `VALIDATION_FAILED`, `INVALID_TOKEN`; 401 `INVALID_CREDENTIALS`,
         `UNAUTHENTICATED`; 403 `LEGAL_ACCEPTANCE_REQUIRED`, `FORBIDDEN_ORIGIN`, `FORBIDDEN`; 404 `NOT_FOUND`;
-        405 `METHOD_NOT_ALLOWED`; 409 `PLAN_LIMIT_REACHED`, `PLAN_GRANT_CONFLICT`, `INVITATION_UNAVAILABLE`, `IDEMPOTENCY_KEY_REUSED`,
+        405 `METHOD_NOT_ALLOWED`; 409 `ORDER_UNAVAILABLE`, `PLAN_LIMIT_REACHED`, `PLAN_GRANT_CONFLICT`, `INVITATION_UNAVAILABLE`, `IDEMPOTENCY_KEY_REUSED`,
         `HOUSEHOLD_LIMIT_REACHED`, `HOUSEHOLD_FULL`, `HOUSEHOLD_MEMBER_EXISTS`,
         `INVITATION_ALREADY_PENDING`, `INVITATION_STATE_CONFLICT`, `EMAIL_NOT_VERIFIED`,
         `LAST_ADMIN`, `HOUSEHOLD_SELF_REMOVAL`,

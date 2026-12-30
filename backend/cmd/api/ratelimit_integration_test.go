@@ -5,12 +5,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
 )
 
@@ -189,7 +191,14 @@ func TestAuthenticatedMutationRoutesHaveUserRateLimit(t *testing.T) {
 		exhaustMethod, exhaustPath, body string
 		routes                           []route
 	}
+	cfg := contractConfig()
+	cfg.AllowedOrigin = budgetOrigin
+	cfg.Billing = config.Billing{Enabled: true, Simulator: true}
+	cfg.PlanLimitsEnforced = true
+	f.handler = newServerWithMovementClock(cfg, slog.New(slog.DiscardHandler), f.runtime, func() time.Time { return clock }).Handler
 	groups := map[string]group{
+		"checkout":       {limit: 6, exhaustMethod: "POST", exhaustPath: plusPath + "/checkout", body: "{}", routes: []route{{"POST", plusPath + "/checkout"}}},
+		"payment-return": {limit: 15, exhaustMethod: "POST", exhaustPath: plusPath + "/return", body: "{}", routes: []route{{"POST", plusPath + "/return"}}},
 		"ledger": {
 			limit: 60, exhaustMethod: "POST", exhaustPath: "/api/v1/spaces/{spaceId}/transactions", body: "{}",
 			routes: []route{

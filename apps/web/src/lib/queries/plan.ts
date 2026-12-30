@@ -2,8 +2,9 @@ import { type ApiSchemas, apiClient, unwrap } from "@amuniva/api-client";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { householdRevalidateMs } from "./spaces";
 
+export const allPlansKey = ["space-plan"] as const;
 export const spacePlanKey = (spaceId?: string) =>
-  ["space-plan", spaceId] as const;
+  [...allPlansKey, spaceId] as const;
 
 export function useSpacePlan(
   spaceId?: string,

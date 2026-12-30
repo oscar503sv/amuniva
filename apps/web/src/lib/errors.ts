@@ -59,6 +59,8 @@ function clientMessage(code: ApiErrorCode): Message | undefined {
       return "goalArchivedError";
     case "GOAL_PROGRESS_OVERFLOW":
       return "goalOverflow";
+    case "ORDER_UNAVAILABLE":
+      return "unavailable";
     case "PLAN_LIMIT_REACHED":
       return "planLimit";
     case "INVITATION_UNAVAILABLE":

@@ -38,7 +38,7 @@ func TestRealAuthServiceKeepsCredentialsOutOfLogs(t *testing.T) {
 	mux := http.NewServeMux()
 	service := identity.New(pool, 250*time.Millisecond)
 	Register(mux, service, logger, Options{OpenRegistration: true, RegisterGlobalLimit: 100})
-	RegisterProfile(mux, service, logger, "")
+	RegisterProfile(mux, service, logger, "", false)
 	RegisterRecovery(mux, service, logger, "", 100, 100, nil)
 	handler := httpx.Handler(mux, logger, 1<<20)
 

@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/oscar503sv/amuniva/backend/internal/billing"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email/resend"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/monitoring"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/outbox"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/wompi"
 )
 
 func main() {
@@ -93,9 +95,18 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	verifier := newLedgerVerifier(db.NewLedgerBalanceStore(pool), logger, cfg.ledgerVerifyInterval, 15*time.Second)
 	materializer := newObligationMaterializer(db.NewObligationMaterializerStore(pool), logger,
 		cfg.obligationMaterializeInterval, cfg.obligationMaterializeBatchSize)
+	registry := buildRegistry(store, sender, cfg, logger)
+	tasks := []func(context.Context){materializer.Run}
+	if cfg.billing.Enabled {
+		worker := billing.Worker{Service: billing.Service{DB: pool, Provider: wompi.New(cfg.billing, cfg.webBaseURL), Live: cfg.billing.Live}, Sender: sender, Footer: cfg.footer, Origin: cfg.webBaseURL, Local: cfg.allowLocalHTTP}
+		for _, kind := range []string{"plus.verify", "plus.receipt", "plus.week", "plus.day", "plus.expiry"} {
+			registry[kind] = worker
+		}
+		tasks = append(tasks, func(ctx context.Context) { worker.Run(ctx, logger) })
+	}
 	runWorkerLoop(ctx, verifier, func(runCtx context.Context) {
-		outbox.New(store, buildRegistry(store, sender, cfg, logger), logger, cfg.options).Run(runCtx)
-	}, materializer.Run)
+		outbox.New(store, registry, logger, cfg.options).Run(runCtx)
+	}, tasks...)
 	logger.Info("worker stopped")
 	return nil
 }

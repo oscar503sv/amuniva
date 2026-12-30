@@ -33,6 +33,7 @@ func deletionAssert(t *testing.T, f budgetFixture, q string, args ...any) {
 func TestAccountDeletionClosureAndRestoration(t *testing.T) {
 	f := newBudgetFixture(t)
 	user, other := f.register(), f.register()
+	approvePlus(t, f, makePlusOrder(t, f, user, "MONTH"))
 	ctx := t.Context()
 	var address string
 	if err := f.owner.QueryRow(ctx, "SELECT email FROM amuniva.users WHERE id=$1", user.user).Scan(&address); err != nil {
@@ -68,6 +69,7 @@ func TestAccountDeletionClosureAndRestoration(t *testing.T) {
 		f.check(f.send("POST", "/api/v1/auth/login", "", "", fmt.Sprintf(`{"email":%q,"password":"budget-long-test-passphrase"}`, email)), 401, "INVALID_CREDENTIALS")
 	}
 	deletionAssert(t, f, "SELECT amuniva.restore_account($1,'staff01','OWNER_REQUEST-123')", user.user)
+	deletionAssert(t, f, "SELECT plan='PLUS' FROM amuniva.space_plans WHERE space_id=$1", user.space)
 	deletionAssert(t, f, "SELECT NOT amuniva.restore_account($1,'staff01','OWNER_REQUEST-123')", user.user)
 	deletionAssert(t, f, `SELECT EXISTS(SELECT FROM amuniva.account_deletion_events WHERE user_id=$1 AND operator_id='staff01' AND reason='OWNER_REQUEST-123')
  AND NOT EXISTS(SELECT FROM amuniva.space_memberships WHERE user_id=$1 AND space_kind='HOUSEHOLD' AND status='ACTIVE')`, user.user)
@@ -113,6 +115,8 @@ func TestAccountDeletionSettledHistoryAndPurge(t *testing.T) {
 		t.Fatal("missing pending payment")
 	}
 	f.check(f.send("POST", base+"/reimbursements/"+pid+"/commands", payer.token, "confirm", fmt.Sprintf(`{"action":"CONFIRM","counterpartyId":%q,"accountId":%q}`, user.user, pa)), 200, "")
+	paidOrder := makePlusOrder(t, f, user, "MONTH")
+	approvePlus(t, f, paidOrder)
 	if download := f.send("POST", exportPath, user.token, "", proof); download.Code != 200 {
 		t.Fatal("export before closure", download.Code)
 	}
@@ -154,6 +158,8 @@ func TestAccountDeletionSettledHistoryAndPurge(t *testing.T) {
 			t.Fatal("purge", done, err)
 		}
 	}
+	deletionAssert(t, f, `SELECT buyer IS NULL AND link_url IS NULL AND NOT EXISTS(SELECT FROM amuniva.outbox_events WHERE aggregate_public_id=$1)
+ FROM amuniva.plus_orders WHERE id=$1`, paidOrder)
 	res = f.send("GET", expense, payer.token, "", "")
 	f.check(res, 200, "")
 	deletionAssert(t, f, `SELECT email<>$2 AND NOT EXISTS(SELECT FROM amuniva.email_changes WHERE user_id=$1)
