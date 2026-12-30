@@ -623,6 +623,7 @@ type AmunivaPlanGrant struct {
 
 type AmunivaPlusOrder struct {
 	ID          pgtype.UUID
+	Provider    string
 	Buyer       pgtype.UUID
 	Term        string
 	AmountMinor int64
@@ -631,14 +632,18 @@ type AmunivaPlusOrder struct {
 	CreatedAt   pgtype.Timestamptz
 	ExpiresAt   pgtype.Timestamptz
 	Status      string
-	LinkID      pgtype.Int8
+	LinkID      pgtype.Text
 	LinkUrl     pgtype.Text
+	RetryCreate bool
+	EraseAfter  pgtype.Timestamptz
 	NextCheck   pgtype.Timestamptz
 	Checks      int32
 }
 
 type AmunivaPlusPayment struct {
-	TransactionID pgtype.UUID
+	ID            pgtype.UUID
+	Provider      string
+	TransactionID string
 	OrderID       pgtype.UUID
 	RecordedAt    pgtype.Timestamptz
 	AmountMinor   int64
@@ -656,9 +661,20 @@ type AmunivaPlusPeriod struct {
 }
 
 type AmunivaPlusRefund struct {
-	TransactionID pgtype.UUID
-	RefundedAt    pgtype.Timestamptz
-	Reason        string
+	PaymentID  pgtype.UUID
+	RefundedAt pgtype.Timestamptz
+	Reason     string
+}
+
+type AmunivaPlusReviewCount struct {
+	Review pgtype.Text
+	Total  int64
+}
+
+type AmunivaPlusVerification struct {
+	ID            pgtype.UUID
+	Provider      string
+	TransactionID string
 }
 
 type AmunivaReceivableCollectionDetail struct {

@@ -26,7 +26,7 @@ func Register(mux httpx.Router, s billing.Service, enabled bool, sessions auth.S
 				httpx.WriteError(w, 404, "NOT_FOUND", "No disponible.", nil)
 				return
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(r.Context(), 28*time.Second)
 			defer cancel()
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -74,18 +74,16 @@ func Register(mux httpx.Router, s billing.Service, enabled bool, sessions auth.S
 			httpx.WriteError(w, 413, "PAYLOAD_TOO_LARGE", "Cuerpo demasiado grande.", nil)
 			return
 		}
-		var in struct {
-			ID string `json:"IdTransaccion"`
-		}
-		if r.URL.EscapedPath() != webhook || len(r.Header.Values("wompi_hash")) != 1 || !s.Provider.Signed(raw, r.Header.Get("wompi_hash")) || json.Unmarshal(raw, &in) != nil || !billing.ValidID(in.ID) {
+		id, ok := s.Provider.Webhook(raw, r.Header.Get("wompi_hash"))
+		if r.URL.EscapedPath() != webhook || len(r.Header.Values("wompi_hash")) != 1 || !ok {
 			httpx.WriteError(w, 400, "INVALID_REQUEST", "Aviso inválido.", nil)
 			return
 		}
-		if retry := limit.Attempt(in.ID); retry > 0 {
+		if retry := limit.Attempt(id); retry > 0 {
 			httpx.WriteRateLimit(w, retry)
 			return
 		}
-		if err = s.Enqueue(r.Context(), in.ID); err != nil {
+		if err = s.Enqueue(r.Context(), id); err != nil {
 			respond(w, nil, err)
 			return
 		}
@@ -96,6 +94,8 @@ func respond(w http.ResponseWriter, value any, err error) {
 	switch {
 	case errors.Is(err, idempotency.ErrConflict):
 		httpx.WriteError(w, 409, "IDEMPOTENCY_KEY_REUSED", "Clave ya utilizada.", nil)
+	case errors.Is(err, billing.ErrDaily):
+		httpx.WriteError(w, 409, "CHECKOUT_DAILY_LIMIT", "Límite de órdenes en 24 horas alcanzado.", nil)
 	case errors.Is(err, billing.ErrClosed):
 		httpx.WriteError(w, 409, "ORDER_UNAVAILABLE", "Orden no disponible.", nil)
 	case err != nil:

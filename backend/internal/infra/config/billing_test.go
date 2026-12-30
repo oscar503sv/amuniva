@@ -33,7 +33,17 @@ func TestBilling(t *testing.T) {
 	if b, err := LoadBilling(lookup, "https://web.test"); err != nil || b.Live || !b.Enabled {
 		t.Fatal(err)
 	}
+	if _, err := LoadBilling(lookup, "http://localhost:24732"); err == nil {
+		t.Fatal("insecure staging origin")
+	}
+	env["APP_ENV"] = "development"
+	if _, err := LoadBilling(lookup, "http://localhost:24732"); err != nil {
+		t.Fatal(err)
+	}
 	env["WOMPI_MODE"] = "production"
+	if _, err := LoadBilling(lookup, "http://localhost:24732"); err == nil {
+		t.Fatal("production without TLS")
+	}
 	env["WOMPI_SIMULATOR"] = "true"
 	invalid()
 	env["APP_ENV"] = "development"

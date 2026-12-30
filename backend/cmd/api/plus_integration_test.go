@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -16,9 +17,11 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/oscar503sv/amuniva/backend/internal/billing"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/email"
@@ -51,6 +54,16 @@ func plusID(t *testing.T, f budgetFixture) string {
 	}
 	return v
 }
+
+// Other integration fixtures may also have become due. Only send this order to the fixture server.
+type fixtureBatch struct {
+	billing.DB
+	ref string
+}
+
+func (b fixtureBatch) Query(ctx context.Context, _ string, args ...any) (pgx.Rows, error) {
+	return b.DB.Query(ctx, "SELECT ref::text,link,active FROM amuniva.plus_due($1) WHERE ref=$2", args[0], b.ref)
+}
 func TestPlusGatewayAndConcurrency(t *testing.T) {
 	f := newBudgetFixture(t)
 	a, b := f.register(), f.register()
@@ -63,12 +76,17 @@ func TestPlusGatewayAndConcurrency(t *testing.T) {
 	var mu sync.Mutex
 	var order string
 	var creates int
+	var authCalls atomic.Int32
 	link := fmt.Sprint(time.Now().UnixNano())
 	tx := plusID(t, f)
 	otherTx := plusID(t, f)
 	otherOrder := makePlusOrder(t, f, b, "YEAR")
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /connect/token", func(w http.ResponseWriter, r *http.Request) {
+		if authCalls.Add(1) == 1 {
+			w.WriteHeader(503)
+			return
+		}
 		_, _ = w.Write([]byte(`{"access_token":"local","expires_in":3600}`))
 	})
 	mux.HandleFunc("POST /EnlacePago", func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +110,7 @@ func TestPlusGatewayAndConcurrency(t *testing.T) {
 		if order != r.URL.Query().Get("Nombre") {
 			t.Error("recovery reference")
 		}
-		_, _ = fmt.Fprintf(w, `[{"identificadorEnlaceComercio":%q,"idEnlace":%s,"urlEnlace":"https://s.wompi.sv/fixture","estaProductivo":false}]`, order, link)
+		_, _ = fmt.Fprintf(w, `{"paginaActual":1,"totalPaginas":1,"resultado":[{"nombreEnlace":%q,"idEnlace":%s,"urlEnlace":"https://s.wompi.sv/fixture","estaProductivo":false}]}`, order, link)
 	})
 	mux.HandleFunc("GET /TransaccionCompra/{id}", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -107,7 +125,7 @@ func TestPlusGatewayAndConcurrency(t *testing.T) {
 		_, _ = w.Write([]byte(`{"transacciones":[]}`))
 	})
 	mux.HandleFunc("GET /EnlacePago/"+link, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"transacciones":[{"idTransaccion":%q}]}`, tx)
+		_, _ = fmt.Fprintf(w, `{"idEnlace":%s,"nombreEnlace":%q,"urlEnlace":"https://s.wompi.sv/test","estaProductivo":false,"transacciones":[],"transaccionCompra":{"idTransaccion":%q}}`, link, order, tx)
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -124,6 +142,8 @@ func TestPlusGatewayAndConcurrency(t *testing.T) {
 	}
 	const month = `{"term":"MONTH"}`
 	f.check(create("bad", `{"term":"MONTH","price":"1"}`), 400, "INVALID_REQUEST")
+	f.check(create("pay", month), 503, "TRANSIENT_CONFLICT")
+	// Identity failed before the POST. The same reservation is immediately reusable.
 	f.check(create("pay", month), 503, "TRANSIENT_CONFLICT")
 	w := create("pay", month)
 	f.check(w, 200, "")
@@ -147,7 +167,13 @@ func TestPlusGatewayAndConcurrency(t *testing.T) {
 	f.check(hook(strings.Repeat("a", 33000), sig), 413, "PAYLOAD_TOO_LARGE")
 	f.check(hook(body, sig), 202, "")
 	f.check(hook(body, sig), 202, "")
-	deletionAssert(t, f, `SELECT count(*)=1 AND bool_and(payload='{}'::jsonb) FROM amuniva.outbox_events WHERE aggregate_public_id=$1`, tx)
+	var internal string
+	if err := f.owner.QueryRow(t.Context(), `SELECT id::text FROM amuniva.plus_verifications WHERE transaction_id=$1`, tx).Scan(&internal); err != nil || internal == tx {
+		t.Fatal("missing internal verification")
+	}
+	f.exec(`UPDATE amuniva.outbox_events SET processed_at=now() WHERE aggregate_public_id=$1`, internal)
+	f.check(hook(body, sig), 202, "")
+	deletionAssert(t, f, `SELECT count(*)=1 AND bool_and(processed_at IS NULL AND payload='{}'::jsonb) FROM amuniva.outbox_events WHERE aggregate_public_id=$1`, internal)
 	back := func(user, tx, signature string) *httptest.ResponseRecorder {
 		input, _ := json.Marshal(billing.Return{Order: ref, Transaction: tx, Link: link, Amount: "6.990", Hash: signature})
 		return f.send("POST", plusPath+"/return", user, "", string(input))
@@ -164,7 +190,7 @@ func TestPlusGatewayAndConcurrency(t *testing.T) {
 	}
 	deletionAssert(t, f, `SELECT NOT EXISTS(SELECT FROM amuniva.plus_payments WHERE transaction_id=$1)`, otherTx)
 	worker := billing.Worker{Service: billing.Service{DB: spaceTestPool(t, "DB_TEST_WORKER_URL"), Provider: wompi.New(cfg.Billing, budgetOrigin)}}
-	event := outbox.Event{Type: "plus.verify", AggregateType: "wompi", AggregateID: tx}
+	event := outbox.Event{Type: "plus.verify", AggregateType: "plus_verification", AggregateID: internal}
 	done := make(chan error, 1)
 	go func() { done <- worker.Handle(t.Context(), event) }()
 	res := back(a.token, tx, signature)
@@ -173,10 +199,23 @@ func TestPlusGatewayAndConcurrency(t *testing.T) {
 		t.Fatalf("concurrent confirmation: %v", err)
 	}
 	f.check(hook(body, sig), 202, "")
+	for range 6 {
+		f.check(hook(body, sig), 202, "")
+	}
+	f.check(hook(body, sig), 429, "RATE_LIMITED")
 	f.exec("UPDATE amuniva.plus_orders SET next_check='-infinity' WHERE id=$1", ref)
+	worker.DB = fixtureBatch{worker.DB, ref}
+	started := time.Now()
+	inspected, err := worker.Provider.Inspect(t.Context(), link, ref)
+	if err != nil || len(inspected.Transactions) != 1 || inspected.Transactions[0] != tx {
+		t.Fatalf("inspect transaction: %v", err)
+	}
+	t.Logf("Inspect with one transaction took %v", time.Since(started))
+	started = time.Now()
 	if err := worker.Reconcile(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("Reconcile with one inspected link and verified transaction took %v", time.Since(started))
 	deletionAssert(t, f, `SELECT checks=1 FROM amuniva.plus_orders WHERE id=$1`, ref)
 	deletionAssert(t, f, `SELECT count(*)=4 AND count(DISTINCT event_type)=4 FROM amuniva.outbox_events WHERE aggregate_public_id=$1`, ref)
 	summary := func(tok string) billing.Summary {
@@ -187,8 +226,12 @@ func TestPlusGatewayAndConcurrency(t *testing.T) {
 	if got := summary(a.token); got.Plan != "PLUS" || len(got.History) != 1 || got.History[0].Amount != "6.99" {
 		t.Fatal("missing Plus")
 	}
+	prior := makePlusOrder(t, f, a, "MONTH")
 	f.exec(`INSERT INTO amuniva.plan_grants(space_id,version,granted_by) VALUES ($1,1,$2)`, a.space, b.user)
+	f.handler = newServer(cfg, slog.New(slog.DiscardHandler), f.runtime).Handler
 	f.check(create("indefinite", month), 409, "ORDER_UNAVAILABLE")
+	approvePlus(t, f, prior)
+	deletionAssert(t, f, `SELECT earlier.ends_at=later.starts_at FROM amuniva.plus_payments earlier, amuniva.plus_payments later WHERE earlier.order_id=$1 AND later.order_id=$2`, ref, prior)
 	if got := summary(b.token); got.Plan != "FREE" || len(got.History) != 0 || got.Paid != nil {
 		t.Fatal("private payment disclosed")
 	}
@@ -207,7 +250,7 @@ func makePlusOrder(t *testing.T, f budgetFixture, a budgetUser, term string) str
 func approvePlus(t *testing.T, f budgetFixture, ref string) {
 	t.Helper()
 	var result string
-	if err := f.runtime.QueryRow(t.Context(), `SELECT amuniva.plus_confirm(id,uuidv7(),amount_minor,false,false,true,NULL)
+	if err := f.runtime.QueryRow(t.Context(), `SELECT amuniva.plus_confirm(id,uuidv7()::text,amount_minor,false,false,true,NULL)
  FROM amuniva.plus_orders WHERE id=$1`, ref).Scan(&result); err != nil || result != "CONFIRMED" {
 		t.Fatalf("approve: %s %v", result, err)
 	}
@@ -222,9 +265,9 @@ func TestPlusPeriodsAndReview(t *testing.T) {
 		amount     int
 		live, mode bool
 		reason     string
-	}{{700, false, false, "AMOUNT"}, {699, true, false, "MODE"}, {699, false, true, "MODE"}} {
+	}{{700, false, false, "AMOUNT"}, {699, true, false, "MODE"}, {699, false, true, "MODE"}, {699, true, true, "MODE"}} {
 		tx := plusID(t, f)
-		deletionAssert(t, f, `SELECT amuniva.plus_confirm($1,$2,$3,$4,$5,true,NULL)='INCOMPLETE'`, ref, tx, tc.amount, tc.live, tc.mode)
+		deletionAssert(t, f, `SELECT amuniva.plus_confirm($1,$2,$3,$4,$5,true,NULL) LIKE 'REVIEW_%'`, ref, tx, tc.amount, tc.live, tc.mode)
 		deletionAssert(t, f, `SELECT review=$2 AND ends_at IS NULL FROM amuniva.plus_payments WHERE transaction_id=$1`, tx, tc.reason)
 	}
 	year := time.Now().UTC().Year() + 1
@@ -233,10 +276,13 @@ func TestPlusPeriodsAndReview(t *testing.T) {
 	}
 	january := time.Date(year, 1, 31, 23, 45, 0, 0, time.UTC)
 	february := time.Date(year, 2, 29, 23, 45, 0, 0, time.UTC)
+	prior := makePlusOrder(t, f, a, "YEAR")
+	f.exec(`UPDATE amuniva.plus_orders SET status='PAID' WHERE id=$1`, prior)
+	f.exec(`INSERT INTO amuniva.plus_payments(transaction_id,order_id,amount_minor,live,starts_at,ends_at) VALUES(uuidv7()::text,$1,5999,false,now(),$2)`, prior, january)
 	f.exec(`INSERT INTO amuniva.plan_grants(space_id,version,granted_by,expires_at) VALUES ($1,1,$2,$3)`, a.space, a.user, january)
 	approvePlus(t, f, ref)
 	deletionAssert(t, f, `SELECT starts_at=$2 AND ends_at=$3 FROM amuniva.plus_payments WHERE order_id=$1 AND review IS NULL`, ref, january, february)
-	deletionAssert(t, f, `SELECT amuniva.plus_confirm($1,uuidv7(),699,false,false,true,NULL)='INCOMPLETE'`, ref)
+	deletionAssert(t, f, `SELECT amuniva.plus_confirm($1,uuidv7()::text,699,false,false,true,NULL)='REVIEW_DUPLICATE'`, ref)
 	deletionAssert(t, f, `SELECT count(*)=1 FROM amuniva.plus_payments WHERE order_id=$1 AND review='DUPLICATE'`, ref)
 	next := makePlusOrder(t, f, a, "YEAR")
 	approvePlus(t, f, next)
@@ -260,7 +306,7 @@ func TestPlusGraceAndParallelRenewal(t *testing.T) {
 		prior := makePlusOrder(t, f, a, "MONTH")
 		f.exec(`UPDATE amuniva.plus_orders SET status='PAID' WHERE id=$1`, prior)
 		f.exec(`INSERT INTO amuniva.plus_payments(transaction_id,order_id,amount_minor,live,starts_at,ends_at)
- VALUES(uuidv7(),$1,699,false,now()-interval '35 days',now()-$2::integer*interval '1 day')`, prior, days)
+ VALUES(uuidv7()::text,$1,699,false,now()-interval '35 days',now()-$2::integer*interval '1 day')`, prior, days)
 		deletionAssert(t, f, `SELECT (plan='PLUS')=$2 FROM amuniva.space_plans WHERE space_id=$1`, a.space, days == 2)
 		first := makePlusOrder(t, f, a, "MONTH")
 		f.exec("UPDATE amuniva.plus_orders SET status='REPLACED' WHERE id=$1", first)
@@ -269,15 +315,14 @@ func TestPlusGraceAndParallelRenewal(t *testing.T) {
 		for _, id := range []string{first, second} {
 			wg.Go(func() {
 				var got string
-				if err := f.runtime.QueryRow(t.Context(), `SELECT amuniva.plus_confirm($1,uuidv7(),699,false,false,true,NULL)`, id).Scan(&got); err != nil || got != "CONFIRMED" {
+				if err := f.runtime.QueryRow(t.Context(), `SELECT amuniva.plus_confirm($1,uuidv7()::text,699,false,false,true,NULL)`, id).Scan(&got); err != nil || got != "CONFIRMED" {
 					t.Errorf("parallel: %s %v", got, err)
 				}
 			})
 		}
 		wg.Wait()
 		deletionAssert(t, f, `SELECT count(*)=2 AND min(ends_at)=max(starts_at) AND
- CASE WHEN $3 THEN min(starts_at)=(SELECT ends_at FROM amuniva.plus_payments WHERE order_id=$4)
- ELSE min(starts_at)=min(recorded_at) END FROM amuniva.plus_payments WHERE order_id IN ($1,$2)`, first, second, days == 2, prior)
+ min(starts_at)=min(recorded_at) FROM amuniva.plus_payments WHERE order_id IN ($1,$2)`, first, second)
 	}
 }
 
@@ -291,7 +336,10 @@ func TestPlusHouseholdProjection(t *testing.T) {
 		t.Helper()
 		deletionAssert(t, f, `SELECT plan=$2 AND manual_grant_id IS NULL AND manual_expires_at IS NULL FROM amuniva.space_plans WHERE space_id=$1`, space, want)
 	}
+	f.exec(`INSERT INTO amuniva.plan_grants(space_id,version,granted_by,expires_at) VALUES ($1,1,$2,now()+interval '1 year')`, a.space, b.user)
 	approvePlus(t, f, makePlusOrder(t, f, a, "MONTH"))
+	plan(h, "PLUS")
+	f.exec(`UPDATE amuniva.plan_grants SET revoked_at=statement_timestamp(),revoked_by=$2 WHERE space_id=$1`, a.space, b.user)
 	plan(a.space, "PLUS")
 	plan(h, "PLUS")
 	plan(b.space, "FREE")
@@ -330,7 +378,7 @@ func TestPlusNoticeWindowsAndRestart(t *testing.T) {
 		ref := makePlusOrder(t, f, a, "MONTH")
 		f.exec(`UPDATE amuniva.plus_orders SET status='PAID' WHERE id=$1`, ref)
 		f.exec(`INSERT INTO amuniva.plus_payments(transaction_id,order_id,amount_minor,live,starts_at,ends_at)
- VALUES(uuidv7(),$1,699,false,now()-interval '30 days',now()+$2::integer*interval '1 hour')`, ref, tc.hours)
+ VALUES(uuidv7()::text,$1,699,false,now()-interval '30 days',now()+$2::integer*interval '1 hour')`, ref, tc.hours)
 		f.exec(`INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,available_at,claimed_until,claim_token)
  SELECT kind,'plus_order',$1,'{}',p.ends_at-advance,now()+interval '1 minute',uuidv7()
  FROM amuniva.plus_payments p CROSS JOIN (VALUES('plus.week',interval '168 hours'),('plus.day',interval '24 hours'),('plus.expiry',interval '0 hours')) AS schedule(kind,advance)
@@ -350,6 +398,12 @@ func TestPlusNoticeWindowsAndRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.want == kind {
+				var date string
+				if err := f.owner.QueryRow(t.Context(), `SELECT to_char(ends_at AT TIME ZONE 'America/El_Salvador','HH24:MI') FROM amuniva.plus_payments WHERE order_id=$1`, ref).Scan(&date); err != nil || !strings.Contains(mailbox[e.EventID], date) || strings.Contains(mailbox[e.EventID], " UTC") {
+					t.Fatal("wrong local deadline")
+				}
+			}
 			if (mailbox[e.EventID] != "") != (tc.want == kind) {
 				t.Fatalf("unexpected delivery at %dh for %s", tc.hours, kind)
 			}
@@ -357,5 +411,111 @@ func TestPlusNoticeWindowsAndRestart(t *testing.T) {
 		if len(mailbox) > 1 || (tc.want != "" && len(mailbox) != 1) {
 			t.Fatal("unexpected reminder count")
 		}
+	}
+}
+
+func TestPlusRefundModeAndPurge(t *testing.T) {
+	f := newBudgetFixture(t)
+	a := f.register()
+	ref := makePlusOrder(t, f, a, "MONTH")
+	worker := spaceTestPool(t, "DB_TEST_WORKER_URL")
+	for _, db := range []billing.DB{worker, f.runtime} {
+		if billing.CheckMode(t.Context(), db, false) != nil {
+			t.Fatal("valid mode rejected")
+		}
+	}
+	approvePlus(t, f, ref)
+	for _, db := range []billing.DB{worker, f.runtime} {
+		if billing.CheckMode(t.Context(), db, true) == nil {
+			t.Fatal("mode guard bypassed")
+		}
+	}
+	f.exec(`INSERT INTO amuniva.plus_refunds(payment_id,reason) SELECT id,'REQUEST' FROM amuniva.plus_payments WHERE order_id=$1`, ref)
+	deletionAssert(t, f, `SELECT plan='FREE' FROM amuniva.space_plans WHERE space_id=$1`, a.space)
+	uncertain := makePlusOrder(t, f, a, "MONTH")
+	f.exec("UPDATE amuniva.plus_orders SET status='REPLACED' WHERE id=$1", uncertain)
+	late := makePlusOrder(t, f, a, "MONTH")
+	f.exec("UPDATE amuniva.plus_orders SET link_id=id::text, link_url='https://s.wompi.sv/fixture' WHERE id=$1", late)
+	f.exec(`UPDATE amuniva.users SET status='CLOSED', deletion_scheduled_at=now()-interval '10 years', reminders_enabled=false, household_emails=false, marketing_emails=false WHERE id=$1`, a.user)
+	var done bool
+	for range 20 {
+		if _, err := worker.Exec(t.Context(), "SELECT amuniva.purge_due_account()"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.owner.QueryRow(t.Context(), "SELECT purged_at IS NOT NULL FROM amuniva.users WHERE id=$1", a.user).Scan(&done); err != nil {
+			t.Fatal(err)
+		}
+		if done {
+			break
+		}
+	}
+	deletionAssert(t, f, `SELECT buyer IS NULL AND link_url IS NULL AND link_id IS NOT NULL AND next_check<=now()
+ AND erase_after>now()+interval '89 days' FROM amuniva.plus_orders WHERE id=$1`, late)
+	deletionAssert(t, f, `SELECT buyer IS NULL AND erase_after>now() FROM amuniva.plus_orders WHERE id=$1`, uncertain)
+	deletionAssert(t, f, `SELECT amuniva.plus_confirm($1,'synthetic-'||uuidv7()::text,699,false,false,true,NULL)='REVIEW_PURGED'`, late)
+	deletionAssert(t, f, `SELECT buyer IS NULL AND review='PURGED' AND ends_at IS NULL FROM amuniva.plus_orders o JOIN amuniva.plus_payments p ON o.id=p.order_id WHERE o.id=$1`, late)
+	f.exec("UPDATE amuniva.plus_orders SET erase_after=now()-interval '1 day' WHERE id IN ($1,$2)", late, uncertain)
+	if _, err := worker.Exec(t.Context(), "SELECT * FROM amuniva.plus_due(false)"); err != nil {
+		t.Fatal(err)
+	}
+	deletionAssert(t, f, `SELECT NOT EXISTS(SELECT FROM amuniva.plus_orders WHERE id=$1)`, uncertain)
+	deletionAssert(t, f, `SELECT link_id IS NULL AND erase_after IS NULL AND next_check IS NULL FROM amuniva.plus_orders WHERE id=$1`, late)
+}
+
+func TestPlusRetryAndLimit(t *testing.T) {
+	f := newBudgetFixture(t)
+	a := f.register()
+	worker := spaceTestPool(t, "DB_TEST_WORKER_URL")
+	tx := plusID(t, f)
+	s := billing.Service{DB: f.runtime}
+	if err := s.Enqueue(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE amuniva.outbox_events SET attempts=9,claim_token=uuidv7(),claimed_until=now()+interval '1 minute' WHERE aggregate_public_id=(SELECT id FROM amuniva.plus_verifications WHERE transaction_id=$1)`, tx)
+	var id int64
+	var token string
+	if err := f.owner.QueryRow(t.Context(), `SELECT id,claim_token::text FROM amuniva.outbox_events WHERE aggregate_public_id=(SELECT id FROM amuniva.plus_verifications WHERE transaction_id=$1)`, tx).Scan(&id, &token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.Exec(t.Context(), `SELECT amuniva.retry_outbox_event($1,$2,'failed')`, id, token); err != nil {
+		t.Fatal(err)
+	}
+	deletionAssert(t, f, `SELECT dead_at IS NULL AND attempts=9 AND available_at>now() FROM amuniva.outbox_events WHERE id=$1`, id)
+	if err := s.Enqueue(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
+	deletionAssert(t, f, `SELECT attempts=0 AND available_at<=now() FROM amuniva.outbox_events WHERE id=$1`, id)
+	f.exec("UPDATE amuniva.outbox_events SET processed_at=now() WHERE id=$1", id)
+	if err := s.Enqueue(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
+	deletionAssert(t, f, `SELECT processed_at IS NULL AND available_at<=now() FROM amuniva.outbox_events WHERE id=$1`, id)
+	if err := (billing.Worker{Paused: true}).Handle(t.Context(), outbox.Event{Type: "plus.verify"}); err == nil {
+		t.Fatal("paused billing acknowledged a verification")
+	}
+	for range 12 {
+		ref := makePlusOrder(t, f, a, "MONTH")
+		f.exec("UPDATE amuniva.plus_orders SET status='REPLACED' WHERE id=$1", ref)
+	}
+	if _, err := s.Checkout(t.Context(), a.user, "MONTH", "daily"); !errors.Is(err, billing.ErrDaily) {
+		t.Fatal("missing daily limit", err)
+	}
+}
+
+func TestPlusUserLock(t *testing.T) {
+	f := newBudgetFixture(t)
+	a := f.register()
+	ref := makePlusOrder(t, f, a, "MONTH")
+	tx, err := f.runtime.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	var result string
+	if err = tx.QueryRow(t.Context(), `SELECT amuniva.plus_confirm($1,uuidv7()::text,699,false,false,true,NULL)`, ref).Scan(&result); err != nil || result != "CONFIRMED" {
+		t.Fatal(err)
+	}
+	if _, err = f.owner.Exec(t.Context(), `SELECT id FROM amuniva.users WHERE id=$1 FOR UPDATE NOWAIT`, a.user); err == nil || !strings.Contains(err.Error(), "55P03") {
+		t.Fatal("buyer not locked")
 	}
 }

@@ -27,6 +27,8 @@ const es = {
   ...receivableMessages.es,
   ...obligationMessages.es,
   plusPlan: "Amuniva Plus",
+  checkoutLimit:
+    "Alcanzaste el límite de 12 órdenes en 24 horas. Inténtalo mañana.",
   brand: "Amuniva",
   usdCurrency: "USD",
   language: "Idioma",
@@ -334,6 +336,8 @@ const en: Record<keyof typeof es, string> = {
   reloadPage: "Reload page",
   sending: "Sending…",
   retry: "Try again",
+  checkoutLimit:
+    "You reached the limit of 12 orders in 24 hours. Try again tomorrow.",
   notFound: "Page not found",
   notFoundIntro: "Check the address or return home.",
   ...movementFormMessages.en,

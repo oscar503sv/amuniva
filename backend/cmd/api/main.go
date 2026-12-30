@@ -136,10 +136,9 @@ func run(ctx context.Context, cfg config.API, logger *slog.Logger, openPool func
 	defer pool.Close()
 	err = pool.Ping(connectCtx)
 	if err == nil && cfg.Billing.Enabled {
-		var mismatch bool
-		err = pool.QueryRow(connectCtx, "SELECT EXISTS(SELECT FROM amuniva.plus_orders WHERE live=$1)", !cfg.Billing.Live).Scan(&mismatch)
-		if err == nil && mismatch {
-			return errors.New("WOMPI_MODE does not match the billing database")
+		if err = billing.CheckMode(connectCtx, pool, cfg.Billing.Live); err != nil {
+			cancel()
+			return err
 		}
 	}
 	cancel()

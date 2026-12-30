@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
-import { origin, audit } from "./household-helpers.mjs";
+import { randomUUID } from "node:crypto";
+import { origin, audit, get } from "./household-helpers.mjs";
 
 test.use({
   baseURL: origin,
@@ -8,7 +9,7 @@ test.use({
   launchOptions: { executablePath: process.env.CHROMIUM_PATH },
 });
 
-test("Plus uses one hosted checkout and a signed return without a webhook", async ({
+test("Plus confirms independent purchases by signed return and webhook through Caddy", async ({
   page,
 }) => {
   await page.goto("/app/settings/profile");
@@ -21,4 +22,30 @@ test("Plus uses one hosted checkout and a signed return without a webhook", asyn
   await expect(page.getByText("Plan actual · Plus")).toBeVisible();
   await expect(page.locator(".plus-page li")).toHaveCount(1);
   await audit(page, "Plus");
+
+  // A different purchase is confirmed solely by a signed POST through Caddy.
+  const checkout = await page.request.post("/api/v1/me/plus/checkout", {
+    headers: {
+      Origin: origin,
+      "Sec-Fetch-Site": "same-origin",
+      "Idempotency-Key": randomUUID(),
+    },
+    data: { term: "MONTH" },
+  });
+  expect(checkout.status()).toBe(200);
+  const { url } = await checkout.json();
+  expect(new URL(url).origin).toBe("http://localhost:24729");
+  const { raw, signature } = await (
+    await page.request.get(url + "?webhook=1")
+  ).json();
+  const notify = (data) =>
+    page.request.post("/api/v1/billing/wompi/webhook", {
+      headers: { "Content-Type": "application/json", wompi_hash: signature },
+      data,
+    });
+  expect((await notify(raw + " ")).status()).toBe(400);
+  expect((await notify(raw)).status()).toBe(202);
+  await expect
+    .poll(async () => (await get(page, "me/plus")).history.map((p) => p.state))
+    .toEqual(["PAID", "PAID"]);
 });

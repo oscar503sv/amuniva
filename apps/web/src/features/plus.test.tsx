@@ -1,12 +1,12 @@
 import { setTestFetch } from "./movement-form/test-request";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { it, expect } from "vitest";
 import { renderRoute } from "../render-route.test-support";
 import { makeRouter } from "../router";
 import { takeLinkToken } from "../lib/link-token";
 
-async function showPlus(indefinite = false, raw?: string) {
+async function showPlus(indefinite = false, raw?: string, enabled = true) {
   const sent: unknown[] = [];
   setTestFetch(async (input: RequestInfo | URL) => {
     const request = input instanceof Request ? input : null;
@@ -15,9 +15,9 @@ async function showPlus(indefinite = false, raw?: string) {
       return Response.json({
         email: "actor@example.test",
         preferredLocale: "en",
-        billingEnabled: true,
+        billingEnabled: enabled,
         hideAmountsByDefault: true,
-        timeZone: "UTC",
+        timeZone: "America/El_Salvador",
       });
     if (path === "me/plus")
       return Response.json({
@@ -25,6 +25,7 @@ async function showPlus(indefinite = false, raw?: string) {
         monthly: "6.99",
         annual: "59.99",
         indefinite,
+        gift: indefinite ? null : "2028-08-01T01:00:00Z",
         notice: "",
         history: [
           {
@@ -50,7 +51,7 @@ async function showPlus(indefinite = false, raw?: string) {
       raw ? { path, token: raw } : undefined,
     ),
   );
-  await screen.findByText("My purchases");
+  await screen.findByText(enabled ? "My purchases" : "Page not found");
   return sent;
 }
 
@@ -86,6 +87,53 @@ it("clears the return before routing, keeps signed decimal text and waits for co
     ]),
   );
   await screen.findByText(/still processing/);
+  expect(
+    screen.queryByRole("button", { name: "Continue to Wompi" }),
+  ).toBeNull();
   expect(screen.queryByText(/Payment confirmed/)).toBeNull();
   history.replaceState(null, "", "/");
+});
+
+it("hides the plan route and links when disabled", async () => {
+  await showPlus(false, undefined, false);
+  expect(screen.queryByText("My purchases")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Amuniva Plus" })).toBeNull();
+});
+
+it("does not accept duplicate signed parameters", async () => {
+  const sent = await showPlus(false, "?idTransaccion=one&idTransaccion=two");
+  await waitFor(() => expect(sent[0]).toMatchObject({ transaction: "" }));
+});
+
+it("explains overlapping gifts before checkout in the profile time zone", async () => {
+  await showPlus();
+  expect(screen.getByText(/your period starts today/)).toHaveTextContent(
+    /Jul 31, 2028/,
+  );
+  expect(document.body.textContent).not.toContain("UTC");
+});
+
+it("blocks a second purchase while preparing the hosted checkout", async () => {
+  await showPlus();
+  let resolve!: (response: Response) => void;
+  const pending = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  let posts = 0;
+  setTestFetch(async (input) => {
+    if (input instanceof Request && input.url.endsWith("/me/plus/checkout")) {
+      posts++;
+      return pending;
+    }
+    return Response.json({ userId: "actor" });
+  });
+  const pay = screen.getByRole("button", { name: "Continue to Wompi" });
+  fireEvent.click(pay);
+  await screen.findByText(/Preparing your payment/);
+  expect(pay).toBeDisabled();
+  fireEvent.click(pay);
+  await waitFor(() => expect(posts).toBe(1));
+  resolve(Response.json({ code: "CHECKOUT_DAILY_LIMIT" }, { status: 409 }));
+  await waitFor(() => expect(pay).toBeEnabled());
+  expect(posts).toBe(1);
 });

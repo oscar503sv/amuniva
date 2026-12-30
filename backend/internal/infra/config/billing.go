@@ -37,7 +37,8 @@ func LoadBilling(lookup func(string) (string, bool), origin string) (Billing, er
 	if (sim != "" && sim != "true" && sim != "false") || (b.Simulator && (env != "development" || b.Live || !strings.HasPrefix(origin, "http://localhost:"))) {
 		return b, errors.New("WOMPI_SIMULATOR requires local development and test mode")
 	}
-	if !b.Simulator && !strings.HasPrefix(origin, "https://") {
+	local := env == "development" && !b.Live && (origin == "http://localhost" || strings.HasPrefix(origin, "http://localhost:"))
+	if !local && !strings.HasPrefix(origin, "https://") {
 		return b, errors.New("billing requires an HTTPS web origin")
 	}
 	for key, target := range map[string]*string{"WOMPI_CLIENT_ID_FILE": &b.ClientID, "WOMPI_SECRET_FILE": &b.Secret} {

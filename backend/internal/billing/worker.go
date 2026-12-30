@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -17,14 +18,22 @@ type Worker struct {
 	Footer email.Footer
 	Origin string
 	Local  bool
+	Paused bool
 }
 
 func (w Worker) Handle(ctx context.Context, e outbox.Event) error {
+	if w.Paused {
+		return errors.New("billing paused")
+	}
 	if e.Type == "plus.verify" {
-		if e.AggregateType != "wompi" || !ValidID(e.AggregateID) {
+		if e.AggregateType != "plus_verification" || !ValidID(e.AggregateID) {
 			return errors.New("invalid payment event")
 		}
-		_, err := w.Confirm(ctx, e.AggregateID, "", "")
+		var external string
+		if err := w.DB.QueryRow(ctx, "SELECT amuniva.plus_external($1)", e.AggregateID).Scan(&external); err != nil {
+			return err
+		}
+		_, err := w.Confirm(ctx, external, "", "")
 		return err
 	}
 	var recipient, locale string
@@ -38,7 +47,7 @@ func (w Worker) Handle(ctx context.Context, e outbox.Event) error {
 	}
 	message, err := email.Render(email.KindPlus, email.Locale(locale), email.PlusData{
 		Action: email.Action{To: recipient, Footer: w.Footer, ActionURL: w.Origin + "/app/plus", AllowLocalHTTP: w.Local},
-		Event:  e.Type, Deadline: deadline.UTC().Format("2006-01-02 15:04 UTC"),
+		Event:  e.Type, Deadline: localDeadline(deadline, locale),
 	})
 	if err != nil {
 		return err
@@ -46,8 +55,17 @@ func (w Worker) Handle(ctx context.Context, e outbox.Event) error {
 	return w.Sender.Send(ctx, message, e.EventID)
 }
 
+// plus_notice converts the UTC instant to the profile's wall clock in PostgreSQL.
+func localDeadline(d time.Time, locale string) string {
+	if locale == "en" {
+		return d.Format("January 2, 2006, 15:04")
+	}
+	months := [...]string{"", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"}
+	return fmt.Sprintf("%d de %s de %d, %02d:%02d", d.Day(), months[d.Month()], d.Year(), d.Hour(), d.Minute())
+}
+
 func (w Worker) Run(ctx context.Context, logger *slog.Logger) {
-	ticker := time.NewTicker(time.Minute)
+	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		if err := w.Reconcile(ctx); err != nil && ctx.Err() == nil {
@@ -63,7 +81,7 @@ func (w Worker) Run(ctx context.Context, logger *slog.Logger) {
 
 type candidate struct {
 	Ref    string
-	Link   *int64
+	Link   *string
 	Active bool
 }
 
@@ -99,7 +117,7 @@ func (w Worker) inspect(ctx context.Context, c candidate) error {
 		}
 		c.Link = &link.ID
 	}
-	link, err := w.Provider.Inspect(ctx, *c.Link)
+	link, err := w.Provider.Inspect(ctx, *c.Link, c.Ref)
 	if err != nil {
 		return err
 	}
@@ -107,8 +125,13 @@ func (w Worker) inspect(ctx context.Context, c candidate) error {
 		_ = w.Provider.Disable(ctx, *c.Link)
 	}
 	var failure error
+	seen := map[string]bool{}
 	for _, tx := range link.Transactions {
-		if _, err = w.Confirm(ctx, tx.ID, c.Ref, ""); err != nil {
+		if seen[tx] {
+			continue
+		}
+		seen[tx] = true
+		if _, err = w.Confirm(ctx, tx, c.Ref, ""); err != nil {
 			failure = err
 		}
 	}

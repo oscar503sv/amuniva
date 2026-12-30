@@ -11,7 +11,7 @@ export CONSOLE_ORIGIN=https://console.amuniva.example
 export API_ALLOWED_ORIGIN=https://amuniva.example WEB_BASE_URL=https://amuniva.example
 export API_TRUSTED_PROXY_CIDRS=172.31.154.0/24,172.31.155.0/24
 export PROXY_TRUSTED_PROXY_CIDRS=172.31.155.0/24 PROXY_API_SUBNET=172.31.154.0/24
-unset WOMPI_NETWORK_INTERNAL BILLING_ENABLED AMUNIVA_IMAGE_REPOSITORY POSTGRES_SHARED_BUFFERS SENTRY_DSN SENTRY_ENVIRONMENT REGISTRATION_INVITE_REQUIRED EMAIL_SUPPORT
+unset WOMPI_CLIENT_ID_PATH WOMPI_SECRET_PATH WOMPI_NETWORK_INTERNAL BILLING_ENABLED AMUNIVA_IMAGE_REPOSITORY POSTGRES_SHARED_BUFFERS SENTRY_DSN SENTRY_ENVIRONMENT REGISTRATION_INVITE_REQUIRED EMAIL_SUPPORT
 export EMAIL_FROM=ops@amuniva.example
 export AMUNIVA_IMAGE_TAG=0123456789abcdef0123456789abcdef01234567
 # La ruta de ejemplo queda fuera del repositorio. config no lee sus archivos.
@@ -76,7 +76,7 @@ validate() {
     "app_worker_password", "email_token_key", "email_unsubscribe_key", "postgres_admin_password", "resend_api_key", "totp_key", "wompi_client_id", "wompi_secret"
   ]) and
   all(.secrets | to_entries[];
-    .value.file == ($secrets_dir + "/" + .key) and
+    (.value.file == (if (.key | startswith("wompi_")) then "/dev/null" else $secrets_dir + "/" + .key end)) and
     (.value | has("environment") or has("external") | not)
   ) and
   (.services.api.environment.TOTP_KEY_FILE == "/run/secrets/totp_key") and
@@ -94,10 +94,12 @@ if ! validate compose.coolify.yaml; then
 fi
 
 for mode in test production; do
+  WOMPI_CLIENT_ID_PATH=/fixture/client WOMPI_SECRET_PATH=/fixture/secret \
   BILLING_ENABLED=true PLAN_LIMITS_ENFORCED=true WOMPI_MODE="$mode" WOMPI_NETWORK_INTERNAL=false \
     "${compose[@]}" -f compose.coolify.yaml config --format json |
     jq -e --arg mode "$mode" '
       (.networks.billing_api.internal // false) == false and
+      .secrets.wompi_client_id.file == "/fixture/client" and .secrets.wompi_secret.file == "/fixture/secret" and
       .services.api.environment.WOMPI_NETWORK_INTERNAL == "false" and
       all(.services.api, .services.worker;
         .environment.BILLING_ENABLED == "true" and .environment.PLAN_LIMITS_ENFORCED == "true" and

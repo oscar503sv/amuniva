@@ -14,7 +14,13 @@ import { useRetryWait, RetryWait } from "../lib/retry-wait";
 import { useWriteMutation } from "../lib/use-write-mutation";
 import "./plus.css";
 
-export function PlusPage({ raw }: { raw?: string }) {
+export function PlusPage({
+  raw,
+  timeZone,
+}: {
+  raw?: string;
+  timeZone: string;
+}) {
   const { locale, t } = useI18n();
   const copy = plusLabels[locale];
   const client = useQueryClient();
@@ -49,8 +55,9 @@ export function PlusPage({ raw }: { raw?: string }) {
     new Intl.DateTimeFormat(locale, {
       dateStyle: "medium",
       timeStyle: "short",
-      timeZone: "UTC",
-    }).format(new Date(text)) + " UTC";
+      timeZone,
+      hourCycle: "h23",
+    }).format(new Date(text));
   const disabled = buy.isPending || retry.blocked;
   return (
     <div className="plus-page">
@@ -111,6 +118,14 @@ export function PlusPage({ raw }: { raw?: string }) {
           </section>
           {!data.indefinite && (!raw || status === "CONFIRMED") && (
             <Card>
+              {data.gift && (
+                <p>
+                  {copy.overlap} {date(data.gift)}.{" "}
+                  {data.paid && data.notice !== "GRACE"
+                    ? copy.extend
+                    : copy.today}
+                </p>
+              )}
               <fieldset disabled={disabled}>
                 <legend>{copy.choice}</legend>
                 <div className="plus-options">
@@ -147,6 +162,7 @@ export function PlusPage({ raw }: { raw?: string }) {
                 <RequestError error={buy.error} onRetry={() => buy.mutate()} />
               )}
               <RetryWait wait={retry.wait} />
+              {buy.isPending && <p role="status">{copy.preparing}</p>}
               <Button
                 busy={buy.isPending}
                 disabled={disabled}

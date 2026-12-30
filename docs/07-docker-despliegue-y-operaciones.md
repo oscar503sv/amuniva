@@ -791,8 +791,8 @@ requieren configuración.
 | `email_unsubscribe_key` | Sí | Sí | — | `openssl rand -hex 32` | api, worker |
 | `email_token_key` | Sí | Sí | — | `openssl rand -hex 32` | worker |
 | `resend_api_key` | Sí | Sí | — | Token Resend con permiso de envío para ese dominio | worker |
-| `wompi_client_id` | Archivo siempre | Sí | Vacío | Identificador del aplicativo al activar ventas | api, worker |
-| `wompi_secret` | Archivo siempre | Sí | Vacío | API Secret del mismo aplicativo al activar ventas | api, worker |
+| `wompi_client_id` | Solo al activar | Sí | `/dev/null` | Identificador del aplicativo al activar ventas | api, worker |
+| `wompi_secret` | Solo al activar | Sí | `/dev/null` | API Secret del mismo aplicativo al activar ventas | api, worker |
 
 **Directorio persistente del VPS.** En una shell Bash administrativa, con
 trazas desactivadas, preparar los archivos antes del primer despliegue. El daemon
@@ -815,11 +815,6 @@ for name in postgres_admin_password app_migrator_password app_runtime_password \
     openssl rand -hex 32 | install -o root -g root -m 0444 /dev/stdin "$secret_dir/$name"
   fi
 done
-for name in wompi_client_id wompi_secret; do
-  if [[ ! -e "$secret_dir/$name" ]]; then
-    install -o root -g root -m 0444 /dev/null "$secret_dir/$name"
-  fi
-done
 if [[ ! -e "$secret_dir/resend_api_key" ]]; then
   read -rs -p 'Token de envío de Resend: ' resend_key
   printf '\n'
@@ -834,7 +829,7 @@ done
 ```
 
 **Alternativa con Persistent Storage de Coolify.** Validar en Coolify real si
-la versión instalada permite aprovisionar allí los once archivos con una ruta
+la versión instalada permite aprovisionar allí los nueve archivos base y, al activar cobros, dos adicionales con una ruta
 persistente absoluta del host compatible con `AMUNIVA_SECRETS_DIR` y preservar
 los modos anteriores. Revisar los mounts generados por servicio y la
 visibilidad de los valores en la UI. Mantener la provisión por directorio
@@ -1182,12 +1177,14 @@ Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilid
 
 ## Activación gradual de Wompi (ADR-078)
 
-1. Aplicar 00081 con goose. Antes de recrear servicios, preparar también en instalaciones anteriores los dos archivos de la tabla de secretos. El inicializador local crea ambos vacíos. Montarlos individualmente en API y worker como `/run/secrets/wompi_client_id` y `/run/secrets/wompi_secret`, referenciados por `WOMPI_CLIENT_ID_FILE` y `WOMPI_SECRET_FILE`. Con `BILLING_ENABLED=false` (predeterminado) no necesitan contenido y no hay llamadas a Wompi.
+1. Aplicar 00081 con goose. Con `BILLING_ENABLED=false` Coolify monta `/dev/null` para ambos secretos y no requiere archivos nuevos en el host. Para activar, aprovisionar el ID y el secreto en archivos protegidos y configurar sus rutas absolutas del host en `WOMPI_CLIENT_ID_PATH` y `WOMPI_SECRET_PATH`. Los contenedores los reciben en `/run/secrets/wompi_client_id` y `/run/secrets/wompi_secret` mediante `WOMPI_CLIENT_ID_FILE` y `WOMPI_SECRET_FILE`. API y worker rechazan archivos vacíos al activar.
 2. Usar bases, secretos y aplicativos independientes. En staging cargar los valores de prueba por el canal de secretos, sin trazas ni argumentos de proceso. Fijar `WOMPI_MODE=test`, `PLAN_LIMITS_ENFORCED=true`, `BILLING_ENABLED=true` y el mismo origen público HTTPS en `API_ALLOWED_ORIGIN` y `WEB_BASE_URL`. En Coolify establecer también `WOMPI_NETWORK_INTERNAL=false` y recrear la red dedicada `billing_api` al cambiar su atributo interno. Por defecto es interna. Solo la API se conecta a ella. El worker conserva su salida por `egress`. Restringir en el perímetro las salidas de pago a HTTPS hacia `id.wompi.sv` y `api.wompi.sv`. `WOMPI_SIMULATOR` es exclusivo del stack de desarrollo local y no se expone en Coolify.
-3. Validar la configuración de Compose sin imprimir secretos, desplegar API y worker juntos y comprobar arranque, correo, una compra de prueba y el historial de la misma sesión. La API impide reutilizar una base con órdenes del modo contrario. La validación de configuración es local. La autenticación remota se realiza bajo demanda.
-4. Staging puede mantener Basic Auth en todo el sitio y confirmar por retorno autenticado. Para probar avisos externos es opcional excluir de Basic Auth únicamente el método POST y la ruta exacta `/api/v1/billing/wompi/webhook`. Mantener TLS, límite de tamaño y firma. Verificar que proxy, CDN y WAF entreguen los bytes intactos y preserven la cabecera con guion bajo `wompi_hash`. No eximir prefijos, retornos ni otras rutas. Desactivar registro de consultas de retorno, cuerpos y firmas en toda la cadena.
+3. Validar la configuración de Compose sin imprimir secretos, desplegar API y worker juntos y comprobar arranque, correo, una compra de prueba y el historial de la misma sesión. Nunca activar `WOMPI_MODE=test` en la base de producción. API y worker impiden cambiar de modo si existen pagos confirmados del modo anterior. Las órdenes sin confirmar de otro modo se ignoran. Si se confirmó una compra de prueba en la base equivocada, aislar la base y revisar el incidente antes de activar producción. La validación de configuración es local. La autenticación remota se realiza bajo demanda.
+4. Staging puede mantener Basic Auth en todo el sitio y confirmar por retorno autenticado. Para probar avisos externos es opcional excluir de Basic Auth únicamente el método POST y la ruta exacta `/api/v1/billing/wompi/webhook`. Mantener TLS, límite de tamaño y firma. Verificar que proxy, CDN y WAF entreguen los bytes intactos y preserven la cabecera con guion bajo `wompi_hash`. Ambos Caddyfiles declaran `expected_underscore_headers wompi_hash` en `servers`. No eximir prefijos, retornos ni otras rutas. Desactivar registro de consultas de retorno, cuerpos y firmas en toda la cadena.
 5. Antes de producción resolver los pendientes de los documentos 10 y legal, habilitar el comercio, disponer de un procedimiento de atención de duplicados y validar entrega de webhooks y consultas de conciliación. Repetir el despliegue con credenciales de producción y `WOMPI_MODE=production`. Nunca promover la base de staging. La landing y los documentos publicados requieren su propio proceso de publicación.
 
-**Operación** Vigilar conteos por motivo de revisión, antigüedad de órdenes pendientes, fallos de conciliación y eventos agotados de `plus.verify` y correo. Evitar identificadores como etiquetas. Si falta una aprobación, contrastar en el portal autorizado y revisar el outbox antes de sugerir otro intento. En test los listados no permiten recuperar un pago si faltan retorno y webhook. La consola y las devoluciones no están habilitadas. No modificar cargos mediante SQL.
+**Prueba local opcional** Compose local crea los archivos vacíos al inicializar. Con `APP_ENV=development` y modo `test` se admite el origen `http://localhost` con puerto local. Para una prueba autorizada con la pasarela externa, establecer `API_INTERNET_ACCESS=true` y recrear la red local `api_access` para habilitar el enmascaramiento de salida. Está desactivado por defecto. Mantener `WOMPI_SIMULATOR=false` en esa prueba. El E2E utiliza únicamente el simulador.
+
+**Operación** Revisar `SELECT review,total FROM amuniva.plus_review_counts` mediante el rol de lectura y vigilar antigüedad de órdenes pendientes, fallos de conciliación y reintentos de `plus.verify` y correo. Los WARN clasifican errores de pasarela, encolado y motivos de revisión. Evitar identificadores como etiquetas. Si falta una aprobación, contrastar en el portal autorizado y revisar el outbox antes de sugerir otro intento. En test los listados no permiten recuperar un pago si faltan retorno y webhook. La devolución manual en Wompi todavía no retira Plus en Amuniva. La consola se implementará por separado. No modificar cargos mediante SQL.
 
 **Interrupción y reversión** Para una pausa con cobros en curso bloquear primero el POST de checkout en el borde. Mantener retorno, webhook y worker operativos para liquidar pendientes. Desactivar la función en ambos servicios también detiene las verificaciones y avisos, por lo que hay que revisar eventos pendientes antes y después y reanudar con el mismo modo. Los períodos existentes siguen proyectándose hasta vencer. Si se rota el secreto coordinar el cambio de ambos servicios y conciliar los avisos firmados con la clave anterior. Conservar el esquema cuando existan órdenes o avisos. El Down vacío restaura la vista de 00076.

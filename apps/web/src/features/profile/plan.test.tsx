@@ -68,4 +68,5 @@ it("only shows personal plan usage after enforcement is enabled", async () => {
   expect(await screen.findByText("Plan · Free")).toBeVisible();
   expect(screen.getByText(/5 \/ 5/)).toBeVisible();
   expect(screen.getByText(/Limit reached/)).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Amuniva Plus" })).toBeNull();
 });

@@ -30,8 +30,8 @@ var entities = []entity{
 	{"plus_purchases", "Compras Plus / Plus purchases", `
  SELECT o.term,p.recorded_at,p.currency,p.amount_minor,p.starts_at,p.ends_at,
  p.review IS NOT NULL AS under_review,r.refunded_at FROM amuniva.plus_orders o
- JOIN amuniva.plus_payments p ON p.order_id=o.id LEFT JOIN amuniva.plus_refunds r USING(transaction_id)
- WHERE o.buyer=$1 ORDER BY p.recorded_at,p.transaction_id`, true},
+ JOIN amuniva.plus_payments p ON p.order_id=o.id LEFT JOIN amuniva.plus_refunds r ON r.payment_id=p.id
+ WHERE o.buyer=$1 ORDER BY p.recorded_at,p.id`, true},
 	{"plan_grants", "Historial de concesiones / Grant history", `
  SELECT origin,plan,version,starts_at,expires_at,revoked_at FROM amuniva.plan_grants WHERE space_id=$1 ORDER BY starts_at,id`, false},
 	{"accounts", "Cuentas financieras / Financial accounts", ledger + `

@@ -104,7 +104,7 @@ services:
       proxy_api:
         aliases:
           - api-coolify
-      host_access: {}
+      api_access: {}
     healthcheck:
       test: ["CMD", "/api", "healthcheck"]
       interval: 5s
@@ -329,5 +329,8 @@ networks:
       config:
         - subnet: "${PROXY_API_SUBNET:-172.30.111.0/24}"
   egress:
+  api_access:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "${API_INTERNET_ACCESS-false}"
   host_access:
   test_access:

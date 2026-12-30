@@ -588,8 +588,9 @@ const plus = createRoute({
     () => import("./features/plus"),
     function PlusRoute({ PlusPage }) {
       const { getToken } = plus.useRouteContext();
-      return useCurrentProfile().billingEnabled ? (
-        <PlusPage raw={getToken()} />
+      const profile = useCurrentProfile();
+      return profile.billingEnabled ? (
+        <PlusPage raw={getToken()} timeZone={profile.timeZone} />
       ) : (
         <NotFound />
       );

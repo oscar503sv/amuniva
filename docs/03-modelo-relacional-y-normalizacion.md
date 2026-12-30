@@ -463,9 +463,11 @@ El gasto se calcula al leer con SUM de pagos bigint en numeric y conversión com
 
 | Relación | Identidad y dependencia |
 |---|---|
-| `plus_orders` | UUIDv7, comprador, plazo, precio USD en centavos, modo, vigencia, estado y seguimiento del enlace. Índice único parcial de pendiente por comprador y enlace único. |
-| `plus_payments` | UUID de transacción, orden, importe observado, modo y fecha de confirmación. O bien contiene intervalo original o bien motivo de revisión. Índice único parcial de un período por orden. |
-| `plus_refunds` | Una devolución total por transacción, fecha y motivo. Reservada a la operación futura. |
+| `plus_orders` | UUIDv7, comprador, plazo, precio USD en centavos, modo, vigencia, estado y seguimiento del enlace. Índice único parcial de pendiente por comprador y enlace único por proveedor. |
+| `plus_payments` | UUIDv7 interno, transacción externa única por proveedor, orden, importe observado, modo y fecha de confirmación. O bien contiene intervalo original o bien motivo de revisión. Índice único parcial de un período por orden. |
+| `plus_verifications` | UUIDv7 interno del evento asociado a un identificador externo único por proveedor. No contiene el cuerpo del webhook. |
+| `plus_review_counts` | Conteos por motivo sin identificadores, accesibles al lector y a la API. |
+| `plus_refunds` | Una devolución total por UUID interno de pago, fecha y motivo. Reservada a la operación futura. |
 | `plus_periods` | Vista de intervalos concedidos con comprador y sin devolución. |
 | `space_plans` | Un plan efectivo por espacio. La rama pagada usa existencia de cobertura, sin multiplicar filas por integrantes o renovaciones. |
 

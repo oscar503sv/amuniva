@@ -248,9 +248,9 @@ secrets:
   app_worker_password:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/app_worker_password"
   wompi_client_id:
-    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/wompi_client_id"
+    file: "${WOMPI_CLIENT_ID_PATH:-/dev/null}"
   wompi_secret:
-    file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/wompi_secret"
+    file: "${WOMPI_SECRET_PATH:-/dev/null}"
   resend_api_key:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/resend_api_key"
   email_unsubscribe_key:

@@ -108,6 +108,9 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		}
 		*setting.dst = d
 	}
+	if cfg.Billing.Enabled && cfg.WriteTimeout < 30*time.Second {
+		return API{}, errors.New("billing requires API_WRITE_TIMEOUT >= 30s")
+	}
 	if cfg.ReadyTimeout > cfg.WriteTimeout {
 		return API{}, errors.New("API_READY_TIMEOUT must not exceed API_WRITE_TIMEOUT")
 	}

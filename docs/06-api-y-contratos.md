@@ -716,7 +716,7 @@ El perfil expone `billingEnabled: true` solo al habilitar la compra. Con la func
 | Método y ruta | Entrada y resultado |
 |---|---|
 | `GET /api/v1/me/plus` | Sesión personal. Plan, precios USD como cadenas decimales, regalo, fin pagado, gracia, aviso y compras propias con estado `PAID`, `REVIEW` o `REFUNDED`. Fechas RFC 3339. |
-| `POST /api/v1/me/plus/checkout` | Sesión, origen, `Idempotency-Key` y solo `term` (`MONTH` o `YEAR`). Devuelve `order` y `url`. Seis intentos por minuto por usuario. |
+| `POST /api/v1/me/plus/checkout` | Sesión, origen, `Idempotency-Key` y solo `term` (`MONTH` o `YEAR`). Devuelve `order` y `url`. Seis intentos por minuto y doce órdenes nuevas en 24 horas por usuario. El límite diario devuelve 409 `CHECKOUT_DAILY_LIMIT`. |
 | `POST /api/v1/me/plus/return` | Sesión y origen. Quince intentos por minuto por usuario. Recibe `order`, `transaction`, `link`, `amount`, `hash` como texto. Devuelve `CONFIRMED`, `PENDING` o `INCOMPLETE`. Una firma inválida o un pago ajeno tienen la misma respuesta incompleta. |
 | `POST /api/v1/billing/wompi/webhook` | Cuerpo original y cabecera `wompi_hash`. Diez intentos firmados por minuto por ID. Devuelve 202 una vez encolado o deduplicado, 400 por firma o ID inválido y 413 por exceso de tamaño. |
 

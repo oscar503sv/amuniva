@@ -1,3 +1,6 @@
+import { profileQuery } from "../../lib/profile";
+import { plusQuery } from "../../lib/queries/plus";
+import { plusLabels } from "../../lib/catalogs/plus";
 import { legalContact } from "../../lib/legal";
 import { Button, LoadingState, PasswordField } from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,6 +36,9 @@ export function DeletionPanel({
   const retry = useRetryWait();
   const factor = useQuery(factorQuery);
   const status = useQuery(deletionQuery);
+  const billing =
+    !restricted && !!client.getQueryData(profileQuery.queryKey)?.billingEnabled;
+  const plan = useQuery({ ...plusQuery, enabled: billing });
   const mutation = useWriteMutation({
     gcTime: 0,
     mutationFn: async () => {
@@ -112,6 +118,7 @@ export function DeletionPanel({
     >
       <h3>{copy.title}</h3>
       <p>{copy.intro}</p>
+      {billing && plan.data?.paid && <p>{plusLabels[locale].lost}</p>}
       <p>{copy.shared}</p>
       <p>{copy.cancel}</p>
       <p>{copy.export}</p>

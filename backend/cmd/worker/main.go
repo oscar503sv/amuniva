@@ -81,6 +81,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err := pool.Ping(connectCtx); err != nil {
 		return errors.New("database connection check failed for DB_WORKER_URL")
 	}
+	if cfg.billing.Enabled {
+		if err = billing.CheckMode(connectCtx, pool, cfg.billing.Live); err != nil {
+			return err
+		}
+	}
 	cancel()
 
 	if err := os.WriteFile(cfg.heartbeatFile, nil, 0600); err != nil {
@@ -97,11 +102,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		cfg.obligationMaterializeInterval, cfg.obligationMaterializeBatchSize)
 	registry := buildRegistry(store, sender, cfg, logger)
 	tasks := []func(context.Context){materializer.Run}
+	worker := billing.Worker{Paused: !cfg.billing.Enabled, Service: billing.Service{DB: pool, Provider: wompi.New(cfg.billing, cfg.webBaseURL), Live: cfg.billing.Live}, Sender: sender, Footer: cfg.footer, Origin: cfg.webBaseURL, Local: cfg.allowLocalHTTP}
+	for _, kind := range []string{"plus.verify", "plus.receipt", "plus.week", "plus.day", "plus.expiry"} {
+		registry[kind] = worker
+	}
 	if cfg.billing.Enabled {
-		worker := billing.Worker{Service: billing.Service{DB: pool, Provider: wompi.New(cfg.billing, cfg.webBaseURL), Live: cfg.billing.Live}, Sender: sender, Footer: cfg.footer, Origin: cfg.webBaseURL, Local: cfg.allowLocalHTTP}
-		for _, kind := range []string{"plus.verify", "plus.receipt", "plus.week", "plus.day", "plus.expiry"} {
-			registry[kind] = worker
-		}
 		tasks = append(tasks, func(ctx context.Context) { worker.Run(ctx, logger) })
 	}
 	runWorkerLoop(ctx, verifier, func(runCtx context.Context) {

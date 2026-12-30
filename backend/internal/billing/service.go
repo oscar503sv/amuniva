@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"strconv"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oscar503sv/amuniva/backend/internal/financialrules/money"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/db/idempotency"
-	"github.com/oscar503sv/amuniva/backend/internal/infra/wompi"
 )
 
 type DB interface {
@@ -24,20 +23,43 @@ type DB interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
+type Link struct {
+	ID, URL      string
+	Transactions []string
+}
+type Payment struct {
+	ID, Order, Currency       string
+	Amount                    int64
+	Approved, Live, Supported bool
+}
+
+var ErrNotSent = errors.New("payment request not sent")
+
 type Provider interface {
-	Create(context.Context, string, string, int64, time.Time) (wompi.Link, error)
-	Recover(context.Context, string) (wompi.Link, error)
-	Inspect(context.Context, int64) (wompi.Link, error)
-	Disable(context.Context, int64) error
+	Create(context.Context, string, string, int64, time.Time) (Link, error)
+	Recover(context.Context, string) (Link, error)
+	Inspect(context.Context, string, string) (Link, error)
+	Disable(context.Context, string) error
 	ValidURL(string) bool
-	Signed([]byte, string) bool
-	Lookup(context.Context, string) (wompi.Transaction, error)
+	ValidReturn(Return) bool
+	Webhook([]byte, string) (string, bool)
+	Lookup(context.Context, string) (Payment, error)
 }
 
 type Service struct {
 	DB       DB
 	Provider Provider
 	Live     bool
+}
+
+var ErrDaily = errors.New("daily checkout limit")
+
+func CheckMode(ctx context.Context, db DB, live bool) error {
+	var ok bool
+	if err := db.QueryRow(ctx, "SELECT amuniva.plus_mode_ok($1)", live).Scan(&ok); err != nil || !ok {
+		return errors.New("WOMPI_MODE incompatible with confirmed payments or missing billing schema")
+	}
+	return nil
 }
 
 var ErrClosed = errors.New("order unavailable")
@@ -58,7 +80,7 @@ type order struct {
 	amount  int64
 	url     string
 	create  bool
-	oldLink int64
+	oldLink string
 }
 
 // Only the transaction inserting a new order owns the POST. Even a crash
@@ -98,16 +120,27 @@ func (s Service) reserve(ctx context.Context, user, term, key string) (order, er
 	if !replay.Valid {
 		err = tx.QueryRow(ctx, `UPDATE amuniva.plus_orders SET status='REPLACED'
  WHERE buyer=$1 AND status='PENDING' AND (expires_at<=statement_timestamp() OR term<>$2 OR live<>$3)
- RETURNING coalesce(link_id,0)`, actor, term, s.Live).Scan(&o.oldLink)
+ RETURNING coalesce(link_id,'')`, actor, term, s.Live).Scan(&o.oldLink)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return o, err
 		}
 	}
-	err = tx.QueryRow(ctx, `SELECT id,expires_at,amount_minor,coalesce(link_url,'') FROM amuniva.plus_orders
- WHERE buyer=$1 AND status='PENDING' AND expires_at>statement_timestamp() AND term=$2 AND live=$3 AND ($4::uuid IS NULL OR id=$4)`, actor, term, s.Live, replay).Scan(&o.ref, &o.expires, &o.amount, &o.url)
+	err = tx.QueryRow(ctx, `SELECT id,expires_at,amount_minor,coalesce(link_url,''),retry_create FROM amuniva.plus_orders
+ WHERE buyer=$1 AND status='PENDING' AND expires_at>statement_timestamp() AND term=$2 AND live=$3 AND ($4::uuid IS NULL OR id=$4)`, actor, term, s.Live, replay).Scan(&o.ref, &o.expires, &o.amount, &o.url, &o.create)
+	if err == nil && o.create {
+		_, err = tx.Exec(ctx, `UPDATE amuniva.plus_orders SET retry_create=false WHERE id=$1`, o.ref)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		if replay.Valid {
 			return o, ErrClosed
+		}
+		var capped bool
+		err = tx.QueryRow(ctx, `SELECT count(*)>=12 FROM amuniva.plus_orders WHERE buyer=$1 AND created_at>statement_timestamp()-interval '24 hours'`, actor).Scan(&capped)
+		if err != nil {
+			return o, err
+		}
+		if capped {
+			return o, ErrDaily
 		}
 		o.create = true
 		o.amount = monthly
@@ -128,7 +161,7 @@ func (s Service) reserve(ctx context.Context, user, term, key string) (order, er
 	return o, tx.Commit(ctx)
 }
 
-func (s Service) attach(ctx context.Context, ref string, link wompi.Link) (bool, error) {
+func (s Service) attach(ctx context.Context, ref string, link Link) (bool, error) {
 	var active bool
 	err := s.DB.QueryRow(ctx, "SELECT coalesce(amuniva.plus_link($1,$2,$3,$4),false)", ref, link.ID, link.URL, s.Live).Scan(&active)
 	return active, err
@@ -144,16 +177,25 @@ func (s Service) Checkout(ctx context.Context, user, term, key string) (Checkout
 	if err != nil {
 		return Checkout{}, err
 	}
-	if o.oldLink > 0 {
-		_ = s.Provider.Disable(ctx, o.oldLink)
+	if o.oldLink != "" {
+		disable, stop := context.WithTimeout(ctx, 2*time.Second)
+		_ = s.Provider.Disable(disable, o.oldLink)
+		stop()
 	}
 	ref := o.ref.String()
 	if o.url != "" && s.Provider.ValidURL(o.url) {
 		return Checkout{ref, o.url}, nil
 	}
-	var l wompi.Link
+	var l Link
 	if o.create {
 		l, err = s.Provider.Create(ctx, ref, term, o.amount, o.expires)
+		if errors.Is(err, ErrNotSent) {
+			retry, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer cancel()
+			if _, resetErr := s.DB.Exec(retry, `UPDATE amuniva.plus_orders SET retry_create=true WHERE id=$1 AND status='PENDING' AND link_id IS NULL`, o.ref); resetErr != nil {
+				slog.Warn("payment reservation recovery failed")
+			}
+		}
 	} else {
 		l, err = s.Provider.Recover(ctx, ref)
 	}
@@ -180,12 +222,11 @@ type Return struct {
 }
 
 func (s Service) Return(ctx context.Context, user string, r Return) (string, error) {
-	id, err := strconv.ParseInt(r.Link, 10, 64)
-	if err != nil || id <= 0 || !ValidID(r.Order) || !ValidID(r.Transaction) || !s.Provider.Signed([]byte(r.Order+r.Transaction+r.Link+r.Amount), r.Hash) {
+	if !ValidID(r.Order) || !s.Provider.ValidReturn(r) {
 		return "INCOMPLETE", nil
 	}
 	var owns bool
-	err = s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT FROM amuniva.plus_orders WHERE id=$1 AND buyer=$2 AND link_id=$3 AND live=$4)`, r.Order, user, id, s.Live).Scan(&owns)
+	err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT FROM amuniva.plus_orders WHERE id=$1 AND buyer=$2 AND link_id=$3 AND live=$4)`, r.Order, user, r.Link, s.Live).Scan(&owns)
 	if err != nil || !owns {
 		return "INCOMPLETE", err
 	}
@@ -204,34 +245,27 @@ func (s Service) Return(ctx context.Context, user string, r Return) (string, err
 // Confirm treats every notification as a hint. Only the GET result can
 // establish the payment reference and evidence used by PostgreSQL.
 func (s Service) Confirm(ctx context.Context, id, expected, user string) (string, error) {
-	if !ValidID(id) {
-		return "INCOMPLETE", nil
-	}
-	t, err := s.Provider.Lookup(ctx, id)
+	payment, err := s.Provider.Lookup(ctx, id)
 	if err != nil {
 		return "PENDING", err
 	}
-	if t.EsAprobada == nil || t.EsReal == nil || (t.ID != "" && !strings.EqualFold(t.ID, id)) {
-		return "PENDING", wompi.ErrUnavailable
-	}
-	if !*t.EsAprobada || t.ResultadoTransaccion != "ExitosaAprobada" {
+	if !payment.Approved || payment.Currency != "USD" || !ValidID(payment.Order) || (expected != "" && payment.Order != expected) {
 		return "INCOMPLETE", nil
-	}
-	ref := t.DatosAdicionales.Orden
-	if !ValidID(ref) || (expected != "" && ref != expected) {
-		return "INCOMPLETE", nil
-	}
-	cents, err := wompi.Minor(string(t.Monto))
-	if err != nil {
-		return "PENDING", wompi.ErrUnavailable
 	}
 	var status string
-	err = s.DB.QueryRow(ctx, "SELECT amuniva.plus_confirm($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid)", ref, id, cents, *t.EsReal, s.Live, t.FormaPago == "PagoNormal", user).Scan(&status)
+	err = s.DB.QueryRow(ctx, "SELECT amuniva.plus_confirm($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid)", payment.Order, payment.ID, payment.Amount, payment.Live, s.Live, payment.Supported, user).Scan(&status)
+	if reason, review := strings.CutPrefix(status, "REVIEW_"); review {
+		slog.Warn("payment requires review", "reason", reason)
+		return "INCOMPLETE", nil
+	}
 	return status, err
 }
 
 func (s Service) Enqueue(ctx context.Context, id string) error {
 	_, err := s.DB.Exec(ctx, "SELECT amuniva.plus_enqueue($1)", id)
+	if err != nil {
+		slog.Warn("payment enqueue failed")
+	}
 	return err
 }
 
@@ -272,8 +306,8 @@ func (s Service) Summary(ctx context.Context, user string) (Summary, error) {
 	rows, err := s.DB.Query(ctx, `SELECT o.term,p.amount_minor,
  CASE WHEN r.refunded_at IS NOT NULL THEN 'REFUNDED' WHEN p.review IS NULL THEN 'PAID' ELSE 'REVIEW' END,
  p.recorded_at,p.starts_at,p.ends_at FROM amuniva.plus_orders o JOIN amuniva.plus_payments p ON p.order_id=o.id
- LEFT JOIN amuniva.plus_refunds r ON r.transaction_id=p.transaction_id
- WHERE o.buyer=$1 ORDER BY p.recorded_at DESC,p.transaction_id DESC`, user)
+ LEFT JOIN amuniva.plus_refunds r ON r.payment_id=p.id
+ WHERE o.buyer=$1 ORDER BY p.recorded_at DESC,p.id DESC`, user)
 	if err != nil {
 		return result, err
 	}

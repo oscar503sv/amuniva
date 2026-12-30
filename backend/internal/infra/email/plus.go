@@ -21,6 +21,6 @@ func plusNotice(locale Locale, data PlusData) (content, error) {
 		return content{}, errors.New("invalid Plus event")
 	}
 	return localized(locale,
-		content{title[0], "Fin del período pagado · " + data.Deadline, "Ver mi plan", "No se renueva solo. Tienes tres días de gracia para renovar desde el vencimiento. Después vuelves a Free sin perder datos.", "Recibes este aviso por tu compra de Amuniva Plus."},
-		content{title[1], "End of paid period · " + data.Deadline, "View my plan", "There is no automatic renewal. You have three days of grace to renew from the expiry date. Then you return to Free without losing data.", "You received this notice because you purchased Amuniva Plus."}), nil
+		content{title[0], "Fin del período pagado · " + data.Deadline, "Ver mi plan", "No se renueva solo. Tienes tres días de gracia para renovar desde el momento del pago. Después vuelves a Free sin perder datos.", "Recibes este aviso por tu compra de Amuniva Plus."},
+		content{title[1], "End of paid period · " + data.Deadline, "View my plan", "There is no automatic renewal. You have three days of grace to renew from the time of payment. Then you return to Free without losing data.", "You received this notice because you purchased Amuniva Plus."}), nil
 }

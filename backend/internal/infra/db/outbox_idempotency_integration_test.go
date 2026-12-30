@@ -329,7 +329,13 @@ func TestOutboxClaimsRetriesAndRetention(t *testing.T) {
 	if count := scalar[int64](t, owner, "SELECT count(*) FROM amuniva.outbox_events WHERE aggregate_public_id = $1", aggregate); count != 4 {
 		t.Fatalf("retención inesperada: %d eventos", count)
 	}
+	// Future notices must not appear stuck even if their purchase was made long ago.
+	mustExec(t, owner, `INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,created_at,available_at)
+ VALUES ('plus.week','plus_order',uuidv7(),'{}',now()-interval '2 years',now()+interval '1 month')`)
 	stats, err := worker.OutboxStats(t.Context())
+	if err == nil && stats.OldestPendingAgeSeconds >= 365*24*60*60 {
+		t.Fatal("future reminder counted as lag")
+	}
 	if err != nil || stats.PendingCount < 1 || stats.DeadCount < 1 || stats.OldestPendingAgeSeconds < 31*24*60*60 {
 		t.Fatalf("outbox lag inesperado: %+v (%T)", stats, err)
 	}

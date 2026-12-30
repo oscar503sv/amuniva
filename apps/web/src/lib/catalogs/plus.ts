@@ -1,6 +1,13 @@
 export const plusLabels = {
   es: {
     current: "Plan actual",
+    preparing: "Preparando tu pago. Puede tardar unos segundos.",
+    overlap: "Ya tienes Plus de cortesía hasta",
+    today:
+      "Si pagas ahora, el período empieza hoy y cubre también tu hogar. La cortesía no añade tiempo al período pagado.",
+    extend:
+      "La compra se suma a tu período pagado y cubre también tu hogar. La cortesía no añade tiempo.",
+    lost: "Al eliminar tu cuenta perderás el tiempo de Plus que te quede y dejarás de cubrir tu hogar.",
     FREE: "Free",
     PLUS: "Plus",
     expiry: "Fin del período pagado",
@@ -14,7 +21,7 @@ export const plusLabels = {
     YEAR: "12 meses",
     renewal: "No se renueva solo",
     details:
-      "Un solo pago en USD con tarjeta de crédito o débito. Si renuevas antes o durante los tres días de gracia, el período se suma desde el vencimiento. Después vuelves a Free sin perder datos.",
+      "Un solo pago en USD con tarjeta de crédito o débito. Si renuevas antes de vencer, se suma el tiempo que te queda. Durante los tres días de gracia, el nuevo período empieza al pagar. Después vuelves a Free sin perder datos.",
     pay: "Continuar a Wompi",
     history: "Mis compras",
     empty: "Todavía no tienes compras.",
@@ -35,6 +42,13 @@ export const plusLabels = {
   },
   en: {
     current: "Current plan",
+    preparing: "Preparing your payment. This may take a few seconds.",
+    overlap: "You already have complimentary Plus until",
+    today:
+      "If you pay now, your period starts today and covers your household too. Complimentary access does not extend your paid period.",
+    extend:
+      "Your purchase extends your paid period and covers your household too. Complimentary access does not add time.",
+    lost: "Deleting your account ends your remaining Plus access and the coverage you provide to your household.",
     FREE: "Free",
     PLUS: "Plus",
     expiry: "Paid period ends",
@@ -48,7 +62,7 @@ export const plusLabels = {
     YEAR: "12 months",
     renewal: "No automatic renewal",
     details:
-      "One payment in USD by credit or debit card. Renew early or during the three-day grace period to extend from the expiry date. Otherwise you return to Free without losing any data.",
+      "One payment in USD by credit or debit card. Renew early to keep your remaining time. During the three-day grace period, your new period starts when you pay. Otherwise you return to Free without losing any data.",
     pay: "Continue to Wompi",
     history: "My purchases",
     empty: "No purchases yet.",
