@@ -27,6 +27,16 @@ function Attention({ data }: { data: ApiSchemas["ConsoleOperations"] }) {
   const can = useQueryClient().getQueryData(me.queryKey)?.permissions;
   const alerts = [
     {
+      label:
+        data.paymentReviews === 1 ? copy.paymentReview : copy.paymentReviews,
+      value: data.paymentReviews,
+      link: can?.includes("payments.read") && (
+        <Link to="/payments" search={{ status: "REVIEW" }}>
+          {t.payments}
+        </Link>
+      ),
+    },
+    {
       label: copy.mailFailed,
       value: data.mailFailed,
       link: <a href="#queue">{copy.queue}</a>,

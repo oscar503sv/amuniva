@@ -616,3 +616,69 @@ section + section,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.payment-filters {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+}
+.transaction-filter {
+  grid-column: span 3;
+}
+.payment-filters p,
+.payment-ref {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+.payment-filters p {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.payments li {
+  gap: var(--space-lg);
+}
+.payments strong {
+  margin-inline-end: 0;
+}
+.payments .badge {
+  min-width: 8rem;
+  justify-content: center;
+}
+.payment-review {
+  border-inline-start: 0.35rem solid var(--skin-sand-fg);
+}
+.payment-effect {
+  background: var(--skin-sage-bg);
+  color: var(--skin-sage-fg);
+  padding: var(--space-lg);
+  border-radius: var(--radius-control);
+}
+.payment-effect h3 {
+  margin-top: 0;
+}
+.payment-effect :last-child {
+  margin-bottom: 0;
+}
+.refund-check {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+}
+.refund-check input {
+  width: 1.2rem;
+  height: 1.2rem;
+  accent-color: var(--color-green);
+}
+@media (max-width: 47rem) {
+  .payment-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .transaction-filter,
+  .payment-filters button {
+    grid-column: 1/-1;
+  }
+  .payments li {
+    gap: var(--space-sm);
+  }
+  .payments li > div:first-child {
+    width: 100%;
+  }
+}

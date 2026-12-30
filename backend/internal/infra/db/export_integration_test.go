@@ -22,7 +22,7 @@ func TestExportInventory(t *testing.T) {
  WHERE relnamespace='amuniva'::regnamespace AND relkind IN ('r','p')`)
 	decisions := map[string]string{
 		"exclude internal provider verification references":                   "plus_verifications",
-		"own Plus purchases without gateway identifiers":                      "plus_orders plus_payments plus_refunds",
+		"own Plus purchases without gateway identifiers":                      "plus_orders plus_payments plus_refunds plus_adjustments",
 		"accepted beta invitations without tokens or actors":                  "beta_invitations",
 		"personal grants without staff or internal reasons":                   "plan_grants",
 		"exclude administrative access, challenges and audit":                 "console_roles console_challenges console_events",

@@ -1,7 +1,7 @@
 import type { ApiSchemas } from "@amuniva/api-client";
 import { Button, Field, LoadingState, Select } from "@amuniva/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import {
   lazy,
   Suspense,
@@ -297,6 +297,11 @@ export function Users({ initial }: { initial?: User | Home } = {}) {
               {user.email}
             </h2>
             {plan}
+            {profile?.permissions.includes("payments.read") && (
+              <Link to="/payments" state={{ paymentUser: user.userId }}>
+                {t.payments}
+              </Link>
+            )}
             <dl className="facts">
               <div>
                 <dt>{t.userId}</dt>

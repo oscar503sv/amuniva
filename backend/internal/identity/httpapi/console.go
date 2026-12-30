@@ -38,6 +38,10 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 		var limiter *ipLimiter
 		if !strings.HasPrefix(pattern, "GET ") {
 			limiter = newIPLimiter()
+			if permission == platform.Payments {
+				// Read-only POST. Allow multiple operators behind one NAT.
+				limiter.limit = 300
+			}
 		}
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -75,6 +79,8 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 				httpx.WriteError(w, 403, "FORBIDDEN", "Acceso denegado.", nil)
 			case errors.As(err, &limited):
 				httpx.WriteRateLimit(w, limited.Retry)
+			case errors.Is(err, platform.ErrPaymentConflict):
+				httpx.WriteError(w, 409, "PAYMENT_CONFLICT", "Actualiza el pago y revisa la cobertura antes de confirmar.", nil)
 			case errors.Is(err, platform.ErrGrantConflict):
 				httpx.WriteError(w, 409, "PLAN_GRANT_CONFLICT", "La concesión cambió. Actualiza la ficha.", nil)
 			case errors.Is(err, platform.ErrTicketConflict):
@@ -102,6 +108,7 @@ func RegisterConsole(mux httpx.Router, auth *identity.Service, admin *platform.S
 	registerBeta(bind, admin)
 	registerPlans(bind, admin)
 	registerTickets(bind, admin)
+	registerPayments(bind, admin)
 	bind("POST /console/api/v1/login", consolePublic, func(w http.ResponseWriter, r *http.Request, _ platform.Actor) (any, error) {
 		input, ok := readCredentials(w, r, false)
 		if !ok {

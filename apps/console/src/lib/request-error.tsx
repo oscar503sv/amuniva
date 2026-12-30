@@ -23,6 +23,15 @@ export function RequestError({
   ) : null;
 }
 
+export function useReadWait(error: unknown) {
+  const wait = useRetryWait();
+  const block = useEffectEvent(() => wait.block(error));
+  useEffect(() => {
+    block();
+  }, [error]);
+  return wait;
+}
+
 export function ReadError({
   error,
   retry,
@@ -30,11 +39,7 @@ export function ReadError({
   error: unknown;
   retry: () => void;
 }) {
-  const wait = useRetryWait();
-  const block = useEffectEvent(() => wait.block(error));
-  useEffect(() => {
-    block();
-  }, [error]);
+  const wait = useReadWait(error);
   return (
     <>
       <RequestError error={error} retry={wait.blocked ? undefined : retry} />

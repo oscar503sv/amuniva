@@ -292,7 +292,7 @@ func TestImmutableColumnTriggersCoverAllColumns(t *testing.T) {
 		"amuniva.financial_transactions": {"category_id", "description"},
 		"amuniva.transaction_categories": {"name", "active"},
 		"amuniva.idempotency_records":    {"resource_type", "resource_public_id", "response_code"},
-		"amuniva.outbox_events":          {"available_at", "attempts", "last_error", "claimed_until", "claim_token", "processed_at", "dead_at", "plus_exhausted_at"},
+		"amuniva.outbox_events":          {"available_at", "attempts", "last_error", "claimed_until", "claim_token", "processed_at", "dead_at", "plus_exhausted_at", "plus_skipped"},
 		// H-05: las columnas mutables son exactamente las concedidas por el grant
 		// de UPDATE de app_runtime en 00001.
 		"amuniva.user_credentials":   {"password_hash", "updated_at"},
@@ -314,6 +314,17 @@ func TestImmutableColumnTriggersCoverAllColumns(t *testing.T) {
 		slices.Sort(protected)
 		if !slices.Equal(columns, protected) {
 			t.Errorf("%s: columnas %v, protegidas por AM001 %v", table, columns, protected)
+		}
+	}
+}
+
+// The delivery decision changes under a lease. No application role may
+// fabricate a skip or erase evidence of a possible delivery directly.
+func TestPlusSkipRequiresFacade(t *testing.T) {
+	owner := connect(t, "DB_TEST_MIGRATE_URL")
+	for _, role := range []string{"app_runtime", "app_worker", "app_readonly"} {
+		if scalar[bool](t, owner, `SELECT has_column_privilege($1::name,'amuniva.outbox_events','plus_skipped','INSERT, UPDATE')`, role) {
+			t.Errorf("%s can forge a skipped Plus notification", role)
 		}
 	}
 }

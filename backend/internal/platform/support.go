@@ -95,6 +95,15 @@ func (s *Service) run(ctx context.Context, a Actor, op operation, fn func(reposi
 				return &Limit{time.Duration(wait) * time.Second}
 			}
 		}
+		if op.permission == Payments {
+			wait, err := tx.ConsolePaymentWait(ctx, a.user)
+			if err != nil {
+				return err
+			}
+			if wait > 0 {
+				return &Limit{time.Duration(wait) * time.Second}
+			}
+		}
 		if op.permission == Directory {
 			wait, err := tx.ConsoleSearchWait(ctx, a.user)
 			if err != nil {

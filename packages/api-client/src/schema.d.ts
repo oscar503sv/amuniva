@@ -375,6 +375,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console/api/v1/payments/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Buscar pagos con payments.read y fechas UTC inclusivas. Solo Owner, Admin y Billing pueden filtrar por ID exacto de transacción. */
+        post: operations["consoleSearchPayments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/api/v1/payments/{paymentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ver pago y, con permiso para devolverlo, el efecto de registrarlo ahora. */
+        get: operations["consolePayment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/api/v1/payments/{paymentId}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Registrar la devolución íntegra ya realizada en Wompi con payments.refund. El pago identifica el reintento. */
+        post: operations["consoleRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/console/api/v1/tickets": {
         parameters: {
             query?: never;
@@ -3762,6 +3813,87 @@ export interface components {
                 note?: string;
             }[];
         };
+        ConsolePaymentFilter: {
+            status?: components["schemas"]["ConsolePaymentStatus"];
+            /** @enum {string} */
+            mode?: "LIVE" | "TEST";
+            /** Format: date */
+            from?: string;
+            /** Format: date */
+            to?: string;
+            /**
+             * Format: uuid
+             * @description ID de transacción de Wompi. Support recibe 403 aunque la operación no exista.
+             */
+            transaction?: string;
+            /** Format: uuid */
+            userId?: string;
+            /** Format: uuid */
+            cursor?: string;
+        };
+        ConsolePaymentPage: {
+            items: components["schemas"]["ConsolePayment"][];
+            /** Format: uuid */
+            next?: string;
+        };
+        /** @enum {string} */
+        ConsolePaymentStatus: "PAID" | "REVIEW" | "REFUNDED";
+        /** @description Support no recibe importe, referencia externa, motivo o nota de devolución ni vista previa. Las fechas de un período devuelto describen su último intervalo antes de anularse. */
+        ConsolePayment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            recorded: string;
+            status: components["schemas"]["ConsolePaymentStatus"];
+            /** @enum {string} */
+            term: "MONTH" | "YEAR";
+            live: boolean;
+            transaction?: string;
+            /** @description USD */
+            amount?: string;
+            /** Format: uuid */
+            userId?: string;
+            /** Format: date-time */
+            start?: string;
+            /** Format: date-time */
+            end?: string;
+            /** @enum {string} */
+            review?: "MODE" | "AMOUNT" | "DUPLICATE" | "PURGED" | "METHOD";
+            /** Format: date-time */
+            refunded?: string;
+            reason?: components["schemas"]["ConsoleRefundReason"];
+            note?: string;
+            preview?: {
+                /** @description Versión de la cobertura que debe confirmarse. */
+                version: string;
+                late: boolean;
+                /** Format: date-time */
+                paidUntil?: string;
+                /** Format: date-time */
+                graceUntil?: string;
+                gift: boolean;
+                /** Format: date-time */
+                giftUntil?: string;
+                /** @enum {string} */
+                account?: "ACTIVE" | "SUSPENDED" | "CLOSED";
+                moved: number;
+                /** Format: date-time */
+                nextStart?: string;
+            };
+        };
+        /** @enum {string} */
+        ConsoleRefundReason: "REQUEST" | "DUPLICATE" | "ERROR";
+        ConsoleRefund: {
+            reason: components["schemas"]["ConsoleRefundReason"];
+            /**
+             * @description Confirmación explícita de devolución manual y adicional para REQUEST después de 168 horas.
+             * @enum {string}
+             */
+            confirmation: "WOMPI_REFUNDED" | "WOMPI_REFUNDED_LATE";
+            version: string;
+            /** @description Solo si hay comprador. Se borra al disociar la orden. */
+            note?: string;
+        };
         ConsoleOperations: {
             /** @description Abiertos sin responsable. */
             unassigned?: number;
@@ -3779,6 +3911,7 @@ export interface components {
                 /** @description Verificados ACTIVE con uso USER en 168 horas. */
                 active: number;
             };
+            paymentReviews?: number;
             manualPlus?: number;
             activeUsers: number;
             activeHouseholds: number;
@@ -3805,7 +3938,7 @@ export interface components {
             /** Format: uuid */
             userId: string;
             role: components["schemas"]["ConsoleRole"];
-            permissions: ("self" | "roles.manage" | "audit.read" | "directory.read" | "users.support" | "users.moderate" | "plans.manage" | "beta.manage" | "operations.read" | "tickets.read" | "tickets.manage")[];
+            permissions: ("self" | "roles.manage" | "audit.read" | "directory.read" | "users.support" | "users.moderate" | "plans.manage" | "beta.manage" | "operations.read" | "tickets.read" | "tickets.manage" | "payments.read" | "payments.refund")[];
         };
         ConsoleEvent: {
             /** Format: date-time */
@@ -3815,7 +3948,7 @@ export interface components {
             /** Format: uuid */
             target?: string;
             /** @enum {string} */
-            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE" | "USER_SEARCH" | "HOUSEHOLD_SEARCH" | "SUSPEND" | "REACTIVATE" | "REVOKE_SESSIONS" | "RESEND_VERIFICATION" | "USER_PLUS_GRANT" | "USER_PLUS_REVOKE" | "HOUSEHOLD_PLUS_GRANT" | "HOUSEHOLD_PLUS_REVOKE" | "SELF_USER_PLUS_GRANT" | "SELF_USER_PLUS_REVOKE" | "SELF_HOUSEHOLD_PLUS_GRANT" | "SELF_HOUSEHOLD_PLUS_REVOKE" | "BETA_LIST" | "BETA_CREATE" | "BETA_RESEND" | "BETA_CANCEL" | "TICKET_CREATE" | "TICKET_STATUS" | "TICKET_ASSIGN" | "TICKET_NOTE";
+            action: "BOOTSTRAP" | "OWNER_GRANTED" | "OWNER_REMOVED" | "LOGIN" | "ENROLL" | "RECOVERY" | "LOGOUT" | "ASSIGN" | "REVOKE" | "DEACTIVATE" | "USER_SEARCH" | "HOUSEHOLD_SEARCH" | "SUSPEND" | "REACTIVATE" | "REVOKE_SESSIONS" | "RESEND_VERIFICATION" | "USER_PLUS_GRANT" | "USER_PLUS_REVOKE" | "HOUSEHOLD_PLUS_GRANT" | "HOUSEHOLD_PLUS_REVOKE" | "SELF_USER_PLUS_GRANT" | "SELF_USER_PLUS_REVOKE" | "SELF_HOUSEHOLD_PLUS_GRANT" | "SELF_HOUSEHOLD_PLUS_REVOKE" | "BETA_LIST" | "BETA_CREATE" | "BETA_RESEND" | "BETA_CANCEL" | "PAYMENT_LIST" | "PAYMENT_VIEW" | "PAYMENT_REFUND" | "TICKET_CREATE" | "TICKET_STATUS" | "TICKET_ASSIGN" | "TICKET_NOTE";
             reason?: string;
             role?: components["schemas"]["ConsoleRole"];
             success: boolean;
@@ -5392,7 +5525,7 @@ export interface components {
          *     `NOT_READY`, `AUTH_UNAVAILABLE`, `TRANSIENT_CONFLICT`.
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "LEGAL_ACCEPTANCE_REQUIRED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "PLAN_LIMIT_REACHED" | "CHECKOUT_DAILY_LIMIT" | "ORDER_UNAVAILABLE" | "PLAN_GRANT_CONFLICT" | "INVITATION_UNAVAILABLE" | "HOUSEHOLD_FULL" | "HOUSEHOLD_STATE_CONFLICT" | "TICKET_STATE_CONFLICT" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "DELETION_BALANCE" | "DELETION_LAST_OWNER" | "DELETION_LAST_ADMIN" | "DELETION_TASK" | "DELETION_PAYMENT" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "EVENT_BUDGET_ARCHIVED" | "EVENT_EXPENSE_SHARED" | "EVENT_EXPENSE_INELIGIBLE" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_REIMBURSEMENT_APPLIED" | "SHARED_EXPENSE_REPLACEMENT_PENDING" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
+        ErrorCode: "INVALID_REQUEST" | "VALIDATION_FAILED" | "INVALID_TOKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "LEGAL_ACCEPTANCE_REQUIRED" | "FORBIDDEN_ORIGIN" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "HOUSEHOLD_LIMIT_REACHED" | "PLAN_LIMIT_REACHED" | "CHECKOUT_DAILY_LIMIT" | "ORDER_UNAVAILABLE" | "PLAN_GRANT_CONFLICT" | "INVITATION_UNAVAILABLE" | "HOUSEHOLD_FULL" | "HOUSEHOLD_STATE_CONFLICT" | "PAYMENT_CONFLICT" | "TICKET_STATE_CONFLICT" | "HOUSEHOLD_MEMBER_EXISTS" | "INVITATION_ALREADY_PENDING" | "INVITATION_STATE_CONFLICT" | "EMAIL_NOT_VERIFIED" | "DELETION_BALANCE" | "DELETION_LAST_OWNER" | "DELETION_LAST_ADMIN" | "DELETION_TASK" | "DELETION_PAYMENT" | "LAST_ADMIN" | "HOUSEHOLD_SELF_REMOVAL" | "ALREADY_REVERSED" | "NOT_REVERSIBLE" | "MOVEMENT_NOT_EDITABLE" | "OPENING_BALANCE_NOT_EDITABLE" | "ACCOUNT_ARCHIVED" | "BALANCE_UNCHANGED" | "BALANCE_ADJUSTMENT_UNAVAILABLE" | "BUDGET_PERIOD_EXISTS" | "EVENT_BUDGET_ARCHIVED" | "EVENT_EXPENSE_SHARED" | "EVENT_EXPENSE_INELIGIBLE" | "BUDGET_VERSION_CONFLICT" | "OBLIGATION_STATE_CONFLICT" | "OBLIGATION_PAYMENT_TYPE_MISMATCH" | "INSUFFICIENT_AVAILABLE" | "INSUFFICIENT_EARMARK" | "NO_EARMARK" | "ACCOUNT_HAS_EARMARKS" | "GOAL_HAS_EARMARKS" | "GOAL_USE_REVERSAL_REQUIRED" | "GOAL_STATE_CONFLICT" | "GOAL_FEATURE_CONFLICT" | "GOAL_PROGRESS_NEGATIVE" | "GOAL_PROGRESS_OVERFLOW" | "PAYLOAD_TOO_LARGE" | "INSUFFICIENT_CASH" | "RECEIVABLE_OVERPAYMENT" | "RATE_LIMITED" | "INTERNAL_ERROR" | "NOT_READY" | "AUTH_UNAVAILABLE" | "TRANSIENT_CONFLICT" | "FUNDING_ACCOUNT_ARCHIVED" | "SHARED_EXPENSE_REIMBURSEMENT_APPLIED" | "SHARED_EXPENSE_REPLACEMENT_PENDING" | "SHARED_EXPENSE_STATE_CONFLICT" | "SHARED_EXPENSE_REVERSAL_REQUIRED";
         /** @description Metadatos seguros; `{}` cuando no hay detalles. */
         ErrorDetails: {
             /** @enum {string} */
@@ -5491,7 +5624,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description `HOUSEHOLD_STATE_CONFLICT`, `TICKET_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `EVENT_BUDGET_ARCHIVED`, `EVENT_EXPENSE_SHARED`, `EVENT_EXPENSE_INELIGIBLE`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación. */
+        /** @description `PAYMENT_CONFLICT`, `HOUSEHOLD_STATE_CONFLICT`, `TICKET_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `EVENT_BUDGET_ARCHIVED`, `EVENT_EXPENSE_SHARED`, `EVENT_EXPENSE_INELIGIBLE`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación. */
         Conflict: {
             headers: {
                 "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -6410,6 +6543,102 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["ConsoleUnauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleSearchPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsolePaymentFilter"];
+            };
+        };
+        responses: {
+            /** @description Buscar pagos con payments.read y fechas UTC inclusivas. Solo Owner, Admin y Billing pueden filtrar por ID exacto de transacción. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsolePaymentPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consolePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ver pago y, con permiso para devolverlo, el efecto de registrarlo ahora. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsolePayment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    consoleRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsoleRefund"];
+            };
+        };
+        responses: {
+            /** @description Registrar la devolución íntegra ya realizada en Wompi con payments.refund. El pago identifica el reintento. */
+            204: {
+                headers: {
+                    "Cache-Control": components["headers"]["CacheControlNoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["ConsoleUnauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
         };

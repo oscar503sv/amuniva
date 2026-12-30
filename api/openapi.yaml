@@ -865,6 +865,118 @@ paths:
           $ref: '#/components/responses/InternalServerError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/payments/search:
+    post:
+      tags: [Consola]
+      operationId: consoleSearchPayments
+      summary: Buscar pagos con payments.read y fechas UTC inclusivas. Solo Owner, Admin y Billing pueden filtrar por ID exacto de transacción.
+      security: [{ consoleCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsolePaymentFilter'
+      responses:
+        '200':
+          description: Buscar pagos con payments.read y fechas UTC inclusivas. Solo Owner, Admin y Billing pueden filtrar por ID exacto de transacción.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsolePaymentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/payments/{paymentId}:
+    get:
+      tags: [Consola]
+      operationId: consolePayment
+      summary: Ver pago y, con permiso para devolverlo, el efecto de registrarlo ahora.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Ver pago y, con permiso para devolverlo, el efecto de registrarlo ahora.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsolePayment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /console/api/v1/payments/{paymentId}/refund:
+    post:
+      tags: [Consola]
+      operationId: consoleRefund
+      summary: Registrar la devolución íntegra ya realizada en Wompi con payments.refund. El pago identifica el reintento.
+      security: [{ consoleCookie: [] }]
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsoleRefund'
+      responses:
+        '204':
+          description: Registrar la devolución íntegra ya realizada en Wompi con payments.refund. El pago identifica el reintento.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/ConsoleUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /console/api/v1/tickets:
     get:
       tags: [Consola]
@@ -8893,7 +9005,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
-      description: '`HOUSEHOLD_STATE_CONFLICT`, `TICKET_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `EVENT_BUDGET_ARCHIVED`, `EVENT_EXPENSE_SHARED`, `EVENT_EXPENSE_INELIGIBLE`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
+      description: '`PAYMENT_CONFLICT`, `HOUSEHOLD_STATE_CONFLICT`, `TICKET_STATE_CONFLICT`, `IDEMPOTENCY_KEY_REUSED`, `ALREADY_REVERSED`, `NOT_REVERSIBLE`, `MOVEMENT_NOT_EDITABLE`, `OPENING_BALANCE_NOT_EDITABLE`, `ACCOUNT_ARCHIVED`, `BALANCE_UNCHANGED`, `BALANCE_ADJUSTMENT_UNAVAILABLE`, `BUDGET_PERIOD_EXISTS`, `BUDGET_VERSION_CONFLICT`, `EVENT_BUDGET_ARCHIVED`, `EVENT_EXPENSE_SHARED`, `EVENT_EXPENSE_INELIGIBLE`, `FUNDING_ACCOUNT_ARCHIVED`, `SHARED_EXPENSE_REIMBURSEMENT_APPLIED`, `SHARED_EXPENSE_REPLACEMENT_PENDING`, `SHARED_EXPENSE_STATE_CONFLICT` o `SHARED_EXPENSE_REVERSAL_REQUIRED`, `GOAL_STATE_CONFLICT` o `GOAL_USE_REVERSAL_REQUIRED` según la operación.'
       headers:
         Cache-Control:
           $ref: '#/components/headers/CacheControlNoStore'
@@ -9202,6 +9314,76 @@ components:
                   assignee: { type: string, format: uuid }
                   assigneeEmail: { type: string, format: email, description: Solo personal con acceso actual a Soporte. }
                   note: { type: string, maxLength: 1000 }
+    ConsolePaymentFilter:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/ConsolePaymentStatus' }
+        mode: { type: string, enum: [LIVE, TEST] }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        transaction: { type: string, format: uuid, description: ID de transacción de Wompi. Support recibe 403 aunque la operación no exista. }
+        userId: { type: string, format: uuid }
+        cursor: { type: string, format: uuid }
+    ConsolePaymentPage:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/ConsolePayment' }
+        next: { type: string, format: uuid }
+    ConsolePaymentStatus:
+      type: string
+      enum: [PAID, REVIEW, REFUNDED]
+    ConsolePayment:
+      type: object
+      description: Support no recibe importe, referencia externa, motivo o nota de devolución ni vista previa. Las fechas de un período devuelto describen su último intervalo antes de anularse.
+      additionalProperties: false
+      required: [id, recorded, status, term, live]
+      properties:
+        id: { type: string, format: uuid }
+        recorded: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/ConsolePaymentStatus' }
+        term: { type: string, enum: [MONTH, YEAR] }
+        live: { type: boolean }
+        transaction: { type: string }
+        amount: { type: string, pattern: '^[0-9]+[.][0-9]{2}$', description: USD }
+        userId: { type: string, format: uuid }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        review: { type: string, enum: [MODE, AMOUNT, DUPLICATE, PURGED, METHOD] }
+        refunded: { type: string, format: date-time }
+        reason: { $ref: '#/components/schemas/ConsoleRefundReason' }
+        note: { type: string }
+        preview:
+          type: object
+          additionalProperties: false
+          required: [version, late, gift, moved]
+          properties:
+            version: { type: string, description: Versión de la cobertura que debe confirmarse. }
+            late: { type: boolean }
+            paidUntil: { type: string, format: date-time }
+            graceUntil: { type: string, format: date-time }
+            gift: { type: boolean }
+            giftUntil: { type: string, format: date-time }
+            account: { type: string, enum: [ACTIVE, SUSPENDED, CLOSED] }
+            moved: { type: integer, minimum: 0 }
+            nextStart: { type: string, format: date-time }
+    ConsoleRefundReason:
+      type: string
+      enum: [REQUEST, DUPLICATE, ERROR]
+    ConsoleRefund:
+      type: object
+      additionalProperties: false
+      required: [reason, confirmation, version]
+      properties:
+        reason: { $ref: '#/components/schemas/ConsoleRefundReason' }
+        confirmation: { type: string, enum: [WOMPI_REFUNDED, WOMPI_REFUNDED_LATE], description: Confirmación explícita de devolución manual y adicional para REQUEST después de 168 horas. }
+        version: { type: string }
+        note: { type: string, maxLength: 1000, description: Solo si hay comprador. Se borra al disociar la orden. }
     ConsoleOperations:
       type: object
       additionalProperties: false
@@ -9219,6 +9401,7 @@ components:
             registered: { type: integer, minimum: 0, description: Cuentas distintas vinculadas sin cerrar. }
             verified: { type: integer, minimum: 0, description: Registrados con correo verificado. }
             active: { type: integer, minimum: 0, description: Verificados ACTIVE con uso USER en 168 horas. }
+        paymentReviews: { type: integer, minimum: 0 }
         manualPlus: { type: integer, minimum: 0 }
         activeUsers: { type: integer, minimum: 0 }
         activeHouseholds: { type: integer, minimum: 0 }
@@ -9252,7 +9435,7 @@ components:
         role: { $ref: '#/components/schemas/ConsoleRole' }
         permissions:
           type: array
-          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate, plans.manage, beta.manage, operations.read, tickets.read, tickets.manage] }
+          items: { type: string, enum: [self, roles.manage, audit.read, directory.read, users.support, users.moderate, plans.manage, beta.manage, operations.read, tickets.read, tickets.manage, payments.read, payments.refund] }
     ConsoleEvent:
       type: object
       required: [at, actor, action, success]
@@ -9260,7 +9443,7 @@ components:
         at: { type: string, format: date-time }
         actor: { type: string, description: UUID o CLI o UNKNOWN }
         target: { type: string, format: uuid }
-        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, USER_PLUS_GRANT, USER_PLUS_REVOKE, HOUSEHOLD_PLUS_GRANT, HOUSEHOLD_PLUS_REVOKE, SELF_USER_PLUS_GRANT, SELF_USER_PLUS_REVOKE, SELF_HOUSEHOLD_PLUS_GRANT, SELF_HOUSEHOLD_PLUS_REVOKE, BETA_LIST, BETA_CREATE, BETA_RESEND, BETA_CANCEL, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
+        action: { type: string, enum: [BOOTSTRAP, OWNER_GRANTED, OWNER_REMOVED, LOGIN, ENROLL, RECOVERY, LOGOUT, ASSIGN, REVOKE, DEACTIVATE, USER_SEARCH, HOUSEHOLD_SEARCH, SUSPEND, REACTIVATE, REVOKE_SESSIONS, RESEND_VERIFICATION, USER_PLUS_GRANT, USER_PLUS_REVOKE, HOUSEHOLD_PLUS_GRANT, HOUSEHOLD_PLUS_REVOKE, SELF_USER_PLUS_GRANT, SELF_USER_PLUS_REVOKE, SELF_HOUSEHOLD_PLUS_GRANT, SELF_HOUSEHOLD_PLUS_REVOKE, BETA_LIST, BETA_CREATE, BETA_RESEND, BETA_CANCEL, PAYMENT_LIST, PAYMENT_VIEW, PAYMENT_REFUND, TICKET_CREATE, TICKET_STATUS, TICKET_ASSIGN, TICKET_NOTE] }
         reason: { type: string, maxLength: 120 }
         role: { $ref: '#/components/schemas/ConsoleRole' }
         success: { type: boolean }
@@ -12426,6 +12609,7 @@ components:
         - INVITATION_UNAVAILABLE
         - HOUSEHOLD_FULL
         - HOUSEHOLD_STATE_CONFLICT
+        - PAYMENT_CONFLICT
         - TICKET_STATE_CONFLICT
         - HOUSEHOLD_MEMBER_EXISTS
         - INVITATION_ALREADY_PENDING

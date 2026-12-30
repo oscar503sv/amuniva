@@ -18,7 +18,7 @@ Wompi El Salvador procesa el pago en su página. Le enviamos una referencia de o
 
 ## Puntos para dictamen antes de publicar
 
-- Hoy un reembolso manual no retira el acceso en Amuniva. Acordar el tratamiento hasta que la consola incorpore el registro de devoluciones. Validar los 90 días de conservación disociada de órdenes pendientes tras la purga.
+- Al registrar en la consola la devolución completa ya hecha en Wompi, Amuniva retira la cobertura de ese pago y adelanta los períodos posteriores que corresponda. Validar los 90 días de conservación disociada de órdenes pendientes tras la purga.
 
 - Verificar si Wompi actúa como encargado del tratamiento, en qué operaciones tiene un rol independiente y qué debe constar en el acuerdo, incluidos subencargados y transferencias internacionales.
 - Determinar plazos y fundamento de conservación de registros seudonimizados y copias, requisitos fiscales, impuestos incluidos, comprobantes y canales de atención.

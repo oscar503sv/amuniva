@@ -89,6 +89,46 @@ test("console enrollment, access management, audit and logout", async ({
   ).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".trend tbody tr")).toHaveCount(8);
   await check();
+  await test.step("record a completed refund while checkout is disabled", async () => {
+    await page
+      .locator(".attention")
+      .getByRole("link", { name: "Payments" })
+      .click();
+    await expect(page.getByLabel("Status")).toHaveValue("REVIEW");
+    await expect(page.locator(".payments li")).toHaveCount(1);
+    await page.getByRole("link", { name: /View payment/ }).click();
+    await expect(
+      page.getByText(/already had an approved payment/),
+    ).toBeVisible();
+    await page
+      .getByRole("navigation")
+      .getByRole("link", { name: "Payments" })
+      .click();
+    await expect(page.locator(".payments li")).toHaveCount(3);
+    await page
+      .locator(".payments li")
+      .filter({ hasText: "Paid" })
+      .getByRole("link", { name: /· 1 month/ })
+      .click();
+    await page.reload();
+    await page.getByRole("button", { name: "Record refund" }).click();
+    await expect(page.getByText("New start of the next period")).toBeVisible();
+    const confirm = page.getByRole("button", { name: "Confirm record" });
+    await expect(confirm).toBeDisabled();
+    await page.getByLabel(/already issued the full refund/).check();
+    await check();
+    await confirm.click();
+    await expect(
+      page.getByRole("heading", { name: "Refund recorded" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Record refund" }),
+    ).toHaveCount(0);
+    await page
+      .getByRole("navigation")
+      .getByRole("link", { name: "Home" })
+      .click();
+  });
   await test.step("private beta invitation through Mailpit", async () => {
     const email = randomUUID() + "@example.test";
     const guestContext = await browser.newContext({ locale: "es-SV" });

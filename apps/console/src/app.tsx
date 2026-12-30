@@ -25,6 +25,7 @@ const sections = [
   ["/", "home", "home", "operations.read"],
   ["/invitations", "invitations", "mail", "beta.manage"],
   ["/support", "support", "inbox", "tickets.read"],
+  ["/payments", "payments", "card", "payments.read"],
   ["/users", "users", "household", "directory.read"],
   ["/roles", "roles", "lock", "roles.manage"],
   ["/audit", "audit", "activity", "audit.read"],
@@ -205,6 +206,15 @@ const users = createRoute({
   path: "/users",
   component: lazyRouteComponent(() => import("./users"), "Users"),
 });
+const payments = createRoute({
+  getParentRoute: () => root,
+  path: "/payments",
+  component: lazyRouteComponent(() => import("./payments"), "Payments"),
+});
+const payment = createRoute({
+  getParentRoute: () => payments,
+  path: "$paymentId",
+});
 const support = createRoute({
   getParentRoute: () => root,
   path: "/support/$ticketId",
@@ -240,6 +250,7 @@ export function makeRouter() {
       home,
       list,
       support,
+      payments.addChildren([payment]),
       users,
       invitations,
       assignments,

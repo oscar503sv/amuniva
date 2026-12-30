@@ -92,6 +92,7 @@ SELECT sent::bigint,registered::bigint,verified::bigint,active::bigint,expiring:
     ) a JOIN amuniva.users u ON u.id=a.user_id WHERE u.status='ACTIVE')::bigint AS active_users,
     (SELECT count(*) FROM amuniva.households WHERE archived_at IS NULL)::bigint AS active_homes,
     (SELECT count(*) FROM amuniva.space_plans WHERE manual_grant_id IS NOT NULL)::bigint AS manual_plus,
+    (SELECT coalesce(sum(total),0)::bigint FROM amuniva.plus_review_counts)::bigint AS payment_reviews,
     (SELECT count(*) FROM amuniva.audit_events WHERE action='DATA_EXPORTED' AND occurred_at>=statement_timestamp()-interval '7 days')::bigint AS exports,
     (SELECT count(*) FROM amuniva.console_tickets WHERE status='OPEN')::bigint AS opened,
     (SELECT count(*) FROM amuniva.console_tickets WHERE status='PENDING')::bigint AS waiting,
@@ -101,26 +102,27 @@ FROM amuniva.console_health() CROSS JOIN beta CROSS JOIN deadlines
 `
 
 type ConsoleOperationsRow struct {
-	Sent        int64
-	Registered  int64
-	Verified    int64
-	Active      int64
-	Expiring    int64
-	Expired     int64
-	Unassigned  int64
-	ActiveUsers int64
-	ActiveHomes int64
-	ManualPlus  int64
-	Exports     int64
-	Opened      int64
-	Waiting     int64
-	Resolved    int64
-	Pending     int64
-	AgeSeconds  int64
-	Failed      int64
-	LastFailure pgtype.Timestamptz
-	Scheduled   int64
-	Retrying    int64
+	Sent           int64
+	Registered     int64
+	Verified       int64
+	Active         int64
+	Expiring       int64
+	Expired        int64
+	Unassigned     int64
+	ActiveUsers    int64
+	ActiveHomes    int64
+	ManualPlus     int64
+	PaymentReviews int64
+	Exports        int64
+	Opened         int64
+	Waiting        int64
+	Resolved       int64
+	Pending        int64
+	AgeSeconds     int64
+	Failed         int64
+	LastFailure    pgtype.Timestamptz
+	Scheduled      int64
+	Retrying       int64
 }
 
 func (q *Queries) ConsoleOperations(ctx context.Context) (ConsoleOperationsRow, error) {
@@ -137,6 +139,7 @@ func (q *Queries) ConsoleOperations(ctx context.Context) (ConsoleOperationsRow, 
 		&i.ActiveUsers,
 		&i.ActiveHomes,
 		&i.ManualPlus,
+		&i.PaymentReviews,
 		&i.Exports,
 		&i.Opened,
 		&i.Waiting,
