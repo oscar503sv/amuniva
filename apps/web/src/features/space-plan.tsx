@@ -1,3 +1,4 @@
+import { PlusLink } from "../lib/plus-link";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { labels } from "../lib/catalogs/plans";
 import { useI18n } from "../lib/i18n";
@@ -38,7 +39,11 @@ export function SpacePlan({
           </div>
         ))}
       </dl>
-      {full && <p>{t.keep}</p>}
+      {full && (
+        <p>
+          {t.keep} <PlusLink />
+        </p>
+      )}
     </div>
   );
 }

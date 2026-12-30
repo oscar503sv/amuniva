@@ -458,3 +458,17 @@ Aplicar con goose. Down se limita a desarrollo sin metas de hogar y bloquea la t
 `household_event_budgets` referencia al hogar y al espacio HOUSEHOLD con su moneda. Mantiene UUIDv7 de recurso y versión e índice por espacio, estado, inicio e ID. Las restricciones PERSONAL de 00079 siguen vigentes. La PK de `household_event_expenses` es el ID interno del gasto compartido. Dos FK compuestas con el espacio impiden cruzar hogares. El índice inverso empieza por evento y espacio. Las cascadas eliminan los vínculos al desaparecer su gasto o evento. Ninguna tabla referencia cuentas, asientos ni usuarios.
 
 El gasto se calcula al leer con SUM de pagos bigint en numeric y conversión comprobada a bigint. Una devolución resta y puede dejar consumo negativo. Los permisos por columna de runtime siguen 00079. El trigger de archivo del hogar se ejecuta con los permisos del invocador y no concede ejecución pública. La reversión segura se describe en ADR-059.
+
+## Órdenes y períodos de Plus (00081, ADR-078)
+
+| Relación | Identidad y dependencia |
+|---|---|
+| `plus_orders` | UUIDv7, comprador, plazo, precio USD en centavos, modo, vigencia, estado y seguimiento del enlace. Índice único parcial de pendiente por comprador y enlace único por proveedor. |
+| `plus_payments` | UUIDv7 interno, transacción externa única por proveedor, orden, importe observado, modo y fecha de confirmación. O bien contiene intervalo original o bien motivo de revisión. Índice único parcial de un período por orden. |
+| `plus_verifications` | UUIDv7 interno del evento asociado a un identificador externo único por proveedor. No contiene el cuerpo del webhook. |
+| `plus_review_counts` | Conteos por motivo sin identificadores, accesibles al lector y a la API. |
+| `plus_refunds` | Una devolución total por UUID interno de pago, fecha y motivo. Reservada a la operación futura. |
+| `plus_periods` | Vista de intervalos concedidos con comprador y sin devolución. |
+| `space_plans` | Un plan efectivo por espacio. La rama pagada usa existencia de cobertura, sin multiplicar filas por integrantes o renovaciones. |
+
+La orden fija las condiciones ofrecidas. El pago conserva lo efectivamente observado, incluso ante una discrepancia. El estado de revisión no concede tiempo. `plus_confirm` inserta el hecho y sus eventos de forma atómica. `plus_erase` elimina la relación con el usuario al purgarlo. Las claves de negocio comerciales no son asientos ni partidas de un espacio. El Down rechaza la pérdida de cualquier orden o evento Plus.

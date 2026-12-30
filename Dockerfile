@@ -5,6 +5,9 @@ COPY backend/go.mod backend/go.sum ./
 COPY backend/cmd/ ./cmd/
 COPY backend/internal/ ./internal/
 
+FROM build AS build-simulator
+RUN go build -mod=readonly -trimpath -o /out/simulator ./cmd/wompi-simulator
+
 FROM build AS build-api
 RUN go build -mod=readonly -trimpath -o /out/api ./cmd/api
 
@@ -25,6 +28,10 @@ FROM runtime AS migrate
 COPY --from=build-migrate /out/migrate /out/goose /
 COPY backend/db/migrations/ /migrations/
 ENTRYPOINT ["/migrate"]
+
+FROM runtime AS wompi-simulator
+COPY --from=build-simulator /out/simulator /
+ENTRYPOINT ["/simulator"]
 
 FROM runtime AS api
 ARG SENTRY_RELEASE=local

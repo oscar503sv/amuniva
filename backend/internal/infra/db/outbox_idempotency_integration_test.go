@@ -329,7 +329,13 @@ func TestOutboxClaimsRetriesAndRetention(t *testing.T) {
 	if count := scalar[int64](t, owner, "SELECT count(*) FROM amuniva.outbox_events WHERE aggregate_public_id = $1", aggregate); count != 4 {
 		t.Fatalf("retención inesperada: %d eventos", count)
 	}
+	// Future notices must not appear stuck even if their purchase was made long ago.
+	mustExec(t, owner, `INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,created_at,available_at)
+ VALUES ('plus.week','plus_order',uuidv7(),'{}',now()-interval '2 years',now()+interval '1 month')`)
 	stats, err := worker.OutboxStats(t.Context())
+	if err == nil && stats.OldestPendingAgeSeconds >= 365*24*60*60 {
+		t.Fatal("future reminder counted as lag")
+	}
 	if err != nil || stats.PendingCount < 1 || stats.DeadCount < 1 || stats.OldestPendingAgeSeconds < 31*24*60*60 {
 		t.Fatalf("outbox lag inesperado: %+v (%T)", stats, err)
 	}
@@ -412,4 +418,89 @@ func TestIdempotencyResultCanOnlyBeCompletedOnce(t *testing.T) {
 		FROM amuniva.idempotency_records WHERE id = $1`, id, resourceID) {
 		t.Fatal("la referencia completada cambió")
 	}
+}
+
+// A fixed snapshot allows other packages to exercise the outbox concurrently.
+// Synthetic ages predate all ordinary fixtures so each oldest-age check is exact.
+func TestOutboxHealthByDeliveryState(t *testing.T) {
+	ctx := t.Context()
+	tx, err := connect(t, "DB_TEST_MIGRATE_URL").BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	type stats struct{ pending, age, dead, mail, mailAge, failed int64 }
+	read := func() stats {
+		t.Helper()
+		var r stats
+		err := tx.QueryRow(ctx, `SELECT pending_count,oldest_pending_age_seconds,dead_count,pending,age_seconds,failed
+ FROM amuniva.outbox_stats() CROSS JOIN amuniva.console_health()`).Scan(&r.pending, &r.age, &r.dead, &r.mail, &r.mailAge, &r.failed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	baseline := read()
+	check := func(label string, want stats) {
+		t.Helper()
+		got := read()
+		got.pending -= baseline.pending
+		got.dead -= baseline.dead
+		got.mail -= baseline.mail
+		got.failed -= baseline.failed
+		// now() is fixed at transaction start, while the views use statement_timestamp().
+		var elapsed int64
+		if err := tx.QueryRow(ctx, "SELECT ceil(extract(epoch FROM statement_timestamp()-now()))::bigint").Scan(&elapsed); err != nil {
+			t.Fatal(err)
+		}
+		if got.age >= want.age && got.age <= want.age+elapsed {
+			got.age = want.age
+		}
+		if got.mailAge >= want.mailAge && got.mailAge <= want.mailAge+elapsed {
+			got.mailAge = want.mailAge
+		}
+		if got != want {
+			t.Fatalf("%s: got %+v want %+v", label, got, want)
+		}
+	}
+	const age int64 = 100 * 365 * 86400
+	add := func(kind string, created, available int64, attempts int) int64 {
+		t.Helper()
+		var id int64
+		err := tx.QueryRow(ctx, `INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,created_at,available_at,attempts,plus_scheduled_at)
+ VALUES($1,'fixture',uuidv7(),'{}',now()-$2::bigint*interval '1 second',now()-$3::bigint*interval '1 second',$4,
+ CASE WHEN $1='plus.day' THEN now()-$3::bigint*interval '1 second' END) RETURNING id`, kind, created, available, attempts).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	exec := func(q string, id int64) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, q, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, kind := range []string{"plus.week", "plus.day", "plus.expiry"} {
+		add(kind, age*4, -3600, 0)
+	}
+	check("future notices", stats{age: baseline.age, mailAge: baseline.mailAge})
+	add("identity.welcome", age, -3600, 1)
+	check("ordinary mail in backoff", stats{pending: 1, age: age, mail: 1, mailAge: age})
+	for i, kind := range []string{"plus.receipt", "plus.week", "plus.day", "plus.expiry"} {
+		n := int64(i + 2)
+		add(kind, age*4, age+n*3600, 0)
+		check(kind, stats{pending: n, age: age + n*3600, mail: n, mailAge: age + n*3600})
+	}
+	notice := add("plus.day", age*4, age+6*3600, 0)
+	exec(`UPDATE amuniva.outbox_events SET attempts=1,available_at=now()+interval '1 hour' WHERE id=$1`, notice)
+	check("notice in backoff", stats{pending: 6, age: age + 6*3600, mail: 6, mailAge: age + 6*3600})
+	verify := add("plus.verify", age+7*3600, -3600, 1)
+	check("verification in backoff", stats{pending: 7, age: age + 7*3600, mail: 6, mailAge: age + 6*3600})
+	exec(`UPDATE amuniva.outbox_events SET attempts=9 WHERE id=$1`, verify)
+	check("final regular attempt outstanding", stats{pending: 7, age: age + 7*3600, mail: 6, mailAge: age + 6*3600})
+	for _, id := range []int64{verify, notice} {
+		exec(`UPDATE amuniva.outbox_events SET attempts=10,dead_at=now() WHERE id=$1`, id)
+	}
+	check("hourly recovery", stats{pending: 5, age: age + 5*3600, dead: 2, mail: 5, mailAge: age + 5*3600, failed: 1})
 }

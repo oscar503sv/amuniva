@@ -3,6 +3,10 @@ export function takeLinkToken(
   history: History,
 ): string | undefined {
   const url = new URL(location.href);
+  if (url.pathname === "/app/plus" && url.search) {
+    history.replaceState(history.state, "", url.pathname);
+    return url.search;
+  }
   const fragment = new URLSearchParams(url.hash.slice(1));
   const tokens = fragment.getAll("token");
   const hasQueryToken = url.searchParams.has("token");

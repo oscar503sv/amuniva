@@ -128,25 +128,28 @@ for key_name in email_token_key email_unsubscribe_key totp_key; do
   chmod -h 444 "$key_file"
 done
 
+for key_name in wompi_client_id wompi_secret resend_api_key; do
+  key_file="$secret_dir/$key_name"
+  if [ -L "$key_file" ]; then
+    echo "ERROR: $key_name debe ser un archivo local privado." >&2
+    exit 1
+  fi
+  if [ ! -e "$key_file" ]; then
+    (
+      tmp=$(mktemp "$secret_dir/.secret.XXXXXX")
+      trap 'rm -f "$tmp"' EXIT
+      chmod 444 "$tmp"
+      mv -nT "$tmp" "$key_file"
+    )
+  fi
+  if [ ! -f "$key_file" ] || [ -L "$key_file" ]; then
+    echo "ERROR: $key_name debe ser un archivo local privado." >&2
+    exit 1
+  fi
+  # Corrige instalaciones antiguas con modo 0600 sin seguir enlaces simbólicos.
+  chmod -h 444 "$key_file"
+done
 resend_secret="$secret_dir/resend_api_key"
-if [ -L "$resend_secret" ]; then
-  echo "ERROR: resend_api_key debe ser un archivo local privado." >&2
-  exit 1
-fi
-if [ ! -e "$resend_secret" ]; then
-  (
-    tmp=$(mktemp "$secret_dir/.secret.XXXXXX")
-    trap 'rm -f "$tmp"' EXIT
-    chmod 444 "$tmp"
-    mv -nT "$tmp" "$resend_secret"
-  )
-fi
-if [ ! -f "$resend_secret" ] || [ -L "$resend_secret" ]; then
-  echo "ERROR: resend_api_key debe ser un archivo local privado." >&2
-  exit 1
-fi
-# Corrige instalaciones antiguas con modo 0600 sin seguir enlaces simbólicos.
-chmod -h 444 "$resend_secret"
 if [ ! -s "$resend_secret" ]; then
   echo "Para habilitar el envío real, guarda una clave de Resend con permiso Sending access en $resend_secret:"
   echo "  read -rs RESEND_KEY && printf '%s' \"\$RESEND_KEY\" | install -m 0444 /dev/stdin $resend_secret && unset RESEND_KEY"

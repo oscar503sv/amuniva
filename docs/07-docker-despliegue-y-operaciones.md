@@ -114,8 +114,16 @@ reciben. El registro incluye las solicitudes de correo de verificación y recupe
 El healthcheck mide actividad del bucle por la antigüedad del archivo,
 con umbral de tres veces el intervalo de reclamo o 30 segundos, el que sea mayor.
 El log `outbox lag` informa `pending_count`, `oldest_pending_age_seconds`
-y `dead_count`. Cuenta como pendiente todo evento sin procesar y sin marca
-de muerto, incluidos los reclamados y los que esperan un reintento. Los logs
+y `dead_count`. Los eventos ajenos a Plus y `plus.verify` cuentan desde
+`created_at`, incluso durante el arrendamiento y la espera de reintento.
+Se excluyen únicamente los avisos Plus futuros sin intentos. Cuando vencen,
+su antigüedad parte de la programación original (`plus_scheduled_at`),
+que se conserva durante los reintentos. Si falta, se usa `available_at`
+antes del primer intento y `created_at` después.
+Al agotar los intentos normales, `plus_retry` guarda `plus_exhausted_at` y
+mantiene el contador en 9 para la recuperación horaria. Estos eventos se
+cuentan solo en `dead_count` hasta su reactivación o procesamiento.
+Los demás eventos agotados se identifican por `dead_at`. Los logs
 por lote registran procesados, reintentos y fallos de confirmación o reintento.
 Los errores registran tipos y excluyen el payload y los mensajes originales.
 
@@ -153,7 +161,7 @@ deben leer la misma clave, distinta de la que usa el worker para verificar corre
 
 El worker usa `egress` para salir por HTTPS hacia Resend y la red interna
 `amuniva` para PostgreSQL. En Coolify el proxy también usa `egress`
-para monitoreo. La API se mantiene en redes internas y envía los eventos por
+para monitoreo. Con el cobro apagado la API se mantiene en redes internas. Envía los eventos por
 `proxy_api` al puerto privado 8090 del proxy (ADR-062). Los secretos
 `resend_api_key` y `email_token_key` se montan exclusivamente en el worker.
 
@@ -791,6 +799,8 @@ requieren configuración.
 | `email_unsubscribe_key` | Sí | Sí | — | `openssl rand -hex 32` | api, worker |
 | `email_token_key` | Sí | Sí | — | `openssl rand -hex 32` | worker |
 | `resend_api_key` | Sí | Sí | — | Token Resend con permiso de envío para ese dominio | worker |
+| `wompi_client_id` | Solo al activar | Sí | `/dev/null` | Identificador del aplicativo al activar ventas | api, worker |
+| `wompi_secret` | Solo al activar | Sí | `/dev/null` | API Secret del mismo aplicativo al activar ventas | api, worker |
 
 **Directorio persistente del VPS.** En una shell Bash administrativa, con
 trazas desactivadas, preparar los archivos antes del primer despliegue. El daemon
@@ -827,7 +837,7 @@ done
 ```
 
 **Alternativa con Persistent Storage de Coolify.** Validar en Coolify real si
-la versión instalada permite aprovisionar allí los nueve archivos con una ruta
+la versión instalada permite aprovisionar allí los nueve archivos base y, al activar cobros, dos adicionales con una ruta
 persistente absoluta del host compatible con `AMUNIVA_SECRETS_DIR` y preservar
 los modos anteriores. Revisar los mounts generados por servicio y la
 visibilidad de los valores en la UI. Mantener la provisión por directorio
@@ -1151,7 +1161,7 @@ Aplicar 00075 con goose antes de actualizar worker, API y proxy con la consola. 
 
 Revisar semanalmente casos antiguos, resueltos y sin asignar. Reasignar los de personal que pierda acceso, también al cambiar a Viewer. Cerrar tras confirmar la resolución. El cierre es terminal. El ciclo de retención del worker llama a `purge_tickets()` y elimina hasta 100 casos cerrados hace más de 365 días con su historial por ejecución. Una interrupción del worker retrasa la eliminación. Tras una restauración, comprobar desvinculaciones de cuentas y ejecutar de nuevo la retención antes de habilitar consultas.
 
-Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilidad del proveedor sin exponer destinatarios ni payloads. Los agotados corresponden a entregas retenidas tras consumir intentos. Actualizar la lista de correo de `console_health()` mediante migración cuando cambie el registro de entregas del worker. Revisar por separado reintentos de purga según ADR-067. Para 5xx y pánicos usar Owlee cuando esté configurado según el documento 07 de monitoreo. Las sondas de disponibilidad no dan un histórico de errores.
+Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilidad del proveedor sin exponer destinatarios ni payloads. Los agotados corresponden a entregas retenidas tras consumir intentos. La consola incluye `plus.receipt`, `plus.week`, `plus.day` y `plus.expiry` con las mismas reglas de atraso. La verificación de cobros se mide en el outbox general. Actualizar la lista de correo de `console_health()` mediante migración cuando cambie el registro de entregas del worker. Revisar por separado reintentos de purga según ADR-067. Para 5xx y pánicos usar Owlee cuando esté configurado según el documento 07 de monitoreo. Las sondas de disponibilidad no dan un histórico de errores.
 
 **Reversión de 00075.** Solo en desarrollo o CI sin tickets ni eventos asociados. El Down bloquea las tablas, rechaza descartar expedientes y revalida el catálogo anterior de eventos antes de retirar funciones, índices y tablas. En entornos compartidos deshabilitar las rutas, conservar el worker compatible y corregir hacia adelante con otra migración. Un Down no restaura contenido purgado.
 
@@ -1172,3 +1182,17 @@ Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilid
 5. Para abrir al público fijar `REGISTRATION_INVITE_REQUIRED=false`, recrear conjuntamente todas las API y verificar la política y el registro. Revisar entonces los textos de la landing y los correos de beta. El cambio no activa límites comerciales ni modifica cuentas existentes.
 
 **Reversión.** Solo en desarrollo vacío. El Down bloquea las tablas y aborta si quedan invitaciones de beta, consumos de registro de hogar, eventos de entrega de beta o acciones nuevas de auditoría. Restaura el catálogo y la función de salud anteriores. En un entorno compartido conservar el esquema y corregir hacia adelante. No volver a una API sin control de invitación con el registro expuesto.
+
+## Activación gradual de Wompi (ADR-078)
+
+1. Aplicar 00081 con goose. Con `BILLING_ENABLED=false` Coolify monta `/dev/null` para ambos secretos y no requiere archivos nuevos en el host. Para activar, aprovisionar el ID y el secreto en archivos protegidos y configurar sus rutas absolutas del host en `WOMPI_CLIENT_ID_PATH` y `WOMPI_SECRET_PATH`. Los contenedores los reciben en `/run/secrets/wompi_client_id` y `/run/secrets/wompi_secret` mediante `WOMPI_CLIENT_ID_FILE` y `WOMPI_SECRET_FILE`. API y worker rechazan archivos vacíos al activar.
+2. Usar bases, secretos y aplicativos independientes. En staging cargar los valores de prueba por el canal de secretos, sin trazas ni argumentos de proceso. Fijar `WOMPI_MODE=test`, `PLAN_LIMITS_ENFORCED=true`, `BILLING_ENABLED=true` y el mismo origen público HTTPS en `API_ALLOWED_ORIGIN` y `WEB_BASE_URL`. En Coolify establecer también `WOMPI_NETWORK_INTERNAL=false` y recrear la red dedicada `billing_api` al cambiar su atributo interno. Por defecto es interna. Solo la API se conecta a ella. El worker conserva su salida por `egress`. Restringir en el perímetro las salidas de pago a HTTPS hacia `id.wompi.sv` y `api.wompi.sv`. `WOMPI_SIMULATOR` es exclusivo del stack de desarrollo local y no se expone en Coolify.
+3. Validar la configuración de Compose sin imprimir secretos, desplegar API y worker juntos y comprobar arranque, correo, una compra de prueba y el historial de la misma sesión. Nunca activar `WOMPI_MODE=test` en la base de producción. API y worker impiden cambiar de modo si existen pagos confirmados del modo anterior. Las órdenes sin confirmar de otro modo se ignoran. Si se confirmó una compra de prueba en la base equivocada, aislar la base y revisar el incidente antes de activar producción. La validación de configuración es local. La autenticación remota se realiza bajo demanda.
+4. Staging puede mantener Basic Auth en todo el sitio y confirmar por retorno autenticado. Para probar avisos externos es opcional excluir de Basic Auth únicamente el método POST y la ruta exacta `/api/v1/billing/wompi/webhook`. Mantener TLS, límite de tamaño y firma. Verificar que proxy, CDN y WAF entreguen los bytes intactos y preserven la cabecera con guion bajo `wompi_hash`. Ambos Caddyfiles declaran `expected_underscore_headers wompi_hash` en `servers`. No eximir prefijos, retornos ni otras rutas. Desactivar registro de consultas de retorno, cuerpos y firmas en toda la cadena.
+5. Antes de producción resolver los pendientes de los documentos 10 y legal, habilitar el comercio, disponer de un procedimiento de atención de duplicados y validar entrega de webhooks y consultas de conciliación. Repetir el despliegue con credenciales de producción y `WOMPI_MODE=production`. Nunca promover la base de staging. La landing y los documentos publicados requieren su propio proceso de publicación.
+
+**Prueba local opcional** Compose local crea los archivos vacíos al inicializar. Con `APP_ENV=development` y modo `test` se admite el origen `http://localhost` con puerto local. Para una prueba autorizada con la pasarela externa, establecer `API_INTERNET_ACCESS=true` y recrear la red local `api_access` para habilitar el enmascaramiento de salida. Está desactivado por defecto. Mantener `WOMPI_SIMULATOR=false` en esa prueba. El E2E utiliza únicamente el simulador.
+
+**Operación** Revisar `SELECT review,total FROM amuniva.plus_review_counts` mediante el rol de lectura y vigilar antigüedad de órdenes pendientes, fallos de conciliación y reintentos de `plus.verify` y correo. Los WARN clasifican errores de pasarela, encolado y motivos de revisión. Investigar `unknown_order` y `order_mismatch` en el portal autorizado. La tarea de retención retira enlaces y órdenes disociadas sin cobro tras 90 días aunque las ventas estén apagadas. Esa limpieza no requiere acceso a Wompi ni envía correos. Evitar identificadores como etiquetas. Si falta una aprobación, contrastar en el portal autorizado y revisar el outbox antes de sugerir otro intento. En test los listados no permiten recuperar un pago si faltan retorno y webhook. La devolución manual en Wompi todavía no retira Plus en Amuniva. La consola se implementará por separado. No modificar cargos mediante SQL.
+
+**Interrupción y reversión** Para una pausa con cobros en curso bloquear primero el POST de checkout en el borde. Mantener retorno, webhook y worker operativos para liquidar pendientes. Desactivar la función en ambos servicios también detiene las verificaciones y avisos, por lo que hay que revisar eventos pendientes antes y después y reanudar con el mismo modo. Los períodos existentes siguen proyectándose hasta vencer. Si se rota el secreto coordinar el cambio de ambos servicios y conciliar los avisos firmados con la clave anterior. Conservar el esquema cuando existan órdenes o avisos. El Down vacío restaura la vista de 00076.

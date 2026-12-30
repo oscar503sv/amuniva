@@ -11,7 +11,7 @@ export CONSOLE_ORIGIN=https://console.amuniva.example
 export API_ALLOWED_ORIGIN=https://amuniva.example WEB_BASE_URL=https://amuniva.example
 export API_TRUSTED_PROXY_CIDRS=172.31.154.0/24,172.31.155.0/24
 export PROXY_TRUSTED_PROXY_CIDRS=172.31.155.0/24 PROXY_API_SUBNET=172.31.154.0/24
-unset AMUNIVA_IMAGE_REPOSITORY POSTGRES_SHARED_BUFFERS SENTRY_DSN SENTRY_ENVIRONMENT REGISTRATION_INVITE_REQUIRED EMAIL_SUPPORT
+unset WOMPI_CLIENT_ID_PATH WOMPI_SECRET_PATH WOMPI_NETWORK_INTERNAL BILLING_ENABLED AMUNIVA_IMAGE_REPOSITORY POSTGRES_SHARED_BUFFERS SENTRY_DSN SENTRY_ENVIRONMENT REGISTRATION_INVITE_REQUIRED EMAIL_SUPPORT
 export EMAIL_FROM=ops@amuniva.example
 export AMUNIVA_IMAGE_TAG=0123456789abcdef0123456789abcdef01234567
 # La ruta de ejemplo queda fuera del repositorio. config no lee sus archivos.
@@ -26,11 +26,14 @@ validate() {
   model=$("${compose[@]}" -f "$1" config --format json) || return 2
   jq -e --arg secrets_dir "$AMUNIVA_SECRETS_DIR" --arg image_tag "$AMUNIVA_IMAGE_TAG" '
   (.services | keys == ["api", "migrate", "postgres", "proxy", "worker"]) and
-  (.networks | keys == ["amuniva", "egress", "proxy_api"]) and
+  (.networks | keys == ["amuniva", "billing_api", "egress", "proxy_api"]) and
   (.networks.amuniva.internal == true and
    .networks.proxy_api.internal == true and
    (.networks.egress.internal // false) == false) and
-  (.services.api.networks | keys == ["amuniva", "proxy_api"]) and
+  (.services.api.networks | keys == ["amuniva", "billing_api", "proxy_api"]) and
+  (.networks.billing_api.internal == true and .services.api.environment.WOMPI_NETWORK_INTERNAL == "true") and
+  all(.services.api, .services.worker; .environment.BILLING_ENABLED == "false") and
+  all(["wompi_client_id","wompi_secret"][] as $name | [.services | to_entries[] | select(any(.value.secrets[]?; .source == $name)) | .key]; . == ["api","worker"]) and
   (.services.api.environment.CONSOLE_ORIGIN == "https://console.amuniva.example") and
   (.services.api.environment.REGISTRATION_INVITE_REQUIRED == "true") and
   all(.services.api, .services.worker; .environment.EMAIL_SUPPORT == "support@amuniva.com") and
@@ -70,10 +73,10 @@ validate() {
   all(.volumes[]; (has("driver_opts") or has("external") | not)) and
   (.secrets | keys == [
     "app_migrator_password", "app_readonly_password", "app_runtime_password",
-    "app_worker_password", "email_token_key", "email_unsubscribe_key", "postgres_admin_password", "resend_api_key", "totp_key"
+    "app_worker_password", "email_token_key", "email_unsubscribe_key", "postgres_admin_password", "resend_api_key", "totp_key", "wompi_client_id", "wompi_secret"
   ]) and
   all(.secrets | to_entries[];
-    .value.file == ($secrets_dir + "/" + .key) and
+    (.value.file == (if (.key | startswith("wompi_")) then "/dev/null" else $secrets_dir + "/" + .key end)) and
     (.value | has("environment") or has("external") | not)
   ) and
   (.services.api.environment.TOTP_KEY_FILE == "/run/secrets/totp_key") and
@@ -89,6 +92,24 @@ if ! validate compose.coolify.yaml; then
   echo "El Compose de producción no cumple el contrato de servicios, redes, montajes o arranque." >&2
   exit 1
 fi
+
+for mode in test production; do
+  WOMPI_CLIENT_ID_PATH=/fixture/client WOMPI_SECRET_PATH=/fixture/secret \
+  BILLING_ENABLED=true PLAN_LIMITS_ENFORCED=true WOMPI_MODE="$mode" WOMPI_NETWORK_INTERNAL=false \
+    "${compose[@]}" -f compose.coolify.yaml config --format json |
+    jq -e --arg mode "$mode" '
+      (.networks.billing_api.internal // false) == false and
+      .secrets.wompi_client_id.file == "/fixture/client" and .secrets.wompi_secret.file == "/fixture/secret" and
+      .services.api.environment.WOMPI_NETWORK_INTERNAL == "false" and
+      all(.services.api, .services.worker;
+        .environment.BILLING_ENABLED == "true" and .environment.PLAN_LIMITS_ENFORCED == "true" and
+        .environment.WOMPI_MODE == $mode and
+        .environment.WOMPI_CLIENT_ID_FILE == "/run/secrets/wompi_client_id" and
+        .environment.WOMPI_SECRET_FILE == "/run/secrets/wompi_secret" and
+        (.environment | has("WOMPI_SIMULATOR") | not)
+      )
+    ' >/dev/null
+done
 
 SENTRY_DSN=https://public@collector.invalid/42 SENTRY_ENVIRONMENT=staging \
   "${compose[@]}" -f compose.coolify.yaml config --format json |
@@ -146,6 +167,7 @@ rejected_mutation user_implicit '/user: "65532:65532"/d'
 rejected_mutation amuniva_internal '/^  amuniva:$/,+1 s/internal: true/internal: false/'
 rejected_mutation proxy_api_internal '/^  proxy_api:$/,+1 s/internal: true/internal: false/'
 rejected_mutation egress_internal '/^  egress:$/a\    internal: true'
+rejected_mutation billing_network '/^  billing_api:$/,+1 s/^    internal:.*/    internal: false/'
 rejected_mutation api_networks '/^  api:$/,/^  proxy:$/ { /^      amuniva: {}/d; }'
 rejected_mutation worker_networks '/^  worker:$/,/^  migrate:$/ { /^      - egress$/d; }'
 rejected_mutation api_egress '/^  api:$/,/^  proxy:$/ { /^      amuniva: {}/a\      egress: {}

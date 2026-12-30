@@ -19,11 +19,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/oscar503sv/amuniva/backend/internal/billing"
+	billinghttp "github.com/oscar503sv/amuniva/backend/internal/billing/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/identity"
 	"github.com/oscar503sv/amuniva/backend/internal/identity/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/httpx"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/monitoring"
+	"github.com/oscar503sv/amuniva/backend/internal/infra/wompi"
 	"github.com/oscar503sv/amuniva/backend/internal/ledger"
 	ledgerhttp "github.com/oscar503sv/amuniva/backend/internal/ledger/httpapi"
 	"github.com/oscar503sv/amuniva/backend/internal/planning"
@@ -132,6 +135,12 @@ func run(ctx context.Context, cfg config.API, logger *slog.Logger, openPool func
 	}
 	defer pool.Close()
 	err = pool.Ping(connectCtx)
+	if err == nil && cfg.Billing.Enabled {
+		if err = billing.CheckMode(connectCtx, pool, cfg.Billing.Live); err != nil {
+			cancel()
+			return err
+		}
+	}
 	cancel()
 	if err != nil {
 		return errors.New("database connection check failed for DB_RUNTIME_URL")
@@ -180,13 +189,14 @@ func registerRoutes(mux httpx.Router, cfg config.API, logger *slog.Logger, pool 
 	policy := spaces.PlanPolicy{Enforced: cfg.PlanLimitsEnforced}
 	httpapi.RegisterConsole(mux, sessions, platform.NewWithPlans(pool, policy), logger, cfg.ConsoleOrigin, cfg.TrustedProxyCIDRs)
 	rateLimits := httpapi.NewUserRateLimiters(now)
+	billinghttp.Register(mux, billing.Service{DB: pool, Provider: wompi.New(cfg.Billing, cfg.AllowedOrigin), Live: cfg.Billing.Live}, cfg.Billing.Enabled, sessions, logger, cfg.AllowedOrigin, rateLimits)
 	httpapi.Register(mux, sessions, logger, httpapi.Options{
 		OpenRegistration: cfg.OpenRegistration, EmailSupport: cfg.EmailSupport,
 		AllowedOrigin: cfg.AllowedOrigin, RegisterGlobalLimit: cfg.RegisterGlobalLimit,
 		TrustedProxies: cfg.TrustedProxyCIDRs, RateLimits: rateLimits,
 	})
 	httpapi.RegisterSecurity(mux, sessions, logger, httpapi.Options{AllowedOrigin: cfg.AllowedOrigin, TrustedProxies: cfg.TrustedProxyCIDRs, RateLimits: rateLimits})
-	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin, rateLimits)
+	httpapi.RegisterProfile(mux, sessions, logger, cfg.AllowedOrigin, cfg.Billing.Enabled, rateLimits)
 	httpapi.RegisterUnsubscribe(mux, sessions, cfg.UnsubscribeKey, cfg.TrustedProxyCIDRs, logger)
 	httpapi.RegisterRecovery(mux, sessions, logger, cfg.AllowedOrigin,
 		cfg.PasswordResetGlobalLimit, cfg.EmailVerificationGlobalLimit, cfg.TrustedProxyCIDRs)

@@ -15,6 +15,7 @@ import (
 )
 
 type API struct {
+	Billing                                                   Billing
 	OpenRegistration                                          bool
 	EmailSupport                                              string
 	PlanLimitsEnforced                                        bool
@@ -75,6 +76,10 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 		return API{}, errors.New("API_ALLOWED_ORIGIN must be a serialized HTTP or HTTPS origin")
 	}
 
+	cfg.Billing, err = LoadBilling(lookup, cfg.AllowedOrigin)
+	if err != nil {
+		return API{}, err
+	}
 	cfg.ConsoleOrigin = value("CONSOLE_ORIGIN", "")
 	if cfg.ConsoleOrigin != "" {
 		u, err := url.Parse(cfg.ConsoleOrigin)
@@ -102,6 +107,9 @@ func LoadAPI(lookup func(string) (string, bool)) (API, error) {
 			return API{}, errors.New(setting.key + " must be a positive duration")
 		}
 		*setting.dst = d
+	}
+	if cfg.Billing.Enabled && cfg.WriteTimeout < 30*time.Second {
+		return API{}, errors.New("billing requires API_WRITE_TIMEOUT >= 30s")
 	}
 	if cfg.ReadyTimeout > cfg.WriteTimeout {
 		return API{}, errors.New("API_READY_TIMEOUT must not exceed API_WRITE_TIMEOUT")

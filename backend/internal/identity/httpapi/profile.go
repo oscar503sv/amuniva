@@ -19,7 +19,7 @@ type profileService interface {
 	UpdateProfile(context.Context, identity.Principal, identity.ProfilePatch) (identity.Profile, error)
 }
 
-func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logger, origin string, limits ...*UserRateLimiters) {
+func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logger, origin string, billingEnabled bool, limits ...*UserRateLimiters) {
 	rateLimits := ResolveUserRateLimiters(limits, nil)
 	profileGuard := rateLimits.Guard(UserRateLimitGroupGeneral, UserMutationLimit, logger)
 	mux.Handle("GET /api/v1/me/profile", RequireSession(service, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +27,7 @@ func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logg
 		defer cancel()
 		actor, _ := PrincipalFromContext(ctx)
 		profile, err := service.GetProfile(ctx, actor)
-		writeProfile(ctx, logger, w, profile, err)
+		writeProfile(ctx, logger, w, profile, err, billingEnabled)
 	})))
 
 	patch := RequireSession(service, logger, httpx.RequireSameOrigin(origin, profileGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +44,7 @@ func RegisterProfile(mux httpx.Router, service profileService, logger *slog.Logg
 		defer cancel()
 		actor, _ := PrincipalFromContext(ctx)
 		profile, err := service.UpdateProfile(ctx, actor, input)
-		writeProfile(ctx, logger, w, profile, err)
+		writeProfile(ctx, logger, w, profile, err, billingEnabled)
 	}))))
 	mux.Handle("PATCH /api/v1/me/profile", patch)
 }
@@ -122,7 +122,7 @@ func decodeProfilePatch(decoder *json.Decoder) (identity.ProfilePatch, string) {
 	return patch, ""
 }
 
-func writeProfile(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, profile identity.Profile, err error) {
+func writeProfile(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, profile identity.Profile, err error, billingEnabled bool) {
 	switch {
 	case errors.Is(err, identity.ErrUnauthenticated):
 		writeInvalidSession(w, true, false)
@@ -131,7 +131,7 @@ func writeProfile(ctx context.Context, logger *slog.Logger, w http.ResponseWrite
 	default:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_ = json.NewEncoder(w).Encode(struct {
+		type fields struct {
 			HouseholdEmails      bool    `json:"householdEmails"`
 			MarketingEmails      bool    `json:"marketingEmails"`
 			Email                string  `json:"email"`
@@ -144,6 +144,10 @@ func writeProfile(ctx context.Context, logger *slog.Logger, w http.ResponseWrite
 			AvatarColor          *string `json:"avatarColor"`
 			WeekStart            string  `json:"weekStart"`
 			HideAmountsByDefault bool    `json:"hideAmountsByDefault"`
-		}(profile))
+		}
+		_ = json.NewEncoder(w).Encode(struct {
+			fields
+			BillingEnabled bool `json:"billingEnabled,omitempty"`
+		}{fields(profile), billingEnabled})
 	}
 }

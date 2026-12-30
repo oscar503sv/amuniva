@@ -97,6 +97,9 @@ func logMethod(method string) string {
 // Read a bounded body before dispatch so oversized chunked requests also receive
 // 413, even when the selected handler would ignore the body.
 func limitBody(w *responseWriter, r *http.Request, maxBytes int64) bool {
+	if r.URL.Path == "/api/v1/billing/wompi/webhook" {
+		maxBytes = min(maxBytes, 32<<10)
+	}
 	if r.ContentLength > maxBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "El cuerpo supera el límite permitido.")
 		return false

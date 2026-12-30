@@ -51,6 +51,7 @@ export function useEventWrite(spaceId: string, household = false) {
     refresh,
     blocked: retry.blocked,
     wait: retry.wait,
+    limitReached: code === "PLAN_LIMIT_REACHED",
     conflict: code === "BUDGET_VERSION_CONFLICT",
     message:
       write.error && !retry.wait

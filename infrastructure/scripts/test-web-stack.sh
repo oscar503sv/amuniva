@@ -8,7 +8,7 @@ export COMPOSE_PROJECT_NAME="amuniva-lote7-$(openssl rand -hex 6)"
 export API_ALLOWED_ORIGIN=http://localhost:18502 PROXY_HOST_PORT=18502 API_HOST_PORT=18503
 export CONSOLE_HOST_PORT=18505 CONSOLE_ORIGIN=http://console.localhost:18505
 export PG_HOST_PORT=18500 PG_TEST_HOST_PORT=18501 MAILPIT_UI_HOST_PORT=18504
-export REGISTRATION_INVITE_REQUIRED=false PLAN_LIMITS_ENFORCED=false
+export REGISTRATION_INVITE_REQUIRED=false PLAN_LIMITS_ENFORCED=false BILLING_ENABLED=false WOMPI_SIMULATOR=false
 export APP_ENV=development EMAIL_DRIVER=smtp SMTP_ADDR=mailpit:1025
 export EMAIL_FROM="Amuniva <no-reply@example.test>" EMAIL_SUPPORT=help@example.test
 export WEB_BASE_URL="$API_ALLOWED_ORIGIN" AMUNIVA_E2E_MAILPIT="http://127.0.0.1:$MAILPIT_UI_HOST_PORT"
@@ -32,7 +32,7 @@ openssl req -new -newkey rsa:2048 -nodes -x509 -days 1 -subj /CN=collector.inval
   -addext 'subjectAltName=DNS:collector.invalid' \
   -keyout "$snapshot/collector-cert/key.pem" -out "$snapshot/collector-cert/cert.pem" 2>/dev/null
 compose --profile '*' config --quiet
-compose build api migrate proxy worker
+compose build api migrate proxy worker wompi
 for port in 0 65536; do
   if compose run --rm --no-deps -e "SENTRY_DSN=https://public@collector.invalid:$port/42" \
       proxy validate --config /etc/caddy/Caddyfile --adapter caddyfile >"$snapshot/rejected.log" 2>&1; then
@@ -89,7 +89,24 @@ pnpm exec playwright test e2e/console.spec.mjs --reporter=line --output="$snapsh
 export REGISTRATION_INVITE_REQUIRED=false
 compose --profile '*' config --quiet
 compose up -d --no-deps --force-recreate --wait --wait-timeout 90 api
+export AMUNIVA_E2E_PLUS_STATE="$snapshot/plus-state.json"
 pnpm test:e2e --output="$snapshot/test-results"
+
+# Reuse the accepted legal fixture. Never log in again or contact the real gateway.
+export BILLING_ENABLED=true WOMPI_MODE=test WOMPI_SIMULATOR=true PLAN_LIMITS_ENFORCED=true
+for secret in wompi_client_id wompi_secret; do
+  # Not `install /dev/stdin`: the runner's coreutils cannot copy from a pipe.
+  rm -f -- "$snapshot/.env.secrets/$secret"
+  printf '%s' "$(openssl rand -hex 24)" >"$snapshot/.env.secrets/$secret"
+  chmod 0444 "$snapshot/.env.secrets/$secret"
+done
+compose --profile '*' config --quiet
+compose up -d --wait wompi api worker
+pnpm exec playwright test e2e/plus.spec.mjs --reporter=line --output="$snapshot/plus-results"
+rm -f "$AMUNIVA_E2E_PLUS_STATE"
+export BILLING_ENABLED=false PLAN_LIMITS_ENFORCED=false WOMPI_SIMULATOR=false
+compose --profile '*' config --quiet
+compose up -d --wait api worker
 
 # Reach the disposable HTTPS collector through the real proxy, without mocks.
 export SENTRY_DSN=https://public@collector.invalid/42

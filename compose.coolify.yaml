@@ -65,11 +65,16 @@ services:
       SENTRY_API_TUNNEL: "1"
       SENTRY_DSN: "${SENTRY_DSN:-}"
       SENTRY_ENVIRONMENT: "${SENTRY_ENVIRONMENT:-production}"
+      WOMPI_NETWORK_INTERNAL: "${WOMPI_NETWORK_INTERNAL-true}"
       API_LISTEN_ADDR: "0.0.0.0:8080"
       GOMEMLIMIT: 400MiB
       REGISTRATION_INVITE_REQUIRED: "${REGISTRATION_INVITE_REQUIRED-true}"
       EMAIL_SUPPORT: "${EMAIL_SUPPORT:-support@amuniva.com}"
       PLAN_LIMITS_ENFORCED: "${PLAN_LIMITS_ENFORCED-false}"
+      BILLING_ENABLED: "${BILLING_ENABLED-false}"
+      WOMPI_MODE: "${WOMPI_MODE-}"
+      WOMPI_CLIENT_ID_FILE: /run/secrets/wompi_client_id
+      WOMPI_SECRET_FILE: /run/secrets/wompi_secret
       CONSOLE_ORIGIN: "${CONSOLE_ORIGIN:?indica el origen HTTPS de la consola}"
       API_ALLOWED_ORIGIN: "${API_ALLOWED_ORIGIN:?indica el origen público HTTPS}"
       API_REGISTER_MIN_DURATION: "${API_REGISTER_MIN_DURATION:-250ms}"
@@ -86,9 +91,12 @@ services:
     secrets:
       - app_runtime_password
       - email_unsubscribe_key
+      - wompi_client_id
+      - wompi_secret
       - totp_key
     networks:
       amuniva: {}
+      billing_api: {}
       proxy_api:
         aliases:
           - api-coolify
@@ -171,6 +179,11 @@ services:
       EMAIL_POSTAL_ADDRESS: "${EMAIL_POSTAL_ADDRESS:-}"
       EMAIL_FROM: "${EMAIL_FROM:?indica el remitente verificado}"
       SMTP_ADDR: "${SMTP_ADDR:-}"
+      PLAN_LIMITS_ENFORCED: "${PLAN_LIMITS_ENFORCED-false}"
+      BILLING_ENABLED: "${BILLING_ENABLED-false}"
+      WOMPI_MODE: "${WOMPI_MODE-}"
+      WOMPI_CLIENT_ID_FILE: /run/secrets/wompi_client_id
+      WOMPI_SECRET_FILE: /run/secrets/wompi_secret
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
       DB_WORKER_URL: "postgres://app_worker@postgres:5432/amuniva?sslmode=disable"
       DB_WORKER_PASSWORD_FILE: /run/secrets/app_worker_password
@@ -190,6 +203,8 @@ services:
       - resend_api_key
       - email_token_key
       - email_unsubscribe_key
+      - wompi_client_id
+      - wompi_secret
     healthcheck:
       test: ["CMD", "/worker", "healthcheck"]
       interval: 5s
@@ -232,6 +247,10 @@ secrets:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/app_readonly_password"
   app_worker_password:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/app_worker_password"
+  wompi_client_id:
+    file: "${WOMPI_CLIENT_ID_PATH:-/dev/null}"
+  wompi_secret:
+    file: "${WOMPI_SECRET_PATH:-/dev/null}"
   resend_api_key:
     file: "${AMUNIVA_SECRETS_DIR:?indica el directorio absoluto de secretos del host}/resend_api_key"
   email_unsubscribe_key:
@@ -254,3 +273,5 @@ networks:
       config:
         - subnet: "${PROXY_API_SUBNET:-172.30.111.0/24}"
   egress:
+  billing_api:
+    internal: ${WOMPI_NETWORK_INTERNAL-true}

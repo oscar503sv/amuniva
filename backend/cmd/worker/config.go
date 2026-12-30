@@ -14,6 +14,7 @@ import (
 type lookupEnv func(string) (string, bool)
 
 type workerConfig struct {
+	billing                        config.Billing
 	unsubscribeKey                 [32]byte
 	footer                         email.Footer
 	options                        outbox.Options
@@ -100,6 +101,10 @@ func loadConfig(lookup lookupEnv) (workerConfig, error) {
 		return cfg, errors.New("EMAIL_UNSUBSCRIBE_KEY_FILE must use a separate key")
 	}
 	cfg.webBaseURL, cfg.allowLocalHTTP, err = config.LoadWebBaseURL(lookup)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.billing, err = config.LoadBilling(lookup, cfg.webBaseURL)
 	if err != nil {
 		return cfg, err
 	}

@@ -9,6 +9,7 @@ import { useId, useRef, useState } from "react";
 import { eventLabels } from "../../lib/catalogs/events";
 import { useI18n } from "../../lib/i18n";
 import { parseAmountToMinor } from "../../lib/money";
+import { PlusLink } from "../../lib/plus-link";
 import { useMoneyFormat } from "../../lib/privacy";
 import type { EventBudget } from "../../lib/queries/events";
 import { RetryWait } from "../../lib/retry-wait";
@@ -23,6 +24,7 @@ export function Feedback({ write }: { write: Write }) {
   return (
     <>
       <Alert>{write.message}</Alert>
+      {write.limitReached && <PlusLink />}
       <RetryWait wait={write.wait} />
     </>
   );

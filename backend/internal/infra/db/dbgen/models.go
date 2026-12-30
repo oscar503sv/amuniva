@@ -605,6 +605,14 @@ type AmunivaOutboxEvent struct {
 	ClaimToken        pgtype.UUID
 	ProcessedAt       pgtype.Timestamptz
 	DeadAt            pgtype.Timestamptz
+	PlusScheduledAt   pgtype.Timestamptz
+	PlusExhaustedAt   pgtype.Timestamptz
+}
+
+type AmunivaOutboxHealth struct {
+	EventType    string
+	PendingSince interface{}
+	DeadAt       pgtype.Timestamptz
 }
 
 type AmunivaPlanGrant struct {
@@ -619,6 +627,62 @@ type AmunivaPlanGrant struct {
 	RevokedAt pgtype.Timestamptz
 	RevokedBy pgtype.UUID
 	Expired   bool
+}
+
+type AmunivaPlusOrder struct {
+	ID          pgtype.UUID
+	Provider    string
+	Buyer       pgtype.UUID
+	Term        string
+	AmountMinor int64
+	Currency    string
+	Live        bool
+	CreatedAt   pgtype.Timestamptz
+	ExpiresAt   pgtype.Timestamptz
+	Status      string
+	LinkID      pgtype.Text
+	LinkUrl     pgtype.Text
+	RetryCreate bool
+	EraseAfter  pgtype.Timestamptz
+	NextCheck   pgtype.Timestamptz
+	Checks      int32
+}
+
+type AmunivaPlusPayment struct {
+	ID            pgtype.UUID
+	Provider      string
+	TransactionID string
+	OrderID       pgtype.UUID
+	RecordedAt    pgtype.Timestamptz
+	AmountMinor   int64
+	Currency      string
+	Live          bool
+	Review        pgtype.Text
+	StartsAt      pgtype.Timestamptz
+	EndsAt        pgtype.Timestamptz
+}
+
+type AmunivaPlusPeriod struct {
+	Buyer    pgtype.UUID
+	StartsAt pgtype.Timestamptz
+	EndsAt   pgtype.Timestamptz
+}
+
+type AmunivaPlusRefund struct {
+	PaymentID  pgtype.UUID
+	RefundedAt pgtype.Timestamptz
+	Reason     string
+}
+
+type AmunivaPlusReviewCount struct {
+	Review pgtype.Text
+	Total  int64
+}
+
+type AmunivaPlusVerification struct {
+	ID            pgtype.UUID
+	Provider      string
+	TransactionID string
 }
 
 type AmunivaReceivableCollectionDetail struct {

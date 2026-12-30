@@ -40,7 +40,6 @@ export default defineConfig({
               name: "common",
               tags: ["$initial"],
               test: /[\\/]src[\\/]/,
-              minShareCount: 2,
             },
             {
               // Shared by several household routes, never needed by the dashboard.
@@ -55,7 +54,11 @@ export default defineConfig({
               minShareCount: 2,
             },
             {
-              // Plan usage and its labels are only shown on profile and household pages.
+              name: "plus",
+              test: /[\\/]lib[\\/](queries|catalogs)[\\/]plus\.ts$/,
+            },
+            {
+              // Usage is shared by profile and household pages.
               name: "space-plan",
               test: /[\\/](features[\\/]space-plan\.tsx|lib[\\/]catalogs[\\/]plans\.ts)$/,
             },

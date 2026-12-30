@@ -1,6 +1,6 @@
 import { useWriteMutation } from "../lib/use-write-mutation";
 import type { Profile } from "../lib/api";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Alert, Button, LoadingGroup } from "@amuniva/ui";
 import {
   Outlet,
@@ -33,6 +33,7 @@ import { isUnauthenticated, profileKey, profileEditKey } from "../lib/profile";
 import { clearSessionCache } from "../lib/session-cache";
 import { AppNavigation } from "./app-navigation";
 
+const PlusNotice = lazy(() => import("./plus-notice"));
 export function AppShell() {
   const router = useRouter();
   const navigate = useNavigate();
@@ -228,6 +229,11 @@ export function AppShell() {
                 </Button>
               )}
             </div>
+            {profile.billingEnabled && pathname !== "/app/plus" && (
+              <Suspense fallback={null}>
+                <PlusNotice />
+              </Suspense>
+            )}
             <LoadingGroup>
               <Outlet />
             </LoadingGroup>
@@ -240,6 +246,7 @@ export function AppShell() {
 
 // Keep titles for signed-in pages in the lazy app shell.
 const appTitles = new Map<string, Message>([
+  ["/app/plus", "plusPlan"],
   ["/app", "personal"],
   ["/app/accounts", "accounts"],
   ["/app/activity", "activity"],
