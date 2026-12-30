@@ -13,15 +13,43 @@ test("Plus confirms independent purchases by signed return and webhook through C
   page,
 }) => {
   await page.goto("/app/settings/profile");
-  await page.getByRole("link", { name: "Amuniva Plus" }).first().click();
+  const explore = page.getByRole("link", { name: "Conocer Amuniva Plus" });
+  await expect(explore).toBeVisible();
+  await audit(page, "Perfil Free");
+  await explore.click();
   await expect(page.getByText("No se renueva solo")).toBeVisible();
-  await page.getByRole("radio", { name: /12 meses/ }).check();
+  await expect(
+    page.getByRole("row", { name: /Cuentas activas.*5.*sin límite/ }),
+  ).toBeVisible();
+  const monthly = page.getByRole("radio", { name: /1 mes/ });
+  await expect(monthly).toBeChecked();
+  await audit(page, "Plus Free");
+  await monthly.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: /12 meses/ })).toBeChecked();
   await page.getByRole("button", { name: "Continuar a Wompi" }).click();
   await expect(page.getByText(/Pago confirmado/)).toBeVisible();
   await expect(page).toHaveURL(origin + "/app/plus");
-  await expect(page.getByText("Plan actual · Plus")).toBeVisible();
-  await expect(page.locator(".plus-page li")).toHaveCount(1);
-  await audit(page, "Plus");
+  await expect(page.getByText("Plus activo")).toBeVisible();
+  await expect(page.getByText(/Tu período pagado vence/)).toBeVisible();
+  await expect(page.locator(".plus-history li")).toHaveCount(1);
+  await expect(page.locator(".plus-history li")).toContainText("12 meses");
+  await expect(
+    page.getByRole("button", { name: "Continuar a Wompi" }),
+  ).toHaveCount(0);
+  await audit(page, "Plus confirmado");
+  await page.goto("/app/settings/profile");
+  const view = page.getByRole("link", { name: "Ver mi plan" });
+  await expect(view).toBeVisible();
+  await expect(explore).toHaveCount(0);
+  await audit(page, "Perfil Plus");
+  await view.click();
+  const add = page.getByRole("button", { name: "Agregar más tiempo" });
+  await expect(add).toHaveAttribute("aria-expanded", "false");
+  await expect(monthly).toHaveCount(0);
+  await audit(page, "Plus vigente");
+  await add.click();
+  await expect(monthly).toBeFocused();
+  await audit(page, "Plus ampliación");
 
   // A different purchase is confirmed solely by a signed POST through Caddy.
   const checkout = await page.request.post("/api/v1/me/plus/checkout", {

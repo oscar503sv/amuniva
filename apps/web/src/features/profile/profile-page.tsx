@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { ProfilePlan } from "./profile-plan";
 import { SpacePlan } from "../space-plan";
 import { useSpacePlan } from "../../lib/queries/plan";
 import { usePersonalSpace } from "../../lib/queries/spaces";
@@ -291,12 +291,11 @@ export function ProfileSettings({ profile }: { profile: Profile }) {
     <div className="profile-settings">
       <PageHeader back="home">{t.profileSettings}</PageHeader>
       <ProfileHero current={current} label={labels.avatar} />
-      {profile.billingEnabled && (
-        <Link className="back-link" to="/app/plus">
-          {t.plusPlan}
-        </Link>
+      {profile.billingEnabled ? (
+        <ProfilePlan plan={plan} timeZone={profile.timeZone} />
+      ) : (
+        plan && <SpacePlan plan={plan} />
       )}
-      {plan && <SpacePlan plan={plan} />}
       <form ref={form} className="profile-editor" onSubmit={submit}>
         <div className="profile-grid">
           <Card className="profile-section">
