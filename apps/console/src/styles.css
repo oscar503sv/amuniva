@@ -6,7 +6,33 @@ body {
   color: var(--color-ink);
   background: var(--color-ivory);
   font: var(--font-body)/1.55 var(--font-family);
+  overflow-wrap: break-word;
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+}
+/* Only identifiers and addresses may break inside a word. */
+dd,
+td,
+th,
+strong,
+code,
+h1,
+h2,
+h3,
+.record-id,
+.payment-ref {
   overflow-wrap: anywhere;
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
+:is(h1, h2, h3)[tabindex="-1"]:focus {
+  outline: none;
 }
 
 button,
@@ -59,7 +85,8 @@ h2:has(.ui-icon) {
   gap: var(--space-md);
 }
 .topbar {
-  padding: 1rem max(4%, (100vw - 83rem)/2);
+  padding: 0.6rem 1.25rem;
+  min-block-size: 4rem;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-divider);
   flex-wrap: wrap;
@@ -93,32 +120,41 @@ h2:has(.ui-icon) {
   min-height: 2.75rem;
   gap: 0.45rem;
 }
-.workspace,
 #root > main {
-  width: min(92%, 83rem);
-  margin: var(--space-section) auto;
+  padding-inline: 1.25rem;
 }
 .workspace {
   display: grid;
   grid-template-columns: 14rem minmax(0, 1fr);
-  gap: clamp(1rem, 3vw, 3.25rem);
-  align-items: start;
+  min-block-size: calc(100dvh - 4rem);
 }
 nav {
-  position: sticky;
-  top: 1.25rem;
+  background: var(--color-surface);
+  border-inline-end: 1px solid var(--color-divider);
+  padding: 1rem 0.75rem;
+}
+.workspace main {
+  container: content / inline-size;
+  inline-size: 100%;
+  max-inline-size: 78rem;
+  padding: 1.5rem clamp(1rem, 2.5vw, 2rem) 3rem;
 }
 .menu {
   display: none;
 }
 #sections {
+  position: sticky;
+  inset-block-start: 1rem;
   display: grid;
-  gap: 0.4rem;
+  gap: 0.15rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 nav a,
 .back {
   border-radius: var(--radius-control);
-  padding: 0.9rem 1rem;
+  padding: 0.6rem 0.75rem;
   text-decoration: none;
 }
 nav a:hover,
@@ -128,16 +164,8 @@ nav a:hover,
 nav a[aria-current="page"] {
   background: var(--color-green);
   color: var(--color-surface);
-  box-shadow: var(--elevation-low);
 }
-nav a[aria-current="page"]::after {
-  content: "";
-  background: currentColor;
-  border-radius: 50%;
-  width: 0.4rem;
-  height: 0.4rem;
-  margin-left: auto;
-}
+
 .back {
   width: fit-content;
   padding: 0.5rem;
@@ -152,8 +180,7 @@ nav a[aria-current="page"]::after {
   max-width: 100%;
   min-width: 0;
 }
-.members li > div:first-child,
-.members li > button:first-child {
+.members li > :first-child {
   margin-right: auto;
 }
 h1,
@@ -162,8 +189,8 @@ h2 {
   letter-spacing: -0.035em;
 }
 h1 {
-  font-size: clamp(1.8rem, 3vw, 2.5rem);
-  margin: 0 0 var(--space-xl);
+  font-size: 1.75rem;
+  margin: 0 0 var(--space-lg);
 }
 h2 {
   font-size: var(--font-subtitle);
@@ -172,11 +199,22 @@ section,
 .members,
 table {
   background: var(--color-surface);
-  box-shadow: var(--elevation-low);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-card);
 }
 section {
-  padding: clamp(1.15rem, 2.4vw, 2rem);
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+/* A panel never contains another panel. */
+section :is(.members, table) {
+  background: none;
+  border: 0;
+}
+section .members {
+  margin-block-end: 0;
+}
+section .members li {
+  padding-inline: 0;
 }
 section > :first-child {
   margin-top: 0;
@@ -186,7 +224,7 @@ section > :last-child {
 }
 .access {
   max-width: 31rem;
-  margin: clamp(2rem, 8vh, 7rem) auto;
+  margin: clamp(2rem, 8dvh, 7rem) auto;
   display: grid;
   gap: var(--space-lg);
   grid-template-columns: minmax(0, 1fr);
@@ -225,8 +263,9 @@ form {
   grid-template-columns: minmax(0, 1fr) minmax(9rem, auto) auto;
   align-items: end;
 }
-.assignment label {
+form label:not(.refund-check) {
   font-weight: 700;
+  font-size: var(--font-caption);
 }
 .badge {
   background: var(--skin-sage-bg);
@@ -260,13 +299,17 @@ form {
   padding: 0;
 }
 .members li {
-  padding: var(--space-xl);
+  padding: var(--space-lg) var(--space-xl);
 }
 .members strong {
   margin-inline-end: auto;
 }
+tbody th {
+  font-weight: inherit;
+}
 .members li + li,
-td {
+td,
+tbody th {
   border-top: 1px solid var(--color-divider);
 }
 table {
@@ -293,90 +336,49 @@ td {
 .history {
   margin-top: var(--space-section);
 }
-.history label {
-  grid-template-columns: auto auto;
+.inline-filter,
+.inline-filter label {
+  display: flex;
   align-items: center;
+  gap: var(--space-sm);
+}
+.inline-filter label {
+  font-size: var(--font-caption);
+  font-weight: 700;
 }
 @media (max-width: 60rem) {
   .workspace {
     display: block;
-    margin-top: 0.65rem;
   }
   nav {
-    position: static;
-    margin-bottom: 1rem;
-    background: var(--color-surface);
-    border-radius: var(--radius-control);
-    padding: 0.25rem 0.75rem;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-divider);
+    padding: 0.25rem 1rem;
   }
   .menu {
     display: flex;
     width: 100%;
+    padding: 0;
   }
   .menu[aria-expanded="false"] + #sections {
     display: none;
   }
   #sections {
-    padding-bottom: 0.6rem;
+    position: static;
+    padding-block-end: 0.6rem;
   }
 }
 @media (max-width: 48rem) {
-  .assignment {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .topbar div span {
     display: none;
   }
-  .topbar {
-    padding-block: 0.6rem;
-    gap: 0.4rem;
-  }
-  .topbar .ui-button {
-    padding-inline: 0.65rem;
-  }
-  .topbar div {
-    gap: 0;
-  }
-  .members li {
-    align-items: start;
-    flex-direction: column;
-  }
-  table:not(.trend),
-  table:not(.trend) tbody,
-  table:not(.trend) td,
-  table:not(.trend) tr,
-  table:not(.trend) caption {
-    display: block;
-  }
-  table:not(.trend) {
-    background: none;
-    box-shadow: none;
-  }
-  table:not(.trend) thead {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  table:not(.trend) tr {
-    background: var(--color-surface);
-    border-radius: var(--radius-control);
-    margin-block-end: 1rem;
-    padding: 0.75rem;
-  }
-  table:not(.trend) td {
-    display: grid;
-    grid-template-columns: 30% minmax(0, 1fr);
-    padding: 0.5rem;
-    gap: 0.5rem;
-    justify-items: start;
-    border: 0;
-  }
-  table:not(.trend) td::before {
-    content: attr(data-label);
-    font-weight: 700;
-  }
+}
+.attention li a,
+.payments a,
+.tickets a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.5rem;
 }
 
 section + section,
@@ -414,7 +416,7 @@ section + section,
   gap: var(--space-md);
   margin-block-end: var(--space-lg);
 }
-.heading :is(h1, h2) {
+.heading :is(h1, h2, p) {
   margin: 0;
 }
 .metric dd {
@@ -430,7 +432,7 @@ section + section,
   width: 100%;
 }
 .bar svg {
-  width: 72%;
+  flex: 1;
   height: 0.8rem;
   fill: var(--color-green);
   background: var(--color-ivory);
@@ -454,6 +456,9 @@ section + section,
 .ticket-form {
   max-width: 42rem;
 }
+.ticket-form > .ui-button {
+  justify-self: start;
+}
 .ticket-form + .ticket-form {
   border-top: 1px solid var(--color-divider);
   padding-top: 1.5rem;
@@ -467,32 +472,15 @@ section + section,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  border-inline-start: 3px solid var(--color-sage);
-  padding-left: 0.85rem;
 }
-.progress {
-  background: var(--color-ink);
-  color: var(--color-surface);
-}
-.progress dd {
-  color: var(--color-surface);
-  font-size: 2rem;
-}
-.progress dt,
-.progress h2 svg {
-  color: var(--skin-sage-bg);
-}
-.progress p,
-#queue p,
+
+.metric + p,
 .trend,
 .attention li,
 .members li > div > div {
   font-size: var(--font-caption);
 }
-.progress p {
-  color: var(--skin-sage-bg);
-  max-width: 80ch;
-}
+
 .attention {
   background: var(--skin-sage-bg);
   padding-block: 1.15rem;
@@ -518,14 +506,13 @@ section + section,
   margin: 0;
 }
 .issues {
-  background: var(--skin-sand-bg);
-  color: var(--skin-sand-fg);
+  background: var(--color-surface);
+  border-color: var(--color-warning);
 }
-.issues a {
-  color: inherit;
+.issues li .ui-icon {
+  color: var(--color-warning);
 }
 .trend {
-  box-shadow: none;
   font-variant-numeric: tabular-nums;
 }
 .trend td,
@@ -541,18 +528,24 @@ section + section,
   scroll-margin: 1rem;
 }
 @media (max-width: 36rem) {
-  .topbar div {
-    flex: 1 1 50%;
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
   }
   .topbar .badge {
-    margin-right: auto;
+    justify-self: start;
+  }
+  .topbar > :nth-child(even) {
+    justify-self: end;
+  }
+  .topbar .ui-button {
+    border-color: transparent;
+    padding-inline: 0;
   }
   .metric {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem 0.5rem;
-  }
-  .metric > div {
-    padding-left: 0.5rem;
   }
   .metric dd {
     font-size: 1.32rem;
@@ -577,41 +570,22 @@ section + section,
     margin: 0;
     width: fit-content;
   }
-  .members li {
-    padding: 1rem;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  main > section,
-  main > .members {
-    animation: enter var(--motion-normal) var(--motion-enter);
-  }
   nav a {
     transition:
       background-color var(--motion-fast),
       color var(--motion-fast);
   }
 }
-@keyframes enter {
-  from {
-    opacity: 0;
-    transform: translateY(var(--motion-distance));
-  }
-}
 
 #queue .metric {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.member-id span:first-child {
+.member-id > span:first-child {
   display: block;
 }
 @media (max-width: 48rem) {
-  table:not(.trend) td.member-id {
-    grid-template-columns: minmax(0, 1fr);
-    background: var(--color-ivory);
-    border-radius: var(--radius-control);
-    padding: 1rem;
-  }
   #queue .metric {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -644,7 +618,9 @@ section + section,
   justify-content: center;
 }
 .payment-review {
-  border-inline-start: 0.35rem solid var(--skin-sand-fg);
+  background: var(--skin-sand-bg);
+  color: var(--skin-sand-fg);
+  border-color: transparent;
 }
 .payment-effect {
   background: var(--skin-sage-bg);
@@ -667,7 +643,119 @@ section + section,
   height: 1.2rem;
   accent-color: var(--color-green);
 }
-@media (max-width: 47rem) {
+
+a.ui-button--secondary:hover {
+  background: var(--color-ivory);
+  border-color: var(--color-green);
+}
+.record-id {
+  color: var(--color-muted);
+  font-size: var(--font-caption);
+}
+.record-plan {
+  background: var(--skin-sage-bg);
+  color: var(--skin-sage-fg);
+  padding: var(--space-lg);
+  border-radius: var(--radius-control);
+}
+.record-plan p {
+  font-size: var(--font-caption);
+}
+.record-plan strong {
+  display: block;
+  font-size: var(--font-body);
+}
+.record-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-xl) var(--space-section);
+  margin-block-start: var(--space-xl);
+}
+.record-groups :is(h3, dl, dd) {
+  margin: 0;
+}
+.record-groups dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-block: 0.75rem;
+}
+.record-groups dl > div + div {
+  border-block-start: 1px solid var(--color-divider);
+}
+.record-groups dt {
+  color: var(--color-muted);
+}
+.record-groups dd {
+  font-weight: 700;
+  text-align: end;
+}
+
+.ui-field textarea {
+  resize: vertical;
+}
+[role="status"]:empty {
+  margin: 0;
+}
+[role="alert"]:has(.ui-button) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+}
+@media (forced-colors: active) {
+  nav a[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+.metric + p {
+  color: var(--color-muted);
+}
+
+/* Tables and forms depend on the content column, not the window. */
+@container content (inline-size < 44rem) {
+  .assignment {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .members li > :first-child {
+    flex-basis: 100%;
+  }
+  table:not(.trend),
+  table:not(.trend) :is(tbody, tr, caption) {
+    display: block;
+  }
+  table:not(.trend) {
+    background: none;
+    border: 0;
+  }
+  /* Each cell carries its own label, so the header row would repeat it. */
+  table:not(.trend) thead {
+    display: none;
+  }
+  table:not(.trend) tr {
+    background: var(--color-surface);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-control);
+    margin-block-end: 0.75rem;
+    padding: 0.5rem;
+  }
+  table:not(.trend) :is(td, tbody th) {
+    display: grid;
+    grid-template-columns: 30% minmax(0, 1fr);
+    padding: 0.5rem;
+    gap: 0.5rem;
+    justify-items: start;
+    border: 0;
+  }
+  table:not(.trend) :is(td, tbody th)::before {
+    content: attr(data-label);
+    font-weight: 700;
+  }
+  table:not(.trend) .member-id {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .payment-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -675,10 +763,22 @@ section + section,
   .payment-filters button {
     grid-column: 1/-1;
   }
-  .payments li {
-    gap: var(--space-sm);
+}
+@container content (inline-size < 24rem) {
+  .payment-filters {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .payments li > div:first-child {
-    width: 100%;
+}
+
+@media (pointer: coarse) {
+  .workspace main a,
+  .refund-check {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+  }
+  main .refund-check {
+    display: grid;
   }
 }

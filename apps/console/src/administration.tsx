@@ -1,6 +1,12 @@
-import { Button, Field, LoadingState, Select } from "@amuniva/ui";
+import {
+  Button,
+  Dialog,
+  DialogCancel,
+  Field,
+  LoadingState,
+  Select,
+} from "@amuniva/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BackLink } from "./common";
 import { useRef, useState } from "react";
 import type { ApiSchemas } from "@amuniva/api-client";
 import { change } from "./lib/commands";
@@ -24,16 +30,19 @@ export function Roles() {
   const user = client.getQueryData(me.queryKey);
   const list = useQuery(roles);
   const form = useRef<HTMLFormElement>(null);
-  const [confirm, setConfirm] = useState<string>();
+  const [confirm, setConfirm] = useState<ApiSchemas["ConsoleAssignment"]>();
+  const heading = useRef<HTMLHeadingElement>(null);
   const update = useCommand(change, async () => {
     form.current?.reset();
-    setConfirm(undefined);
+    if (confirm) {
+      setConfirm(undefined);
+      heading.current?.focus();
+    }
     await client.invalidateQueries({ queryKey: roles.queryKey });
   });
   const disabled = update.isPending || update.wait.blocked;
   return (
     <>
-      <BackLink destination="/" />
       <h1>{t.roles}</h1>
       <section>
         <p>{t.info}</p>
@@ -67,11 +76,13 @@ export function Roles() {
             {t.grant}
           </Button>
         </form>
-        <RequestError error={update.error} />
+        {!confirm && <RequestError error={update.error} />}
         <RetryWait seconds={update.wait.seconds} />
-        {update.isSuccess && <p role="status">{t.updated}</p>}
+        <p role="status">{update.isSuccess && t.updated}</p>
       </section>
-      <h2>{t.assigned}</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        {t.assigned}
+      </h2>
       {list.isPending ? (
         <LoadingState label={t.loading} layout="list" />
       ) : list.isError ? (
@@ -82,35 +93,47 @@ export function Roles() {
             <li key={item.userId}>
               <strong>{item.email}</strong>
               <span className="badge">{item.role}</span>
-              {item.userId !== user?.userId &&
-                (item.userId === confirm ? (
-                  <>
-                    <Button
-                      disabled={disabled}
-                      variant="danger"
-                      onClick={() => update.mutate(item.userId)}
-                    >
-                      {t.confirm}
-                    </Button>
-                    <Button
-                      variant="quiet"
-                      onClick={() => setConfirm(undefined)}
-                    >
-                      {t.cancel}
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    aria-label={t.revoke + " " + item.email}
-                    variant="secondary"
-                    onClick={() => setConfirm(item.userId)}
-                  >
-                    {t.revoke}
-                  </Button>
-                ))}
+              {item.userId !== user?.userId && (
+                <Button
+                  aria-label={t.revoke + " " + item.email}
+                  variant="secondary"
+                  onClick={() => {
+                    update.reset();
+                    setConfirm(item);
+                  }}
+                >
+                  {t.revoke}
+                </Button>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {confirm && (
+        <Dialog
+          title={t.revoke}
+          closeLabel={t.cancel}
+          onClose={() => setConfirm(undefined)}
+          closeDisabled={update.isPending}
+        >
+          <p>
+            <strong>{confirm.email}</strong> · {confirm.role}
+          </p>
+          <p>{t.info}</p>
+          <div className="choices">
+            <DialogCancel>{t.cancel}</DialogCancel>
+            <Button
+              busy={update.isPending}
+              disabled={update.wait.blocked}
+              variant="danger"
+              onClick={() => update.mutate(confirm.userId)}
+            >
+              {t.confirm}
+            </Button>
+          </div>
+          <RequestError error={update.error} />
+          <RetryWait seconds={update.wait.seconds} />
+        </Dialog>
       )}
     </>
   );
@@ -125,7 +148,6 @@ export function Audit() {
   });
   return (
     <>
-      <BackLink destination="/" />
       <h1>{t.audit}</h1>
       {events.isPending ? (
         <LoadingState label={t.loading} layout="list" />
@@ -148,11 +170,11 @@ export function Audit() {
           <tbody>
             {events.data.map((event, i) => (
               <tr key={i}>
-                <td data-label={t.at}>
+                <th scope="row" data-label={t.at}>
                   <time dateTime={event.at}>
                     {date.format(new Date(event.at))}
                   </time>
-                </td>
+                </th>
                 <td data-label={t.action}>
                   {t.actions[event.action]} {event.role}
                   {event.reason && <div>{event.reason}</div>}

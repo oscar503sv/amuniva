@@ -42,6 +42,7 @@ export function useRetryWait() {
 export function RetryWait({ seconds }: { seconds: number }) {
   const { t } = useI18n();
   return seconds ? (
-    <p role="status">{t.wait.replace("{seconds}", String(seconds))}</p>
+    // The error alert announces the limit. A countdown must not speak each second.
+    <p role="timer">{t.wait.replace("{seconds}", String(seconds))}</p>
   ) : null;
 }

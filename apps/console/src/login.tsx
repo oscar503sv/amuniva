@@ -24,6 +24,14 @@ export function Login() {
         : t.login,
   );
   const form = useRef<HTMLFormElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const view = codes.length ? "codes" : step ? (step.secret ?? "code") : "";
+  const previous = useRef(view);
+  useEffect(() => {
+    if (previous.current === view) return;
+    previous.current = view;
+    title.current?.focus();
+  }, [view]);
   const submit = useCommand(
     async () => {
       const data = new FormData(form.current!);
@@ -56,7 +64,9 @@ export function Login() {
   if (codes.length)
     return (
       <section className="access">
-        <h1>{t.codes}</h1>
+        <h1 ref={title} tabIndex={-1}>
+          {t.codes}
+        </h1>
         <p>{t.once}</p>
         <ul className="codes">
           {codes.map((code) => (
@@ -77,7 +87,9 @@ export function Login() {
     );
   return (
     <section className="access">
-      <h1>{step ? (step.secret ? t.enroll : t.factor) : t.login}</h1>
+      <h1 ref={title} tabIndex={-1}>
+        {step ? (step.secret ? t.enroll : t.factor) : t.login}
+      </h1>
       {step?.secret && (
         <>
           <p>{t.instructions}</p>

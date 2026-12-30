@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { BackLink, State, Priority } from "./common";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { NoteField, noteText } from "./note-field";
 import { useRecord } from "./linked";
 import { uuid, ticketFilters } from "./lib/filters";
 import {
@@ -76,6 +77,7 @@ function Create({ open }: { open: (id: string) => void }) {
           hint={t.optional}
           name="userId"
           maxLength={36}
+          autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
         />
@@ -84,6 +86,7 @@ function Create({ open }: { open: (id: string) => void }) {
           hint={t.optional}
           name="householdId"
           maxLength={36}
+          autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
         />
@@ -127,25 +130,16 @@ function Editor({
   };
   return (
     <section>
-      <h2>{t.note}</h2>
-      <p id="privacy">{t.privacy}</p>
+      <h2>{t.manageTicket}</h2>
       <form
         ref={note}
         className="ticket-form"
         onSubmit={(e) => {
           e.preventDefault();
-          send({ note: value(new FormData(e.currentTarget), "note") });
+          send({ note: noteText(new FormData(e.currentTarget)) });
         }}
       >
-        <Field
-          label={t.note}
-          name="note"
-          aria-describedby="privacy"
-          required
-          maxLength={1000}
-          spellCheck={false}
-          autoComplete="off"
-        />
+        <NoteField label={t.note} hint={t.privacy} required />
         <Button disabled={blocked} type="submit">
           {t.addNote}
         </Button>
@@ -172,7 +166,7 @@ function Editor({
                 ))}
               </Select>
             </label>
-            <Button type="submit" disabled={blocked}>
+            <Button type="submit" variant="secondary" disabled={blocked}>
               {t.changeStatus}
             </Button>
           </form>
@@ -208,7 +202,11 @@ function Editor({
               <ReadError error={staff.error} retry={staff.refetch} />
             )}
             <div className="choices">
-              <Button type="submit" disabled={blocked || !staff.data}>
+              <Button
+                type="submit"
+                variant="secondary"
+                disabled={blocked || !staff.data}
+              >
                 {t.assign}
               </Button>
               {data.assignee !== meId && (
@@ -235,7 +233,7 @@ function Editor({
       )}
       <RequestError error={command.error} />
       <RetryWait seconds={command.wait.seconds} />
-      {command.isSuccess && <p role="status">{t.completed}</p>}
+      <p role="status">{command.isSuccess && t.completed}</p>
     </section>
   );
 }
@@ -442,7 +440,6 @@ export function Support() {
     );
   return (
     <>
-      <BackLink destination="/" />
       <div className="heading">
         <h1>{t.support}</h1>
         {manage && (
@@ -465,7 +462,6 @@ export function Support() {
         <TicketList
           manage={manage}
           key={JSON.stringify(filters)}
-          open={open}
           meId={actor.userId}
           filters={filters}
           setFilters={setFilters}
