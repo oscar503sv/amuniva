@@ -331,7 +331,7 @@ function Comparison() {
             </tr>
           ))}
           <tr>
-            <th scope="row">{plan.members}</th>
+            <th scope="row">{copy.members}</th>
             <td>2</td>
             <td>6</td>
           </tr>
