@@ -1,0 +1,17 @@
+.plus-benefits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-caption);
+}
+.plus-benefits li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.plus-benefits .ui-icon {
+  color: var(--color-green);
+}

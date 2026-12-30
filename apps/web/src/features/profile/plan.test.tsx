@@ -106,3 +106,110 @@ it.each([true, false])(
     else expect(screen.queryByText(warning)).toBeNull();
   },
 );
+
+async function billingProfile(
+  summary: Record<string, unknown>,
+  hidden = false,
+) {
+  const free = summary.plan === "FREE";
+  setTestFetch(async (input) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.endsWith("/me/profile"))
+      return Response.json({
+        ...profile,
+        billingEnabled: true,
+        hideAmountsByDefault: hidden,
+      });
+    if (url.endsWith("/spaces"))
+      return Response.json([{ id: "mine", kind: "PERSONAL", role: "OWNER" }]);
+    if (url.endsWith("/spaces/mine/plan"))
+      return Response.json({
+        name: free ? "FREE" : "PLUS",
+        enforced: true,
+        usage: [{ resource: "accounts", used: 5, limit: free ? 5 : null }],
+      });
+    if (url.endsWith("/me/plus"))
+      return Response.json({
+        plan: "PLUS",
+        indefinite: false,
+        notice: "",
+        gift: null,
+        paid: null,
+        grace: null,
+        monthly: "7.50",
+        ...summary,
+      });
+    return Response.json([]);
+  });
+  await renderRoute(
+    makeRouter(
+      "en",
+      createMemoryHistory({ initialEntries: ["/app/settings/profile"] }),
+    ),
+  );
+  await screen.findByText("Active accounts");
+}
+
+it.each([true, false])(
+  "integrates Free usage and a single promotion, respecting hidden prices (%s)",
+  async (hidden) => {
+    await billingProfile({ plan: "FREE" }, hidden);
+    expect(screen.getByText("Your plan · Free")).toBeVisible();
+    expect(screen.getByText(/Limit reached/)).toBeVisible();
+    expect(screen.getByText("Unlimited accounts and goals")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Explore Amuniva Plus" }),
+    ).toHaveAttribute("href", "/app/plus");
+    expect(document.querySelectorAll('a[href="/app/plus"]')).toHaveLength(1);
+    if (hidden) {
+      expect(screen.getByText("Amount hidden")).toBeInTheDocument();
+      expect(document.body.textContent).not.toContain("7.50");
+    } else expect(screen.getByText("$7.50")).toBeVisible();
+  },
+);
+
+it("shows the paid expiry and a compact link without a pitch", async () => {
+  await billingProfile({ paid: "2028-07-02T01:00:00Z" });
+  expect(screen.getByText(/Jul 1, 2028/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "View my plan" })).toHaveAttribute(
+    "href",
+    "/app/plus",
+  );
+  expect(document.body.textContent).not.toMatch(
+    /Explore Amuniva Plus|7\.50|Unlimited accounts/,
+  );
+});
+
+it("offers renewal once during grace", async () => {
+  await billingProfile({
+    notice: "GRACE",
+    paid: "2028-07-02T01:00:00Z",
+    grace: "2028-07-05T01:00:00Z",
+  });
+  expect(screen.getByText(/three-day grace period/)).toBeVisible();
+  expect(screen.getByText(/Jul 4, 2028/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Renew Plus" })).toHaveAttribute(
+    "href",
+    "/app/plus",
+  );
+  expect(document.querySelectorAll('a[href="/app/plus"]')).toHaveLength(1);
+});
+
+it.each([true, false])(
+  "only invites a gift holder to Plus if the gift expires (indefinite: %s)",
+  async (indefinite) => {
+    await billingProfile({
+      indefinite,
+      gift: indefinite ? null : "2028-07-02T01:00:00Z",
+    });
+    expect(
+      screen.getByText(
+        indefinite ? /no expiry date/ : /Complimentary Plus until Jul 1/,
+      ),
+    ).toBeVisible();
+    expect(document.querySelectorAll('a[href="/app/plus"]')).toHaveLength(
+      indefinite ? 0 : 1,
+    );
+    expect(document.body.textContent).not.toMatch(/Explore Amuniva Plus|7\.50/);
+  },
+);

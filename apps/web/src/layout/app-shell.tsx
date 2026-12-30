@@ -229,11 +229,13 @@ export function AppShell() {
                 </Button>
               )}
             </div>
-            {profile.billingEnabled && pathname !== "/app/plus" && (
-              <Suspense fallback={null}>
-                <PlusNotice />
-              </Suspense>
-            )}
+            {profile.billingEnabled &&
+              pathname !== "/app/plus" &&
+              pathname !== "/app/settings/profile" && (
+                <Suspense fallback={null}>
+                  <PlusNotice />
+                </Suspense>
+              )}
             <LoadingGroup>
               <Outlet />
             </LoadingGroup>

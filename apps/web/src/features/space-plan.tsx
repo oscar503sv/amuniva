@@ -7,9 +7,11 @@ import "./space-plan.css";
 export function SpacePlan({
   plan,
   includeInvitations = false,
+  embedded = false,
 }: {
   plan: ApiSchemas["SpacePlan"];
   includeInvitations?: boolean;
+  embedded?: boolean;
 }) {
   const { locale } = useI18n();
   const t = labels[locale];
@@ -19,9 +21,11 @@ export function SpacePlan({
   );
   return (
     <div className="space-plan">
-      <strong>
-        {t.plan} · {t[name]}
-      </strong>
+      {!embedded && (
+        <strong>
+          {t.plan} · {t[name]}
+        </strong>
+      )}
       <dl>
         {usage.map(({ resource, used, limit }) => (
           <div key={resource}>
@@ -41,7 +45,7 @@ export function SpacePlan({
       </dl>
       {full && (
         <p>
-          {t.keep} <PlusLink />
+          {t.keep} {!embedded && <PlusLink />}
         </p>
       )}
     </div>

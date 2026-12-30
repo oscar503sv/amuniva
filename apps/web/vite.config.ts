@@ -54,8 +54,13 @@ export default defineConfig({
               minShareCount: 2,
             },
             {
+              name: "plus-notices",
+              test: /[\\/]lib[\\/](queries[\\/]plus|catalogs[\\/]plus-notice)\.ts$/,
+            },
+            {
+              // Keep the shared presentation off the dashboard and the notice path.
               name: "plus",
-              test: /[\\/]lib[\\/](queries|catalogs)[\\/]plus\.ts$/,
+              test: /[\\/](lib[\\/]catalogs[\\/]plus\.ts|features[\\/]plus-summary\.tsx)$/,
             },
             {
               // Usage is shared by profile and household pages.
