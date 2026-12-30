@@ -114,8 +114,16 @@ reciben. El registro incluye las solicitudes de correo de verificación y recupe
 El healthcheck mide actividad del bucle por la antigüedad del archivo,
 con umbral de tres veces el intervalo de reclamo o 30 segundos, el que sea mayor.
 El log `outbox lag` informa `pending_count`, `oldest_pending_age_seconds`
-y `dead_count`. Cuenta como pendiente todo evento sin procesar y sin marca
-de muerto, incluidos los reclamados y los que esperan un reintento. Los logs
+y `dead_count`. Los eventos ajenos a Plus y `plus.verify` cuentan desde
+`created_at`, incluso durante el arrendamiento y la espera de reintento.
+Se excluyen únicamente los avisos Plus futuros sin intentos. Cuando vencen,
+su antigüedad parte de la programación original (`plus_scheduled_at`),
+que se conserva durante los reintentos. Si falta, se usa `available_at`
+antes del primer intento y `created_at` después.
+Al agotar los intentos normales, `plus_retry` guarda `plus_exhausted_at` y
+mantiene el contador en 9 para la recuperación horaria. Estos eventos se
+cuentan solo en `dead_count` hasta su reactivación o procesamiento.
+Los demás eventos agotados se identifican por `dead_at`. Los logs
 por lote registran procesados, reintentos y fallos de confirmación o reintento.
 Los errores registran tipos y excluyen el payload y los mensajes originales.
 
@@ -1153,7 +1161,7 @@ Aplicar 00075 con goose antes de actualizar worker, API y proxy con la consola. 
 
 Revisar semanalmente casos antiguos, resueltos y sin asignar. Reasignar los de personal que pierda acceso, también al cambiar a Viewer. Cerrar tras confirmar la resolución. El cierre es terminal. El ciclo de retención del worker llama a `purge_tickets()` y elimina hasta 100 casos cerrados hace más de 365 días con su historial por ejecución. Una interrupción del worker retrasa la eliminación. Tras una restauración, comprobar desvinculaciones de cuentas y ejecutar de nuevo la retención antes de habilitar consultas.
 
-Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilidad del proveedor sin exponer destinatarios ni payloads. Los agotados corresponden a entregas retenidas tras consumir intentos. Actualizar la lista de correo de `console_health()` mediante migración cuando cambie el registro de entregas del worker. Revisar por separado reintentos de purga según ADR-067. Para 5xx y pánicos usar Owlee cuando esté configurado según el documento 07 de monitoreo. Las sondas de disponibilidad no dan un histórico de errores.
+Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilidad del proveedor sin exponer destinatarios ni payloads. Los agotados corresponden a entregas retenidas tras consumir intentos. La consola incluye `plus.receipt`, `plus.week`, `plus.day` y `plus.expiry` con las mismas reglas de atraso. La verificación de cobros se mide en el outbox general. Actualizar la lista de correo de `console_health()` mediante migración cuando cambie el registro de entregas del worker. Revisar por separado reintentos de purga según ADR-067. Para 5xx y pánicos usar Owlee cuando esté configurado según el documento 07 de monitoreo. Las sondas de disponibilidad no dan un histórico de errores.
 
 **Reversión de 00075.** Solo en desarrollo o CI sin tickets ni eventos asociados. El Down bloquea las tablas, rechaza descartar expedientes y revalida el catálogo anterior de eventos antes de retirar funciones, índices y tablas. En entornos compartidos deshabilitar las rutas, conservar el worker compatible y corregir hacia adelante con otra migración. Un Down no restaura contenido purgado.
 
@@ -1185,6 +1193,6 @@ Si aumentan los pendientes o la antigüedad, revisar el worker y la disponibilid
 
 **Prueba local opcional** Compose local crea los archivos vacíos al inicializar. Con `APP_ENV=development` y modo `test` se admite el origen `http://localhost` con puerto local. Para una prueba autorizada con la pasarela externa, establecer `API_INTERNET_ACCESS=true` y recrear la red local `api_access` para habilitar el enmascaramiento de salida. Está desactivado por defecto. Mantener `WOMPI_SIMULATOR=false` en esa prueba. El E2E utiliza únicamente el simulador.
 
-**Operación** Revisar `SELECT review,total FROM amuniva.plus_review_counts` mediante el rol de lectura y vigilar antigüedad de órdenes pendientes, fallos de conciliación y reintentos de `plus.verify` y correo. Los WARN clasifican errores de pasarela, encolado y motivos de revisión. Evitar identificadores como etiquetas. Si falta una aprobación, contrastar en el portal autorizado y revisar el outbox antes de sugerir otro intento. En test los listados no permiten recuperar un pago si faltan retorno y webhook. La devolución manual en Wompi todavía no retira Plus en Amuniva. La consola se implementará por separado. No modificar cargos mediante SQL.
+**Operación** Revisar `SELECT review,total FROM amuniva.plus_review_counts` mediante el rol de lectura y vigilar antigüedad de órdenes pendientes, fallos de conciliación y reintentos de `plus.verify` y correo. Los WARN clasifican errores de pasarela, encolado y motivos de revisión. Investigar `unknown_order` y `order_mismatch` en el portal autorizado. La tarea de retención retira enlaces y órdenes disociadas sin cobro tras 90 días aunque las ventas estén apagadas. Esa limpieza no requiere acceso a Wompi ni envía correos. Evitar identificadores como etiquetas. Si falta una aprobación, contrastar en el portal autorizado y revisar el outbox antes de sugerir otro intento. En test los listados no permiten recuperar un pago si faltan retorno y webhook. La devolución manual en Wompi todavía no retira Plus en Amuniva. La consola se implementará por separado. No modificar cargos mediante SQL.
 
 **Interrupción y reversión** Para una pausa con cobros en curso bloquear primero el POST de checkout en el borde. Mantener retorno, webhook y worker operativos para liquidar pendientes. Desactivar la función en ambos servicios también detiene las verificaciones y avisos, por lo que hay que revisar eventos pendientes antes y después y reanudar con el mismo modo. Los períodos existentes siguen proyectándose hasta vencer. Si se rota el secreto coordinar el cambio de ambos servicios y conciliar los avisos firmados con la clave anterior. Conservar el esquema cuando existan órdenes o avisos. El Down vacío restaura la vista de 00076.

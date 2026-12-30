@@ -121,9 +121,7 @@ export function PlusPage({
               {data.gift && (
                 <p>
                   {copy.overlap} {date(data.gift)}.{" "}
-                  {data.paid && data.notice !== "GRACE"
-                    ? copy.extend
-                    : copy.today}
+                  {data.paid ? copy.extend : copy.today}
                 </p>
               )}
               <fieldset disabled={disabled}>

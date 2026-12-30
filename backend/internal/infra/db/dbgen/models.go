@@ -605,6 +605,14 @@ type AmunivaOutboxEvent struct {
 	ClaimToken        pgtype.UUID
 	ProcessedAt       pgtype.Timestamptz
 	DeadAt            pgtype.Timestamptz
+	PlusScheduledAt   pgtype.Timestamptz
+	PlusExhaustedAt   pgtype.Timestamptz
+}
+
+type AmunivaOutboxHealth struct {
+	EventType    string
+	PendingSince interface{}
+	DeadAt       pgtype.Timestamptz
 }
 
 type AmunivaPlanGrant struct {

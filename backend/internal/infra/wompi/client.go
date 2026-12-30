@@ -116,7 +116,13 @@ func (c *Client) send(req *http.Request, out any) (int, error) {
 		case resp.StatusCode >= 400:
 			class = "4xx"
 		}
-		return resp.StatusCode, failure(class)
+		cause := failure(class)
+		// An explicit rejection is safe to retry on the same reservation.
+		// A request timeout gives no evidence of whether a link was created.
+		if create && resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout {
+			cause = errors.Join(cause, billing.ErrNotSent)
+		}
+		return resp.StatusCode, cause
 	}
 	if out != nil {
 		data, err := io.ReadAll(io.LimitReader(resp.Body, 512<<10+1))
@@ -156,7 +162,7 @@ func (c *Client) auth(ctx context.Context, invalid string) (string, error) {
 
 func (c *Client) call(ctx context.Context, method, path string, body []byte, out any) error {
 	var token string
-	for range 2 {
+	for attempt := range 2 {
 		var err error
 		token, err = c.auth(ctx, token)
 		if err != nil {
@@ -171,7 +177,7 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, out
 			req.Header.Set("Content-Type", "application/json")
 		}
 		status, err := c.send(req, out)
-		if status != 401 {
+		if status != http.StatusUnauthorized || attempt == 1 {
 			return err
 		}
 	}

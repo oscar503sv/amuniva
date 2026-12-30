@@ -9,11 +9,13 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/oscar503sv/amuniva/backend/internal/billing"
 	"github.com/oscar503sv/amuniva/backend/internal/infra/config"
 )
 
@@ -200,5 +202,48 @@ func TestVerificationFields(t *testing.T) {
 	got, err := c.Inspect(t.Context(), "8", "ref")
 	if err != nil || len(got.Transactions) != 2 || got.Transactions[0] != id || got.Transactions[1] != id2 {
 		t.Fatal("missing transactions")
+	}
+}
+
+func TestCreateRetryEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		status          int
+		connected, safe bool
+	}{
+		{"dial", 0, false, true}, {"timeout after connect", 0, true, false},
+		{"bad request", 400, true, true}, {"expired credentials", 401, true, true},
+		{"timeout response", 408, true, false}, {"throttled", 429, true, true},
+		{"unavailable", 503, true, false}, {"malformed success", 200, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := New(config.Billing{}, "https://app.example.test")
+			c.token, c.expiry = "cached", time.Now().Add(time.Hour)
+			posts := 0
+			c.http.Transport = simulatedTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/connect/token" {
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"access_token":"fresh","expires_in":3600}`))}, nil
+				}
+				posts++
+				if tc.connected {
+					httptrace.ContextClientTrace(r.Context()).GotConn(httptrace.GotConnInfo{})
+				}
+				if tc.status == 0 {
+					return nil, context.DeadlineExceeded
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader("invalid"))}, nil
+			})
+			_, err := c.Create(t.Context(), "fixture", "MONTH", 699, time.Now())
+			if !errors.Is(err, ErrUnavailable) || errors.Is(err, billing.ErrNotSent) != tc.safe {
+				t.Fatal("incorrect POST retry classification")
+			}
+			wantPosts := 1
+			if tc.status == http.StatusUnauthorized {
+				wantPosts = 2
+			}
+			if posts != wantPosts {
+				t.Fatal("unexpected automatic retry")
+			}
+		})
 	}
 }

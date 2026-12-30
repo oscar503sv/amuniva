@@ -249,11 +249,23 @@ func (s Service) Confirm(ctx context.Context, id, expected, user string) (string
 	if err != nil {
 		return "PENDING", err
 	}
-	if !payment.Approved || payment.Currency != "USD" || !ValidID(payment.Order) || (expected != "" && payment.Order != expected) {
+	if !payment.Approved || payment.Currency != "USD" {
+		return "INCOMPLETE", nil
+	}
+	if !ValidID(payment.Order) {
+		slog.Warn("payment verification failed", "class", "unknown_order")
+		return "INCOMPLETE", nil
+	}
+	if expected != "" && payment.Order != expected {
+		slog.Warn("payment verification failed", "class", "order_mismatch")
 		return "INCOMPLETE", nil
 	}
 	var status string
 	err = s.DB.QueryRow(ctx, "SELECT amuniva.plus_confirm($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid)", payment.Order, payment.ID, payment.Amount, payment.Live, s.Live, payment.Supported, user).Scan(&status)
+	if status == "UNKNOWN_ORDER" {
+		slog.Warn("payment verification failed", "class", "unknown_order")
+		return "INCOMPLETE", nil
+	}
 	if reason, review := strings.CutPrefix(status, "REVIEW_"); review {
 		slog.Warn("payment requires review", "reason", reason)
 		return "INCOMPLETE", nil

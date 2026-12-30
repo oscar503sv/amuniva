@@ -6,7 +6,12 @@ import { renderRoute } from "../render-route.test-support";
 import { makeRouter } from "../router";
 import { takeLinkToken } from "../lib/link-token";
 
-async function showPlus(indefinite = false, raw?: string, enabled = true) {
+async function showPlus(
+  indefinite = false,
+  raw?: string,
+  enabled = true,
+  grace = false,
+) {
   const sent: unknown[] = [];
   setTestFetch(async (input: RequestInfo | URL) => {
     const request = input instanceof Request ? input : null;
@@ -26,7 +31,9 @@ async function showPlus(indefinite = false, raw?: string, enabled = true) {
         annual: "59.99",
         indefinite,
         gift: indefinite ? null : "2028-08-01T01:00:00Z",
-        notice: "",
+        notice: grace ? "GRACE" : "",
+        paid: grace ? "2028-07-02T01:00:00Z" : null,
+        grace: grace ? "2028-07-05T01:00:00Z" : null,
         history: [
           {
             term: "MONTH",
@@ -136,4 +143,10 @@ it("blocks a second purchase while preparing the hosted checkout", async () => {
   resolve(Response.json({ code: "CHECKOUT_DAILY_LIMIT" }, { status: 409 }));
   await waitFor(() => expect(pay).toBeEnabled());
   expect(posts).toBe(1);
+});
+
+it("extends the expired paid period when grace overlaps a gift", async () => {
+  await showPlus(false, undefined, true, true);
+  expect(screen.getByText(/purchase extends your paid period/)).toBeVisible();
+  expect(screen.queryByText(/your period starts today/)).toBeNull();
 });

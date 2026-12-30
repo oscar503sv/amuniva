@@ -97,6 +97,11 @@ GRANT SELECT(id,order_id,recorded_at,amount_minor,currency,review,starts_at,ends
 GRANT SELECT(payment_id,refunded_at) ON amuniva.plus_refunds TO app_runtime;
 GRANT SELECT ON amuniva.plus_periods TO app_runtime;
 
+-- Retry backoff changes available_at. Preserve the original notification time
+-- and mark exhausted Plus deliveries without disabling their hourly recovery.
+ALTER TABLE amuniva.outbox_events ADD COLUMN plus_scheduled_at timestamptz,
+    ADD COLUMN plus_exhausted_at timestamptz;
+
 CREATE UNIQUE INDEX plus_events ON amuniva.outbox_events(event_type,aggregate_public_id)
  WHERE event_type LIKE 'plus.%';
 
@@ -135,7 +140,7 @@ SET search_path=pg_catalog,pg_temp AS $$
  INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload)
  SELECT 'plus.verify','plus_verification',id,'{}' FROM verification WHERE true
  ON CONFLICT (event_type,aggregate_public_id) WHERE event_type LIKE 'plus.%'
- DO UPDATE SET attempts=0,processed_at=NULL,dead_at=NULL,last_error=NULL,available_at=statement_timestamp()
+ DO UPDATE SET attempts=0,processed_at=NULL,dead_at=NULL,plus_exhausted_at=NULL,last_error=NULL,available_at=statement_timestamp()
  WHERE outbox_events.processed_at IS NOT NULL OR outbox_events.dead_at IS NOT NULL
     OR (outbox_events.claim_token IS NULL AND outbox_events.attempts>0 AND outbox_events.available_at>statement_timestamp())
 $$;
@@ -157,13 +162,14 @@ DECLARE
     instant timestamptz;
 BEGIN
     SELECT buyer INTO owner_id FROM amuniva.plus_orders WHERE id=ref;
-    IF NOT FOUND OR (actor IS NOT NULL AND actor IS DISTINCT FROM owner_id) THEN RETURN 'INCOMPLETE'; END IF;
+    IF NOT FOUND THEN RETURN 'UNKNOWN_ORDER'; END IF;
+    IF actor IS NOT NULL AND actor IS DISTINCT FROM owner_id THEN RETURN 'INCOMPLETE'; END IF;
     -- Same order as erasure and administrative grants. Refresh snapshots after waiting.
     PERFORM FROM amuniva.users WHERE id=owner_id FOR UPDATE;
     SELECT id INTO personal FROM amuniva.spaces WHERE personal_owner_user_id=owner_id AND kind='PERSONAL';
     PERFORM pg_advisory_xact_lock(hashtextextended('personal-plan:'||personal::text,0));
     SELECT * INTO o FROM amuniva.plus_orders WHERE id=ref FOR UPDATE;
-    IF NOT FOUND THEN RETURN 'INCOMPLETE'; END IF;
+    IF NOT FOUND THEN RETURN 'UNKNOWN_ORDER'; END IF;
     IF actor IS NOT NULL AND (actor IS DISTINCT FROM o.buyer OR NOT EXISTS
         (SELECT FROM amuniva.users WHERE id=actor AND status='ACTIVE')) THEN RETURN 'INCOMPLETE'; END IF;
     SELECT CASE WHEN order_id=ref AND review IS NULL AND NOT EXISTS
@@ -188,8 +194,8 @@ BEGIN
     IF NOT FOUND THEN RETURN 'INCOMPLETE'; END IF;
     IF reason IS NOT NULL THEN RETURN 'REVIEW_'||reason; END IF;
     UPDATE amuniva.plus_orders SET status='PAID',link_url=NULL WHERE id=ref;
-    INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,available_at)
-      SELECT kind,'plus_order',ref,'{}',due FROM (VALUES
+    INSERT INTO amuniva.outbox_events(event_type,aggregate_type,aggregate_public_id,payload,available_at,plus_scheduled_at)
+      SELECT kind,'plus_order',ref,'{}',due,due FROM (VALUES
         ('plus.receipt',instant),('plus.week',ending-interval '168 hours'),
         ('plus.day',ending-interval '24 hours'),('plus.expiry',ending)) AS dates(kind,due);
     RETURN 'CONFIRMED';
@@ -214,21 +220,34 @@ SET search_path=pg_catalog,pg_temp AS $$
 $$;
 -- +goose StatementEnd
 
+-- Privacy maintenance is independent of checkout availability and gateway mode.
 -- +goose StatementBegin
-CREATE FUNCTION amuniva.plus_due(production boolean)
-RETURNS TABLE(ref uuid,link text,active boolean) LANGUAGE sql SECURITY DEFINER
+CREATE FUNCTION amuniva.purge_plus_orders() RETURNS bigint LANGUAGE sql SECURITY DEFINER
 SET search_path=pg_catalog,pg_temp AS $$
  WITH disassociate AS (
    UPDATE amuniva.plus_orders SET link_id=NULL,erase_after=NULL,next_check=NULL
     WHERE id IN (SELECT x.id FROM amuniva.plus_orders x WHERE x.erase_after<=statement_timestamp() AND x.buyer IS NULL
         AND EXISTS (SELECT FROM amuniva.plus_payments p WHERE p.order_id=x.id)
         ORDER BY x.erase_after LIMIT 100 FOR UPDATE SKIP LOCKED)
+   RETURNING 1
  ), cleanup AS (
    DELETE FROM amuniva.plus_orders d WHERE d.id IN (
      SELECT x.id FROM amuniva.plus_orders x WHERE x.erase_after<=statement_timestamp() AND x.buyer IS NULL
       AND NOT EXISTS (SELECT FROM amuniva.plus_payments p WHERE p.order_id=x.id)
      ORDER BY x.erase_after LIMIT 100 FOR UPDATE SKIP LOCKED)
- ), due AS (
+   RETURNING 1
+ )
+ SELECT (SELECT count(*) FROM disassociate)+(SELECT count(*) FROM cleanup)
+$$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION amuniva.purge_plus_orders() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION amuniva.purge_plus_orders() TO app_worker;
+
+-- +goose StatementBegin
+CREATE FUNCTION amuniva.plus_due(production boolean)
+RETURNS TABLE(ref uuid,link text,active boolean) LANGUAGE sql SECURITY DEFINER
+SET search_path=pg_catalog,pg_temp AS $$
+ WITH due AS (
    SELECT id FROM amuniva.plus_orders WHERE live=production
     AND next_check<=statement_timestamp() AND ((erase_after IS NULL AND expires_at>statement_timestamp()-interval '7 days')
         OR erase_after>statement_timestamp())
@@ -277,6 +296,7 @@ GRANT EXECUTE ON FUNCTION amuniva.plus_link(uuid,text,text,boolean),
 CREATE FUNCTION amuniva.plus_retry() RETURNS trigger LANGUAGE plpgsql
 SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
+    NEW.plus_exhausted_at:=NEW.dead_at;
     NEW.attempts:=9;
     NEW.dead_at:=NULL;
     NEW.available_at:=statement_timestamp()+interval '1 hour';
@@ -288,17 +308,52 @@ CREATE TRIGGER plus_retry BEFORE UPDATE OF dead_at ON amuniva.outbox_events
  FOR EACH ROW WHEN (NEW.event_type LIKE 'plus.%' AND NEW.dead_at IS NOT NULL)
  EXECUTE FUNCTION amuniva.plus_retry();
 
+-- Both security-definer aggregates use the same visibility and age rules.
+CREATE VIEW amuniva.outbox_health AS
+ SELECT event_type,
+    CASE WHEN event_type IN ('plus.receipt','plus.week','plus.day','plus.expiry')
+         THEN coalesce(plus_scheduled_at, CASE WHEN attempts=0 THEN available_at ELSE created_at END)
+         ELSE created_at END AS pending_since,
+    coalesce(dead_at,plus_exhausted_at) AS dead_at
+ FROM amuniva.outbox_events
+ WHERE processed_at IS NULL AND NOT (
+     event_type IN ('plus.receipt','plus.week','plus.day','plus.expiry')
+     AND attempts=0 AND available_at>statement_timestamp());
+
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION amuniva.outbox_stats()
 RETURNS TABLE (pending_count bigint, oldest_pending_age_seconds bigint, dead_count bigint)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT count(*) FILTER (WHERE e.dead_at IS NULL),
-        coalesce(greatest(0, floor(extract(epoch FROM statement_timestamp() -
-            min(CASE WHEN e.event_type LIKE 'plus.%' THEN e.available_at ELSE e.created_at END) FILTER (WHERE e.dead_at IS NULL))))::bigint, 0),
-        count(*) FILTER (WHERE e.dead_at IS NOT NULL)
-    FROM amuniva.outbox_events AS e
-    WHERE e.processed_at IS NULL AND (e.available_at<=statement_timestamp() OR e.dead_at IS NOT NULL);
+    SELECT count(*) FILTER (WHERE dead_at IS NULL),
+        greatest(0,floor(extract(epoch FROM statement_timestamp() -
+            min(pending_since) FILTER (WHERE dead_at IS NULL))))::bigint,
+        count(*) FILTER (WHERE dead_at IS NOT NULL)
+    FROM amuniva.outbox_health;
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION amuniva.console_health()
+RETURNS TABLE(pending bigint, age_seconds bigint, failed bigint, last_failure timestamptz, scheduled bigint, retrying bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT o.*,p.scheduled,p.retrying
+    FROM (
+        SELECT count(*) FILTER (WHERE dead_at IS NULL),
+            greatest(0,floor(extract(epoch FROM statement_timestamp() -
+                min(pending_since) FILTER (WHERE dead_at IS NULL))))::bigint,
+            count(*) FILTER (WHERE dead_at IS NOT NULL),max(dead_at)
+        FROM amuniva.outbox_health WHERE event_type IN (
+            'plus.receipt','plus.week','plus.day','plus.expiry',
+            'identity.email_change.requested','identity.email_changed','household.membership.notice',
+            'identity.welcome','identity.deletion_requested','identity.totp_enabled','identity.totp_disabled',
+            'identity.codes_regenerated','identity.recovery_used','identity.password_changed','identity.data_exported',
+            'identity.email_verification.requested','identity.password_reset.requested','household.invitation.requested','beta.invitation.requested')
+    ) o CROSS JOIN (
+        SELECT count(*) FILTER (WHERE purge_attempts=0) AS scheduled,
+               count(*) FILTER (WHERE purge_attempts>0) AS retrying
+        FROM amuniva.users WHERE deletion_scheduled_at IS NOT NULL
+    ) p
 $$;
 -- +goose StatementEnd
 
@@ -324,7 +379,32 @@ AS $$
     WHERE e.processed_at IS NULL;
 $$;
 -- +goose StatementEnd
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION amuniva.console_health()
+RETURNS TABLE(pending bigint, age_seconds bigint, failed bigint, last_failure timestamptz, scheduled bigint, retrying bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT o.*,p.scheduled,p.retrying
+    FROM (
+        SELECT count(*) FILTER (WHERE dead_at IS NULL),
+            greatest(0,floor(extract(epoch FROM statement_timestamp() -
+                min(created_at) FILTER (WHERE dead_at IS NULL))))::bigint,
+            count(*) FILTER (WHERE dead_at IS NOT NULL),max(dead_at)
+        FROM amuniva.outbox_events WHERE processed_at IS NULL AND event_type IN (
+            'identity.email_change.requested','identity.email_changed','household.membership.notice',
+            'identity.welcome','identity.deletion_requested','identity.totp_enabled','identity.totp_disabled',
+            'identity.codes_regenerated','identity.recovery_used','identity.password_changed','identity.data_exported',
+            'identity.email_verification.requested','identity.password_reset.requested','household.invitation.requested','beta.invitation.requested')
+    ) o CROSS JOIN (
+        SELECT count(*) FILTER (WHERE purge_attempts=0) AS scheduled,
+               count(*) FILTER (WHERE purge_attempts>0) AS retrying
+        FROM amuniva.users WHERE deletion_scheduled_at IS NOT NULL
+    ) p
+$$;
+-- +goose StatementEnd
+DROP VIEW amuniva.outbox_health;
+DROP FUNCTION amuniva.purge_plus_orders();
 DROP TRIGGER plus_retry ON amuniva.outbox_events;
+ALTER TABLE amuniva.outbox_events DROP COLUMN plus_scheduled_at, DROP COLUMN plus_exhausted_at;
 DROP FUNCTION amuniva.plus_external(uuid);
 DROP TABLE amuniva.plus_verifications;
 DROP FUNCTION amuniva.plus_retry(),amuniva.plus_mode_ok(boolean);
